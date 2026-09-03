@@ -186,7 +186,9 @@ pnpm --filter @harness/desktop exec tauri build   # installers
 
 Needs the Rust toolchain plus each platform's WebView dependencies (Tauri's
 prerequisites page lists them; on Ubuntu it is `libwebkit2gtk-4.1-dev` and
-friends). **Code signing and notarisation are not set up** — do that before the
+friends). The shell compiles clean on Linux — `cargo check` was run against the
+real Tauri 2 dependency tree, not assumed — but it has **not** been launched on
+Windows or macOS yet, so treat the first `tauri dev` on each as the real test. **Code signing and notarisation are not set up** — do that before the
 first external build, not after; retrofitting it is a miserable week.
 
 **The escape hatch, stated in advance:** if Linux WebKitGTK rendering bugs cost
