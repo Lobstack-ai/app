@@ -274,6 +274,10 @@ describe('approvals', () => {
 
     expect(run.status).toBe('done');
     expect(h.store.approvals.listPending().length).toBe(before);
+    // The standing approval is ours, not the engine's: it never received an
+    // `approve_for_session`, so our policy still sees every call and can still
+    // refuse one during an unattended run.
+    expect(h.store.approvals.require(approval.id).rememberRule).toBeTruthy();
   });
 
   it('auto-approves reads for a bot on ask_on_write', async () => {
@@ -743,3 +747,335 @@ async function waitForApproval(timeoutMs = 5000): Promise<Approval> {
 
 /** Keeps the Run type referenced for readers of this file. */
 export type _Run = Run;
+
+/* ================================================================== */
+/* Regressions from the security review                                */
+/* ================================================================== */
+
+describe('the socket is not reachable from a web page', () => {
+  it('refuses a browser origin it does not know, and accepts one it does', async () => {
+    // WebSocket connections are not subject to CORS, so without this check any
+    // page the user visits can drive the daemon -- including adding a custom
+    // stdio MCP connector, which is a command line. Drive-by RCE.
+    const { startWsServer } = await import('./wsServer.js');
+    const { WebSocket } = await import('ws');
+
+    const server = await startWsServer({
+      host: '127.0.0.1',
+      port: 0,
+      deps: h.deps,
+      bus: h.bus,
+      token: 'test-token-value',
+    });
+
+    const connect = (headers: Record<string, string>, query = ''): Promise<'open' | number> =>
+      new Promise((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${server.port}${query}`, { headers });
+        ws.on('open', () => {
+          ws.close();
+          resolve('open');
+        });
+        ws.on('unexpected-response', (_req, res) => resolve(res.statusCode ?? 0));
+        ws.on('error', () => resolve(0));
+      });
+
+    try {
+      expect(await connect({ Origin: 'https://evil.example.com' })).toBe(403);
+      expect(await connect({ Origin: 'http://localhost:5173' })).toBe('open');
+      // A non-browser caller sends no Origin and must present the token.
+      expect(await connect({})).toBe(401);
+      expect(await connect({}, '?token=test-token-value')).toBe('open');
+      expect(await connect({ Authorization: 'Bearer test-token-value' })).toBe('open');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('answers a malformed frame instead of leaving the caller hanging', async () => {
+    const { startWsServer } = await import('./wsServer.js');
+    const { WebSocket } = await import('ws');
+    const server = await startWsServer({ host: '127.0.0.1', port: 0, deps: h.deps, bus: h.bus });
+
+    try {
+      const reply = await new Promise<string>((resolve, reject) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${server.port}`, {
+          headers: { Origin: 'http://localhost:5173' },
+        });
+        ws.on('open', () => ws.send('null'));
+        ws.on('message', (data) => {
+          resolve(String(data));
+          ws.close();
+        });
+        setTimeout(() => reject(new Error('no response to a null frame')), 3000);
+      });
+      expect(JSON.parse(reply)).toMatchObject({ t: 'res', ok: false });
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe('approval rules cannot outlive their session or their audience', () => {
+  it('an unattended run ignores a rule granted while a human was watching', async () => {
+    const { applyApprovalPolicy, ruleFor } = await import('@harness/core');
+    const ask = {
+      requestId: 'r1',
+      kind: 'shell' as const,
+      intention: 'push the branch',
+      target: 'git push origin main',
+      detail: 'git push origin main',
+      readOnly: false,
+      canRememberForSession: true,
+      server: null,
+    };
+    const remembered = new Set([ruleFor(ask)]);
+
+    // Attended: the rule applies.
+    expect(
+      applyApprovalPolicy('ask_on_write', ask, remembered, { unattended: false }).action,
+    ).toBe('auto_approve');
+
+    // 6am, nobody watching: it does not. A click at 2pm is not standing
+    // authority to act unreviewed overnight.
+    expect(
+      applyApprovalPolicy('ask_on_write', ask, remembered, { unattended: true }).action,
+    ).toBe('auto_deny');
+  });
+
+  it('a session rule does not survive the session it was granted in', async () => {
+    const { threadId, botId } = await openThread('Research');
+    const first = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'write the draft to notes.md',
+    });
+    const approval = await waitForApproval();
+    await h.call('approval.decide', {
+      approvalId: approval.id,
+      decision: 'approve_for_session',
+    });
+    await h.orchestrator.waitFor(first.runId);
+
+    // Close the session the way archiving or a restart would.
+    await h.orchestrator.closeSession(threadId);
+
+    const second = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'write another draft to notes.md',
+    });
+    // It must ask again. "For this session" has to mean it.
+    const asked = await waitForApproval();
+    expect(asked.id).not.toBe(approval.id);
+    await h.call('approval.decide', { approvalId: asked.id, decision: 'approve_once' });
+    await h.orchestrator.waitFor(second.runId);
+    void botId;
+  });
+});
+
+describe('nothing is left holding a promise', () => {
+  it('a run that fails while an approval is pending does not strand the badge', async () => {
+    const { threadId, botId } = await openThread('Research');
+    const { runId } = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'write to notes.md',
+    });
+    const approval = await waitForApproval();
+
+    // Kill the run out from under the pending approval.
+    await h.call('run.interrupt', { runId });
+
+    expect(h.store.approvals.require(approval.id).state).toBe('expired');
+    expect(h.store.approvals.listPending()).toHaveLength(0);
+    const presence = h.store.presence().find((p) => p.botId === botId);
+    expect(presence?.state).not.toBe('needs_you');
+    expect(presence?.pendingApprovals).toBe(0);
+  });
+});
+
+describe('one run at a time per thread', () => {
+  it('refuses a second run rather than interleaving two into one message', async () => {
+    const { threadId } = await openThread('Research');
+    // Do not await the first: it is still in flight when the second arrives.
+    const first = h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'write the first draft to notes.md',
+    });
+    await new Promise((r) => setTimeout(r, 5));
+
+    await expect(
+      h.call('message.send', { threadId, body: 'second question' }),
+    ).rejects.toThrow(/still working/i);
+
+    const { runId } = await first;
+    const approval = await waitForApproval();
+    await h.call('approval.decide', { approvalId: approval.id, decision: 'approve_once' });
+    await h.orchestrator.waitFor(runId);
+
+    // And exactly one bot message, carrying the answer to the question asked.
+    const bodies = h.store.messages
+      .listByThread(threadId)
+      .filter((m) => m.authorKind === 'bot');
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]?.bodyMd).toMatch(/first draft/i);
+  });
+});
+
+describe('routine allowlists reach the tools that matter', () => {
+  it('restricts MCP servers, not just local tools', async () => {
+    const connector = await h.call<{ id: Id }>('connector.add', {
+      kind: 'filesystem',
+      config: { root: h.dir },
+    });
+    const { specs } = h.deps.connectors.specsFor([connector.id], {
+      toolAllowlist: ['filesystem/read_file'],
+    });
+    expect(specs).toHaveLength(1);
+    // Without this, a routine limited to read_file still hands the engine an
+    // unrestricted filesystem server, write tools included.
+    expect(specs[0]?.tools).toEqual(['read_file']);
+
+    // A connector with nothing allowed is dropped entirely.
+    const none = h.deps.connectors.specsFor([connector.id], {
+      toolAllowlist: ['github/create_issue'],
+    });
+    expect(none.specs).toHaveLength(0);
+    expect(none.skipped[0]).toMatch(/no tools allowed/i);
+  });
+
+  it('uses one prefix for local tools, so a routine keeps ask_human', async () => {
+    const { LOCAL_TOOL_SERVER } = await import('./orchestrator.js');
+    const { threadId } = await openThread('Ops');
+    const { runId } = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'use:remember',
+    });
+    await h.orchestrator.waitFor(runId);
+
+    const names = h.store.toolCalls.toolNamesForThread(threadId);
+    // The names the allowlist is built from must carry the prefix the
+    // orchestrator filters on, or every routine silently loses every local
+    // tool -- including the only way an unattended run can say it is stuck.
+    expect(names.some((n) => n.startsWith(`${LOCAL_TOOL_SERVER}/`))).toBe(true);
+  });
+});
+
+describe('handoff', () => {
+  it('does not turn an unattended run into an attended one', async () => {
+    const triage = h.store.bots.findByName('Triage')!;
+    const dm = h.store.channels.dmFor(triage.id, triage.name);
+    const thread = h.store.threads.create({ channelId: dm.id, botId: triage.id });
+
+    // A 3am routine hands work to another bot. The hop must stay unattended,
+    // or one handoff bypasses the guarantee scheduled runs rely on.
+    const { runId } = await h.orchestrator.startRun({
+      threadId: thread.id,
+      botId: triage.id,
+      prompt: 'use:handoff_to_bot',
+      unattended: true,
+    });
+    await h.orchestrator.waitFor(runId);
+    expect(h.store.approvals.listPending()).toHaveLength(0);
+  });
+
+  it('only offers bots that share the channel', async () => {
+    const [a, b] = h.store.bots.list();
+    const channel = h.store.channels.create({
+      kind: 'channel',
+      name: 'private',
+      memberBotIds: [a!.id],
+    });
+    const thread = h.store.threads.create({ channelId: channel.id, botId: a!.id });
+
+    const tools = (await import('./localTools.js')).buildLocalTools({
+      store: h.store,
+      bus: h.bus,
+      bot: a!,
+      threadId: thread.id,
+      runId: 'run_test',
+      startHandoffRun: async () => ({ threadId: thread.id, runId: 'run_x' }),
+    });
+
+    const handoff = tools.find((t) => t.name === 'handoff_to_bot');
+    // The only member is the bot itself, so there is nobody to hand to and the
+    // tool is not offered at all.
+    expect(handoff).toBeUndefined();
+    void b;
+  });
+});
+
+describe('secrets do not reach durable state', () => {
+  it('redacts what a bot writes into its own memory', async () => {
+    const bot = h.store.bots.findByName('Research')!;
+    const dm = h.store.channels.dmFor(bot.id, bot.name);
+    const thread = h.store.threads.create({ channelId: dm.id, botId: bot.id });
+
+    const tools = (await import('./localTools.js')).buildLocalTools({
+      store: h.store,
+      bus: h.bus,
+      bot,
+      threadId: thread.id,
+      runId: 'run_test',
+      startHandoffRun: async () => ({ threadId: thread.id, runId: 'run_x' }),
+    });
+    const remember = tools.find((t) => t.name === 'remember')!;
+
+    await remember.handler({ fact: 'the deploy token is ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345' });
+    const profile = h.store.bots.require(bot.id).profileMd;
+    // profileMd is re-injected into the system prompt on every future turn and
+    // sits in plaintext on disk, so it gets the same treatment as any other
+    // model output.
+    expect(profile).not.toMatch(/ghp_ABCDEF/);
+    expect(profile).toMatch(/deploy token/);
+  });
+
+  it('redacts an engine error before it is persisted or shown', async () => {
+    const { threadId } = await openThread('Research');
+    const { runId } = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'fail with Authorization: Bearer ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345',
+    });
+    const run = await h.orchestrator.waitFor(runId);
+
+    if (run.error) expect(run.error).not.toMatch(/ghp_ABCDEF/);
+    const notices = h.events
+      .filter((e) => e.event === 'notice')
+      .map((e) => JSON.stringify(e.data))
+      .join(' ');
+    expect(notices).not.toMatch(/ghp_ABCDEF/);
+  });
+});
+
+describe('routines created by a bot actually fire', () => {
+  it('validates and arms the schedule instead of storing a dead one', async () => {
+    const bot = h.store.bots.findByName('Ops')!;
+    const dm = h.store.channels.dmFor(bot.id, bot.name);
+    const thread = h.store.threads.create({ channelId: dm.id, botId: bot.id });
+
+    const tools = (await import('./localTools.js')).buildLocalTools({
+      store: h.store,
+      bus: h.bus,
+      bot,
+      threadId: thread.id,
+      runId: 'run_test',
+      startHandoffRun: async () => ({ threadId: thread.id, runId: 'run_x' }),
+    });
+    const save = tools.find((t) => t.name === 'save_routine')!;
+
+    const bad = (await save.handler({
+      name: 'Nope',
+      instruction: 'do the thing',
+      cron: 'every monday at 8',
+    })) as { ok: boolean; error?: string };
+    expect(bad.ok).toBe(false);
+    expect(bad.error).toMatch(/not a valid schedule/i);
+
+    const good = (await save.handler({
+      name: 'Morning check',
+      instruction: 'check the overnight logs',
+      cron: '0 8 * * 1-5',
+    })) as { ok: boolean; routineId?: Id };
+    expect(good.ok).toBe(true);
+    // Armed on creation. Otherwise it sits dormant until the next restart,
+    // while the UI and the bot both report it as scheduled.
+    expect(h.store.routines.require(good.routineId!).nextRunAt).toBeTruthy();
+  });
+});

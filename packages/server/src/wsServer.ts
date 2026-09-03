@@ -23,7 +23,40 @@ export interface WsServerOptions {
   port: number;
   deps: RpcDeps;
   bus: EventBus;
+  /**
+   * Shared secret the client must present. When set, a connection without it
+   * is refused before any frame is dispatched.
+   */
+  token?: string;
+  /** Extra browser origins allowed to connect, beyond the built-in dev ones. */
+  allowedOrigins?: string[];
 }
+
+/**
+ * Origins a browser may connect from.
+ *
+ * This matters more than it looks. WebSocket connections are NOT subject to
+ * CORS: any page the user visits can open a socket to localhost and, without
+ * this check, drive the daemon -- reading the workspace, and (via a custom
+ * stdio MCP connector, which is a command line) running arbitrary code as the
+ * user. A drive-by from any website.
+ *
+ * Browsers always send `Origin` on a WebSocket handshake and it cannot be
+ * forged by page script, so an allowlist is a real defence. A missing Origin
+ * means a non-browser client -- the desktop shell, a test, curl -- which is a
+ * process already running as the user and is allowed through; the token is
+ * what guards that case.
+ */
+const DEFAULT_ALLOWED_ORIGINS = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+  // Tauri serves the packaged UI from these.
+  'tauri://localhost',
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+];
 
 export interface RunningServer {
   close(): Promise<void>;
@@ -32,7 +65,46 @@ export interface RunningServer {
 }
 
 export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
-  const wss = new WebSocketServer({ host: opts.host, port: opts.port });
+  const allowedOrigins = new Set([...DEFAULT_ALLOWED_ORIGINS, ...(opts.allowedOrigins ?? [])]);
+
+  const wss = new WebSocketServer({
+    host: opts.host,
+    port: opts.port,
+    verifyClient: ({ origin, req }, done) => {
+      // Two ways in, and a caller needs one of them.
+      //
+      //  - A browser sends Origin, which page script cannot forge. An origin
+      //    we know is sufficient, and is how the dev UI connects without
+      //    having any way to read a file.
+      //  - A non-browser caller sends no Origin. It must present the token,
+      //    which lives in the data directory as an owner-only file, so the
+      //    desktop shell can read it and another user on the box cannot.
+      //
+      // A page on evil.example.com has the wrong origin and no token, so it
+      // gets neither.
+      const originAllowed = Boolean(origin) && allowedOrigins.has(origin);
+
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const presented =
+        url.searchParams.get('token') ??
+        req.headers['x-harness-token'] ??
+        bearer(req.headers.authorization);
+      const tokenAllowed = Boolean(opts.token) && presented === opts.token;
+
+      if (originAllowed || tokenAllowed) {
+        done(true);
+        return;
+      }
+
+      if (origin) {
+        console.warn(`[ws] refused a connection from origin ${origin}`);
+        done(false, 403, 'Forbidden origin');
+      } else {
+        console.warn('[ws] refused a connection with no origin and no valid token');
+        done(false, 401, 'Unauthorized');
+      }
+    },
+  });
   const sockets = new Set<WebSocket>();
 
   const send = (socket: WebSocket, frame: ServerFrame): void => {
@@ -58,7 +130,13 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
       void (async () => {
         let frame: ClientFrame;
         try {
-          frame = JSON.parse(String(raw)) as ClientFrame;
+          const parsed: unknown = JSON.parse(String(raw));
+          // `JSON.parse('null')` is valid and yields null, which would throw on
+          // the shape check below and leave the client's promise unsettled.
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('not an object');
+          }
+          frame = parsed as ClientFrame;
         } catch {
           send(socket, {
             t: 'res',
@@ -127,4 +205,11 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
       });
     });
   });
+}
+
+/** `Authorization: Bearer <token>` -> `<token>`. */
+function bearer(header: string | undefined): string | undefined {
+  if (!header) return undefined;
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match?.[1];
 }

@@ -135,7 +135,10 @@ export class ConnectorManager {
    * Anything unconfigured or unknown is skipped rather than failing the run --
    * a broken connector should not stop a bot that does not need it.
    */
-  specsFor(connectorIds: readonly Id[]): { specs: McpServerSpec[]; skipped: string[] } {
+  specsFor(
+    connectorIds: readonly Id[],
+    opts: { toolAllowlist?: readonly string[] } = {},
+  ): { specs: McpServerSpec[]; skipped: string[] } {
     const specs: McpServerSpec[] = [];
     const skipped: string[] = [];
 
@@ -143,8 +146,29 @@ export class ConnectorManager {
       const connector = this.store.connectors.get(id);
       if (!connector) continue;
       const built = this.buildSpec(connector);
-      if (built.spec) specs.push(built.spec);
-      else skipped.push(`${connector.label}: ${built.error ?? 'not configured'}`);
+      if (!built.spec) {
+        skipped.push(`${connector.label}: ${built.error ?? 'not configured'}`);
+        continue;
+      }
+
+      // An allowlist has to reach the MCP servers, not just the local tools.
+      // A routine restricted to `github/create_issue` that still hands the
+      // engine an unrestricted GitHub server has every destructive tool the
+      // token can reach available to it at 6am -- which is the opposite of
+      // what the allowlist is for.
+      if (opts.toolAllowlist) {
+        const prefix = `${built.spec.name}/`;
+        const allowed = opts.toolAllowlist
+          .filter((name) => name.startsWith(prefix))
+          .map((name) => name.slice(prefix.length));
+        if (allowed.length === 0) {
+          skipped.push(`${connector.label}: no tools allowed by this routine`);
+          continue;
+        }
+        built.spec.tools = allowed;
+      }
+
+      specs.push(built.spec);
     }
     return { specs, skipped };
   }

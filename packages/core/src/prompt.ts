@@ -94,37 +94,49 @@ export function applyApprovalPolicy(
   remembered: ReadonlySet<string>,
   opts: { unattended: boolean },
 ): PolicyOutcome {
-  if (remembered.has(ruleFor(ask))) {
-    return { action: 'auto_approve', reason: 'You previously chose to always allow this.' };
+  // Read-only calls never need a human, whatever else is true.
+  if (policy !== 'ask_always' && ask.readOnly) {
+    return { action: 'auto_approve', reason: 'Read-only call.' };
   }
 
+  // `auto` is an explicit, per-bot choice by the user, so it survives an
+  // unattended run. Nothing below it does.
   if (policy === 'auto') {
     return { action: 'auto_approve', reason: 'This bot runs without approvals.' };
   }
 
-  if (policy === 'ask_on_write' && ask.readOnly) {
-    return { action: 'auto_approve', reason: 'Read-only call.' };
-  }
-
+  // The unattended check comes BEFORE the remembered-rules check, deliberately.
+  //
+  // A rule granted at 2pm with a human watching is evidence that *that* person
+  // was happy *then*. It is not standing authority to act unreviewed at 6am on
+  // a schedule. Checking `remembered` first would let one "always allow" click
+  // silently disable the only safeguard scheduled runs have.
   if (opts.unattended) {
-    // A scheduled run with nobody watching. Denying is the safe default: the
-    // run fails visibly instead of taking an unreviewed action at 6am.
     return {
       action: 'auto_deny',
       reason: 'No one was available to approve this during a scheduled run.',
     };
   }
 
+  if (remembered.has(ruleFor(ask))) {
+    return { action: 'auto_approve', reason: 'You chose to allow this for this session.' };
+  }
+
   return { action: 'ask' };
 }
 
 /**
- * The stored form of "always allow this".
+ * The form of "allow this for the rest of this session".
  *
- * Scoped to the kind and the target rather than the exact arguments, so
- * approving one `gmail/send_message` does not have to be re-approved for the
- * next recipient -- but approving a read of one file does not silently approve
- * a shell command.
+ * Keyed on kind, server and target. That granularity is only safe because
+ * `target` is the *specific* thing being acted on -- the full command text for
+ * a shell call, the path for a write, the tool name for an MCP call -- and not
+ * a category like the binary name. An adapter that reports a coarser target
+ * silently widens every rule minted from it, so that field is load-bearing.
+ *
+ * These rules live in memory for the life of a runtime session and are never
+ * read back from storage. "For this session" has to mean it, or the label on
+ * the button is a lie and a click made once becomes permanent authority.
  */
 export function ruleFor(ask: PermissionAsk): string {
   const server = ask.server ?? 'builtin';

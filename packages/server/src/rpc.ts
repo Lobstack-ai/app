@@ -135,7 +135,10 @@ export const handlers: HandlerMap = {
     return bot;
   },
 
-  'bot.archive': (p, deps) => {
+  'bot.archive': async (p, deps) => {
+    // Release the engine sessions first: an archived bot with live sessions
+    // still holds MCP server processes.
+    await deps.orchestrator.closeSessionsForBot(p.botId);
     deps.store.bots.archive(p.botId);
     const bot = deps.store.bots.get(p.botId);
     if (bot) deps.bus.emit('bot.updated', { bot });
@@ -181,7 +184,8 @@ export const handlers: HandlerMap = {
     return thread;
   },
 
-  'thread.archive': (p, deps) => {
+  'thread.archive': async (p, deps) => {
+    await deps.orchestrator.closeSession(p.threadId);
     deps.store.threads.archive(p.threadId);
     return { ok: true };
   },

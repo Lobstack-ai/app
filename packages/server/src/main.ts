@@ -58,6 +58,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     port: config.port,
     deps,
     bus,
+    // Browser clients are gated by origin; the token additionally guards
+    // non-browser callers, which send no Origin header at all.
+    token: config.token,
+    allowedOrigins: config.allowedOrigins,
   });
 
   const auth = await runtime.auth().catch(() => null);
@@ -69,6 +73,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       `  listening   ws://${config.host}:${server.port}`,
       `  engine      ${runtime.engine}${auth ? ` (${auth.detail})` : ''}`,
       `  data        ${config.dataDir}`,
+      `  token       ${config.dataDir}/token  ${'\u0028'}owner-only${'\u0029'}`,
       `  bots        ${store.bots.list().length}`,
       ``,
     ].join('\n'),

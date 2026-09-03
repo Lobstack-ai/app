@@ -2,7 +2,8 @@ import type { Bot, Id, LocalToolSpec } from '@harness/core';
 import { nowIso } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
-import { grantedToolNames } from './routines.js';
+import { grantedToolNames, assertValidCron, nextRunAt } from './routines.js';
+import { redact } from './vault.js';
 
 /**
  * Tools the harness implements itself.
@@ -34,9 +35,19 @@ const asString = (v: unknown, fallback = ''): string =>
   typeof v === 'string' ? v : fallback;
 
 export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
+  // Only bots this one can already see. Offering every bot in the workspace
+  // gives a bot exposed in a public channel -- and therefore exposed to
+  // whatever it reads -- a lateral path to one sitting in a private channel
+  // with production connectors.
+  const thread = ctx.store.threads.get(ctx.threadId);
+  const channel = thread ? ctx.store.channels.get(thread.channelId) : undefined;
+  const visible =
+    channel && channel.kind === 'channel' ? new Set(channel.memberBotIds) : null;
+
   const teammates = ctx.store.bots
     .list()
-    .filter((b) => b.id !== ctx.bot.id);
+    .filter((b) => b.id !== ctx.bot.id)
+    .filter((b) => (visible ? visible.has(b.id) : true));
 
   const tools: LocalToolSpec[] = [];
 
@@ -67,7 +78,11 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
       if (fact.length > 400) {
         return { ok: false, error: 'Too long. One line, under 400 characters.' };
       }
-      const updated = ctx.store.bots.appendProfile(ctx.bot.id, `- ${fact}`);
+      // The tool description asks the model not to write secrets here. That is
+      // a request, not a control -- and this line ends up in the system prompt
+      // of every future turn and in plaintext on disk, so it gets the same
+      // redaction as any other model output.
+      const updated = ctx.store.bots.appendProfile(ctx.bot.id, `- ${redact(fact)}`);
       ctx.bus.emit('bot.updated', { bot: updated });
       return { ok: true, remembered: fact };
     },
@@ -187,13 +202,29 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         return { ok: false, error: 'name and instruction are both required.' };
       }
 
+      // Validate here, not on the way to the scheduler. An unchecked cron is
+      // stored, listed, shown in the UI with a schedule, reported back to the
+      // user as "scheduled for weekdays at 8am" -- and never fires.
+      if (cron) {
+        try {
+          assertValidCron(cron);
+        } catch {
+          return {
+            ok: false,
+            error:
+              `"${cron}" is not a valid schedule. Use 5 fields, e.g. "0 8 * * 1-5" for ` +
+              `weekdays at 8am, or omit it for a routine that only runs when asked.`,
+          };
+        }
+      }
+
       // Restrict the routine to the tools this thread actually completed. A
       // routine that runs unattended must not have a wider reach than the
       // conversation it was learned from -- and in particular must not inherit
       // a call the human refused.
       const toolAllowlist = grantedToolNames(ctx.store, ctx.threadId);
 
-      const routine = ctx.store.routines.create({
+      const created = ctx.store.routines.create({
         botId: ctx.bot.id,
         name,
         instructionMd: instruction,
@@ -201,11 +232,18 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         sourceThreadId: ctx.threadId,
         scheduleCron: cron,
       });
+      // Arm it. `routines.create` always stores a null next-run time, and only
+      // the scheduler's boot pass fills those in -- so a routine created after
+      // boot would sit dormant until the next restart.
+      const routine = cron
+        ? ctx.store.routines.update(created.id, { nextRunAt: nextRunAt(cron) })
+        : created;
+
       ctx.bus.emit('routine.updated', { routine });
       return {
         ok: true,
         routineId: routine.id,
-        scheduled: cron ?? 'manual only',
+        scheduled: routine.nextRunAt ? `next run ${routine.nextRunAt}` : 'runs only when asked',
         toolAllowlist,
       };
     },
@@ -243,7 +281,9 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         threadId: ctx.threadId,
         authorKind: 'system',
         authorId: 'system',
-        bodyMd: `**${ctx.bot.name} needs an answer**\n\n${question}${why ? `\n\n_${why}_` : ''}`,
+        bodyMd: redact(
+          `**${ctx.bot.name} needs an answer**\n\n${question}${why ? `\n\n_${why}_` : ''}`,
+        ),
       });
       ctx.bus.emit('message.created', { message });
       ctx.bus.emit('notice', {

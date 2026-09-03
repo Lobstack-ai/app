@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 /**
@@ -71,6 +72,28 @@ export interface ServerConfig {
   engine: 'copilot' | 'mock';
   /** Where the agent is allowed to treat files as its working directory. */
   workDir: string;
+  /**
+   * Shared secret for the socket. Generated on first run and written to
+   * `token` in the data directory with owner-only permissions, so the desktop
+   * shell (running as the same user) can read it and nothing else can.
+   */
+  token: string;
+  /** Extra browser origins allowed to connect. */
+  allowedOrigins: string[];
+}
+
+/** Read the daemon token, creating one on first run. */
+function loadToken(dataDir: string): string {
+  const file = join(dataDir, 'token');
+  try {
+    const existing = readFileSync(file, 'utf8').trim();
+    if (existing.length >= 32) return existing;
+  } catch {
+    // fall through and mint one
+  }
+  const token = randomBytes(32).toString('base64url');
+  writeFileSync(file, token, { mode: 0o600 });
+  return token;
 }
 
 export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
@@ -107,5 +130,10 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
     port: Number(pick('port', 'HARNESS_PORT', '8787')),
     engine: engineRaw,
     workDir,
+    token: process.env.HARNESS_TOKEN ?? loadToken(dataDir),
+    allowedOrigins: (process.env.HARNESS_ALLOWED_ORIGINS ?? '')
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean),
   };
 }

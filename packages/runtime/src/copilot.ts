@@ -171,7 +171,11 @@ function toPermissionAsk(request: PermissionRequest, requestId: string): Permiss
         ...base,
         kind: 'shell',
         intention: request.intention,
-        target: request.commands[0]?.identifier ?? request.fullCommandText,
+        // The full command text, NOT `commands[0].identifier`. The identifier is
+        // the binary ("git"), and an "always allow" rule keyed on that would
+        // let one approval of `git status` authorise `git push --force` for the
+        // rest of the session. The rule is only as safe as this field.
+        target: request.fullCommandText,
         detail: request.fullCommandText,
         // The union's own commands[].readOnly describes the parsed commands, not
         // the request. A shell call is treated as mutating unless the runtime

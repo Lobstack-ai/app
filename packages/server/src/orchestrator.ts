@@ -41,12 +41,33 @@ import { redact, redactValue } from './vault.js';
  *     is left holding a promise that never settles.
  */
 
+/**
+ * The server name both engines report for tools the harness implements itself.
+ * Used to build and to match routine allowlists -- these two must agree.
+ */
+export const LOCAL_TOOL_SERVER = 'harness';
+
 interface LiveSession {
   session: RuntimeSession;
   botId: Id;
   unsubscribe: () => void;
-  /** Rules granted with "always allow" during this session, in addition to stored ones. */
+  /**
+   * Rules the user granted with "allow for this session".
+   *
+   * In memory only, and gone when the session is closed. Persisting them would
+   * turn one click into permanent authority, which is not what the button says.
+   */
   sessionRules: Set<string>;
+  /**
+   * The run this session is currently serving, or null between runs.
+   *
+   * Events are routed by this, not by "the first run on this thread". Two runs
+   * can be live on one thread if a caller races, and routing by thread would
+   * file B's approval against A -- leaving B blocked forever with nothing on
+   * screen saying so.
+   */
+  currentRunId: Id | null;
+  lastActiveAt: number;
 }
 
 interface ActiveRun {
@@ -78,7 +99,22 @@ export interface StartRunInput {
 }
 
 export class Orchestrator {
-  private sessions = new Map<Id, LiveSession>();
+  /**
+   * Sessions, keyed by thread.
+   *
+   * The value is a promise, not a session: creating one is async, and two
+   * concurrent runs on the same thread would otherwise each open their own,
+   * leaking one and silently overwriting the thread's stored session id.
+   */
+  private sessions = new Map<Id, Promise<LiveSession>>();
+  /**
+   * Resolved sessions, for the synchronous paths.
+   *
+   * Runtime event handlers and `decide` cannot await a promise -- an event
+   * arriving while the session is still being created has nowhere to go -- so
+   * a session is recorded here the moment it exists.
+   */
+  private liveSessions = new Map<Id, LiveSession>();
   private runs = new Map<Id, ActiveRun>();
   /** runtime requestId -> our approval id, for the currently suspended asks. */
   private pendingAsks = new Map<string, { approvalId: Id; runId: Id; threadId: Id }>();
@@ -107,6 +143,23 @@ export class Orchestrator {
 
     if (bot.archived) {
       throw new ProtocolError(ErrorCodes.CONFLICT, `${bot.name} is archived.`);
+    }
+
+    if (thread.status === 'archived') {
+      throw new ProtocolError(ErrorCodes.CONFLICT, 'This thread is archived.');
+    }
+
+    // One run at a time per thread. A bot is a colleague, not a thread pool:
+    // two runs sharing a session interleave their output into each other's
+    // messages and misattribute every token. Refusing is honest; the client
+    // disables the composer while a run is live.
+    for (const live of this.runs.values()) {
+      if (live.threadId === thread.id) {
+        throw new ProtocolError(
+          ErrorCodes.CONFLICT,
+          `${bot.name} is still working on the previous message in this thread.`,
+        );
+      }
     }
 
     // Budget check before anything is spent. Pausing is better than a surprise.
@@ -174,7 +227,7 @@ export class Orchestrator {
       throw new ProtocolError(ErrorCodes.CONFLICT, 'That approval has already been decided.');
     }
 
-    const live = this.sessions.get(approval.threadId);
+    const live = this.liveSessions.get(approval.threadId);
     const rule =
       decision === 'approve_for_session'
         ? rememberRuleFor(approval.kind, approval.target, approval.detailJson)
@@ -215,13 +268,18 @@ export class Orchestrator {
       this.bus.emit('run.updated', { run: back });
     }
 
+    // Note what we send the engine: never `approve_for_session`.
+    //
+    // That decision would make the ENGINE hold a standing approval, and an
+    // engine session resumes across daemon restarts -- so the call would stop
+    // being offered to us at all, and our own policy could no longer see it,
+    // let alone deny it during an unattended run. Standing approvals are ours
+    // to keep, in `sessionRules`, where the policy can still overrule them.
     live.session.decide(
       approval.requestId,
       decision === 'deny'
         ? { decision: 'deny', ...(feedback ? { feedback } : {}) }
-        : decision === 'approve_for_session'
-          ? { decision: 'approve_for_session' }
-          : { decision: 'approve_once' },
+        : { decision: 'approve_once' },
     );
     this.emitPresence();
   }
@@ -232,18 +290,9 @@ export class Orchestrator {
       throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That run is not active.');
     }
     active.cancelled = true;
-    const live = this.sessions.get(active.threadId);
-    // Release anything the run is blocked on, or interrupt will simply hang.
-    for (const [requestId, ask] of this.pendingAsks) {
-      if (ask.runId !== runId) continue;
-      const approval = this.store.approvals.get(ask.approvalId);
-      if (approval && approval.state === 'pending') {
-        const expired = this.store.approvals.decide(ask.approvalId, 'expired');
-        this.bus.emit('approval.resolved', { approval: expired });
-      }
-      live?.session.decide(requestId, { decision: 'deny', feedback: 'The run was cancelled.' });
-      this.pendingAsks.delete(requestId);
-    }
+    const live = this.liveSessions.get(active.threadId);
+    // finishRun releases every pending approval this run holds, so interrupt
+    // does not need its own copy of that logic -- one terminal path, not two.
     await live?.session.interrupt().catch(() => undefined);
     this.finishRun(active, 'cancelled', null);
   }
@@ -295,15 +344,40 @@ export class Orchestrator {
 
   async shutdown(): Promise<void> {
     this.stopping = true;
-    for (const [, live] of this.sessions) {
-      live.unsubscribe();
-      await live.session.close().catch(() => undefined);
+    for (const threadId of [...this.sessions.keys()]) {
+      await this.closeSession(threadId);
     }
-    this.sessions.clear();
     // Any run still open at shutdown is failed rather than left mid-flight, so
     // a restart does not show a bot that has been "working" since yesterday.
     for (const run of this.store.runs.active()) {
       this.store.runs.finish(run.id, 'failed', 'The workspace was shut down mid-run.');
+    }
+  }
+
+  /**
+   * Close the session for a thread and let go of everything it holds.
+   *
+   * Sessions are not free: each one holds an engine session, an event
+   * subscription, and (with the real engine) a spawned process per configured
+   * MCP server. A workspace left open for a week with a session per thread
+   * ever opened is a slow leak with a process count attached, so archiving a
+   * thread or a bot releases them.
+   */
+  async closeSession(threadId: Id): Promise<void> {
+    const pending = this.sessions.get(threadId);
+    this.sessions.delete(threadId);
+    const live = this.liveSessions.get(threadId) ?? (pending ? await pending.catch(() => null) : null);
+    this.liveSessions.delete(threadId);
+    if (!live) return;
+    live.unsubscribe();
+    live.sessionRules.clear();
+    await live.session.close().catch(() => undefined);
+  }
+
+  /** Release every session belonging to a bot. Used when a bot is archived. */
+  async closeSessionsForBot(botId: Id): Promise<void> {
+    for (const [threadId, live] of [...this.liveSessions]) {
+      if (live.botId === botId) await this.closeSession(threadId);
     }
   }
 
@@ -372,7 +446,33 @@ export class Orchestrator {
     toolAllowlist?: string[],
   ): Promise<LiveSession> {
     const existing = this.sessions.get(thread.id);
-    if (existing) return existing;
+    if (existing) {
+      const live = await existing;
+      live.currentRunId = active.runId;
+      live.lastActiveAt = Date.now();
+      return live;
+    }
+
+    // Register the in-flight promise before the first await, so a concurrent
+    // caller waits on this one instead of starting a second session.
+    const creating = this.createSession(thread, bot, active, toolAllowlist);
+    this.sessions.set(thread.id, creating);
+    try {
+      const live = await creating;
+      live.currentRunId = active.runId;
+      return live;
+    } catch (err) {
+      this.sessions.delete(thread.id);
+      throw err;
+    }
+  }
+
+  private async createSession(
+    thread: Thread,
+    bot: Bot,
+    active: ActiveRun,
+    toolAllowlist?: string[],
+  ): Promise<LiveSession> {
 
     const workspace = this.store.workspace.get();
     const channel = this.store.channels.get(thread.channelId);
@@ -384,7 +484,9 @@ export class Orchestrator {
 
     const systemPrompt = composeSystemPrompt({ bot, workspace, teammates });
 
-    const { specs, skipped } = this.connectors.specsFor(bot.connectorIds);
+    const { specs, skipped } = this.connectors.specsFor(bot.connectorIds, {
+      ...(toolAllowlist?.length ? { toolAllowlist } : {}),
+    });
     if (skipped.length > 0) {
       this.bus.emit('notice', {
         level: 'warn',
@@ -398,11 +500,16 @@ export class Orchestrator {
       bot,
       threadId: thread.id,
       runId: active.runId,
-      startHandoffRun: (h) => this.handoff(h),
+      startHandoffRun: (h) => this.handoff({ ...h, unattended: active.unattended }),
     });
 
+    // Both engines report local tools under the `harness` server name, so the
+    // allowlist -- which is built from recorded tool calls -- uses the same
+    // prefix. A mismatch here silently strips every local tool from every
+    // routine, including `ask_human`, the only way an unattended run can
+    // report that it is stuck.
     const allowed = toolAllowlist?.length
-      ? localTools.filter((t) => toolAllowlist.includes(`builtin/${t.name}`))
+      ? localTools.filter((t) => toolAllowlist.includes(`${LOCAL_TOOL_SERVER}/${t.name}`))
       : localTools;
 
     const spec = {
@@ -437,7 +544,10 @@ export class Orchestrator {
       botId: bot.id,
       unsubscribe: () => undefined,
       sessionRules: new Set(),
+      currentRunId: active.runId,
+      lastActiveAt: Date.now(),
     };
+    this.liveSessions.set(thread.id, live);
     live.unsubscribe = session.on((event) => {
       // The handler is sync from the runtime's point of view; anything async
       // inside is fire-and-forget with its own error handling.
@@ -448,7 +558,6 @@ export class Orchestrator {
       }
     });
 
-    this.sessions.set(thread.id, live);
     return live;
   }
 
@@ -458,7 +567,20 @@ export class Orchestrator {
 
   private onRuntimeEvent(threadId: Id, event: RuntimeEvent): void {
     const active = this.currentRunFor(threadId);
-    if (!active) return;
+
+    if (!active) {
+      // The run ended -- cancelled, failed, or already finished -- while a tool
+      // call was still in flight. Dropping the ask would leave the engine
+      // holding a promise that never settles, and the session wedged forever.
+      // Invariant 2: somebody always answers.
+      if (event.type === 'permission') {
+        this.liveSessions.get(threadId)?.session.decide(event.ask.requestId, {
+          decision: 'deny',
+          feedback: 'The run had already ended.',
+        });
+      }
+      return;
+    }
 
     switch (event.type) {
       case 'text_delta': {
@@ -583,13 +705,17 @@ export class Orchestrator {
       }
 
       case 'error': {
+        // Engine and transport errors routinely echo the failing request,
+        // headers included. Redaction happens on write, so this path needs it
+        // exactly as much as the happy one does.
+        const message = redact(event.message);
         const step = this.store.steps.create({
           runId: active.runId,
           kind: 'error',
-          summary: firstLine(event.message),
+          summary: firstLine(message),
         });
         this.bus.emit('step.created', { step, toolCall: null });
-        this.finishRun(active, 'failed', event.message);
+        this.finishRun(active, 'failed', message);
         return;
       }
     }
@@ -601,13 +727,14 @@ export class Orchestrator {
 
   private handlePermission(threadId: Id, active: ActiveRun, ask: PermissionAsk): void {
     const bot = this.store.bots.require(active.botId);
-    const live = this.sessions.get(threadId);
+    const live = this.liveSessions.get(threadId);
     if (!live) return;
 
-    const remembered = new Set([
-      ...this.store.approvals.rememberedRules(bot.id),
-      ...live.sessionRules,
-    ]);
+    // Session rules only. The persisted `rememberRule` on an approval row is
+    // an audit record of what was granted and when -- it is deliberately not
+    // read back as standing authority, because the button says "for this
+    // session" and that has to be true.
+    const remembered = live.sessionRules;
 
     const outcome = applyApprovalPolicy(bot.approvalPolicy, ask, remembered, {
       unattended: active.unattended,
@@ -657,8 +784,11 @@ export class Orchestrator {
       botId: bot.id,
       requestId: ask.requestId,
       kind: ask.kind,
-      intention: ask.intention,
-      target: ask.target,
+      // A url-kind ask carries the full URL, query string included, as its
+      // target; an intention is model text. Both are persisted, so both are
+      // redacted.
+      intention: redact(ask.intention),
+      target: redact(ask.target),
       detail: redact(ask.detail),
       detailJson: JSON.stringify({
         kind: ask.kind,
@@ -691,6 +821,7 @@ export class Orchestrator {
     fromBotId: Id;
     task: string;
     context: string;
+    unattended: boolean;
   }): Promise<{ threadId: Id; runId: Id }> {
     const target = this.store.bots.require(input.toBotId);
     const from = this.store.bots.require(input.fromBotId);
@@ -721,9 +852,10 @@ export class Orchestrator {
       botId: target.id,
       prompt: input.task,
       promptForModel: body,
-      // A handoff runs while the human is watching the *other* bot, so it is
-      // not unattended -- an approval there is a badge on this bot in the rail.
-      unattended: false,
+      // The parent's state, not a guess. A handoff from a 3am routine is
+      // still 3am: treating it as attended would let one `handoff_to_bot` hop
+      // around the safeguard scheduled runs exist to provide.
+      unattended: input.unattended,
     });
 
     return { threadId: thread.id, runId };
@@ -733,11 +865,17 @@ export class Orchestrator {
   /* Helpers                                                           */
   /* ================================================================ */
 
+  /**
+   * The run a session's events belong to.
+   *
+   * Resolved through the session's own `currentRunId`. Scanning `this.runs` for
+   * the first run on the thread returns the *oldest* live run, which is how an
+   * approval ends up filed against a run that has already moved on.
+   */
   private currentRunFor(threadId: Id): ActiveRun | undefined {
-    for (const run of this.runs.values()) {
-      if (run.threadId === threadId) return run;
-    }
-    return undefined;
+    const live = this.liveSessions.get(threadId);
+    if (!live?.currentRunId) return undefined;
+    return this.runs.get(live.currentRunId);
   }
 
   private finishRun(
@@ -747,6 +885,26 @@ export class Orchestrator {
   ): void {
     if (!this.runs.has(active.runId)) return; // already settled
     this.runs.delete(active.runId);
+
+    // Release anything the run is still holding. Without this, a run that
+    // fails while an approval is pending leaves the bot showing "needs you"
+    // forever, and the card the user then clicks reports success while
+    // changing nothing -- invariant 2, and the most confusing possible state.
+    const live = this.liveSessions.get(active.threadId);
+    for (const [requestId, ask] of this.pendingAsks) {
+      if (ask.runId !== active.runId) continue;
+      const approval = this.store.approvals.get(ask.approvalId);
+      if (approval && approval.state === 'pending') {
+        const expired = this.store.approvals.decide(ask.approvalId, 'expired');
+        this.bus.emit('approval.resolved', { approval: expired });
+      }
+      live?.session.decide(requestId, {
+        decision: 'deny',
+        feedback: 'The run ended before this was approved.',
+      });
+      this.pendingAsks.delete(requestId);
+    }
+    if (live?.currentRunId === active.runId) live.currentRunId = null;
 
     // Close any tool step still open, so the trace does not show a call that
     // never returned.
@@ -819,9 +977,9 @@ function truncate(text: string, max: number): string {
 }
 
 function errorMessage(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  if (typeof err === 'string') return err;
-  return 'Unknown error';
+  const raw =
+    err instanceof Error ? err.message : typeof err === 'string' ? err : 'Unknown error';
+  return redact(raw);
 }
 
 /**
