@@ -141,24 +141,30 @@ export function Connectors(): JSX.Element {
                 <header className="cat__head">
                   <h3 className="cat__title">{entry.label}</h3>
                   <span className="chip">{entry.transport}</span>
-                  {installedKinds.has(entry.kind) ? <span className="chip chip--ok">installed</span> : null}
+                  {installedKinds.has(entry.kind) ? (
+                    <span className="chip chip--ok">installed</span>
+                  ) : null}
+                  <span className="cat__spacer" />
+                  {adding === entry.kind ? null : (
+                    <button
+                      type="button"
+                      className="btn cat__add"
+                      onClick={() => setAdding(entry.kind)}
+                    >
+                      <Plus />
+                      Add
+                    </button>
+                  )}
                 </header>
                 <p className="cat__blurb">{entry.blurb}</p>
                 <ul className="tool-list cat__tools">
                   {entry.sampleTools.slice(0, 4).map((tool) => (
-                    <li key={tool} className="mono">
-                      {tool}
-                    </li>
+                    <li key={tool}>{tool}</li>
                   ))}
                 </ul>
                 {adding === entry.kind ? (
                   <AddForm entry={entry} onDone={() => setAdding(null)} />
-                ) : (
-                  <button type="button" className="btn cat__add" onClick={() => setAdding(entry.kind)}>
-                    <Plus />
-                    Add
-                  </button>
-                )}
+                ) : null}
               </article>
             ))}
           </div>

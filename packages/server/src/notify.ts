@@ -1,0 +1,166 @@
+import type { Approval, Bot, Run } from '@harness/core';
+import type { EventBus } from './bus.js';
+import type { Store } from '@harness/store';
+
+/**
+ * Notifications.
+ *
+ * Phase 3's whole point is that a routine can fire while the laptop is shut --
+ * which is only useful if the one state that needs a human can reach one. That
+ * state is `needs_you`, and nothing else.
+ *
+ * Deliberately not a push-notification service. A webhook covers ntfy, Slack,
+ * Discord, Pushover, Home Assistant and anything else the user already carries
+ * on their phone, costs nothing to run, and needs no app store. When there is a
+ * real mobile client, it becomes another implementation of this interface.
+ */
+
+export interface Notification {
+  /** Short line, suitable for a lock screen. */
+  title: string;
+  body: string;
+  /** Deep link back into the workspace, when there is a public URL. */
+  url?: string;
+  /** `high` buzzes a phone; `low` does not. Only approvals are high. */
+  priority: 'high' | 'low';
+}
+
+export interface Notifier {
+  send(notification: Notification): Promise<void>;
+  readonly kind: string;
+}
+
+/** The default when nothing is configured: say it once, in the log. */
+export function consoleNotifier(): Notifier {
+  return {
+    kind: 'console',
+    async send(n) {
+      console.log(`[notify] ${n.priority === 'high' ? '!' : ' '} ${n.title} — ${n.body}`);
+    },
+  };
+}
+
+/**
+ * POST the notification as JSON.
+ *
+ * The payload carries both a flat shape (`title`, `message`, `priority`) and a
+ * `text` field, because that covers the two conventions almost every consumer
+ * uses -- ntfy and Pushover read the former, Slack and Discord the latter --
+ * without asking the user to configure a template.
+ */
+export function webhookNotifier(url: string, headers: Record<string, string> = {}): Notifier {
+  return {
+    kind: 'webhook',
+    async send(n) {
+      const text = n.url ? `${n.title}\n${n.body}\n${n.url}` : `${n.title}\n${n.body}`;
+      try {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...headers },
+          body: JSON.stringify({
+            title: n.title,
+            message: n.body,
+            body: n.body,
+            text,
+            content: text,
+            priority: n.priority === 'high' ? 5 : 2,
+            tags: n.priority === 'high' ? ['warning'] : ['information_source'],
+            ...(n.url ? { click: n.url, url: n.url } : {}),
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!response.ok) {
+          console.warn(`[notify] webhook returned ${response.status}`);
+        }
+      } catch (err) {
+        // A notification that fails must never take a run down with it.
+        console.warn(
+          `[notify] webhook failed: ${err instanceof Error ? err.message : 'unknown error'}`,
+        );
+      }
+    },
+  };
+}
+
+export function buildNotifier(opts: {
+  webhookUrl?: string;
+  webhookHeaders?: Record<string, string>;
+}): Notifier {
+  if (opts.webhookUrl) return webhookNotifier(opts.webhookUrl, opts.webhookHeaders ?? {});
+  return consoleNotifier();
+}
+
+/* ------------------------------------------------------------------ */
+/* Wiring                                                              */
+/* ------------------------------------------------------------------ */
+
+export interface NotifyOptions {
+  /** Base URL of the workspace, so a notification can link back to the thread. */
+  publicUrl?: string;
+  /**
+   * Do not send more than one notification per bot inside this window.
+   *
+   * A bot working through a task can raise several approvals in a minute. Five
+   * buzzes for one piece of work trains the user to ignore the sixth, which is
+   * the one that mattered.
+   */
+  coalesceMs?: number;
+  /** Also notify when a run fails. Off by default: failures are not urgent. */
+  onFailure?: boolean;
+}
+
+/**
+ * Subscribe the notifier to the events worth waking someone for.
+ *
+ * Returns an unsubscribe function.
+ */
+export function attachNotifier(
+  bus: EventBus,
+  store: Store,
+  notifier: Notifier,
+  opts: NotifyOptions = {},
+): () => void {
+  const coalesceMs = opts.coalesceMs ?? 60_000;
+  const lastSentByBot = new Map<string, number>();
+
+  const shouldSend = (botId: string): boolean => {
+    const now = Date.now();
+    const last = lastSentByBot.get(botId) ?? 0;
+    if (now - last < coalesceMs) return false;
+    lastSentByBot.set(botId, now);
+    return true;
+  };
+
+  const threadUrl = (threadId: string): string | undefined =>
+    opts.publicUrl ? `${opts.publicUrl.replace(/\/$/, '')}/?thread=${threadId}` : undefined;
+
+  return bus.onAny((event, data) => {
+    if (event === 'approval.requested') {
+      const { approval } = data as { approval: Approval };
+      if (!shouldSend(approval.botId)) return;
+      const bot: Bot | undefined = store.bots.get(approval.botId);
+      void notifier.send({
+        title: `${bot?.name ?? 'A bot'} needs a decision`,
+        body: approval.intention || `${approval.kind} — ${approval.target}`,
+        ...(threadUrl(approval.threadId) ? { url: threadUrl(approval.threadId)! } : {}),
+        priority: 'high',
+      });
+      return;
+    }
+
+    if (event === 'run.updated' && opts.onFailure) {
+      const { run } = data as { run: Run };
+      if (run.status !== 'failed' || !run.error) return;
+      // Failures are reported once per bot per window and never at high
+      // priority: a failed run is waiting patiently, not blocking.
+      if (!shouldSend(`fail:${run.botId}`)) return;
+      const bot = store.bots.get(run.botId);
+      void notifier.send({
+        title: `${bot?.name ?? 'A bot'} could not finish`,
+        body: run.error.slice(0, 160),
+        ...(threadUrl(run.threadId) ? { url: threadUrl(run.threadId)! } : {}),
+        priority: 'low',
+      });
+    }
+  });
+}

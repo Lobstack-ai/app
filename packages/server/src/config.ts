@@ -80,6 +80,41 @@ export interface ServerConfig {
   token: string;
   /** Extra browser origins allowed to connect. */
   allowedOrigins: string[];
+  /**
+   * Serve the built client from the daemon.
+   *
+   * This is what makes the container one URL rather than two deployments.
+   * Empty means API only, which is how the desktop shell runs it.
+   */
+  uiDir: string | null;
+  /** Public base URL, used to build links inside notifications. */
+  publicUrl: string | null;
+  /** POST notifications here. Works with ntfy, Slack, Discord, Pushover. */
+  notifyWebhook: string | null;
+  notifyHeaders: Record<string, string>;
+  notifyOnFailure: boolean;
+  /**
+   * True when the daemon is listening on something other than loopback.
+   * Tightens the socket: a token is then required on every connection.
+   */
+  remote: boolean;
+}
+
+function isLoopback(host: string): boolean {
+  return host === '127.0.0.1' || host === 'localhost' || host === '::1';
+}
+
+/** `KEY: value, OTHER: value` -> an object. For webhook auth headers. */
+function parseHeaders(raw: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const pair of raw.split(',')) {
+    const idx = pair.indexOf(':');
+    if (idx <= 0) continue;
+    const key = pair.slice(0, idx).trim();
+    const value = pair.slice(idx + 1).trim();
+    if (key && value) out[key] = value;
+  }
+  return out;
 }
 
 /** Read the daemon token, creating one on first run. */
@@ -109,6 +144,10 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
     flags.get(flag) ?? process.env[env] ?? fallback;
 
   const dataDir = pick('data-dir', 'HARNESS_DATA_DIR', defaultDataDir(product.dataDirName));
+  const host = pick('host', 'HARNESS_HOST', '127.0.0.1');
+  const uiDirRaw = pick('ui-dir', 'HARNESS_UI_DIR', '');
+  const publicUrl = pick('public-url', 'HARNESS_PUBLIC_URL', '');
+  const notifyWebhook = pick('notify-webhook', 'HARNESS_NOTIFY_WEBHOOK', '');
   const engineRaw = pick('engine', 'HARNESS_ENGINE', 'mock');
   if (engineRaw !== 'copilot' && engineRaw !== 'mock') {
     throw new Error(`Unknown engine "${engineRaw}". Use --engine=copilot or --engine=mock.`);
@@ -126,11 +165,17 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
     dbFile: pick('db', 'HARNESS_DB', join(dataDir, 'harness.db')),
     vaultFile: join(dataDir, 'vault.json'),
     sessionDir,
-    host: pick('host', 'HARNESS_HOST', '127.0.0.1'),
+    host,
     port: Number(pick('port', 'HARNESS_PORT', '8787')),
     engine: engineRaw,
     workDir,
     token: process.env.HARNESS_TOKEN ?? loadToken(dataDir),
+    uiDir: uiDirRaw ? resolve(uiDirRaw) : null,
+    publicUrl: publicUrl || null,
+    notifyWebhook: notifyWebhook || null,
+    notifyHeaders: parseHeaders(pick('notify-headers', 'HARNESS_NOTIFY_HEADERS', '')),
+    notifyOnFailure: pick('notify-on-failure', 'HARNESS_NOTIFY_ON_FAILURE', '') === 'true',
+    remote: !isLoopback(host),
     allowedOrigins: (process.env.HARNESS_ALLOWED_ORIGINS ?? '')
       .split(',')
       .map((o) => o.trim())

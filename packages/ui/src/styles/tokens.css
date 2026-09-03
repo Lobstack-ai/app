@@ -1,96 +1,120 @@
 /*
  * Design tokens.
  *
- * One rule: no component stylesheet ever writes a colour literal. Everything
- * below is defined three times -- once on bare :root (light), once under the
- * dark media query guarded so an explicit light choice wins, and once under an
- * explicit dark choice so the in-app toggle wins in both directions.
+ * Two rules:
+ *
+ * 1. No component stylesheet ever writes a colour literal. Every colour in the
+ *    product is one of the names below.
+ * 2. Dark is the design, not the inversion. The bare `:root` block IS dark, so
+ *    a client that never runs the media query still gets the intended product.
+ *    Light is a second, separately tuned palette -- a cool near-white with a
+ *    blue-grey cast -- declared under the light media query (guarded so an
+ *    explicit dark choice wins) and again under an explicit light choice.
  *
  * The accent is NOT defined here. It is written onto :root at runtime from
  * `product.accentColor` in the bootstrap payload, because the product identity
- * lives in exactly one file and this is not it. `--accent-fallback` only exists
- * so the first paint before bootstrap is not transparent.
+ * lives in exactly one file and this is not it. Everything the UI actually
+ * paints with is derived from it below with color-mix()/oklch(), so swapping
+ * that one hue moves the whole accent ramp with it and breaks nothing.
  */
 
 :root {
-  /* --- neutrals: a slight cool-green bias, never pure grey --- */
-  --bg: #f2f5f3;
-  --bg-rail: #eaeeec;
-  --surface: #ffffff;
-  --surface-raised: #ffffff;
-  --surface-sunken: #e7ecea;
-  --surface-quiet: #f7f9f8;
-  --surface-hover: #e2e8e5;
-  --surface-active: #d9e1dd;
+  color-scheme: dark;
 
-  --border: #dae1de;
-  --border-strong: #c3ccc7;
-  --border-quiet: #e6ebe9;
+  /* --- ground: deep ink, cool cast, never #000 --- */
+  --bg: #0e1216;
+  --bg-rail: #0a0d10;
+  --surface: #12171c;
+  --surface-raised: #171d23;
+  --surface-sunken: #0a0e11;
+  --surface-quiet: #10151a;
+  --surface-hover: #181f25;
+  --surface-active: #202830;
 
-  --text: #15201c;
-  --text-muted: #59665f;
-  --text-faint: #8a958f;
-  --text-inverse: #f4f7f6;
+  --border: #1f272f;
+  --border-strong: #303a44;
+  --border-quiet: #171e24;
 
-  /* --- accent: overwritten at runtime, see applyProduct() --- */
+  --text: #dbe2ea;
+  --text-muted: #8d99a6;
+  --text-faint: #5f6b78;
+
+  /* --- accent -------------------------------------------------------
+     `--accent` is the raw product hue. `--accent-key` is the one the UI
+     paints with: the same hue, moved to a lightness that works on THIS
+     ground. Everything else is mixed from the key, so a new product hue
+     brings its own hover, fill and rule with it.                       */
   --accent: var(--accent-fallback);
   --accent-fallback: #1d6b52;
-  --accent-fg: #ffffff;
-  --accent-quiet: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  --accent-line: color-mix(in srgb, var(--accent) 34%, var(--border));
+  --accent-key: color-mix(in oklab, var(--accent) 52%, #cdf3e0);
+  --accent-ink: #08110d;
+  /* `applyProduct()` writes --accent-fg at runtime from the raw accent. The UI
+     paints on --accent-key, which is a different lightness, so it reads
+     --accent-ink instead; the alias keeps the runtime value meaningful. */
+  --accent-fg: var(--accent-ink);
+  --accent-hover: color-mix(in oklab, var(--accent-key) 84%, #ffffff);
+  --accent-quiet: color-mix(in srgb, var(--accent-key) 14%, transparent);
+  --accent-wash: color-mix(in srgb, var(--accent-key) 8%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent-key) 34%, var(--border));
 
-  /* --- presence --- */
-  --presence-idle: #9aa5a0;
-  --presence-working: #1f9d63;
-  --presence-needs-you: #c4841a;
-  --presence-stuck: #c53f2f;
+  /* --- the only other saturated hues in the product --- */
+  --warn: #dfa640;
+  --danger: #d4695c;
+  --warn-quiet: color-mix(in srgb, var(--warn) 13%, transparent);
+  --danger-quiet: color-mix(in srgb, var(--danger) 13%, transparent);
 
-  /* --- semantic --- */
-  --ok: #1f8a58;
-  --warn: #b3780f;
-  --danger: #c03a2b;
-  --danger-quiet: color-mix(in srgb, var(--danger) 9%, var(--surface));
-  --info: #2b6ea8;
+  --presence-idle: #57626d;
+  --presence-working: var(--accent-key);
+  --presence-needs-you: var(--warn);
+  --presence-stuck: var(--danger);
 
-  --add-bg: color-mix(in srgb, var(--ok) 13%, var(--surface));
-  --add-text: #14603d;
-  --del-bg: color-mix(in srgb, var(--danger) 11%, var(--surface));
-  --del-text: #8f2c20;
+  /* The run meter's three tones. Named so each ground can tune them: a mix
+     against transparent washes out badly on a light surface. */
+  --meter-think: color-mix(in srgb, var(--accent-key) 26%, var(--surface-sunken));
+  --meter-tool: color-mix(in srgb, var(--accent-key) 62%, var(--surface-sunken));
+  --meter-message: var(--accent-key);
 
-  --chip-bg: var(--surface-sunken);
-  --chip-text: var(--text-muted);
+  --add-bg: color-mix(in srgb, var(--accent-key) 12%, transparent);
+  --add-text: color-mix(in oklab, var(--accent-key) 76%, var(--text));
+  --del-bg: color-mix(in srgb, var(--danger) 12%, transparent);
+  --del-text: color-mix(in oklab, var(--danger) 76%, var(--text));
 
-  --focus: color-mix(in srgb, var(--accent) 70%, #4a90d9);
-  --overlay: rgba(12, 20, 17, 0.34);
+  --focus: color-mix(in oklab, var(--accent-key) 70%, #ffffff);
+  --overlay: rgba(4, 7, 10, 0.62);
 
+  /* Elevation is a budget: the approval card and the composer, nothing else. */
   --shadow-lift:
-    0 1px 1px rgba(14, 26, 21, 0.04),
-    0 3px 8px -2px rgba(14, 26, 21, 0.1);
-  --shadow-drawer: -14px 0 40px -18px rgba(10, 20, 16, 0.4);
+    0 0 0 1px rgba(0, 0, 0, 0.3),
+    0 10px 26px -14px rgba(0, 0, 0, 0.9);
+  --shadow-drawer: -18px 0 46px -22px rgba(0, 0, 0, 0.85);
   --shadow-pop:
-    0 2px 4px rgba(14, 26, 21, 0.06),
-    0 18px 40px -12px rgba(14, 26, 21, 0.28);
+    0 0 0 1px rgba(0, 0, 0, 0.35),
+    0 26px 54px -20px rgba(0, 0, 0, 0.85);
 
-  /* --- type --- */
+  /* --- type ---------------------------------------------------------
+     Two faces. Inter Tight for prose and names; JetBrains Mono for every
+     piece of data, always tabular.                                     */
   --font-ui:
-    system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
-    sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+    "Inter Tight", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono:
+    "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  --fs-10: 10px;
-  --fs-11: 11px;
+  /* The whole scale. Nothing in the product uses a size that is not here. */
   --fs-12: 12px;
   --fs-13: 13px;
   --fs-14: 14px;
-  --fs-15: 15px;
-  --fs-17: 17px;
+  --fs-16: 16px;
   --fs-20: 20px;
-  --fs-26: 26px;
+  --fs-28: 28px;
 
-  --lh-tight: 1.25;
+  --lh-tight: 1.2;
   --lh-body: 1.55;
 
-  /* --- space / radius --- */
+  /* Uppercase mono labels: the product's status vocabulary. */
+  --track-label: 0.09em;
+  --track-mono: 0.01em;
+
+  /* --- space --- */
   --sp-1: 2px;
   --sp-2: 4px;
   --sp-3: 6px;
@@ -101,120 +125,147 @@
   --sp-8: 28px;
   --sp-9: 40px;
 
-  --r-sm: 4px;
-  --r-md: 6px;
-  --r-lg: 9px;
-  --r-pill: 999px;
+  /* --- radius budget: 2px, 3px, or nothing --- */
+  --r-1: 2px;
+  --r-2: 3px;
+  --r-pip: 50%;
 
-  --rail-w: 240px;
-  --drawer-w: 380px;
-  --measure: 74ch;
+  /* --- metrics --- */
+  --rail-w: 236px;
+  --drawer-w: 400px;
+  --measure: 78ch;
+  --gutter: 26px;
+  --row-h: 26px;
+
+  /* --- motion: one duration, one curve, and almost nothing uses them --- */
+  --dur: 120ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --bg: #0e1210;
-    --bg-rail: #0b0f0d;
-    --surface: #151a18;
-    --surface-raised: #1a201d;
-    --surface-sunken: #111614;
-    --surface-quiet: #131816;
-    --surface-hover: #1e2522;
-    --surface-active: #26302c;
-
-    --border: #26302c;
-    --border-strong: #37433e;
-    --border-quiet: #1d2421;
-
-    --text: #e4ebe8;
-    --text-muted: #97a49e;
-    --text-faint: #6b7873;
-    --text-inverse: #0e1210;
-
-    --accent-fg: #ffffff;
-    --accent-quiet: color-mix(in srgb, var(--accent) 20%, var(--surface));
-    --accent-line: color-mix(in srgb, var(--accent) 44%, var(--border));
-
-    --presence-idle: #6d7a74;
-    --presence-working: #3fc182;
-    --presence-needs-you: #e0a63c;
-    --presence-stuck: #e8695a;
-
-    --ok: #3fbb80;
-    --warn: #dda23c;
-    --danger: #e8695a;
-    --danger-quiet: color-mix(in srgb, var(--danger) 15%, var(--surface));
-    --info: #6aa9dd;
-
-    --add-bg: color-mix(in srgb, var(--ok) 16%, var(--surface));
-    --add-text: #96e3bd;
-    --del-bg: color-mix(in srgb, var(--danger) 16%, var(--surface));
-    --del-text: #f3aaa0;
-
-    --chip-bg: #1e2622;
-    --chip-text: var(--text-muted);
-
-    --overlay: rgba(0, 0, 0, 0.55);
-
-    --shadow-lift:
-      0 1px 0 rgba(255, 255, 255, 0.03) inset,
-      0 6px 18px -10px rgba(0, 0, 0, 0.8);
-    --shadow-drawer: -14px 0 44px -18px rgba(0, 0, 0, 0.75);
-    --shadow-pop:
-      0 1px 0 rgba(255, 255, 255, 0.04) inset,
-      0 24px 50px -16px rgba(0, 0, 0, 0.8);
+/*
+ * Relative colour keeps the hue exactly and only moves lightness/chroma, which
+ * is what makes an arbitrary `product.accentColor` land in the right place on
+ * each ground. The color-mix above is the fallback for engines without it.
+ */
+@supports (color: oklch(from #123456 l c h)) {
+  :root {
+    --accent-key: oklch(from var(--accent) 0.78 calc(c * 1.3) h);
+    --accent-hover: oklch(from var(--accent) 0.86 calc(c * 1.15) h);
   }
 }
 
-:root[data-theme='dark'] {
-  --bg: #0e1210;
-  --bg-rail: #0b0f0d;
-  --surface: #151a18;
-  --surface-raised: #1a201d;
-  --surface-sunken: #111614;
-  --surface-quiet: #131816;
-  --surface-hover: #1e2522;
-  --surface-active: #26302c;
+/* ------------------------------------------------------------------ */
+/* Light: a second design, not an inversion.                           */
+/* ------------------------------------------------------------------ */
 
-  --border: #26302c;
-  --border-strong: #37433e;
-  --border-quiet: #1d2421;
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    color-scheme: light;
 
-  --text: #e4ebe8;
-  --text-muted: #97a49e;
-  --text-faint: #6b7873;
-  --text-inverse: #0e1210;
+    --bg: #f3f5f8;
+    --bg-rail: #eaeef3;
+    --surface: #f8fafc;
+    --surface-raised: #ffffff;
+    --surface-sunken: #e6eaf1;
+    --surface-quiet: #edf0f5;
+    --surface-hover: #e6ebf1;
+    --surface-active: #dce2ea;
 
-  --accent-fg: #ffffff;
-  --accent-quiet: color-mix(in srgb, var(--accent) 20%, var(--surface));
-  --accent-line: color-mix(in srgb, var(--accent) 44%, var(--border));
+    --border: #dbe1e9;
+    --border-strong: #bcc5d0;
+    --border-quiet: #e7ebf1;
 
-  --presence-idle: #6d7a74;
-  --presence-working: #3fc182;
-  --presence-needs-you: #e0a63c;
-  --presence-stuck: #e8695a;
+    --text: #101519;
+    --text-muted: #545f6b;
+    --text-faint: #79848f;
 
-  --ok: #3fbb80;
-  --warn: #dda23c;
-  --danger: #e8695a;
-  --danger-quiet: color-mix(in srgb, var(--danger) 15%, var(--surface));
-  --info: #6aa9dd;
+    --accent-key: color-mix(in oklab, var(--accent) 94%, #0b1a14);
+    --accent-ink: #ffffff;
+    --accent-hover: color-mix(in oklab, var(--accent) 82%, #000000);
+    --accent-quiet: color-mix(in srgb, var(--accent-key) 9%, transparent);
+    --accent-wash: color-mix(in srgb, var(--accent-key) 5%, transparent);
 
-  --add-bg: color-mix(in srgb, var(--ok) 16%, var(--surface));
-  --add-text: #96e3bd;
-  --del-bg: color-mix(in srgb, var(--danger) 16%, var(--surface));
-  --del-text: #f3aaa0;
+    --warn: #9a6a0b;
+    --danger: #b0463a;
+    --presence-idle: #98a2ae;
 
-  --chip-bg: #1e2622;
-  --chip-text: var(--text-muted);
+    --meter-think: color-mix(in srgb, var(--accent-key) 22%, var(--surface-sunken));
+    --meter-tool: color-mix(in srgb, var(--accent-key) 58%, var(--surface-sunken));
 
-  --overlay: rgba(0, 0, 0, 0.55);
+    --add-text: color-mix(in oklab, var(--accent-key) 78%, #000000);
+    --del-text: color-mix(in oklab, var(--danger) 82%, #000000);
+
+    --focus: color-mix(in oklab, var(--accent-key) 72%, #000000);
+    --overlay: rgba(18, 26, 34, 0.28);
+
+    --shadow-lift:
+      0 1px 1px rgba(20, 30, 40, 0.05),
+      0 8px 22px -12px rgba(20, 30, 40, 0.28);
+    --shadow-drawer: -18px 0 44px -24px rgba(20, 30, 40, 0.34);
+    --shadow-pop:
+      0 1px 2px rgba(20, 30, 40, 0.07),
+      0 22px 46px -18px rgba(20, 30, 40, 0.3);
+  }
+
+  @supports (color: oklch(from #123456 l c h)) {
+    :root:not([data-theme='dark']) {
+      --accent-key: oklch(from var(--accent) 0.44 calc(c * 1.05) h);
+      --accent-hover: oklch(from var(--accent) 0.36 calc(c * 1.05) h);
+    }
+  }
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #f3f5f8;
+  --bg-rail: #eaeef3;
+  --surface: #f8fafc;
+  --surface-raised: #ffffff;
+  --surface-sunken: #e6eaf1;
+  --surface-quiet: #edf0f5;
+  --surface-hover: #e6ebf1;
+  --surface-active: #dce2ea;
+
+  --border: #dbe1e9;
+  --border-strong: #bcc5d0;
+  --border-quiet: #e7ebf1;
+
+  --text: #101519;
+  --text-muted: #545f6b;
+  --text-faint: #79848f;
+
+  --accent-key: color-mix(in oklab, var(--accent) 94%, #0b1a14);
+  --accent-ink: #ffffff;
+  --accent-hover: color-mix(in oklab, var(--accent) 82%, #000000);
+  --accent-quiet: color-mix(in srgb, var(--accent-key) 9%, transparent);
+  --accent-wash: color-mix(in srgb, var(--accent-key) 5%, transparent);
+
+  --warn: #9a6a0b;
+  --danger: #b0463a;
+  --presence-idle: #98a2ae;
+
+  --meter-think: color-mix(in srgb, var(--accent-key) 22%, var(--surface-sunken));
+  --meter-tool: color-mix(in srgb, var(--accent-key) 58%, var(--surface-sunken));
+
+  --add-text: color-mix(in oklab, var(--accent-key) 78%, #000000);
+  --del-text: color-mix(in oklab, var(--danger) 82%, #000000);
+
+  --focus: color-mix(in oklab, var(--accent-key) 72%, #000000);
+  --overlay: rgba(18, 26, 34, 0.28);
 
   --shadow-lift:
-    0 1px 0 rgba(255, 255, 255, 0.03) inset,
-    0 6px 18px -10px rgba(0, 0, 0, 0.8);
-  --shadow-drawer: -14px 0 44px -18px rgba(0, 0, 0, 0.75);
+    0 1px 1px rgba(20, 30, 40, 0.05),
+    0 8px 22px -12px rgba(20, 30, 40, 0.28);
+  --shadow-drawer: -18px 0 44px -24px rgba(20, 30, 40, 0.34);
   --shadow-pop:
-    0 1px 0 rgba(255, 255, 255, 0.04) inset,
-    0 24px 50px -16px rgba(0, 0, 0, 0.8);
+    0 1px 2px rgba(20, 30, 40, 0.07),
+    0 22px 46px -18px rgba(20, 30, 40, 0.3);
+}
+
+@supports (color: oklch(from #123456 l c h)) {
+  :root[data-theme='light'] {
+    --accent-key: oklch(from var(--accent) 0.44 calc(c * 1.05) h);
+    --accent-hover: oklch(from var(--accent) 0.36 calc(c * 1.05) h);
+  }
 }

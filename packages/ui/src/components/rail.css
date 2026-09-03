@@ -2,6 +2,9 @@
  * The rail is the home screen. Everything in it answers one question: who needs
  * me? So the badge and the pip are the only things allowed to carry colour, and
  * the rest of the column is deliberately quiet.
+ *
+ * No card, no pill, no fill except on the active row. The rail is separated
+ * from the thread by exactly one hairline.
  */
 
 .rail {
@@ -18,66 +21,79 @@
   display: flex;
   align-items: center;
   gap: var(--sp-4);
-  padding: var(--sp-5) var(--sp-5) var(--sp-4);
+  height: 38px;
+  flex: none;
+  padding: 0 var(--sp-5);
+  border-bottom: 1px solid var(--border);
 }
 
-/* Where a logo would go. A plain rounded square with the product initial. */
+/* Where a logo would go. A hard-edged accent square with the product initial. */
 .mark {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--r-md);
-  background: var(--accent);
-  color: var(--accent-fg);
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-1);
+  background: var(--accent-key);
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
   font-size: var(--fs-12);
-  font-weight: 650;
-  letter-spacing: 0.02em;
+  font-weight: 700;
+  line-height: 1;
   flex: none;
 }
 
 .rail-head__name {
+  flex: 1;
+  min-width: 0;
   font-size: var(--fs-13);
   font-weight: 600;
-  letter-spacing: -0.005em;
+  letter-spacing: -0.012em;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.rail-head__key {
+  flex: none;
+  color: var(--text-faint);
+  opacity: 0.75;
+}
+
 .rail-conn {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  margin: 0 var(--sp-4) var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--r-md);
-  font-size: var(--fs-11);
+  padding: var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--border-quiet);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  letter-spacing: var(--track-label);
   text-align: left;
-  border: 1px solid transparent;
 }
 
 .rail-conn--wait {
-  background: color-mix(in srgb, var(--presence-needs-you) 14%, transparent);
-  color: var(--presence-needs-you);
+  color: var(--warn);
+  background: var(--warn-quiet);
 }
 
 .rail-conn--bad {
-  background: color-mix(in srgb, var(--danger) 14%, transparent);
   color: var(--danger);
+  background: var(--danger-quiet);
 }
 
 .rail-conn__dot {
   width: 6px;
   height: 6px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-pip);
   background: currentColor;
   flex: none;
 }
 
 .rail-conn__cta {
   margin-left: auto;
+  letter-spacing: 0;
   text-decoration: underline;
   text-underline-offset: 2px;
   opacity: 0.8;
@@ -90,32 +106,36 @@
 }
 
 .rail-section {
-  padding: var(--sp-3) var(--sp-4) var(--sp-5);
+  padding: var(--sp-5) var(--sp-5) var(--sp-3);
 }
 
 .rail-section__title {
-  padding: 0 var(--sp-4) var(--sp-3);
+  margin-bottom: var(--sp-3);
 }
 
 .rail-empty {
   margin: 0;
-  padding: 0 var(--sp-4);
   font-size: var(--fs-12);
   color: var(--text-faint);
 }
 
+/*
+ * 24px rows. Fifteen bots fit above the fold, which is the whole point of a
+ * rail you keep open all day.
+ */
 .rail-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--sp-4);
   width: 100%;
-  height: 28px;
-  padding: 0 var(--sp-4);
-  border-radius: var(--r-md);
+  height: 24px;
+  padding: 0 var(--sp-3) 0 var(--sp-4);
+  border-radius: var(--r-1);
   color: var(--text-muted);
   font-size: var(--fs-13);
   text-align: left;
-  transition: background 80ms ease, color 80ms ease;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 
 .rail-row:hover {
@@ -123,10 +143,21 @@
   color: var(--text);
 }
 
+/* The active row is marked by a rule, not by a filled capsule. */
 .rail-row.is-active {
   background: var(--surface-active);
   color: var(--text);
-  font-weight: 550;
+  font-weight: 500;
+}
+
+.rail-row.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 3px;
+  bottom: 3px;
+  width: 2px;
+  background: var(--accent-key);
 }
 
 .rail-row__name {
@@ -140,35 +171,40 @@
 .rail-row__glyph {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   color: var(--text-faint);
   flex: none;
 }
 
 .rail-row.is-active .rail-row__glyph {
-  color: var(--text-muted);
+  color: var(--accent-key);
 }
 
 .rail-add {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
   width: 100%;
-  padding: var(--sp-3) var(--sp-4);
+  height: 22px;
   margin-top: var(--sp-2);
-  border-radius: var(--r-md);
   color: var(--text-faint);
+  font-family: var(--font-mono);
   font-size: var(--fs-12);
+  letter-spacing: var(--track-mono);
   text-align: left;
+  transition: color var(--dur) var(--ease);
 }
 
 .rail-add:hover {
-  background: var(--surface-hover);
-  color: var(--text);
+  color: var(--accent-key);
 }
 
 .rail-foot {
+  flex: none;
   border-top: 1px solid var(--border);
-  padding: var(--sp-4);
+  padding: var(--sp-4) var(--sp-5);
+  padding-bottom: max(var(--sp-4), env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -182,12 +218,13 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  border-radius: var(--r-md);
+  border-radius: var(--r-1);
   background: var(--surface-sunken);
   border: 1px solid var(--border);
   color: var(--text-muted);
-  font-weight: 600;
-  letter-spacing: 0.01em;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  letter-spacing: 0;
   text-transform: uppercase;
   line-height: 1;
 }
@@ -197,9 +234,9 @@
 }
 
 .pip {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--r-pill);
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pip);
   flex: none;
   background: var(--presence-idle);
 }
@@ -210,7 +247,7 @@
 
 .pip--working {
   background: var(--presence-working);
-  animation: pip-pulse 2.4s ease-in-out infinite;
+  animation: pip-pulse 2s ease-in-out infinite;
 }
 
 .pip--needs_you {
@@ -219,18 +256,6 @@
 
 .pip--stuck {
   background: var(--presence-stuck);
-}
-
-@keyframes pip-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--presence-working) 55%, transparent);
-    opacity: 1;
-  }
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--presence-working) 0%, transparent);
-    opacity: 0.55;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -242,22 +267,55 @@
 .badge {
   display: inline-grid;
   place-items: center;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 5px;
-  border-radius: var(--r-pill);
-  background: var(--surface-sunken);
+  min-width: 16px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--r-1);
   border: 1px solid var(--border-strong);
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: var(--fs-10);
-  font-weight: 600;
+  font-size: var(--fs-12);
+  line-height: 1;
   flex: none;
 }
 
 .badge--loud {
-  background: color-mix(in srgb, var(--presence-needs-you) 20%, transparent);
-  border-color: color-mix(in srgb, var(--presence-needs-you) 45%, transparent);
-  color: var(--presence-needs-you);
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+  background: var(--warn-quiet);
+  color: var(--warn);
+}
+
+/* ---------------------------------------------------------------- */
+/* Phone: the rail is a slide-over                                   */
+/* ---------------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  .rail {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 80;
+    width: min(284px, 84vw);
+    min-width: 0;
+    padding-top: env(safe-area-inset-top);
+    transform: translateX(-100%);
+    transition: transform var(--dur) var(--ease);
+    box-shadow: var(--shadow-drawer);
+  }
+
+  .app.is-nav-open .rail {
+    transform: none;
+  }
+
+  .rail-row {
+    height: 36px;
+    font-size: var(--fs-14);
+  }
+
+  .rail-add {
+    height: 32px;
+    font-size: var(--fs-13);
+  }
 }

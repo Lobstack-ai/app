@@ -17,10 +17,16 @@ function Bars({
         <li key={row.key} className="bar">
           <span className="bar__label">{row.label}</span>
           <span className="bar__track">
-            <span className="bar__fill" style={{ width: `${Math.max(1.5, (row.usd / max) * 100)}%` }} />
+            <span
+              className="bar__fill"
+              style={{ width: `${Math.max(1.5, (row.usd / max) * 100)}%` }}
+            />
           </span>
           <span className="bar__note">{row.note}</span>
-          <span className="bar__usd num">{formatUsd(row.usd)}</span>
+          <span className="bar__pct">
+            {total > 0 ? `${Math.round((row.usd / total) * 100)}%` : '—'}
+          </span>
+          <span className="bar__usd">{formatUsd(row.usd)}</span>
         </li>
       ))}
     </ul>
@@ -58,8 +64,8 @@ export function Spend(): JSX.Element {
 
       <div className="page__body">
         <section className="total">
-          <span className="total__usd num">{formatUsd(spend.totalUsd)}</span>
-          <span className="total__credits num">{usdToCredits(spend.totalUsd)} credits</span>
+          <span className="total__usd">{formatUsd(spend.totalUsd)}</span>
+          <span className="total__credits">{usdToCredits(spend.totalUsd)} credits</span>
         </section>
 
         <section className="block">

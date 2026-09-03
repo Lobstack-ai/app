@@ -174,3 +174,10 @@ export const Bot = (p: Props): JSX.Element => (
     <path d="M8 2.2V5M5.8 8.4v.8M10.2 8.4v.8M6.2 11h3.6" />
   </Svg>
 );
+
+/** The phone navigation toggle. */
+export const Menu = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+  </Svg>
+);

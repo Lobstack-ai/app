@@ -18,7 +18,10 @@
     "seed": "pnpm --filter @harness/server seed",
     "tauri": "pnpm --filter @harness/desktop tauri",
     "smoke": "node scripts/smoke.mjs",
-    "sync-product": "node scripts/sync-product.mjs"
+    "sync-product": "node scripts/sync-product.mjs",
+    "signin": "pnpm --filter @harness/browser signin --",
+    "docker:build": "docker build -t agent-harness .",
+    "docker:up": "docker compose up -d --build"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

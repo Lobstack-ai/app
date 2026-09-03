@@ -1,35 +1,43 @@
+/*
+ * The composer. The second and last element with elevation, because it is the
+ * other place the product asks you to act.
+ */
+
 .composer {
   position: relative;
+  flex: none;
   padding: var(--sp-5) var(--sp-7) var(--sp-6);
   border-top: 1px solid var(--border);
   background: var(--bg);
 }
 
 .composer__box {
-  max-width: 940px;
+  max-width: 980px;
   margin: 0 auto;
   border: 1px solid var(--border-strong);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-  transition: border-color 100ms ease;
+  border-radius: var(--r-2);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-lift);
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 
 .composer__box:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-quiet);
+  border-color: var(--accent-key);
+  box-shadow: var(--shadow-lift), 0 0 0 1px var(--accent-key);
 }
 
 .composer__box.is-blocked {
   background: var(--surface-quiet);
   border-color: var(--border);
+  box-shadow: none;
 }
 
 .composer__input {
   display: block;
   width: 100%;
-  min-height: 40px;
+  min-height: 38px;
   max-height: 138px;
-  padding: var(--sp-5) var(--sp-5) var(--sp-3);
+  padding: var(--sp-4) var(--sp-5) var(--sp-2);
   border: none;
   background: none;
   color: var(--text);
@@ -52,22 +60,22 @@
 
 .composer__hint {
   flex: 1;
-  font-size: var(--fs-11);
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  letter-spacing: var(--track-mono);
   color: var(--text-faint);
-}
-
-.composer__hint kbd {
-  padding: 0 3px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: var(--surface-sunken);
-  font-size: var(--fs-10);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .composer__blocked {
-  max-width: 940px;
+  max-width: 980px;
   margin: var(--sp-4) auto 0;
-  font-size: var(--fs-11);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  line-height: 1.45;
   color: var(--warn);
 }
 
@@ -85,7 +93,7 @@
   padding: var(--sp-2);
   list-style: none;
   border: 1px solid var(--border-strong);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-2);
   background: var(--surface-raised);
   box-shadow: var(--shadow-pop);
   z-index: 20;
@@ -96,10 +104,11 @@
   align-items: center;
   gap: var(--sp-4);
   width: 100%;
-  padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--r-md);
+  height: 26px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-1);
   text-align: left;
-  font-size: var(--fs-12);
+  font-size: var(--fs-13);
 }
 
 .mentions__row.is-active,
@@ -108,13 +117,41 @@
 }
 
 .mentions__name {
-  font-weight: 550;
+  font-weight: 500;
   flex: none;
 }
 
 .mentions__role {
+  min-width: 0;
   color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- */
+/* Phone: the composer stays reachable above the keyboard            */
+/* ---------------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  .composer {
+    padding: var(--sp-4) var(--sp-4);
+    padding-bottom: max(var(--sp-4), env(safe-area-inset-bottom));
+  }
+
+  .composer__input {
+    font-size: var(--fs-16); /* iOS zooms the page for anything smaller. */
+    padding: var(--sp-4);
+  }
+
+  .composer__hint {
+    display: none;
+  }
+
+  .composer__foot {
+    padding: 0 var(--sp-3) var(--sp-3);
+    justify-content: flex-end;
+  }
 }

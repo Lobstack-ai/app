@@ -27,12 +27,34 @@ const MAX_ATTEMPTS = 12;
  * Query param wins so a developer can point a built UI at another daemon
  * without a rebuild; then the build-time env var; then the local default.
  */
-export function resolveDaemonUrl(search = globalThis.location?.search ?? ''): string {
-  const fromQuery = new URLSearchParams(search).get('daemon');
-  if (fromQuery) return fromQuery;
-  const fromEnv = import.meta.env?.VITE_DAEMON_URL;
-  if (typeof fromEnv === 'string' && fromEnv) return fromEnv;
-  return DEFAULT_URL;
+export function resolveDaemonUrl(
+  search = globalThis.location?.search ?? '',
+  origin = globalThis.location?.origin ?? '',
+): string {
+  const params = new URLSearchParams(search);
+
+  const base = (() => {
+    const fromQuery = params.get('daemon');
+    if (fromQuery) return fromQuery;
+    const fromEnv = import.meta.env?.VITE_DAEMON_URL;
+    if (typeof fromEnv === 'string' && fromEnv) return fromEnv;
+
+    // Served by the daemon itself (the containerised deployment): the socket
+    // is on this same origin, so derive it rather than assuming localhost.
+    // A page opened from a file or a dev server keeps the local default.
+    if (origin.startsWith('http') && !origin.includes(':5173') && !origin.includes(':4173')) {
+      return origin.replace(/^http/, 'ws');
+    }
+    return DEFAULT_URL;
+  })();
+
+  // A remote daemon requires a token on every connection, and the only place
+  // the client can get one is the URL the user opened. Carry it across.
+  const token = params.get('token');
+  if (!token) return base;
+  const url = new URL(base);
+  url.searchParams.set('token', token);
+  return url.toString();
 }
 
 interface Pending {

@@ -1,63 +1,78 @@
 /*
  * The centre pane.
  *
- * Message rows are not cards: they carry no border, no shadow and no fill
- * beyond the human bubble, so the two things that do lift -- the run card and
- * the approval card -- read as the only objects on the page.
+ * Nothing here is a card. Messages are rows on one grid separated by air; the
+ * run is a log block with a left rule; the only object that lifts off the page
+ * is the pending approval, because it is the only one asking for a decision.
  */
 
 .thread-head {
   display: flex;
-  align-items: flex-start;
-  gap: var(--sp-5);
-  padding: var(--sp-5) var(--sp-7);
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
-}
-
-.thread-head__main {
-  flex: 1;
-  min-width: 0;
-}
-
-.thread-head__title {
-  margin: 0;
-  font-size: var(--fs-15);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: var(--lh-tight);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.thread-head__title--untitled {
-  color: var(--text-muted);
-  font-weight: 500;
-}
-
-.thread-head__meta {
-  display: flex;
   align-items: center;
   gap: var(--sp-4);
-  margin-top: var(--sp-2);
-  font-size: var(--fs-12);
-  color: var(--text-muted);
+  flex: none;
+  height: 38px;
+  padding: 0 var(--sp-5) 0 var(--sp-6);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
 }
 
 .thread-head__bot {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-3);
-  color: var(--text-muted);
-  border-radius: var(--r-sm);
+  flex: none;
+  height: 22px;
+  padding: 0 var(--sp-3) 0 0;
+  border-radius: var(--r-1);
+  color: var(--text);
+  font-size: var(--fs-13);
+  font-weight: 500;
+  transition: color var(--dur) var(--ease);
 }
 
 .thread-head__bot:hover {
-  color: var(--text);
+  color: var(--accent-key);
+}
+
+.thread-head__div {
+  width: 1px;
+  height: 14px;
+  background: var(--border);
+  flex: none;
+}
+
+.thread-head__title {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--fs-13);
+  font-weight: 400;
+  letter-spacing: -0.005em;
+  color: var(--text-muted);
+  line-height: var(--lh-tight);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-head__title.is-untitled {
+  color: var(--text-faint);
+  font-style: italic;
 }
 
 .thread-head__channel {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--text-faint);
+}
+
+.thread-head__spacer {
+  flex: 1;
+}
+
+.thread-head__save {
+  flex: none;
   color: var(--text-faint);
 }
 
@@ -69,18 +84,19 @@
 
 .save-routine .field {
   width: 220px;
-  height: 30px;
+  height: 26px;
   padding: 0 var(--sp-4);
 }
 
 .thread-scroll {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--sp-6) 0 var(--sp-7);
 }
 
 .thread-list {
-  max-width: 940px;
+  max-width: 980px;
   margin: 0 auto;
   padding: 0 var(--sp-7);
 }
@@ -93,31 +109,32 @@
 /* Messages                                                          */
 /* ---------------------------------------------------------------- */
 
-.msg--human {
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  gap: var(--sp-4);
-}
-
-.msg--human__body {
-  max-width: min(62ch, 78%);
-  padding: var(--sp-4) var(--sp-5);
-  border-radius: var(--r-lg);
-  background: var(--surface-sunken);
-  border: 1px solid var(--border-quiet);
-  font-size: var(--fs-14);
-}
-
-.msg--bot {
+.msg {
   display: flex;
   gap: var(--sp-5);
 }
 
 .msg__gutter {
-  width: 24px;
+  width: var(--gutter);
   flex: none;
+  display: flex;
+  justify-content: flex-start;
   padding-top: 1px;
+}
+
+/* The human turn is marked by an accent caret, not by a bubble on the right. */
+.msg__you {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-1);
+  background: var(--accent-quiet);
+  color: var(--accent-key);
+  font-family: var(--font-mono);
+  font-size: var(--fs-14);
+  line-height: 1;
 }
 
 .msg__main {
@@ -127,36 +144,49 @@
 
 .msg__head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--sp-4);
-  margin-bottom: var(--sp-2);
+  height: 20px;
+  margin-bottom: var(--sp-1);
 }
 
 .msg__author {
   font-size: var(--fs-13);
-  font-weight: 650;
-  letter-spacing: -0.005em;
+  font-weight: 600;
+  letter-spacing: -0.008em;
+}
+
+.msg--human .msg__author {
+  color: var(--text-muted);
+  font-weight: 500;
 }
 
 .msg__time {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--fs-11);
+  font-size: var(--fs-12);
   color: var(--text-faint);
 }
 
-.msg--human .msg__time {
-  padding-bottom: var(--sp-3);
+/* A system notice is a labelled rule, not a centred sentence. */
+.msg--system {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-4);
+  padding: var(--sp-2) 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--text-faint);
 }
 
-.msg--system {
-  text-align: center;
-  padding: var(--sp-3) 0;
+.msg--system__tag {
+  flex: none;
+  width: calc(var(--gutter) + var(--sp-5) + 20px);
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+  text-align: right;
 }
 
 .msg--system__text {
-  font-size: var(--fs-11);
-  color: var(--text-faint);
+  min-width: 0;
 }
 
 .msg__thinking {
@@ -165,7 +195,9 @@
   gap: var(--sp-4);
   margin: 0;
   color: var(--text-faint);
-  font-size: var(--fs-13);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  letter-spacing: var(--track-mono);
 }
 
 .dots {
@@ -174,10 +206,10 @@
 }
 
 .dots i {
-  width: 4px;
-  height: 4px;
-  border-radius: var(--r-pill);
-  background: currentColor;
+  width: 3px;
+  height: 3px;
+  border-radius: var(--r-pip);
+  background: var(--accent-key);
   animation: dot 1.2s ease-in-out infinite;
 }
 
@@ -192,7 +224,7 @@
 @keyframes dot {
   0%,
   100% {
-    opacity: 0.25;
+    opacity: 0.2;
   }
   50% {
     opacity: 1;
@@ -230,42 +262,43 @@
 .prose h6 {
   margin: var(--sp-6) 0 var(--sp-3);
   font-size: var(--fs-14);
-  font-weight: 650;
-  letter-spacing: -0.005em;
+  font-weight: 600;
+  letter-spacing: -0.008em;
 }
 
 .prose h1 {
-  font-size: var(--fs-17);
+  font-size: var(--fs-16);
 }
 
 .prose ul,
 .prose ol {
   margin: 0 0 var(--sp-5);
-  padding-left: 1.35em;
+  padding-left: 1.3em;
 }
 
 .prose li {
-  margin-bottom: var(--sp-2);
+  margin-bottom: var(--sp-1);
 }
 
 .prose li::marker {
   color: var(--text-faint);
+  font-family: var(--font-mono);
 }
 
 .prose code {
-  padding: 1px 4px;
-  border-radius: var(--r-sm);
+  padding: 0 3px;
+  border-radius: var(--r-1);
   background: var(--surface-sunken);
   border: 1px solid var(--border-quiet);
-  font-size: 0.9em;
+  font-size: var(--fs-12);
 }
 
 .prose pre {
   margin: 0 0 var(--sp-5);
-  padding: var(--sp-5);
-  border-radius: var(--r-md);
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--r-1);
+  border-left: 2px solid var(--border-strong);
   background: var(--surface-sunken);
-  border: 1px solid var(--border-quiet);
   overflow-x: auto;
   line-height: 1.5;
 }
@@ -274,28 +307,75 @@
   padding: 0;
   border: none;
   background: none;
-  font-size: var(--fs-12);
 }
 
 .prose strong {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .prose a {
-  color: var(--accent);
+  color: var(--accent-key);
+}
+
+.prose blockquote {
+  margin: 0 0 var(--sp-5);
+  padding-left: var(--sp-5);
+  border-left: 2px solid var(--border);
+  color: var(--text-muted);
 }
 
 /* A shared code block for panes outside prose. */
 .code {
   margin: 0;
-  padding: var(--sp-4) var(--sp-5);
-  border-radius: var(--r-md);
-  background: var(--surface-sunken);
+  padding: var(--sp-4);
+  border-radius: var(--r-1);
+  background: var(--surface-quiet);
   border: 1px solid var(--border-quiet);
   font-family: var(--font-mono);
-  font-size: var(--fs-11);
-  line-height: 1.55;
+  font-size: var(--fs-12);
+  line-height: 1.5;
   overflow-x: auto;
   white-space: pre;
   color: var(--text-muted);
+}
+
+/* ---------------------------------------------------------------- */
+/* Phone                                                             */
+/* ---------------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  .thread-head {
+    height: 36px;
+    padding: 0 var(--sp-4);
+    gap: var(--sp-3);
+  }
+
+  .thread-head__title,
+  .thread-head__div {
+    display: none;
+  }
+
+  .thread-head__save-text {
+    display: none;
+  }
+
+  .thread-list {
+    padding: 0 var(--sp-5);
+  }
+
+  .thread-scroll {
+    padding-top: var(--sp-5);
+  }
+
+  .msg {
+    gap: var(--sp-4);
+  }
+
+  .msg--system__tag {
+    width: auto;
+  }
+
+  .save-routine .field {
+    width: 130px;
+  }
 }

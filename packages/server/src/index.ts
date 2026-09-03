@@ -10,3 +10,12 @@ export { openFileVault, memoryVault, redact, redactValue, type SecretVault } fro
 export { seedIfEmpty } from './seed.js';
 export { dispatch, handlers, type RpcDeps } from './rpc.js';
 export { startWsServer, type RunningServer } from './wsServer.js';
+export { createHttpServer, type HttpServerOptions } from './httpServer.js';
+export {
+  attachNotifier,
+  buildNotifier,
+  consoleNotifier,
+  webhookNotifier,
+  type Notifier,
+  type Notification,
+} from './notify.js';

@@ -1,3 +1,4 @@
+import type { Server as HttpServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
   ErrorCodes,
@@ -30,6 +31,22 @@ export interface WsServerOptions {
   token?: string;
   /** Extra browser origins allowed to connect, beyond the built-in dev ones. */
   allowedOrigins?: string[];
+  /**
+   * Share a port with the HTTP server instead of binding one.
+   *
+   * This is what makes the containerised deployment one URL: the client is
+   * served from the same origin it then opens a socket back to.
+   */
+  httpServer?: HttpServer;
+  /**
+   * Require the token even from an allowed browser origin.
+   *
+   * On loopback, an origin check is enough: the only pages that can reach the
+   * socket are ones already running on this machine. Once the daemon is
+   * listening on a network interface, "a browser at the right origin" is
+   * anybody on the internet, so the token becomes mandatory.
+   */
+  requireToken?: boolean;
 }
 
 /**
@@ -68,8 +85,9 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
   const allowedOrigins = new Set([...DEFAULT_ALLOWED_ORIGINS, ...(opts.allowedOrigins ?? [])]);
 
   const wss = new WebSocketServer({
-    host: opts.host,
-    port: opts.port,
+    ...(opts.httpServer
+      ? { server: opts.httpServer }
+      : { host: opts.host, port: opts.port }),
     verifyClient: ({ origin, req }, done) => {
       // Two ways in, and a caller needs one of them.
       //
@@ -90,6 +108,18 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
         req.headers['x-harness-token'] ??
         bearer(req.headers.authorization);
       const tokenAllowed = Boolean(opts.token) && presented === opts.token;
+
+      // On a network interface the token is required outright; the origin
+      // check only narrows which browsers may present it.
+      if (opts.requireToken) {
+        if (tokenAllowed && (!origin || originAllowed)) {
+          done(true);
+          return;
+        }
+        console.warn('[ws] refused: this daemon requires a token on every connection');
+        done(false, 401, 'Unauthorized');
+        return;
+      }
 
       if (originAllowed || tokenAllowed) {
         done(true);
@@ -185,24 +215,30 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
     socket.on('error', () => sockets.delete(socket));
   });
 
+  const finish = (port: number): RunningServer => ({
+    get clients() {
+      return sockets.size;
+    },
+    port,
+    close: () =>
+      new Promise<void>((done) => {
+        unsubscribe();
+        for (const socket of sockets) socket.close();
+        sockets.clear();
+        wss.close(() => done());
+      }),
+  });
+
+  // When sharing an HTTP server, that server owns the listen call.
+  if (opts.httpServer) {
+    return Promise.resolve(finish(opts.port));
+  }
+
   return new Promise((resolve, reject) => {
     wss.once('error', reject);
     wss.once('listening', () => {
       const address = wss.address();
-      const port = typeof address === 'object' && address ? address.port : opts.port;
-      resolve({
-        get clients() {
-          return sockets.size;
-        },
-        port,
-        close: () =>
-          new Promise<void>((done) => {
-            unsubscribe();
-            for (const socket of sockets) socket.close();
-            sockets.clear();
-            wss.close(() => done());
-          }),
-      });
+      resolve(finish(typeof address === 'object' && address ? address.port : opts.port));
     });
   });
 }

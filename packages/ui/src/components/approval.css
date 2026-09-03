@@ -1,19 +1,18 @@
 /*
- * The approval card. The other element allowed to lift.
+ * The approval card.
  *
- * It is the only place in the product where a person is being asked to take
- * responsibility for something, so it gets the strongest border in the app and
- * the only three buttons that sit side by side.
+ * One of exactly two elements in the product allowed to lift off the page (the
+ * composer is the other), because it is the only place where a person is being
+ * asked to take responsibility for something. Everything else is a rule.
  */
 
 .apr {
   margin-top: var(--sp-5);
-  margin-left: calc(24px + var(--sp-5));
+  margin-left: calc(var(--gutter) + var(--sp-5));
   padding: var(--sp-5) var(--sp-6) var(--sp-6);
-  border: 1px solid color-mix(in srgb, var(--presence-needs-you) 45%, var(--border));
-  border-left-width: 3px;
-  border-left-color: var(--presence-needs-you);
-  border-radius: var(--r-lg);
+  border: 1px solid var(--border-strong);
+  border-left: 2px solid var(--warn);
+  border-radius: var(--r-2);
   background: var(--surface-raised);
   box-shadow: var(--shadow-lift);
 }
@@ -21,55 +20,63 @@
 .apr__head {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
-  margin-bottom: var(--sp-4);
+  gap: var(--sp-5);
+  height: 18px;
+  margin-bottom: var(--sp-5);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  letter-spacing: var(--track-mono);
 }
 
 .apr__kind {
-  font-size: var(--fs-11);
   color: var(--text-faint);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: var(--track-label);
 }
 
 .apr__server {
-  font-size: var(--fs-11);
   color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .apr__context {
-  font-size: var(--fs-11);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
   color: var(--text-muted);
   text-decoration: underline;
   text-underline-offset: 2px;
   text-decoration-color: var(--border-strong);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-1);
 }
 
 .apr__context:hover {
-  color: var(--text);
+  color: var(--accent-key);
 }
 
 .apr__when {
   margin-left: auto;
-  font-size: var(--fs-11);
   color: var(--text-faint);
   white-space: nowrap;
 }
 
 .apr__intent {
   margin: 0 0 var(--sp-2);
-  font-size: var(--fs-14);
+  font-size: var(--fs-20);
   font-weight: 600;
   line-height: var(--lh-tight);
-  letter-spacing: -0.005em;
-  max-width: 68ch;
+  letter-spacing: -0.012em;
+  max-width: 66ch;
 }
 
 .apr__target {
   margin: 0 0 var(--sp-5);
-  font-size: var(--fs-11);
-  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  letter-spacing: var(--track-mono);
+  color: var(--accent-key);
+  overflow-wrap: anywhere;
 }
 
 .apr__actions {
@@ -88,49 +95,31 @@
 
 .apr__deny .field {
   flex: 1;
+  min-width: 0;
   height: 30px;
   padding: 0 var(--sp-5);
 }
 
 /* ---------------------------------------------------------------- */
-/* Resolved                                                          */
+/* Resolved: a single line in the log, with no weight at all          */
 /* ---------------------------------------------------------------- */
 
 .apr--resolved {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
-  margin-top: var(--sp-4);
-  margin-left: calc(24px + var(--sp-5));
-  padding: var(--sp-3) var(--sp-5);
-  border: 1px solid var(--border-quiet);
-  border-left-width: 1px;
-  border-radius: var(--r-md);
+  gap: var(--sp-5);
+  margin-top: var(--sp-3);
+  margin-left: calc(var(--gutter) + var(--sp-5));
+  padding: var(--sp-2) var(--sp-5);
+  border-left: 1px solid var(--border);
   background: var(--surface-quiet);
-  box-shadow: none;
-  font-size: var(--fs-12);
+  font-size: var(--fs-13);
   color: var(--text-muted);
-}
-
-.apr__mark {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  border-radius: var(--r-pill);
-  flex: none;
-}
-
-.apr__mark--granted {
-  color: var(--ok);
-}
-
-.apr__mark--denied,
-.apr__mark--expired {
-  color: var(--danger);
+  min-height: 24px;
 }
 
 .apr__resolved-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -142,13 +131,14 @@
 
 .diff {
   border: 1px solid var(--border-quiet);
-  border-radius: var(--r-md);
+  border-radius: var(--r-1);
   overflow: auto;
   max-height: 320px;
   background: var(--surface-sunken);
   font-family: var(--font-mono);
-  font-size: var(--fs-11);
-  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-12);
+  line-height: 1.6;
 }
 
 .diff__line {
@@ -159,7 +149,7 @@
 }
 
 .diff__gutter {
-  width: 16px;
+  width: 18px;
   text-align: center;
   flex: none;
   color: var(--text-faint);
@@ -186,27 +176,30 @@
 }
 
 .diff__hunk {
-  color: var(--info);
+  color: var(--text-faint);
   background: var(--surface-quiet);
+  border-top: 1px solid var(--border-quiet);
+  border-bottom: 1px solid var(--border-quiet);
 }
 
 .cmd {
   display: flex;
   gap: var(--sp-4);
   margin: 0;
-  padding: var(--sp-5);
+  padding: var(--sp-4) var(--sp-5);
   border: 1px solid var(--border-quiet);
-  border-radius: var(--r-md);
+  border-left: 2px solid var(--accent-line);
+  border-radius: var(--r-1);
   background: var(--surface-sunken);
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-13);
   color: var(--text);
   overflow-x: auto;
   white-space: pre;
 }
 
 .cmd__prompt {
-  color: var(--accent);
+  color: var(--accent-key);
   user-select: none;
 }
 
@@ -221,9 +214,9 @@
   width: 100%;
   border-collapse: collapse;
   border: 1px solid var(--border-quiet);
-  border-radius: var(--r-md);
-  overflow: hidden;
-  font-size: var(--fs-11);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  letter-spacing: var(--track-mono);
 }
 
 .args tr + tr {
@@ -232,16 +225,66 @@
 
 .args th {
   width: 30%;
-  padding: var(--sp-3) var(--sp-5);
+  padding: var(--sp-2) var(--sp-4);
   text-align: left;
-  font-weight: 500;
+  font-weight: 400;
   color: var(--text-faint);
   background: var(--surface-quiet);
   vertical-align: top;
+  white-space: nowrap;
 }
 
 .args td {
-  padding: var(--sp-3) var(--sp-5);
+  padding: var(--sp-2) var(--sp-4);
   color: var(--text);
   word-break: break-word;
+}
+
+/* ---------------------------------------------------------------- */
+/* Phone: this is the one thing people will do from their pocket      */
+/* ---------------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  .apr {
+    margin-left: 0;
+    padding: var(--sp-5);
+  }
+
+  .apr__head {
+    height: auto;
+    flex-wrap: wrap;
+    gap: var(--sp-4);
+  }
+
+  .apr__when {
+    margin-left: 0;
+  }
+
+  .apr__intent {
+    font-size: var(--fs-16);
+  }
+
+  .apr__actions,
+  .apr__deny {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-3);
+  }
+
+  .apr__actions .btn,
+  .apr__deny .btn {
+    width: 100%;
+  }
+
+  .apr__deny .field {
+    height: 38px;
+  }
+
+  .apr--resolved {
+    margin-left: 0;
+  }
+
+  .diff {
+    max-height: 240px;
+  }
 }

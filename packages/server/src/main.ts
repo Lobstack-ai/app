@@ -1,8 +1,10 @@
 import { createRuntime } from '@harness/runtime';
 import { openStore } from '@harness/store';
 import { EventBus } from './bus.js';
-import { loadConfig } from './config.js';
+import { loadConfig, type ServerConfig } from './config.js';
 import { ConnectorManager } from './connectors/manager.js';
+import { createHttpServer } from './httpServer.js';
+import { attachNotifier, buildNotifier } from './notify.js';
 import { Orchestrator } from './orchestrator.js';
 import { Scheduler } from './routines.js';
 import type { RpcDeps } from './rpc.js';
@@ -13,9 +15,13 @@ import { seedIfEmpty } from './seed.js';
 /**
  * The daemon.
  *
- * Fork A in practice: this process knows nothing about a window. It is spawned
- * as a child by the desktop shell today; in Phase 3 the same entry point runs
- * in a container with the socket bound to an interface instead of loopback.
+ * Fork A in practice: this process knows nothing about a window. Spawned as a
+ * child by the desktop shell, it binds loopback and serves only a socket. Given
+ * `--host=0.0.0.0 --ui-dir=...` it becomes the Phase 3 deployment: one
+ * container, one URL, the client served from the same origin it connects back
+ * to, and a token required on every connection.
+ *
+ * Same entry point, same code. That was the point of the interface.
  */
 export async function main(argv = process.argv.slice(2)): Promise<void> {
   const config = loadConfig(argv);
@@ -30,6 +36,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     clientName: config.product.id,
   });
 
+  let ready = false;
   await runtime.start();
 
   const orchestrator = new Orchestrator(store, runtime, bus, connectors, {
@@ -42,6 +49,16 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   seedIfEmpty(store, bus);
   scheduler.start();
 
+  // The one state worth waking someone for.
+  const notifier = buildNotifier({
+    ...(config.notifyWebhook ? { webhookUrl: config.notifyWebhook } : {}),
+    webhookHeaders: config.notifyHeaders,
+  });
+  const detachNotifier = attachNotifier(bus, store, notifier, {
+    ...(config.publicUrl ? { publicUrl: config.publicUrl } : {}),
+    onFailure: config.notifyOnFailure,
+  });
+
   const deps: RpcDeps = {
     store,
     runtime,
@@ -53,39 +70,43 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     config,
   };
 
+  const http = createHttpServer({
+    ...(config.uiDir ? { uiDir: config.uiDir } : {}),
+    version: '0.1.0',
+    isReady: () => ready,
+  });
+
   const server = await startWsServer({
     host: config.host,
     port: config.port,
     deps,
     bus,
-    // Browser clients are gated by origin; the token additionally guards
-    // non-browser callers, which send no Origin header at all.
     token: config.token,
-    allowedOrigins: config.allowedOrigins,
+    allowedOrigins: originsFor(config),
+    httpServer: http,
+    // Off loopback, an origin is no longer evidence of anything.
+    requireToken: config.remote,
   });
 
-  const auth = await runtime.auth().catch(() => null);
+  await new Promise<void>((resolveListen, rejectListen) => {
+    http.once('error', rejectListen);
+    http.listen(config.port, config.host, () => resolveListen());
+  });
 
-  console.log(
-    [
-      ``,
-      `  ${config.product.displayName} daemon`,
-      `  listening   ws://${config.host}:${server.port}`,
-      `  engine      ${runtime.engine}${auth ? ` (${auth.detail})` : ''}`,
-      `  data        ${config.dataDir}`,
-      `  token       ${config.dataDir}/token  ${'\u0028'}owner-only${'\u0029'}`,
-      `  bots        ${store.bots.list().length}`,
-      ``,
-    ].join('\n'),
-  );
+  ready = true;
+  const auth = await runtime.auth().catch(() => null);
+  printBanner(config, runtime.engine, auth?.detail, store.bots.list().length, notifier.kind);
 
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
+    ready = false;
     console.log(`\n[daemon] ${signal} — shutting down`);
+    detachNotifier();
     scheduler.stop();
     await server.close();
+    await new Promise<void>((done) => http.close(() => done()));
     await orchestrator.shutdown();
     await runtime.stop().catch(() => undefined);
     store.close();
@@ -103,6 +124,63 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   process.on('unhandledRejection', (reason) => {
     console.error('[daemon] unhandled rejection', reason);
   });
+}
+
+/**
+ * Origins allowed to open a socket.
+ *
+ * The public URL is added because in the containerised deployment the client
+ * is served from it, so it is the origin the browser will present.
+ */
+function originsFor(config: ServerConfig): string[] {
+  const origins = [...config.allowedOrigins];
+  if (config.publicUrl) {
+    try {
+      origins.push(new URL(config.publicUrl).origin);
+    } catch {
+      console.warn(`[daemon] --public-url is not a valid URL: ${config.publicUrl}`);
+    }
+  }
+  return origins;
+}
+
+function printBanner(
+  config: ServerConfig,
+  engine: string,
+  authDetail: string | undefined,
+  botCount: number,
+  notifierKind: string,
+): void {
+  const scheme = config.publicUrl?.startsWith('https') ? 'wss' : 'ws';
+  const lines = [
+    ``,
+    `  ${config.product.displayName} daemon`,
+    `  listening   ${config.uiDir ? 'http' : scheme}://${config.host}:${config.port}`,
+    `  engine      ${engine}${authDetail ? ` (${authDetail})` : ''}`,
+    `  data        ${config.dataDir}`,
+    `  notify      ${notifierKind}`,
+    `  bots        ${botCount}`,
+  ];
+
+  if (config.uiDir) lines.push(`  client      ${config.uiDir}`);
+  if (config.publicUrl) lines.push(`  public      ${config.publicUrl}`);
+
+  if (config.remote) {
+    lines.push(
+      ``,
+      `  This daemon is reachable from the network, so every connection needs`,
+      `  the token. Open it with:`,
+      ``,
+      `      ${config.publicUrl ?? `http://${config.host}:${config.port}`}/?token=${config.token}`,
+      ``,
+      `  Treat that URL like a password. Anyone holding it can act as your bots.`,
+    );
+  } else {
+    lines.push(`  token       ${config.dataDir}/token (owner-only)`);
+  }
+
+  lines.push(``);
+  console.log(lines.join('\n'));
 }
 
 // `tsx src/main.ts` runs this file directly; importing it from a test does not.

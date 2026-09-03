@@ -17,9 +17,14 @@ function SaveAsRoutine({ threadId, title }: { threadId: string; title: string })
 
   if (!open) {
     return (
-      <button type="button" className="btn" onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className="btn btn--quiet thread-head__save"
+        onClick={() => setOpen(true)}
+        title="Save as routine"
+      >
         <Bookmark />
-        Save as routine
+        <span className="thread-head__save-text">Save as routine</span>
       </button>
     );
   }
@@ -70,7 +75,7 @@ export function ThreadView(): JSX.Element {
   if (!thread) {
     return (
       <div className="centre__empty">
-        <p>{state.threadLoading ? 'Opening…' : 'Pick a bot on the left to start.'}</p>
+        <p>{state.threadLoading ? 'opening…' : 'pick a bot on the left to start'}</p>
       </div>
     );
   }
@@ -91,27 +96,25 @@ export function ThreadView(): JSX.Element {
   return (
     <>
       <header className="thread-head">
-        <div className="thread-head__main">
-          <h1 className={`thread-head__title${title ? '' : ' thread-head__title--untitled'}`}>
-            {title || 'New thread'}
-          </h1>
-          <div className="thread-head__meta">
-            {bot ? (
-              <button
-                type="button"
-                className="thread-head__bot"
-                onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id })}
-                title="Open bot profile"
-              >
-                <Avatar label={bot.avatar} size={18} />
-                {bot.name}
-              </button>
-            ) : null}
-            {channel && channel.kind === 'channel' ? (
-              <span className="thread-head__channel">in {channel.name}</span>
-            ) : null}
-          </div>
-        </div>
+        {bot ? (
+          <button
+            type="button"
+            className="thread-head__bot"
+            onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id })}
+            title="Open bot profile"
+          >
+            <Avatar label={bot.avatar} size={18} />
+            <span className="thread-head__bot-name">{bot.name}</span>
+          </button>
+        ) : null}
+        <span className="thread-head__div" aria-hidden="true" />
+        <h1 className={`thread-head__title${title ? '' : ' is-untitled'}`}>
+          {title || 'New thread'}
+        </h1>
+        {channel && channel.kind === 'channel' ? (
+          <span className="thread-head__channel">{channel.name}</span>
+        ) : null}
+        <span className="thread-head__spacer" />
         {/* Keyed: the name field seeds from the thread's title, and a title
             that arrives later (or a switch to another thread) must reseed it. */}
         <SaveAsRoutine key={`${thread.id}:${title}`} threadId={thread.id} title={title} />

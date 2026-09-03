@@ -149,6 +149,48 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     sampleTools: ['list_customers', 'get_customer', 'list_subscriptions', 'list_invoices'],
   },
   {
+    kind: 'browser',
+    label: 'Browser',
+    blurb:
+      'A real browser the bot drives, which stays signed in. You log in once yourself, in a ' +
+      'window we open for you; the session is saved on this machine and every later run reuses ' +
+      'it. Bots never see or type your password. They can only visit the domains you list here.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'allow',
+        label: 'Allowed domains',
+        placeholder: 'app.example.com, *.internal.corp',
+        secret: false,
+        required: true,
+        help:
+          'Comma separated. Subdomains are included. This is the only thing stopping a page ' +
+          'from steering a signed-in browser somewhere else, so keep it to what the work needs. ' +
+          'Use * to allow any domain, and mean it.',
+      },
+      {
+        key: 'profile',
+        label: 'Profile name',
+        placeholder: 'default',
+        secret: false,
+        required: false,
+        help:
+          'Which saved browser session to use. Separate profiles keep separate logins, so a bot ' +
+          'scoped to one account cannot act as another. Sign in with: pnpm --filter ' +
+          '@harness/browser signin -- <url> --profile=<name>',
+      },
+    ],
+    sampleTools: [
+      'browser_navigate',
+      'browser_read',
+      'browser_find',
+      'browser_click',
+      'browser_type',
+      'browser_screenshot',
+      'browser_signin_required',
+    ],
+  },
+  {
     kind: 'http-mcp',
     label: 'Custom MCP server (HTTP)',
     blurb: 'Point at any MCP server you already run.',

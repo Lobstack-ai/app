@@ -20,6 +20,7 @@ body {
   font-size: var(--fs-13);
   line-height: var(--lh-body);
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
   text-rendering: optimizeLegibility;
 }
 
@@ -28,9 +29,9 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 1px solid var(--focus);
   outline-offset: 1px;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-1);
 }
 
 button {
@@ -50,7 +51,7 @@ select {
 }
 
 a {
-  color: var(--accent);
+  color: var(--accent-key);
   text-decoration-color: var(--accent-line);
   text-underline-offset: 2px;
 }
@@ -61,60 +62,178 @@ hr {
   margin: var(--sp-6) 0;
 }
 
+/* Every piece of data in the product is mono and tabular. */
 code,
 kbd,
 pre,
-.mono {
+.mono,
+.num,
+time {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "ss02" 1;
 }
 
 .num {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
   font-size: var(--fs-12);
+  letter-spacing: var(--track-mono);
 }
 
 /* ---------------------------------------------------------------- */
-/* Shared primitives                                                 */
+/* Status is typographic                                             */
+/* ---------------------------------------------------------------- */
+
+/*
+ * The product says WAITING, DONE, FAILED in mono capitals with a pip, and
+ * never in a pastel pill. Colour is carried by the text itself, so a status
+ * reads at a glance without becoming a decoration.
+ */
+.stat {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--text-faint);
+}
+
+.stat__pip {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pip);
+  background: currentColor;
+  flex: none;
+}
+
+.stat--ok {
+  color: var(--accent-key);
+}
+
+.stat--run {
+  color: var(--accent-key);
+}
+
+.stat--run .stat__pip {
+  animation: pip-pulse 2s ease-in-out infinite;
+}
+
+.stat--wait {
+  color: var(--warn);
+}
+
+.stat--bad {
+  color: var(--danger);
+}
+
+.stat--quiet {
+  color: var(--text-faint);
+}
+
+@keyframes pip-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 45%, transparent);
+  }
+  50% {
+    opacity: 0.45;
+    box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 0%, transparent);
+  }
+}
+
+/* A hairline tag for a fact that is not a status: `routine`, `sse`, `remembered`. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 18px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  line-height: 1;
+  letter-spacing: var(--track-mono);
+  white-space: nowrap;
+}
+
+.chip--ok {
+  border-color: var(--accent-line);
+  color: var(--accent-key);
+}
+
+.chip--run {
+  border-color: var(--accent-line);
+  color: var(--accent-key);
+}
+
+.chip--wait {
+  border-color: color-mix(in srgb, var(--warn) 42%, var(--border));
+  color: var(--warn);
+}
+
+.chip--bad {
+  border-color: color-mix(in srgb, var(--danger) 42%, var(--border));
+  color: var(--danger);
+}
+
+/* ---------------------------------------------------------------- */
+/* Controls                                                          */
 /* ---------------------------------------------------------------- */
 
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--sp-3);
   height: 26px;
   padding: 0 var(--sp-5);
-  border-radius: var(--r-md);
+  border-radius: var(--r-1);
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text);
-  font-size: var(--fs-12);
+  font-size: var(--fs-13);
   font-weight: 500;
   white-space: nowrap;
-  transition: background 90ms ease, border-color 90ms ease;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    color var(--dur) var(--ease);
 }
 
 .btn:hover {
   background: var(--surface-hover);
+  border-color: var(--text-faint);
 }
 
 .btn:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
+.btn:disabled:hover {
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+
 .btn--primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg);
+  background: var(--accent-key);
+  border-color: var(--accent-key);
+  color: var(--accent-ink);
+  font-weight: 600;
 }
 
 .btn--primary:hover {
-  background: color-mix(in srgb, var(--accent) 86%, black);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
-/* Fading the accent would leave white text on a pale ground; go neutral. */
+/* Fading the accent would leave pale ink on a pale ground; go neutral. */
 .btn--primary:disabled {
   opacity: 1;
   background: var(--surface-sunken);
@@ -122,13 +241,19 @@ pre,
   color: var(--text-faint);
 }
 
+.btn--primary:disabled:hover {
+  background: var(--surface-sunken);
+  border-color: var(--border);
+}
+
 .btn--danger {
   color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+  border-color: color-mix(in srgb, var(--danger) 42%, var(--border));
 }
 
 .btn--danger:hover {
   background: var(--danger-quiet);
+  border-color: var(--danger);
 }
 
 .btn--quiet {
@@ -139,46 +264,13 @@ pre,
 
 .btn--quiet:hover {
   background: var(--surface-hover);
+  border-color: transparent;
   color: var(--text);
 }
 
 .btn--tall {
   height: 30px;
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  height: 19px;
-  padding: 0 var(--sp-3);
-  border-radius: var(--r-sm);
-  background: var(--chip-bg);
-  color: var(--chip-text);
-  font-size: var(--fs-11);
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-}
-
-.chip--ok {
-  background: color-mix(in srgb, var(--ok) 14%, transparent);
-  color: var(--ok);
-}
-
-.chip--run {
-  background: color-mix(in srgb, var(--presence-working) 15%, transparent);
-  color: var(--presence-working);
-}
-
-.chip--wait {
-  background: color-mix(in srgb, var(--presence-needs-you) 18%, transparent);
-  color: var(--presence-needs-you);
-}
-
-.chip--bad {
-  background: color-mix(in srgb, var(--danger) 14%, transparent);
-  color: var(--danger);
+  padding: 0 var(--sp-6);
 }
 
 .field {
@@ -186,21 +278,32 @@ pre,
   width: 100%;
   padding: var(--sp-4) var(--sp-5);
   border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
-  background: var(--surface);
+  border-radius: var(--r-1);
+  background: var(--surface-sunken);
   color: var(--text);
   font-size: var(--fs-13);
+  transition: border-color var(--dur) var(--ease);
+}
+
+.field::placeholder {
+  color: var(--text-faint);
 }
 
 .field:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -1px;
-  border-color: var(--accent);
+  outline: none;
+  border-color: var(--accent-key);
+  box-shadow: 0 0 0 1px var(--accent-key);
 }
 
 .field--mono {
   font-family: var(--font-mono);
   font-size: var(--fs-12);
+  letter-spacing: var(--track-mono);
+}
+
+select.field {
+  height: 30px;
+  padding: 0 var(--sp-4);
 }
 
 textarea.field {
@@ -208,29 +311,39 @@ textarea.field {
   line-height: var(--lh-body);
 }
 
-.label {
+kbd {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-1);
+  background: var(--surface-sunken);
+  color: var(--text-faint);
+  font-size: var(--fs-12);
+  line-height: 16px;
+}
+
+/* Every section heading and field label in the product. */
+.label,
+.sect-title {
   display: block;
-  font-size: var(--fs-11);
-  font-weight: 600;
-  letter-spacing: 0.05em;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  letter-spacing: var(--track-label);
   text-transform: uppercase;
   color: var(--text-faint);
+}
+
+.label {
   margin-bottom: var(--sp-3);
 }
 
 .hint {
-  font-size: var(--fs-11);
+  font-size: var(--fs-12);
   color: var(--text-faint);
-  line-height: 1.45;
+  line-height: 1.5;
   margin-top: var(--sp-3);
-}
-
-.sect-title {
-  font-size: var(--fs-11);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-faint);
+  max-width: 68ch;
 }
 
 .sr-only {
@@ -245,7 +358,22 @@ textarea.field {
   border: 0;
 }
 
-/* Scrollbars: present but not loud. */
+/* A rule that carries a label: the workhorse divider of the whole UI. */
+.rule {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  color: var(--text-faint);
+}
+
+.rule::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border-quiet);
+}
+
+/* Scrollbars: present, thin, never loud. */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
@@ -260,11 +388,28 @@ textarea.field {
   background: var(--border-strong);
   border: 3px solid transparent;
   background-clip: content-box;
-  border-radius: var(--r-pill);
+  border-radius: 6px;
 }
 
 *::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* Touch: the same design, with targets a thumb can actually hit. */
+@media (max-width: 760px) {
+  .btn {
+    height: 34px;
+    padding: 0 var(--sp-6);
+  }
+
+  .btn--tall {
+    height: 38px;
+  }
+
+  .field {
+    padding: var(--sp-5);
+    font-size: var(--fs-16); /* iOS zooms anything smaller on focus. */
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

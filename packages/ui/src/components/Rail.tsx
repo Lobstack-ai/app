@@ -7,7 +7,7 @@ import {
   waitingCount,
   type AppState,
 } from '../state/store.js';
-import { Coins, Gear, Hash, Inbox, Clock, Plug } from './Icon.js';
+import { Coins, Gear, Hash, Inbox, Clock, Plug, Plus } from './Icon.js';
 import './rail.css';
 
 const PRESENCE_LABEL: Record<PresenceState, string> = {
@@ -36,7 +36,7 @@ export function PresencePip({
 
 export function Avatar({
   label,
-  size = 22,
+  size = 20,
   muted = false,
 }: {
   label: string;
@@ -47,7 +47,7 @@ export function Avatar({
   return (
     <span
       className={`avatar${muted ? ' avatar--muted' : ''}`}
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.42) }}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.44) }}
       aria-hidden="true"
     >
       {text}
@@ -81,17 +81,23 @@ function statusLine(state: AppState): { text: string; tone: string } | null {
     case 'open':
       return null;
     case 'connecting':
-      return { text: 'Connecting to the daemon', tone: 'wait' };
+      return { text: 'CONNECTING', tone: 'wait' };
     case 'reconnecting':
-      return { text: 'Reconnecting', tone: 'wait' };
+      return { text: 'RECONNECTING', tone: 'wait' };
     case 'failed':
-      return { text: 'Daemon not reachable', tone: 'bad' };
+      return { text: 'DAEMON DOWN', tone: 'bad' };
     default:
       return null;
   }
 }
 
-export function Rail(): JSX.Element {
+/**
+ * The rail.
+ *
+ * `onNavigate` fires after anything that changes what the centre shows, so the
+ * phone slide-over closes itself on the way out. On a desktop it is a no-op.
+ */
+export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const active = activeBotId(state);
@@ -102,6 +108,10 @@ export function Rail(): JSX.Element {
     .charAt(0)
     .toUpperCase();
   const channels = state.channels.filter((c) => c.kind === 'channel');
+  const go = (fn: () => void) => (): void => {
+    fn();
+    onNavigate?.();
+  };
 
   return (
     <nav className="rail" aria-label="Workspace">
@@ -110,7 +120,10 @@ export function Rail(): JSX.Element {
         <span className="mark" aria-hidden="true">
           {initial}
         </span>
-        <span className="rail-head__name">{state.product?.displayName ?? ' '}</span>
+        <span className="rail-head__name">{state.product?.displayName ?? ' '}</span>
+        <kbd className="rail-head__key" title="Command palette">
+          ⌘K
+        </kbd>
       </header>
 
       {conn ? (
@@ -121,13 +134,13 @@ export function Rail(): JSX.Element {
         >
           <span className="rail-conn__dot" />
           {conn.text}
-          <span className="rail-conn__cta">Retry</span>
+          <span className="rail-conn__cta">retry</span>
         </button>
       ) : null}
 
       <div className="rail-scroll">
         <section className="rail-section">
-          <h2 className="sect-title rail-section__title">Bots</h2>
+          <h2 className="sect-title rule rail-section__title">Bots</h2>
           {state.bots.length === 0 ? (
             <p className="rail-empty">No bots yet.</p>
           ) : (
@@ -138,7 +151,7 @@ export function Rail(): JSX.Element {
                 <RailRow
                   key={bot.id}
                   active={active === bot.id && state.view.kind === 'thread'}
-                  onClick={() => void actions.openBot(bot.id)}
+                  onClick={go(() => void actions.openBot(bot.id))}
                 >
                   <Avatar label={bot.avatar} />
                   <span className="rail-row__name">{bot.name}</span>
@@ -160,20 +173,21 @@ export function Rail(): JSX.Element {
           <button
             type="button"
             className="rail-add"
-            onClick={() => actions.setView({ kind: 'first_bot' })}
+            onClick={go(() => actions.setView({ kind: 'first_bot' }))}
           >
-            + New bot
+            <Plus size={12} />
+            New bot
           </button>
         </section>
 
         {channels.length > 0 ? (
           <section className="rail-section">
-            <h2 className="sect-title rail-section__title">Channels</h2>
+            <h2 className="sect-title rule rail-section__title">Channels</h2>
             {channels.map((channel) => (
               <RailRow
                 key={channel.id}
                 active={state.thread?.channelId === channel.id && state.view.kind === 'thread'}
-                onClick={() => void actions.openChannel(channel.id)}
+                onClick={go(() => void actions.openChannel(channel.id))}
               >
                 <span className="rail-row__glyph">
                   <Hash />
@@ -186,7 +200,10 @@ export function Rail(): JSX.Element {
       </div>
 
       <footer className="rail-foot">
-        <RailRow active={state.view.kind === 'approvals'} onClick={() => actions.setView({ kind: 'approvals' })}>
+        <RailRow
+          active={state.view.kind === 'approvals'}
+          onClick={go(() => actions.setView({ kind: 'approvals' }))}
+        >
           <span className="rail-row__glyph">
             <Inbox />
           </span>
@@ -197,7 +214,10 @@ export function Rail(): JSX.Element {
             </span>
           ) : null}
         </RailRow>
-        <RailRow active={state.view.kind === 'routines'} onClick={() => actions.setView({ kind: 'routines' })}>
+        <RailRow
+          active={state.view.kind === 'routines'}
+          onClick={go(() => actions.setView({ kind: 'routines' }))}
+        >
           <span className="rail-row__glyph">
             <Clock />
           </span>
@@ -205,20 +225,26 @@ export function Rail(): JSX.Element {
         </RailRow>
         <RailRow
           active={state.view.kind === 'connectors'}
-          onClick={() => actions.setView({ kind: 'connectors' })}
+          onClick={go(() => actions.setView({ kind: 'connectors' }))}
         >
           <span className="rail-row__glyph">
             <Plug />
           </span>
           <span className="rail-row__name">Connectors</span>
         </RailRow>
-        <RailRow active={state.view.kind === 'spend'} onClick={() => actions.setView({ kind: 'spend' })}>
+        <RailRow
+          active={state.view.kind === 'spend'}
+          onClick={go(() => actions.setView({ kind: 'spend' }))}
+        >
           <span className="rail-row__glyph">
             <Coins />
           </span>
           <span className="rail-row__name">Spend</span>
         </RailRow>
-        <RailRow active={state.view.kind === 'settings'} onClick={() => actions.setView({ kind: 'settings' })}>
+        <RailRow
+          active={state.view.kind === 'settings'}
+          onClick={go(() => actions.setView({ kind: 'settings' }))}
+        >
           <span className="rail-row__glyph">
             <Gear />
           </span>

@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Connector, Id, McpServerSpec } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { SecretVault } from '../vault.js';
@@ -19,6 +22,22 @@ interface Recipe {
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/**
+ * How to run the bundled browser server (`@harness/browser`).
+ *
+ * It is in this repository rather than on npm, so there is no `npx` recipe for
+ * it: prefer the compiled entry when the package has been built, and fall back
+ * to running the source under tsx, which is how every other process in this
+ * repo runs today. Resolved from this module's own location so it works the
+ * same whether the daemon was started from the repo root or anywhere else.
+ */
+function browserServerCommand(): { command: string; args: string[] } {
+  const packageDir = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../browser');
+  const built = join(packageDir, 'dist', 'server.js');
+  if (existsSync(built)) return { command: process.execPath, args: [built] };
+  return { command: process.execPath, args: ['--import', 'tsx', join(packageDir, 'src', 'server.ts')] };
+}
 
 const RECIPES: Record<string, Recipe> = {
   filesystem: {
@@ -103,6 +122,33 @@ const RECIPES: Record<string, Recipe> = {
       args: ['-y', '@stripe/mcp', '--tools=all'],
       env: { STRIPE_SECRET_KEY: s.apiKey ?? '' },
     }),
+  },
+  browser: {
+    validate: (c) =>
+      str(c.allow).trim()
+        ? null
+        : 'List the domains this browser may visit, or "*" to allow any.',
+    toSpec: (name, c) => {
+      const { command, args } = browserServerCommand();
+      const profile = str(c.profile).trim() || 'default';
+      return {
+        name,
+        transport: 'stdio',
+        command,
+        args: [...args, `--allow=${str(c.allow)}`, `--profile=${profile}`],
+        // Passed through rather than inherited wholesale: an image that ships
+        // its own Chromium says so this way, and without it Playwright looks
+        // for a browser it was never allowed to download.
+        env: {
+          ...(process.env.PLAYWRIGHT_BROWSERS_PATH
+            ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH }
+            : {}),
+          ...(process.env.HARNESS_BROWSER_EXECUTABLE
+            ? { HARNESS_BROWSER_EXECUTABLE: process.env.HARNESS_BROWSER_EXECUTABLE }
+            : {}),
+        },
+      };
+    },
   },
   'http-mcp': {
     validate: (c) => (/^https?:\/\//.test(str(c.url)) ? null : 'A http(s) URL is required.'),

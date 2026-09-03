@@ -1,7 +1,16 @@
+/*
+ * The shell.
+ *
+ * Desktop: rail on the left, one centre column. Phone: the rail becomes a
+ * slide-over and a hairline bar takes its place at the top, so the thread and
+ * the composer get the whole width.
+ */
+
 .app {
   display: flex;
-  height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  background: var(--bg);
 }
 
 /* The centre is the positioning context for the drawer, palette and toasts,
@@ -20,9 +29,16 @@
   display: grid;
   place-items: center;
   flex: 1;
+  padding: var(--sp-7);
   color: var(--text-faint);
-  font-size: var(--fs-13);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  letter-spacing: var(--track-mono);
 }
+
+/* ---------------------------------------------------------------- */
+/* Boot                                                              */
+/* ---------------------------------------------------------------- */
 
 .app--booting {
   display: grid;
@@ -33,30 +49,102 @@
 .boot {
   display: grid;
   justify-items: center;
-  gap: var(--sp-5);
+  gap: var(--sp-6);
 }
 
 .boot__mark {
-  width: 26px;
-  height: 26px;
-  border-radius: var(--r-md);
-  background: var(--accent);
-  opacity: 0.9;
-  animation: boot-breathe 1.8s ease-in-out infinite;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-1);
+  background: var(--accent-key);
+  animation: boot-breathe 1.6s ease-in-out infinite;
 }
 
 @keyframes boot-breathe {
   0%,
   100% {
-    opacity: 0.35;
+    opacity: 0.25;
   }
   50% {
-    opacity: 0.9;
+    opacity: 1;
   }
 }
 
 .boot__text {
   margin: 0;
   font-size: var(--fs-12);
+  letter-spacing: var(--track-mono);
   color: var(--text-muted);
+}
+
+/* ---------------------------------------------------------------- */
+/* Phone shell                                                       */
+/* ---------------------------------------------------------------- */
+
+.mbar {
+  display: none;
+}
+
+.app__scrim {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .app {
+    flex-direction: column;
+  }
+
+  .mbar {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-4);
+    flex: none;
+    height: 44px;
+    padding: 0 var(--sp-5) 0 var(--sp-3);
+    padding-top: env(safe-area-inset-top);
+    box-sizing: content-box;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-rail);
+  }
+
+  .mbar__menu {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--r-1);
+    color: var(--text-muted);
+    flex: none;
+  }
+
+  .mbar__menu:active {
+    background: var(--surface-hover);
+  }
+
+  .mbar__title {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--fs-13);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .app__scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 79;
+    background: var(--overlay);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur) var(--ease);
+  }
+
+  .app.is-nav-open .app__scrim {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }

@@ -1079,3 +1079,213 @@ describe('routines created by a bot actually fire', () => {
     expect(h.store.routines.require(good.routineId!).nextRunAt).toBeTruthy();
   });
 });
+
+/* ================================================================== */
+/* P3 — the cloud runner                                               */
+/* ================================================================== */
+
+describe('serving the client and the socket from one origin', () => {
+  it('answers health and readiness without touching the engine', async () => {
+    const { createHttpServer } = await import('./httpServer.js');
+    let ready = false;
+    const http = createHttpServer({ version: '9.9.9', isReady: () => ready });
+    await new Promise<void>((r) => http.listen(0, '127.0.0.1', () => r()));
+    const port = (http.address() as { port: number }).port;
+
+    try {
+      const health = await fetch(`http://127.0.0.1:${port}/healthz`);
+      expect(health.status).toBe(200);
+      expect(await health.json()).toMatchObject({ ok: true, version: '9.9.9' });
+
+      // Not ready yet: a load balancer must hold traffic.
+      expect((await fetch(`http://127.0.0.1:${port}/readyz`)).status).toBe(503);
+      ready = true;
+      expect((await fetch(`http://127.0.0.1:${port}/readyz`)).status).toBe(200);
+    } finally {
+      await new Promise<void>((r) => http.close(() => r()));
+    }
+  });
+
+  it('serves the built client, falls through to it for client routes, and refuses to escape its root', async () => {
+    const { createHttpServer } = await import('./httpServer.js');
+    const { mkdtempSync, writeFileSync, mkdirSync } = await import('node:fs');
+
+    const uiDir = mkdtempSync(join(tmpdir(), 'harness-ui-'));
+    writeFileSync(join(uiDir, 'index.html'), '<!doctype html><title>client</title>');
+    mkdirSync(join(uiDir, 'assets'));
+    writeFileSync(join(uiDir, 'assets', 'app-abc123.js'), 'console.log(1)');
+
+    const http = createHttpServer({ uiDir, version: '0', isReady: () => true });
+    await new Promise<void>((r) => http.listen(0, '127.0.0.1', () => r()));
+    const port = (http.address() as { port: number }).port;
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      const index = await fetch(`${base}/`);
+      expect(await index.text()).toContain('client');
+      // index.html must never be cached, or a deploy never reaches an open tab.
+      expect(index.headers.get('cache-control')).toMatch(/no-cache/);
+
+      const asset = await fetch(`${base}/assets/app-abc123.js`);
+      expect(asset.status).toBe(200);
+      // Fingerprinted assets are immutable.
+      expect(asset.headers.get('cache-control')).toMatch(/immutable/);
+
+      // A client route with no extension gets the app.
+      expect((await fetch(`${base}/settings`)).status).toBe(200);
+      // A missing asset is a real 404, not HTML pretending to be JavaScript.
+      expect((await fetch(`${base}/assets/missing.js`)).status).toBe(404);
+
+      // Path traversal: a served directory is the easiest way to hand out the
+      // rest of the disk. Assert on the body, not the status -- `fetch`
+      // normalises `..` before it ever leaves, so a status check would be
+      // testing the client, and an encoded attempt that fell through to
+      // index.html would still be a 200 while leaking nothing.
+      for (const attempt of [
+        '/../../../../etc/passwd',
+        '/%2e%2e%2f%2e%2e%2f%2e%2e%2f%2e%2e%2fetc%2fpasswd',
+        '/assets/../../../../etc/passwd',
+        '/..%2f..%2f..%2fetc%2fpasswd',
+      ]) {
+        const response = await fetch(`${base}${attempt}`);
+        const body = await response.text();
+        expect(body).not.toContain('root:');
+        expect(body).not.toMatch(/\/bin\/(ba)?sh/);
+      }
+      // And the clearly-encoded one is refused outright rather than answered.
+      expect((await fetch(`${base}/%2e%2e%2f%2e%2e%2fetc%2fpasswd`)).status).toBe(403);
+    } finally {
+      await new Promise<void>((r) => http.close(() => r()));
+      rmSync(uiDir, { recursive: true, force: true });
+    }
+  });
+
+  it('requires the token on every connection once it is off loopback', async () => {
+    const { startWsServer } = await import('./wsServer.js');
+    const { createHttpServer } = await import('./httpServer.js');
+    const { WebSocket } = await import('ws');
+
+    const http = createHttpServer({ version: '0', isReady: () => true });
+    const server = await startWsServer({
+      host: '127.0.0.1',
+      port: 0,
+      deps: h.deps,
+      bus: h.bus,
+      token: 'remote-token',
+      httpServer: http,
+      // The flag the daemon sets when host is not loopback.
+      requireToken: true,
+    });
+    await new Promise<void>((r) => http.listen(0, '127.0.0.1', () => r()));
+    const port = (http.address() as { port: number }).port;
+
+    const connect = (headers: Record<string, string>, query = ''): Promise<'open' | number> =>
+      new Promise((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}${query}`, { headers });
+        ws.on('open', () => {
+          ws.close();
+          resolve('open');
+        });
+        ws.on('unexpected-response', (_q, res) => resolve(res.statusCode ?? 0));
+        ws.on('error', () => resolve(0));
+      });
+
+    try {
+      // On a network interface, a known origin is no longer evidence of
+      // anything -- "a browser at the right origin" is anybody on the internet.
+      expect(await connect({ Origin: 'http://localhost:5173' })).toBe(401);
+      expect(await connect({})).toBe(401);
+      expect(await connect({}, '?token=remote-token')).toBe('open');
+      expect(await connect({ Origin: 'https://evil.example.com' }, '?token=remote-token')).toBe(401);
+    } finally {
+      await server.close();
+      await new Promise<void>((r) => http.close(() => r()));
+    }
+  });
+});
+
+describe('notifications', () => {
+  it('fires once when a bot needs a decision, and coalesces the rest', async () => {
+    const { attachNotifier } = await import('./notify.js');
+    const sent: Array<{ title: string; priority: string; url?: string }> = [];
+    const detach = attachNotifier(
+      h.bus,
+      h.store,
+      {
+        kind: 'test',
+        async send(n) {
+          sent.push({ title: n.title, priority: n.priority, ...(n.url ? { url: n.url } : {}) });
+        },
+      },
+      { publicUrl: 'https://work.example.com', coalesceMs: 60_000 },
+    );
+
+    try {
+      const { threadId } = await openThread('Research');
+      const first = await h.call<{ runId: Id }>('message.send', {
+        threadId,
+        body: 'write the draft to notes.md',
+      });
+      const approval = await waitForApproval();
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.priority).toBe('high');
+      expect(sent[0]?.title).toMatch(/Research/);
+      // The link has to go somewhere useful from a phone.
+      expect(sent[0]?.url).toContain(threadId);
+
+      await h.call('approval.decide', { approvalId: approval.id, decision: 'approve_once' });
+      await h.orchestrator.waitFor(first.runId);
+
+      // A second approval from the same bot inside the window stays quiet.
+      // Five buzzes for one task trains someone to ignore the sixth.
+      const second = await h.call<{ runId: Id }>('message.send', {
+        threadId,
+        body: 'write another draft to notes.md',
+      });
+      const next = await waitForApproval();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(sent).toHaveLength(1);
+
+      await h.call('approval.decide', { approvalId: next.id, decision: 'approve_once' });
+      await h.orchestrator.waitFor(second.runId);
+    } finally {
+      detach();
+    }
+  });
+
+  it('does not let a failing webhook take a run down with it', async () => {
+    const { webhookNotifier } = await import('./notify.js');
+    const notifier = webhookNotifier('http://127.0.0.1:1/definitely-not-listening');
+    // Must resolve, not reject: notification failure is not run failure.
+    await expect(
+      notifier.send({ title: 'x', body: 'y', priority: 'high' }),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe('the browser connector', () => {
+  it('is offered, and refuses to run without an explicit domain list', async () => {
+    const catalog = await h.call<Array<{ kind: string; fields: Array<{ key: string; required: boolean }> }>>(
+      'connector.catalog',
+    );
+    const browser = catalog.find((c) => c.kind === 'browser');
+    expect(browser).toBeDefined();
+    // A signed-in browser that any page can steer is a credential exfiltration
+    // device. The allowlist is the control, so it cannot be optional.
+    expect(browser?.fields.find((f) => f.key === 'allow')?.required).toBe(true);
+
+    await expect(h.call('connector.add', { kind: 'browser', config: {} })).rejects.toThrow(
+      /required/i,
+    );
+
+    const added = await h.call<{ id: Id; configJson: string }>('connector.add', {
+      kind: 'browser',
+      config: { allow: 'app.example.com' },
+    });
+    expect(added.configJson).toContain('app.example.com');
+    const test = await h.call<{ ok: boolean }>('connector.test', { connectorId: added.id });
+    expect(test.ok).toBe(true);
+  });
+});

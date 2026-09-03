@@ -5,10 +5,11 @@ the work in your real tools, and they stop to ask you before anything that
 matters. Built on the GitHub Copilot SDK, shipped as one desktop app for
 Windows, macOS and Linux.
 
-**Phases 0–2 of the build plan are implemented.** The engine seam, the message
-spine, approvals, connectors, bot memory, handoff, routines and the client are
-all real and tested. Phase 3 (a cloud runner, so routines fire with the laptop
-shut) and Phase 4 (computer use) are not built.
+**Phases 0–4 of the build plan are implemented.** The engine seam, the message
+spine, approvals, connectors, bot memory, handoff and routines (P0–P2); a
+containerised runner that serves the client and the socket from one URL and
+notifies your phone when a bot needs a decision (P3); and a persistent browser
+with saved logins that bots drive through MCP (P4).
 
 > **Naming is deliberately unset.** Every product-facing string comes from
 > [`product.config.json`](./product.config.json) — the working title is
@@ -26,6 +27,14 @@ the real one, including suspending on approvals.
 ```bash
 pnpm install
 pnpm dev          # daemon on :8787 + UI on :5173
+```
+
+Or run the whole thing as one container:
+
+```bash
+cp .env.example .env          # set HARNESS_TOKEN
+docker compose up -d
+docker compose logs -f harness   # the banner prints the URL, token and all
 ```
 
 Open http://localhost:5173. You get three starter bots and a `#general`
@@ -62,6 +71,79 @@ pending, approves it, and drives the run to completion.
 ```
 
 Run it against the real engine with `pnpm spike --engine=copilot`.
+
+---
+
+## Always on (P3)
+
+The daemon was headless behind a socket from the first commit, so this phase
+adds a deployment rather than an architecture. Given `--host` and `--ui-dir` it
+serves the client, `/healthz`, `/readyz` and the WebSocket from a single port:
+one container, one URL, and no CORS surface because the client and the daemon
+share an origin.
+
+```bash
+pnpm --filter @harness/server start \
+  --host=0.0.0.0 --port=8787 \
+  --ui-dir=packages/ui/dist \
+  --public-url=https://work.example.com \
+  --notify-webhook=https://ntfy.sh/your-private-topic
+```
+
+Three things change once it is off loopback:
+
+- **The token is mandatory on every connection.** On loopback an `Origin` check
+  is enough, because only pages already on your machine can reach the socket.
+  On a network interface, "a browser at the right origin" is anybody, so the
+  token is required and the origin only narrows which browsers may present it.
+  The banner prints the URL to open, token included — treat it as a password.
+- **Routines fire whether or not your laptop is open.** That was the entire
+  point of the phase.
+- **Notifications reach you.** A webhook, not a push service — it covers ntfy,
+  Slack, Discord, Pushover and Home Assistant, costs nothing, and needs no app
+  store. Only `needs_you` is high priority, and it is coalesced per bot, because
+  five buzzes for one task teaches you to ignore the sixth.
+
+The UI is built for a phone at this point: the rail collapses, and an approval
+card with its diff and its three buttons is fully usable one-handed. Approving a
+6am decision from bed is the actual use case.
+
+## Giving them hands (P4)
+
+`@harness/browser` is an MCP server wrapping a persistent Playwright Chromium.
+It is what lets a bot finish a task in a tool that has no API — which is the gap
+a connectors-only product otherwise cannot close.
+
+**You sign in, not the bot.** `pnpm --filter @harness/browser signin -- <url>`
+opens a real headed window against the same profile the bots use. You log in
+yourself, and the session is saved. Bots never see or type your password; a bot
+that hits a login wall calls `browser_signin_required` and stops.
+
+Fourteen tools, split honestly by whether they change anything — `navigate`,
+`read`, `find`, `screenshot`, `tabs`, `current` are read-only and run without
+asking; `click`, `type`, `select`, `back`, `reload` and the tab operations are
+not, so they go through the same approval card as everything else.
+
+**An allowlist is required, not optional.** A browser holding your live sessions
+that any page can steer is a credential-exfiltration device. Navigation is
+checked in three places — before `goto`, on every top-level document request,
+and again on arrival — because a server-side redirect does not re-enter
+Playwright's route handler, which was verified rather than assumed.
+
+Read the limits before you trust it:
+
+- **Sub-resource requests are not filtered.** Only top-level navigation is
+  policed, because filtering every host breaks nearly every real site. The
+  allowlist says where the browser can be *steered*, not what a page can *send*.
+- **A server-side redirect off the list has already made the request.** The
+  arrival check guarantees you never read or act on the page; it cannot unsend
+  the URL.
+- **A profile is a credential store, in plaintext on disk.** Live session
+  cookies under the data directory, protected by file permissions only — no
+  vault, unlike API keys. This is a larger practical exposure than anything
+  `SecretVault` guards. Use one profile per account, not one shared default.
+- **The sign-in window deliberately ignores the allowlist**, because SSO bounces
+  through identity providers nobody lists in a connector config.
 
 ---
 
@@ -243,6 +325,15 @@ on a network.
 - **A channel with an empty member list is addressable by any bot.** Fail-open,
   and the wrong direction.
 - **No handoff depth limit.** A → B → A burns budget until the cap trips.
+- **No `browser_switch_tab`.** A bot can open and close tabs but cannot return
+  to the first except by closing the second.
+- **The container image has not been built in CI.** The Dockerfile is written
+  and the failure mode that would have broken it (a production prune stripping
+  `tsx`, which is the entrypoint's runtime) is fixed and verified against the
+  dependency closure — but no daemon was available to run `docker build`, so
+  treat the first build as the real test.
+- **Single user.** The token is the whole authentication story. Accounts,
+  per-user isolation and sharing are not built.
 
 ## Licence
 

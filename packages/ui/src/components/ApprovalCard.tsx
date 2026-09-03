@@ -3,7 +3,7 @@ import type { Approval } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
-import { Check, Cross } from './Icon.js';
+import { Check } from './Icon.js';
 import './approval.css';
 
 function DiffView({ detail }: { detail: string }): JSX.Element {
@@ -119,7 +119,7 @@ function Detail({ approval }: { approval: Approval }): JSX.Element | null {
         {table}
         {payload ? (
           <div className="apr__payload">
-            <span className="label">Arguments</span>
+            <span className="label">arguments</span>
             <pre className="code">{payload}</pre>
           </div>
         ) : null}
@@ -159,14 +159,14 @@ export function ApprovalCard({
   if (approval.state !== 'pending') {
     const verb =
       approval.state === 'granted' ? 'Approved' : approval.state === 'denied' ? 'Denied' : 'Expired';
+    const tone = approval.state === 'granted' ? 'ok' : 'bad';
     return (
-      <div className={`apr apr--resolved apr--${approval.state}`}>
-        <span className={`apr__mark apr__mark--${approval.state}`} aria-hidden="true">
-          {approval.state === 'granted' ? <Check /> : <Cross />}
+      <div className={`apr--resolved apr--${approval.state}`}>
+        <span className={`stat stat--${tone}`}>
+          <span className="stat__pip" />
+          {verb}
         </span>
-        <span className="apr__resolved-text">
-          {verb}: {approval.intention}
-        </span>
+        <span className="apr__resolved-text">{approval.intention}</span>
         {approval.rememberRule ? (
           <span className="chip" title={approval.rememberRule}>
             remembered
@@ -180,11 +180,12 @@ export function ApprovalCard({
   return (
     <section className="apr" aria-label="Approval request">
       <header className="apr__head">
-        <span className="chip chip--wait">Needs you</span>
-        <span className="apr__kind mono">{approval.kind}</span>
-        {structured?.server ? (
-          <span className="apr__server mono">{structured.server}</span>
-        ) : null}
+        <span className="stat stat--wait">
+          <span className="stat__pip" />
+          Needs you
+        </span>
+        <span className="apr__kind">{approval.kind}</span>
+        {structured?.server ? <span className="apr__server">{structured.server}</span> : null}
         {structured?.readOnly ? <span className="chip chip--ok">read-only</span> : null}
         {showContext && bot ? (
           <button

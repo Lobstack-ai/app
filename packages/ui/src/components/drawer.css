@@ -5,7 +5,7 @@
   inset: 0;
   background: var(--overlay);
   z-index: 30;
-  animation: fade 120ms ease;
+  animation: fade var(--dur) var(--ease);
 }
 
 .drawer {
@@ -17,10 +17,10 @@
   display: flex;
   flex-direction: column;
   background: var(--surface);
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--border-strong);
   box-shadow: var(--shadow-drawer);
   z-index: 31;
-  animation: slide-in 140ms ease;
+  animation: slide-in var(--dur) var(--ease);
 }
 
 @keyframes fade {
@@ -31,16 +31,18 @@
 
 @keyframes slide-in {
   from {
-    transform: translateX(12px);
-    opacity: 0.4;
+    transform: translateX(10px);
+    opacity: 0.5;
   }
 }
 
 .drawer__head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--sp-4);
-  padding: var(--sp-5) var(--sp-5) var(--sp-5) var(--sp-6);
+  flex: none;
+  min-height: 38px;
+  padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-6);
   border-bottom: 1px solid var(--border);
 }
 
@@ -52,16 +54,19 @@
 .drawer__title {
   margin: 0;
   font-size: var(--fs-14);
-  font-weight: 650;
-  letter-spacing: -0.01em;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  line-height: var(--lh-tight);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .drawer__subtitle {
-  margin: var(--sp-1) 0 0;
-  font-size: var(--fs-11);
+  margin: 1px 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  letter-spacing: var(--track-mono);
   color: var(--text-faint);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -80,6 +85,7 @@
 .drawer__body {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0 var(--sp-6);
 }
 
@@ -93,7 +99,6 @@
 }
 
 .drawer__section > .sect-title {
-  display: block;
   margin-bottom: var(--sp-5);
 }
 
@@ -108,6 +113,7 @@
   align-items: center;
   gap: var(--sp-4);
   padding: var(--sp-5) var(--sp-6);
+  padding-bottom: max(var(--sp-5), env(safe-area-inset-bottom));
   margin: var(--sp-6) calc(var(--sp-6) * -1) 0;
   border-top: 1px solid var(--border);
   background: var(--surface);
@@ -139,6 +145,7 @@
 .row-gap {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--sp-4);
   margin-top: var(--sp-5);
 }
@@ -146,18 +153,18 @@
 .radios {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  border-top: 1px solid var(--border-quiet);
 }
 
 .radio {
   display: flex;
   align-items: flex-start;
   gap: var(--sp-4);
-  padding: var(--sp-4) var(--sp-5);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
+  padding: var(--sp-4) var(--sp-4) var(--sp-4) var(--sp-3);
+  border-bottom: 1px solid var(--border-quiet);
+  border-left: 2px solid transparent;
   cursor: pointer;
-  transition: border-color 90ms ease, background 90ms ease;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
 }
 
 .radio:hover {
@@ -165,13 +172,13 @@
 }
 
 .radio.is-on {
-  border-color: var(--accent-line);
-  background: var(--accent-quiet);
+  border-left-color: var(--accent-key);
+  background: var(--accent-wash);
 }
 
 .radio input {
-  margin: 2px 0 0;
-  accent-color: var(--accent);
+  margin: 3px 0 0;
+  accent-color: var(--accent-key);
 }
 
 .radio__main {
@@ -180,14 +187,14 @@
 
 .radio__label {
   display: block;
-  font-size: var(--fs-12);
-  font-weight: 550;
+  font-size: var(--fs-13);
+  font-weight: 500;
 }
 
 .radio__blurb {
   display: block;
   margin-top: 1px;
-  font-size: var(--fs-11);
+  font-size: var(--fs-12);
   color: var(--text-faint);
   line-height: 1.45;
 }
@@ -195,17 +202,17 @@
 .checks {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
 }
 
 .check {
   display: flex;
   align-items: center;
   gap: var(--sp-4);
-  padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--r-md);
+  height: 26px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-1);
   cursor: pointer;
-  font-size: var(--fs-12);
+  font-size: var(--fs-13);
 }
 
 .check:hover {
@@ -218,23 +225,24 @@
 }
 
 .check input {
-  accent-color: var(--accent);
+  accent-color: var(--accent-key);
 }
 
 .check__label {
   flex: 1;
+  min-width: 0;
 }
 
 .dot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--r-pill);
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pip);
   flex: none;
   background: var(--presence-idle);
 }
 
 .dot--ready {
-  background: var(--ok);
+  background: var(--accent-key);
 }
 
 .dot--error {
@@ -250,6 +258,7 @@
   align-items: center;
   gap: var(--sp-4);
   margin: 0;
+  font-family: var(--font-mono);
   font-size: var(--fs-12);
   color: var(--text-muted);
 }
@@ -262,9 +271,9 @@
   margin: 0;
   padding: var(--sp-3) var(--sp-4);
   border: 1px solid var(--border-quiet);
-  border-radius: var(--r-md);
+  border-radius: var(--r-1);
   background: var(--surface-sunken);
-  font-size: var(--fs-11);
+  font-size: var(--fs-12);
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
@@ -275,21 +284,63 @@
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
 }
 
 .tool-list li {
-  padding: 2px var(--sp-4);
+  padding: 1px var(--sp-3);
   border: 1px solid var(--border-quiet);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-1);
   background: var(--surface-sunken);
-  font-size: var(--fs-11);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  letter-spacing: var(--track-mono);
   color: var(--text-muted);
 }
 
 .linkish {
-  color: var(--accent);
+  color: var(--accent-key);
   text-decoration: underline;
   text-underline-offset: 2px;
   font-size: inherit;
+}
+
+/* ---------------------------------------------------------------- */
+/* Phone: the drawer is a full-screen sheet                          */
+/* ---------------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  .drawer {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    border-left: none;
+    padding-top: env(safe-area-inset-top);
+    z-index: 90;
+    animation: sheet-in var(--dur) var(--ease);
+  }
+
+  .drawer__scrim {
+    position: fixed;
+    z-index: 89;
+  }
+
+  @keyframes sheet-in {
+    from {
+      transform: translateY(12px);
+      opacity: 0.4;
+    }
+  }
+
+  .drawer__head {
+    min-height: 46px;
+  }
+
+  .check {
+    height: 34px;
+  }
+
+  .grid-2 {
+    grid-template-columns: 1fr 96px;
+  }
 }

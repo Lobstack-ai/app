@@ -1,0 +1,44 @@
+# A workspace that keeps running when your laptop does not.
+#
+#   cp .env.example .env   # set HARNESS_TOKEN and, if you want them, notifications
+#   docker compose up -d
+#   docker compose logs -f harness   # the banner prints the URL to open
+#
+# Behind a reverse proxy, set HARNESS_PUBLIC_URL to the https address you will
+# actually open. It is used for the origin allowlist and for the links inside
+# notifications.
+
+services:
+  harness:
+    build: .
+    image: agent-harness:local
+    restart: unless-stopped
+    ports:
+      - "${HARNESS_BIND:-127.0.0.1}:8787:8787"
+    volumes:
+      # Everything that would hurt to lose: the workspace database, the
+      # credential vault, engine sessions, and saved browser logins.
+      - harness-data:/data
+    environment:
+      HARNESS_HOST: 0.0.0.0
+      HARNESS_PORT: 8787
+      HARNESS_DATA_DIR: /data
+      HARNESS_UI_DIR: /app/packages/ui/dist
+      HARNESS_ENGINE: ${HARNESS_ENGINE:-mock}
+      # Required off loopback. Generate one with: openssl rand -base64 32
+      HARNESS_TOKEN: ${HARNESS_TOKEN:?set HARNESS_TOKEN in .env}
+      HARNESS_PUBLIC_URL: ${HARNESS_PUBLIC_URL:-}
+      HARNESS_NOTIFY_WEBHOOK: ${HARNESS_NOTIFY_WEBHOOK:-}
+      HARNESS_NOTIFY_HEADERS: ${HARNESS_NOTIFY_HEADERS:-}
+      HARNESS_NOTIFY_ON_FAILURE: ${HARNESS_NOTIFY_ON_FAILURE:-false}
+      # Only read when HARNESS_ENGINE=copilot.
+      COPILOT_GITHUB_TOKEN: ${COPILOT_GITHUB_TOKEN:-}
+      TZ: ${TZ:-UTC}
+    # Chromium needs more than the default 64MB of shared memory or it will
+    # crash on any page with a few tabs' worth of content.
+    shm_size: "1gb"
+    security_opt:
+      - seccomp:unconfined
+
+volumes:
+  harness-data:
