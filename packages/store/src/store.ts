@@ -1,0 +1,156 @@
+/**
+ * openStore -- the one entry point.
+ *
+ * Everything is synchronous because better-sqlite3 is, and the daemon is a
+ * single process. The store owns the connection, the pragmas, the migrations
+ * and the derived views (presence, spend); the repos own the statements.
+ */
+
+import Database from 'better-sqlite3';
+import {
+  newId,
+  nowIso,
+  type BotPresence,
+  type Id,
+  type PresenceState,
+  type SpendSummary,
+} from '@harness/core';
+import { applyPragmas, migrate } from './schema.js';
+import { makeApprovalRepo } from './repos/approvals.js';
+import { makeArtifactRepo } from './repos/artifacts.js';
+import { makeBotRepo } from './repos/bots.js';
+import { makeChannelRepo } from './repos/channels.js';
+import { makeConnectorRepo } from './repos/connectors.js';
+import { makeMessageRepo } from './repos/messages.js';
+import { makeRoutineRepo } from './repos/routines.js';
+import { makeRunRepo } from './repos/runs.js';
+import { makeStepRepo } from './repos/steps.js';
+import { makeThreadRepo } from './repos/threads.js';
+import { makeToolCallRepo } from './repos/toolCalls.js';
+import { makeWorkspaceRepo } from './repos/workspace.js';
+import type { OpenStoreOptions, Store } from './types.js';
+
+/** First instant of the current month, UTC. The billing period everything is measured against. */
+export function monthStartIso(now = new Date()): string {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+}
+
+/**
+ * Seed exactly one workspace row into an empty database, and nothing else.
+ * Bots, channels and connectors are seeded by the daemon's onboarding, not here
+ * -- a store that invented bots would make tests lie about what the app does.
+ */
+function ensureWorkspace(db: Database.Database, workspaceName: string): string {
+  const existing = db.prepare('SELECT id FROM workspace ORDER BY created_at ASC LIMIT 1').get() as
+    | { id: string }
+    | undefined;
+  if (existing) return existing.id;
+
+  const id = newId('ws');
+  const now = nowIso();
+  db.prepare(
+    `INSERT INTO workspace (id, name, knowledge_md, created_at, updated_at)
+     VALUES (?, ?, '', ?, ?)`,
+  ).run(id, workspaceName, now, now);
+  return id;
+}
+
+export function openStore(opts: OpenStoreOptions): Store {
+  const db = new Database(opts.file);
+  applyPragmas(db);
+  migrate(db);
+
+  const workspaceId = ensureWorkspace(db, opts.workspaceName ?? 'Workspace');
+
+  const workspace = makeWorkspaceRepo(db, workspaceId);
+  const bots = makeBotRepo(db, workspaceId);
+  const channels = makeChannelRepo(db, workspaceId);
+  const threads = makeThreadRepo(db);
+  const messages = makeMessageRepo(db);
+  const runs = makeRunRepo(db);
+  const steps = makeStepRepo(db);
+  const toolCalls = makeToolCallRepo(db);
+  const approvals = makeApprovalRepo(db);
+  const connectors = makeConnectorRepo(db, workspaceId);
+  const routines = makeRoutineRepo(db);
+  const artifacts = makeArtifactRepo(db);
+
+  const latestRunStatus = db.prepare(
+    'SELECT status FROM run WHERE bot_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1',
+  );
+
+  function presence(): BotPresence[] {
+    const since = monthStartIso();
+    const pending = approvals.countPendingByBot();
+    const spend = new Map(runs.spendByBot(since).map((r) => [r.botId, r.usd] as const));
+
+    const running = new Map<Id, number>();
+    const active = new Map<Id, number>();
+    for (const run of runs.active()) {
+      active.set(run.botId, (active.get(run.botId) ?? 0) + 1);
+      if (run.status === 'running') running.set(run.botId, (running.get(run.botId) ?? 0) + 1);
+    }
+
+    return bots.list().map((bot) => {
+      const pendingApprovals = pending.get(bot.id) ?? 0;
+      const spendMtdUsd = spend.get(bot.id) ?? 0;
+      const last = latestRunStatus.get(bot.id) as { status: string } | undefined;
+
+      // Ordered by what the human needs to see first: a question beats work in
+      // progress, which beats a failure that has already stopped hurting.
+      let state: PresenceState = 'idle';
+      if (pendingApprovals > 0) state = 'needs_you';
+      else if ((running.get(bot.id) ?? 0) > 0) state = 'working';
+      else if (last?.status === 'failed') state = 'stuck';
+
+      return {
+        botId: bot.id,
+        state,
+        pendingApprovals,
+        activeRuns: active.get(bot.id) ?? 0,
+        spendMtdUsd,
+        budgetPaused: bot.budgetUsd > 0 && spendMtdUsd >= bot.budgetUsd,
+      };
+    });
+  }
+
+  function spendSummary(): SpendSummary {
+    const monthStart = monthStartIso();
+    const names = new Map(
+      bots.list({ includeArchived: true }).map((b) => [b.id, b.name] as const),
+    );
+    const byBot = runs.spendByBot(monthStart).map((r) => ({
+      botId: r.botId,
+      botName: names.get(r.botId) ?? r.botId,
+      usd: r.usd,
+      runs: r.runs,
+    }));
+    const byModel = steps.spendByModel(monthStart);
+    const totalUsd = byBot.reduce((sum, b) => sum + b.usd, 0);
+    return { workspaceId, monthStart, totalUsd, byBot, byModel };
+  }
+
+  return {
+    workspace,
+    bots,
+    channels,
+    threads,
+    messages,
+    runs,
+    steps,
+    toolCalls,
+    approvals,
+    connectors,
+    routines,
+    artifacts,
+    presence,
+    spendSummary,
+    tx<T>(fn: () => T): T {
+      // better-sqlite3 nests via SAVEPOINT, so a tx inside a tx is safe.
+      return db.transaction(fn)();
+    },
+    close() {
+      db.close();
+    },
+  };
+}

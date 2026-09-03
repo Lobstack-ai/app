@@ -1,0 +1,263 @@
+/*
+ * The rail is the home screen. Everything in it answers one question: who needs
+ * me? So the badge and the pip are the only things allowed to carry colour, and
+ * the rest of the column is deliberately quiet.
+ */
+
+.rail {
+  width: var(--rail-w);
+  min-width: var(--rail-w);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-rail);
+  border-right: 1px solid var(--border);
+  user-select: none;
+}
+
+.rail-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-5) var(--sp-5) var(--sp-4);
+}
+
+/* Where a logo would go. A plain rounded square with the product initial. */
+.mark {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-md);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: var(--fs-12);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  flex: none;
+}
+
+.rail-head__name {
+  font-size: var(--fs-13);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-conn {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0 var(--sp-4) var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-md);
+  font-size: var(--fs-11);
+  text-align: left;
+  border: 1px solid transparent;
+}
+
+.rail-conn--wait {
+  background: color-mix(in srgb, var(--presence-needs-you) 14%, transparent);
+  color: var(--presence-needs-you);
+}
+
+.rail-conn--bad {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
+
+.rail-conn__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: currentColor;
+  flex: none;
+}
+
+.rail-conn__cta {
+  margin-left: auto;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  opacity: 0.8;
+}
+
+.rail-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding-bottom: var(--sp-5);
+}
+
+.rail-section {
+  padding: var(--sp-3) var(--sp-4) var(--sp-5);
+}
+
+.rail-section__title {
+  padding: 0 var(--sp-4) var(--sp-3);
+}
+
+.rail-empty {
+  margin: 0;
+  padding: 0 var(--sp-4);
+  font-size: var(--fs-12);
+  color: var(--text-faint);
+}
+
+.rail-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--sp-4);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+  font-size: var(--fs-13);
+  text-align: left;
+  transition: background 80ms ease, color 80ms ease;
+}
+
+.rail-row:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.rail-row.is-active {
+  background: var(--surface-active);
+  color: var(--text);
+  font-weight: 550;
+}
+
+.rail-row__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-row__glyph {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--text-faint);
+  flex: none;
+}
+
+.rail-row.is-active .rail-row__glyph {
+  color: var(--text-muted);
+}
+
+.rail-add {
+  display: block;
+  width: 100%;
+  padding: var(--sp-3) var(--sp-4);
+  margin-top: var(--sp-2);
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  font-size: var(--fs-12);
+  text-align: left;
+}
+
+.rail-add:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.rail-foot {
+  border-top: 1px solid var(--border);
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* ---------------------------------------------------------------- */
+/* Avatar, pip, badge                                                */
+/* ---------------------------------------------------------------- */
+
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+.avatar--muted {
+  background: transparent;
+}
+
+.pip {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-pill);
+  flex: none;
+  background: var(--presence-idle);
+}
+
+.pip--idle {
+  background: var(--presence-idle);
+}
+
+.pip--working {
+  background: var(--presence-working);
+  animation: pip-pulse 2.4s ease-in-out infinite;
+}
+
+.pip--needs_you {
+  background: var(--presence-needs-you);
+}
+
+.pip--stuck {
+  background: var(--presence-stuck);
+}
+
+@keyframes pip-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--presence-working) 55%, transparent);
+    opacity: 1;
+  }
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--presence-working) 0%, transparent);
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pip--working {
+    animation: none;
+  }
+}
+
+.badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-10);
+  font-weight: 600;
+  flex: none;
+}
+
+.badge--loud {
+  background: color-mix(in srgb, var(--presence-needs-you) 20%, transparent);
+  border-color: color-mix(in srgb, var(--presence-needs-you) 45%, transparent);
+  color: var(--presence-needs-you);
+}

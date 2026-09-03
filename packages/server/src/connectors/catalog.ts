@@ -1,0 +1,196 @@
+import type { ConnectorCatalogEntry } from '@harness/core';
+
+/**
+ * The built-in connector registry.
+ *
+ * MCP is the integration layer, so a "connector" here is a recipe for an MCP
+ * server plus the fields the user has to fill in. Nothing is bundled; each
+ * entry names a published server and runs it with npx (or points at a hosted
+ * HTTP endpoint), which keeps the install small and lets a connector be
+ * updated without shipping a new build of the app.
+ *
+ * Fields marked `secret: true` never reach the database. They go to the vault
+ * and come back only when the server process is spawned.
+ */
+export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
+  {
+    kind: 'filesystem',
+    label: 'Files',
+    blurb: 'Read and write files under one folder you choose. Nothing outside it is reachable.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'root',
+        label: 'Folder',
+        placeholder: '/Users/you/Documents/work',
+        secret: false,
+        required: true,
+        help: 'The bot can only see files inside this folder.',
+      },
+    ],
+    sampleTools: ['read_file', 'write_file', 'list_directory', 'search_files', 'move_file'],
+  },
+  {
+    kind: 'github',
+    label: 'GitHub',
+    blurb: 'Issues, pull requests, code search and repository files.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'token',
+        label: 'Personal access token',
+        placeholder: 'github_pat_...',
+        secret: true,
+        required: true,
+        help: 'Needs repo scope. Stored in your credential store, never in the workspace database.',
+      },
+      {
+        key: 'owner',
+        label: 'Default owner',
+        placeholder: 'your-org',
+        secret: false,
+        required: false,
+      },
+    ],
+    sampleTools: ['search_issues', 'get_issue', 'create_issue', 'list_pull_requests', 'get_file_contents'],
+  },
+  {
+    kind: 'postgres',
+    label: 'Postgres',
+    blurb: 'Query a database. Read-only unless you say otherwise.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'connectionString',
+        label: 'Connection string',
+        placeholder: 'postgresql://user:password@host:5432/dbname',
+        secret: true,
+        required: true,
+        help: 'Point this at a read replica or a role with SELECT only.',
+      },
+    ],
+    sampleTools: ['query', 'list_schemas', 'describe_table'],
+  },
+  {
+    kind: 'slack',
+    label: 'Slack',
+    blurb: 'Read channels and threads, post messages, search history.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'botToken',
+        label: 'Bot token',
+        placeholder: 'xoxb-...',
+        secret: true,
+        required: true,
+      },
+      {
+        key: 'teamId',
+        label: 'Workspace ID',
+        placeholder: 'T01234567',
+        secret: false,
+        required: true,
+      },
+    ],
+    sampleTools: ['list_channels', 'post_message', 'get_thread_replies', 'search_messages'],
+  },
+  {
+    kind: 'google',
+    label: 'Gmail and Calendar',
+    blurb: 'Read and send mail, read and create calendar events.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'credentialsJson',
+        label: 'OAuth client credentials (JSON)',
+        placeholder: '{"installed":{"client_id":"..."}}',
+        secret: true,
+        required: true,
+        help: 'From a Google Cloud project with the Gmail and Calendar APIs enabled.',
+      },
+    ],
+    sampleTools: ['search_mail', 'send_mail', 'list_events', 'create_event'],
+  },
+  {
+    kind: 'linear',
+    label: 'Linear',
+    blurb: 'Issues, projects and cycles.',
+    transport: 'stdio',
+    fields: [
+      { key: 'apiKey', label: 'API key', placeholder: 'lin_api_...', secret: true, required: true },
+    ],
+    sampleTools: ['list_issues', 'create_issue', 'update_issue', 'list_projects'],
+  },
+  {
+    kind: 'notion',
+    label: 'Notion',
+    blurb: 'Search, read and update pages and databases.',
+    transport: 'stdio',
+    fields: [
+      { key: 'apiKey', label: 'Integration token', placeholder: 'ntn_...', secret: true, required: true },
+    ],
+    sampleTools: ['search', 'get_page', 'update_page', 'query_database'],
+  },
+  {
+    kind: 'stripe',
+    label: 'Stripe',
+    blurb: 'Customers, subscriptions, invoices and payments.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'Restricted API key',
+        placeholder: 'rk_live_...',
+        secret: true,
+        required: true,
+        help: 'Use a restricted key. A bot rarely needs write access to payments.',
+      },
+    ],
+    sampleTools: ['list_customers', 'get_customer', 'list_subscriptions', 'list_invoices'],
+  },
+  {
+    kind: 'http-mcp',
+    label: 'Custom MCP server (HTTP)',
+    blurb: 'Point at any MCP server you already run.',
+    transport: 'http',
+    fields: [
+      {
+        key: 'url',
+        label: 'Server URL',
+        placeholder: 'https://mcp.example.com/sse',
+        secret: false,
+        required: true,
+      },
+      {
+        key: 'authorization',
+        label: 'Authorization header',
+        placeholder: 'Bearer ...',
+        secret: true,
+        required: false,
+      },
+    ],
+    sampleTools: [],
+  },
+  {
+    kind: 'stdio-mcp',
+    label: 'Custom MCP server (command)',
+    blurb: 'Run any local MCP server by command line.',
+    transport: 'stdio',
+    fields: [
+      { key: 'command', label: 'Command', placeholder: 'npx', secret: false, required: true },
+      {
+        key: 'args',
+        label: 'Arguments',
+        placeholder: '-y my-mcp-server --flag',
+        secret: false,
+        required: false,
+        help: 'Space separated.',
+      },
+    ],
+    sampleTools: [],
+  },
+];
+
+export function catalogEntry(kind: string): ConnectorCatalogEntry | undefined {
+  return CONNECTOR_CATALOG.find((c) => c.kind === kind);
+}

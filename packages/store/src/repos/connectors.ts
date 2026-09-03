@@ -1,0 +1,65 @@
+import type { Database } from 'better-sqlite3';
+import { newId, nowIso, type Connector, type Id } from '@harness/core';
+import { fromConnector, toConnector, toJsonText, type ConnectorRow } from '../rows.js';
+import type { ConnectorRepo } from '../types.js';
+
+export function makeConnectorRepo(db: Database, workspaceId: string): ConnectorRepo {
+  const selectAll = db.prepare(
+    'SELECT * FROM connector WHERE workspace_id = ? ORDER BY created_at ASC',
+  );
+  const selectOne = db.prepare('SELECT * FROM connector WHERE id = ?');
+  const insert = db.prepare(
+    `INSERT INTO connector (id, workspace_id, kind, label, transport, config_json,
+                            credential_ref, status, status_message, created_at)
+     VALUES (@id, @workspace_id, @kind, @label, @transport, @config_json,
+             @credential_ref, @status, @status_message, @created_at)`,
+  );
+  const setStatusStmt = db.prepare(
+    'UPDATE connector SET status = ?, status_message = ? WHERE id = ? RETURNING *',
+  );
+  const removeStmt = db.prepare('DELETE FROM connector WHERE id = ?');
+
+  function get(id: Id): Connector | undefined {
+    const row = selectOne.get(id) as ConnectorRow | undefined;
+    return row ? toConnector(row) : undefined;
+  }
+
+  function require(id: Id): Connector {
+    const connector = get(id);
+    if (!connector) throw new Error(`connector not found: ${id}`);
+    return connector;
+  }
+
+  return {
+    list() {
+      return (selectAll.all(workspaceId) as ConnectorRow[]).map(toConnector);
+    },
+    get,
+    require,
+    create(input) {
+      const connector: Connector = {
+        id: newId('con'),
+        workspaceId,
+        kind: input.kind,
+        label: input.label,
+        transport: input.transport,
+        configJson: toJsonText(input.config),
+        credentialRef: input.credentialRef ?? null,
+        // A fresh connector has no credential and no proven reachability yet.
+        status: 'unconfigured',
+        statusMessage: null,
+        createdAt: nowIso(),
+      };
+      insert.run(fromConnector(connector));
+      return connector;
+    },
+    setStatus(id, status, message) {
+      const row = setStatusStmt.get(status, message ?? null, id) as ConnectorRow | undefined;
+      if (!row) throw new Error(`connector not found: ${id}`);
+      return toConnector(row);
+    },
+    remove(id) {
+      removeStmt.run(id);
+    },
+  };
+}

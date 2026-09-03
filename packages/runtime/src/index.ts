@@ -1,0 +1,53 @@
+/**
+ * @harness/runtime -- the agent-engine adapters.
+ *
+ * This package is the seam. It is the only place `@github/copilot-sdk` is
+ * imported, and nothing it exports mentions a vendor type: every factory here
+ * hands back an `AgentRuntime` from `@harness/core`. Adding an engine means
+ * adding a file next to `copilot.ts` and a case to `createRuntime`.
+ */
+
+import type { AgentRuntime, RuntimeEngine } from '@harness/core';
+
+import { createCopilotRuntime, type CopilotRuntimeOptions } from './copilot.js';
+import { createMockRuntime, type MockRuntimeOptions } from './mock.js';
+
+export { createCopilotRuntime, type CopilotRuntimeOptions } from './copilot.js';
+export { createMockRuntime, parseLocalToolCalls, type MockRuntimeOptions } from './mock.js';
+
+/** Options accepted by whichever engine you ask for. */
+export type RuntimeOptions = CopilotRuntimeOptions & MockRuntimeOptions;
+
+/**
+ * Pick an engine by name.
+ *
+ * The daemon reads one string out of config and calls this. It never learns
+ * which SDK, if any, ended up behind the interface.
+ */
+export function createRuntime(engine: RuntimeEngine, opts: RuntimeOptions = {}): AgentRuntime {
+  switch (engine) {
+    case 'copilot':
+      return createCopilotRuntime(opts);
+    case 'mock':
+      return createMockRuntime(opts);
+    default: {
+      // `engine` is typed, but it arrives from a config file at runtime.
+      const name: string = engine;
+      throw new Error(`Unknown agent engine "${name}". Expected "copilot" or "mock".`);
+    }
+  }
+}
+
+/** One line for a status bar, an onboarding screen, or a log. */
+export function describeEngine(engine: RuntimeEngine): string {
+  switch (engine) {
+    case 'copilot':
+      return 'GitHub Copilot — uses your Copilot subscription; sign in with GitHub.';
+    case 'mock':
+      return 'Mock engine — deterministic, offline, no credentials required.';
+    default: {
+      const name: string = engine;
+      return `Unknown engine "${name}".`;
+    }
+  }
+}

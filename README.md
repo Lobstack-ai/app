@@ -1,0 +1,207 @@
+# Agent harness
+
+A Slack-shaped workspace for AI bots. You message them like colleagues, they do
+the work in your real tools, and they stop to ask you before anything that
+matters. Built on the GitHub Copilot SDK, shipped as one desktop app for
+Windows, macOS and Linux.
+
+**Phases 0–2 of the build plan are implemented.** The engine seam, the message
+spine, approvals, connectors, bot memory, handoff, routines and the client are
+all real and tested. Phase 3 (a cloud runner, so routines fire with the laptop
+shut) and Phase 4 (computer use) are not built.
+
+> **Naming is deliberately unset.** Every product-facing string comes from
+> [`product.config.json`](./product.config.json) — the working title is
+> "Workspace" and it is a placeholder. Change that one file, run
+> `node scripts/sync-product.mjs`, and the app, the window, the bundle and the
+> installer all follow. A test asserts no seeded content bakes the name in.
+
+---
+
+## Try it in two minutes
+
+No credentials required — the default engine is a local mock that behaves like
+the real one, including suspending on approvals.
+
+```bash
+pnpm install
+pnpm dev          # daemon on :8787 + UI on :5173
+```
+
+Open http://localhost:5173. You get three starter bots and a `#general`
+channel. Things worth trying, in this order:
+
+| Say this to **Research** | What it demonstrates |
+| --- | --- |
+| `Look up when the next release ships` | Streaming, the run card, the step trace, per-run cost |
+| `write the summary to notes.md` | The engine suspends. An approval card appears with a diff, the presence pip goes amber, the rail badges. Approve it and the run continues. |
+| `delete the stale records` | Deny it with feedback. The run still finishes — a denial is an instruction, not a crash. |
+| `read the release notes` | A read-only call runs without asking, because the bot is on `ask_on_write` |
+
+Then save that first thread as a routine, and look at **Spend**.
+
+### Prove P0 for yourself
+
+The riskiest assumption in the plan was that an approval can outlive the process
+that asked for it. There is a spike that proves it, hostilely:
+
+```bash
+pnpm spike
+```
+
+Phase one starts a run, waits until the engine has suspended a tool call, and
+then `SIGKILL`s itself — no decision recorded, no clean shutdown. Phase two is a
+brand-new process that reattaches by session id alone, finds the ask still
+pending, approves it, and drives the run to completion.
+
+```
+  ✓  session resumed by id after SIGKILL
+  ✓  pending permission survived the restart
+  ✓  the approved tool actually ran
+  ✓  the run reached completion in the new process
+```
+
+Run it against the real engine with `pnpm spike --engine=copilot`.
+
+---
+
+## Using the real engine
+
+```bash
+pnpm --filter @harness/server start --engine=copilot
+```
+
+This uses your own GitHub Copilot subscription, and each prompt counts against
+your allowance — you are not paying us for inference, and there is no inference
+margin in this product. If you would rather not use Copilot, the SDK supports
+bringing your own key for OpenAI, Anthropic or Microsoft Foundry; that path runs
+through the same `AgentRuntime` interface.
+
+**Before shipping this commercially, read GitHub's terms for building a product
+on other people's Copilot subscriptions.** The SDK is MIT, which covers the
+code, not the service. This is the one open question that can invalidate the
+plan, and it is why the engine sits behind an interface.
+
+---
+
+## How it is put together
+
+```
+┌─────────────────────────────────────────────────────────┐
+│  apps/desktop        Tauri 2 shell — a window and a      │
+│                      child process. No product logic.    │
+└──────────────────────────┬──────────────────────────────┘
+                           │  ws://127.0.0.1:8787
+┌──────────────────────────┴──────────────────────────────┐
+│  packages/ui         React + Vite. Speaks only the       │
+│                      protocol. Runs in a browser too.    │
+└──────────────────────────┬──────────────────────────────┘
+                           │  @harness/core — the protocol
+┌──────────────────────────┴──────────────────────────────┐
+│  packages/server     The daemon: orchestrator, approval  │
+│                      policy, connectors, scheduler, RPC  │
+│  packages/store      SQLite spine (better-sqlite3)       │
+│  packages/runtime    Copilot + mock adapters             │
+│  packages/core       Domain, protocol, AgentRuntime,     │
+│                      pricing, prompt composition         │
+└─────────────────────────────────────────────────────────┘
+```
+
+### The two decisions everything else follows from
+
+**The daemon does not know a window exists.** It is a headless process behind a
+WebSocket, spawned as a child by the desktop shell today. In Phase 3 the same
+entry point runs in a container and the client connects over a socket instead of
+a pipe — same protocol, same code, two hosts. That cost an afternoon of interface
+design now instead of a rewrite later.
+
+**No vendor type crosses `AgentRuntime`.** `packages/runtime` is the only place
+that imports `@github/copilot-sdk`. Everything above it — the orchestrator, the
+store, the UI — speaks six methods: `start`, `stop`, `auth`, `models`,
+`startSession`, `resumeSession`. That is what makes the licensing risk survivable
+and BYOK a first-class path rather than a fallback.
+
+### Things worth knowing before you change anything
+
+- **Two invariants hold the orchestrator together.** Every path out of a run —
+  idle, error, interrupt, a thrown exception, a dead session — calls `finishRun`
+  exactly once, because a run stuck in `running` is a bot that looks busy
+  forever. And every suspended permission is resolved by somebody: the daemon,
+  the human, or expiry. Nothing is left holding a promise.
+- **Read-only is never inferred from a tool name.** It comes from the runtime's
+  own flag on the permission request. Guessing here would be a security bug
+  wearing a convenience hat.
+- **Secrets never touch the database.** Connector rows store a `credentialRef`;
+  the secret lives in an encrypted vault keyed by a 0600 file. Tool results are
+  redacted *on write*, not on display, so the transcript is safe at rest.
+  `SecretVault` is the seam where the OS keychain replaces this in P3.
+- **Prompt order is stable on purpose.** Base, then identity, then the bot's
+  memory, then workspace knowledge. Cached input is billed at a tenth of fresh,
+  so reshuffling the prefix per turn quietly multiplies the bill.
+- **A routine never inherits a refused tool.** Its allowlist is built from calls
+  that actually succeeded — a routine distilled from a thread where you denied
+  something must not hand that call back to a bot running unattended at 6am.
+
+---
+
+## Commands
+
+| | |
+| --- | --- |
+| `pnpm dev` | Daemon and UI together |
+| `pnpm daemon` | Daemon only (`--engine=copilot`, `--port=`, `--data-dir=`) |
+| `pnpm ui` | UI only. Add `?fixtures=1` to run with no daemon at all |
+| `pnpm spike` | The P0 proof |
+| `pnpm test` | Every package |
+| `pnpm typecheck` | Every package |
+| `pnpm tauri dev` | The desktop app |
+| `node scripts/sync-product.mjs` | Push branding into the bundle config |
+
+### Desktop builds
+
+```bash
+pnpm --filter @harness/desktop exec tauri dev     # run it
+pnpm --filter @harness/desktop exec tauri build   # installers
+```
+
+Needs the Rust toolchain plus each platform's WebView dependencies (Tauri's
+prerequisites page lists them; on Ubuntu it is `libwebkit2gtk-4.1-dev` and
+friends). **Code signing and notarisation are not set up** — do that before the
+first external build, not after; retrofitting it is a miserable week.
+
+**The escape hatch, stated in advance:** if Linux WebKitGTK rendering bugs cost
+more than a week across Phases 1–2, switch the shell to Electron. The UI touches
+no Tauri API outside a thin platform adapter, so that is a two-day job. Decide it
+by the clock, not by argument.
+
+---
+
+## Where the numbers come from
+
+Cost figures in the UI are estimates computed from published per-token rates in
+[`packages/core/src/pricing.ts`](./packages/core/src/pricing.ts), not from
+metered billing. They are labelled as estimates wherever they appear. Update
+that one table when rates move.
+
+The gap between a light and a heavy model on the same task is roughly tenfold,
+which is why `routeModel` exists and why every bot has a `modelPolicy` with a
+`light` model for triage and summarising. That is a Phase 1 feature, not an
+optimisation.
+
+---
+
+## What is deliberately not here
+
+- **A cloud runner.** Routines only fire while the app is running. That is the
+  honest Phase 2 limitation and the entire point of Phase 3.
+- **Computer use.** Bots reach the world through MCP and APIs. Any task whose
+  last mile is a UI with no API will fail at the last step. Log those failures —
+  that log is the evidence that decides whether Phase 4 happens and what it
+  should be.
+- **Accounts, sync, multi-user.** One workspace, one person, one machine.
+- **OS keychain integration.** See `SecretVault`.
+
+## Licence
+
+Not yet chosen. `@github/copilot-sdk` is MIT; its *service* terms are separate
+and unresolved — see above.

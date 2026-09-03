@@ -1,0 +1,209 @@
+import type { Connector, Id, McpServerSpec } from '@harness/core';
+import type { Store } from '@harness/store';
+import type { SecretVault } from '../vault.js';
+import { catalogEntry } from './catalog.js';
+
+/**
+ * Turns a stored connector row plus its vaulted secrets into the MCP server
+ * spec the runtime spawns.
+ *
+ * The recipes live here rather than in the catalog so the catalog stays a
+ * description of what the user sees, and this stays the description of what
+ * actually runs.
+ */
+
+interface Recipe {
+  toSpec(name: string, config: Record<string, unknown>, secrets: Record<string, string>): McpServerSpec;
+  /** A cheap check that the configuration is plausible before we spawn anything. */
+  validate?(config: Record<string, unknown>, secrets: Record<string, string>): string | null;
+}
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+const RECIPES: Record<string, Recipe> = {
+  filesystem: {
+    validate: (c) => (str(c.root) ? null : 'Choose a folder first.'),
+    toSpec: (name, c) => ({
+      name,
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-filesystem', str(c.root)],
+    }),
+  },
+  github: {
+    validate: (_c, s) => (s.token ? null : 'A personal access token is required.'),
+    toSpec: (name, _c, s) => ({
+      name,
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-github'],
+      env: { GITHUB_PERSONAL_ACCESS_TOKEN: s.token ?? '' },
+    }),
+  },
+  postgres: {
+    validate: (_c, s) =>
+      s.connectionString?.startsWith('postgres') ? null : 'A postgres:// connection string is required.',
+    toSpec: (name, _c, s) => ({
+      name,
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-postgres', s.connectionString ?? ''],
+    }),
+  },
+  slack: {
+    validate: (c, s) => {
+      if (!s.botToken) return 'A bot token is required.';
+      if (!str(c.teamId)) return 'A workspace ID is required.';
+      return null;
+    },
+    toSpec: (name, c, s) => ({
+      name,
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-slack'],
+      env: { SLACK_BOT_TOKEN: s.botToken ?? '', SLACK_TEAM_ID: str(c.teamId) },
+    }),
+  },
+  google: {
+    validate: (_c, s) => (s.credentialsJson ? null : 'OAuth client credentials are required.'),
+    toSpec: (name, _c, s) => ({
+      name,
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-gdrive'],
+      env: { GOOGLE_CREDENTIALS_JSON: s.credentialsJson ?? '' },
+    }),
+  },
+  linear: {
+    validate: (_c, s) => (s.apiKey ? null : 'An API key is required.'),
+    toSpec: (name, _c, s) => ({
+      name,
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', 'mcp-linear'],
+      env: { LINEAR_API_KEY: s.apiKey ?? '' },
+    }),
+  },
+  notion: {
+    validate: (_c, s) => (s.apiKey ? null : 'An integration token is required.'),
+    toSpec: (name, _c, s) => ({
+      name,
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', '@notionhq/notion-mcp-server'],
+      env: { NOTION_API_KEY: s.apiKey ?? '' },
+    }),
+  },
+  stripe: {
+    validate: (_c, s) => (s.apiKey ? null : 'An API key is required.'),
+    toSpec: (name, _c, s) => ({
+      name,
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', '@stripe/mcp', '--tools=all'],
+      env: { STRIPE_SECRET_KEY: s.apiKey ?? '' },
+    }),
+  },
+  'http-mcp': {
+    validate: (c) => (/^https?:\/\//.test(str(c.url)) ? null : 'A http(s) URL is required.'),
+    toSpec: (name, c, s) => ({
+      name,
+      transport: 'http',
+      url: str(c.url),
+      headers: s.authorization ? { Authorization: s.authorization } : ({} as Record<string, string>),
+    }),
+  },
+  'stdio-mcp': {
+    validate: (c) => (str(c.command) ? null : 'A command is required.'),
+    toSpec: (name, c) => ({
+      name,
+      transport: 'stdio',
+      command: str(c.command),
+      args: str(c.args).split(/\s+/).filter(Boolean),
+    }),
+  },
+};
+
+export class ConnectorManager {
+  constructor(
+    private store: Store,
+    private vault: SecretVault,
+  ) {}
+
+  /**
+   * Resolve the connectors a bot is allowed to use into runtime specs.
+   * Anything unconfigured or unknown is skipped rather than failing the run --
+   * a broken connector should not stop a bot that does not need it.
+   */
+  specsFor(connectorIds: readonly Id[]): { specs: McpServerSpec[]; skipped: string[] } {
+    const specs: McpServerSpec[] = [];
+    const skipped: string[] = [];
+
+    for (const id of connectorIds) {
+      const connector = this.store.connectors.get(id);
+      if (!connector) continue;
+      const built = this.buildSpec(connector);
+      if (built.spec) specs.push(built.spec);
+      else skipped.push(`${connector.label}: ${built.error ?? 'not configured'}`);
+    }
+    return { specs, skipped };
+  }
+
+  buildSpec(connector: Connector): { spec: McpServerSpec | null; error: string | null } {
+    const recipe = RECIPES[connector.kind];
+    if (!recipe) return { spec: null, error: `No recipe for connector kind "${connector.kind}".` };
+
+    let config: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = JSON.parse(connector.configJson || '{}');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        config = parsed as Record<string, unknown>;
+      }
+    } catch {
+      return { spec: null, error: 'Stored configuration is unreadable.' };
+    }
+
+    const secrets = connector.credentialRef ? this.vault.get(connector.credentialRef) : {};
+    const problem = recipe.validate?.(config, secrets) ?? null;
+    if (problem) return { spec: null, error: problem };
+
+    // The MCP server name the model sees. Stable and human-readable, because it
+    // shows up in every approval card as the thing being asked for.
+    const name = connector.kind;
+    return { spec: recipe.toSpec(name, config, secrets), error: null };
+  }
+
+  /**
+   * Check a connector without running a task through it.
+   * A configuration check, not a network round trip -- spawning every MCP
+   * server on a settings screen would be slow and occasionally destructive.
+   */
+  test(connectorId: Id): { ok: boolean; message: string } {
+    const connector = this.store.connectors.require(connectorId);
+    const entry = catalogEntry(connector.kind);
+    const { spec, error } = this.buildSpec(connector);
+
+    if (!spec) {
+      this.store.connectors.setStatus(connectorId, 'error', error);
+      return { ok: false, message: error ?? 'Not configured.' };
+    }
+
+    const detail =
+      spec.transport === 'stdio'
+        ? `Will run: ${spec.command} ${(spec.args ?? []).map(maskArg).join(' ')}`
+        : `Will call: ${spec.url}`;
+    const tools = entry?.sampleTools.length
+      ? ` Expected tools: ${entry.sampleTools.slice(0, 4).join(', ')}.`
+      : '';
+
+    this.store.connectors.setStatus(connectorId, 'ready', null);
+    return { ok: true, message: `${detail}.${tools}` };
+  }
+}
+
+/** Connection strings arrive as positional arguments; never echo one back. */
+function maskArg(arg: string): string {
+  if (/:\/\/[^@\s]*:[^@\s]*@/.test(arg)) return arg.replace(/:\/\/[^@\s]*@/, '://[redacted]@');
+  if (arg.length > 40 && !arg.startsWith('-') && !arg.includes('/')) return '[redacted]';
+  return arg;
+}

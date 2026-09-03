@@ -1,0 +1,62 @@
+.app {
+  display: flex;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* The centre is the positioning context for the drawer, palette and toasts,
+   so they cover the thread but never the rail. */
+.centre {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.centre__empty {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  color: var(--text-faint);
+  font-size: var(--fs-13);
+}
+
+.app--booting {
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+}
+
+.boot {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-5);
+}
+
+.boot__mark {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-md);
+  background: var(--accent);
+  opacity: 0.9;
+  animation: boot-breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes boot-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+.boot__text {
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--text-muted);
+}

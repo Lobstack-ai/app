@@ -1,0 +1,14 @@
+{
+  "name": "@harness/cli",
+  "version": "0.1.0", "private": true, "type": "module",
+  "scripts": {
+    "spike": "tsx src/spike.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@harness/core": "workspace:*",
+    "@harness/runtime": "workspace:*",
+    "@harness/store": "workspace:*"
+  }
+}

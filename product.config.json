@@ -1,0 +1,12 @@
+{
+  "_comment": "PLACEHOLDER BRANDING ONLY. This file is the single source of product identity. Nothing else in the codebase hardcodes a name. Replace these values when branding lands; no other file needs to change.",
+  "id": "agent-harness",
+  "displayName": "Workspace",
+  "shortName": "Workspace",
+  "tagline": "Bots you can give real work to.",
+  "windowTitle": "Workspace",
+  "bundleIdentifier": "com.example.agent-harness",
+  "accentColor": "#1D6B52",
+  "supportUrl": "",
+  "dataDirName": "agent-harness"
+}

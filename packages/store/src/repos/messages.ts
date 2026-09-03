@@ -1,0 +1,59 @@
+import type { Database } from 'better-sqlite3';
+import { newId, nowIso, type Id, type Message } from '@harness/core';
+import { fromMessage, toMessage, type MessageRow } from '../rows.js';
+import type { MessageRepo } from '../types.js';
+
+export function makeMessageRepo(db: Database): MessageRepo {
+  const selectByThread = db.prepare(
+    'SELECT * FROM message WHERE thread_id = ? ORDER BY created_at ASC, rowid ASC',
+  );
+  const selectOne = db.prepare('SELECT * FROM message WHERE id = ?');
+  const insert = db.prepare(
+    `INSERT INTO message (id, thread_id, author_kind, author_id, body_md, handoff_from_bot_id, created_at)
+     VALUES (@id, @thread_id, @author_kind, @author_id, @body_md, @handoff_from_bot_id, @created_at)`,
+  );
+  const setBodyStmt = db.prepare('UPDATE message SET body_md = ? WHERE id = ? RETURNING *');
+  /**
+   * One statement, concatenating inside SQLite. Streaming deltas arrive faster
+   * than a read-modify-write round trip can keep up with, and two overlapping
+   * appends in JS would silently drop one.
+   */
+  const appendBodyStmt = db.prepare(
+    'UPDATE message SET body_md = body_md || ? WHERE id = ? RETURNING *',
+  );
+
+  function get(id: Id): Message | undefined {
+    const row = selectOne.get(id) as MessageRow | undefined;
+    return row ? toMessage(row) : undefined;
+  }
+
+  return {
+    listByThread(threadId) {
+      return (selectByThread.all(threadId) as MessageRow[]).map(toMessage);
+    },
+    get,
+    create(input) {
+      const message: Message = {
+        id: newId('msg'),
+        threadId: input.threadId,
+        authorKind: input.authorKind,
+        authorId: input.authorId,
+        bodyMd: input.bodyMd,
+        handoffFromBotId: input.handoffFromBotId ?? null,
+        createdAt: nowIso(),
+      };
+      insert.run(fromMessage(message));
+      return message;
+    },
+    setBody(id, bodyMd) {
+      const row = setBodyStmt.get(bodyMd, id) as MessageRow | undefined;
+      if (!row) throw new Error(`message not found: ${id}`);
+      return toMessage(row);
+    },
+    appendBody(id, chunk) {
+      const row = appendBodyStmt.get(chunk, id) as MessageRow | undefined;
+      if (!row) throw new Error(`message not found: ${id}`);
+      return toMessage(row);
+    },
+  };
+}

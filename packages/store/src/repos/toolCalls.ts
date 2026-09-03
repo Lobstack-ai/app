@@ -1,0 +1,85 @@
+import type { Database } from 'better-sqlite3';
+import { newId, nowIso, type Id, type ToolCall } from '@harness/core';
+import { fromToolCall, toJsonText, toToolCall, type ToolCallRow } from '../rows.js';
+import type { ToolCallRepo } from '../types.js';
+
+export function makeToolCallRepo(db: Database): ToolCallRepo {
+  const selectByRun = db.prepare(
+    'SELECT * FROM tool_call WHERE run_id = ? ORDER BY created_at ASC, rowid ASC',
+  );
+  const selectOne = db.prepare('SELECT * FROM tool_call WHERE id = ?');
+  const selectByThread = db.prepare(
+    `SELECT tc.* FROM tool_call tc
+       JOIN run r ON r.id = tc.run_id
+       JOIN step s ON s.id = tc.step_id
+      WHERE r.thread_id = ?
+      ORDER BY r.started_at ASC, r.rowid ASC, s.ordinal ASC, tc.created_at ASC, tc.rowid ASC`,
+  );
+  const selectByStep = db.prepare(
+    'SELECT * FROM tool_call WHERE step_id = ? ORDER BY created_at ASC LIMIT 1',
+  );
+  const insert = db.prepare(
+    `INSERT INTO tool_call (id, step_id, run_id, server, tool, args_json, result_json,
+                            is_read_only, ok, created_at)
+     VALUES (@id, @step_id, @run_id, @server, @tool, @args_json, @result_json,
+             @is_read_only, @ok, @created_at)`,
+  );
+  const completeStmt = db.prepare(
+    'UPDATE tool_call SET ok = ?, result_json = ? WHERE id = ? RETURNING *',
+  );
+  const toolNamesStmt = db.prepare(
+    `SELECT DISTINCT tc.server || '/' || tc.tool AS name
+       FROM tool_call tc
+       JOIN run r ON r.id = tc.run_id
+      WHERE r.thread_id = ?
+      ORDER BY name ASC`,
+  );
+
+  function get(id: Id): ToolCall | undefined {
+    const row = selectOne.get(id) as ToolCallRow | undefined;
+    return row ? toToolCall(row) : undefined;
+  }
+
+  return {
+    listByRun(runId) {
+      return (selectByRun.all(runId) as ToolCallRow[]).map(toToolCall);
+    },
+    listByThread(threadId) {
+      return (selectByThread.all(threadId) as ToolCallRow[]).map(toToolCall);
+    },
+    get,
+    findByStep(stepId) {
+      const row = selectByStep.get(stepId) as ToolCallRow | undefined;
+      return row ? toToolCall(row) : undefined;
+    },
+    create(input) {
+      const call: ToolCall = {
+        id: newId('tc'),
+        stepId: input.stepId,
+        runId: input.runId,
+        server: input.server,
+        tool: input.tool,
+        argsJson: toJsonText(input.args),
+        resultJson: null,
+        isReadOnly: input.isReadOnly,
+        ok: null,
+        createdAt: nowIso(),
+      };
+      insert.run(fromToolCall(call));
+      return call;
+    },
+    complete(id, input) {
+      const row = completeStmt.get(
+        input.ok ? 1 : 0,
+        toJsonText(input.result, 'null'),
+        id,
+      ) as ToolCallRow | undefined;
+      if (!row) throw new Error(`tool call not found: ${id}`);
+      return toToolCall(row);
+    },
+    toolNamesForThread(threadId) {
+      const rows = toolNamesStmt.all(threadId) as Array<{ name: string }>;
+      return rows.map((r) => r.name);
+    },
+  };
+}

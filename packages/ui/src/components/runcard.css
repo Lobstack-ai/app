@@ -1,0 +1,271 @@
+/*
+ * The run card. One of exactly two elements allowed to lift off the page.
+ * Collapsed it is a single line of facts; expanded it is the whole trace.
+ */
+
+.run {
+  margin-top: var(--sp-4);
+  margin-left: calc(24px + var(--sp-5));
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-lift);
+  overflow: hidden;
+}
+
+.run--awaiting_approval {
+  border-color: color-mix(in srgb, var(--presence-needs-you) 40%, var(--border));
+}
+
+.run--failed {
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
+}
+
+.run__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  width: 100%;
+  padding: var(--sp-4) var(--sp-5);
+  font-size: var(--fs-12);
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.run__bar:hover {
+  background: var(--surface-quiet);
+}
+
+.run__caret {
+  display: grid;
+  place-items: center;
+  color: var(--text-faint);
+  flex: none;
+}
+
+.run__stat {
+  white-space: nowrap;
+}
+
+.run__sep {
+  width: 1px;
+  height: 11px;
+  background: var(--border);
+  flex: none;
+}
+
+.run__spacer {
+  flex: 1;
+}
+
+.run__interrupt {
+  padding: 0 var(--sp-4);
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  font-size: var(--fs-11);
+  color: var(--text-muted);
+  flex: none;
+}
+
+.run__interrupt:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.run__error {
+  margin: 0;
+  padding: var(--sp-4) var(--sp-5) var(--sp-4) calc(var(--sp-5) + 18px);
+  border-top: 1px solid var(--border-quiet);
+  background: var(--danger-quiet);
+  color: var(--danger);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+}
+
+.run__body {
+  border-top: 1px solid var(--border-quiet);
+  background: var(--surface);
+}
+
+.run__loading {
+  margin: 0;
+  padding: var(--sp-5);
+  color: var(--text-faint);
+  font-size: var(--fs-12);
+}
+
+/* ---------------------------------------------------------------- */
+/* Step trace                                                        */
+/* ---------------------------------------------------------------- */
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.step + .step {
+  border-top: 1px solid var(--border-quiet);
+}
+
+.step__line {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-5);
+  min-height: 30px;
+  font-size: var(--fs-12);
+}
+
+.step__ord {
+  width: 16px;
+  color: var(--text-faint);
+  font-size: var(--fs-10);
+  text-align: right;
+  flex: none;
+}
+
+.step__icon {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  flex: none;
+}
+
+.step__icon--tool {
+  color: var(--info);
+}
+
+.step__icon--think {
+  color: var(--text-faint);
+}
+
+.step__icon--message {
+  color: var(--accent);
+}
+
+.step__icon--error {
+  color: var(--danger);
+}
+
+.step__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  text-align: left;
+  padding: var(--sp-3) 0;
+}
+
+.step__summary--btn:hover .step__text {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: var(--border-strong);
+}
+
+.step__caret {
+  display: grid;
+  place-items: center;
+  color: var(--text-faint);
+  flex: none;
+}
+
+.step__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.step__tool {
+  font-size: var(--fs-11);
+  color: var(--text-faint);
+  background: var(--surface-sunken);
+  border-radius: var(--r-sm);
+  padding: 1px 5px;
+  white-space: nowrap;
+  flex: none;
+}
+
+.step__model {
+  font-size: var(--fs-11);
+  color: var(--text-faint);
+  white-space: nowrap;
+  flex: none;
+}
+
+.step__cost {
+  width: 62px;
+  text-align: right;
+  color: var(--text-muted);
+  flex: none;
+  font-size: var(--fs-11);
+}
+
+.step--failed .step__text {
+  color: var(--danger);
+}
+
+.step__detail {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-5);
+  padding: var(--sp-2) var(--sp-5) var(--sp-5) calc(var(--sp-5) + 38px);
+}
+
+@media (max-width: 1100px) {
+  .step__detail {
+    grid-template-columns: 1fr;
+  }
+}
+
+.step__pane {
+  min-width: 0;
+}
+
+.step__pane .code {
+  margin-top: var(--sp-3);
+  max-height: 260px;
+  overflow: auto;
+}
+
+.step__resume {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  padding: 0 var(--sp-5) var(--sp-5) calc(var(--sp-5) + 38px);
+}
+
+.step__resume .hint {
+  margin-top: 0;
+}
+
+.run__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  padding: var(--sp-4) var(--sp-5);
+  border-top: 1px solid var(--border-quiet);
+  background: var(--surface-quiet);
+  font-size: var(--fs-11);
+  color: var(--text-faint);
+}
+
+.run__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding-right: var(--sp-5);
+}
+
+.run__head .run__bar {
+  flex: 1;
+  min-width: 0;
+}

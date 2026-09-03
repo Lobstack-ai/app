@@ -1,0 +1,1674 @@
+import type {
+  Approval,
+  Bootstrap,
+  Bot,
+  BotPresence,
+  Channel,
+  Connector,
+  ConnectorCatalogEntry,
+  EventName,
+  EventPayloads,
+  Message,
+  MethodName,
+  MethodParams,
+  MethodResults,
+  Routine,
+  Run,
+  Step,
+  Thread,
+  ThreadView,
+  ToolCall,
+  Workspace,
+} from '@harness/core';
+import { MODEL_CATALOG } from '@harness/core';
+import productConfig from '../../../../product.config.json';
+import type { ConnectionStatus, Transport, Unsubscribe } from './transport.js';
+
+/**
+ * An in-memory daemon, good enough to build the whole UI against.
+ *
+ * It implements the same `Transport` the WebSocket client does, so nothing
+ * above this file knows which one it is talking to. The data is deliberately
+ * specific -- a real dependency bump, a real unified diff, real tool names --
+ * because a UI reviewed against lorem ipsum is a UI reviewed against nothing.
+ *
+ * Enabled with `?fixtures=1`.
+ */
+
+const now = Date.now();
+const iso = (msAgo: number): string => new Date(now - msAgo).toISOString();
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+/* ------------------------------------------------------------------ */
+/* Workspace, bots, channels                                           */
+/* ------------------------------------------------------------------ */
+
+const workspace: Workspace = {
+  id: 'ws_northwind',
+  name: 'Northwind',
+  knowledgeMd: [
+    '# House facts',
+    '',
+    'Anything every bot should know before it acts.',
+    '',
+    '- The production API is `api-gateway`, deployed from `main` on merge.',
+    '- Staging is rebuilt nightly at 02:00 UTC; it is safe to break.',
+    '- Customer-facing wording goes through Priya before it ships.',
+    '- We are on Postgres 16. Migrations are forward-only.',
+    '- Never open a pull request straight against `main` -- branch, then PR.',
+  ].join('\n'),
+  createdAt: iso(120 * DAY),
+  updatedAt: iso(3 * DAY),
+};
+
+const bots: Bot[] = [
+  {
+    id: 'bot_repo',
+    workspaceId: workspace.id,
+    name: 'Repo Watcher',
+    avatar: 'RW',
+    role: 'Watches pull requests on api-gateway and flags anything risky',
+    systemPrompt: [
+      'You watch the northwind/api-gateway repository.',
+      '',
+      'When asked about a change, read the code before you form a view. Quote the',
+      'lines you are relying on. If a dependency bump has breaking changes, list',
+      'them against our actual usage rather than against the changelog in general.',
+      'Open a branch and a pull request; never push to main.',
+    ].join('\n'),
+    profileMd: [
+      '## What I have learned here',
+      '',
+      '- The team wants the CHANGELOG entry in the same PR as the change.',
+      '- `pnpm -F api-gateway test` is the only suite that matters pre-merge.',
+      '- Dan prefers one PR per dependency, not a batched bump.',
+    ].join('\n'),
+    modelPolicy: { primary: 'claude-sonnet-5', light: 'gpt-5.6-luna', heavy: 'claude-opus-5' },
+    connectorIds: ['con_github', 'con_fs'],
+    approvalPolicy: 'ask_on_write',
+    budgetUsd: 40,
+    archived: false,
+    createdAt: iso(96 * DAY),
+    updatedAt: iso(2 * DAY),
+  },
+  {
+    id: 'bot_triage',
+    workspaceId: workspace.id,
+    name: 'Inbox Triage',
+    avatar: 'IT',
+    role: 'Reads support@ and files what matters, answers what it can',
+    systemPrompt: [
+      'You read the shared support inbox.',
+      '',
+      'Classify each thread as bug, billing, question or noise. File bugs in',
+      'Linear with a reproduction. Answer questions you can answer from the docs,',
+      'in the customer voice guide. Escalate anything about a refund or an outage',
+      'to a human instead of replying.',
+    ].join('\n'),
+    profileMd: [
+      '## What I have learned here',
+      '',
+      '- "Cannot log in" is almost always the SSO clock-skew issue; ask for the',
+      '  browser timezone first.',
+      '- Do not reply to anything from a `@northwind.com` address -- that is us.',
+    ].join('\n'),
+    modelPolicy: { primary: 'gpt-5.4', light: 'gpt-5.6-luna' },
+    connectorIds: ['con_gmail'],
+    approvalPolicy: 'ask_on_write',
+    budgetUsd: 25,
+    archived: false,
+    createdAt: iso(88 * DAY),
+    updatedAt: iso(6 * HOUR),
+  },
+  {
+    id: 'bot_ledger',
+    workspaceId: workspace.id,
+    name: 'Ledger',
+    avatar: 'LG',
+    role: 'Reconciles Stripe payouts against the books each morning',
+    systemPrompt: [
+      'You reconcile Stripe payouts against the finance ledger.',
+      '',
+      'Work from the payout report, not from individual charges. Report the',
+      'difference in cents, not as a percentage. Never write to the ledger',
+      'without showing the entry you intend to make first.',
+    ].join('\n'),
+    profileMd: [
+      '## What I have learned here',
+      '',
+      '- Payouts land on Tuesdays; a Monday run has nothing to reconcile.',
+      '- Refunds older than 90 days are booked against the prior period.',
+    ].join('\n'),
+    modelPolicy: { primary: 'claude-sonnet-5', light: 'gemini-3.7-flash' },
+    connectorIds: [],
+    approvalPolicy: 'ask_always',
+    budgetUsd: 15,
+    archived: false,
+    createdAt: iso(40 * DAY),
+    updatedAt: iso(9 * DAY),
+  },
+];
+
+const channels: Channel[] = [
+  {
+    id: 'ch_dm_repo',
+    workspaceId: workspace.id,
+    kind: 'dm',
+    name: 'Repo Watcher',
+    memberBotIds: ['bot_repo'],
+    createdAt: iso(96 * DAY),
+  },
+  {
+    id: 'ch_dm_triage',
+    workspaceId: workspace.id,
+    kind: 'dm',
+    name: 'Inbox Triage',
+    memberBotIds: ['bot_triage'],
+    createdAt: iso(88 * DAY),
+  },
+  {
+    id: 'ch_dm_ledger',
+    workspaceId: workspace.id,
+    kind: 'dm',
+    name: 'Ledger',
+    memberBotIds: ['bot_ledger'],
+    createdAt: iso(40 * DAY),
+  },
+  {
+    id: 'ch_eng',
+    workspaceId: workspace.id,
+    kind: 'channel',
+    name: '#eng',
+    memberBotIds: ['bot_repo', 'bot_triage'],
+    createdAt: iso(80 * DAY),
+  },
+  {
+    id: 'ch_ops',
+    workspaceId: workspace.id,
+    kind: 'channel',
+    name: '#ops',
+    memberBotIds: ['bot_repo', 'bot_triage', 'bot_ledger'],
+    createdAt: iso(80 * DAY),
+  },
+];
+
+/* ------------------------------------------------------------------ */
+/* Threads and messages                                                */
+/* ------------------------------------------------------------------ */
+
+const threads: Thread[] = [
+  {
+    id: 'th_fastify',
+    channelId: 'ch_dm_repo',
+    title: 'Bump Fastify to 5 in api-gateway',
+    runtimeSessionId: 'sess_8f31c2',
+    botId: 'bot_repo',
+    status: 'open',
+    createdAt: iso(52 * MIN),
+    lastActiveAt: iso(40 * 1000),
+  },
+  {
+    id: 'th_eng_flaky',
+    channelId: 'ch_eng',
+    title: 'Flaky auth test on CI',
+    runtimeSessionId: 'sess_1a77de',
+    botId: 'bot_repo',
+    status: 'open',
+    createdAt: iso(3 * HOUR),
+    lastActiveAt: iso(11 * MIN),
+  },
+  {
+    id: 'th_triage_morning',
+    channelId: 'ch_dm_triage',
+    title: 'Overnight support queue',
+    runtimeSessionId: 'sess_b0c412',
+    botId: 'bot_triage',
+    status: 'open',
+    createdAt: iso(6 * HOUR),
+    lastActiveAt: iso(4 * MIN),
+  },
+  {
+    id: 'th_ledger_payout',
+    channelId: 'ch_dm_ledger',
+    title: 'Tuesday payout reconciliation',
+    runtimeSessionId: 'sess_44de91',
+    botId: 'bot_ledger',
+    status: 'open',
+    createdAt: iso(26 * HOUR),
+    lastActiveAt: iso(25 * HOUR),
+  },
+  {
+    id: 'th_ops_deploy',
+    channelId: 'ch_ops',
+    title: 'Who is deploying this afternoon?',
+    runtimeSessionId: null,
+    botId: 'bot_repo',
+    status: 'open',
+    createdAt: iso(2 * DAY),
+    lastActiveAt: iso(2 * DAY),
+  },
+];
+
+const DIFF = [
+  '--- a/services/api-gateway/package.json',
+  '+++ b/services/api-gateway/package.json',
+  '@@ -12,10 +12,10 @@',
+  '   "dependencies": {',
+  '     "@fastify/helmet": "^12.0.1",',
+  '-    "@fastify/cors": "^9.0.1",',
+  '-    "fastify": "^4.28.1",',
+  '-    "fastify-plugin": "^4.5.1",',
+  '+    "@fastify/cors": "^10.0.1",',
+  '+    "fastify": "^5.2.1",',
+  '+    "fastify-plugin": "^5.0.1",',
+  '     "pino": "^9.5.0",',
+  '     "zod": "^3.24.1"',
+  '   },',
+  '--- a/services/api-gateway/src/server.ts',
+  '+++ b/services/api-gateway/src/server.ts',
+  '@@ -28,7 +28,7 @@ export async function build(opts: Options) {',
+  '   app.setErrorHandler((err, _req, reply) => {',
+  '     req.log.error({ err }, "unhandled");',
+  '-    reply.status(err.statusCode ?? 500).send({ error: err.message });',
+  '+    reply.code(err.statusCode ?? 500).send({ error: err.message });',
+  '   });',
+  ' ',
+  '   return app;',
+].join('\n');
+
+const messages: Message[] = [
+  {
+    id: 'msg_1',
+    threadId: 'th_fastify',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd:
+      'Dependabot has been nagging about Fastify 5 on api-gateway for a fortnight. Is it actually safe for us? Check what we use, not what the changelog says in general.',
+    handoffFromBotId: null,
+    createdAt: iso(52 * MIN),
+  },
+  {
+    id: 'msg_2',
+    threadId: 'th_fastify',
+    authorKind: 'bot',
+    authorId: 'bot_repo',
+    bodyMd: [
+      'Read through it. **Three** things touch us; the rest of the v5 changes are in areas we do not use.',
+      '',
+      '1. `reply.status()` was removed in favour of `reply.code()`. We call it in *four* places, all in `src/server.ts` and `src/routes/health.ts`.',
+      '2. `@fastify/cors` v10 drops the `preflightContinue` option. We set it to `false`, which is now the only behaviour, so the line simply goes away.',
+      '3. `fastify-plugin` v5 requires the plugin to declare `fastify: "5.x"`. Our two local plugins declare `4.x` and would refuse to load.',
+      '',
+      'Nothing here touches the request lifecycle or the serialiser, so the routes themselves are untouched. The `pino` transport config is unchanged in v5.',
+      '',
+      'What I did not check: the `@fastify/helmet` peer range, because that resolves against v5 fine on npm but we pin it in the lockfile. Worth a `pnpm why` before merge.',
+      '',
+      'Want me to prepare the branch?',
+    ].join('\n'),
+    handoffFromBotId: null,
+    createdAt: iso(48 * MIN),
+  },
+  {
+    id: 'msg_3',
+    threadId: 'th_fastify',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Yes please. Branch it, make the four call-site changes, and leave the lockfile alone for now.',
+    handoffFromBotId: null,
+    createdAt: iso(4 * MIN),
+  },
+  {
+    id: 'msg_4',
+    threadId: 'th_fastify',
+    authorKind: 'bot',
+    authorId: 'bot_repo',
+    bodyMd: [
+      'Branch `deps/fastify-5` is cut from `main` at `a3f19c2`.',
+      '',
+      'I have the edit ready for `package.json` and the first `reply.status()` call site. It changes files in the working tree, so it needs your say-so.',
+    ].join('\n'),
+    handoffFromBotId: null,
+    createdAt: iso(70 * 1000),
+  },
+  {
+    id: 'msg_eng_1',
+    threadId: 'th_eng_flaky',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd:
+      '@Repo Watcher the auth suite has failed three times today on CI and passed on retry every time. Can you work out what is racing?',
+    handoffFromBotId: null,
+    createdAt: iso(3 * HOUR),
+  },
+  {
+    id: 'msg_eng_2',
+    threadId: 'th_eng_flaky',
+    authorKind: 'bot',
+    authorId: 'bot_repo',
+    bodyMd: [
+      'Three failures, all in `auth/session.test.ts`, all on the same assertion:',
+      '',
+      '```',
+      'expected session.expiresAt to be within 1000ms of now+3600s',
+      '  received: 3601240ms',
+      '```',
+      '',
+      'The test freezes the clock with `vi.setSystemTime` but the token is minted by a helper that reads `Date.now()` *before* the freeze, in a module-level constant. On a loaded runner the gap between import and freeze is wide enough to blow the 1s tolerance.',
+      '',
+      'I would like to run the suite twenty times locally to confirm the rate before changing anything.',
+    ].join('\n'),
+    handoffFromBotId: null,
+    createdAt: iso(11 * MIN),
+  },
+  {
+    id: 'msg_triage_1',
+    threadId: 'th_triage_morning',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'What came in overnight?',
+    handoffFromBotId: null,
+    createdAt: iso(6 * HOUR),
+  },
+  {
+    id: 'msg_triage_2',
+    threadId: 'th_triage_morning',
+    authorKind: 'bot',
+    authorId: 'bot_triage',
+    bodyMd: [
+      '**Nineteen** threads since 22:00. Filed as:',
+      '',
+      '- **2 bugs** -- both the CSV export timing out over 50k rows. Filed as `NW-1841`, second one linked as a duplicate.',
+      '- **3 billing** -- all seat-count questions, all answered from the pricing page.',
+      '- **1 escalation** -- Halvorsen (enterprise) reports SSO failing for their whole tenant since 23:40. I have not replied; that is an outage and it is yours.',
+      '- 13 noise (newsletters, one recruiter).',
+      '',
+      'I am drafting the reply to the CSV reporters now.',
+    ].join('\n'),
+    handoffFromBotId: null,
+    createdAt: iso(4 * MIN),
+  },
+  {
+    id: 'msg_ledger_1',
+    threadId: 'th_ledger_payout',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Reconcile yesterday.',
+    handoffFromBotId: null,
+    createdAt: iso(26 * HOUR),
+  },
+  {
+    id: 'msg_ledger_2',
+    threadId: 'th_ledger_payout',
+    authorKind: 'bot',
+    authorId: 'bot_ledger',
+    bodyMd:
+      'I could not finish. The payout report fetch came back `401` -- the Stripe restricted key in the connector no longer has `rak_read` on payouts. Nothing was written to the ledger.',
+    handoffFromBotId: null,
+    createdAt: iso(25 * HOUR),
+  },
+  {
+    id: 'msg_ops_1',
+    threadId: 'th_ops_deploy',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Anyone deploying this afternoon? I want to land the gateway bump without stepping on a release.',
+    handoffFromBotId: null,
+    createdAt: iso(2 * DAY),
+  },
+];
+
+/* ------------------------------------------------------------------ */
+/* Runs, steps, tool calls                                             */
+/* ------------------------------------------------------------------ */
+
+const runs: Run[] = [
+  {
+    id: 'run_1',
+    messageId: 'msg_2',
+    threadId: 'th_fastify',
+    botId: 'bot_repo',
+    status: 'done',
+    prompt: 'Is Fastify 5 safe for api-gateway? Check what we use.',
+    error: null,
+    tokensIn: 48_210,
+    tokensOut: 3_140,
+    tokensCached: 31_500,
+    costUsd: 0.1349,
+    startedAt: iso(52 * MIN),
+    endedAt: iso(48 * MIN),
+    routineId: null,
+  },
+  {
+    id: 'run_2',
+    messageId: 'msg_4',
+    threadId: 'th_fastify',
+    botId: 'bot_repo',
+    status: 'awaiting_approval',
+    prompt: 'Branch it, make the four call-site changes, leave the lockfile alone.',
+    error: null,
+    tokensIn: 12_880,
+    tokensOut: 690,
+    tokensCached: 41_020,
+    costUsd: 0.0399,
+    startedAt: iso(3 * MIN),
+    endedAt: null,
+    routineId: null,
+  },
+  {
+    id: 'run_eng',
+    messageId: 'msg_eng_2',
+    threadId: 'th_eng_flaky',
+    botId: 'bot_repo',
+    status: 'awaiting_approval',
+    prompt: 'Work out what is racing in the auth suite.',
+    error: null,
+    tokensIn: 31_400,
+    tokensOut: 1_820,
+    tokensCached: 18_000,
+    costUsd: 0.0812,
+    startedAt: iso(19 * MIN),
+    endedAt: null,
+    routineId: null,
+  },
+  {
+    id: 'run_triage',
+    messageId: 'msg_triage_2',
+    threadId: 'th_triage_morning',
+    botId: 'bot_triage',
+    status: 'running',
+    prompt: 'What came in overnight?',
+    error: null,
+    tokensIn: 96_400,
+    tokensOut: 5_210,
+    tokensCached: 120_800,
+    costUsd: 0.3492,
+    startedAt: iso(9 * MIN),
+    endedAt: null,
+    routineId: 'rtn_sweep',
+  },
+  {
+    id: 'run_ledger',
+    messageId: 'msg_ledger_2',
+    threadId: 'th_ledger_payout',
+    botId: 'bot_ledger',
+    status: 'failed',
+    prompt: 'Reconcile yesterday.',
+    error: 'stripe: 401 restricted key missing rak_read on payouts',
+    tokensIn: 8_900,
+    tokensOut: 420,
+    tokensCached: 0,
+    costUsd: 0.0220,
+    startedAt: iso(25 * HOUR + 4 * MIN),
+    endedAt: iso(25 * HOUR),
+    routineId: null,
+  },
+];
+
+interface StepSeed {
+  runId: string;
+  kind: Step['kind'];
+  summary: string;
+  model: string | null;
+  tokensIn: number;
+  tokensOut: number;
+  tokensCached: number;
+  costUsd: number;
+  latencyMs: number;
+  agoMs: number;
+  tool?: {
+    server: string;
+    tool: string;
+    args: unknown;
+    result: unknown;
+    readOnly: boolean;
+    ok: boolean | null;
+  };
+}
+
+const stepSeeds: StepSeed[] = [
+  {
+    runId: 'run_1',
+    kind: 'think',
+    summary: 'Work out which v5 changes could touch this service',
+    model: 'gpt-5.6-luna',
+    tokensIn: 2_100,
+    tokensOut: 210,
+    tokensCached: 0,
+    costUsd: 0.0007,
+    latencyMs: 1_240,
+    agoMs: 52 * MIN,
+  },
+  {
+    runId: 'run_1',
+    kind: 'tool',
+    summary: 'Read the manifest to see the pinned versions',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 86,
+    agoMs: 52 * MIN - 4_000,
+    tool: {
+      server: 'filesystem',
+      tool: 'read_file',
+      readOnly: true,
+      ok: true,
+      args: { path: 'services/api-gateway/package.json' },
+      result: {
+        bytes: 1_842,
+        dependencies: {
+          fastify: '^4.28.1',
+          '@fastify/cors': '^9.0.1',
+          '@fastify/helmet': '^12.0.1',
+          'fastify-plugin': '^4.5.1',
+        },
+      },
+    },
+  },
+  {
+    runId: 'run_1',
+    kind: 'tool',
+    summary: 'Find every call site of the removed reply.status API',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 412,
+    agoMs: 51 * MIN,
+    tool: {
+      server: 'filesystem',
+      tool: 'grep',
+      readOnly: true,
+      ok: true,
+      args: { pattern: 'reply\\.status\\(', path: 'services/api-gateway/src', glob: '**/*.ts' },
+      result: {
+        matches: [
+          { file: 'src/server.ts', line: 31, text: 'reply.status(err.statusCode ?? 500).send(...)' },
+          { file: 'src/routes/health.ts', line: 12, text: 'reply.status(200).send({ ok: true })' },
+          { file: 'src/routes/health.ts', line: 19, text: 'reply.status(503).send({ ok: false })' },
+          { file: 'src/plugins/auth.ts', line: 74, text: 'reply.status(401).send(unauthorised)' },
+        ],
+        count: 4,
+      },
+    },
+  },
+  {
+    runId: 'run_1',
+    kind: 'tool',
+    summary: 'Check the v5 release notes against those APIs',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 1_910,
+    agoMs: 50 * MIN,
+    tool: {
+      server: 'github',
+      tool: 'get_release',
+      readOnly: true,
+      ok: true,
+      args: { owner: 'fastify', repo: 'fastify', tag: 'v5.0.0' },
+      result: {
+        tag: 'v5.0.0',
+        breaking: [
+          'Removed reply.status() in favour of reply.code()',
+          'Minimum Node.js is now 20',
+          'Plugin metadata must declare fastify: 5.x',
+        ],
+      },
+    },
+  },
+  {
+    runId: 'run_1',
+    kind: 'think',
+    summary: 'Compare the breaking list against our four call sites and two plugins',
+    model: 'claude-sonnet-5',
+    tokensIn: 44_010,
+    tokensOut: 1_180,
+    tokensCached: 31_500,
+    costUsd: 0.1029,
+    latencyMs: 7_420,
+    agoMs: 49 * MIN,
+  },
+  {
+    runId: 'run_1',
+    kind: 'message',
+    summary: 'Write up the three things that touch us',
+    model: 'claude-sonnet-5',
+    tokensIn: 2_100,
+    tokensOut: 1_750,
+    tokensCached: 0,
+    costUsd: 0.0313,
+    latencyMs: 5_180,
+    agoMs: 48 * MIN,
+  },
+
+  {
+    runId: 'run_2',
+    kind: 'tool',
+    summary: 'Cut the branch from main',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 640,
+    agoMs: 3 * MIN,
+    tool: {
+      server: 'github',
+      tool: 'create_branch',
+      readOnly: false,
+      ok: true,
+      args: { owner: 'northwind', repo: 'api-gateway', branch: 'deps/fastify-5', from: 'main' },
+      result: { ref: 'refs/heads/deps/fastify-5', sha: 'a3f19c2e4b7d1f08a9c3', created: true },
+    },
+  },
+  {
+    runId: 'run_2',
+    kind: 'think',
+    summary: 'Order the edits so the manifest and the call sites land together',
+    model: 'claude-sonnet-5',
+    tokensIn: 12_880,
+    tokensOut: 690,
+    tokensCached: 41_020,
+    costUsd: 0.0399,
+    latencyMs: 3_050,
+    agoMs: 2 * MIN,
+  },
+  {
+    runId: 'run_2',
+    kind: 'tool',
+    summary: 'Apply the version bump and the first call-site change',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 0,
+    agoMs: 70 * 1000,
+    tool: {
+      server: 'filesystem',
+      tool: 'apply_patch',
+      readOnly: false,
+      ok: null,
+      args: { files: ['services/api-gateway/package.json', 'services/api-gateway/src/server.ts'] },
+      result: null,
+    },
+  },
+
+  {
+    runId: 'run_eng',
+    kind: 'tool',
+    summary: 'Pull the three failed CI runs',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 1_120,
+    agoMs: 19 * MIN,
+    tool: {
+      server: 'github',
+      tool: 'list_workflow_runs',
+      readOnly: true,
+      ok: true,
+      args: { owner: 'northwind', repo: 'api-gateway', workflow: 'ci.yml', status: 'failure' },
+      result: { total: 3, runs: [{ id: 9912 }, { id: 9907 }, { id: 9894 }] },
+    },
+  },
+  {
+    runId: 'run_eng',
+    kind: 'think',
+    summary: 'Locate the racing read of Date.now()',
+    model: 'claude-sonnet-5',
+    tokensIn: 31_400,
+    tokensOut: 1_820,
+    tokensCached: 18_000,
+    costUsd: 0.0812,
+    latencyMs: 6_900,
+    agoMs: 13 * MIN,
+  },
+  {
+    runId: 'run_eng',
+    kind: 'tool',
+    summary: 'Run the auth suite twenty times to measure the failure rate',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 0,
+    agoMs: 11 * MIN,
+    tool: {
+      server: 'builtin',
+      tool: 'shell',
+      readOnly: false,
+      ok: null,
+      args: { command: 'pnpm -F api-gateway vitest run auth/session.test.ts --repeat 20' },
+      result: null,
+    },
+  },
+
+  {
+    runId: 'run_ledger',
+    kind: 'tool',
+    summary: 'Fetch the payout report for 2 September',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 780,
+    agoMs: 25 * HOUR + 3 * MIN,
+    tool: {
+      server: 'stripe',
+      tool: 'list_payouts',
+      readOnly: true,
+      ok: false,
+      args: { created: { gte: 1_756_684_800 }, limit: 100 },
+      result: {
+        error: {
+          type: 'invalid_request_error',
+          code: 'api_key_insufficient_scope',
+          message: 'The provided key does not have the required rak_read permission on payouts.',
+        },
+        status: 401,
+      },
+    },
+  },
+  {
+    runId: 'run_ledger',
+    kind: 'error',
+    summary: 'Stripe rejected the key; stopping before touching the ledger',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 4,
+    agoMs: 25 * HOUR,
+  },
+
+  {
+    runId: 'run_triage',
+    kind: 'tool',
+    summary: 'List unread threads in the support inbox',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 1_460,
+    agoMs: 9 * MIN,
+    tool: {
+      server: 'gmail',
+      tool: 'search_threads',
+      readOnly: true,
+      ok: true,
+      args: { query: 'to:support@northwind.com is:unread newer_than:1d', limit: 50 },
+      result: { threads: 19, oldest: '2026-09-02T22:04:11Z' },
+    },
+  },
+  {
+    runId: 'run_triage',
+    kind: 'think',
+    summary: 'Classify nineteen threads',
+    model: 'gpt-5.4',
+    tokensIn: 96_400,
+    tokensOut: 5_210,
+    tokensCached: 120_800,
+    costUsd: 0.3492,
+    latencyMs: 14_200,
+    agoMs: 5 * MIN,
+  },
+];
+
+const steps: Step[] = [];
+const toolCalls: ToolCall[] = [];
+{
+  const ordinals = new Map<string, number>();
+  stepSeeds.forEach((seed, i) => {
+    const ordinal = (ordinals.get(seed.runId) ?? 0) + 1;
+    ordinals.set(seed.runId, ordinal);
+    const stepId = `stp_${i + 1}`;
+    steps.push({
+      id: stepId,
+      runId: seed.runId,
+      ordinal,
+      kind: seed.kind,
+      summary: seed.summary,
+      model: seed.model,
+      tokensIn: seed.tokensIn,
+      tokensOut: seed.tokensOut,
+      tokensCached: seed.tokensCached,
+      costUsd: seed.costUsd,
+      latencyMs: seed.latencyMs,
+      createdAt: iso(seed.agoMs),
+    });
+    if (seed.tool) {
+      toolCalls.push({
+        id: `tc_${i + 1}`,
+        stepId,
+        runId: seed.runId,
+        server: seed.tool.server,
+        tool: seed.tool.tool,
+        argsJson: JSON.stringify(seed.tool.args),
+        resultJson: seed.tool.result === null ? null : JSON.stringify(seed.tool.result),
+        isReadOnly: seed.tool.readOnly,
+        ok: seed.tool.ok,
+        createdAt: iso(seed.agoMs),
+      });
+    }
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Approvals                                                           */
+/* ------------------------------------------------------------------ */
+
+const approvals: Approval[] = [
+  {
+    id: 'apr_write',
+    runId: 'run_2',
+    threadId: 'th_fastify',
+    botId: 'bot_repo',
+    requestId: 'rq_9f2a41',
+    kind: 'write',
+    intention:
+      'Bump fastify, @fastify/cors and fastify-plugin, and switch the first reply.status() call to reply.code()',
+    target: '2 files in services/api-gateway',
+    detail: DIFF,
+    detailJson: JSON.stringify({
+      kind: 'write',
+      server: null,
+      target: '2 files in services/api-gateway',
+      readOnly: false,
+      canRememberForSession: false,
+    }),
+    state: 'pending',
+    rememberRule: null,
+    decidedAt: null,
+    createdAt: iso(70 * 1000),
+  },
+  {
+    id: 'apr_shell',
+    runId: 'run_eng',
+    threadId: 'th_eng_flaky',
+    botId: 'bot_repo',
+    requestId: 'rq_3c8d17',
+    kind: 'shell',
+    intention: 'Run the auth suite twenty times to measure how often it actually fails',
+    target: 'pnpm',
+    detail: 'pnpm -F api-gateway vitest run auth/session.test.ts --repeat 20 --reporter dot',
+    detailJson: JSON.stringify({
+      kind: 'shell',
+      server: null,
+      target: 'pnpm',
+      readOnly: false,
+      canRememberForSession: true,
+    }),
+    state: 'pending',
+    rememberRule: null,
+    decidedAt: null,
+    createdAt: iso(11 * MIN),
+  },
+  {
+    id: 'apr_branch',
+    runId: 'run_2',
+    threadId: 'th_fastify',
+    botId: 'bot_repo',
+    requestId: 'rq_77b204',
+    kind: 'mcp',
+    intention: 'Cut a branch for the dependency bump',
+    target: 'github/create_branch',
+    detail: JSON.stringify(
+      { owner: 'northwind', repo: 'api-gateway', branch: 'deps/fastify-5', from: 'main' },
+      null,
+      2,
+    ),
+    detailJson: JSON.stringify({
+      kind: 'mcp',
+      server: 'github',
+      target: 'github/create_branch',
+      readOnly: false,
+      canRememberForSession: true,
+    }),
+    state: 'granted',
+    rememberRule: 'github/create_branch where repo=api-gateway',
+    decidedAt: iso(3 * MIN),
+    createdAt: iso(3 * MIN + 20_000),
+  },
+];
+
+/* ------------------------------------------------------------------ */
+/* Connectors, routines, presence, spend                               */
+/* ------------------------------------------------------------------ */
+
+const connectors: Connector[] = [
+  {
+    id: 'con_github',
+    workspaceId: workspace.id,
+    kind: 'github',
+    label: 'GitHub — northwind',
+    transport: 'http',
+    configJson: JSON.stringify({ url: 'https://api.githubcopilot.com/mcp/', org: 'northwind' }),
+    credentialRef: 'keychain:harness/github/northwind',
+    status: 'ready',
+    statusMessage: '31 tools, checked 12 minutes ago',
+    createdAt: iso(90 * DAY),
+  },
+  {
+    id: 'con_fs',
+    workspaceId: workspace.id,
+    kind: 'filesystem',
+    label: 'Filesystem — ~/code/northwind',
+    transport: 'stdio',
+    configJson: JSON.stringify({
+      command: 'mcp-server-filesystem',
+      args: ['/Users/dan/code/northwind'],
+    }),
+    credentialRef: null,
+    status: 'ready',
+    statusMessage: '6 tools, checked 12 minutes ago',
+    createdAt: iso(90 * DAY),
+  },
+  {
+    id: 'con_gmail',
+    workspaceId: workspace.id,
+    kind: 'gmail',
+    label: 'Gmail — support@northwind.com',
+    transport: 'http',
+    configJson: JSON.stringify({ url: 'https://mcp.northwind.dev/gmail', account: 'support@northwind.com' }),
+    credentialRef: 'keychain:harness/gmail/support',
+    status: 'error',
+    statusMessage: 'Token expired 2 days ago. Re-authorise to resume.',
+    createdAt: iso(60 * DAY),
+  },
+];
+
+const catalog: ConnectorCatalogEntry[] = [
+  {
+    kind: 'github',
+    label: 'GitHub',
+    blurb: 'Repositories, pull requests, issues, workflow runs.',
+    transport: 'http',
+    fields: [
+      {
+        key: 'org',
+        label: 'Organisation',
+        placeholder: 'northwind',
+        secret: false,
+        required: true,
+      },
+      {
+        key: 'token',
+        label: 'Personal access token',
+        placeholder: 'github_pat_...',
+        secret: true,
+        required: true,
+        help: 'Needs repo and read:org. Fine-grained tokens work.',
+      },
+    ],
+    sampleTools: ['list_pull_requests', 'get_file_contents', 'create_branch', 'create_pull_request'],
+  },
+  {
+    kind: 'postgres',
+    label: 'Postgres',
+    blurb: 'Read-only SQL against a database you name.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'url',
+        label: 'Connection string',
+        placeholder: 'postgres://user@host:5432/db',
+        secret: true,
+        required: true,
+        help: 'Use a role with SELECT only. The harness will not stop a bot from running DELETE.',
+      },
+      { key: 'schema', label: 'Default schema', placeholder: 'public', secret: false, required: false },
+    ],
+    sampleTools: ['query', 'list_tables', 'describe_table'],
+  },
+  {
+    kind: 'linear',
+    label: 'Linear',
+    blurb: 'Issues, projects and cycles.',
+    transport: 'http',
+    fields: [
+      { key: 'team', label: 'Team key', placeholder: 'NW', secret: false, required: true },
+      { key: 'api_key', label: 'API key', placeholder: 'lin_api_...', secret: true, required: true },
+    ],
+    sampleTools: ['create_issue', 'search_issues', 'update_issue', 'list_cycles'],
+  },
+  {
+    kind: 'slack',
+    label: 'Slack',
+    blurb: 'Post to channels and read recent history.',
+    transport: 'http',
+    fields: [
+      { key: 'workspace', label: 'Workspace', placeholder: 'northwind', secret: false, required: true },
+      { key: 'bot_token', label: 'Bot token', placeholder: 'xoxb-...', secret: true, required: true },
+    ],
+    sampleTools: ['post_message', 'list_channels', 'read_history'],
+  },
+];
+
+const routines: Routine[] = [
+  {
+    id: 'rtn_sweep',
+    botId: 'bot_triage',
+    name: 'Overnight inbox sweep',
+    instructionMd: [
+      'Read everything in support@ since the last run.',
+      '',
+      'Classify as bug, billing, question or noise. File bugs in Linear with a',
+      'reproduction and link duplicates. Answer questions you can answer from the',
+      'docs. Escalate refunds and outages to a human without replying.',
+      '',
+      'Post the summary in this thread as counts, then the escalations in full.',
+    ].join('\n'),
+    toolAllowlist: ['gmail/search_threads', 'gmail/get_thread', 'linear/create_issue'],
+    sourceThreadId: 'th_triage_morning',
+    scheduleCron: '30 6 * * 1-5',
+    enabled: true,
+    lastRunAt: iso(9 * MIN),
+    nextRunAt: iso(-1 * (18 * HOUR)),
+    createdAt: iso(21 * DAY),
+  },
+  {
+    id: 'rtn_payout',
+    botId: 'bot_ledger',
+    name: 'Tuesday payout reconciliation',
+    instructionMd:
+      'Pull the Stripe payout report for the previous day and reconcile it against the ledger. Report the difference in cents. Do not write to the ledger without showing the entry first.',
+    toolAllowlist: ['stripe/list_payouts', 'sheets/read_range'],
+    sourceThreadId: 'th_ledger_payout',
+    scheduleCron: '0 9 * * 2',
+    enabled: false,
+    lastRunAt: iso(25 * HOUR),
+    nextRunAt: null,
+    createdAt: iso(35 * DAY),
+  },
+];
+
+const presence: BotPresence[] = [
+  {
+    botId: 'bot_repo',
+    state: 'needs_you',
+    pendingApprovals: 2,
+    activeRuns: 0,
+    spendMtdUsd: 6.42,
+    budgetPaused: false,
+  },
+  {
+    botId: 'bot_triage',
+    state: 'working',
+    pendingApprovals: 0,
+    activeRuns: 1,
+    spendMtdUsd: 11.87,
+    budgetPaused: false,
+  },
+  {
+    botId: 'bot_ledger',
+    state: 'idle',
+    pendingApprovals: 0,
+    activeRuns: 0,
+    spendMtdUsd: 0.94,
+    budgetPaused: false,
+  },
+];
+
+const spend: MethodResults['spend.summary'] = {
+  workspaceId: workspace.id,
+  monthStart: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString(),
+  totalUsd: 19.23,
+  byBot: [
+    { botId: 'bot_triage', botName: 'Inbox Triage', usd: 11.87, runs: 64 },
+    { botId: 'bot_repo', botName: 'Repo Watcher', usd: 6.42, runs: 28 },
+    { botId: 'bot_ledger', botName: 'Ledger', usd: 0.94, runs: 9 },
+  ],
+  byModel: [
+    { model: 'gpt-5.4', usd: 9.11, tokensIn: 3_140_000, tokensOut: 168_000 },
+    { model: 'claude-sonnet-5', usd: 7.62, tokensIn: 2_480_000, tokensOut: 121_000 },
+    { model: 'gpt-5.6-luna', usd: 1.64, tokensIn: 6_900_000, tokensOut: 240_000 },
+    { model: 'gemini-3.7-flash', usd: 0.86, tokensIn: 780_000, tokensOut: 41_000 },
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/* The fake transport                                                  */
+/* ------------------------------------------------------------------ */
+
+type AnyHandler = (data: never) => void;
+
+export class FixtureTransport implements Transport {
+  readonly #events = new Map<string, Set<AnyHandler>>();
+  readonly #openHandlers = new Set<() => void>();
+  readonly #statusHandlers = new Set<(s: ConnectionStatus) => void>();
+  #status: ConnectionStatus = 'connecting';
+  #seq = 0;
+  #timers: ReturnType<typeof setTimeout>[] = [];
+
+  constructor() {
+    setTimeout(() => {
+      this.#status = 'open';
+      for (const h of this.#statusHandlers) h('open');
+      for (const h of this.#openHandlers) h();
+    }, 0);
+  }
+
+  status(): ConnectionStatus {
+    return this.#status;
+  }
+
+  onOpen(handler: () => void): Unsubscribe {
+    this.#openHandlers.add(handler);
+    return () => this.#openHandlers.delete(handler);
+  }
+
+  onStatus(handler: (s: ConnectionStatus) => void): Unsubscribe {
+    this.#statusHandlers.add(handler);
+    return () => this.#statusHandlers.delete(handler);
+  }
+
+  on<E extends EventName>(event: E, handler: (data: EventPayloads[E]) => void): Unsubscribe {
+    let set = this.#events.get(event);
+    if (!set) {
+      set = new Set();
+      this.#events.set(event, set);
+    }
+    const h = handler as AnyHandler;
+    set.add(h);
+    return () => {
+      set?.delete(h);
+    };
+  }
+
+  retry(): void {
+    /* always up */
+  }
+
+  close(): void {
+    for (const t of this.#timers) clearTimeout(t);
+    this.#timers = [];
+  }
+
+  #emit<E extends EventName>(event: E, data: EventPayloads[E]): void {
+    const set = this.#events.get(event);
+    if (!set) return;
+    for (const h of [...set]) h(data as never);
+  }
+
+  #later(ms: number, fn: () => void): void {
+    this.#timers.push(setTimeout(fn, ms));
+  }
+
+  // eslint-disable-next-line complexity
+  async request<M extends MethodName>(
+    method: M,
+    params: MethodParams[M],
+  ): Promise<MethodResults[M]> {
+    await new Promise((r) => setTimeout(r, 24));
+    const p = params as Record<string, unknown>;
+    const out = ((): unknown => {
+      switch (method) {
+        case 'system.bootstrap':
+          return this.#bootstrap();
+        case 'system.auth':
+          return auth;
+        case 'thread.list':
+          return threads.filter((t) => t.channelId === p['channelId']);
+        case 'thread.get':
+          return this.#threadView(String(p['threadId']));
+        case 'thread.create':
+          return this.#createThread(String(p['channelId']), String(p['botId']));
+        case 'thread.archive':
+          return { ok: true };
+        case 'message.send':
+          return this.#send(String(p['threadId']), String(p['body']), p['botId'] as string | undefined);
+        case 'run.get':
+          return this.#runDetail(String(p['runId']));
+        case 'run.interrupt':
+          return { ok: true };
+        case 'run.resumeFromStep':
+          return this.#resume(String(p['runId']));
+        case 'approval.list':
+          return approvals.filter((a) => a.state === 'pending');
+        case 'approval.decide':
+          return this.#decide(
+            String(p['approvalId']),
+            String(p['decision']) as 'approve_once' | 'approve_for_session' | 'deny',
+          );
+        case 'connector.list':
+          return connectors;
+        case 'connector.catalog':
+          return catalog;
+        case 'connector.add':
+          return this.#addConnector(String(p['kind']), p['label'] as string | undefined);
+        case 'connector.remove':
+          return { ok: true };
+        case 'connector.test':
+          return this.#testConnector(String(p['connectorId']));
+        case 'routine.list':
+          return routines;
+        case 'routine.saveFromThread':
+          return this.#saveRoutine(String(p['threadId']), String(p['name']));
+        case 'routine.update':
+          return this.#updateRoutine(String(p['routineId']), p['patch'] as Partial<Routine>);
+        case 'routine.run':
+          return this.#runRoutine(String(p['routineId']));
+        case 'routine.remove':
+          return { ok: true };
+        case 'bot.create':
+          return this.#createBot(p as unknown as MethodParams['bot.create']);
+        case 'bot.update':
+          return this.#updateBot(String(p['botId']), p['patch'] as Partial<Bot>);
+        case 'bot.archive':
+          return { ok: true };
+        case 'channel.create':
+        case 'channel.update':
+          return channels[0];
+        case 'workspace.update':
+          return this.#updateWorkspace(p['patch'] as Partial<Workspace>);
+        case 'spend.summary':
+          return spend;
+        default:
+          return { ok: true };
+      }
+    })();
+    return out as MethodResults[M];
+  }
+
+  /* -------------------------------------------------------------- */
+
+  #bootstrap(): Bootstrap {
+    return {
+      protocolVersion: 1,
+      product: {
+        id: productConfig.id,
+        displayName: productConfig.displayName,
+        shortName: productConfig.shortName,
+        tagline: productConfig.tagline,
+        accentColor: productConfig.accentColor,
+      },
+      workspace,
+      bots: bots.filter((b) => !b.archived),
+      channels,
+      presence,
+      connectors,
+      routines,
+      auth,
+      models,
+      engine: 'mock',
+    };
+  }
+
+  #threadView(threadId: string): ThreadView {
+    const thread = threads.find((t) => t.id === threadId) ?? (threads[0] as Thread);
+    const runIds = new Set(runs.filter((r) => r.threadId === thread.id).map((r) => r.id));
+    return {
+      thread,
+      messages: messages.filter((m) => m.threadId === thread.id),
+      runs: runs.filter((r) => r.threadId === thread.id),
+      // Every run's trace ships with the thread, exactly as the daemon does it,
+      // so a fixture session and a live one exercise the same code path.
+      steps: steps.filter((s) => runIds.has(s.runId)),
+      toolCalls: toolCalls.filter((t) => runIds.has(t.runId)),
+      approvals: approvals.filter((a) => a.threadId === thread.id),
+      artifacts: [],
+    };
+  }
+
+  #runDetail(runId: string): MethodResults['run.get'] {
+    const run = runs.find((r) => r.id === runId) ?? (runs[0] as Run);
+    return {
+      run,
+      steps: steps.filter((s) => s.runId === run.id),
+      toolCalls: toolCalls.filter((t) => t.runId === run.id),
+    };
+  }
+
+  #createThread(channelId: string, botId: string): Thread {
+    this.#seq += 1;
+    const thread: Thread = {
+      id: `th_new_${this.#seq}`,
+      channelId,
+      title: 'New thread',
+      runtimeSessionId: null,
+      botId,
+      status: 'open',
+      createdAt: new Date().toISOString(),
+      lastActiveAt: new Date().toISOString(),
+    };
+    threads.push(thread);
+    return thread;
+  }
+
+  /** Post a message and play a short, plausible run back over the event stream. */
+  #send(threadId: string, body: string, botId?: string): MethodResults['message.send'] {
+    const thread = threads.find((t) => t.id === threadId) ?? (threads[0] as Thread);
+    const bot =
+      bots.find((b) => b.id === (botId ?? thread.botId)) ?? (bots[0] as Bot);
+    this.#seq += 1;
+    const n = this.#seq;
+    const human: Message = {
+      id: `msg_h${n}`,
+      threadId,
+      authorKind: 'human',
+      authorId: 'user',
+      bodyMd: body,
+      handoffFromBotId: null,
+      createdAt: new Date().toISOString(),
+    };
+    messages.push(human);
+
+    const reply: Message = {
+      id: `msg_b${n}`,
+      threadId,
+      authorKind: 'bot',
+      authorId: bot.id,
+      bodyMd: '',
+      handoffFromBotId: null,
+      createdAt: new Date().toISOString(),
+    };
+    messages.push(reply);
+
+    const run: Run = {
+      id: `run_n${n}`,
+      messageId: reply.id,
+      threadId,
+      botId: bot.id,
+      status: 'running',
+      prompt: body,
+      error: null,
+      tokensIn: 0,
+      tokensOut: 0,
+      tokensCached: 0,
+      costUsd: 0,
+      startedAt: new Date().toISOString(),
+      endedAt: null,
+      routineId: null,
+    };
+    runs.push(run);
+
+    this.#later(30, () => {
+      this.#emit('message.created', { message: reply });
+      this.#emit('run.updated', { run });
+    });
+
+    const step: Step = {
+      id: `stp_n${n}`,
+      runId: run.id,
+      ordinal: 1,
+      kind: 'tool',
+      summary: 'Look at the current state before answering',
+      model: null,
+      tokensIn: 0,
+      tokensOut: 0,
+      tokensCached: 0,
+      costUsd: 0,
+      latencyMs: 240,
+      createdAt: new Date().toISOString(),
+    };
+    const call: ToolCall = {
+      id: `tc_n${n}`,
+      stepId: step.id,
+      runId: run.id,
+      server: 'filesystem',
+      tool: 'read_file',
+      argsJson: JSON.stringify({ path: 'services/api-gateway/package.json' }),
+      resultJson: JSON.stringify({ bytes: 1842, ok: true }),
+      isReadOnly: true,
+      ok: true,
+      createdAt: new Date().toISOString(),
+    };
+    steps.push(step);
+    toolCalls.push(call);
+    this.#later(320, () => this.#emit('step.created', { step, toolCall: call }));
+
+    const chunks = [
+      'Looking at it now. ',
+      'The short answer is **yes**, with one caveat: ',
+      'the lockfile still pins the old transitive range, ',
+      'so the bump only takes effect after `pnpm install --lockfile-only`.\n\n',
+      'I have not changed anything yet.',
+    ];
+    chunks.forEach((text, i) => {
+      this.#later(600 + i * 260, () => {
+        reply.bodyMd += text;
+        this.#emit('message.delta', { messageId: reply.id, threadId, text });
+      });
+    });
+
+    const finalStep: Step = {
+      id: `stp_n${n}b`,
+      runId: run.id,
+      ordinal: 2,
+      kind: 'message',
+      summary: 'Answer the question',
+      model: bot.modelPolicy.primary,
+      tokensIn: 9_400,
+      tokensOut: 380,
+      tokensCached: 22_100,
+      costUsd: 0.0272,
+      latencyMs: 2_100,
+      createdAt: new Date().toISOString(),
+    };
+    steps.push(finalStep);
+    this.#later(600 + chunks.length * 260 + 200, () => {
+      this.#emit('step.created', { step: finalStep, toolCall: null });
+      run.status = 'done';
+      run.endedAt = new Date().toISOString();
+      run.tokensIn = 9_400;
+      run.tokensOut = 380;
+      run.tokensCached = 22_100;
+      run.costUsd = 0.0272;
+      this.#emit('run.updated', { run });
+      this.#emit('message.updated', { message: reply });
+    });
+
+    return { message: human, botMessage: reply, runId: run.id };
+  }
+
+  #decide(
+    approvalId: string,
+    decision: 'approve_once' | 'approve_for_session' | 'deny',
+  ): { ok: true } {
+    const approval = approvals.find((a) => a.id === approvalId);
+    if (approval) {
+      approval.state = decision === 'deny' ? 'denied' : 'granted';
+      approval.decidedAt = new Date().toISOString();
+      if (decision === 'approve_for_session') {
+        approval.rememberRule = `${approval.target} for this session`;
+      }
+      this.#emit('approval.resolved', { approval });
+
+      const run = runs.find((r) => r.id === approval.runId);
+      if (run) {
+        run.status = decision === 'deny' ? 'done' : 'running';
+        this.#emit('run.updated', { run });
+        this.#later(900, () => {
+          run.status = 'done';
+          run.endedAt = new Date().toISOString();
+          this.#emit('run.updated', { run });
+        });
+      }
+      const p = presence.find((x) => x.botId === approval.botId);
+      if (p) {
+        p.pendingApprovals = Math.max(0, p.pendingApprovals - 1);
+        p.state = p.pendingApprovals > 0 ? 'needs_you' : 'working';
+        this.#emit('presence.updated', { presence });
+      }
+      this.#emit('notice', {
+        level: 'info',
+        message:
+          decision === 'deny'
+            ? 'Denied. The bot was told why and will adapt.'
+            : 'Approved. The run has resumed.',
+      });
+    }
+    return { ok: true };
+  }
+
+  #resume(runId: string): { runId: string } {
+    const run = runs.find((r) => r.id === runId);
+    if (run) {
+      run.status = 'running';
+      run.error = null;
+      run.endedAt = null;
+      this.#emit('run.updated', { run });
+      this.#later(1_200, () => {
+        run.status = 'done';
+        run.endedAt = new Date().toISOString();
+        this.#emit('run.updated', { run });
+      });
+    }
+    this.#emit('notice', { level: 'info', message: 'Resumed from that step.' });
+    return { runId };
+  }
+
+  #addConnector(kind: string, label?: string): Connector {
+    this.#seq += 1;
+    const entry = catalog.find((c) => c.kind === kind);
+    const connector: Connector = {
+      id: `con_new_${this.#seq}`,
+      workspaceId: workspace.id,
+      kind,
+      label: label || entry?.label || kind,
+      transport: entry?.transport ?? 'stdio',
+      configJson: '{}',
+      credentialRef: `keychain:harness/${kind}`,
+      status: 'ready',
+      statusMessage: 'Added just now',
+      createdAt: new Date().toISOString(),
+    };
+    connectors.push(connector);
+    this.#emit('connector.updated', { connector });
+    return connector;
+  }
+
+  #testConnector(connectorId: string): { ok: boolean; message: string } {
+    const connector = connectors.find((c) => c.id === connectorId);
+    if (!connector) return { ok: false, message: 'No such connector.' };
+    const ok = connector.status !== 'error';
+    connector.statusMessage = ok
+      ? `Handshake fine, ${connector.kind === 'github' ? 31 : 6} tools, just now`
+      : 'Token expired 2 days ago. Re-authorise to resume.';
+    this.#emit('connector.updated', { connector });
+    return {
+      ok,
+      message: ok ? `${connector.label} answered in 214ms.` : (connector.statusMessage ?? 'Failed.'),
+    };
+  }
+
+  #saveRoutine(threadId: string, name: string): Routine {
+    this.#seq += 1;
+    const thread = threads.find((t) => t.id === threadId) ?? (threads[0] as Thread);
+    const routine: Routine = {
+      id: `rtn_new_${this.#seq}`,
+      botId: thread.botId,
+      name,
+      instructionMd:
+        'Distilled from this thread. Edit the wording before you put it on a schedule.',
+      toolAllowlist: ['github/create_branch', 'filesystem/read_file'],
+      sourceThreadId: thread.id,
+      scheduleCron: null,
+      enabled: false,
+      lastRunAt: null,
+      nextRunAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    routines.push(routine);
+    this.#emit('routine.updated', { routine });
+    return routine;
+  }
+
+  #updateRoutine(routineId: string, patch: Partial<Routine>): Routine {
+    const routine = routines.find((r) => r.id === routineId) ?? (routines[0] as Routine);
+    Object.assign(routine, patch);
+    this.#emit('routine.updated', { routine });
+    return routine;
+  }
+
+  #runRoutine(routineId: string): { runId: string } {
+    const routine = routines.find((r) => r.id === routineId);
+    if (routine) {
+      routine.lastRunAt = new Date().toISOString();
+      this.#emit('routine.updated', { routine });
+      this.#emit('notice', { level: 'info', message: `Started "${routine.name}" now.` });
+    }
+    return { runId: 'run_triage' };
+  }
+
+  #createBot(params: MethodParams['bot.create']): Bot {
+    this.#seq += 1;
+    const bot: Bot = {
+      id: `bot_new_${this.#seq}`,
+      workspaceId: workspace.id,
+      name: params.name,
+      avatar: params.avatar,
+      role: params.role,
+      systemPrompt: params.systemPrompt,
+      profileMd: '',
+      modelPolicy: { primary: 'claude-sonnet-5', light: 'gpt-5.6-luna' },
+      connectorIds: params.connectorIds ?? [],
+      approvalPolicy: params.approvalPolicy ?? 'ask_on_write',
+      budgetUsd: 20,
+      archived: false,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    bots.push(bot);
+    channels.push({
+      id: `ch_dm_${bot.id}`,
+      workspaceId: workspace.id,
+      kind: 'dm',
+      name: bot.name,
+      memberBotIds: [bot.id],
+      createdAt: new Date().toISOString(),
+    });
+    presence.push({
+      botId: bot.id,
+      state: 'idle',
+      pendingApprovals: 0,
+      activeRuns: 0,
+      spendMtdUsd: 0,
+      budgetPaused: false,
+    });
+    this.#emit('bot.updated', { bot });
+    this.#emit('presence.updated', { presence });
+    return bot;
+  }
+
+  #updateBot(botId: string, patch: Partial<Bot>): Bot {
+    const bot = bots.find((b) => b.id === botId) ?? (bots[0] as Bot);
+    Object.assign(bot, patch, { updatedAt: new Date().toISOString() });
+    this.#emit('bot.updated', { bot });
+    return bot;
+  }
+
+  #updateWorkspace(patch: Partial<Workspace>): Workspace {
+    Object.assign(workspace, patch, { updatedAt: new Date().toISOString() });
+    return workspace;
+  }
+}
+
+const auth: Bootstrap['auth'] = {
+  authenticated: true,
+  method: 'copilot',
+  detail: 'GitHub Copilot, signed in as dan@northwind.com',
+};
+
+/** The rate table lives in @harness/core; the fixture does not get its own copy. */
+const models: Bootstrap['models'] = MODEL_CATALOG;
+
+/** True when the URL asks for the in-memory daemon. */
+export function fixturesRequested(search = globalThis.location?.search ?? ''): boolean {
+  const v = new URLSearchParams(search).get('fixtures');
+  return v === '1' || v === 'true';
+}

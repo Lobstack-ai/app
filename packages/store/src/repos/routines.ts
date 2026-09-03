@@ -1,0 +1,83 @@
+import type { Database } from 'better-sqlite3';
+import { newId, nowIso, type Id, type Routine } from '@harness/core';
+import { fromRoutine, toRoutine, type RoutineRow } from '../rows.js';
+import type { RoutineRepo } from '../types.js';
+
+export function makeRoutineRepo(db: Database): RoutineRepo {
+  const selectAll = db.prepare('SELECT * FROM routine ORDER BY created_at ASC');
+  const selectOne = db.prepare('SELECT * FROM routine WHERE id = ?');
+  const selectScheduled = db.prepare(
+    `SELECT * FROM routine
+      WHERE enabled = 1 AND schedule_cron IS NOT NULL AND schedule_cron <> ''
+      ORDER BY next_run_at ASC`,
+  );
+  const insert = db.prepare(
+    `INSERT INTO routine (id, bot_id, name, instruction_md, tool_allowlist, source_thread_id,
+                          schedule_cron, enabled, last_run_at, next_run_at, created_at)
+     VALUES (@id, @bot_id, @name, @instruction_md, @tool_allowlist, @source_thread_id,
+             @schedule_cron, @enabled, @last_run_at, @next_run_at, @created_at)`,
+  );
+  const updateAll = db.prepare(
+    `UPDATE routine
+        SET name = @name, instruction_md = @instruction_md, tool_allowlist = @tool_allowlist,
+            source_thread_id = @source_thread_id, schedule_cron = @schedule_cron,
+            enabled = @enabled, last_run_at = @last_run_at, next_run_at = @next_run_at
+      WHERE id = @id RETURNING *`,
+  );
+  const removeStmt = db.prepare('DELETE FROM routine WHERE id = ?');
+
+  function get(id: Id): Routine | undefined {
+    const row = selectOne.get(id) as RoutineRow | undefined;
+    return row ? toRoutine(row) : undefined;
+  }
+
+  function require(id: Id): Routine {
+    const routine = get(id);
+    if (!routine) throw new Error(`routine not found: ${id}`);
+    return routine;
+  }
+
+  return {
+    list() {
+      return (selectAll.all() as RoutineRow[]).map(toRoutine);
+    },
+    get,
+    require,
+    create(input) {
+      const routine: Routine = {
+        id: newId('rtn'),
+        botId: input.botId,
+        name: input.name,
+        instructionMd: input.instructionMd,
+        toolAllowlist: input.toolAllowlist,
+        sourceThreadId: input.sourceThreadId ?? null,
+        scheduleCron: input.scheduleCron ?? null,
+        enabled: true,
+        lastRunAt: null,
+        nextRunAt: null,
+        createdAt: nowIso(),
+      };
+      insert.run(fromRoutine(routine));
+      return routine;
+    },
+    update(id, patch) {
+      const current = require(id);
+      const next: Routine = {
+        ...current,
+        ...patch,
+        id: current.id,
+        botId: current.botId,
+        createdAt: current.createdAt,
+      };
+      const row = updateAll.get(fromRoutine(next)) as RoutineRow | undefined;
+      if (!row) throw new Error(`routine not found: ${id}`);
+      return toRoutine(row);
+    },
+    remove(id) {
+      removeStmt.run(id);
+    },
+    scheduled() {
+      return (selectScheduled.all() as RoutineRow[]).map(toRoutine);
+    },
+  };
+}

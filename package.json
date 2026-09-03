@@ -1,0 +1,37 @@
+{
+  "name": "agent-harness",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "build": "pnpm -r --filter \"./packages/**\" run build",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "dev": "concurrently -n daemon,ui -c cyan,magenta \"pnpm --filter @harness/server dev\" \"pnpm --filter @harness/ui dev\"",
+    "daemon": "pnpm --filter @harness/server dev",
+    "ui": "pnpm --filter @harness/ui dev",
+    "spike": "pnpm --filter @harness/cli spike",
+    "seed": "pnpm --filter @harness/server seed",
+    "tauri": "pnpm --filter @harness/desktop tauri",
+    "smoke": "node scripts/smoke.mjs",
+    "sync-product": "node scripts/sync-product.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3",
+    "tsx": "^4.19.2",
+    "vitest": "^2.1.8",
+    "@types/node": "^22.10.5"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3",
+      "esbuild",
+      "koffi"
+    ]
+  }
+}

@@ -1,0 +1,301 @@
+/*
+ * The centre pane.
+ *
+ * Message rows are not cards: they carry no border, no shadow and no fill
+ * beyond the human bubble, so the two things that do lift -- the run card and
+ * the approval card -- read as the only objects on the page.
+ */
+
+.thread-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-5);
+  padding: var(--sp-5) var(--sp-7);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.thread-head__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.thread-head__title {
+  margin: 0;
+  font-size: var(--fs-15);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: var(--lh-tight);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-head__title--untitled {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.thread-head__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin-top: var(--sp-2);
+  font-size: var(--fs-12);
+  color: var(--text-muted);
+}
+
+.thread-head__bot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--text-muted);
+  border-radius: var(--r-sm);
+}
+
+.thread-head__bot:hover {
+  color: var(--text);
+}
+
+.thread-head__channel {
+  color: var(--text-faint);
+}
+
+.save-routine {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.save-routine .field {
+  width: 220px;
+  height: 30px;
+  padding: 0 var(--sp-4);
+}
+
+.thread-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--sp-6) 0 var(--sp-7);
+}
+
+.thread-list {
+  max-width: 940px;
+  margin: 0 auto;
+  padding: 0 var(--sp-7);
+}
+
+.thread-block + .thread-block {
+  margin-top: var(--sp-6);
+}
+
+/* ---------------------------------------------------------------- */
+/* Messages                                                          */
+/* ---------------------------------------------------------------- */
+
+.msg--human {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: var(--sp-4);
+}
+
+.msg--human__body {
+  max-width: min(62ch, 78%);
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--r-lg);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-quiet);
+  font-size: var(--fs-14);
+}
+
+.msg--bot {
+  display: flex;
+  gap: var(--sp-5);
+}
+
+.msg__gutter {
+  width: 24px;
+  flex: none;
+  padding-top: 1px;
+}
+
+.msg__main {
+  min-width: 0;
+  flex: 1;
+}
+
+.msg__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-2);
+}
+
+.msg__author {
+  font-size: var(--fs-13);
+  font-weight: 650;
+  letter-spacing: -0.005em;
+}
+
+.msg__time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-11);
+  color: var(--text-faint);
+}
+
+.msg--human .msg__time {
+  padding-bottom: var(--sp-3);
+}
+
+.msg--system {
+  text-align: center;
+  padding: var(--sp-3) 0;
+}
+
+.msg--system__text {
+  font-size: var(--fs-11);
+  color: var(--text-faint);
+}
+
+.msg__thinking {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--fs-13);
+}
+
+.dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: currentColor;
+  animation: dot 1.2s ease-in-out infinite;
+}
+
+.dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes dot {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* Rendered markdown                                                 */
+/* ---------------------------------------------------------------- */
+
+.prose {
+  font-size: var(--fs-14);
+  line-height: var(--lh-body);
+  max-width: var(--measure);
+  overflow-wrap: anywhere;
+}
+
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose > :last-child {
+  margin-bottom: 0;
+}
+
+.prose p {
+  margin: 0 0 var(--sp-5);
+}
+
+.prose h1,
+.prose h2,
+.prose h3,
+.prose h4,
+.prose h5,
+.prose h6 {
+  margin: var(--sp-6) 0 var(--sp-3);
+  font-size: var(--fs-14);
+  font-weight: 650;
+  letter-spacing: -0.005em;
+}
+
+.prose h1 {
+  font-size: var(--fs-17);
+}
+
+.prose ul,
+.prose ol {
+  margin: 0 0 var(--sp-5);
+  padding-left: 1.35em;
+}
+
+.prose li {
+  margin-bottom: var(--sp-2);
+}
+
+.prose li::marker {
+  color: var(--text-faint);
+}
+
+.prose code {
+  padding: 1px 4px;
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-quiet);
+  font-size: 0.9em;
+}
+
+.prose pre {
+  margin: 0 0 var(--sp-5);
+  padding: var(--sp-5);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-quiet);
+  overflow-x: auto;
+  line-height: 1.5;
+}
+
+.prose pre code {
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: var(--fs-12);
+}
+
+.prose strong {
+  font-weight: 650;
+}
+
+.prose a {
+  color: var(--accent);
+}
+
+/* A shared code block for panes outside prose. */
+.code {
+  margin: 0;
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-quiet);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  line-height: 1.55;
+  overflow-x: auto;
+  white-space: pre;
+  color: var(--text-muted);
+}

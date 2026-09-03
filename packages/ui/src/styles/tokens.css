@@ -1,0 +1,220 @@
+/*
+ * Design tokens.
+ *
+ * One rule: no component stylesheet ever writes a colour literal. Everything
+ * below is defined three times -- once on bare :root (light), once under the
+ * dark media query guarded so an explicit light choice wins, and once under an
+ * explicit dark choice so the in-app toggle wins in both directions.
+ *
+ * The accent is NOT defined here. It is written onto :root at runtime from
+ * `product.accentColor` in the bootstrap payload, because the product identity
+ * lives in exactly one file and this is not it. `--accent-fallback` only exists
+ * so the first paint before bootstrap is not transparent.
+ */
+
+:root {
+  /* --- neutrals: a slight cool-green bias, never pure grey --- */
+  --bg: #f2f5f3;
+  --bg-rail: #eaeeec;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #e7ecea;
+  --surface-quiet: #f7f9f8;
+  --surface-hover: #e2e8e5;
+  --surface-active: #d9e1dd;
+
+  --border: #dae1de;
+  --border-strong: #c3ccc7;
+  --border-quiet: #e6ebe9;
+
+  --text: #15201c;
+  --text-muted: #59665f;
+  --text-faint: #8a958f;
+  --text-inverse: #f4f7f6;
+
+  /* --- accent: overwritten at runtime, see applyProduct() --- */
+  --accent: var(--accent-fallback);
+  --accent-fallback: #1d6b52;
+  --accent-fg: #ffffff;
+  --accent-quiet: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  --accent-line: color-mix(in srgb, var(--accent) 34%, var(--border));
+
+  /* --- presence --- */
+  --presence-idle: #9aa5a0;
+  --presence-working: #1f9d63;
+  --presence-needs-you: #c4841a;
+  --presence-stuck: #c53f2f;
+
+  /* --- semantic --- */
+  --ok: #1f8a58;
+  --warn: #b3780f;
+  --danger: #c03a2b;
+  --danger-quiet: color-mix(in srgb, var(--danger) 9%, var(--surface));
+  --info: #2b6ea8;
+
+  --add-bg: color-mix(in srgb, var(--ok) 13%, var(--surface));
+  --add-text: #14603d;
+  --del-bg: color-mix(in srgb, var(--danger) 11%, var(--surface));
+  --del-text: #8f2c20;
+
+  --chip-bg: var(--surface-sunken);
+  --chip-text: var(--text-muted);
+
+  --focus: color-mix(in srgb, var(--accent) 70%, #4a90d9);
+  --overlay: rgba(12, 20, 17, 0.34);
+
+  --shadow-lift:
+    0 1px 1px rgba(14, 26, 21, 0.04),
+    0 3px 8px -2px rgba(14, 26, 21, 0.1);
+  --shadow-drawer: -14px 0 40px -18px rgba(10, 20, 16, 0.4);
+  --shadow-pop:
+    0 2px 4px rgba(14, 26, 21, 0.06),
+    0 18px 40px -12px rgba(14, 26, 21, 0.28);
+
+  /* --- type --- */
+  --font-ui:
+    system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+
+  --fs-10: 10px;
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-15: 15px;
+  --fs-17: 17px;
+  --fs-20: 20px;
+  --fs-26: 26px;
+
+  --lh-tight: 1.25;
+  --lh-body: 1.55;
+
+  /* --- space / radius --- */
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-5: 12px;
+  --sp-6: 16px;
+  --sp-7: 20px;
+  --sp-8: 28px;
+  --sp-9: 40px;
+
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 9px;
+  --r-pill: 999px;
+
+  --rail-w: 240px;
+  --drawer-w: 380px;
+  --measure: 74ch;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0e1210;
+    --bg-rail: #0b0f0d;
+    --surface: #151a18;
+    --surface-raised: #1a201d;
+    --surface-sunken: #111614;
+    --surface-quiet: #131816;
+    --surface-hover: #1e2522;
+    --surface-active: #26302c;
+
+    --border: #26302c;
+    --border-strong: #37433e;
+    --border-quiet: #1d2421;
+
+    --text: #e4ebe8;
+    --text-muted: #97a49e;
+    --text-faint: #6b7873;
+    --text-inverse: #0e1210;
+
+    --accent-fg: #ffffff;
+    --accent-quiet: color-mix(in srgb, var(--accent) 20%, var(--surface));
+    --accent-line: color-mix(in srgb, var(--accent) 44%, var(--border));
+
+    --presence-idle: #6d7a74;
+    --presence-working: #3fc182;
+    --presence-needs-you: #e0a63c;
+    --presence-stuck: #e8695a;
+
+    --ok: #3fbb80;
+    --warn: #dda23c;
+    --danger: #e8695a;
+    --danger-quiet: color-mix(in srgb, var(--danger) 15%, var(--surface));
+    --info: #6aa9dd;
+
+    --add-bg: color-mix(in srgb, var(--ok) 16%, var(--surface));
+    --add-text: #96e3bd;
+    --del-bg: color-mix(in srgb, var(--danger) 16%, var(--surface));
+    --del-text: #f3aaa0;
+
+    --chip-bg: #1e2622;
+    --chip-text: var(--text-muted);
+
+    --overlay: rgba(0, 0, 0, 0.55);
+
+    --shadow-lift:
+      0 1px 0 rgba(255, 255, 255, 0.03) inset,
+      0 6px 18px -10px rgba(0, 0, 0, 0.8);
+    --shadow-drawer: -14px 0 44px -18px rgba(0, 0, 0, 0.75);
+    --shadow-pop:
+      0 1px 0 rgba(255, 255, 255, 0.04) inset,
+      0 24px 50px -16px rgba(0, 0, 0, 0.8);
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #0e1210;
+  --bg-rail: #0b0f0d;
+  --surface: #151a18;
+  --surface-raised: #1a201d;
+  --surface-sunken: #111614;
+  --surface-quiet: #131816;
+  --surface-hover: #1e2522;
+  --surface-active: #26302c;
+
+  --border: #26302c;
+  --border-strong: #37433e;
+  --border-quiet: #1d2421;
+
+  --text: #e4ebe8;
+  --text-muted: #97a49e;
+  --text-faint: #6b7873;
+  --text-inverse: #0e1210;
+
+  --accent-fg: #ffffff;
+  --accent-quiet: color-mix(in srgb, var(--accent) 20%, var(--surface));
+  --accent-line: color-mix(in srgb, var(--accent) 44%, var(--border));
+
+  --presence-idle: #6d7a74;
+  --presence-working: #3fc182;
+  --presence-needs-you: #e0a63c;
+  --presence-stuck: #e8695a;
+
+  --ok: #3fbb80;
+  --warn: #dda23c;
+  --danger: #e8695a;
+  --danger-quiet: color-mix(in srgb, var(--danger) 15%, var(--surface));
+  --info: #6aa9dd;
+
+  --add-bg: color-mix(in srgb, var(--ok) 16%, var(--surface));
+  --add-text: #96e3bd;
+  --del-bg: color-mix(in srgb, var(--danger) 16%, var(--surface));
+  --del-text: #f3aaa0;
+
+  --chip-bg: #1e2622;
+  --chip-text: var(--text-muted);
+
+  --overlay: rgba(0, 0, 0, 0.55);
+
+  --shadow-lift:
+    0 1px 0 rgba(255, 255, 255, 0.03) inset,
+    0 6px 18px -10px rgba(0, 0, 0, 0.8);
+  --shadow-drawer: -14px 0 44px -18px rgba(0, 0, 0, 0.75);
+  --shadow-pop:
+    0 1px 0 rgba(255, 255, 255, 0.04) inset,
+    0 24px 50px -16px rgba(0, 0, 0, 0.8);
+}

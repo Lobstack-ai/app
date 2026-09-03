@@ -1,0 +1,17 @@
+import { randomUUID } from 'node:crypto';
+
+/**
+ * Prefixed ids. The prefix costs nothing and makes every log line, error
+ * message and database row self-describing.
+ */
+export type IdPrefix =
+  | 'ws' | 'bot' | 'ch' | 'th' | 'msg' | 'run'
+  | 'stp' | 'tc' | 'apr' | 'con' | 'rtn' | 'art';
+
+export function newId(prefix: IdPrefix): string {
+  return `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
+}
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}

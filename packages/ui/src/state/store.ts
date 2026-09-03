@@ -1,0 +1,519 @@
+import type {
+  Approval,
+  Bootstrap,
+  Bot,
+  BotPresence,
+  Channel,
+  Connector,
+  EventName,
+  EventPayloads,
+  Id,
+  Message,
+  Routine,
+  Run,
+  RunDetail,
+  SpendSummary,
+  Step,
+  Thread,
+  ThreadView,
+  ToolCall,
+  Workspace,
+} from '@harness/core';
+import type { ConnectionStatus } from '../client/transport.js';
+
+/* ------------------------------------------------------------------ */
+/* Shape                                                               */
+/* ------------------------------------------------------------------ */
+
+export type View =
+  | { kind: 'thread'; threadId: Id }
+  | { kind: 'approvals' }
+  | { kind: 'routines' }
+  | { kind: 'connectors' }
+  | { kind: 'spend' }
+  | { kind: 'settings' }
+  | { kind: 'first_bot' };
+
+export type Drawer =
+  | { kind: 'bot'; botId: Id }
+  | { kind: 'connector'; connectorId: Id }
+  | { kind: 'routine'; routineId: Id }
+  | null;
+
+export interface Toast {
+  id: string;
+  level: 'info' | 'warn' | 'error';
+  message: string;
+}
+
+export interface AppState {
+  status: ConnectionStatus;
+  ready: boolean;
+
+  product: Bootstrap['product'] | null;
+  workspace: Workspace | null;
+  bots: Bot[];
+  channels: Channel[];
+  presence: Record<Id, BotPresence>;
+  connectors: Connector[];
+  routines: Routine[];
+  auth: Bootstrap['auth'] | null;
+  models: Bootstrap['models'];
+  engine: string;
+
+  view: View;
+  drawer: Drawer;
+  paletteOpen: boolean;
+
+  /** The open thread. Message bodies live outside the snapshot; see below. */
+  thread: Thread | null;
+  threadLoading: boolean;
+  messageIds: Id[];
+  runs: Run[];
+  threadApprovals: Approval[];
+
+  /** Expanded run traces, fetched lazily when a run card is opened. */
+  runDetails: Record<Id, RunDetail>;
+  expandedRuns: Record<Id, boolean>;
+
+  pendingApprovals: Approval[];
+  spend: SpendSummary | null;
+  toasts: Toast[];
+}
+
+const EMPTY: AppState = {
+  status: 'connecting',
+  ready: false,
+  product: null,
+  workspace: null,
+  bots: [],
+  channels: [],
+  presence: {},
+  connectors: [],
+  routines: [],
+  auth: null,
+  models: [],
+  engine: '',
+  view: { kind: 'first_bot' },
+  drawer: null,
+  paletteOpen: false,
+  thread: null,
+  threadLoading: false,
+  messageIds: [],
+  runs: [],
+  threadApprovals: [],
+  runDetails: {},
+  expandedRuns: {},
+  pendingApprovals: [],
+  spend: null,
+  toasts: [],
+};
+
+const TOAST_MS = 6000;
+
+function upsert<T extends { id: Id }>(list: T[], item: T): T[] {
+  const i = list.findIndex((x) => x.id === item.id);
+  if (i === -1) return [...list, item];
+  const copy = list.slice();
+  copy[i] = item;
+  return copy;
+}
+
+/* ------------------------------------------------------------------ */
+/* Store                                                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A hand-rolled store, about 250 lines, because the alternative is a
+ * dependency that would still need every one of the reducers below.
+ *
+ * The one non-obvious decision is that message bodies do not live in the
+ * snapshot. `message.delta` arrives many times a second during a run; if the
+ * body were a field on a state object, every keystroke of model output would
+ * produce a new state, a new message array, and a re-render of every row in the
+ * thread. Instead messages sit in a Map with their own per-id subscriber sets,
+ * so a delta wakes exactly one component and the rest of the thread does not
+ * even know it happened.
+ */
+export class Store {
+  #state: AppState = EMPTY;
+  readonly #listeners = new Set<() => void>();
+
+  readonly #messages = new Map<Id, Message>();
+  readonly #messageListeners = new Map<Id, Set<() => void>>();
+
+  #toastSeq = 0;
+  readonly #toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  /* ------------------------------ reads ------------------------------ */
+
+  getSnapshot = (): AppState => this.#state;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  };
+
+  getMessage = (id: Id): Message | undefined => this.#messages.get(id);
+
+  subscribeMessage = (id: Id, listener: () => void): (() => void) => {
+    let set = this.#messageListeners.get(id);
+    if (!set) {
+      set = new Set();
+      this.#messageListeners.set(id, set);
+    }
+    set.add(listener);
+    return () => {
+      set?.delete(listener);
+      if (set && set.size === 0) this.#messageListeners.delete(id);
+    };
+  };
+
+  /* ------------------------------ writes ----------------------------- */
+
+  #emit(): void {
+    for (const l of [...this.#listeners]) l();
+  }
+
+  #emitMessage(id: Id): void {
+    const set = this.#messageListeners.get(id);
+    if (!set) return;
+    for (const l of [...set]) l();
+  }
+
+  set(patch: Partial<AppState>): void {
+    this.#state = { ...this.#state, ...patch };
+    this.#emit();
+  }
+
+  setStatus(status: ConnectionStatus): void {
+    this.set({ status });
+  }
+
+  applyBootstrap(b: Bootstrap): void {
+    const presence: Record<Id, BotPresence> = {};
+    for (const p of b.presence) presence[p.botId] = p;
+    this.set({
+      ready: true,
+      product: b.product,
+      workspace: b.workspace,
+      bots: b.bots,
+      channels: b.channels,
+      presence,
+      connectors: b.connectors,
+      routines: b.routines,
+      auth: b.auth,
+      models: b.models,
+      engine: b.engine,
+    });
+  }
+
+  /**
+   * Replace the open thread wholesale. The only place that rebuilds a thread.
+   *
+   * The view carries the steps and tool calls for every run in the thread, so
+   * the traces are seeded here rather than fetched one `run.get` per run. That
+   * also means a `step.created` for any run in this thread always has a detail
+   * to land in -- no race between the thread load and the first event.
+   */
+  openThreadView(view: ThreadView): void {
+    for (const m of view.messages) this.#messages.set(m.id, m);
+
+    const runDetails: Record<Id, RunDetail> = {};
+    for (const run of view.runs) runDetails[run.id] = { run, steps: [], toolCalls: [] };
+    for (const step of view.steps) runDetails[step.runId]?.steps.push(step);
+    for (const call of view.toolCalls) runDetails[call.runId]?.toolCalls.push(call);
+    for (const detail of Object.values(runDetails)) {
+      detail.steps.sort((a, b) => a.ordinal - b.ordinal);
+    }
+
+    this.set({
+      thread: view.thread,
+      threadLoading: false,
+      messageIds: view.messages.map((m) => m.id),
+      runs: view.runs,
+      threadApprovals: view.approvals,
+      runDetails,
+      view: { kind: 'thread', threadId: view.thread.id },
+    });
+  }
+
+  setView(view: View): void {
+    this.set({ view, paletteOpen: false });
+  }
+
+  setDrawer(drawer: Drawer): void {
+    this.set({ drawer });
+  }
+
+  setPalette(open: boolean): void {
+    this.set({ paletteOpen: open });
+  }
+
+  toggleRun(runId: Id): void {
+    const expanded = { ...this.#state.expandedRuns };
+    expanded[runId] = !expanded[runId];
+    this.set({ expandedRuns: expanded });
+  }
+
+  putRunDetail(detail: RunDetail): void {
+    this.set({ runDetails: { ...this.#state.runDetails, [detail.run.id]: detail } });
+  }
+
+  setPendingApprovals(list: Approval[]): void {
+    this.set({ pendingApprovals: list });
+  }
+
+  setSpend(spend: SpendSummary): void {
+    this.set({ spend });
+  }
+
+  setConnectors(connectors: Connector[]): void {
+    this.set({ connectors });
+  }
+
+  setRoutines(routines: Routine[]): void {
+    this.set({ routines });
+  }
+
+  toast(level: Toast['level'], message: string): void {
+    this.#toastSeq += 1;
+    const id = `t${this.#toastSeq}`;
+    this.set({ toasts: [...this.#state.toasts, { id, level, message }] });
+    // Errors stay until the user dismisses them; they are the ones worth reading.
+    if (level !== 'error') {
+      this.#toastTimers.set(
+        id,
+        setTimeout(() => this.dismissToast(id), TOAST_MS),
+      );
+    }
+  }
+
+  dismissToast(id: string): void {
+    const timer = this.#toastTimers.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      this.#toastTimers.delete(id);
+    }
+    this.set({ toasts: this.#state.toasts.filter((t) => t.id !== id) });
+  }
+
+  /* --------------------------- server events -------------------------- */
+
+  /**
+   * Every server event lands here. Each branch patches the smallest thing it
+   * can get away with -- nothing refetches, nothing rebuilds a list it did not
+   * have to.
+   */
+  handle<E extends EventName>(event: E, data: EventPayloads[E]): void {
+    switch (event) {
+      case 'message.delta':
+        this.#onDelta(data as EventPayloads['message.delta']);
+        return;
+      case 'message.created':
+        this.#onMessageCreated((data as EventPayloads['message.created']).message);
+        return;
+      case 'message.updated':
+        this.#onMessageUpdated((data as EventPayloads['message.updated']).message);
+        return;
+      case 'run.updated':
+        this.#onRun((data as EventPayloads['run.updated']).run);
+        return;
+      case 'step.created':
+      case 'step.updated': {
+        const d = data as EventPayloads['step.created'];
+        this.#onStep(d.step, d.toolCall);
+        return;
+      }
+      case 'approval.requested':
+        this.#onApproval((data as EventPayloads['approval.requested']).approval, true);
+        return;
+      case 'approval.resolved':
+        this.#onApproval((data as EventPayloads['approval.resolved']).approval, false);
+        return;
+      case 'presence.updated': {
+        const presence: Record<Id, BotPresence> = {};
+        for (const p of (data as EventPayloads['presence.updated']).presence) {
+          presence[p.botId] = p;
+        }
+        this.set({ presence });
+        return;
+      }
+      case 'bot.updated': {
+        const { bot } = data as EventPayloads['bot.updated'];
+        this.set({ bots: upsert(this.#state.bots, bot) });
+        return;
+      }
+      case 'connector.updated': {
+        const { connector } = data as EventPayloads['connector.updated'];
+        this.set({ connectors: upsert(this.#state.connectors, connector) });
+        return;
+      }
+      case 'routine.updated': {
+        const { routine } = data as EventPayloads['routine.updated'];
+        this.set({ routines: upsert(this.#state.routines, routine) });
+        return;
+      }
+      case 'thread.updated': {
+        const { thread } = data as EventPayloads['thread.updated'];
+        if (this.#state.thread?.id === thread.id) this.set({ thread });
+        return;
+      }
+      case 'artifact.created':
+        return;
+      case 'notice': {
+        const n = data as EventPayloads['notice'];
+        this.toast(n.level, n.message);
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  /**
+   * The hot path. One Map write and one targeted notification -- no new state
+   * object, so nothing else in the app re-renders.
+   */
+  #onDelta(d: EventPayloads['message.delta']): void {
+    const current = this.#messages.get(d.messageId);
+    if (!current) return;
+    this.#messages.set(d.messageId, { ...current, bodyMd: current.bodyMd + d.text });
+    this.#emitMessage(d.messageId);
+  }
+
+  /**
+   * Idempotent by id.
+   *
+   * `message.send` returns the pending bot bubble in its response, and the
+   * daemon also broadcasts `message.created` for that same id -- whichever
+   * arrives second must not undo the first. Two things follow: the id is only
+   * appended once, and a body already being streamed is never replaced by the
+   * empty body the bubble was created with.
+   */
+  #onMessageCreated(message: Message): void {
+    const existing = this.#messages.get(message.id);
+    const next =
+      existing && existing.bodyMd.length > message.bodyMd.length
+        ? { ...message, bodyMd: existing.bodyMd }
+        : message;
+    this.#messages.set(message.id, next);
+    this.#emitMessage(message.id);
+    if (this.#state.thread?.id !== message.threadId) return;
+    if (this.#state.messageIds.includes(message.id)) return;
+    this.set({ messageIds: [...this.#state.messageIds, message.id] });
+  }
+
+  #onMessageUpdated(message: Message): void {
+    this.#messages.set(message.id, message);
+    this.#emitMessage(message.id);
+  }
+
+  /**
+   * A run in the open thread always keeps a detail, even before anyone expands
+   * it: a run started from the composer is announced by `run.updated` and its
+   * `step.created` events follow immediately, so the trace needs somewhere to
+   * accumulate from the first step.
+   */
+  #onRun(run: Run): void {
+    const inThread = this.#state.thread?.id === run.threadId;
+    const patch: Partial<AppState> = {};
+    if (inThread) patch.runs = upsert(this.#state.runs, run);
+
+    const detail = this.#state.runDetails[run.id];
+    if (detail) {
+      patch.runDetails = { ...this.#state.runDetails, [run.id]: { ...detail, run } };
+    } else if (inThread) {
+      patch.runDetails = {
+        ...this.#state.runDetails,
+        [run.id]: { run, steps: [], toolCalls: [] },
+      };
+    }
+    if (Object.keys(patch).length > 0) this.set(patch);
+  }
+
+  #onStep(step: Step, toolCall: ToolCall | null): void {
+    // A step for a run this client has never heard of belongs to another
+    // thread; there is nothing on screen for it to change.
+    const detail =
+      this.#state.runDetails[step.runId] ??
+      (() => {
+        const run = this.#state.runs.find((r) => r.id === step.runId);
+        return run ? { run, steps: [], toolCalls: [] } : undefined;
+      })();
+    if (!detail) return;
+    const steps = upsert(detail.steps, step).sort((a, b) => a.ordinal - b.ordinal);
+    const toolCalls = toolCall ? upsert(detail.toolCalls, toolCall) : detail.toolCalls;
+    this.set({
+      runDetails: { ...this.#state.runDetails, [step.runId]: { ...detail, steps, toolCalls } },
+    });
+  }
+
+  #onApproval(approval: Approval, requested: boolean): void {
+    const pending =
+      approval.state === 'pending'
+        ? upsert(this.#state.pendingApprovals, approval)
+        : this.#state.pendingApprovals.filter((a) => a.id !== approval.id);
+
+    const patch: Partial<AppState> = { pendingApprovals: pending };
+    if (this.#state.thread?.id === approval.threadId) {
+      patch.threadApprovals = upsert(this.#state.threadApprovals, approval);
+    }
+    this.set(patch);
+    if (requested && this.#state.thread?.id !== approval.threadId) {
+      const bot = this.#state.bots.find((b) => b.id === approval.botId);
+      this.toast('warn', `${bot?.name ?? 'A bot'} needs a decision: ${approval.intention}`);
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Selectors                                                           */
+/* ------------------------------------------------------------------ */
+
+export function botById(state: AppState, id: Id | null | undefined): Bot | undefined {
+  if (!id) return undefined;
+  return state.bots.find((b) => b.id === id);
+}
+
+export function channelById(state: AppState, id: Id | null | undefined): Channel | undefined {
+  if (!id) return undefined;
+  return state.channels.find((c) => c.id === id);
+}
+
+export function presenceFor(state: AppState, botId: Id): BotPresence {
+  return (
+    state.presence[botId] ?? {
+      botId,
+      state: 'idle',
+      pendingApprovals: 0,
+      activeRuns: 0,
+      spendMtdUsd: 0,
+      budgetPaused: false,
+    }
+  );
+}
+
+/** What the rail badge counts: things that will not move without the user. */
+export function waitingCount(state: AppState, botId: Id): number {
+  const p = presenceFor(state, botId);
+  return p.pendingApprovals + (p.state === 'stuck' ? 1 : 0) + (p.budgetPaused ? 1 : 0);
+}
+
+export function totalPending(state: AppState): number {
+  return state.pendingApprovals.length;
+}
+
+export function dmChannelFor(state: AppState, botId: Id): Channel | undefined {
+  return state.channels.find((c) => c.kind === 'dm' && c.memberBotIds.includes(botId));
+}
+
+/** The bot the rail should highlight for the current view. */
+export function activeBotId(state: AppState): Id | null {
+  if (state.view.kind !== 'thread') return null;
+  return state.thread?.botId ?? null;
+}
+
+export function runsForMessage(state: AppState, messageId: Id): Run | undefined {
+  return state.runs.find((r) => r.messageId === messageId);
+}

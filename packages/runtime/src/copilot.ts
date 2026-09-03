@@ -1,0 +1,754 @@
+/**
+ * The GitHub Copilot adapter.
+ *
+ * This is the only file in the repository allowed to import
+ * `@github/copilot-sdk`, and nothing it exports mentions an SDK type. Everything
+ * above it sees `AgentRuntime` and would not notice if this file were replaced
+ * by an Anthropic or OpenAI adapter tomorrow.
+ *
+ * Two shapes have to be bridged, and they are the interesting part:
+ *
+ *  1. Permissions. The SDK asks with a promise-returning callback; our
+ *     interface asks with an event and answers with a later `decide()` call. So
+ *     the handler mints a request id, parks the promise's `resolve` in a map,
+ *     emits a `permission` event, and returns the promise. `close()` drains the
+ *     map with `user-not-available` so a shutdown can never leave the runtime
+ *     waiting on a decision that will not come.
+ *
+ *  2. Read-only-ness. The SDK's permission request carries its own
+ *     determination. We copy it; we never infer it from a tool name, because a
+ *     tool called `list_files` can still delete one.
+ */
+
+import { randomUUID } from 'node:crypto';
+
+import { CopilotClient, defineTool } from '@github/copilot-sdk';
+import type {
+  CopilotSession,
+  MCPServerConfig,
+  ModelInfo,
+  PermissionHandler,
+  PermissionRequest,
+  PermissionRequestResult,
+  ResumeSessionConfig,
+  SessionConfig,
+  SessionEvent,
+  Tool,
+} from '@github/copilot-sdk';
+
+import {
+  MODEL_CATALOG,
+  estimateCostUsd,
+  findModel,
+  type AgentRuntime,
+  type AuthStatus,
+  type LocalToolSpec,
+  type McpServerSpec,
+  type ModelDescriptor,
+  type PermissionAsk,
+  type PermissionDecision,
+  type RuntimeEvent,
+  type RuntimeEventHandler,
+  type RuntimeSession,
+  type StartSessionSpec,
+} from '@harness/core';
+
+/* ------------------------------------------------------------------ */
+/* Options                                                             */
+/* ------------------------------------------------------------------ */
+
+export interface CopilotRuntimeOptions {
+  /** Sent in the User-Agent, and shown in Copilot's own session lists. */
+  clientName?: string;
+  /** COPILOT_HOME equivalent: where session state is kept. */
+  baseDirectory?: string;
+  /** Working directory for the runtime process itself. */
+  workingDirectory?: string;
+  /** A token to authenticate with, instead of the logged-in user. */
+  gitHubToken?: string;
+  logLevel?: 'none' | 'error' | 'warning' | 'info' | 'debug' | 'all';
+}
+
+const DEFAULT_CLIENT_NAME = 'agent-harness';
+
+/* ------------------------------------------------------------------ */
+/* Event bus                                                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Fan-out with a small replay buffer.
+ *
+ * A session is handed back to the caller before it can subscribe, and the SDK
+ * can emit during creation, so the first handful of events are held until the
+ * first subscriber arrives. Without this, a permission ask raised before the
+ * caller subscribed would strand the turn forever.
+ */
+class EventBus {
+  private readonly handlers = new Set<RuntimeEventHandler>();
+  private buffer: RuntimeEvent[] = [];
+  private delivered = false;
+
+  emit(event: RuntimeEvent): void {
+    if (!this.delivered) {
+      if (this.buffer.length < 200) this.buffer.push(event);
+      return;
+    }
+    for (const h of [...this.handlers]) {
+      try {
+        h(event);
+      } catch {
+        // A broken subscriber must not take the session down with it.
+      }
+    }
+  }
+
+  subscribe(handler: RuntimeEventHandler): () => void {
+    this.handlers.add(handler);
+    if (!this.delivered) {
+      this.delivered = true;
+      const pending = this.buffer;
+      this.buffer = [];
+      for (const e of pending) {
+        try {
+          handler(e);
+        } catch {
+          /* see above */
+        }
+      }
+    }
+    return () => {
+      this.handlers.delete(handler);
+    };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Permission bridge                                                   */
+/* ------------------------------------------------------------------ */
+
+/** Callback-shaped SDK asks on one side, event + `decide()` on the other. */
+class PermissionBridge {
+  private readonly pending = new Map<string, (result: PermissionRequestResult) => void>();
+
+  constructor(private readonly bus: EventBus) {}
+
+  readonly handler: PermissionHandler = (request: PermissionRequest) =>
+    new Promise<PermissionRequestResult>((resolve) => {
+      // The SDK's request carries no id we can round-trip, so we mint one.
+      const requestId = randomUUID();
+      this.pending.set(requestId, resolve);
+      this.bus.emit({ type: 'permission', ask: toPermissionAsk(request, requestId) });
+    });
+
+  decide(requestId: string, decision: PermissionDecision): boolean {
+    const resolve = this.pending.get(requestId);
+    if (!resolve) return false;
+    this.pending.delete(requestId);
+    resolve(toSdkDecision(decision));
+    return true;
+  }
+
+  /** Nothing may be left hanging when the session goes away. */
+  releaseAll(): void {
+    for (const [id, resolve] of [...this.pending]) {
+      this.pending.delete(id);
+      resolve({ kind: 'user-not-available' });
+    }
+  }
+}
+
+/** Normalise every variant of the SDK's permission union into one shape. */
+function toPermissionAsk(request: PermissionRequest, requestId: string): PermissionAsk {
+  const base = {
+    requestId,
+    canRememberForSession: false,
+    server: null as string | null,
+  };
+
+  switch (request.kind) {
+    case 'shell':
+      return {
+        ...base,
+        kind: 'shell',
+        intention: request.intention,
+        target: request.commands[0]?.identifier ?? request.fullCommandText,
+        detail: request.fullCommandText,
+        // The union's own commands[].readOnly describes the parsed commands, not
+        // the request. A shell call is treated as mutating unless the runtime
+        // says otherwise at the request level, which it does not for shell.
+        readOnly: false,
+        canRememberForSession: request.canOfferSessionApproval,
+      };
+
+    case 'write':
+      return {
+        ...base,
+        kind: 'write',
+        intention: request.intention,
+        target: request.fileName,
+        detail: request.diff || (request.newFileContents ?? ''),
+        readOnly: false,
+        canRememberForSession: request.canOfferSessionApproval,
+      };
+
+    case 'read':
+      return {
+        ...base,
+        kind: 'read',
+        intention: request.intention,
+        target: request.path,
+        detail: request.path,
+        readOnly: true,
+      };
+
+    case 'mcp':
+      return {
+        ...base,
+        kind: 'mcp',
+        intention: `Call ${request.toolTitle} on ${request.serverName}`,
+        target: `${request.serverName}.${request.toolName}`,
+        detail: formatArgs(request.args),
+        readOnly: request.readOnly,
+        server: request.serverName,
+      };
+
+    case 'url':
+      return {
+        ...base,
+        kind: 'url',
+        intention: request.intention,
+        target: request.url,
+        detail: request.redirectedFrom
+          ? `${request.url}\n(redirected from ${request.redirectedFrom})`
+          : request.url,
+        readOnly: false,
+      };
+
+    case 'custom-tool':
+      return {
+        ...base,
+        kind: 'custom_tool',
+        intention: request.toolDescription,
+        target: request.toolName,
+        detail: formatArgs(request.args),
+        readOnly: false,
+      };
+
+    case 'memory':
+      return {
+        ...base,
+        kind: 'other',
+        intention: `Remember: ${request.fact}`,
+        target: request.subject ?? 'memory',
+        detail: request.fact,
+        readOnly: false,
+      };
+
+    case 'hook':
+      return {
+        ...base,
+        kind: 'other',
+        intention: request.hookMessage ?? `Run the hook gating ${request.toolName}`,
+        target: request.toolName,
+        detail: formatArgs(request.toolArgs),
+        readOnly: false,
+      };
+
+    case 'factory':
+      return {
+        ...base,
+        kind: 'other',
+        intention: request.description,
+        target: request.name,
+        detail: request.phases.map((p) => `- ${p.title}${p.detail ? `: ${p.detail}` : ''}`).join('\n'),
+        readOnly: false,
+      };
+
+    case 'extension-management':
+      return {
+        ...base,
+        kind: 'other',
+        intention: `Extension ${request.operation}`,
+        target: request.extensionName ?? 'extension',
+        detail: `${request.operation} ${request.extensionName ?? ''}`.trim(),
+        readOnly: false,
+      };
+
+    case 'extension-permission-access':
+      return {
+        ...base,
+        kind: 'other',
+        intention: `${request.extensionName} wants permission access`,
+        target: request.extensionName,
+        detail: request.capabilities.join(', '),
+        readOnly: false,
+      };
+
+    default: {
+      // A kind added by a future SDK release. Surface it rather than drop it,
+      // and default to "this changes something" because that is the safe guess.
+      const unknown = request as { kind?: unknown };
+      return {
+        ...base,
+        kind: 'other',
+        intention: 'The engine asked for permission for something this build does not recognise.',
+        target: typeof unknown.kind === 'string' ? unknown.kind : 'unknown',
+        detail: formatArgs(request),
+        readOnly: false,
+      };
+    }
+  }
+}
+
+function formatArgs(args: unknown): string {
+  if (args === undefined || args === null) return '';
+  if (typeof args === 'string') return args;
+  try {
+    return JSON.stringify(args, null, 2);
+  } catch {
+    return String(args);
+  }
+}
+
+function toSdkDecision(decision: PermissionDecision): PermissionRequestResult {
+  switch (decision.decision) {
+    case 'approve_once':
+      return { kind: 'approve-once' };
+    case 'approve_for_session':
+      return { kind: 'approve-for-session' };
+    case 'deny':
+      return decision.feedback === undefined
+        ? { kind: 'reject' }
+        : { kind: 'reject', feedback: decision.feedback };
+    case 'no_user':
+      return { kind: 'user-not-available' };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Event mapping                                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * `AssistantUsageData` reports `inputTokens` as the prompt total, with
+ * `cacheReadTokens` a subset of it, so the fresh count is the difference. When
+ * a provider reports them disjointly instead, the subtraction floors at zero
+ * and the estimate runs slightly low rather than double-charging.
+ */
+function normaliseUsage(
+  data: {
+    inputTokens?: number;
+    outputTokens?: number;
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+    duration?: number;
+    model: string;
+  },
+  fallbackModel: string,
+): { model: string; tokensIn: number; tokensOut: number; tokensCached: number; latencyMs: number } {
+  const model = data.model || fallbackModel;
+  const cached = data.cacheReadTokens ?? 0;
+  const reported = data.inputTokens ?? 0;
+  const fresh = (reported >= cached ? reported - cached : reported) + (data.cacheWriteTokens ?? 0);
+  return {
+    model,
+    tokensIn: fresh,
+    tokensOut: data.outputTokens ?? 0,
+    tokensCached: cached,
+    latencyMs: data.duration ?? 0,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Session                                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Translates the SDK's event stream into ours, and settles the promise that
+ * `send()` is waiting on when the turn ends.
+ *
+ * It exists as its own object so it can be registered through the session
+ * config's `onEvent` hook, which runs *before* the create/resume RPC is issued.
+ * A permission ask re-emitted during a resume therefore lands on a live handler
+ * instead of being dropped in the gap before the caller gets its session back.
+ */
+class SessionStream {
+  private settleTurn: (() => void) | null = null;
+
+  constructor(
+    private readonly bus: EventBus,
+    private readonly fallbackModel: string,
+    private readonly localToolNames: ReadonlySet<string>,
+  ) {}
+
+  beginTurn(): Promise<void> {
+    return new Promise<void>((resolve) => {
+      this.settleTurn = resolve;
+    });
+  }
+
+  finishTurn(): void {
+    const settle = this.settleTurn;
+    this.settleTurn = null;
+    settle?.();
+  }
+
+  handle(event: SessionEvent): void {
+    try {
+      this.map(event);
+    } catch (err) {
+      this.bus.emit({ type: 'error', message: describeError(err) });
+    }
+  }
+
+  private map(event: SessionEvent): void {
+    switch (event.type) {
+      case 'assistant.message_delta':
+        this.bus.emit({ type: 'text_delta', text: event.data.deltaContent });
+        return;
+
+      case 'assistant.message':
+        this.bus.emit({ type: 'message', text: event.data.content });
+        return;
+
+      case 'assistant.reasoning':
+        this.bus.emit({ type: 'thinking', text: event.data.content });
+        return;
+
+      case 'tool.execution_start': {
+        const { toolCallId, toolName, mcpServerName, mcpToolName } = event.data;
+        this.bus.emit({
+          type: 'tool_start',
+          toolCallId,
+          server: mcpServerName ?? (this.localToolNames.has(toolName) ? 'harness' : 'builtin'),
+          tool: mcpToolName ?? toolName,
+          args: event.data.arguments,
+        });
+        return;
+      }
+
+      case 'tool.execution_complete': {
+        const { toolCallId, success, result, error } = event.data;
+        this.bus.emit({
+          type: 'tool_end',
+          toolCallId,
+          ok: success,
+          result: result ?? null,
+          error: error?.message,
+        });
+        return;
+      }
+
+      case 'assistant.usage': {
+        const usage = normaliseUsage(event.data, this.fallbackModel);
+        this.bus.emit({
+          type: 'usage',
+          usage: {
+            ...usage,
+            costUsd: estimateCostUsd(
+              usage.model,
+              usage.tokensIn,
+              usage.tokensOut,
+              usage.tokensCached,
+            ),
+          },
+        });
+        return;
+      }
+
+      case 'session.idle':
+        this.bus.emit({ type: 'idle' });
+        this.finishTurn();
+        return;
+
+      case 'session.error':
+        this.bus.emit({ type: 'error', message: event.data.message });
+        this.finishTurn();
+        return;
+
+      default:
+        // The SDK emits a hundred event types; the ones above are the ones our
+        // interface has words for. The rest are deliberately ignored.
+        return;
+    }
+  }
+}
+
+class CopilotRuntimeSession implements RuntimeSession {
+  readonly sessionId: string;
+  private closed = false;
+
+  constructor(
+    private readonly session: CopilotSession,
+    private readonly bus: EventBus,
+    private readonly permissions: PermissionBridge,
+    private readonly stream: SessionStream,
+  ) {
+    this.sessionId = session.sessionId;
+  }
+
+  on(handler: RuntimeEventHandler): () => void {
+    return this.bus.subscribe(handler);
+  }
+
+  async send(prompt: string): Promise<void> {
+    if (this.closed) throw new Error(`copilot session ${this.sessionId} is closed`);
+    // Registered before the RPC so an idle that arrives immediately still lands.
+    const finished = this.stream.beginTurn();
+    try {
+      await this.session.send(prompt);
+    } catch (err) {
+      this.bus.emit({ type: 'error', message: describeError(err) });
+      this.stream.finishTurn();
+      return;
+    }
+    await finished;
+  }
+
+  decide(requestId: string, decision: PermissionDecision): void {
+    this.permissions.decide(requestId, decision);
+  }
+
+  async interrupt(): Promise<void> {
+    try {
+      // The runtime answers an abort with session.idle, which settles the turn.
+      await this.session.abort();
+    } catch (err) {
+      this.bus.emit({ type: 'error', message: describeError(err) });
+      this.stream.finishTurn();
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    // Order matters: release the asks first, so a subscriber still attached
+    // sees the resulting tool failures before the stream is torn down.
+    this.permissions.releaseAll();
+    this.stream.finishTurn();
+    try {
+      await this.session.disconnect();
+    } catch (err) {
+      this.bus.emit({ type: 'error', message: describeError(err) });
+    }
+  }
+}
+
+function describeError(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'string') return err;
+  try {
+    return JSON.stringify(err);
+  } catch {
+    return String(err);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Config mapping                                                      */
+/* ------------------------------------------------------------------ */
+
+function toSdkTools(specs: LocalToolSpec[]): Tool<unknown>[] {
+  return specs.map((spec) =>
+    defineTool(spec.name, {
+      description: spec.description,
+      parameters: spec.parameters,
+      handler: (args: unknown) => spec.handler(args),
+      // The only place a tool name may decide anything: our own declaration of
+      // its read-only-ness, which the harness sets, not a guess from the string.
+      skipPermission: spec.readOnly,
+    }),
+  );
+}
+
+function toSdkMcpServers(specs: McpServerSpec[]): Record<string, MCPServerConfig> {
+  const out: Record<string, MCPServerConfig> = {};
+  for (const spec of specs) {
+    if (spec.transport === 'stdio') {
+      if (!spec.command) {
+        throw new Error(`MCP server "${spec.name}" is stdio but has no command`);
+      }
+      out[spec.name] = {
+        type: 'stdio',
+        command: spec.command,
+        ...(spec.args ? { args: spec.args } : {}),
+        ...(spec.env ? { env: spec.env } : {}),
+        ...(spec.cwd ? { workingDirectory: spec.cwd } : {}),
+        ...(spec.tools ? { tools: spec.tools } : {}),
+      };
+    } else {
+      if (!spec.url) {
+        throw new Error(`MCP server "${spec.name}" is http but has no url`);
+      }
+      out[spec.name] = {
+        type: 'http',
+        url: spec.url,
+        ...(spec.headers ? { headers: spec.headers } : {}),
+        ...(spec.tools ? { tools: spec.tools } : {}),
+      };
+    }
+  }
+  return out;
+}
+
+/** 1 AI credit is $0.01, and prices are quoted per batch of `batchSize` tokens. */
+function creditsPerBatchToUsdPerMTok(price: number | undefined, batchSize: number | undefined): number {
+  if (price === undefined || !batchSize) return 0;
+  return Math.round(((price / batchSize) * 1_000_000 * 0.01 + Number.EPSILON) * 1000) / 1000;
+}
+
+function toModelDescriptor(info: ModelInfo): ModelDescriptor {
+  // Our own catalogue wins when it knows the model: it is the table the router
+  // and the spend UI are calibrated against.
+  const known = findModel(info.id);
+  if (known) return known;
+
+  const prices = info.billing?.tokenPrices;
+  const multiplier = info.billing?.multiplier ?? 1;
+  return {
+    id: info.id,
+    name: info.name,
+    tier: multiplier <= 0.34 ? 'light' : multiplier <= 1 ? 'balanced' : 'heavy',
+    inputUsdPerMTok: creditsPerBatchToUsdPerMTok(prices?.inputPrice, prices?.batchSize),
+    outputUsdPerMTok: creditsPerBatchToUsdPerMTok(prices?.outputPrice, prices?.batchSize),
+    cachedInputUsdPerMTok: creditsPerBatchToUsdPerMTok(
+      prices?.cacheReadPrice ?? prices?.cachePrice,
+      prices?.batchSize,
+    ),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* The runtime                                                         */
+/* ------------------------------------------------------------------ */
+
+export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRuntime {
+  let client: CopilotClient | null = null;
+  let starting: Promise<CopilotClient> | null = null;
+
+  async function ensureClient(): Promise<CopilotClient> {
+    if (client) return client;
+    if (starting) return starting;
+    starting = (async () => {
+      const created = new CopilotClient({
+        ...(opts.workingDirectory ? { workingDirectory: opts.workingDirectory } : {}),
+        ...(opts.baseDirectory ? { baseDirectory: opts.baseDirectory } : {}),
+        ...(opts.gitHubToken ? { gitHubToken: opts.gitHubToken } : {}),
+        ...(opts.logLevel ? { logLevel: opts.logLevel } : {}),
+      });
+      await created.start();
+      client = created;
+      return created;
+    })();
+    try {
+      return await starting;
+    } finally {
+      starting = null;
+    }
+  }
+
+  function baseConfig(
+    spec: StartSessionSpec,
+    bridge: PermissionBridge,
+    stream: SessionStream,
+  ): SessionConfig & ResumeSessionConfig {
+    return {
+      clientName: opts.clientName ?? DEFAULT_CLIENT_NAME,
+      model: spec.model,
+      tools: toSdkTools(spec.localTools),
+      mcpServers: toSdkMcpServers(spec.mcpServers),
+      systemMessage: { mode: 'append', content: spec.systemPrompt },
+      onPermissionRequest: bridge.handler,
+      onEvent: (event: SessionEvent) => {
+        stream.handle(event);
+      },
+      ...(spec.workingDirectory ? { workingDirectory: spec.workingDirectory } : {}),
+    };
+  }
+
+  async function openSession(
+    spec: StartSessionSpec,
+    open: (config: SessionConfig & ResumeSessionConfig) => Promise<CopilotSession>,
+  ): Promise<RuntimeSession> {
+    const bus = new EventBus();
+    const bridge = new PermissionBridge(bus);
+    const stream = new SessionStream(
+      bus,
+      spec.model,
+      new Set(spec.localTools.map((t) => t.name)),
+    );
+    let session: CopilotSession;
+    try {
+      session = await open(baseConfig(spec, bridge, stream));
+    } catch (err) {
+      // No session exists yet, so there is no stream to put an error event on.
+      // The caller awaited this promise; give it a message it can show.
+      throw new Error(`Copilot session could not be opened: ${describeError(err)}`);
+    }
+    return new CopilotRuntimeSession(session, bus, bridge, stream);
+  }
+
+  return {
+    engine: 'copilot',
+
+    async start(): Promise<void> {
+      await ensureClient();
+    },
+
+    async stop(): Promise<void> {
+      const current = client;
+      client = null;
+      if (!current) return;
+      // stop() resolves with the errors it swallowed rather than throwing.
+      await current.stop();
+    },
+
+    async auth(): Promise<AuthStatus> {
+      try {
+        const c = await ensureClient();
+        const status = await c.getAuthStatus();
+        return {
+          authenticated: status.isAuthenticated,
+          method: status.isAuthenticated ? 'copilot' : 'none',
+          detail:
+            status.statusMessage ??
+            (status.isAuthenticated
+              ? `Signed in${status.login ? ` as ${status.login}` : ''}${status.host ? ` on ${status.host}` : ''}`
+              : 'Not signed in to GitHub Copilot'),
+        };
+      } catch (err) {
+        return { authenticated: false, method: 'none', detail: describeError(err) };
+      }
+    },
+
+    async models(): Promise<ModelDescriptor[]> {
+      try {
+        const c = await ensureClient();
+        const infos = await c.listModels();
+        const mapped = infos.map(toModelDescriptor);
+        return mapped.length > 0 ? mapped : MODEL_CATALOG;
+      } catch {
+        // Offline or unauthenticated: the static catalogue is still the truth
+        // the router and the spend UI need to render something.
+        return MODEL_CATALOG;
+      }
+    },
+
+    async startSession(spec: StartSessionSpec): Promise<RuntimeSession> {
+      const c = await ensureClient();
+      return openSession(spec, (config) => c.createSession(config));
+    },
+
+    async resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
+      const c = await ensureClient();
+      return openSession(spec, (config) =>
+        c.resumeSession(sessionId, {
+          ...config,
+          // The whole point of resume here: a tool call suspended on an approval
+          // when the process died gets re-prompted rather than dropped.
+          continuePendingWork: true,
+        }),
+      );
+    },
+  };
+}

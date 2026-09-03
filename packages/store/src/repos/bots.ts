@@ -1,0 +1,116 @@
+import type { Database } from 'better-sqlite3';
+import { DEFAULT_MODEL_POLICY, newId, nowIso, type Bot, type Id } from '@harness/core';
+import { boolToInt, fromBot, toBot, toJsonText, type BotRow } from '../rows.js';
+import type { BotRepo } from '../types.js';
+
+export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
+  const selectAll = db.prepare(
+    'SELECT * FROM bot WHERE workspace_id = ? ORDER BY created_at ASC',
+  );
+  const selectActive = db.prepare(
+    'SELECT * FROM bot WHERE workspace_id = ? AND archived = 0 ORDER BY created_at ASC',
+  );
+  const selectOne = db.prepare('SELECT * FROM bot WHERE id = ?');
+  const selectByName = db.prepare(
+    'SELECT * FROM bot WHERE workspace_id = ? AND name = ? COLLATE NOCASE LIMIT 1',
+  );
+  const insert = db.prepare(
+    `INSERT INTO bot (id, workspace_id, name, avatar, role, system_prompt, profile_md,
+                      model_policy, connector_ids, approval_policy, budget_usd, archived,
+                      created_at, updated_at)
+     VALUES (@id, @workspace_id, @name, @avatar, @role, @system_prompt, @profile_md,
+             @model_policy, @connector_ids, @approval_policy, @budget_usd, @archived,
+             @created_at, @updated_at)`,
+  );
+  const updateAll = db.prepare(
+    `UPDATE bot SET name = @name, avatar = @avatar, role = @role, system_prompt = @system_prompt,
+                    profile_md = @profile_md, model_policy = @model_policy,
+                    connector_ids = @connector_ids, approval_policy = @approval_policy,
+                    budget_usd = @budget_usd, archived = @archived, updated_at = @updated_at
+     WHERE id = @id RETURNING *`,
+  );
+  const archiveOne = db.prepare('UPDATE bot SET archived = 1, updated_at = ? WHERE id = ?');
+  /**
+   * Concatenation in SQL, not read-modify-write in JS: the `remember` tool can
+   * fire several times inside one turn.
+   */
+  const appendProfileStmt = db.prepare(
+    `UPDATE bot
+        SET profile_md = CASE WHEN profile_md = '' THEN @line ELSE profile_md || char(10) || @line END,
+            updated_at = @updated_at
+      WHERE id = @id RETURNING *`,
+  );
+
+  function get(id: Id): Bot | undefined {
+    const row = selectOne.get(id) as BotRow | undefined;
+    return row ? toBot(row) : undefined;
+  }
+
+  function require(id: Id): Bot {
+    const bot = get(id);
+    if (!bot) throw new Error(`bot not found: ${id}`);
+    return bot;
+  }
+
+  return {
+    list(opts) {
+      const stmt = opts?.includeArchived ? selectAll : selectActive;
+      return (stmt.all(workspaceId) as BotRow[]).map(toBot);
+    },
+    get,
+    require,
+    findByName(name) {
+      const row = selectByName.get(workspaceId, name) as BotRow | undefined;
+      return row ? toBot(row) : undefined;
+    },
+    create(input) {
+      const now = nowIso();
+      const bot: Bot = {
+        id: newId('bot'),
+        workspaceId,
+        name: input.name,
+        avatar: input.avatar,
+        role: input.role,
+        systemPrompt: input.systemPrompt,
+        profileMd: '',
+        modelPolicy: input.modelPolicy ?? { ...DEFAULT_MODEL_POLICY },
+        connectorIds: input.connectorIds ?? [],
+        approvalPolicy: input.approvalPolicy ?? 'ask_on_write',
+        budgetUsd: 0,
+        archived: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      insert.run(fromBot(bot));
+      return bot;
+    },
+    update(id, patch) {
+      const current = require(id);
+      const next: Bot = {
+        ...current,
+        ...patch,
+        // Never let a patch rewrite identity or creation time.
+        id: current.id,
+        workspaceId: current.workspaceId,
+        createdAt: current.createdAt,
+        updatedAt: nowIso(),
+      };
+      const row = updateAll.get({
+        ...fromBot(next),
+        model_policy: toJsonText(next.modelPolicy),
+        connector_ids: toJsonText(next.connectorIds, '[]'),
+        archived: boolToInt(next.archived),
+      }) as BotRow | undefined;
+      if (!row) throw new Error(`bot not found: ${id}`);
+      return toBot(row);
+    },
+    archive(id) {
+      archiveOne.run(nowIso(), id);
+    },
+    appendProfile(id, line) {
+      const row = appendProfileStmt.get({ id, line, updated_at: nowIso() }) as BotRow | undefined;
+      if (!row) throw new Error(`bot not found: ${id}`);
+      return toBot(row);
+    },
+  };
+}

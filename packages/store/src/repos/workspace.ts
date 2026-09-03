@@ -1,0 +1,36 @@
+import type { Database } from 'better-sqlite3';
+import { nowIso, type Workspace } from '@harness/core';
+import { toWorkspace, type WorkspaceRow } from '../rows.js';
+import type { WorkspaceRepo } from '../types.js';
+
+/**
+ * There is exactly one workspace row per database file. Multi-workspace is a
+ * multi-file problem, not a multi-row one.
+ */
+export function makeWorkspaceRepo(db: Database, workspaceId: string): WorkspaceRepo {
+  const selectOne = db.prepare('SELECT * FROM workspace WHERE id = ?');
+  const update = db.prepare(
+    `UPDATE workspace SET name = ?, knowledge_md = ?, updated_at = ? WHERE id = ? RETURNING *`,
+  );
+
+  function get(): Workspace {
+    const row = selectOne.get(workspaceId) as WorkspaceRow | undefined;
+    if (!row) throw new Error(`workspace not found: ${workspaceId}`);
+    return toWorkspace(row);
+  }
+
+  return {
+    get,
+    update(patch) {
+      const current = get();
+      const row = update.get(
+        patch.name ?? current.name,
+        patch.knowledgeMd ?? current.knowledgeMd,
+        nowIso(),
+        workspaceId,
+      ) as WorkspaceRow | undefined;
+      if (!row) throw new Error(`workspace not found: ${workspaceId}`);
+      return toWorkspace(row);
+    },
+  };
+}

@@ -1,0 +1,120 @@
+.composer {
+  position: relative;
+  padding: var(--sp-5) var(--sp-7) var(--sp-6);
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.composer__box {
+  max-width: 940px;
+  margin: 0 auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  transition: border-color 100ms ease;
+}
+
+.composer__box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-quiet);
+}
+
+.composer__box.is-blocked {
+  background: var(--surface-quiet);
+  border-color: var(--border);
+}
+
+.composer__input {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  max-height: 138px;
+  padding: var(--sp-5) var(--sp-5) var(--sp-3);
+  border: none;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-14);
+  line-height: 20px;
+  resize: none;
+  outline: none;
+}
+
+.composer__input::placeholder {
+  color: var(--text-faint);
+}
+
+.composer__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  padding: 0 var(--sp-4) var(--sp-4) var(--sp-5);
+}
+
+.composer__hint {
+  flex: 1;
+  font-size: var(--fs-11);
+  color: var(--text-faint);
+}
+
+.composer__hint kbd {
+  padding: 0 3px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface-sunken);
+  font-size: var(--fs-10);
+}
+
+.composer__blocked {
+  max-width: 940px;
+  margin: var(--sp-4) auto 0;
+  font-size: var(--fs-11);
+  color: var(--warn);
+}
+
+/* ---------------------------------------------------------------- */
+/* Mention autocomplete                                              */
+/* ---------------------------------------------------------------- */
+
+.mentions {
+  position: absolute;
+  bottom: calc(100% - var(--sp-4));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(420px, calc(100% - var(--sp-9)));
+  margin: 0;
+  padding: var(--sp-2);
+  list-style: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+  z-index: 20;
+}
+
+.mentions__row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  width: 100%;
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-md);
+  text-align: left;
+  font-size: var(--fs-12);
+}
+
+.mentions__row.is-active,
+.mentions__row:hover {
+  background: var(--surface-hover);
+}
+
+.mentions__name {
+  font-weight: 550;
+  flex: none;
+}
+
+.mentions__role {
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

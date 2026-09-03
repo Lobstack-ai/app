@@ -1,0 +1,733 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
+import { afterAll, describe, expect, it } from 'vitest';
+import { DEFAULT_MODEL_POLICY, nowIso } from '@harness/core';
+import { applyPragmas, currentVersion, migrate, MIGRATIONS } from './schema.js';
+import { makeBotRepo } from './repos/bots.js';
+import { toBot, toChannel, toRoutine } from './rows.js';
+import { openStore } from './store.js';
+import type { Store } from './types.js';
+
+function freshStore(): Store {
+  return openStore({ file: ':memory:', workspaceName: 'Test Workspace' });
+}
+
+function makeBot(store: Store, name = 'Ada') {
+  return store.bots.create({
+    name,
+    avatar: 'AD',
+    role: 'handles inbound triage',
+    systemPrompt: 'Be useful.',
+  });
+}
+
+/** bot -> dm channel -> thread -> human message -> bot message -> run */
+function startRun(store: Store, botId: string, botName = 'Ada') {
+  const channel = store.channels.dmFor(botId, botName);
+  const thread = store.threads.create({ channelId: channel.id, botId, title: 'Refund request' });
+  store.messages.create({
+    threadId: thread.id,
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Please refund order 42.',
+  });
+  const reply = store.messages.create({
+    threadId: thread.id,
+    authorKind: 'bot',
+    authorId: botId,
+    bodyMd: '',
+  });
+  const run = store.runs.create({
+    messageId: reply.id,
+    threadId: thread.id,
+    botId,
+    prompt: 'Please refund order 42.',
+  });
+  return { channel, thread, reply, run };
+}
+
+describe('migrations', () => {
+  it('applies once and is a no-op on reopen', () => {
+    const db = new Database(':memory:');
+    applyPragmas(db);
+
+    const latest = MIGRATIONS[MIGRATIONS.length - 1]!.version;
+    expect(currentVersion(db)).toBe(0);
+    expect(migrate(db)).toEqual(MIGRATIONS.map((m) => m.version));
+    expect(currentVersion(db)).toBe(latest);
+
+    // Reopening the same database must not re-run anything.
+    expect(migrate(db)).toEqual([]);
+    const applied = db
+      .prepare('SELECT COUNT(*) AS n FROM schema_migrations')
+      .get() as { n: number };
+    expect(applied.n).toBe(MIGRATIONS.length);
+
+    const tables = (
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .all() as Array<{ name: string }>
+    ).map((r) => r.name);
+    for (const t of [
+      'workspace', 'bot', 'channel', 'thread', 'message', 'run',
+      'step', 'tool_call', 'approval', 'connector', 'routine', 'artifact',
+    ]) {
+      expect(tables).toContain(t);
+    }
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+    db.close();
+  });
+
+  it('seeds exactly one workspace and no bots', () => {
+    const store = freshStore();
+    expect(store.workspace.get().name).toBe('Test Workspace');
+    expect(store.workspace.get().knowledgeMd).toBe('');
+    expect(store.workspace.get().id.startsWith('ws_')).toBe(true);
+    expect(store.bots.list()).toHaveLength(0);
+    expect(store.channels.list()).toHaveLength(0);
+    store.close();
+  });
+});
+
+describe('bots and channels', () => {
+  it('creates a DM channel once and returns the same one on a second call', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    expect(bot.modelPolicy).toEqual(DEFAULT_MODEL_POLICY);
+    expect(bot.approvalPolicy).toBe('ask_on_write');
+
+    const first = store.channels.dmFor(bot.id, bot.name);
+    const second = store.channels.dmFor(bot.id, bot.name);
+
+    expect(second.id).toBe(first.id);
+    expect(first.kind).toBe('dm');
+    expect(first.memberBotIds).toEqual([bot.id]);
+    expect(store.channels.list()).toHaveLength(1);
+
+    // A different bot gets its own DM.
+    const other = makeBot(store, 'Bo');
+    expect(store.channels.dmFor(other.id, other.name).id).not.toBe(first.id);
+    expect(store.channels.list()).toHaveLength(2);
+    store.close();
+  });
+
+  it('appends to the profile in SQL and requires a real id', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    store.bots.appendProfile(bot.id, 'Prefers terse answers.');
+    const after = store.bots.appendProfile(bot.id, 'Signs off as "A".');
+    expect(after.profileMd).toBe('Prefers terse answers.\nSigns off as "A".');
+
+    store.bots.archive(bot.id);
+    expect(store.bots.list()).toHaveLength(0);
+    expect(store.bots.list({ includeArchived: true })).toHaveLength(1);
+    expect(() => store.bots.require('bot_nope')).toThrow(/bot not found: bot_nope/);
+    store.close();
+  });
+});
+
+describe('thread lifecycle', () => {
+  it('carries a run from queued to done and rolls up step usage', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const { thread, reply, run } = startRun(store, bot.id, bot.name);
+
+    expect(run.status).toBe('queued');
+    store.runs.setStatus(run.id, 'running');
+    store.threads.setRuntimeSession(thread.id, 'session-1');
+    expect(store.threads.withRuntimeSessions().map((t) => t.id)).toEqual([thread.id]);
+
+    // Two steps, each with a tool call, each rolled up into the run.
+    const usages = [
+      { tokensIn: 1200, tokensOut: 300, tokensCached: 800, costUsd: 0.0042, latencyMs: 910 },
+      { tokensIn: 640, tokensOut: 120, tokensCached: 0, costUsd: 0.0019, latencyMs: 430 },
+    ];
+    const tools = [
+      { server: 'github', tool: 'list_issues', isReadOnly: true },
+      { server: 'gmail', tool: 'send_message', isReadOnly: false },
+    ];
+
+    usages.forEach((usage, i) => {
+      const spec = tools[i]!;
+      const step = store.steps.create({
+        runId: run.id,
+        kind: 'tool',
+        summary: `calling ${spec.tool}`,
+        model: 'claude-sonnet-5',
+      });
+      expect(step.ordinal).toBe(i);
+
+      const call = store.toolCalls.create({
+        stepId: step.id,
+        runId: run.id,
+        server: spec.server,
+        tool: spec.tool,
+        args: { id: i },
+        isReadOnly: spec.isReadOnly,
+      });
+      expect(JSON.parse(call.argsJson)).toEqual({ id: i });
+      expect(call.ok).toBeNull();
+
+      const done = store.toolCalls.complete(call.id, { ok: true, result: { n: i } });
+      expect(done.ok).toBe(true);
+      expect(JSON.parse(done.resultJson ?? 'null')).toEqual({ n: i });
+      expect(store.toolCalls.findByStep(step.id)?.id).toBe(call.id);
+
+      store.steps.complete(step.id, { ...usage, summary: `called ${spec.tool}` });
+      store.runs.addUsage(run.id, usage);
+    });
+
+    // An approval interrupts the run, then the human grants it.
+    store.runs.setStatus(run.id, 'awaiting_approval');
+    const approval = store.approvals.create({
+      runId: run.id,
+      threadId: thread.id,
+      botId: bot.id,
+      requestId: 'req-1',
+      kind: 'mcp',
+      intention: 'Send an email to 1 recipient',
+      target: 'gmail/send_message',
+      detail: 'to: customer@example.com',
+      detailJson: JSON.stringify({ to: ['customer@example.com'] }),
+    });
+    expect(approval.state).toBe('pending');
+    expect(store.approvals.listPending().map((a) => a.id)).toEqual([approval.id]);
+    expect(store.approvals.findByRequestId('req-1')?.id).toBe(approval.id);
+    expect(store.approvals.listByThread(thread.id)).toHaveLength(1);
+
+    const decided = store.approvals.decide(approval.id, 'granted', 'gmail/send_message');
+    expect(decided.state).toBe('granted');
+    expect(decided.decidedAt).not.toBeNull();
+    expect(store.approvals.listPending()).toHaveLength(0);
+
+    store.messages.appendBody(reply.id, 'Refunded ');
+    const streamed = store.messages.appendBody(reply.id, 'order 42.');
+    expect(streamed.bodyMd).toBe('Refunded order 42.');
+
+    store.steps.create({ runId: run.id, kind: 'message', summary: 'replied' });
+    const finished = store.runs.finish(run.id, 'done');
+
+    expect(finished.status).toBe('done');
+    expect(finished.endedAt).not.toBeNull();
+    expect(finished.error).toBeNull();
+
+    const steps = store.steps.listByRun(run.id);
+    expect(steps.map((s) => s.ordinal)).toEqual([0, 1, 2]);
+    const sum = (pick: (u: (typeof usages)[number]) => number) =>
+      steps.reduce((acc, s, i) => acc + (i < usages.length ? pick(usages[i]!) : 0), 0);
+    const stepTotal = {
+      tokensIn: steps.reduce((a, s) => a + s.tokensIn, 0),
+      tokensOut: steps.reduce((a, s) => a + s.tokensOut, 0),
+      tokensCached: steps.reduce((a, s) => a + s.tokensCached, 0),
+      costUsd: steps.reduce((a, s) => a + s.costUsd, 0),
+    };
+    expect(stepTotal.tokensIn).toBe(sum((u) => u.tokensIn));
+    expect(finished.tokensIn).toBe(stepTotal.tokensIn);
+    expect(finished.tokensOut).toBe(stepTotal.tokensOut);
+    expect(finished.tokensCached).toBe(stepTotal.tokensCached);
+    expect(finished.costUsd).toBeCloseTo(stepTotal.costUsd, 10);
+
+    expect(store.messages.listByThread(thread.id)).toHaveLength(2);
+    expect(store.runs.listByThread(thread.id).map((r) => r.id)).toEqual([run.id]);
+    expect(store.runs.active()).toHaveLength(0);
+
+    const summary = store.spendSummary();
+    expect(summary.workspaceId).toBe(store.workspace.get().id);
+    expect(summary.totalUsd).toBeCloseTo(stepTotal.costUsd, 10);
+    expect(summary.byBot).toEqual([
+      { botId: bot.id, botName: bot.name, usd: expect.closeTo(stepTotal.costUsd, 10), runs: 1 },
+    ]);
+    expect(summary.byModel).toHaveLength(1);
+    expect(summary.byModel[0]?.model).toBe('claude-sonnet-5');
+    expect(summary.byModel[0]?.tokensIn).toBe(stepTotal.tokensIn);
+    store.close();
+  });
+
+  it('records artifacts against a run and its thread', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const { thread, run } = startRun(store, bot.id, bot.name);
+    store.artifacts.create({
+      runId: run.id,
+      kind: 'file',
+      title: 'refund.csv',
+      uri: '/tmp/refund.csv',
+      meta: { rows: 3 },
+    });
+    expect(store.artifacts.listByRun(run.id)).toHaveLength(1);
+    expect(store.artifacts.listByThread(thread.id)[0]?.title).toBe('refund.csv');
+    expect(JSON.parse(store.artifacts.listByRun(run.id)[0]?.metaJson ?? '{}')).toEqual({ rows: 3 });
+    store.close();
+  });
+});
+
+describe('presence', () => {
+  it('is needs_you with a pending approval and working with a live run', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const { thread, run } = startRun(store, bot.id, bot.name);
+
+    expect(store.presence()[0]?.state).toBe('idle');
+
+    store.runs.setStatus(run.id, 'running');
+    const working = store.presence()[0];
+    expect(working?.state).toBe('working');
+    expect(working?.activeRuns).toBe(1);
+    expect(working?.pendingApprovals).toBe(0);
+
+    store.approvals.create({
+      runId: run.id,
+      threadId: thread.id,
+      botId: bot.id,
+      requestId: 'req-presence',
+      kind: 'write',
+      intention: 'Write a file',
+      target: 'fs/write',
+      detail: 'refund.csv',
+      detailJson: null,
+    });
+    const blocked = store.presence()[0];
+    expect(blocked?.state).toBe('needs_you');
+    expect(blocked?.pendingApprovals).toBe(1);
+    store.close();
+  });
+
+  it('is stuck after the most recent run failed, and reports budget pause', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const { run } = startRun(store, bot.id, bot.name);
+
+    store.runs.setStatus(run.id, 'running');
+    store.runs.addUsage(run.id, { tokensIn: 10, tokensOut: 5, tokensCached: 0, costUsd: 2.5 });
+    store.runs.finish(run.id, 'failed', 'connector timed out');
+
+    const failed = store.presence()[0];
+    expect(failed?.state).toBe('stuck');
+    expect(failed?.activeRuns).toBe(0);
+    expect(failed?.spendMtdUsd).toBeCloseTo(2.5, 10);
+    expect(failed?.budgetPaused).toBe(false);
+    expect(store.runs.require(run.id).error).toBe('connector timed out');
+
+    store.bots.update(bot.id, { budgetUsd: 1 });
+    expect(store.presence()[0]?.budgetPaused).toBe(true);
+
+    // Archived bots drop out of the rail entirely.
+    store.bots.archive(bot.id);
+    expect(store.presence()).toHaveLength(0);
+    store.close();
+  });
+});
+
+describe('approvals and tool names', () => {
+  it('remembers only rules granted for that bot', () => {
+    const store = freshStore();
+    const ada = makeBot(store, 'Ada');
+    const bo = makeBot(store, 'Bo');
+    const a = startRun(store, ada.id, 'Ada');
+    const b = startRun(store, bo.id, 'Bo');
+
+    const mk = (
+      botId: string,
+      ctx: ReturnType<typeof startRun>,
+      requestId: string,
+      target: string,
+    ) =>
+      store.approvals.create({
+        runId: ctx.run.id,
+        threadId: ctx.thread.id,
+        botId,
+        requestId,
+        kind: 'mcp',
+        intention: `use ${target}`,
+        target,
+        detail: '',
+        detailJson: null,
+      });
+
+    store.approvals.decide(mk(ada.id, a, 'r1', 'gmail/send_message').id, 'granted', 'gmail/*');
+    store.approvals.decide(mk(ada.id, a, 'r2', 'shell/rm').id, 'denied', 'shell/*');
+    // Granted, but with no "always allow" rule attached.
+    store.approvals.decide(mk(ada.id, a, 'r3', 'github/list_issues').id, 'granted');
+    store.approvals.decide(mk(bo.id, b, 'r4', 'stripe/refund').id, 'granted', 'stripe/*');
+    mk(ada.id, a, 'r5', 'fs/write'); // still pending
+
+    expect(store.approvals.rememberedRules(ada.id)).toEqual(new Set(['gmail/*']));
+    expect(store.approvals.rememberedRules(bo.id)).toEqual(new Set(['stripe/*']));
+    expect(store.approvals.rememberedRules('bot_unknown').size).toBe(0);
+    expect(store.approvals.countPendingByBot().get(ada.id)).toBe(1);
+    expect(store.approvals.countPendingByBot().has(bo.id)).toBe(false);
+    store.close();
+  });
+
+  it('returns distinct server/tool names for a thread', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const { thread, run } = startRun(store, bot.id, bot.name);
+    const other = startRun(store, bot.id, bot.name);
+
+    const call = (runId: string, server: string, tool: string) => {
+      const step = store.steps.create({ runId, kind: 'tool', summary: tool });
+      store.toolCalls.create({ stepId: step.id, runId, server, tool, args: {}, isReadOnly: true });
+    };
+
+    call(run.id, 'github', 'list_issues');
+    call(run.id, 'github', 'list_issues'); // duplicate
+    call(run.id, 'gmail', 'send_message');
+    call(other.run.id, 'stripe', 'refund'); // different thread
+
+    expect(store.toolCalls.toolNamesForThread(thread.id)).toEqual([
+      'github/list_issues',
+      'gmail/send_message',
+    ]);
+    expect(store.toolCalls.listByRun(run.id)).toHaveLength(3);
+
+    // ...which is exactly what a routine allowlist is distilled from.
+    const routine = store.routines.create({
+      botId: bot.id,
+      name: 'Daily triage',
+      instructionMd: 'Triage new issues.',
+      toolAllowlist: store.toolCalls.toolNamesForThread(thread.id),
+      sourceThreadId: thread.id,
+      scheduleCron: '0 9 * * 1-5',
+    });
+    expect(routine.toolAllowlist).toEqual(['github/list_issues', 'gmail/send_message']);
+    expect(store.routines.scheduled().map((r) => r.id)).toEqual([routine.id]);
+    expect(store.routines.update(routine.id, { enabled: false }).enabled).toBe(false);
+    expect(store.routines.scheduled()).toHaveLength(0);
+    store.close();
+  });
+});
+
+describe('connectors', () => {
+  it('round-trips config and status', () => {
+    const store = freshStore();
+    const connector = store.connectors.create({
+      kind: 'github',
+      label: 'GitHub',
+      transport: 'stdio',
+      config: { command: 'npx', args: ['-y', 'server-github'] },
+      credentialRef: 'keychain://github',
+    });
+    expect(connector.status).toBe('unconfigured');
+    expect(JSON.parse(connector.configJson)).toEqual({
+      command: 'npx',
+      args: ['-y', 'server-github'],
+    });
+    expect(store.connectors.setStatus(connector.id, 'error', 'no token').statusMessage).toBe(
+      'no token',
+    );
+    store.connectors.remove(connector.id);
+    expect(store.connectors.list()).toHaveLength(0);
+    expect(() => store.connectors.require(connector.id)).toThrow(/connector not found/);
+    store.close();
+  });
+});
+
+describe('transactions', () => {
+  it('rolls back every write in a failed transaction', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    expect(() =>
+      store.tx(() => {
+        store.channels.dmFor(bot.id, bot.name);
+        throw new Error('boom');
+      }),
+    ).toThrow('boom');
+    expect(store.channels.list()).toHaveLength(0);
+
+    const value = store.tx(() => store.channels.dmFor(bot.id, bot.name).id);
+    expect(store.channels.list().map((c) => c.id)).toEqual([value]);
+    store.close();
+  });
+});
+
+describe('migration v2 -- approval.detail_json', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-store-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('applies to a database created at v1 without losing rows', () => {
+    const file = join(dir, 'v1-upgrade.sqlite');
+
+    // A database as it exists on a developer's disk before v2 shipped.
+    const v1Only = MIGRATIONS.filter((m) => m.version <= 1);
+    const old = new Database(file);
+    applyPragmas(old);
+    expect(migrate(old, v1Only)).toEqual([1]);
+    const now = nowIso();
+    old
+      .prepare(
+        `INSERT INTO workspace (id, name, knowledge_md, created_at, updated_at)
+         VALUES ('ws_v1', 'Legacy', '', ?, ?)`,
+      )
+      .run(now, now);
+    old
+      .prepare(
+        `INSERT INTO bot (id, workspace_id, name, avatar, role, system_prompt, profile_md,
+                          model_policy, connector_ids, approval_policy, budget_usd, archived,
+                          created_at, updated_at)
+         VALUES ('bot_v1', 'ws_v1', 'Legacy', 'LE', '', '', '', '{}', '[]', 'auto', 0, 0, ?, ?)`,
+      )
+      .run(now, now);
+    old
+      .prepare(
+        `INSERT INTO channel (id, workspace_id, kind, name, member_bot_ids, created_at)
+         VALUES ('ch_v1', 'ws_v1', 'dm', 'Legacy', '["bot_v1"]', ?)`,
+      )
+      .run(now);
+    old
+      .prepare(
+        `INSERT INTO thread (id, channel_id, title, runtime_session_id, bot_id, status,
+                             created_at, last_active_at)
+         VALUES ('th_v1', 'ch_v1', 'Old thread', NULL, 'bot_v1', 'open', ?, ?)`,
+      )
+      .run(now, now);
+    old
+      .prepare(
+        `INSERT INTO message (id, thread_id, author_kind, author_id, body_md, handoff_from_bot_id, created_at)
+         VALUES ('msg_v1', 'th_v1', 'bot', 'bot_v1', 'hi', NULL, ?)`,
+      )
+      .run(now);
+    old
+      .prepare(
+        `INSERT INTO run (id, message_id, thread_id, bot_id, status, prompt, error,
+                          tokens_in, tokens_out, tokens_cached, cost_usd, started_at, ended_at, routine_id)
+         VALUES ('run_v1', 'msg_v1', 'th_v1', 'bot_v1', 'done', 'do it', NULL, 0, 0, 0, 0, ?, ?, NULL)`,
+      )
+      .run(now, now);
+    old
+      .prepare(
+        `INSERT INTO approval (id, run_id, thread_id, bot_id, request_id, kind, intention, target,
+                               detail, state, remember_rule, decided_at, created_at)
+         VALUES ('apr_v1', 'run_v1', 'th_v1', 'bot_v1', 'req-legacy', 'shell', 'Run a command',
+                 'ls -la', 'ls -la', 'granted', 'shell/ls', ?, ?)`,
+      )
+      .run(now, now);
+    old.close();
+
+    // Reopening through openStore runs the pending migration.
+    const store = openStore({ file });
+    expect(currentVersion(new Database(file))).toBe(2);
+
+    const upgraded = store.approvals.require('apr_v1');
+    expect(upgraded.detail).toBe('ls -la');
+    expect(upgraded.detailJson).toBeNull();
+    expect(upgraded.state).toBe('granted');
+    expect(store.approvals.rememberedRules('bot_v1')).toEqual(new Set(['shell/ls']));
+    expect(store.workspace.get().name).toBe('Legacy');
+    expect(store.messages.listByThread('th_v1')).toHaveLength(1);
+
+    // The new column is writable on the upgraded database.
+    const fresh = store.approvals.create({
+      runId: 'run_v1',
+      threadId: 'th_v1',
+      botId: 'bot_v1',
+      requestId: 'req-upgraded',
+      kind: 'mcp',
+      intention: 'Refund an order',
+      target: 'stripe/refund',
+      detail: 'order 42, $19.00',
+      detailJson: JSON.stringify({ order: 42, amountUsd: 19 }),
+    });
+    expect(JSON.parse(fresh.detailJson ?? 'null')).toEqual({ order: 42, amountUsd: 19 });
+    store.close();
+
+    // ...and survives another close/reopen without re-running the migration.
+    const reopened = openStore({ file });
+    expect(reopened.approvals.require(fresh.id).detailJson).toBe(fresh.detailJson);
+    const versions = new Database(file)
+      .prepare('SELECT version FROM schema_migrations ORDER BY version')
+      .all() as Array<{ version: number }>;
+    expect(versions.map((v) => v.version)).toEqual([1, 2]);
+    reopened.close();
+  });
+
+  it('round-trips detailJson including null', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const { thread, run } = startRun(store, bot.id, bot.name);
+
+    const structured = store.approvals.create({
+      runId: run.id,
+      threadId: thread.id,
+      botId: bot.id,
+      requestId: 'req-structured',
+      kind: 'mcp',
+      intention: 'Send an email',
+      target: 'gmail/send_message',
+      detail: 'to: a@example.com, b@example.com',
+      detailJson: JSON.stringify({ to: ['a@example.com', 'b@example.com'] }),
+    });
+    const bare = store.approvals.create({
+      runId: run.id,
+      threadId: thread.id,
+      botId: bot.id,
+      requestId: 'req-bare',
+      kind: 'shell',
+      intention: 'Run a command',
+      target: 'shell',
+      detail: 'rm -rf build',
+      detailJson: null,
+    });
+
+    expect(store.approvals.require(structured.id).detailJson).toBe(structured.detailJson);
+    expect(JSON.parse(store.approvals.require(structured.id).detailJson ?? 'null')).toEqual({
+      to: ['a@example.com', 'b@example.com'],
+    });
+    expect(store.approvals.require(bare.id).detailJson).toBeNull();
+    expect(store.approvals.findByRequestId('req-bare')?.detailJson).toBeNull();
+
+    // A decision leaves the structured detail alone.
+    expect(store.approvals.decide(structured.id, 'granted').detailJson).toBe(
+      structured.detailJson,
+    );
+    expect(store.approvals.listByThread(thread.id).map((a) => a.detailJson)).toEqual([
+      structured.detailJson,
+      null,
+    ]);
+    store.close();
+  });
+});
+
+describe('thread-wide step and tool call reads', () => {
+  it('returns every run in order and nothing from another thread', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const first = startRun(store, bot.id, bot.name);
+
+    // A second run in the same thread, and a third in a different thread.
+    const second = store.runs.create({
+      messageId: first.reply.id,
+      threadId: first.thread.id,
+      botId: bot.id,
+      prompt: 'and again',
+    });
+    const elsewhere = startRun(store, bot.id, bot.name);
+
+    const addStep = (runId: string, summary: string, tool?: string) => {
+      const step = store.steps.create({ runId, kind: tool ? 'tool' : 'think', summary });
+      if (tool) {
+        store.toolCalls.create({
+          stepId: step.id,
+          runId,
+          server: 'github',
+          tool,
+          args: { summary },
+          isReadOnly: true,
+        });
+      }
+      return step;
+    };
+
+    addStep(first.run.id, 'a0', 'list_issues');
+    addStep(first.run.id, 'a1');
+    addStep(first.run.id, 'a2', 'create_issue');
+    addStep(second.id, 'b0', 'add_comment');
+    addStep(second.id, 'b1');
+    addStep(elsewhere.run.id, 'z0', 'close_issue');
+
+    const steps = store.steps.listByThread(first.thread.id);
+    expect(steps.map((s) => s.summary)).toEqual(['a0', 'a1', 'a2', 'b0', 'b1']);
+    expect(steps.map((s) => s.ordinal)).toEqual([0, 1, 2, 0, 1]);
+    expect(steps.map((s) => s.runId)).toEqual([
+      first.run.id,
+      first.run.id,
+      first.run.id,
+      second.id,
+      second.id,
+    ]);
+    // Same content as the per-run reads, without the N+1.
+    expect(steps).toEqual([
+      ...store.steps.listByRun(first.run.id),
+      ...store.steps.listByRun(second.id),
+    ]);
+
+    const calls = store.toolCalls.listByThread(first.thread.id);
+    expect(calls.map((c) => c.tool)).toEqual(['list_issues', 'create_issue', 'add_comment']);
+    expect(calls.map((c) => c.runId)).toEqual([first.run.id, first.run.id, second.id]);
+    expect(calls.every((c) => c.server === 'github')).toBe(true);
+
+    // The other thread keeps its own, and only its own.
+    expect(store.steps.listByThread(elsewhere.thread.id).map((s) => s.summary)).toEqual(['z0']);
+    expect(store.toolCalls.listByThread(elsewhere.thread.id).map((c) => c.tool)).toEqual([
+      'close_issue',
+    ]);
+    expect(store.steps.listByThread('th_missing')).toEqual([]);
+    expect(store.toolCalls.listByThread('th_missing')).toEqual([]);
+    store.close();
+  });
+});
+
+describe('corrupt JSON columns', () => {
+  it('does not throw on read and falls back to sane defaults', () => {
+    const db = new Database(':memory:');
+    applyPragmas(db);
+    migrate(db);
+
+    const now = nowIso();
+    db.prepare(
+      `INSERT INTO workspace (id, name, knowledge_md, created_at, updated_at)
+       VALUES ('ws_x', 'W', '', ?, ?)`,
+    ).run(now, now);
+    db.prepare(
+      `INSERT INTO bot (id, workspace_id, name, avatar, role, system_prompt, profile_md,
+                        model_policy, connector_ids, approval_policy, budget_usd, archived,
+                        created_at, updated_at)
+       VALUES ('bot_x', 'ws_x', 'Corrupt', 'CO', '', '', '',
+               '{"primary": ', 'not json at all', 'gibberish', 0, 0, ?, ?)`,
+    ).run(now, now);
+
+    const bots = makeBotRepo(db, 'ws_x');
+    const bot = bots.require('bot_x');
+    expect(bot.connectorIds).toEqual([]);
+    expect(bot.modelPolicy).toEqual(DEFAULT_MODEL_POLICY);
+    expect(bot.approvalPolicy).toBe('ask_on_write');
+    db.close();
+
+    // The mappers themselves are total: garbage in, defaults out, never a throw.
+    expect(
+      toChannel({
+        id: 'ch_x',
+        workspace_id: 'ws_x',
+        kind: 'nonsense',
+        name: 'x',
+        member_bot_ids: '[1, "bot_ok", null]',
+        created_at: now,
+      }).memberBotIds,
+    ).toEqual(['bot_ok']);
+    expect(
+      toRoutine({
+        id: 'rtn_x',
+        bot_id: 'bot_x',
+        name: 'x',
+        instruction_md: '',
+        tool_allowlist: '<<<truncated',
+        source_thread_id: null,
+        schedule_cron: null,
+        enabled: 1,
+        last_run_at: null,
+        next_run_at: null,
+        created_at: now,
+      }).toolAllowlist,
+    ).toEqual([]);
+    expect(
+      toBot({
+        id: 'bot_y',
+        workspace_id: 'ws_x',
+        name: 'Y',
+        avatar: '',
+        role: '',
+        system_prompt: '',
+        profile_md: '',
+        model_policy: '{"primary":"gpt-5.4"}',
+        connector_ids: '{}',
+        approval_policy: 'auto',
+        budget_usd: 0,
+        archived: 0,
+        created_at: now,
+        updated_at: now,
+      }).modelPolicy,
+    ).toEqual({ primary: 'gpt-5.4', light: DEFAULT_MODEL_POLICY.light });
+  });
+});

@@ -1,0 +1,40 @@
+import type {
+  EventName,
+  EventPayloads,
+  MethodName,
+  MethodParams,
+  MethodResults,
+} from '@harness/core';
+
+export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting' | 'failed';
+
+export type Unsubscribe = () => void;
+
+/**
+ * Everything the app is allowed to know about the daemon.
+ *
+ * The real WebSocket client and the in-memory fixture both implement exactly
+ * this, which is what makes `?fixtures=1` a development mode rather than a
+ * parallel codebase.
+ */
+export interface Transport {
+  request<M extends MethodName>(method: M, params: MethodParams[M]): Promise<MethodResults[M]>;
+  on<E extends EventName>(event: E, handler: (data: EventPayloads[E]) => void): Unsubscribe;
+  /** Fires whenever the transport comes (back) up, including the first time. */
+  onOpen(handler: () => void): Unsubscribe;
+  onStatus(handler: (status: ConnectionStatus) => void): Unsubscribe;
+  status(): ConnectionStatus;
+  /** Abandon backoff and try again now. */
+  retry(): void;
+  close(): void;
+}
+
+export class RequestError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'RequestError';
+  }
+}

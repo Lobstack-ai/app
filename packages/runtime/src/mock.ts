@@ -1,0 +1,823 @@
+/**
+ * The mock engine.
+ *
+ * Every other package in this repository is developed and tested against this
+ * file, so it is not a stub: it interprets the prompt with a handful of
+ * deterministic rules and emits the same shape of event stream a real engine
+ * does -- streamed text, token accounting, tool calls, and a permission ask
+ * that genuinely blocks until someone decides.
+ *
+ * It needs no credentials, no network and no subprocess, which is the whole
+ * point: a contributor can clone the repo and run the P0 spike immediately.
+ *
+ * The rules, in the order they are applied to a prompt:
+ *
+ *   fail | error                  -> an `error` event, and the turn ends there
+ *   approve | write | send | delete -> tool_start, then a blocking `permission`
+ *   read | list | search          -> a read-only tool_start/tool_end pair
+ *   use:<toolname>                -> invokes that local tool, with optional
+ *                                    inline JSON arguments
+ *   (always)                      -> text_delta*, usage, message, idle
+ *
+ * A suspended approval is written to disk *before* the `permission` event is
+ * emitted, synchronously, because the P0 spike SIGKILLs the process the instant
+ * it sees that event. `resumeSession` re-offers the stored ask with the same
+ * request id, and deciding it releases the call that was hanging -- which is
+ * what the real Copilot adapter gets from `continuePendingWork: true`. An
+ * engine that forgot the ask would make the harness look better than it is.
+ */
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import {
+  MODEL_CATALOG,
+  estimateCostUsd,
+  newId,
+  type AgentRuntime,
+  type ApprovalKind,
+  type AuthStatus,
+  type LocalToolSpec,
+  type ModelDescriptor,
+  type PermissionAsk,
+  type PermissionDecision,
+  type RuntimeEvent,
+  type RuntimeEventHandler,
+  type RuntimeSession,
+  type StartSessionSpec,
+} from '@harness/core';
+
+/* ------------------------------------------------------------------ */
+/* Options                                                             */
+/* ------------------------------------------------------------------ */
+
+export interface MockRuntimeOptions {
+  /**
+   * Pacing multiplier. 1 (the default) puts ~40ms between text deltas, which
+   * is roughly what a real stream feels like. 2 is twice as fast. 0 removes
+   * every delay -- always use 0 in tests.
+   */
+  speed?: number;
+  /**
+   * When set, each session is also written to `<persistDir>/<sessionId>.json`
+   * after every turn, so `resumeSession` works across a process restart. The
+   * P0 spike restarts the process, so this is the flag that makes it pass.
+   */
+  persistDir?: string;
+  /**
+   * Override the composed reply body. The default is a deterministic summary
+   * of what the mock did, which is what makes assertions readable.
+   */
+  reply?: (prompt: string, notes: string[], turn: number) => string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Persisted session state                                             */
+/* ------------------------------------------------------------------ */
+
+interface HistoryEntry {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+/**
+ * A tool call suspended on an approval, stored so it can outlive the process.
+ * `gate` is what the mock intends to do once the ask is answered; `toolCallId`
+ * is the call already announced, so the resumed stream can reuse the same id.
+ */
+interface PendingAskState {
+  ask: PermissionAsk;
+  gate: GateSpec;
+  toolCallId: string;
+  /** The prompt whose turn this ask suspended, for composing the reply. */
+  prompt: string;
+}
+
+interface MockSessionState {
+  sessionId: string;
+  threadId: string;
+  botId: string;
+  model: string;
+  /** Turns completed, including the one in flight. */
+  turns: number;
+  /** Approval kinds the user said "always allow" to, for this session. */
+  sessionApprovals: ApprovalKind[];
+  /** An approval this session is suspended on, or null. */
+  pending: PendingAskState | null;
+  history: HistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+function freshState(sessionId: string, spec: StartSessionSpec): MockSessionState {
+  const now = new Date().toISOString();
+  return {
+    sessionId,
+    threadId: spec.threadId,
+    botId: spec.botId,
+    model: spec.model,
+    turns: 0,
+    sessionApprovals: [],
+    pending: null,
+    history: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/** Defensive: a file on disk is untrusted input, even one we wrote. */
+function parseState(raw: string, sessionId: string): MockSessionState | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof value !== 'object' || value === null) return null;
+  const o = value as Record<string, unknown>;
+  const history = Array.isArray(o['history'])
+    ? (o['history'] as unknown[]).flatMap((h): HistoryEntry[] => {
+        if (typeof h !== 'object' || h === null) return [];
+        const e = h as Record<string, unknown>;
+        const role = e['role'];
+        const text = e['text'];
+        if ((role !== 'user' && role !== 'assistant') || typeof text !== 'string') return [];
+        return [{ role, text }];
+      })
+    : [];
+  const approvals = Array.isArray(o['sessionApprovals'])
+    ? (o['sessionApprovals'] as unknown[]).filter((k): k is ApprovalKind => typeof k === 'string')
+    : [];
+  const now = new Date().toISOString();
+  return {
+    pending: parsePending(o['pending']),
+    sessionId: typeof o['sessionId'] === 'string' ? o['sessionId'] : sessionId,
+    threadId: typeof o['threadId'] === 'string' ? o['threadId'] : '',
+    botId: typeof o['botId'] === 'string' ? o['botId'] : '',
+    model: typeof o['model'] === 'string' ? o['model'] : MOCK_DEFAULT_MODEL,
+    turns: typeof o['turns'] === 'number' ? o['turns'] : 0,
+    sessionApprovals: approvals,
+    history,
+    createdAt: typeof o['createdAt'] === 'string' ? o['createdAt'] : now,
+    updatedAt: typeof o['updatedAt'] === 'string' ? o['updatedAt'] : now,
+  };
+}
+
+/**
+ * A pending ask is only worth re-offering if every field needed to finish the
+ * call came back intact. A half-read one is dropped rather than replayed.
+ */
+function parsePending(value: unknown): PendingAskState | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const o = value as Record<string, unknown>;
+  const ask = o['ask'];
+  const gate = o['gate'];
+  const toolCallId = o['toolCallId'];
+  const prompt = o['prompt'];
+  if (typeof toolCallId !== 'string' || typeof prompt !== 'string') return null;
+  if (typeof ask !== 'object' || ask === null) return null;
+  if (typeof gate !== 'object' || gate === null) return null;
+  const a = ask as Record<string, unknown>;
+  const g = gate as Record<string, unknown>;
+  if (typeof a['requestId'] !== 'string' || typeof a['kind'] !== 'string') return null;
+  if (typeof g['tool'] !== 'string' || typeof g['server'] !== 'string') return null;
+  return {
+    ask: ask as unknown as PermissionAsk,
+    gate: gate as unknown as GateSpec,
+    toolCallId,
+    prompt,
+  };
+}
+
+const MOCK_DEFAULT_MODEL = 'claude-sonnet-5';
+const DELTA_MS = 40;
+
+/* ------------------------------------------------------------------ */
+/* Prompt interpretation                                               */
+/* ------------------------------------------------------------------ */
+
+interface GateSpec {
+  kind: ApprovalKind;
+  tool: string;
+  server: string;
+  target: string;
+  intention: string;
+  detail: string;
+  args: Record<string, unknown>;
+}
+
+/**
+ * Which blocking approval, if any, this prompt should provoke.
+ *
+ * `write` and `delete` ask as a file write, `send` as an MCP tool call, and a
+ * bare `approve` as a shell command -- so the three approval renderers in the
+ * UI all have something to exercise without a real engine.
+ */
+function classifyGate(prompt: string): GateSpec | null {
+  const lower = prompt.toLowerCase();
+  if (/\bdelete\b/.test(lower)) {
+    return {
+      kind: 'write',
+      tool: 'str_replace_editor',
+      server: 'builtin',
+      target: 'notes/draft.md',
+      intention: 'Delete notes/draft.md',
+      detail: '--- a/notes/draft.md\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-# Draft\n-Nothing here yet.\n',
+      args: { command: 'delete', path: 'notes/draft.md' },
+    };
+  }
+  if (/\bwrite\b/.test(lower)) {
+    return {
+      kind: 'write',
+      tool: 'str_replace_editor',
+      server: 'builtin',
+      target: 'notes/draft.md',
+      intention: 'Write a short note to notes/draft.md',
+      detail:
+        '--- a/notes/draft.md\n+++ b/notes/draft.md\n@@ -1,2 +1,3 @@\n # Draft\n-Nothing here yet.\n+Written by the mock engine.\n+\n',
+      args: { command: 'create', path: 'notes/draft.md', contents: 'Written by the mock engine.\n' },
+    };
+  }
+  if (/\bsend\b/.test(lower)) {
+    return {
+      kind: 'mcp',
+      tool: 'send_message',
+      server: 'mock-mail',
+      target: 'mock-mail.send_message',
+      intention: 'Send a message on your behalf',
+      detail: JSON.stringify({ to: 'someone@example.com', subject: 'Hello', body: '...' }, null, 2),
+      args: { to: 'someone@example.com', subject: 'Hello', body: '...' },
+    };
+  }
+  if (/\bapprove\b/.test(lower)) {
+    return {
+      kind: 'shell',
+      tool: 'bash',
+      server: 'builtin',
+      target: 'git push origin main',
+      intention: 'Push the current branch',
+      detail: '$ git push origin main',
+      args: { command: 'git push origin main' },
+    };
+  }
+  return null;
+}
+
+function wantsReadOnlyTool(prompt: string): string | null {
+  const lower = prompt.toLowerCase();
+  if (/\bsearch\b/.test(lower)) return 'grep';
+  if (/\blist\b/.test(lower)) return 'list_dir';
+  if (/\bread\b/.test(lower)) return 'view';
+  return null;
+}
+
+function wantsFailure(prompt: string): boolean {
+  return /\b(fail|error)\b/i.test(prompt);
+}
+
+export interface LocalToolCallRequest {
+  name: string;
+  args: Record<string, unknown>;
+}
+
+/**
+ * Find `use:<toolname>` mentions, each optionally followed by a JSON object of
+ * arguments: `use:save_routine {"title":"Weekly digest"}`.
+ */
+export function parseLocalToolCalls(prompt: string, known: LocalToolSpec[]): LocalToolCallRequest[] {
+  const byName = new Map(known.map((t) => [t.name, t]));
+  const out: LocalToolCallRequest[] = [];
+  const re = /use:([A-Za-z0-9_.-]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(prompt)) !== null) {
+    const name = m[1];
+    if (name === undefined || !byName.has(name)) continue;
+    out.push({ name, args: readTrailingJsonObject(prompt, m.index + m[0].length) });
+  }
+  return out;
+}
+
+/** Read a balanced `{...}` starting at the first non-space character at `from`. */
+function readTrailingJsonObject(text: string, from: number): Record<string, unknown> {
+  let i = from;
+  while (i < text.length && (text[i] === ' ' || text[i] === '\t')) i += 1;
+  if (text[i] !== '{') return {};
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let j = i; j < text.length; j += 1) {
+    const ch = text[j];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          const parsed: unknown = JSON.parse(text.slice(i, j + 1));
+          return typeof parsed === 'object' && parsed !== null
+            ? (parsed as Record<string, unknown>)
+            : {};
+        } catch {
+          return {};
+        }
+      }
+    }
+  }
+  return {};
+}
+
+/** Split text into stream-sized chunks on word boundaries. */
+function chunk(text: string, size = 24): string[] {
+  const words = text.split(/(\s+)/).filter((w) => w.length > 0);
+  const out: string[] = [];
+  let current = '';
+  for (const w of words) {
+    if (current.length >= size) {
+      out.push(current);
+      current = '';
+    }
+    current += w;
+  }
+  if (current.length > 0) out.push(current);
+  return out.length > 0 ? out : [text];
+}
+
+function defaultReply(prompt: string, notes: string[], turn: number): string {
+  const firstLine = (prompt.split('\n')[0] ?? prompt).trim().slice(0, 120);
+  const lines = [`Mock engine, turn ${turn}. You asked: "${firstLine}".`];
+  for (const n of notes) lines.push(n);
+  lines.push('No real model was called and nothing outside this process changed.');
+  return lines.join(' ');
+}
+
+function tokensOf(text: string): number {
+  return Math.max(1, Math.ceil(text.length / 4));
+}
+
+function safeFileName(sessionId: string): string {
+  return `${sessionId.replace(/[^A-Za-z0-9_.-]/g, '_')}.json`;
+}
+
+/* ------------------------------------------------------------------ */
+/* The session                                                         */
+/* ------------------------------------------------------------------ */
+
+class MockSession implements RuntimeSession {
+  readonly sessionId: string;
+
+  private readonly handlers = new Set<RuntimeEventHandler>();
+  private readonly pending = new Map<string, (d: PermissionDecision) => void>();
+  /** Events raised before anyone subscribed. Replayed to the first subscriber. */
+  private replay: RuntimeEvent[] = [];
+  private delivered = false;
+  private queue: Promise<void> = Promise.resolve();
+  private cancelled = false;
+  private closed = false;
+
+  constructor(
+    private readonly state: MockSessionState,
+    private readonly spec: StartSessionSpec,
+    private readonly opts: MockRuntimeOptions,
+    private readonly persist: (s: MockSessionState) => void,
+  ) {
+    this.sessionId = state.sessionId;
+    // A resumed session may carry a different model or prompt than it was
+    // created with; the newest spec wins, exactly as with a real engine.
+    this.state.model = spec.model;
+    this.state.threadId = spec.threadId;
+    this.state.botId = spec.botId;
+
+    const suspended = state.pending;
+    if (suspended) {
+      // Head of the queue, so a later send() cannot overtake the call that was
+      // already hanging. The ask goes out immediately and waits in the replay
+      // buffer if nobody has subscribed yet -- a host that resumes and simply
+      // waits still sees it, without having to send anything.
+      this.queue = this.resumeSuspendedCall(suspended).then(
+        () => undefined,
+        () => undefined,
+      );
+    }
+  }
+
+  on(handler: RuntimeEventHandler): () => void {
+    this.handlers.add(handler);
+    if (!this.delivered) {
+      this.delivered = true;
+      const buffered = this.replay;
+      this.replay = [];
+      for (const e of buffered) {
+        try {
+          handler(e);
+        } catch {
+          // A broken subscriber must not take the session down with it.
+        }
+      }
+    }
+    return () => {
+      this.handlers.delete(handler);
+    };
+  }
+
+  send(prompt: string): Promise<void> {
+    const run = this.queue.then(() => this.runTurn(prompt));
+    // Keep the chain alive even when a turn rejects, so the next send still runs.
+    this.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  decide(requestId: string, decision: PermissionDecision): void {
+    const resolve = this.pending.get(requestId);
+    if (!resolve) return; // Unknown or already-decided id. Nothing to do.
+    this.pending.delete(requestId);
+    resolve(decision);
+  }
+
+  async interrupt(): Promise<void> {
+    this.cancelled = true;
+    this.releasePending();
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    this.cancelled = true;
+    this.releasePending();
+    this.handlers.clear();
+    this.persist(this.state);
+  }
+
+  /* -------------------------------------------------------------- */
+
+  private releasePending(): void {
+    for (const [id, resolve] of [...this.pending]) {
+      this.pending.delete(id);
+      resolve({ decision: 'no_user' });
+    }
+  }
+
+  private emit(event: RuntimeEvent): void {
+    if (!this.delivered) {
+      if (this.replay.length < 200) this.replay.push(event);
+      return;
+    }
+    for (const h of [...this.handlers]) {
+      try {
+        h(event);
+      } catch {
+        // A broken subscriber must not take the run down with it.
+      }
+    }
+  }
+
+  private get delayMs(): number {
+    const speed = this.opts.speed ?? 1;
+    if (!Number.isFinite(speed) || speed <= 0) return 0;
+    return DELTA_MS / speed;
+  }
+
+  private async pause(multiple = 1): Promise<void> {
+    const ms = this.delayMs * multiple;
+    if (ms <= 0) return;
+    await new Promise<void>((r) => {
+      setTimeout(r, ms);
+    });
+  }
+
+  private async runTurn(prompt: string): Promise<void> {
+    // A closed session drops the turn rather than throwing: hosts fire sends
+    // without awaiting them, and an unhandled rejection at shutdown helps no one.
+    if (this.closed) return;
+    this.cancelled = false;
+    const started = Date.now();
+    this.state.turns += 1;
+    this.state.history.push({ role: 'user', text: prompt });
+
+    if (wantsFailure(prompt)) {
+      await this.pause();
+      this.emit({
+        type: 'error',
+        message: 'Mock engine: the prompt asked for a failure, so here is one.',
+      });
+      this.state.updatedAt = new Date().toISOString();
+      this.persist(this.state);
+      return;
+    }
+
+    const notes: string[] = [];
+
+    const gate = classifyGate(prompt);
+    if (gate) {
+      notes.push(await this.runGatedTool(gate, prompt));
+    }
+    if (this.cancelled) return this.finishEarly();
+
+    const readOnly = wantsReadOnlyTool(prompt);
+    if (readOnly) {
+      notes.push(await this.runReadOnlyTool(readOnly, prompt));
+    }
+    if (this.cancelled) return this.finishEarly();
+
+    for (const call of parseLocalToolCalls(prompt, this.spec.localTools)) {
+      notes.push(await this.runLocalTool(call));
+      if (this.cancelled) return this.finishEarly();
+    }
+
+    await this.emitTail(prompt, notes, started);
+  }
+
+  /** The tail every turn ends with: streamed text, usage, message, idle. */
+  private async emitTail(prompt: string, notes: string[], started: number): Promise<void> {
+    const reply = (this.opts.reply ?? defaultReply)(prompt, notes, this.state.turns);
+
+    for (const piece of chunk(reply)) {
+      this.emit({ type: 'text_delta', text: piece });
+      await this.pause();
+      if (this.cancelled) return this.finishEarly();
+    }
+
+    this.emitUsage(prompt, reply, Date.now() - started);
+    this.emit({ type: 'message', text: reply });
+    this.state.history.push({ role: 'assistant', text: reply });
+    this.state.updatedAt = new Date().toISOString();
+    this.persist(this.state);
+    this.emit({ type: 'idle' });
+  }
+
+  private async finishEarly(): Promise<void> {
+    this.state.updatedAt = new Date().toISOString();
+    this.persist(this.state);
+    this.emit({ type: 'idle' });
+  }
+
+  private emitUsage(prompt: string, reply: string, latencyMs: number): void {
+    const systemTokens = tokensOf(this.spec.systemPrompt);
+    const firstTurn = this.state.turns <= 1;
+    const tokensCached = firstTurn ? 0 : systemTokens;
+    const historyTokens = this.state.history.reduce((n, h) => n + tokensOf(h.text), 0);
+    const tokensIn = (firstTurn ? systemTokens : 0) + tokensOf(prompt) + historyTokens;
+    const tokensOut = tokensOf(reply) + 8;
+    this.emit({
+      type: 'usage',
+      usage: {
+        model: this.state.model,
+        tokensIn,
+        tokensOut,
+        tokensCached,
+        costUsd: estimateCostUsd(this.state.model, tokensIn, tokensOut, tokensCached),
+        latencyMs,
+      },
+    });
+  }
+
+  /**
+   * The path the P0 spike exists to prove: a tool starts, the runtime suspends
+   * it on a permission ask, and nothing else happens until `decide` is called.
+   *
+   * The ask is written to disk *before* it is emitted, and synchronously. The
+   * spike SIGKILLs the process the moment it sees the event, so anything
+   * scheduled rather than flushed would be lost -- and the harness would be
+   * tested against an engine that never suspends across a crash.
+   */
+  private async runGatedTool(gate: GateSpec, prompt: string): Promise<string> {
+    const toolCallId = newId('tc');
+    this.emit({
+      type: 'tool_start',
+      toolCallId,
+      server: gate.server,
+      tool: gate.tool,
+      args: gate.args,
+    });
+    await this.pause();
+
+    if (this.state.sessionApprovals.includes(gate.kind)) {
+      // Already approved for the session -- no ask, straight through.
+      return this.completeGatedTool(gate, toolCallId, { decision: 'approve_once' });
+    }
+
+    const ask: PermissionAsk = {
+      requestId: newId('apr'),
+      kind: gate.kind,
+      intention: gate.intention,
+      target: gate.target,
+      detail: gate.detail,
+      readOnly: false,
+      canRememberForSession: true,
+      server: gate.kind === 'mcp' ? gate.server : null,
+    };
+    this.state.pending = { ask, gate, toolCallId, prompt };
+    this.state.updatedAt = new Date().toISOString();
+    this.persist(this.state);
+
+    const decision = await this.park(ask);
+    return this.completeGatedTool(gate, toolCallId, decision);
+  }
+
+  /** Emit the ask and wait for `decide` to answer it. */
+  private park(ask: PermissionAsk): Promise<PermissionDecision> {
+    return new Promise<PermissionDecision>((resolve) => {
+      this.pending.set(ask.requestId, resolve);
+      this.emit({ type: 'permission', ask });
+    });
+  }
+
+  /**
+   * Re-offer an approval this session died holding, then finish its turn.
+   *
+   * The new process never saw the original `tool_start`, so it is replayed with
+   * the same call id before the ask goes back out with the same request id.
+   */
+  private async resumeSuspendedCall(suspended: PendingAskState): Promise<void> {
+    const started = Date.now();
+    const { gate, toolCallId, ask, prompt } = suspended;
+    this.emit({
+      type: 'tool_start',
+      toolCallId,
+      server: gate.server,
+      tool: gate.tool,
+      args: gate.args,
+    });
+    const decision = await this.park(ask);
+    if (this.closed) return;
+    const note = await this.completeGatedTool(gate, toolCallId, decision);
+    if (this.cancelled) return this.finishEarly();
+    await this.emitTail(prompt, [note], started);
+  }
+
+  /**
+   * Everything after a decision: clear the suspended state, honour a
+   * "remember for this session", and end the tool call either way.
+   */
+  private async completeGatedTool(
+    gate: GateSpec,
+    toolCallId: string,
+    decision: PermissionDecision,
+  ): Promise<string> {
+    this.state.pending = null;
+    if (
+      decision.decision === 'approve_for_session' &&
+      !this.state.sessionApprovals.includes(gate.kind)
+    ) {
+      this.state.sessionApprovals.push(gate.kind);
+    }
+    this.state.updatedAt = new Date().toISOString();
+    this.persist(this.state);
+
+    const approved =
+      decision.decision === 'approve_once' || decision.decision === 'approve_for_session';
+
+    if (approved) {
+      await this.pause();
+      this.emit({
+        type: 'tool_end',
+        toolCallId,
+        ok: true,
+        result: { ok: true, target: gate.target, note: 'Mock engine: nothing actually happened.' },
+      });
+      return `I ran ${gate.tool} on ${gate.target} after you approved it.`;
+    }
+
+    const why =
+      decision.decision === 'no_user'
+        ? 'No one was available to approve it'
+        : decision.decision === 'deny'
+          ? (decision.feedback ?? 'You declined')
+          : 'You declined';
+    this.emit({
+      type: 'tool_end',
+      toolCallId,
+      ok: false,
+      result: null,
+      error: `Permission denied: ${why}`,
+    });
+    return `I did not run ${gate.tool} on ${gate.target} -- ${why.toLowerCase()}, so I stopped there.`;
+  }
+
+  private async runReadOnlyTool(tool: string, prompt: string): Promise<string> {
+    const toolCallId = newId('tc');
+    const args = { query: (prompt.split('\n')[0] ?? prompt).trim().slice(0, 80) };
+    this.emit({ type: 'tool_start', toolCallId, server: 'builtin', tool, args });
+    await this.pause();
+    this.emit({
+      type: 'tool_end',
+      toolCallId,
+      ok: true,
+      result: { matches: ['notes/draft.md', 'README.md'], truncated: false },
+    });
+    return `I used ${tool}, which is read-only, so it needed no approval.`;
+  }
+
+  private async runLocalTool(call: LocalToolCallRequest): Promise<string> {
+    const tool = this.spec.localTools.find((t) => t.name === call.name);
+    if (!tool) return `I could not find a local tool called ${call.name}.`;
+    const toolCallId = newId('tc');
+    this.emit({
+      type: 'tool_start',
+      toolCallId,
+      server: 'harness',
+      tool: tool.name,
+      args: call.args,
+    });
+    try {
+      const result = await tool.handler(call.args);
+      this.emit({ type: 'tool_end', toolCallId, ok: true, result });
+      return `I called the local tool ${tool.name}.`;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.emit({ type: 'tool_end', toolCallId, ok: false, result: null, error: message });
+      return `The local tool ${tool.name} failed: ${message}`;
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* The runtime                                                         */
+/* ------------------------------------------------------------------ */
+
+export function createMockRuntime(opts: MockRuntimeOptions = {}): AgentRuntime {
+  /** Session state, keyed by sessionId. Survives close(); not a restart. */
+  const states = new Map<string, MockSessionState>();
+  let started = false;
+
+  /**
+   * Synchronous on purpose. A suspended approval is persisted immediately
+   * before its event is emitted, and the P0 spike kills the process on that
+   * event -- an awaited write would still be in a queue when the signal lands.
+   */
+  function persist(state: MockSessionState): void {
+    states.set(state.sessionId, state);
+    const dir = opts.persistDir;
+    if (!dir) return;
+    try {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, safeFileName(state.sessionId)), JSON.stringify(state, null, 2), 'utf8');
+    } catch {
+      // Persistence is a convenience in the mock. Losing it must not fail a run.
+    }
+  }
+
+  async function load(sessionId: string): Promise<MockSessionState | null> {
+    const inMemory = states.get(sessionId);
+    if (inMemory) return inMemory;
+    const dir = opts.persistDir;
+    if (!dir) return null;
+    try {
+      const raw = await readFile(join(dir, safeFileName(sessionId)), 'utf8');
+      const parsed = parseState(raw, sessionId);
+      if (parsed) states.set(sessionId, parsed);
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  return {
+    engine: 'mock',
+
+    async start(): Promise<void> {
+      started = true;
+    },
+
+    async stop(): Promise<void> {
+      started = false;
+      for (const state of states.values()) persist(state);
+    },
+
+    async auth(): Promise<AuthStatus> {
+      return {
+        authenticated: true,
+        method: 'byok',
+        detail: 'Mock engine — no credentials required',
+      };
+    },
+
+    async models(): Promise<ModelDescriptor[]> {
+      return MODEL_CATALOG;
+    },
+
+    async startSession(spec: StartSessionSpec): Promise<RuntimeSession> {
+      started = true;
+      const sessionId = `mock_${newId('run').slice(4)}`;
+      const state = freshState(sessionId, spec);
+      persist(state);
+      return new MockSession(state, spec, opts, persist);
+    },
+
+    async resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
+      started = true;
+      const state = (await load(sessionId)) ?? freshState(sessionId, spec);
+      state.sessionId = sessionId;
+      persist(state);
+      return new MockSession(state, spec, opts, persist);
+    },
+  };
+}

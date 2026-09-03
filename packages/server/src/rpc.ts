@@ -1,0 +1,396 @@
+import {
+  ErrorCodes,
+  newId,
+  PROTOCOL_VERSION,
+  ProtocolError,
+  type AgentRuntime,
+  type Bootstrap,
+  type Id,
+  type MethodName,
+  type MethodParams,
+  type MethodResults,
+  type ThreadView,
+} from '@harness/core';
+import type { Store } from '@harness/store';
+import type { EventBus } from './bus.js';
+import type { ServerConfig } from './config.js';
+import { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';
+import type { ConnectorManager } from './connectors/manager.js';
+import type { Orchestrator } from './orchestrator.js';
+import { assertValidCron, distilRoutine, nextRunAt, type Scheduler } from './routines.js';
+import type { SecretVault } from './vault.js';
+
+/**
+ * Method dispatch.
+ *
+ * One handler per protocol method, each returning the declared result type.
+ * The map is typed against `MethodParams`/`MethodResults`, so adding a method
+ * to the protocol without implementing it here is a compile error rather than a
+ * runtime 404.
+ */
+
+export interface RpcDeps {
+  store: Store;
+  runtime: AgentRuntime;
+  bus: EventBus;
+  orchestrator: Orchestrator;
+  connectors: ConnectorManager;
+  scheduler: Scheduler;
+  vault: SecretVault;
+  config: ServerConfig;
+}
+
+type Handler<M extends MethodName> = (
+  params: MethodParams[M],
+  deps: RpcDeps,
+) => Promise<MethodResults[M]> | MethodResults[M];
+
+type HandlerMap = { [M in MethodName]: Handler<M> };
+
+/* ------------------------------------------------------------------ */
+/* Views                                                               */
+/* ------------------------------------------------------------------ */
+
+function threadView(store: Store, threadId: Id): ThreadView {
+  const thread = store.threads.require(threadId);
+  return {
+    thread,
+    messages: store.messages.listByThread(threadId),
+    runs: store.runs.listByThread(threadId),
+    steps: store.steps.listByThread(threadId),
+    toolCalls: store.toolCalls.listByThread(threadId),
+    approvals: store.approvals.listByThread(threadId),
+    artifacts: store.artifacts.listByThread(threadId),
+  };
+}
+
+async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
+  const { store, runtime, config } = deps;
+  const [auth, models] = await Promise.all([
+    runtime.auth().catch(() => ({
+      authenticated: false,
+      method: 'none' as const,
+      detail: 'The engine is not reachable.',
+    })),
+    runtime.models().catch(() => []),
+  ]);
+
+  return {
+    protocolVersion: PROTOCOL_VERSION,
+    product: {
+      id: config.product.id,
+      displayName: config.product.displayName,
+      shortName: config.product.shortName,
+      tagline: config.product.tagline,
+      accentColor: config.product.accentColor,
+    },
+    workspace: store.workspace.get(),
+    bots: store.bots.list(),
+    channels: store.channels.list(),
+    presence: store.presence(),
+    connectors: store.connectors.list(),
+    routines: store.routines.list(),
+    auth,
+    models,
+    engine: runtime.engine,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Handlers                                                            */
+/* ------------------------------------------------------------------ */
+
+export const handlers: HandlerMap = {
+  'system.bootstrap': (_p, deps) => bootstrap(deps),
+
+  'system.auth': (_p, deps) => deps.runtime.auth(),
+
+  /* ---------------- bots ---------------- */
+
+  'bot.create': (p, deps) => {
+    const name = p.name.trim();
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A bot needs a name.');
+    if (deps.store.bots.findByName(name)) {
+      throw new ProtocolError(ErrorCodes.CONFLICT, `There is already a bot called ${name}.`);
+    }
+    const bot = deps.store.bots.create({
+      name,
+      avatar: p.avatar || monogram(name),
+      role: p.role ?? '',
+      systemPrompt: p.systemPrompt ?? '',
+      ...(p.approvalPolicy ? { approvalPolicy: p.approvalPolicy } : {}),
+      ...(p.connectorIds ? { connectorIds: p.connectorIds } : {}),
+    });
+    // Every bot gets a DM immediately, so the rail is never a dead end.
+    deps.store.channels.dmFor(bot.id, bot.name);
+    deps.bus.emit('bot.updated', { bot });
+    deps.bus.emit('presence.updated', { presence: deps.store.presence() });
+    return bot;
+  },
+
+  'bot.update': (p, deps) => {
+    const bot = deps.store.bots.update(p.botId, p.patch);
+    deps.bus.emit('bot.updated', { bot });
+    deps.bus.emit('presence.updated', { presence: deps.store.presence() });
+    return bot;
+  },
+
+  'bot.archive': (p, deps) => {
+    deps.store.bots.archive(p.botId);
+    const bot = deps.store.bots.get(p.botId);
+    if (bot) deps.bus.emit('bot.updated', { bot });
+    deps.bus.emit('presence.updated', { presence: deps.store.presence() });
+    return { ok: true };
+  },
+
+  /* ---------------- channels ---------------- */
+
+  'channel.create': (p, deps) => {
+    const name = p.name.trim().replace(/^#/, '');
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A channel needs a name.');
+    const channel = deps.store.channels.create({
+      kind: 'channel',
+      name,
+      memberBotIds: p.memberBotIds,
+    });
+    return channel;
+  },
+
+  'channel.update': (p, deps) => deps.store.channels.setMembers(p.channelId, p.memberBotIds),
+
+  /* ---------------- threads ---------------- */
+
+  'thread.list': (p, deps) => deps.store.threads.listByChannel(p.channelId),
+
+  'thread.get': (p, deps) => threadView(deps.store, p.threadId),
+
+  'thread.create': (p, deps) => {
+    const channel = deps.store.channels.require(p.channelId);
+    if (channel.kind === 'channel' && !channel.memberBotIds.includes(p.botId)) {
+      throw new ProtocolError(
+        ErrorCodes.BAD_REQUEST,
+        'That bot is not a member of this channel.',
+      );
+    }
+    const thread = deps.store.threads.create({
+      channelId: p.channelId,
+      botId: p.botId,
+      ...(p.title ? { title: p.title } : {}),
+    });
+    deps.bus.emit('thread.updated', { thread });
+    return thread;
+  },
+
+  'thread.archive': (p, deps) => {
+    deps.store.threads.archive(p.threadId);
+    return { ok: true };
+  },
+
+  /* ---------------- messages ---------------- */
+
+  'message.send': async (p, deps) => {
+    const body = p.body.trim();
+    if (!body) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Nothing to send.');
+
+    const thread = deps.store.threads.require(p.threadId);
+    const channel = deps.store.channels.require(thread.channelId);
+
+    // In a channel, an @mention picks the bot; in a DM the thread owns one.
+    const botId = p.botId ?? resolveMention(deps, body, channel.memberBotIds) ?? thread.botId;
+
+    const message = deps.store.messages.create({
+      threadId: p.threadId,
+      authorKind: 'human',
+      authorId: 'user',
+      bodyMd: body,
+    });
+    deps.bus.emit('message.created', { message });
+    deps.store.threads.touch(p.threadId);
+
+    const { runId, messageId } = await deps.orchestrator.startRun({
+      threadId: p.threadId,
+      botId,
+      prompt: body,
+    });
+
+    const botMessage = deps.store.messages.get(messageId);
+    if (!botMessage) {
+      throw new ProtocolError(ErrorCodes.INTERNAL, 'The run started without a message to fill.');
+    }
+    return { message, botMessage, runId };
+  },
+
+  /* ---------------- runs ---------------- */
+
+  'run.get': (p, deps) => ({
+    run: deps.store.runs.require(p.runId),
+    steps: deps.store.steps.listByRun(p.runId),
+    toolCalls: deps.store.toolCalls.listByRun(p.runId),
+  }),
+
+  'run.interrupt': async (p, deps) => {
+    await deps.orchestrator.interrupt(p.runId);
+    return { ok: true };
+  },
+
+  'run.resumeFromStep': async (p, deps) =>
+    deps.orchestrator.resumeFromStep(p.runId, p.stepId, p.correction),
+
+  /* ---------------- approvals ---------------- */
+
+  'approval.list': (_p, deps) => deps.store.approvals.listPending(),
+
+  'approval.decide': async (p, deps) => {
+    await deps.orchestrator.decideApproval(p.approvalId, p.decision, p.feedback);
+    return { ok: true };
+  },
+
+  /* ---------------- connectors ---------------- */
+
+  'connector.list': (_p, deps) => deps.store.connectors.list(),
+
+  'connector.catalog': () => CONNECTOR_CATALOG,
+
+  'connector.add': (p, deps) => {
+    const entry = catalogEntry(p.kind);
+    if (!entry) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown connector "${p.kind}".`);
+
+    // Trust the catalog, not the client, about which fields are secret. The
+    // client proposes the split; we re-derive it, so a mislabelled field cannot
+    // put a token in the database.
+    const secretKeys = new Set(entry.fields.filter((f) => f.secret).map((f) => f.key));
+    const config: Record<string, unknown> = {};
+    const secrets: Record<string, string> = {};
+    for (const [key, value] of Object.entries({ ...p.config, ...(p.secrets ?? {}) })) {
+      if (secretKeys.has(key)) secrets[key] = String(value ?? '');
+      else config[key] = value;
+    }
+
+    for (const field of entry.fields) {
+      if (!field.required) continue;
+      const present = field.secret ? Boolean(secrets[field.key]) : Boolean(config[field.key]);
+      if (!present) {
+        throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${field.label} is required.`);
+      }
+    }
+
+    const credentialRef = Object.keys(secrets).length > 0 ? newId('con') : null;
+    if (credentialRef) deps.vault.put(credentialRef, secrets);
+
+    const connector = deps.store.connectors.create({
+      kind: p.kind,
+      label: p.label?.trim() || entry.label,
+      transport: entry.transport,
+      config,
+      credentialRef,
+    });
+
+    const test = deps.connectors.test(connector.id);
+    const settled = deps.store.connectors.require(connector.id);
+    deps.bus.emit('connector.updated', { connector: settled });
+    if (!test.ok) {
+      deps.bus.emit('notice', { level: 'warn', message: `${settled.label}: ${test.message}` });
+    }
+    return settled;
+  },
+
+  'connector.remove': (p, deps) => {
+    const connector = deps.store.connectors.require(p.connectorId);
+    if (connector.credentialRef) deps.vault.remove(connector.credentialRef);
+    // Detach it from every bot, or a bot keeps pointing at a connector that
+    // no longer exists and silently starts without it on every run.
+    for (const bot of deps.store.bots.list({ includeArchived: true })) {
+      if (!bot.connectorIds.includes(p.connectorId)) continue;
+      const updated = deps.store.bots.update(bot.id, {
+        connectorIds: bot.connectorIds.filter((id) => id !== p.connectorId),
+      });
+      deps.bus.emit('bot.updated', { bot: updated });
+    }
+    deps.store.connectors.remove(p.connectorId);
+    return { ok: true };
+  },
+
+  'connector.test': (p, deps) => {
+    const result = deps.connectors.test(p.connectorId);
+    deps.bus.emit('connector.updated', {
+      connector: deps.store.connectors.require(p.connectorId),
+    });
+    return result;
+  },
+
+  /* ---------------- routines ---------------- */
+
+  'routine.list': (_p, deps) => deps.store.routines.list(),
+
+  'routine.saveFromThread': (p, deps) => {
+    const name = p.name.trim();
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A routine needs a name.');
+    const routine = distilRoutine(deps.store, p.threadId, name, p.scheduleCron ?? null);
+    const armed = routine.scheduleCron
+      ? deps.store.routines.update(routine.id, { nextRunAt: nextRunAt(routine.scheduleCron) })
+      : routine;
+    deps.bus.emit('routine.updated', { routine: armed });
+    return armed;
+  },
+
+  'routine.update': (p, deps) => {
+    if (p.patch.scheduleCron) assertValidCron(p.patch.scheduleCron);
+    const patch = { ...p.patch };
+    // Re-arm whenever the schedule or the enabled flag moves, so a routine
+    // never sits on a next-run time computed from an old expression.
+    if ('scheduleCron' in patch || 'enabled' in patch) {
+      const current = deps.store.routines.require(p.routineId);
+      const cron = patch.scheduleCron ?? current.scheduleCron;
+      const enabled = patch.enabled ?? current.enabled;
+      patch.nextRunAt = enabled && cron ? nextRunAt(cron) : null;
+    }
+    const routine = deps.store.routines.update(p.routineId, patch);
+    deps.bus.emit('routine.updated', { routine });
+    return routine;
+  },
+
+  'routine.run': (p, deps) => deps.scheduler.run(p.routineId, { unattended: false }),
+
+  'routine.remove': (p, deps) => {
+    deps.store.routines.remove(p.routineId);
+    return { ok: true };
+  },
+
+  /* ---------------- workspace ---------------- */
+
+  'workspace.update': (p, deps) => deps.store.workspace.update(p.patch),
+
+  'spend.summary': (_p, deps) => deps.store.spendSummary(),
+};
+
+export async function dispatch(
+  method: string,
+  params: unknown,
+  deps: RpcDeps,
+): Promise<unknown> {
+  const handler = (handlers as Record<string, Handler<MethodName> | undefined>)[method];
+  if (!handler) {
+    throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown method "${method}".`);
+  }
+  return handler((params ?? {}) as MethodParams[MethodName], deps);
+}
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+function monogram(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const first = parts[0]?.[0] ?? '?';
+  const second = parts[1]?.[0] ?? parts[0]?.[1] ?? '';
+  return (first + second).toUpperCase();
+}
+
+/** `@Name` at the start of a channel message picks the bot. */
+function resolveMention(deps: RpcDeps, body: string, memberBotIds: Id[]): Id | null {
+  const match = /^@([\w-]+)/.exec(body.trim());
+  if (!match?.[1]) return null;
+  const bot = deps.store.bots.findByName(match[1]);
+  if (!bot) return null;
+  return memberBotIds.length === 0 || memberBotIds.includes(bot.id) ? bot.id : null;
+}

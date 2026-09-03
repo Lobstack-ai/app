@@ -1,0 +1,247 @@
+/*
+ * The approval card. The other element allowed to lift.
+ *
+ * It is the only place in the product where a person is being asked to take
+ * responsibility for something, so it gets the strongest border in the app and
+ * the only three buttons that sit side by side.
+ */
+
+.apr {
+  margin-top: var(--sp-5);
+  margin-left: calc(24px + var(--sp-5));
+  padding: var(--sp-5) var(--sp-6) var(--sp-6);
+  border: 1px solid color-mix(in srgb, var(--presence-needs-you) 45%, var(--border));
+  border-left-width: 3px;
+  border-left-color: var(--presence-needs-you);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-lift);
+}
+
+.apr__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-4);
+}
+
+.apr__kind {
+  font-size: var(--fs-11);
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.apr__server {
+  font-size: var(--fs-11);
+  color: var(--text-faint);
+}
+
+.apr__context {
+  font-size: var(--fs-11);
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: var(--border-strong);
+  border-radius: var(--r-sm);
+}
+
+.apr__context:hover {
+  color: var(--text);
+}
+
+.apr__when {
+  margin-left: auto;
+  font-size: var(--fs-11);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.apr__intent {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  letter-spacing: -0.005em;
+  max-width: 68ch;
+}
+
+.apr__target {
+  margin: 0 0 var(--sp-5);
+  font-size: var(--fs-11);
+  color: var(--text-muted);
+}
+
+.apr__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin-top: var(--sp-6);
+}
+
+.apr__deny {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin-top: var(--sp-6);
+}
+
+.apr__deny .field {
+  flex: 1;
+  height: 30px;
+  padding: 0 var(--sp-5);
+}
+
+/* ---------------------------------------------------------------- */
+/* Resolved                                                          */
+/* ---------------------------------------------------------------- */
+
+.apr--resolved {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin-top: var(--sp-4);
+  margin-left: calc(24px + var(--sp-5));
+  padding: var(--sp-3) var(--sp-5);
+  border: 1px solid var(--border-quiet);
+  border-left-width: 1px;
+  border-radius: var(--r-md);
+  background: var(--surface-quiet);
+  box-shadow: none;
+  font-size: var(--fs-12);
+  color: var(--text-muted);
+}
+
+.apr__mark {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-pill);
+  flex: none;
+}
+
+.apr__mark--granted {
+  color: var(--ok);
+}
+
+.apr__mark--denied,
+.apr__mark--expired {
+  color: var(--danger);
+}
+
+.apr__resolved-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- */
+/* Detail renderers                                                  */
+/* ---------------------------------------------------------------- */
+
+.diff {
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  overflow: auto;
+  max-height: 320px;
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  line-height: 1.65;
+}
+
+.diff__line {
+  display: flex;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-4) 0 0;
+  white-space: pre;
+}
+
+.diff__gutter {
+  width: 16px;
+  text-align: center;
+  flex: none;
+  color: var(--text-faint);
+  user-select: none;
+}
+
+.diff__ctx {
+  color: var(--text-muted);
+}
+
+.diff__add {
+  background: var(--add-bg);
+  color: var(--add-text);
+}
+
+.diff__del {
+  background: var(--del-bg);
+  color: var(--del-text);
+}
+
+.diff__file {
+  color: var(--text-faint);
+  background: var(--surface-quiet);
+}
+
+.diff__hunk {
+  color: var(--info);
+  background: var(--surface-quiet);
+}
+
+.cmd {
+  display: flex;
+  gap: var(--sp-4);
+  margin: 0;
+  padding: var(--sp-5);
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--text);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.cmd__prompt {
+  color: var(--accent);
+  user-select: none;
+}
+
+.apr__payload {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
+}
+
+.args {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  font-size: var(--fs-11);
+}
+
+.args tr + tr {
+  border-top: 1px solid var(--border-quiet);
+}
+
+.args th {
+  width: 30%;
+  padding: var(--sp-3) var(--sp-5);
+  text-align: left;
+  font-weight: 500;
+  color: var(--text-faint);
+  background: var(--surface-quiet);
+  vertical-align: top;
+}
+
+.args td {
+  padding: var(--sp-3) var(--sp-5);
+  color: var(--text);
+  word-break: break-word;
+}

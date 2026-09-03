@@ -1,0 +1,21 @@
+{
+  "pending": null,
+  "sessionId": "mock_e4874813948b45efb2c8",
+  "threadId": "th_spike",
+  "botId": "bot_spike",
+  "model": "claude-sonnet-5",
+  "turns": 1,
+  "sessionApprovals": [],
+  "history": [
+    {
+      "role": "user",
+      "text": "Write a summary of this week to notes.md. You will need to write the file."
+    },
+    {
+      "role": "assistant",
+      "text": "Mock engine, turn 1. You asked: \"Write a summary of this week to notes.md. You will need to write the file.\". I ran str_replace_editor on notes/draft.md after you approved it. No real model was called and nothing outside this process changed."
+    }
+  ],
+  "createdAt": "2026-09-03T21:34:03.061Z",
+  "updatedAt": "2026-09-03T21:34:03.949Z"
+}
