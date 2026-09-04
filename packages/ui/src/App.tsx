@@ -67,7 +67,7 @@ function MobileBar({ onMenu }: { onMenu: () => void }): JSX.Element {
       </button>
       <span className="mbar__title">{label}</span>
       {pending > 0 ? (
-        <span className="badge badge--loud" title={`${pending} waiting on you`}>
+        <span className="badge" title={`${pending} waiting on you`}>
           {pending}
         </span>
       ) : null}
@@ -104,10 +104,10 @@ export function App(): JSX.Element {
       <div className="app app--booting">
         <div className="boot">
           <span className="boot__mark" />
-          <p className="boot__text mono">
+          <p className="boot__text">
             {state.status === 'failed'
-              ? 'daemon unreachable — start it, then retry'
-              : 'connecting…'}
+              ? 'Can’t reach the daemon. Start it, then retry.'
+              : 'Connecting…'}
           </p>
           {state.status === 'failed' ? (
             <button type="button" className="btn" onClick={() => actions.transport.retry()}>

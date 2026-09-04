@@ -1,48 +1,50 @@
 /*
- * The composer. The second and last element with elevation, because it is the
+ * The composer. The second and last thing with elevation, because it is the
  * other place the product asks you to act.
+ *
+ * The send button lives inside the box rather than on a bar below it, and it is
+ * nearly invisible until there is something to send. The keyboard hint only
+ * appears while the box has focus -- it is a reminder, not an announcement.
  */
 
 .composer {
   position: relative;
   flex: none;
-  padding: var(--sp-5) var(--sp-7) var(--sp-6);
-  border-top: 1px solid var(--border);
+  padding: var(--s-2) var(--s-6) var(--s-4);
   background: var(--bg);
 }
 
 .composer__box {
-  max-width: 980px;
+  position: relative;
+  max-width: var(--measure);
   margin: 0 auto;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-lift);
-  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--dur-fast) var(--ease);
 }
 
 .composer__box:focus-within {
-  border-color: var(--accent-key);
-  box-shadow: var(--shadow-lift), 0 0 0 1px var(--accent-key);
+  border-color: var(--accent-line);
 }
 
 .composer__box.is-blocked {
   background: var(--surface-quiet);
-  border-color: var(--border);
   box-shadow: none;
 }
 
 .composer__input {
   display: block;
   width: 100%;
-  min-height: 38px;
-  max-height: 138px;
-  padding: var(--sp-4) var(--sp-5) var(--sp-2);
+  min-height: 52px;
+  max-height: 168px;
+  padding: var(--s-4) var(--s-12) var(--s-4) var(--s-4);
   border: none;
   background: none;
   color: var(--text);
-  font-size: var(--fs-14);
-  line-height: 20px;
+  font-size: var(--t-body);
+  line-height: 25px;
   resize: none;
   outline: none;
 }
@@ -51,31 +53,54 @@
   color: var(--text-faint);
 }
 
-.composer__foot {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-5);
-  padding: 0 var(--sp-4) var(--sp-4) var(--sp-5);
+.composer__send {
+  position: absolute;
+  right: var(--s-2);
+  bottom: var(--s-2);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-faint);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    opacity var(--dur-fast) var(--ease);
 }
 
+.composer__send:not(:disabled) {
+  background: var(--accent-key);
+  color: var(--accent-ink);
+}
+
+.composer__send:not(:disabled):hover {
+  background: var(--accent-hover);
+}
+
+.composer__send:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+/* Present while you are typing, gone the moment you are not. */
 .composer__hint {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-12);
-  letter-spacing: var(--track-mono);
+  max-width: var(--measure);
+  margin: var(--s-2) auto 0;
+  font-size: var(--t-xs);
   color: var(--text-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.composer:focus-within .composer__hint {
+  opacity: 1;
 }
 
 .composer__blocked {
-  max-width: 980px;
-  margin: var(--sp-4) auto 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-12);
-  line-height: 1.45;
+  max-width: var(--measure);
+  margin: var(--s-2) auto 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
   color: var(--warn);
 }
 
@@ -85,15 +110,14 @@
 
 .mentions {
   position: absolute;
-  bottom: calc(100% - var(--sp-4));
+  bottom: calc(100% - var(--s-3));
   left: 50%;
   transform: translateX(-50%);
-  width: min(420px, calc(100% - var(--sp-9)));
+  width: min(420px, calc(100% - var(--s-10)));
   margin: 0;
-  padding: var(--sp-2);
+  padding: var(--s-1);
   list-style: none;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-2);
+  border-radius: var(--r-lg);
   background: var(--surface-raised);
   box-shadow: var(--shadow-pop);
   z-index: 20;
@@ -102,13 +126,13 @@
 .mentions__row {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
+  gap: var(--s-3);
   width: 100%;
-  height: 26px;
-  padding: 0 var(--sp-3);
-  border-radius: var(--r-1);
+  height: 38px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-md);
   text-align: left;
-  font-size: var(--fs-13);
+  font-size: var(--t-ui);
 }
 
 .mentions__row.is-active,
@@ -117,15 +141,14 @@
 }
 
 .mentions__name {
-  font-weight: 500;
+  font-weight: var(--w-medium);
   flex: none;
 }
 
 .mentions__role {
   min-width: 0;
   color: var(--text-faint);
-  font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--t-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -137,21 +160,21 @@
 
 @media (max-width: 760px) {
   .composer {
-    padding: var(--sp-4) var(--sp-4);
-    padding-bottom: max(var(--sp-4), env(safe-area-inset-bottom));
+    padding: var(--s-2) var(--s-4) var(--s-3);
+    padding-bottom: max(var(--s-3), env(safe-area-inset-bottom));
   }
 
   .composer__input {
-    font-size: var(--fs-16); /* iOS zooms the page for anything smaller. */
-    padding: var(--sp-4);
+    font-size: 16px; /* iOS zooms the page for anything smaller. */
+    padding: var(--s-3) var(--s-12) var(--s-3) var(--s-3);
   }
 
   .composer__hint {
     display: none;
   }
 
-  .composer__foot {
-    padding: 0 var(--sp-3) var(--sp-3);
-    justify-content: flex-end;
+  .composer__send {
+    width: 36px;
+    height: 36px;
   }
 }

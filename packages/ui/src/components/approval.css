@@ -1,121 +1,138 @@
 /*
  * The approval card.
  *
- * One of exactly two elements in the product allowed to lift off the page (the
+ * One of exactly two things in the product allowed to lift off the page (the
  * composer is the other), because it is the only place where a person is being
- * asked to take responsibility for something. Everything else is a rule.
+ * asked to take responsibility for something. It gets a raised surface, a soft
+ * radius, a real shadow and room to breathe -- and it is the only card in the
+ * product, which is what makes it read as a moment rather than as furniture.
  */
 
 .apr {
-  margin-top: var(--sp-5);
-  margin-left: calc(var(--gutter) + var(--sp-5));
-  padding: var(--sp-5) var(--sp-6) var(--sp-6);
-  border: 1px solid var(--border-strong);
-  border-left: 2px solid var(--warn);
-  border-radius: var(--r-2);
+  margin-top: var(--s-4);
+  padding: var(--s-5);
+  border-radius: var(--r-lg);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-lift);
+  /* The shadow alone is not enough in the light theme, where a raised surface
+     and the page are both white. The hairline ring is what makes it an object. */
+  box-shadow: var(--shadow-md), 0 0 0 1px var(--border);
+  max-width: var(--measure);
 }
 
 .apr__head {
   display: flex;
-  align-items: center;
-  gap: var(--sp-5);
-  height: 18px;
-  margin-bottom: var(--sp-5);
+  align-items: baseline;
+  gap: var(--s-3);
+}
+
+/* Amber, and never alone: the sentence beside it says the same thing. */
+.apr__dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 1px;
+  border-radius: var(--r-full);
+  background: var(--warn);
+  flex: none;
+  align-self: center;
+}
+
+.apr__intent {
+  margin: 0;
+  font-size: var(--t-lg);
+  font-weight: var(--w-semi);
+  line-height: var(--lh-tight);
+  letter-spacing: -0.012em;
+  color: var(--text);
+}
+
+/* The thing being acted on. A path or a tool name is code, so it is mono. */
+.apr__target {
+  margin: var(--s-2) 0 0;
+  padding-left: calc(8px + var(--s-3));
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
-  letter-spacing: var(--track-mono);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
-.apr__kind {
+.apr__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: var(--s-2) 0 var(--s-4);
+  padding-left: calc(8px + var(--s-3));
+  font-size: var(--t-sm);
   color: var(--text-faint);
-  text-transform: uppercase;
-  letter-spacing: var(--track-label);
 }
 
-.apr__server {
-  color: var(--text-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* A middot between the plain facts, drawn rather than typed. */
+.apr__meta > span + span:not(.chip)::before {
+  content: '·';
+  margin-right: var(--s-2);
 }
 
 .apr__context {
-  font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--t-sm);
   color: var(--text-muted);
   text-decoration: underline;
   text-underline-offset: 2px;
   text-decoration-color: var(--border-strong);
-  border-radius: var(--r-1);
+  border-radius: var(--r-sm);
 }
 
 .apr__context:hover {
   color: var(--accent-key);
 }
 
-.apr__when {
-  margin-left: auto;
-  color: var(--text-faint);
-  white-space: nowrap;
-}
-
-.apr__intent {
-  margin: 0 0 var(--sp-2);
-  font-size: var(--fs-20);
-  font-weight: 600;
-  line-height: var(--lh-tight);
-  letter-spacing: -0.012em;
-  max-width: 66ch;
-}
-
-.apr__target {
-  margin: 0 0 var(--sp-5);
-  font-family: var(--font-mono);
-  font-size: var(--fs-12);
-  letter-spacing: var(--track-mono);
-  color: var(--accent-key);
-  overflow-wrap: anywhere;
-}
-
 .apr__actions {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
-  margin-top: var(--sp-6);
+  gap: var(--s-2);
+  margin-top: var(--s-5);
+}
+
+.apr__actions-gap {
+  flex: 1;
+  min-width: var(--s-4);
 }
 
 .apr__deny {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
-  margin-top: var(--sp-6);
+  gap: var(--s-2);
+  margin-top: var(--s-5);
 }
 
 .apr__deny .field {
   flex: 1;
   min-width: 0;
-  height: 30px;
-  padding: 0 var(--sp-5);
+  height: 36px;
+  padding: 0 var(--s-3);
 }
 
 /* ---------------------------------------------------------------- */
-/* Resolved: a single line in the log, with no weight at all          */
+/* Resolved: one muted line, and no weight at all                    */
 /* ---------------------------------------------------------------- */
 
 .apr--resolved {
   display: flex;
-  align-items: center;
-  gap: var(--sp-5);
-  margin-top: var(--sp-3);
-  margin-left: calc(var(--gutter) + var(--sp-5));
-  padding: var(--sp-2) var(--sp-5);
-  border-left: 1px solid var(--border);
-  background: var(--surface-quiet);
-  font-size: var(--fs-13);
+  align-items: baseline;
+  gap: var(--s-2);
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  max-width: var(--measure);
+}
+
+.apr__verb {
+  flex: none;
+  font-weight: var(--w-medium);
   color: var(--text-muted);
-  min-height: 24px;
+}
+
+.apr--denied .apr__verb {
+  color: var(--danger);
 }
 
 .apr__resolved-text {
@@ -125,31 +142,42 @@
   white-space: nowrap;
 }
 
+.apr__remembered {
+  flex: none;
+}
+
+.apr__when {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
 /* ---------------------------------------------------------------- */
-/* Detail renderers                                                  */
+/* Evidence                                                          */
 /* ---------------------------------------------------------------- */
 
 .diff {
-  border: 1px solid var(--border-quiet);
-  border-radius: var(--r-1);
+  border-radius: var(--r-md);
   overflow: auto;
   max-height: 320px;
   background: var(--surface-sunken);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: var(--fs-12);
-  line-height: 1.6;
+  font-size: var(--t-sm);
+  line-height: 1.65;
+  padding: var(--s-2) 0;
 }
 
 .diff__line {
   display: flex;
-  gap: var(--sp-3);
-  padding: 0 var(--sp-4) 0 0;
+  gap: var(--s-2);
+  padding: 0 var(--s-3) 0 0;
   white-space: pre;
+  color: var(--text);
 }
 
 .diff__gutter {
-  width: 18px;
+  width: 20px;
   text-align: center;
   flex: none;
   color: var(--text-faint);
@@ -161,38 +189,36 @@
 }
 
 .diff__add {
-  background: var(--add-bg);
-  color: var(--add-text);
+  background: var(--diff-add);
+}
+
+.diff__add .diff__gutter {
+  color: var(--diff-add-ink);
 }
 
 .diff__del {
-  background: var(--del-bg);
-  color: var(--del-text);
+  background: var(--diff-del);
 }
 
-.diff__file {
-  color: var(--text-faint);
-  background: var(--surface-quiet);
+.diff__del .diff__gutter {
+  color: var(--diff-del-ink);
 }
 
+.diff__file,
 .diff__hunk {
   color: var(--text-faint);
-  background: var(--surface-quiet);
-  border-top: 1px solid var(--border-quiet);
-  border-bottom: 1px solid var(--border-quiet);
 }
 
 .cmd {
   display: flex;
-  gap: var(--sp-4);
+  gap: var(--s-3);
   margin: 0;
-  padding: var(--sp-4) var(--sp-5);
-  border: 1px solid var(--border-quiet);
-  border-left: 2px solid var(--accent-line);
-  border-radius: var(--r-1);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
   background: var(--surface-sunken);
   font-family: var(--font-mono);
-  font-size: var(--fs-13);
+  font-size: var(--t-sm);
+  line-height: 1.6;
   color: var(--text);
   overflow-x: auto;
   white-space: pre;
@@ -206,69 +232,55 @@
 .apr__payload {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
-  margin-top: var(--sp-4);
+  gap: var(--s-1);
+  margin-top: var(--s-3);
 }
 
+/*
+ * A key/value list that happens to be a table. Keys are sans and quiet; the
+ * values are the code, so the values are the mono.
+ */
 .args {
   width: 100%;
   border-collapse: collapse;
-  border: 1px solid var(--border-quiet);
-  font-family: var(--font-mono);
-  font-size: var(--fs-12);
-  letter-spacing: var(--track-mono);
-}
-
-.args tr + tr {
-  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-sm);
+  text-align: left;
 }
 
 .args th {
   width: 30%;
-  padding: var(--sp-2) var(--sp-4);
-  text-align: left;
-  font-weight: 400;
+  padding: var(--s-2) var(--s-3) var(--s-2) 0;
+  font-weight: var(--w-normal);
   color: var(--text-faint);
-  background: var(--surface-quiet);
   vertical-align: top;
   white-space: nowrap;
 }
 
 .args td {
-  padding: var(--sp-2) var(--sp-4);
+  padding: var(--s-2) 0;
+  font-family: var(--font-mono);
   color: var(--text);
   word-break: break-word;
 }
 
 /* ---------------------------------------------------------------- */
-/* Phone: this is the one thing people will do from their pocket      */
+/* Phone: this is the one thing people will do from their pocket     */
 /* ---------------------------------------------------------------- */
 
 @media (max-width: 760px) {
   .apr {
-    margin-left: 0;
-    padding: var(--sp-5);
-  }
-
-  .apr__head {
-    height: auto;
-    flex-wrap: wrap;
-    gap: var(--sp-4);
-  }
-
-  .apr__when {
-    margin-left: 0;
+    padding: var(--s-4);
   }
 
   .apr__intent {
-    font-size: var(--fs-16);
+    font-size: var(--t-body);
   }
 
   .apr__actions,
   .apr__deny {
     flex-direction: column;
     align-items: stretch;
-    gap: var(--sp-3);
+    gap: var(--s-2);
   }
 
   .apr__actions .btn,
@@ -276,11 +288,22 @@
     width: 100%;
   }
 
+  /* Deny keeps its distance from the two ways of saying yes. */
+  .apr__actions-gap {
+    flex: none;
+    min-width: 0;
+    height: var(--s-2);
+  }
+
   .apr__deny .field {
-    height: 38px;
+    height: 44px;
   }
 
   .apr--resolved {
+    flex-wrap: wrap;
+  }
+
+  .apr__when {
     margin-left: 0;
   }
 

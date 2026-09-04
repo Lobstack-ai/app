@@ -1,26 +1,24 @@
 .toasts {
   position: absolute;
-  right: var(--sp-6);
-  bottom: var(--sp-6);
+  right: var(--s-5);
+  bottom: var(--s-5);
   z-index: 60;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
-  width: min(400px, calc(100% - var(--sp-8)));
+  gap: var(--s-2);
+  width: min(400px, calc(100% - var(--s-10)));
   pointer-events: none;
 }
 
 .toast {
   display: flex;
   align-items: flex-start;
-  gap: var(--sp-4);
-  padding: var(--sp-4) var(--sp-4) var(--sp-4) var(--sp-5);
-  border: 1px solid var(--border-strong);
-  border-left: 2px solid var(--text-faint);
-  border-radius: var(--r-1);
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4);
+  border-radius: var(--r-lg);
   background: var(--surface-raised);
   box-shadow: var(--shadow-pop);
-  font-size: var(--fs-13);
+  font-size: var(--t-ui);
   color: var(--text);
   pointer-events: auto;
   animation: toast-in var(--dur) var(--ease);
@@ -29,23 +27,11 @@
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(6px);
   }
 }
 
-.toast--warn {
-  border-left-color: var(--warn);
-}
-
-.toast--error {
-  border-left-color: var(--danger);
-}
-
-.toast__icon {
-  display: grid;
-  place-items: center;
-  height: 18px;
-  flex: none;
+.toast--warn .toast__icon {
   color: var(--warn);
 }
 
@@ -53,19 +39,27 @@
   color: var(--danger);
 }
 
+.toast__icon {
+  display: grid;
+  place-items: center;
+  height: 20px;
+  flex: none;
+  color: var(--warn);
+}
+
 .toast__text {
   flex: 1;
   min-width: 0;
-  line-height: 1.45;
+  line-height: var(--lh-ui);
   overflow-wrap: anywhere;
 }
 
 .toast__close {
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--r-1);
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-sm);
   color: var(--text-faint);
   flex: none;
 }
@@ -77,9 +71,14 @@
 
 @media (max-width: 760px) {
   .toasts {
-    right: var(--sp-4);
-    left: var(--sp-4);
-    bottom: var(--sp-4);
+    right: var(--s-3);
+    left: var(--s-3);
+    bottom: var(--s-3);
     width: auto;
+  }
+
+  .toast__close {
+    width: 32px;
+    height: 32px;
   }
 }

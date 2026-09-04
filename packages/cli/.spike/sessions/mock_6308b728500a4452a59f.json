@@ -1,6 +1,6 @@
 {
   "pending": null,
-  "sessionId": "mock_7468d802db7347f3a020",
+  "sessionId": "mock_6308b728500a4452a59f",
   "threadId": "th_spike",
   "botId": "bot_spike",
   "model": "claude-sonnet-5",
@@ -16,6 +16,6 @@
       "text": "Mock engine, turn 1. You asked: \"Write a summary of this week to notes.md. You will need to write the file.\". I ran str_replace_editor on notes/draft.md after you approved it. No real model was called and nothing outside this process changed."
     }
   ],
-  "createdAt": "2026-09-03T23:43:26.621Z",
-  "updatedAt": "2026-09-03T23:43:27.497Z"
+  "createdAt": "2026-09-04T00:24:05.003Z",
+  "updatedAt": "2026-09-04T00:24:05.859Z"
 }

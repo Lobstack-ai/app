@@ -41,7 +41,7 @@ export function Settings(): JSX.Element {
           <label className="stack">
             <span className="label">Shared knowledge</span>
             <textarea
-              className="field field--mono"
+              className="field"
               rows={12}
               value={knowledge}
               onChange={(e) => setKnowledge(e.target.value)}
@@ -100,30 +100,30 @@ export function Settings(): JSX.Element {
           <table className="args">
             <tbody>
               <tr>
-                <th scope="row" className="mono">
+                <th scope="row">
                   engine
                 </th>
-                <td className="mono">{state.engine || 'unknown'}</td>
+                <td>{state.engine || 'unknown'}</td>
               </tr>
               <tr>
-                <th scope="row" className="mono">
+                <th scope="row">
                   auth
                 </th>
-                <td className="mono">
+                <td>
                   {state.auth?.authenticated ? 'signed in' : 'not signed in'} · {state.auth?.method}
                 </td>
               </tr>
               <tr>
-                <th scope="row" className="mono">
+                <th scope="row">
                   detail
                 </th>
-                <td className="mono">{state.auth?.detail ?? ''}</td>
+                <td>{state.auth?.detail ?? ''}</td>
               </tr>
               <tr>
-                <th scope="row" className="mono">
+                <th scope="row">
                   daemon
                 </th>
-                <td className="mono">{actions.transport.status()}</td>
+                <td>{actions.transport.status()}</td>
               </tr>
             </tbody>
           </table>

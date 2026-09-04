@@ -1,0 +1,48 @@
+/*
+ * Self-hosted type.
+ *
+ * The whole design rests on these two faces, so they are not fetched from a
+ * third party at runtime. A container with no egress, an office behind a proxy,
+ * or a plane all render the product as designed rather than falling back to
+ * system-ui and losing the thing that makes it look considered.
+ *
+ * Latin subsets only: the interface is English, and shipping the full unicode
+ * ranges would be roughly ten times the weight for glyphs nothing draws.
+ * `font-display: swap` shows the fallback immediately rather than flashing
+ * invisible text, and the fallback stacks in tokens.css are real faces, so the
+ * pre-swap frame is still legible.
+ */
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  /* Variable: one file covers every weight the design uses. */
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/inter-latin.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-400.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-500.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}

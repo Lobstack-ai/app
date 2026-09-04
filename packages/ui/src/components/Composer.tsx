@@ -3,9 +3,10 @@ import type { Bot, Channel } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById, channelById, presenceFor } from '../state/store.js';
 import { Avatar } from './Rail.js';
+import { ArrowUp } from './Icon.js';
 import './composer.css';
 
-const LINE_HEIGHT = 20;
+const LINE_HEIGHT = 25;
 const MAX_LINES = 6;
 
 /** Why the composer is off, in the user's terms, or null when it is on. */
@@ -142,7 +143,7 @@ export function Composer(): JSX.Element {
                   pick(candidate);
                 }}
               >
-                <Avatar label={candidate.avatar} size={20} />
+                <Avatar label={candidate.avatar} size={24} />
                 <span className="mentions__name">{candidate.name}</span>
                 <span className="mentions__role">{candidate.role}</span>
               </button>
@@ -163,20 +164,22 @@ export function Composer(): JSX.Element {
           onKeyDown={onKeyDown}
           aria-label="Message"
         />
-        <div className="composer__foot">
-          <span className="composer__hint">
-            <kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
-          </span>
-          <button
-            type="button"
-            className="btn btn--primary"
-            disabled={Boolean(blocked) || text.trim() === ''}
-            onClick={submit}
-          >
-            Send
-          </button>
-        </div>
+        {/* Quiet until there is something to send, and never in the way of
+            the text: it sits inside the box, at the bottom right. */}
+        <button
+          type="button"
+          className="composer__send"
+          aria-label="Send message"
+          disabled={Boolean(blocked) || text.trim() === ''}
+          onClick={submit}
+        >
+          <ArrowUp size={16} />
+        </button>
       </div>
+
+      <p className="composer__hint">
+        <kbd>Enter</kbd> to send, <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
+      </p>
 
       {blocked ? <p className="composer__blocked">{blocked}</p> : null}
     </div>

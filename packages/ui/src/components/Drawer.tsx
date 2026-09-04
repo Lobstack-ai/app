@@ -85,7 +85,7 @@ function BotEditor({ bot }: { bot: Bot }): JSX.Element {
           <label className="stack">
             <span className="label">Monogram</span>
             <input
-              className="field field--mono"
+              className="field"
               maxLength={2}
               value={draft.avatar}
               onChange={(e) => patch({ avatar: e.target.value })}
@@ -117,7 +117,7 @@ function BotEditor({ bot }: { bot: Bot }): JSX.Element {
 
       <Section title="Memory">
         <textarea
-          className="field field--mono"
+          className="field"
           rows={7}
           value={draft.profileMd}
           onChange={(e) => patch({ profileMd: e.target.value })}
@@ -240,7 +240,7 @@ function BotEditor({ bot }: { bot: Bot }): JSX.Element {
         <label className="stack">
           <span className="label">Monthly cap (USD)</span>
           <input
-            className="field field--mono"
+            className="field"
             type="number"
             min={0}
             step={5}
@@ -302,23 +302,23 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
         <table className="args">
           <tbody>
             <tr>
-              <th scope="row" className="mono">
+              <th scope="row">
                 kind
               </th>
-              <td className="mono">{connector.kind}</td>
+              <td>{connector.kind}</td>
             </tr>
             <tr>
-              <th scope="row" className="mono">
+              <th scope="row">
                 transport
               </th>
-              <td className="mono">{connector.transport}</td>
+              <td>{connector.transport}</td>
             </tr>
             {Object.entries(config).map(([k, v]) => (
               <tr key={k}>
-                <th scope="row" className="mono">
+                <th scope="row">
                   {k}
                 </th>
-                <td className="mono">{typeof v === 'string' ? v : JSON.stringify(v)}</td>
+                <td>{typeof v === 'string' ? v : JSON.stringify(v)}</td>
               </tr>
             ))}
           </tbody>
@@ -326,7 +326,7 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
       </Section>
 
       <Section title="Credentials">
-        <p className="mono credential">{connector.credentialRef ?? 'None needed'}</p>
+        <p className="credential">{connector.credentialRef ?? 'None needed'}</p>
         <p className="hint">
           A pointer into the OS credential store. The secret itself is never written to the
           database, so a synced database is not a breach.
@@ -426,7 +426,7 @@ function RoutineEditor({ routine }: { routine: Routine }): JSX.Element {
         ) : (
           <ul className="tool-list">
             {routine.toolAllowlist.map((tool) => (
-              <li key={tool} className="mono">
+              <li key={tool}>
                 {tool}
               </li>
             ))}

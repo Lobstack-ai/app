@@ -7,15 +7,17 @@ import { renderMarkdown } from '../lib/markdown.js';
 import { Avatar } from './Rail.js';
 
 /**
- * One row in the thread.
+ * One turn in the thread.
  *
  * It subscribes to its own message and nothing else, which is the point: while
  * a run streams, this component re-renders and its forty siblings do not.
  *
- * Human and bot turns share one grid -- gutter, author, time, body -- because a
- * thread that alternates between a right-aligned bubble and a left-aligned
- * block is a chat app. This is a log: one column, one rhythm, and the speaker
- * is named rather than implied by which side of the page they landed on.
+ * Both turns share one left edge and one measure, because a thread that
+ * alternates between a right-aligned bubble and a left-aligned block is a chat
+ * toy. What separates them is weight, not geometry: the bot is announced by a
+ * small round avatar and its name, and the human turn is a quiet block on a
+ * barely-lifted ground with no avatar chrome at all. The timestamp is there
+ * when you look for it and invisible when you are not.
  */
 export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   const state = useAppState();
@@ -27,7 +29,6 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   if (message.authorKind === 'system') {
     return (
       <article className="msg msg--system">
-        <span className="msg--system__tag">system</span>
         <span className="msg--system__text">{message.bodyMd}</span>
       </article>
     );
@@ -39,23 +40,15 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
 
   return (
     <article className={`msg ${human ? 'msg--human' : 'msg--bot'}`}>
-      <div className="msg__gutter">
-        {human ? (
-          <span className="msg__you" aria-hidden="true">
-            ›
-          </span>
-        ) : (
-          <Avatar label={bot?.avatar ?? '??'} size={20} />
-        )}
-      </div>
-      <div className="msg__main">
-        <header className="msg__head">
-          <span className="msg__author">{human ? 'You' : (bot?.name ?? 'Bot')}</span>
-          <time className="msg__time" dateTime={message.createdAt}>
-            {formatClock(message.createdAt)}
-          </time>
-          {handoff ? <span className="chip">via {handoff.name}</span> : null}
-        </header>
+      <header className="msg__head">
+        {human ? null : <Avatar label={bot?.avatar ?? '??'} size={24} />}
+        <span className="msg__author">{human ? 'You' : (bot?.name ?? 'Bot')}</span>
+        {handoff ? <span className="chip">via {handoff.name}</span> : null}
+        <time className="msg__time" dateTime={message.createdAt}>
+          {formatClock(message.createdAt)}
+        </time>
+      </header>
+      <div className="msg__body">
         {message.bodyMd ? (
           <div className="prose" dangerouslySetInnerHTML={{ __html: html }} />
         ) : (
@@ -65,7 +58,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
               <i />
               <i />
             </span>
-            working
+            Working
           </p>
         )}
       </div>

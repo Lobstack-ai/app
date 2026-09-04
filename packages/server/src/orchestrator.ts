@@ -601,10 +601,15 @@ export class Orchestrator {
         const message = this.store.messages.setBody(active.messageId, body);
         this.bus.emit('message.updated', { message });
 
+        // The step trace sits directly under the reply, so putting the reply
+        // text in the step summary printed the same sentence twice -- once in
+        // full and once truncated. The trace should say what happened, not
+        // repeat what was said.
+        const words = body.trim().split(/\s+/).filter(Boolean).length;
         const step = this.store.steps.create({
           runId: active.runId,
           kind: 'message',
-          summary: firstLine(body) || 'Replied',
+          summary: words > 0 ? `Replied · ${words} word${words === 1 ? '' : 's'}` : 'Replied',
         });
         this.bus.emit('step.created', { step, toolCall: null });
         this.maybeTitle(threadId, body);

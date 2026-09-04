@@ -115,7 +115,7 @@ export function Connectors(): JSX.Element {
                   >
                     {connector.label}
                   </button>
-                  <span className="conn__kind mono">{connector.kind}</span>
+                  <span className="conn__kind">{connector.kind}</span>
                   <span className={`conn__status${connector.status === 'error' ? ' is-bad' : ''}`}>
                     {connector.statusMessage ?? connector.status}
                   </span>

@@ -36,7 +36,7 @@ export function CommandPalette(): JSX.Element | null {
         id: bot.id,
         label: bot.name,
         hint: bot.role,
-        glyph: <Avatar label={bot.avatar} size={20} />,
+        glyph: <Avatar label={bot.avatar} size={24} />,
         ...(waiting > 0 ? { badge: waiting } : {}),
         run: () => void actions.openBot(bot.id),
       });
@@ -142,7 +142,7 @@ export function CommandPalette(): JSX.Element | null {
                 {state.bots.some((b) => b.id === entry.id) ? (
                   <PresencePip state={presenceFor(state, entry.id).state} />
                 ) : null}
-                {entry.badge ? <span className="badge badge--loud">{entry.badge}</span> : null}
+                {entry.badge ? <span className="badge">{entry.badge}</span> : null}
               </button>
             </li>
           ))}

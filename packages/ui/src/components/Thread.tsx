@@ -66,16 +66,46 @@ export function ThreadView(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const bottom = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const thread = state.thread;
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' });
   }, [state.messageIds.length, thread?.id]);
 
+  /*
+   * Follow the bottom while anything is still growing.
+   *
+   * Counting messages is not enough: a run's trace and its approval card land
+   * under a reply that has already arrived, and a card that renders below the
+   * fold is one nobody answers. Watching the list's height catches every one of
+   * those without knowing what caused it -- but only while the reader is
+   * already near the bottom, so scrolling back to re-read is never yanked away.
+   */
+  useEffect(() => {
+    const box = scroller.current;
+    const inner = list.current;
+    if (!box || !inner || typeof ResizeObserver === 'undefined') return undefined;
+    let near = true;
+    const onScroll = (): void => {
+      near = box.scrollHeight - box.clientHeight - box.scrollTop < 160;
+    };
+    box.addEventListener('scroll', onScroll, { passive: true });
+    const ro = new ResizeObserver(() => {
+      if (near) box.scrollTop = box.scrollHeight;
+    });
+    ro.observe(inner);
+    return () => {
+      ro.disconnect();
+      box.removeEventListener('scroll', onScroll);
+    };
+  }, [thread?.id]);
+
   if (!thread) {
     return (
       <div className="centre__empty">
-        <p>{state.threadLoading ? 'opening…' : 'pick a bot on the left to start'}</p>
+        <p>{state.threadLoading ? 'Opening…' : 'Pick a bot to start a conversation.'}</p>
       </div>
     );
   }
@@ -96,32 +126,36 @@ export function ThreadView(): JSX.Element {
   return (
     <>
       <header className="thread-head">
-        {bot ? (
-          <button
-            type="button"
-            className="thread-head__bot"
-            onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id })}
-            title="Open bot profile"
-          >
-            <Avatar label={bot.avatar} size={18} />
-            <span className="thread-head__bot-name">{bot.name}</span>
-          </button>
-        ) : null}
-        <span className="thread-head__div" aria-hidden="true" />
-        <h1 className={`thread-head__title${title ? '' : ' is-untitled'}`}>
-          {title || 'New thread'}
-        </h1>
-        {channel && channel.kind === 'channel' ? (
-          <span className="thread-head__channel">{channel.name}</span>
-        ) : null}
-        <span className="thread-head__spacer" />
-        {/* Keyed: the name field seeds from the thread's title, and a title
-            that arrives later (or a switch to another thread) must reseed it. */}
-        <SaveAsRoutine key={`${thread.id}:${title}`} threadId={thread.id} title={title} />
+        {/* The bar spans the pane; its contents sit on the same column as
+            the messages, the approval card and the composer. */}
+        <div className="thread-head__inner">
+          {bot ? (
+            <button
+              type="button"
+              className="thread-head__bot"
+              onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id })}
+              title="Open bot profile"
+            >
+              <Avatar label={bot.avatar} size={22} />
+              <span className="thread-head__bot-name">{bot.name}</span>
+            </button>
+          ) : null}
+          <span className="thread-head__div" aria-hidden="true" />
+          <h1 className={`thread-head__title${title ? '' : ' is-untitled'}`}>
+            {title || 'New thread'}
+          </h1>
+          {channel && channel.kind === 'channel' ? (
+            <span className="thread-head__channel">{channel.name}</span>
+          ) : null}
+          <span className="thread-head__spacer" />
+          {/* Keyed: the name field seeds from the thread's title, and a title
+              that arrives later (or a switch to another thread) must reseed it. */}
+          <SaveAsRoutine key={`${thread.id}:${title}`} threadId={thread.id} title={title} />
+        </div>
       </header>
 
-      <div className="thread-scroll">
-        <div className="thread-list">
+      <div className="thread-scroll" ref={scroller}>
+        <div className="thread-list" ref={list}>
           {state.messageIds.map((id) => {
             const run = runByMessage.get(id);
             return (

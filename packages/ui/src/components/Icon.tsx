@@ -42,6 +42,12 @@ export const ChevronDown = (p: Props): JSX.Element => (
   </Svg>
 );
 
+export const ArrowUp = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M8 13V3.5M3.8 7.7 8 3.5l4.2 4.2" />
+  </Svg>
+);
+
 export const Check = (p: Props): JSX.Element => (
   <Svg {...p}>
     <path d="M3 8.5 6.3 11.8 13 5" />

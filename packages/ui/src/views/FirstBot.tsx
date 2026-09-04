@@ -90,16 +90,18 @@ export function FirstBot(): JSX.Element {
   };
 
   return (
-    <div className="page">
-      <header className="page__head">
-        <h1 className="page__title">{first ? 'Start with one bot' : 'New bot'}</h1>
-        <p className="page__sub">
-          A bot is a name, a job, and how much rope you give it. Pick a starting point and edit
-          anything before you create it.
+    <div className="page page--calm">
+      <header className="page__head first__head">
+        <h1 className="page__title first__title">
+          {first ? 'Start with one bot' : 'New bot'}
+        </h1>
+        <p className="first__lead">
+          A bot is a name, a job, and how much rope you give it. Pick a starting point — you can
+          edit anything before you create it.
         </p>
       </header>
 
-      <div className="page__body page__body--narrow">
+      <div className="page__body page__body--narrow first__body">
         <div className="suggests">
           {SUGGESTIONS.map((s) => (
             <button
@@ -130,7 +132,7 @@ export function FirstBot(): JSX.Element {
               <label className="stack">
                 <span className="label">Monogram</span>
                 <input
-                  className="field field--mono"
+                  className="field"
                   maxLength={2}
                   value={draft.avatar}
                   onChange={(e) => setDraft({ ...draft, avatar: e.target.value })}
@@ -173,9 +175,9 @@ export function FirstBot(): JSX.Element {
             </div>
           </section>
         ) : (
-          <p className="empty__note">
-            Nothing is created until you press the button, and everything about a bot can be changed
-            afterwards — including what it remembers.
+          <p className="first__note">
+            Nothing is created until you press the button, and everything about a bot can be
+            changed afterwards — including what it remembers.
           </p>
         )}
       </div>

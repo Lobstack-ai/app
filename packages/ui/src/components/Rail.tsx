@@ -36,7 +36,7 @@ export function PresencePip({
 
 export function Avatar({
   label,
-  size = 20,
+  size = 24,
   muted = false,
 }: {
   label: string;
@@ -47,7 +47,7 @@ export function Avatar({
   return (
     <span
       className={`avatar${muted ? ' avatar--muted' : ''}`}
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.44) }}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.42) }}
       aria-hidden="true"
     >
       {text}
@@ -81,11 +81,11 @@ function statusLine(state: AppState): { text: string; tone: string } | null {
     case 'open':
       return null;
     case 'connecting':
-      return { text: 'CONNECTING', tone: 'wait' };
+      return { text: 'Connecting…', tone: 'wait' };
     case 'reconnecting':
-      return { text: 'RECONNECTING', tone: 'wait' };
+      return { text: 'Reconnecting…', tone: 'wait' };
     case 'failed':
-      return { text: 'DAEMON DOWN', tone: 'bad' };
+      return { text: 'Can’t reach the daemon', tone: 'bad' };
     default:
       return null;
   }
@@ -140,7 +140,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
 
       <div className="rail-scroll">
         <section className="rail-section">
-          <h2 className="sect-title rule rail-section__title">Bots</h2>
+          <h2 className="rail-section__title">Bots</h2>
           {state.bots.length === 0 ? (
             <p className="rail-empty">No bots yet.</p>
           ) : (
@@ -153,7 +153,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                   active={active === bot.id && state.view.kind === 'thread'}
                   onClick={go(() => void actions.openBot(bot.id))}
                 >
-                  <Avatar label={bot.avatar} />
+                  <Avatar label={bot.avatar} size={22} />
                   <span className="rail-row__name">{bot.name}</span>
                   <PresencePip
                     state={p.state}
@@ -162,7 +162,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                     }`}
                   />
                   {waiting > 0 ? (
-                    <span className="badge badge--loud" title={`${waiting} waiting on you`}>
+                    <span className="badge" title={`${waiting} waiting on you`}>
                       {waiting}
                     </span>
                   ) : null}
@@ -175,14 +175,14 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
             className="rail-add"
             onClick={go(() => actions.setView({ kind: 'first_bot' }))}
           >
-            <Plus size={12} />
+            <Plus size={14} />
             New bot
           </button>
         </section>
 
         {channels.length > 0 ? (
           <section className="rail-section">
-            <h2 className="sect-title rule rail-section__title">Channels</h2>
+            <h2 className="rail-section__title">Channels</h2>
             {channels.map((channel) => (
               <RailRow
                 key={channel.id}
@@ -209,7 +209,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           </span>
           <span className="rail-row__name">Approvals</span>
           {pending > 0 ? (
-            <span className="badge badge--loud" title={`${pending} pending`}>
+            <span className="badge" title={`${pending} pending`}>
               {pending}
             </span>
           ) : null}

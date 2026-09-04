@@ -6,30 +6,23 @@ import { formatDuration, formatTokens, prettyJson } from '../lib/format.js';
 import { ChevronDown, ChevronRight, Refresh } from './Icon.js';
 import './runcard.css';
 
+/**
+ * What a run is called, in words a person would use.
+ *
+ * `tone` decides whether the line is quiet (`text-muted`), amber (a human is
+ * needed) or red (it broke). Everything else about a finished run is metadata,
+ * and metadata does not get colour.
+ */
 const STATUS: Record<RunStatus, { label: string; tone: string }> = {
   queued: { label: 'Queued', tone: 'quiet' },
-  running: { label: 'Running', tone: 'run' },
-  awaiting_approval: { label: 'Waiting', tone: 'wait' },
-  done: { label: 'Done', tone: 'ok' },
+  running: { label: 'Working', tone: 'quiet' },
+  awaiting_approval: { label: 'Needs you', tone: 'wait' },
+  done: { label: 'Done', tone: 'quiet' },
   failed: { label: 'Failed', tone: 'bad' },
-  cancelled: { label: 'Cancelled', tone: 'quiet' },
+  cancelled: { label: 'Stopped', tone: 'quiet' },
 };
 
 const LIVE: RunStatus[] = ['queued', 'running', 'awaiting_approval'];
-
-/**
- * The glyph in the trace's second column.
- *
- * Deliberately typographic rather than pictorial: four characters that line up
- * on the mono grid, so a long trace reads as a column of marks the eye can sort
- * without stopping to identify little drawings.
- */
-const GLYPH: Record<Step['kind'], string> = {
-  think: '·',
-  tool: '»',
-  message: '¶',
-  error: '!',
-};
 
 /** Ticks once a second, but only while a run is actually live. */
 function useElapsed(run: Run): number {
@@ -44,29 +37,13 @@ function useElapsed(run: Run): number {
   return Math.max(0, end - Date.parse(run.startedAt));
 }
 
-/**
- * The shape of the run, at a glance.
- *
- * One segment per step, width proportional to its latency, coloured by kind.
- * It is the closest thing this product has to a waveform: you can see that a
- * run was six quick tool calls and one long think without opening anything,
- * and a red segment tells you where it went wrong before you read a word.
- */
-function Meter({ steps }: { steps: Step[] }): JSX.Element | null {
-  if (steps.length === 0) return null;
-  const total = steps.reduce((sum, s) => sum + Math.max(s.latencyMs, 0), 0);
-  return (
-    <span className="meter" aria-hidden="true">
-      {steps.map((step) => (
-        <span
-          key={step.id}
-          className={`meter__seg meter__seg--${step.kind}`}
-          style={{ flexGrow: total > 0 ? Math.max(step.latencyMs, total * 0.01) : 1 }}
-        />
-      ))}
-    </span>
-  );
-}
+/** What each kind of step is, for the dot's tooltip and its screen-reader name. */
+const KIND_LABEL: Record<Step['kind'], string> = {
+  think: 'Thought',
+  tool: 'Tool call',
+  message: 'Reply',
+  error: 'Error',
+};
 
 function StepRow({
   step,
@@ -84,25 +61,17 @@ function StepRow({
   const [open, setOpen] = useState(false);
   const expandable = Boolean(toolCall);
   const failed = step.kind === 'error' || toolCall?.ok === false;
-  // The daemon summarises a tool step as "server/tool", so naming the call
-  // again on the right of the same row says nothing twice.
-  const toolLabel = toolCall ? `${toolCall.server}/${toolCall.tool}` : '';
-  const showToolLabel = Boolean(toolCall) && !step.summary.startsWith(toolLabel);
-  const ord = String(index).padStart(2, '0');
 
   const line = (
     <>
-      <span className="step__ord">{ord}</span>
-      <span className={`step__glyph step__glyph--${step.kind}`} aria-hidden="true">
-        {GLYPH[step.kind]}
-      </span>
-      <span className="step__main">
-        <span className="step__text">{step.summary}</span>
-        {showToolLabel ? <span className="step__tool">{toolLabel}</span> : null}
-      </span>
+      <span
+        className={`step__kind step__kind--${step.kind}`}
+        title={KIND_LABEL[step.kind]}
+        aria-hidden="true"
+      />
+      <span className="step__text">{step.summary}</span>
       <span className="step__model">{step.model ?? ''}</span>
-      <span className="step__ms">{step.latencyMs > 0 ? formatDuration(step.latencyMs) : ''}</span>
-      <span className="step__cost">{step.costUsd > 0 ? formatUsd(step.costUsd) : '·'}</span>
+      <span className="step__cost">{step.costUsd > 0 ? formatUsd(step.costUsd) : ''}</span>
     </>
   );
 
@@ -121,15 +90,20 @@ function StepRow({
         <div className="step__line">{line}</div>
       )}
 
+      {/* Mono is legitimate here and only here: this is the call, as sent. */}
       {open && toolCall ? (
         <div className="step__detail">
           <div className="step__pane">
-            <span className="label">args</span>
+            <span className="label">Arguments</span>
             <pre className="code">{prettyJson(toolCall.argsJson)}</pre>
           </div>
           <div className="step__pane">
             <span className="label">
-              result{toolCall.ok === false ? ' · failed' : toolCall.ok === null ? ' · pending' : ''}
+              {toolCall.ok === false
+                ? 'Result — failed'
+                : toolCall.ok === null
+                  ? 'Result — pending'
+                  : 'Result'}
             </span>
             <pre className="code">
               {toolCall.resultJson ? prettyJson(toolCall.resultJson) : 'No result yet.'}
@@ -155,6 +129,14 @@ function StepRow({
   );
 }
 
+/**
+ * A run, under the message it produced.
+ *
+ * Collapsed it is one line of quiet text -- no border, no card, no chip, no
+ * meter -- because the accounting for an answer is not as important as the
+ * answer. Expanded it becomes an indented list of steps, and a tool step can
+ * open once more onto what was actually sent and returned.
+ */
 export function RunCard({ run }: { run: Run }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -166,37 +148,32 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
   const stepCount = steps.length;
   const live = LIVE.includes(run.status);
 
+  // One line, assembled from whatever is actually known. A run with no steps
+  // and no cost says "Working · 2s" rather than padding itself out with zeros.
+  const parts: string[] = [status.label];
+  if (stepCount > 0) parts.push(`${stepCount} step${stepCount === 1 ? '' : 's'}`);
+  if (elapsed > 0) parts.push(formatDuration(elapsed));
+  if (run.costUsd > 0) parts.push(formatUsd(run.costUsd));
+  if (run.routineId) parts.push('routine');
+
   return (
     <section className={`run run--${run.status}${open ? ' is-open' : ''}`}>
       <div className="run__head">
         <button
           type="button"
-          className="run__bar"
+          className={`run__line run__line--${status.tone}`}
           onClick={() => void actions.toggleRun(run.id)}
           aria-expanded={open}
         >
-          <span className="run__caret">{open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</span>
-          <span className={`stat stat--${status.tone}`}>
-            <span className="stat__pip" />
-            {status.label}
+          <span className="run__caret" aria-hidden="true">
+            {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           </span>
-          <span className="run__spacer" />
-          <Meter steps={steps} />
-          <span className="run__stat" title="Elapsed">
-            {formatDuration(elapsed)}
-          </span>
-          <span className="run__stat run__stat--dim">
-            {stepCount > 0 ? `${stepCount} step${stepCount === 1 ? '' : 's'}` : 'trace'}
-          </span>
-          <span className="run__stat" title="Estimated from published per-token rates">
-            {formatUsd(run.costUsd)}
-          </span>
-          {run.routineId ? <span className="chip">routine</span> : null}
+          <span className="run__summary">{parts.join(' · ')}</span>
         </button>
         {live ? (
           <button
             type="button"
-            className="run__interrupt"
+            className="run__stop"
             onClick={() => void actions.interrupt(run.id)}
           >
             Stop
@@ -210,38 +187,25 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
         <div className="run__body">
           {stepCount === 0 ? (
             <p className="run__loading">
-              {live ? 'waiting for the first step…' : 'this run recorded no steps'}
+              {live ? 'Waiting for the first step…' : 'This run recorded no steps.'}
             </p>
           ) : (
-            <>
-              <div className="steps__head" aria-hidden="true">
-                <span className="step__ord">#</span>
-                <span className="step__glyph" />
-                <span className="step__main">step</span>
-                <span className="step__model">model</span>
-                <span className="step__ms">time</span>
-                <span className="step__cost">cost</span>
-              </div>
-              <ol className="steps">
-                {steps.map((step, i) => (
-                  <StepRow
-                    key={step.id}
-                    step={step}
-                    index={i + 1}
-                    toolCall={detail?.toolCalls.find((t) => t.stepId === step.id)}
-                    runId={run.id}
-                  />
-                ))}
-              </ol>
-            </>
+            <ol className="steps">
+              {steps.map((step, i) => (
+                <StepRow
+                  key={step.id}
+                  step={step}
+                  index={i + 1}
+                  toolCall={detail?.toolCalls.find((t) => t.stepId === step.id)}
+                  runId={run.id}
+                />
+              ))}
+            </ol>
           )}
-          <footer className="run__foot">
-            <span>{formatTokens(run.tokensIn)} in</span>
-            <span>{formatTokens(run.tokensOut)} out</span>
-            <span>{formatTokens(run.tokensCached)} cached</span>
-            <span className="run__spacer" />
-            <span className="run__foot-note">estimated from published per-token rates</span>
-          </footer>
+          <p className="run__foot">
+            {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out ·{' '}
+            {formatTokens(run.tokensCached)} cached · cost estimated from published rates
+          </p>
         </div>
       ) : null}
     </section>

@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 // Base first: component stylesheets are imported by the components below, and
 // CSS is emitted in import order, so anything imported after this would win a
 // same-specificity tie against the shared primitives.
+// Faces before anything that sets a font-family, so the first paint has them.
+import './styles/fonts.css';
 import './styles/base.css';
 import { App } from './App.js';
 import { RuntimeProvider, applyTheme, createRuntime, readTheme } from './state/app.js';

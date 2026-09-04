@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Approval } from '@harness/core';
+import type { Approval, ApprovalKind } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
@@ -48,12 +48,8 @@ function ArgsTable({ rows }: { rows: Record<string, unknown> }): JSX.Element {
       <tbody>
         {Object.entries(rows).map(([key, value]) => (
           <tr key={key}>
-            <th scope="row" className="mono">
-              {key}
-            </th>
-            <td className="mono">
-              {typeof value === 'string' ? value : JSON.stringify(value)}
-            </td>
+            <th scope="row">{key}</th>
+            <td>{typeof value === 'string' ? value : JSON.stringify(value)}</td>
           </tr>
         ))}
       </tbody>
@@ -74,6 +70,22 @@ interface ApprovalDetail {
   canRememberForSession?: boolean;
   [key: string]: unknown;
 }
+
+/**
+ * What the bot is asking for, said the way a person would say it.
+ *
+ * The card leads with this rather than with the daemon's discriminator,
+ * because `mcp` is a word from our schema and not from anybody's day.
+ */
+const KIND_ASK: Record<ApprovalKind, string> = {
+  read: 'Wants to read something',
+  write: 'Wants to change a file',
+  shell: 'Wants to run a command',
+  mcp: 'Wants to use a tool',
+  url: 'Wants to fetch a URL',
+  custom_tool: 'Wants to use a tool',
+  other: 'Wants your go-ahead',
+};
 
 /** Facts the card already prints above the detail; not worth a table row. */
 const HEADER_KEYS = new Set(['kind', 'server', 'target', 'intention']);
@@ -119,7 +131,7 @@ function Detail({ approval }: { approval: Approval }): JSX.Element | null {
         {table}
         {payload ? (
           <div className="apr__payload">
-            <span className="label">arguments</span>
+            <span className="label">Arguments</span>
             <pre className="code">{payload}</pre>
           </div>
         ) : null}
@@ -159,33 +171,35 @@ export function ApprovalCard({
   if (approval.state !== 'pending') {
     const verb =
       approval.state === 'granted' ? 'Approved' : approval.state === 'denied' ? 'Denied' : 'Expired';
-    const tone = approval.state === 'granted' ? 'ok' : 'bad';
     return (
-      <div className={`apr--resolved apr--${approval.state}`}>
-        <span className={`stat stat--${tone}`}>
-          <span className="stat__pip" />
-          {verb}
-        </span>
+      <p className={`apr--resolved apr--${approval.state}`}>
+        <span className="apr__verb">{verb}</span>
         <span className="apr__resolved-text">{approval.intention}</span>
         {approval.rememberRule ? (
-          <span className="chip" title={approval.rememberRule}>
+          <span className="apr__remembered" title={approval.rememberRule}>
             remembered
           </span>
         ) : null}
         <span className="apr__when">{formatRelative(approval.decidedAt ?? approval.createdAt)}</span>
-      </div>
+      </p>
     );
   }
 
   return (
     <section className="apr" aria-label="Approval request">
       <header className="apr__head">
-        <span className="stat stat--wait">
-          <span className="stat__pip" />
-          Needs you
-        </span>
-        <span className="apr__kind">{approval.kind}</span>
-        {structured?.server ? <span className="apr__server">{structured.server}</span> : null}
+        {/* The dot never carries the meaning on its own: it sits beside the
+            sentence that does. */}
+        <span className="apr__dot" aria-hidden="true" />
+        <h3 className="apr__intent">{approval.intention}</h3>
+      </header>
+
+      <p className="apr__target">{approval.target}</p>
+
+      <p className="apr__meta">
+        <span>{KIND_ASK[approval.kind]}</span>
+        {structured?.server ? <span>{structured.server}</span> : null}
+        <span>{formatRelative(approval.createdAt)}</span>
         {structured?.readOnly ? <span className="chip chip--ok">read-only</span> : null}
         {showContext && bot ? (
           <button
@@ -193,14 +207,10 @@ export function ApprovalCard({
             className="apr__context"
             onClick={() => void actions.openThread(approval.threadId)}
           >
-            {bot.name} · open thread
+            {bot.name} — open thread
           </button>
         ) : null}
-        <span className="apr__when">{formatRelative(approval.createdAt)}</span>
-      </header>
-
-      <h3 className="apr__intent">{approval.intention}</h3>
-      <p className="apr__target mono">{approval.target}</p>
+      </p>
 
       <Detail approval={approval} />
 
@@ -252,9 +262,12 @@ export function ApprovalCard({
               onClick={() => decide('approve_for_session')}
               title="Auto-approve calls of this shape for the rest of this session"
             >
-              Always allow this
+              Always allow
             </button>
           ) : null}
+          {/* Deny is set apart from the two ways of saying yes, so it is never
+              the button you hit by momentum. */}
+          <span className="apr__actions-gap" />
           <button
             type="button"
             className="btn btn--danger btn--tall"

@@ -59,7 +59,7 @@ export function Routines(): JSX.Element {
                     </td>
                     <td>
                       <span className="cell-bot">
-                        <Avatar label={bot?.avatar ?? '??'} size={18} />
+                        <Avatar label={bot?.avatar ?? '??'} size={22} />
                         {bot?.name ?? 'Unknown'}
                       </span>
                     </td>

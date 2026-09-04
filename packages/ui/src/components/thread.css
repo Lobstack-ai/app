@@ -1,53 +1,72 @@
 /*
- * The centre pane.
+ * The centre pane: the conversation, and the space it needs.
  *
- * Nothing here is a card. Messages are rows on one grid separated by air; the
- * run is a log block with a left rule; the only object that lifts off the page
- * is the pending approval, because it is the only one asking for a decision.
+ * Everything here is sized around one number -- the measure. A paragraph never
+ * runs the full width of a wide monitor, turns are separated by real air rather
+ * than by rules, and the only object that lifts off the page is the pending
+ * approval, because it is the only one asking for a decision.
  */
 
 .thread-head {
   display: flex;
-  align-items: center;
-  gap: var(--sp-4);
   flex: none;
-  height: 38px;
-  padding: 0 var(--sp-5) 0 var(--sp-6);
-  border-bottom: 1px solid var(--border);
+  height: var(--header-h);
+  padding: 0 var(--s-6);
   background: var(--bg);
+}
+
+/*
+ * The one column.
+ *
+ * The header bar spans the pane so a future hairline can too, but its contents
+ * sit on exactly the same measure as the messages below and the composer at
+ * the bottom. Everything in the centre shares one left edge and one right edge;
+ * a header flush to the rail above a centred column reads as broken alignment,
+ * however good each piece looks on its own.
+ */
+.thread-head__inner {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  max-width: var(--measure);
+  margin: 0 auto;
+  min-width: 0;
 }
 
 .thread-head__bot {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--s-2);
   flex: none;
-  height: 22px;
-  padding: 0 var(--sp-3) 0 0;
-  border-radius: var(--r-1);
+  height: 30px;
+  padding: 0 var(--s-2);
+  margin-left: calc(var(--s-2) * -1);
+  border-radius: var(--r-md);
   color: var(--text);
-  font-size: var(--fs-13);
-  font-weight: 500;
-  transition: color var(--dur) var(--ease);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  transition: background var(--dur-fast) var(--ease);
 }
 
 .thread-head__bot:hover {
-  color: var(--accent-key);
+  background: var(--surface-hover);
 }
 
 .thread-head__div {
-  width: 1px;
-  height: 14px;
-  background: var(--border);
+  width: 3px;
+  height: 3px;
+  border-radius: var(--r-full);
+  background: var(--text-faint);
   flex: none;
+  opacity: 0.6;
 }
 
 .thread-head__title {
   margin: 0;
   min-width: 0;
-  font-size: var(--fs-13);
-  font-weight: 400;
-  letter-spacing: -0.005em;
+  font-size: var(--t-ui);
+  font-weight: var(--w-normal);
   color: var(--text-muted);
   line-height: var(--lh-tight);
   overflow: hidden;
@@ -57,13 +76,11 @@
 
 .thread-head__title.is-untitled {
   color: var(--text-faint);
-  font-style: italic;
 }
 
 .thread-head__channel {
   flex: none;
-  font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--t-sm);
   color: var(--text-faint);
 }
 
@@ -74,130 +91,114 @@
 .thread-head__save {
   flex: none;
   color: var(--text-faint);
+  font-weight: var(--w-normal);
 }
 
 .save-routine {
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--s-2);
 }
 
 .save-routine .field {
   width: 220px;
-  height: 26px;
-  padding: 0 var(--sp-4);
+  height: 32px;
+  padding: 0 var(--s-3);
 }
 
 .thread-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  /* Keeps the column's centre fixed whether or not a scrollbar is present, so
+     it never drifts a few pixels away from the header and the composer. */
+  scrollbar-gutter: stable both-edges;
   overscroll-behavior: contain;
-  padding: var(--sp-6) 0 var(--sp-7);
+  /* Enough clearance that the last thing in the thread -- usually the approval
+     card, which is the tallest -- always scrolls clear of the composer. */
+  padding: var(--s-6) var(--s-6) var(--s-16);
 }
 
 .thread-list {
-  max-width: 980px;
+  max-width: var(--measure);
   margin: 0 auto;
-  padding: 0 var(--sp-7);
 }
 
+/* Turns breathe. This is where the space in the product goes. */
 .thread-block + .thread-block {
-  margin-top: var(--sp-6);
+  margin-top: var(--s-8);
 }
 
 /* ---------------------------------------------------------------- */
-/* Messages                                                          */
+/* Turns                                                             */
 /* ---------------------------------------------------------------- */
 
 .msg {
-  display: flex;
-  gap: var(--sp-5);
-}
-
-.msg__gutter {
-  width: var(--gutter);
-  flex: none;
-  display: flex;
-  justify-content: flex-start;
-  padding-top: 1px;
-}
-
-/* The human turn is marked by an accent caret, not by a bubble on the right. */
-.msg__you {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1px solid var(--accent-line);
-  border-radius: var(--r-1);
-  background: var(--accent-quiet);
-  color: var(--accent-key);
-  font-family: var(--font-mono);
-  font-size: var(--fs-14);
-  line-height: 1;
-}
-
-.msg__main {
-  min-width: 0;
-  flex: 1;
+  display: block;
+  max-width: var(--measure);
 }
 
 .msg__head {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
-  height: 20px;
-  margin-bottom: var(--sp-1);
+  gap: var(--s-2);
+  min-height: 24px;
+  margin-bottom: var(--s-2);
 }
 
 .msg__author {
-  font-size: var(--fs-13);
-  font-weight: 600;
-  letter-spacing: -0.008em;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
 }
 
 .msg--human .msg__author {
-  color: var(--text-muted);
-  font-weight: 500;
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text-faint);
 }
 
+/* Present when you look for it, invisible when you are not. */
 .msg__time {
-  font-size: var(--fs-12);
+  margin-left: var(--s-2);
+  font-size: var(--t-sm);
   color: var(--text-faint);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
 }
 
-/* A system notice is a labelled rule, not a centred sentence. */
+.msg:hover .msg__time,
+.msg:focus-within .msg__time {
+  opacity: 1;
+}
+
+/*
+ * The human turn: a barely-lifted ground and no avatar. Not a bubble -- no
+ * border, no shadow, same left edge as everything else -- and sized to what was
+ * actually said. Six words stretched across the full measure reads as an empty
+ * input field rather than as something a person typed.
+ */
+.msg--human .msg__body {
+  display: inline-block;
+  max-width: 100%;
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-quiet);
+}
+
 .msg--system {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-4);
-  padding: var(--sp-2) 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  padding: var(--s-1) 0;
+  font-size: var(--t-sm);
   color: var(--text-faint);
-}
-
-.msg--system__tag {
-  flex: none;
-  width: calc(var(--gutter) + var(--sp-5) + 20px);
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  text-align: right;
-}
-
-.msg--system__text {
-  min-width: 0;
 }
 
 .msg__thinking {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
+  gap: var(--s-2);
   margin: 0;
   color: var(--text-faint);
-  font-family: var(--font-mono);
-  font-size: var(--fs-12);
-  letter-spacing: var(--track-mono);
+  font-size: var(--t-sm);
 }
 
 .dots {
@@ -206,9 +207,9 @@
 }
 
 .dots i {
-  width: 3px;
-  height: 3px;
-  border-radius: var(--r-pip);
+  width: 4px;
+  height: 4px;
+  border-radius: var(--r-full);
   background: var(--accent-key);
   animation: dot 1.2s ease-in-out infinite;
 }
@@ -232,12 +233,13 @@
 }
 
 /* ---------------------------------------------------------------- */
-/* Rendered markdown                                                 */
+/* Rendered markdown -- the largest, highest-contrast text here      */
 /* ---------------------------------------------------------------- */
 
 .prose {
-  font-size: var(--fs-14);
+  font-size: var(--t-body);
   line-height: var(--lh-body);
+  color: var(--text);
   max-width: var(--measure);
   overflow-wrap: anywhere;
 }
@@ -251,7 +253,7 @@
 }
 
 .prose p {
-  margin: 0 0 var(--sp-5);
+  margin: 0 0 var(--s-4);
 }
 
 .prose h1,
@@ -260,57 +262,57 @@
 .prose h4,
 .prose h5,
 .prose h6 {
-  margin: var(--sp-6) 0 var(--sp-3);
-  font-size: var(--fs-14);
-  font-weight: 600;
+  margin: var(--s-6) 0 var(--s-3);
+  font-size: var(--t-body);
+  font-weight: var(--w-semi);
   letter-spacing: -0.008em;
+  line-height: var(--lh-tight);
 }
 
 .prose h1 {
-  font-size: var(--fs-16);
+  font-size: var(--t-lg);
 }
 
 .prose ul,
 .prose ol {
-  margin: 0 0 var(--sp-5);
-  padding-left: 1.3em;
+  margin: 0 0 var(--s-4);
+  padding-left: 1.35em;
 }
 
 .prose li {
-  margin-bottom: var(--sp-1);
+  margin-bottom: var(--s-1);
 }
 
 .prose li::marker {
   color: var(--text-faint);
-  font-family: var(--font-mono);
 }
 
+/* Mono earns its place here: this is code. */
 .prose code {
-  padding: 0 3px;
-  border-radius: var(--r-1);
+  padding: 1px 4px;
+  border-radius: var(--r-sm);
   background: var(--surface-sunken);
-  border: 1px solid var(--border-quiet);
-  font-size: var(--fs-12);
+  font-size: 0.9em;
 }
 
 .prose pre {
-  margin: 0 0 var(--sp-5);
-  padding: var(--sp-4) var(--sp-5);
-  border-radius: var(--r-1);
-  border-left: 2px solid var(--border-strong);
+  margin: 0 0 var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
   background: var(--surface-sunken);
   overflow-x: auto;
-  line-height: 1.5;
+  font-size: var(--t-sm);
+  line-height: 1.6;
 }
 
 .prose pre code {
   padding: 0;
-  border: none;
   background: none;
+  font-size: inherit;
 }
 
 .prose strong {
-  font-weight: 600;
+  font-weight: var(--w-semi);
 }
 
 .prose a {
@@ -318,22 +320,21 @@
 }
 
 .prose blockquote {
-  margin: 0 0 var(--sp-5);
-  padding-left: var(--sp-5);
-  border-left: 2px solid var(--border);
+  margin: 0 0 var(--s-4);
+  padding-left: var(--s-4);
+  border-left: 2px solid var(--border-strong);
   color: var(--text-muted);
 }
 
 /* A shared code block for panes outside prose. */
 .code {
   margin: 0;
-  padding: var(--sp-4);
-  border-radius: var(--r-1);
-  background: var(--surface-quiet);
-  border: 1px solid var(--border-quiet);
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
-  line-height: 1.5;
+  font-size: var(--t-sm);
+  line-height: 1.6;
   overflow-x: auto;
   white-space: pre;
   color: var(--text-muted);
@@ -345,9 +346,12 @@
 
 @media (max-width: 760px) {
   .thread-head {
-    height: 36px;
-    padding: 0 var(--sp-4);
-    gap: var(--sp-3);
+    height: 44px;
+    padding: 0 var(--s-4);
+  }
+
+  .thread-head__inner {
+    gap: var(--s-2);
   }
 
   .thread-head__title,
@@ -359,23 +363,17 @@
     display: none;
   }
 
-  .thread-list {
-    padding: 0 var(--sp-5);
-  }
-
   .thread-scroll {
-    padding-top: var(--sp-5);
+    padding: var(--s-4) var(--s-4) var(--s-12);
+    padding-bottom: calc(var(--s-12) + env(safe-area-inset-bottom));
   }
 
-  .msg {
-    gap: var(--sp-4);
-  }
-
-  .msg--system__tag {
-    width: auto;
+  /* No hover on a phone, so the timestamp simply stays. */
+  .msg__time {
+    opacity: 1;
   }
 
   .save-routine .field {
-    width: 130px;
+    width: 140px;
   }
 }
