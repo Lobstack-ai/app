@@ -132,6 +132,37 @@ if (!process.argv.includes('--skip-icons')) {
   ]) {
     writeFileSync(join(iconDir, name), icon(size));
   }
+
+  // icon.ico is not optional on Windows: tauri-build reads it to generate the
+  // resource file and refuses to compile without one. Leaving it out of this
+  // script once already cost a Windows build fifteen minutes in, so it is
+  // generated here alongside the PNGs rather than by hand.
+  //
+  // Vista and later accept PNG payloads inside an ICO directory, which is why
+  // each entry below is simply one of the PNGs above.
+  const icoSizes = [16, 24, 32, 48, 64, 128, 256];
+  const icoImages = icoSizes.map((s) => icon(s));
+  const dir = Buffer.alloc(6 + 16 * icoSizes.length);
+  dir.writeUInt16LE(0, 0); // reserved
+  dir.writeUInt16LE(1, 2); // 1 = icon
+  dir.writeUInt16LE(icoSizes.length, 4);
+
+  let offset = dir.length;
+  icoSizes.forEach((size, i) => {
+    const at = 6 + i * 16;
+    // 0 in the directory means 256; anything larger cannot be expressed.
+    dir.writeUInt8(size === 256 ? 0 : size, at);
+    dir.writeUInt8(size === 256 ? 0 : size, at + 1);
+    dir.writeUInt8(0, at + 2); // palette size
+    dir.writeUInt8(0, at + 3); // reserved
+    dir.writeUInt16LE(1, at + 4); // colour planes
+    dir.writeUInt16LE(32, at + 6); // bits per pixel
+    dir.writeUInt32LE(icoImages[i].length, at + 8);
+    dir.writeUInt32LE(offset, at + 12);
+    offset += icoImages[i].length;
+  });
+
+  writeFileSync(join(iconDir, 'icon.ico'), Buffer.concat([dir, ...icoImages]));
 }
 
 console.log(
