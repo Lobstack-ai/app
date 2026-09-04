@@ -138,10 +138,47 @@ if (!process.argv.includes('--skip-icons')) {
   // script once already cost a Windows build fifteen minutes in, so it is
   // generated here alongside the PNGs rather than by hand.
   //
-  // Vista and later accept PNG payloads inside an ICO directory, which is why
-  // each entry below is simply one of the PNGs above.
+  // The payloads are BMP, not PNG. An ICO may legally hold either, but the
+  // path this file travels is tauri-build -> winresource -> rc.exe, and BMP is
+  // what Tauri's own `tauri icon` emits, so it is the format that toolchain is
+  // known to accept. A PNG-payload ICO is a bet; this is not.
+  const ico = (size) => {
+    const radius = Math.floor(size / 5);
+    const stride = size * 4;
+    // BITMAPINFOHEADER, then bottom-up BGRA, then the 1bpp AND mask the format
+    // still requires even at 32bpp with a real alpha channel.
+    const header = Buffer.alloc(40);
+    header.writeUInt32LE(40, 0);
+    header.writeInt32LE(size, 4);
+    header.writeInt32LE(size * 2, 8); // XOR height + AND height
+    header.writeUInt16LE(1, 12); // planes
+    header.writeUInt16LE(32, 14); // bits per pixel
+    const pixels = Buffer.alloc(stride * size);
+    for (let y = 0; y < size; y++) {
+      const srcY = size - 1 - y; // rows run bottom-up
+      for (let x = 0; x < size; x++) {
+        const cx = Math.min(x, size - 1 - x);
+        const cy = Math.min(srcY, size - 1 - srcY);
+        let inside = true;
+        if (cx < radius && cy < radius) {
+          const dx = radius - cx;
+          const dy = radius - cy;
+          inside = dx * dx + dy * dy <= radius * radius;
+        }
+        if (!inside) continue;
+        const o = y * stride + x * 4;
+        pixels[o] = rgb[2];
+        pixels[o + 1] = rgb[1];
+        pixels[o + 2] = rgb[0];
+        pixels[o + 3] = 255;
+      }
+    }
+    const maskStride = Math.ceil(size / 32) * 4; // mask rows pad to 4 bytes
+    return Buffer.concat([header, pixels, Buffer.alloc(maskStride * size)]);
+  };
+
   const icoSizes = [16, 24, 32, 48, 64, 128, 256];
-  const icoImages = icoSizes.map((s) => icon(s));
+  const icoImages = icoSizes.map((s) => ico(s));
   const dir = Buffer.alloc(6 + 16 * icoSizes.length);
   dir.writeUInt16LE(0, 0); // reserved
   dir.writeUInt16LE(1, 2); // 1 = icon
