@@ -126,3 +126,233 @@ export function cronToEnglish(expr: string | null | undefined): string {
 
   return expr;
 }
+
+/* ------------------------------------------------------------------ */
+/* When does this fire next?                                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A cron field, expanded into the set of values it matches.
+ *
+ * A star, a star with a step, a range, a range with a step, and comma-
+ * separated lists of those -- every shape the builder below can produce and
+ * every shape a person is likely to type. Anything else returns null and the caller says nothing
+ * rather than saying something wrong.
+ */
+function expand(field: string, min: number, max: number): Set<number> | null {
+  const out = new Set<number>();
+  for (const part of field.split(',')) {
+    const m = /^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/.exec(part.trim());
+    if (!m) return null;
+    const range = m[1] as string;
+    const step = m[2] ? Number(m[2]) : 1;
+    if (step < 1) return null;
+    let lo: number;
+    let hi: number;
+    if (range === '*') {
+      lo = min;
+      hi = max;
+    } else if (range.includes('-')) {
+      const [a, b] = range.split('-').map(Number) as [number, number];
+      lo = a;
+      hi = b;
+    } else {
+      lo = Number(range);
+      hi = step === 1 ? lo : max;
+    }
+    if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo < min || hi > max || lo > hi) {
+      return null;
+    }
+    for (let v = lo; v <= hi; v += step) out.add(v);
+  }
+  return out.size > 0 ? out : null;
+}
+
+interface CronFields {
+  minute: Set<number>;
+  hour: Set<number>;
+  dom: Set<number>;
+  month: Set<number>;
+  dow: Set<number>;
+  domRestricted: boolean;
+  dowRestricted: boolean;
+}
+
+function parseCron(expr: string): CronFields | null {
+  const parts = expr.trim().split(/\s+/);
+  if (parts.length !== 5) return null;
+  const minute = expand(parts[0] as string, 0, 59);
+  const hour = expand(parts[1] as string, 0, 23);
+  const dom = expand(parts[2] as string, 1, 31);
+  const month = expand(parts[3] as string, 1, 12);
+  // 7 is Sunday in most crons; normalise it to 0 so the sets compare cleanly.
+  const dowRaw = expand(parts[4] as string, 0, 7);
+  if (!minute || !hour || !dom || !month || !dowRaw) return null;
+  const dow = new Set([...dowRaw].map((d) => d % 7));
+  return {
+    minute,
+    hour,
+    dom,
+    month,
+    dow,
+    domRestricted: (parts[2] as string) !== '*',
+    dowRestricted: (parts[4] as string) !== '*',
+  };
+}
+
+/** Is this expression one this client can read? Used to validate custom input. */
+export function isValidCron(expr: string | null | undefined): boolean {
+  if (!expr || !expr.trim()) return false;
+  return parseCron(expr) !== null;
+}
+
+/**
+ * The next time a cron expression fires, in local time.
+ *
+ * The daemon computes the authoritative `nextRunAt` when the routine is saved;
+ * this exists so the editor can answer "and when is that?" while you are still
+ * choosing, before anything has been written. Day by day, then hour and minute
+ * inside a matching day, so an expression that never matches costs a few
+ * hundred cheap comparisons rather than half a million.
+ *
+ * Cron's own quirk is kept: when both day-of-month and day-of-week are
+ * restricted, a day matching *either* one fires.
+ */
+export function nextRun(expr: string | null | undefined, from: Date = new Date()): Date | null {
+  if (!expr) return null;
+  const f = parseCron(expr);
+  if (!f) return null;
+
+  const cursor = new Date(from.getTime());
+  cursor.setSeconds(0, 0);
+  cursor.setMinutes(cursor.getMinutes() + 1);
+
+  const startDay = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate());
+
+  for (let day = 0; day < 400; day += 1) {
+    const date = new Date(startDay.getFullYear(), startDay.getMonth(), startDay.getDate() + day);
+    if (!f.month.has(date.getMonth() + 1)) continue;
+    const domHit = f.dom.has(date.getDate());
+    const dowHit = f.dow.has(date.getDay());
+    const dayHit =
+      f.domRestricted && f.dowRestricted ? domHit || dowHit : domHit && dowHit;
+    if (!dayHit) continue;
+
+    for (const hour of [...f.hour].sort((a, b) => a - b)) {
+      for (const minute of [...f.minute].sort((a, b) => a - b)) {
+        const when = new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, minute);
+        if (when.getTime() >= cursor.getTime()) return when;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * "today at 14:00", "tomorrow at 06:30", "Mon 8 Sep at 09:00".
+ *
+ * Twenty-four hour, to match `cronToEnglish` -- the two of them appear one
+ * line apart in the schedule builder, and "Weekdays at 06:30 / next today at
+ * 6:30 AM" reads as two different facts.
+ */
+export function describeWhen(when: Date | null, now: Date = new Date()): string {
+  if (!when) return '';
+  const time = `${String(when.getHours()).padStart(2, '0')}:${String(
+    when.getMinutes(),
+  ).padStart(2, '0')}`;
+  const days = Math.round(
+    (new Date(when.getFullYear(), when.getMonth(), when.getDate()).getTime() -
+      new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) /
+      86_400_000,
+  );
+  if (days === 0) return `today at ${time}`;
+  if (days === 1) return `tomorrow at ${time}`;
+  if (days < 7) {
+    return `${when.toLocaleDateString(undefined, { weekday: 'long' })} at ${time}`;
+  }
+  return `${when.toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  })} at ${time}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* The schedule builder's vocabulary                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The handful of shapes people actually schedule, plus an escape hatch.
+ *
+ * Presets write cron; cron is still what is stored and still what is shown,
+ * because a routine that spends money on a clock should show you the clock.
+ */
+export type SchedulePreset = 'manual' | 'hourly' | 'daily' | 'weekdays' | 'weekly' | 'custom';
+
+export interface ScheduleDraft {
+  preset: SchedulePreset;
+  /** "HH:MM", for the presets that need a time of day. */
+  time: string;
+  /** 0-6, Sunday first, for the weekly preset. */
+  weekday: number;
+  /** Whatever the user typed, for the custom preset. */
+  custom: string;
+}
+
+export const EMPTY_SCHEDULE: ScheduleDraft = {
+  preset: 'manual',
+  time: '09:00',
+  weekday: 1,
+  custom: '',
+};
+
+function splitTime(time: string): [number, number] {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
+  if (!m) return [9, 0];
+  const h = Math.min(23, Math.max(0, Number(m[1])));
+  const min = Math.min(59, Math.max(0, Number(m[2])));
+  return [h, min];
+}
+
+/** The cron a draft describes, or null when the routine is manual-only. */
+export function cronFromDraft(draft: ScheduleDraft): string | null {
+  const [h, m] = splitTime(draft.time);
+  switch (draft.preset) {
+    case 'manual':
+      return null;
+    case 'hourly':
+      return '0 * * * *';
+    case 'daily':
+      return `${m} ${h} * * *`;
+    case 'weekdays':
+      return `${m} ${h} * * 1-5`;
+    case 'weekly':
+      return `${m} ${h} * * ${draft.weekday}`;
+    case 'custom':
+      return draft.custom.trim() || null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Recover a draft from a stored expression, so opening an existing routine
+ * lands on the control that made it rather than dumping you into Custom.
+ */
+export function draftFromCron(expr: string | null | undefined): ScheduleDraft {
+  if (!expr || !expr.trim()) return { ...EMPTY_SCHEDULE };
+  const raw = expr.trim();
+  if (raw === '0 * * * *') return { ...EMPTY_SCHEDULE, preset: 'hourly' };
+
+  const m = /^(\d{1,2}) (\d{1,2}) \* \* (\*|1-5|[0-6])$/.exec(raw);
+  if (m) {
+    const time = `${String(Number(m[2])).padStart(2, '0')}:${String(Number(m[1])).padStart(2, '0')}`;
+    const dow = m[3] as string;
+    if (dow === '*') return { ...EMPTY_SCHEDULE, preset: 'daily', time };
+    if (dow === '1-5') return { ...EMPTY_SCHEDULE, preset: 'weekdays', time };
+    return { ...EMPTY_SCHEDULE, preset: 'weekly', time, weekday: Number(dow) };
+  }
+  return { ...EMPTY_SCHEDULE, preset: 'custom', custom: raw };
+}
+
+export const WEEKDAY_NAMES = DAY_NAMES;

@@ -143,7 +143,7 @@ export function Composer(): JSX.Element {
                   pick(candidate);
                 }}
               >
-                <Avatar label={candidate.avatar} size={24} />
+                <Avatar label={candidate.avatar} size={24} id={candidate.id} />
                 <span className="mentions__name">{candidate.name}</span>
                 <span className="mentions__role">{candidate.role}</span>
               </button>

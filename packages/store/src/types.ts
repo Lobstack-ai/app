@@ -46,7 +46,12 @@ export interface BotRepo {
     connectorIds?: Id[];
     modelPolicy?: Bot['modelPolicy'];
   }): Bot;
-  update(id: Id, patch: Partial<Omit<Bot, 'id' | 'workspaceId' | 'createdAt'>>): Bot;
+  /**
+   * `updatedAt` is store-managed and therefore not patchable: a caller that
+   * passed one would be silently overwritten, which is the same silent no-op
+   * as dropping the field.
+   */
+  update(id: Id, patch: Partial<Omit<Bot, 'id' | 'workspaceId' | 'createdAt' | 'updatedAt'>>): Bot;
   archive(id: Id): void;
   /** Append a line to the bot's durable memory. Used by the `remember` tool. */
   appendProfile(id: Id, line: string): Bot;
@@ -161,6 +166,12 @@ export interface ApprovalRepo {
   require(id: Id): Approval;
   findByRequestId(requestId: string): Approval | undefined;
   listPending(): Approval[];
+  /**
+   * Decided approvals, newest first. The audit trail is a product feature --
+   * what a bot was allowed to do, and who said so -- so it is read from
+   * storage rather than reconstructed from a client's event history.
+   */
+  listDecided(limit?: number): Approval[];
   listByRun(runId: Id): Approval[];
   listByThread(threadId: Id): Approval[];
   create(input: Omit<Approval, 'id' | 'state' | 'decidedAt' | 'createdAt' | 'rememberRule'>): Approval;
@@ -197,7 +208,12 @@ export interface RoutineRepo {
     sourceThreadId?: Id | null;
     scheduleCron?: string | null;
   }): Routine;
-  update(id: Id, patch: Partial<Omit<Routine, 'id' | 'botId'>>): Routine;
+  /**
+   * `botId` is patchable -- a routine can move to another bot. `createdAt` is
+   * not: when a row came into existence is a fact, and an editable audit trail
+   * is not an audit trail.
+   */
+  update(id: Id, patch: Partial<Omit<Routine, 'id' | 'createdAt'>>): Routine;
   remove(id: Id): void;
   /** Enabled routines with a cron schedule. */
   scheduled(): Routine[];

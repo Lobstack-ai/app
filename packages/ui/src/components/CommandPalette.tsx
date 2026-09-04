@@ -36,7 +36,7 @@ export function CommandPalette(): JSX.Element | null {
         id: bot.id,
         label: bot.name,
         hint: bot.role,
-        glyph: <Avatar label={bot.avatar} size={24} />,
+        glyph: <Avatar label={bot.avatar} size={24} id={bot.id} />,
         ...(waiting > 0 ? { badge: waiting } : {}),
         run: () => void actions.openBot(bot.id),
       });

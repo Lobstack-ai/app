@@ -21,7 +21,9 @@
     "sync-product": "node scripts/sync-product.mjs",
     "signin": "pnpm --filter @harness/browser signin --",
     "docker:build": "docker build -t agent-harness .",
-    "docker:up": "docker compose up -d --build"
+    "docker:up": "docker compose up -d --build",
+    "verify": "node scripts/verify.mjs",
+    "flows": "node scripts/record-flows.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

@@ -187,3 +187,44 @@ export const Menu = (p: Props): JSX.Element => (
     <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
   </Svg>
 );
+
+/** An overflow menu: three dots, horizontal. */
+export const More = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <circle cx="3.4" cy="8" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="12.6" cy="8" r="1.1" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
+export const Pencil = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M11.2 2.6 13.4 4.8 5.6 12.6 2.6 13.4l.8-3z" />
+  </Svg>
+);
+
+export const Trash = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M2.8 4.4h10.4M6.4 4.4V2.9h3.2v1.5M4.4 4.4l.6 8.2h6l.6-8.2" />
+  </Svg>
+);
+
+/**
+ * The working state.
+ *
+ * A ring with a gap, rotating. It replaces the icon inside a button that is
+ * waiting on the daemon, so the button keeps its width and the label keeps
+ * saying what is happening.
+ */
+export const Spinner = (p: Props): JSX.Element => (
+  <Svg {...p} className={`spin${p.className ? ` ${p.className}` : ''}`}>
+    <path d="M8 2.2a5.8 5.8 0 1 1-5.8 5.8" opacity="0.9" />
+  </Svg>
+);
+
+/** Opens the thread an item came from. */
+export const ArrowOut = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M6.2 3.2H3.4v9.4h9.4V9.8M9.2 2.8h4v4M13.2 2.8 7.6 8.4" />
+  </Svg>
+);

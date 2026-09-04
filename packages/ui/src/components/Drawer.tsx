@@ -1,11 +1,28 @@
-import { useEffect, useState } from 'react';
-import type { ApprovalPolicy, Bot, Connector, Routine } from '@harness/core';
+import { useEffect, useRef, useState } from 'react';
+import type {
+  ApprovalPolicy,
+  Bot,
+  Connector,
+  ConnectorCatalogEntry,
+  Id,
+  Routine,
+} from '@harness/core';
 import { formatUsd } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
-import { botById, presenceFor } from '../state/store.js';
-import { cronToEnglish } from '../lib/cron.js';
+import { botById, botsUsingConnector, presenceFor } from '../state/store.js';
+import {
+  cronFromDraft,
+  cronToEnglish,
+  describeWhen,
+  draftFromCron,
+  EMPTY_SCHEDULE,
+  isValidCron,
+  type ScheduleDraft,
+} from '../lib/cron.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
-import { Cross, Play, Refresh } from './Icon.js';
+import { Confirm } from './Menu.js';
+import { ScheduleBuilder } from './ScheduleBuilder.js';
+import { Cross, Play, Refresh, Spinner } from './Icon.js';
 import './drawer.css';
 
 const POLICIES: Array<{ value: ApprovalPolicy; label: string; blurb: string }> = [
@@ -45,13 +62,29 @@ function Section({
 /* Bot profile                                                         */
 /* ------------------------------------------------------------------ */
 
-function BotEditor({ bot }: { bot: Bot }): JSX.Element {
+function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [draft, setDraft] = useState<Bot>(bot);
   const presence = presenceFor(state, bot.id);
+  const budget = useRef<HTMLInputElement>(null);
 
   useEffect(() => setDraft(bot), [bot]);
+
+  /*
+   * Opened from the spend view pointing at the budget: scroll to it and select
+   * what is there, so the number can be replaced by typing. Arriving at the
+   * top of a long editor and being left to find the field is what makes a
+   * "click here to fix it" link feel like a lie.
+   */
+  useEffect(() => {
+    if (focus !== 'budget') return;
+    const el = budget.current;
+    if (!el) return;
+    el.scrollIntoView({ block: 'center' });
+    el.focus();
+    el.select();
+  }, [focus, bot.id]);
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(bot);
   const patch = (p: Partial<Bot>): void => setDraft((d) => ({ ...d, ...p }));
@@ -241,6 +274,7 @@ function BotEditor({ bot }: { bot: Bot }): JSX.Element {
           <span className="label">Monthly cap (USD)</span>
           <input
             className="field"
+            ref={budget}
             type="number"
             min={0}
             step={5}
@@ -275,9 +309,28 @@ function BotEditor({ bot }: { bot: Bot }): JSX.Element {
 /* Connector                                                           */
 /* ------------------------------------------------------------------ */
 
+/**
+ * An installed connector.
+ *
+ * Test says what happened here rather than throwing a toast at the corner of
+ * the screen: the message names the command that would run or the error that
+ * came back, and it is worth reading next to the configuration it belongs to.
+ */
 function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
+  const state = useAppState();
   const actions = useActions();
   const config = parseJsonObject(connector.configJson) ?? {};
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const users = botsUsingConnector(state, connector.id);
+
+  const test = async (): Promise<void> => {
+    setTesting(true);
+    setResult(await actions.testConnector(connector.id));
+    setTesting(false);
+  };
 
   return (
     <>
@@ -287,37 +340,47 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
           {connector.statusMessage ?? connector.status}
         </p>
         <div className="row-gap">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => void actions.testConnector(connector.id)}
-          >
-            <Refresh />
-            Test connection
+          <button type="button" className="btn" disabled={testing} onClick={() => void test()}>
+            {testing ? <Spinner /> : <Refresh />}
+            {testing ? 'Testing…' : 'Test connection'}
           </button>
         </div>
+        {result ? (
+          <p className={`hint hint--strong${result.ok ? '' : ' err'}`} role="status">
+            {result.ok ? 'Works. ' : 'Failed. '}
+            {result.message}
+          </p>
+        ) : null}
+      </Section>
+
+      <Section title="Used by">
+        {users.length === 0 ? (
+          <p className="hint hint--strong">
+            No bot has this yet. Give it to one from that bot&rsquo;s Connectors section.
+          </p>
+        ) : (
+          <ul className="tool-list tool-list--plain">
+            {users.map((bot) => (
+              <li key={bot.id}>{bot.name}</li>
+            ))}
+          </ul>
+        )}
       </Section>
 
       <Section title="Configuration">
         <table className="args">
           <tbody>
             <tr>
-              <th scope="row">
-                kind
-              </th>
+              <th scope="row">kind</th>
               <td>{connector.kind}</td>
             </tr>
             <tr>
-              <th scope="row">
-                transport
-              </th>
+              <th scope="row">transport</th>
               <td>{connector.transport}</td>
             </tr>
             {Object.entries(config).map(([k, v]) => (
               <tr key={k}>
-                <th scope="row">
-                  {k}
-                </th>
+                <th scope="row">{k}</th>
                 <td>{typeof v === 'string' ? v : JSON.stringify(v)}</td>
               </tr>
             ))}
@@ -333,13 +396,222 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
         </p>
       </Section>
 
+      {confirming ? (
+        <div className="drawer__confirm">
+          <Confirm
+            text={
+              <>
+                Remove <strong>{connector.label}</strong>?{' '}
+                {users.length > 0 ? (
+                  <>
+                    {users.length === 1 ? 'One bot uses it' : `${users.length} bots use it`} (
+                    {users.map((b) => b.name).join(', ')}) and will lose these tools on its next
+                    run.{' '}
+                  </>
+                ) : null}
+                The stored credential is deleted from your credential store too. There is no undo.
+              </>
+            }
+            confirmLabel="Remove connector"
+            working={removing}
+            onCancel={() => setConfirming(false)}
+            onConfirm={() => {
+              setRemoving(true);
+              void actions.removeConnector(connector.id).then((ok) => {
+                setRemoving(false);
+                if (ok) actions.store.toast('info', `${connector.label} removed.`);
+              });
+            }}
+          />
+        </div>
+      ) : (
+        <footer className="drawer__foot">
+          <button
+            type="button"
+            className="btn btn--danger btn--tall"
+            onClick={() => setConfirming(true)}
+          >
+            Remove connector
+          </button>
+        </footer>
+      )}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Connector: the add form                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Adding a connector, from the catalogue entry's own field list.
+ *
+ * Two things this form insists on. Secrets say, in the open, where the value
+ * is going -- the OS credential store, never the workspace database -- because
+ * that is the promise being made and a promise nobody reads is not one. And
+ * the daemon tests the connector as part of adding it, so the verdict is shown
+ * right here, success or the exact error, rather than a row appearing in a
+ * list with a coloured dot and no explanation.
+ */
+function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element {
+  const actions = useActions();
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [working, setWorking] = useState(false);
+  const [result, setResult] = useState<Connector | null>(null);
+
+  const missing = (key: string): boolean => {
+    const field = entry.fields.find((f) => f.key === key);
+    return Boolean(field?.required) && !(values[key] ?? '').trim();
+  };
+  const incomplete = entry.fields.some((f) => f.required && !(values[f.key] ?? '').trim());
+  const hasSecret = entry.fields.some((f) => f.secret);
+
+  const submit = async (): Promise<void> => {
+    if (incomplete || working) {
+      setTouched(Object.fromEntries(entry.fields.map((f) => [f.key, true])));
+      return;
+    }
+    const config: Record<string, unknown> = {};
+    const secrets: Record<string, string> = {};
+    for (const field of entry.fields) {
+      const value = (values[field.key] ?? '').trim();
+      if (!value) continue;
+      if (field.secret) secrets[field.key] = value;
+      else config[field.key] = value;
+    }
+    setWorking(true);
+    const connector = await actions.addConnector(entry.kind, config, secrets, entry.label);
+    setWorking(false);
+    if (connector) setResult(connector);
+  };
+
+  if (result) {
+    const ok = result.status === 'ready';
+    return (
+      <>
+        <Section title={ok ? 'Connected' : 'Added, but not working yet'}>
+          <p className={`status-line status-line--${result.status}`}>
+            <span className={`dot dot--${result.status}`} />
+            {ok ? `${result.label} is ready.` : `${result.label} could not start.`}
+          </p>
+          <p className="hint hint--strong">
+            {result.statusMessage ??
+              (ok
+                ? 'The daemon started the server and it answered.'
+                : 'The daemon could not start the server.')}
+          </p>
+          {ok ? (
+            <p className="hint">
+              Give it to a bot from that bot&rsquo;s Connectors section, and its tools appear on the
+              next run.
+            </p>
+          ) : (
+            <p className="hint">
+              Fix what the message names, then press Test on its row. Nothing has been given to a
+              bot yet, so nothing is broken in the meantime.
+            </p>
+          )}
+        </Section>
+        <footer className="drawer__foot">
+          <button
+            type="button"
+            className="btn btn--primary btn--tall"
+            onClick={() => actions.setDrawer({ kind: 'connector', connectorId: result.id })}
+          >
+            Open it
+          </button>
+          <button
+            type="button"
+            className="btn btn--tall"
+            onClick={() => actions.setDrawer(null)}
+          >
+            Done
+          </button>
+        </footer>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Section title="What this is">
+        <p className="drawer__prose">{entry.blurb}</p>
+        <p className="label">Tools it brings</p>
+        <ul className="tool-list">
+          {entry.sampleTools.map((tool) => (
+            <li key={tool}>{tool}</li>
+          ))}
+        </ul>
+      </Section>
+
+      <Section title="Settings">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          {entry.fields.map((field) => {
+            const bad = touched[field.key] === true && missing(field.key);
+            return (
+              <label key={field.key} className="stack">
+                <span className="label">
+                  {field.label}
+                  {field.required ? null : <span className="label__opt"> optional</span>}
+                </span>
+                <input
+                  className={`field${field.secret ? ' field--mono' : ''}${bad ? ' is-bad' : ''}`}
+                  type={field.secret ? 'password' : 'text'}
+                  placeholder={field.placeholder ?? ''}
+                  autoComplete={field.secret ? 'new-password' : 'off'}
+                  spellCheck={false}
+                  aria-invalid={bad}
+                  aria-describedby={bad ? `err-${field.key}` : undefined}
+                  value={values[field.key] ?? ''}
+                  onChange={(e) => setValues((v) => ({ ...v, [field.key]: e.target.value }))}
+                  onBlur={() => setTouched((t) => ({ ...t, [field.key]: true }))}
+                />
+                {bad ? (
+                  <span className="err" id={`err-${field.key}`}>
+                    {field.label} is required — {entry.label} cannot start without it.
+                  </span>
+                ) : field.help ? (
+                  <span className="hint">{field.help}</span>
+                ) : null}
+              </label>
+            );
+          })}
+          {hasSecret ? (
+            <p className="hint hint--strong">
+              The secret goes straight to your operating system&rsquo;s credential store. Only a
+              pointer to it is written to the workspace database, so a synced or backed-up database
+              never contains the value.
+            </p>
+          ) : null}
+          <button type="submit" className="sr-only">
+            Add
+          </button>
+        </form>
+      </Section>
+
       <footer className="drawer__foot">
         <button
           type="button"
-          className="btn btn--danger btn--tall"
-          onClick={() => void actions.removeConnector(connector.id)}
+          className="btn btn--primary btn--tall"
+          disabled={working || incomplete}
+          onClick={() => void submit()}
         >
-          Remove connector
+          {working ? <Spinner /> : null}
+          {working ? 'Testing…' : `Add ${entry.label}`}
+        </button>
+        <button
+          type="button"
+          className="btn btn--tall"
+          disabled={working}
+          onClick={() => actions.setDrawer(null)}
+        >
+          Cancel
         </button>
       </footer>
     </>
@@ -350,14 +622,28 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
 /* Routine                                                             */
 /* ------------------------------------------------------------------ */
 
-function RoutineEditor({ routine }: { routine: Routine }): JSX.Element {
+interface RoutineDraft {
+  name: string;
+  botId: Id;
+  instructionMd: string;
+  schedule: ScheduleDraft;
+  enabled: boolean;
+}
+
+/** The form both the editor and the create flow use. */
+function RoutineForm({
+  draft,
+  onChange,
+  allowlist,
+  sourceThreadId,
+}: {
+  draft: RoutineDraft;
+  onChange: (draft: RoutineDraft) => void;
+  allowlist: string[];
+  sourceThreadId: Id | null;
+}): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const [draft, setDraft] = useState<Routine>(routine);
-  useEffect(() => setDraft(routine), [routine]);
-
-  const bot = botById(state, routine.botId);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(routine);
 
   return (
     <>
@@ -367,101 +653,318 @@ function RoutineEditor({ routine }: { routine: Routine }): JSX.Element {
           <input
             className="field"
             value={draft.name}
-            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+            placeholder="Morning inbox sweep"
+            onChange={(e) => onChange({ ...draft, name: e.target.value })}
           />
         </label>
-        <p className="hint">Runs as {bot?.name ?? 'its bot'}.</p>
+        <label className="stack">
+          <span className="label">Runs as</span>
+          <select
+            className="field"
+            value={draft.botId}
+            onChange={(e) => onChange({ ...draft, botId: e.target.value })}
+          >
+            {state.bots.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="hint">
+          It runs in a thread of its own, as this bot, under this bot&rsquo;s approval policy. You
+          can move it to another bot at any time.
+        </p>
       </Section>
 
       <Section title="Instruction">
         <textarea
-          className="field"
-          rows={9}
+          className="field field--measure"
+          rows={10}
           value={draft.instructionMd}
-          onChange={(e) => setDraft({ ...draft, instructionMd: e.target.value })}
+          placeholder="What should happen, every time this runs."
+          onChange={(e) => onChange({ ...draft, instructionMd: e.target.value })}
         />
-        {routine.sourceThreadId ? (
+        {sourceThreadId ? (
           <p className="hint">
             Distilled from{' '}
             <button
               type="button"
               className="linkish"
-              onClick={() => void actions.openThread(routine.sourceThreadId as string)}
+              onClick={() => void actions.openThread(sourceThreadId)}
             >
               the thread it was learned from
             </button>
-            .
+            . Edit it freely — the routine sends this, not the original conversation.
           </p>
-        ) : null}
+        ) : (
+          <p className="hint">
+            Written as an instruction, not a question: the bot reads this with no one on the other
+            end to ask.
+          </p>
+        )}
       </Section>
 
       <Section title="Schedule">
-        <label className="stack">
-          <span className="label">Cron (5 fields, local time)</span>
-          <input
-            className="field field--mono"
-            placeholder="30 6 * * 1-5"
-            value={draft.scheduleCron ?? ''}
-            onChange={(e) => setDraft({ ...draft, scheduleCron: e.target.value || null })}
-          />
-        </label>
-        <p className="hint">{cronToEnglish(draft.scheduleCron)}</p>
+        <ScheduleBuilder
+          draft={draft.schedule}
+          onChange={(schedule) => onChange({ ...draft, schedule })}
+        />
         <label className="check check--wide">
           <input
             type="checkbox"
             checked={draft.enabled}
-            onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })}
+            onChange={(e) => onChange({ ...draft, enabled: e.target.checked })}
           />
           <span className="check__label">Enabled</span>
         </label>
         <p className="hint">
-          Last run {formatRelative(routine.lastRunAt)}
-          {routine.nextRunAt ? `, next ${formatRelative(routine.nextRunAt)}` : ''}.
+          Turning it off leaves everything as it is and stops the clock. The schedule only fires
+          while this app is running.
         </p>
       </Section>
 
       <Section title="Allowed tools">
-        {routine.toolAllowlist.length === 0 ? (
-          <p className="hint">Unrestricted — this routine may use any tool its bot has.</p>
+        {allowlist.length === 0 ? (
+          <p className="hint hint--strong">
+            No extra restriction. This routine can reach whatever its bot can reach, and asks for
+            approval on the same things it asks about in a conversation — the bot&rsquo;s
+            connectors and its approval policy are what bound it.
+          </p>
         ) : (
-          <ul className="tool-list">
-            {routine.toolAllowlist.map((tool) => (
-              <li key={tool}>
-                {tool}
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="tool-list">
+              {allowlist.map((tool) => (
+                <li key={tool}>{tool}</li>
+              ))}
+            </ul>
+            <p className="hint">
+              Learned from the source thread: these are the tools that run actually used, and the
+              routine is held to them. It is read-only here — widening it means saving a new
+              routine from a thread that did the wider thing.
+            </p>
+          </>
         )}
-        <p className="hint">Restricted to the tools the source run actually used.</p>
+      </Section>
+    </>
+  );
+}
+
+function toDraft(routine: Routine): RoutineDraft {
+  return {
+    name: routine.name,
+    botId: routine.botId,
+    instructionMd: routine.instructionMd,
+    schedule: draftFromCron(routine.scheduleCron),
+    enabled: routine.enabled,
+  };
+}
+
+function RoutineEditor({ routine }: { routine: Routine }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const [draft, setDraft] = useState<RoutineDraft>(() => toDraft(routine));
+  const [saving, setSaving] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => setDraft(toDraft(routine)), [routine]);
+
+  const cron = cronFromDraft(draft.schedule);
+  const cronBad = cron !== null && !isValidCron(cron);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(routine));
+  const bot = botById(state, routine.botId);
+
+  const save = async (): Promise<void> => {
+    setSaving(true);
+    const saved = await actions.updateRoutine(routine.id, {
+      name: draft.name.trim() || routine.name,
+      botId: draft.botId,
+      instructionMd: draft.instructionMd,
+      scheduleCron: cron,
+      enabled: draft.enabled,
+    });
+    setSaving(false);
+    if (saved) actions.store.toast('info', `Saved “${saved.name}”.`);
+  };
+
+  return (
+    <>
+      <RoutineForm
+        draft={draft}
+        onChange={setDraft}
+        allowlist={routine.toolAllowlist}
+        sourceThreadId={routine.sourceThreadId}
+      />
+
+      <Section title="History">
+        <table className="args">
+          <tbody>
+            <tr>
+              <th scope="row">last run</th>
+              <td className="args__plain">{formatRelative(routine.lastRunAt)}</td>
+            </tr>
+            <tr>
+              <th scope="row">next run</th>
+              <td className="args__plain">
+                {routine.enabled && routine.nextRunAt
+                  ? describeWhen(new Date(routine.nextRunAt))
+                  : routine.enabled
+                    ? 'not scheduled'
+                    : 'disabled'}
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">runs as</th>
+              <td className="args__plain">{bot?.name ?? 'unknown bot'}</td>
+            </tr>
+          </tbody>
+        </table>
       </Section>
 
+      {confirming ? (
+        <div className="drawer__confirm">
+          <Confirm
+            text={
+              <>
+                Delete <strong>{routine.name}</strong>? The schedule stops and the instruction is
+                gone. Threads it already ran stay where they are. There is no undo.
+              </>
+            }
+            confirmLabel="Delete routine"
+            working={deleting}
+            onCancel={() => setConfirming(false)}
+            onConfirm={() => {
+              setDeleting(true);
+              void actions.removeRoutine(routine.id).then((ok) => {
+                setDeleting(false);
+                if (ok) actions.store.toast('info', `Deleted “${routine.name}”.`);
+              });
+            }}
+          />
+        </div>
+      ) : (
+        <footer className="drawer__foot">
+          <button
+            type="button"
+            className="btn btn--primary btn--tall"
+            disabled={!dirty || saving || cronBad}
+            onClick={() => void save()}
+          >
+            {saving ? <Spinner /> : null}
+            {saving ? 'Saving…' : 'Save changes'}
+          </button>
+          <button
+            type="button"
+            className="btn btn--tall"
+            disabled={running}
+            onClick={() => {
+              setRunning(true);
+              void actions.runRoutine(routine.id).then((ok) => {
+                setRunning(false);
+                if (ok) actions.store.toast('info', `“${routine.name}” started.`);
+              });
+            }}
+          >
+            {running ? <Spinner /> : <Play />}
+            {running ? 'Starting…' : 'Run now'}
+          </button>
+          <span className="drawer__foot-spacer" />
+          <button
+            type="button"
+            className="btn btn--danger btn--tall"
+            onClick={() => setConfirming(true)}
+          >
+            Delete
+          </button>
+        </footer>
+      )}
+    </>
+  );
+}
+
+/**
+ * Writing a routine from nothing.
+ *
+ * The same form as the editor, with `routine.create` behind it -- no source
+ * thread, no learned allowlist, and the bot is chosen here rather than
+ * inherited. A failure from the daemon (an empty instruction, a cron it will
+ * not accept) is shown above the button that caused it rather than as a toast
+ * in the far corner.
+ */
+function RoutineCreate(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const [draft, setDraft] = useState<RoutineDraft>({
+    name: '',
+    botId: state.bots[0]?.id ?? '',
+    instructionMd: '',
+    schedule: { ...EMPTY_SCHEDULE },
+    enabled: true,
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const errorBox = useRef<HTMLParagraphElement>(null);
+
+  // An error at the bottom of a form taller than the drawer is an error nobody
+  // sees, so it brings itself into view.
+  useEffect(() => {
+    if (error) errorBox.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [error]);
+
+  const cron = cronFromDraft(draft.schedule);
+  const cronBad = cron !== null && !isValidCron(cron);
+  const ready = draft.name.trim() !== '' && draft.instructionMd.trim() !== '' && !!draft.botId;
+
+  const create = async (): Promise<void> => {
+    setSaving(true);
+    setError(null);
+    const result = await actions.createRoutine({
+      botId: draft.botId,
+      name: draft.name.trim(),
+      instructionMd: draft.instructionMd.trim(),
+      scheduleCron: cron,
+      enabled: draft.enabled,
+    });
+    setSaving(false);
+    if (result.ok) actions.setDrawer({ kind: 'routine', routineId: result.routine.id });
+    else setError(result.message);
+  };
+
+  return (
+    <>
+      <RoutineForm
+        draft={draft}
+        onChange={(next) => {
+          setError(null);
+          setDraft(next);
+        }}
+        allowlist={[]}
+        sourceThreadId={null}
+      />
+      {error ? (
+        <p className="err drawer__error" role="alert" ref={errorBox}>
+          {error}
+        </p>
+      ) : null}
       <footer className="drawer__foot">
         <button
           type="button"
           className="btn btn--primary btn--tall"
-          disabled={!dirty}
-          onClick={() =>
-            void actions.updateRoutine(routine.id, {
-              name: draft.name,
-              instructionMd: draft.instructionMd,
-              scheduleCron: draft.scheduleCron,
-              enabled: draft.enabled,
-            })
-          }
+          disabled={!ready || saving || cronBad}
+          onClick={() => void create()}
         >
-          Save changes
+          {saving ? <Spinner /> : null}
+          {saving ? 'Creating…' : 'Create routine'}
         </button>
-        <button type="button" className="btn btn--tall" onClick={() => void actions.runRoutine(routine.id)}>
-          <Play />
-          Run now
-        </button>
-        <span className="drawer__foot-spacer" />
         <button
           type="button"
-          className="btn btn--danger btn--tall"
-          onClick={() => void actions.removeRoutine(routine.id)}
+          className="btn btn--tall"
+          disabled={saving}
+          onClick={() => actions.setDrawer(null)}
         >
-          Delete
+          Cancel
         </button>
       </footer>
     </>
@@ -497,13 +1000,23 @@ export function Drawer(): JSX.Element | null {
     if (!bot) return null;
     title = bot.name;
     subtitle = bot.role;
-    body = <BotEditor bot={bot} />;
+    body = <BotEditor bot={bot} focus={drawer.focus} />;
   } else if (drawer.kind === 'connector') {
     const connector = state.connectors.find((c) => c.id === drawer.connectorId);
     if (!connector) return null;
     title = connector.label;
     subtitle = `${connector.kind} · ${connector.transport}`;
     body = <ConnectorEditor connector={connector} />;
+  } else if (drawer.kind === 'connector_add') {
+    const entry = state.catalog.find((c) => c.kind === drawer.connectorKind);
+    if (!entry) return null;
+    title = `Add ${entry.label}`;
+    subtitle = `${entry.kind} · ${entry.transport}`;
+    body = <ConnectorAdd entry={entry} />;
+  } else if (drawer.kind === 'routine_new') {
+    title = 'New routine';
+    subtitle = 'Work on a clock';
+    body = <RoutineCreate />;
   } else {
     const routine = state.routines.find((r) => r.id === drawer.routineId);
     if (!routine) return null;

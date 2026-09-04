@@ -19,6 +19,15 @@
   max-width: var(--measure);
 }
 
+/*
+ * The inbox cursor. A ring in the accent rather than a background change: the
+ * card is already a raised surface, and lifting it further would make the
+ * selected one look like a different kind of object.
+ */
+.apr.is-selected {
+  box-shadow: var(--shadow-md), 0 0 0 2px var(--accent-key);
+}
+
 .apr__head {
   display: flex;
   align-items: baseline;
@@ -73,6 +82,9 @@
 }
 
 .apr__context {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
   font-size: var(--t-sm);
   color: var(--text-muted);
   text-decoration: underline;

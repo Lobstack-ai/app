@@ -1,0 +1,99 @@
+/*
+ * The schedule builder.
+ *
+ * A cron expression is the storage format, not the interface. People schedule
+ * five or six shapes; those are buttons, and the expression they write is
+ * shown underneath in mono -- because a routine that will go and spend money
+ * on a clock should show you the clock it is set to, and because the day
+ * someone needs the sixth field they can type it themselves.
+ */
+
+.sched__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+
+.sched__preset {
+  height: 32px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+
+.sched__preset:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.sched__preset.is-on {
+  background: var(--accent-quiet);
+  border-color: var(--accent-line);
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.sched__row {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  margin-top: var(--s-4);
+}
+
+.sched__row .stack {
+  margin-bottom: 0;
+  flex: 1;
+  min-width: 120px;
+}
+
+.sched__row .stack--time {
+  flex: none;
+  width: 130px;
+}
+
+/* The expression itself, and when it next fires. */
+.sched__result {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-3);
+  margin-top: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+}
+
+.sched__cron {
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.sched__english {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.sched__next {
+  flex-basis: 100%;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.sched__bad {
+  color: var(--danger);
+}
+
+@media (max-width: 760px) {
+  .sched__preset {
+    height: 40px;
+    padding: 0 var(--s-4);
+  }
+}

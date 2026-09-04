@@ -69,12 +69,33 @@
   color: var(--text);
 }
 
+/*
+ * A drawer is open, so the toasts step aside.
+ *
+ * They live in the same bottom-right corner as the drawer's footer -- which is
+ * where Add, Create and Delete are -- and an error toast never dismisses
+ * itself, so without this a failed action can leave its own retry button
+ * permanently unclickable.
+ */
+.centre:has(.drawer) .toasts {
+  right: calc(var(--drawer-w) + var(--s-5));
+}
+
 @media (max-width: 760px) {
   .toasts {
     right: var(--s-3);
     left: var(--s-3);
     bottom: var(--s-3);
     width: auto;
+  }
+
+  /* The drawer is a full-screen sheet here, so sideways is not available:
+     the toasts move to the top instead. */
+  .centre:has(.drawer) .toasts {
+    right: var(--s-3);
+    bottom: auto;
+    top: calc(env(safe-area-inset-top) + var(--s-3));
+    z-index: 95;
   }
 
   .toast__close {

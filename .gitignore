@@ -11,3 +11,9 @@ data/
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
 .DS_Store
+
+# Scratch from `pnpm spike` -- session state and a killed process's leftovers.
+packages/cli/.spike/
+
+# Recorder and verifier working directories.
+/tmp-harness-*/

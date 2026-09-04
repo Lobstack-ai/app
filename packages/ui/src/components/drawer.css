@@ -300,6 +300,77 @@
   font-size: inherit;
 }
 
+/* Prose inside a drawer is still prose: it gets the measure. */
+.drawer__prose {
+  margin: 0 0 var(--s-4);
+  font-size: var(--t-ui);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+  max-width: var(--measure);
+}
+
+/* A failure that belongs to the whole form rather than to one field. It sits
+   directly above the button that caused it. */
+.drawer__error {
+  margin-top: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--danger-quiet);
+}
+
+/* A confirmation replaces the footer it was launched from. */
+.drawer__confirm {
+  position: sticky;
+  bottom: 0;
+  padding: var(--s-4) 0 var(--s-5);
+  background: var(--surface);
+}
+
+/* An instruction is prose, so it is held to the measure like any other. */
+.field--measure {
+  max-width: var(--measure);
+  line-height: var(--lh-body);
+}
+
+/* A field that failed validation, and the sentence saying why. */
+.field.is-bad {
+  border-color: var(--danger-line);
+}
+
+.field.is-bad:focus-visible {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px var(--danger-quiet);
+}
+
+.err {
+  display: block;
+  margin-top: var(--s-2);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--danger);
+  max-width: var(--measure);
+}
+
+.hint.err {
+  color: var(--danger);
+}
+
+.label__opt {
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+}
+
+/* A value in an args table that is a name rather than an identifier. */
+.args td.args__plain {
+  font-family: var(--font);
+  color: var(--text-muted);
+}
+
+/* Bot names are not identifiers, so they are not mono. */
+.tool-list--plain li {
+  font-family: var(--font);
+}
+
 /* ---------------------------------------------------------------- */
 /* Phone: the drawer is a full-screen sheet                          */
 /* ---------------------------------------------------------------- */

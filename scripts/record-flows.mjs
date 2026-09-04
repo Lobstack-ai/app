@@ -1,0 +1,576 @@
+#!/usr/bin/env node
+/**
+ * Record the product's UX flows as screenshot sequences.
+ *
+ * Not a test and not a demo reel: a regenerable record of what every flow
+ * actually looks like, step by step, so a change that quietly ruins the middle
+ * of the connector form is visible in a diff rather than discovered by a user.
+ * Every frame is captured against a live daemon driving the real protocol --
+ * nothing here is a mockup.
+ *
+ * Output lands in docs/flows/:
+ *   <flow>/NN-step-name.png   one frame per step
+ *   index.html                a contact sheet, openable in a browser
+ *   README.md                 the same thing for GitHub
+ *
+ * Usage:
+ *   node scripts/record-flows.mjs                  # dark, 1440x900
+ *   node scripts/record-flows.mjs --theme=light
+ *   node scripts/record-flows.mjs --mobile         # 390x844
+ *   node scripts/record-flows.mjs --only=connectors
+ *
+ * It starts and stops its own daemon and preview server, on ports that do not
+ * collide with a development instance.
+ */
+
+import { spawn } from 'node:child_process';
+import { mkdirSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+/* ------------------------------------------------------------------ */
+/* Options                                                             */
+/* ------------------------------------------------------------------ */
+
+const argv = process.argv.slice(2);
+const flag = (name, fallback) => {
+  const hit = argv.find((a) => a.startsWith(`--${name}=`));
+  return hit ? hit.slice(name.length + 3) : fallback;
+};
+const has = (name) => argv.includes(`--${name}`);
+
+const THEME = flag('theme', 'dark');
+const MOBILE = has('mobile');
+const ONLY = flag('only', '');
+const DAEMON_PORT = Number(flag('daemon-port', '8791'));
+const DATA_DIR = flag('data-dir', '/tmp/harness-flows');
+const VIEWPORT = MOBILE
+  ? { width: 390, height: 844 }
+  : { width: 1440, height: 900 };
+
+/**
+ * Each variant owns its own directory.
+ *
+ * The first version cleared `docs/flows` on every run, so recording the phone
+ * pass deleted the desktop pass it was meant to sit beside. Variants are
+ * separate records of the same product, not revisions of one another.
+ */
+const VARIANT = `${MOBILE ? 'mobile' : 'desktop'}-${THEME}`;
+const FLOWS_ROOT = join(ROOT, 'docs', 'flows');
+const OUT = join(FLOWS_ROOT, VARIANT);
+
+/* ------------------------------------------------------------------ */
+/* Playwright                                                          */
+/* ------------------------------------------------------------------ */
+
+function loadChromium() {
+  for (const id of ['playwright', '/opt/node-tools/node_modules/playwright/index.js']) {
+    try {
+      const mod = require(id);
+      if (mod?.chromium) return mod.chromium;
+    } catch {
+      // try the next
+    }
+  }
+  throw new Error(
+    'playwright is not installed. `pnpm add -D playwright` (and a browser) to record flows.',
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Servers                                                             */
+/* ------------------------------------------------------------------ */
+
+const children = [];
+
+function start(label, command, args, cwd) {
+  const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+  child.stdout.on('data', (d) => process.env.VERBOSE && console.log(`[${label}] ${d}`));
+  child.stderr.on('data', (d) => process.env.VERBOSE && console.error(`[${label}] ${d}`));
+  children.push(child);
+  return child;
+}
+
+function stopAll() {
+  for (const c of children) {
+    try {
+      c.kill('SIGKILL');
+    } catch {
+      // already gone
+    }
+  }
+}
+
+async function waitFor(url, timeoutMs = 45_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
+      if (res.ok || res.status === 426 || res.status === 404) return true;
+    } catch {
+      // not up yet
+    }
+    await new Promise((r) => setTimeout(r, 350));
+  }
+  return false;
+}
+
+/* ------------------------------------------------------------------ */
+/* Frame capture                                                       */
+/* ------------------------------------------------------------------ */
+
+const manifest = [];
+let page;
+let flowName = '';
+let frameIndex = 0;
+
+/** Capture one labelled frame of the current flow. */
+async function shot(name, caption) {
+  frameIndex += 1;
+  const slug = `${String(frameIndex).padStart(2, '0')}-${name}`;
+  const dir = join(OUT, flowName);
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `${slug}.png`);
+  // Let any 180ms transition settle so nothing is captured mid-fade.
+  await page.waitForTimeout(260);
+  await page.screenshot({ path: file });
+  manifest.push({ flow: flowName, step: frameIndex, name, caption, file: `${flowName}/${slug}.png` });
+  console.log(`    ${String(frameIndex).padStart(2, '0')}. ${caption}`);
+}
+
+async function beginFlow(name, title, blurb) {
+  // Leave the previous flow's surface behind. A drawer left open would sit on
+  // top of the next flow's frames -- which is how the first recording ended up
+  // documenting the connector catalogue underneath a routine editor.
+  await page.keyboard.press('Escape').catch(() => {});
+  await page.waitForTimeout(320);
+  flowName = name;
+  frameIndex = 0;
+  manifest.push({ flow: name, title, blurb, heading: true });
+  console.log(`\n  ${title}`);
+}
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * On a phone the rail is a slide-over, so everything in it -- bots, channels
+ * and the section links -- is off-screen until the menu is opened. Every
+ * navigation goes through here so the recorder does not have to care which
+ * layout it is driving.
+ */
+const openRail = async () => {
+  if (!MOBILE) return;
+  const menu = page.getByRole('button', { name: /menu|navigation|open/i }).first();
+  if (await menu.count()) {
+    await menu.click().catch(() => {});
+    await page.waitForTimeout(420);
+  }
+};
+
+const nav = async (label) => {
+  await openRail();
+  await page.getByRole('button', { name: label }).first().click().catch(async () => {
+    await page.getByText(label, { exact: true }).first().click().catch(() => {});
+  });
+  await page.waitForTimeout(450);
+};
+
+const say = async (text) => {
+  const box = page.locator('textarea').first();
+  await box.click();
+  await box.fill(text);
+  await box.press('Enter');
+};
+
+const settle = (ms = 1600) => page.waitForTimeout(ms);
+
+/* ------------------------------------------------------------------ */
+/* The flows                                                           */
+/* ------------------------------------------------------------------ */
+
+async function flowConversation() {
+  await beginFlow(
+    'conversation',
+    'Conversation and approval',
+    'The core loop: ask a bot for something, watch it work, decide when it wants to change the world.',
+  );
+
+  await shot('empty-thread', 'A fresh thread. The composer is the only thing asking for attention.');
+
+  await say('Look up when the next release ships');
+  await settle(2400);
+  await shot('streaming', 'The reply streams in. The run collapses to one quiet line beneath it.');
+
+  await page.getByText(/Done ·/).first().click().catch(() => {});
+  await settle(600);
+  await shot('run-trace', 'Expanded: the step trace, with the model and cost of each step.');
+
+  await say('write the summary to notes.md');
+  await settle(2600);
+  await shot('approval-pending', 'A write suspends the run. The card shows the exact diff.');
+
+  await page.getByRole('button', { name: /^Approve$/ }).first().click();
+  await settle(2400);
+  await shot('approved', 'Approved: the call is released and the run finishes.');
+
+  await say('delete the stale records');
+  await settle(2600);
+  await page.getByRole('button', { name: /^Deny$/ }).first().click();
+  await settle(500);
+  await shot('deny-reason', 'Denying asks for a reason, because the bot reads it.');
+
+  const reason = page.locator('textarea, input[type=text]').last();
+  await reason.fill('Not without a backup first.').catch(() => {});
+  await page.getByRole('button', { name: /Deny|Confirm/ }).last().click().catch(() => {});
+  await settle(2200);
+  await shot('denied', 'The run still finishes. A denial is an instruction, not a crash.');
+}
+
+async function flowApprovals() {
+  await beginFlow(
+    'approvals',
+    'Approvals',
+    'The triage surface. This is the screen someone opens at 6am on a phone.',
+  );
+
+  await nav('Approvals');
+  await shot('inbox', 'Pending decisions across every bot, grouped and newest first.');
+
+  const history = page.getByText(/Recently decided|decided/i).first();
+  if (await history.count()) {
+    await history.click().catch(() => {});
+    await settle(500);
+    await shot('history', 'The audit trail: what was allowed, what was refused, and when.');
+  }
+}
+
+async function flowRoutines() {
+  await beginFlow(
+    'routines',
+    'Routines',
+    'Turning something that worked once into something that runs on a schedule.',
+  );
+
+  await nav('Routines');
+  await shot('list', 'Routines, each with its bot, its schedule in plain English, and its next run.');
+
+  const create = page.getByRole('button', { name: /New routine/i }).first();
+  if (await create.count()) {
+    await create.click();
+    await settle(600);
+    await shot('editor-empty', 'The editor: name, bot, instruction, schedule, tools.');
+
+    const nameField = page.locator('input[type=text]').first();
+    await nameField.fill('Overnight log check').catch(() => {});
+    const instruction = page.locator('textarea').first();
+    await instruction
+      .fill('Read the overnight logs and list anything unusual. Say plainly if nothing is.')
+      .catch(() => {});
+    await settle(300);
+    await shot('editor-filled', 'Filled in. The schedule builder writes the cron for you.');
+
+    const weekday = page.getByText(/weekday/i).first();
+    if (await weekday.count()) {
+      await weekday.click().catch(() => {});
+      await settle(500);
+      await shot('schedule', 'A preset writes the expression, and the next run is spelled out.');
+    }
+
+    const submit = page.getByRole('button', { name: /Create routine/i }).last();
+    if (await submit.count()) {
+      await submit.click().catch(() => {});
+      await settle(1400);
+      await shot('created', 'Created and armed. The row shows when it will next fire.');
+    }
+  }
+}
+
+async function flowConnectors() {
+  await beginFlow(
+    'connectors',
+    'Connectors',
+    'How a bot reaches the world. Every one is an MCP server; secrets never touch the database.',
+  );
+
+  await nav('Connectors');
+  await settle(500);
+  await shot('catalogue', 'What is installed, and everything available to add.');
+
+  const files = page.getByText('Files', { exact: true }).first();
+  if (await files.count()) {
+    await files.click().catch(() => {});
+    await settle(700);
+    await shot('add-form', 'The form is generated from the connector definition.');
+
+    const folder = page.locator('input[type=text]').last();
+    await folder.fill(DATA_DIR).catch(() => {});
+    await settle(300);
+    await shot('add-filled', 'A folder chosen. The bot can see nothing outside it.');
+
+    const submit = page.getByRole('button', { name: /Add|Connect|Save/i }).last();
+    if (await submit.count()) {
+      await submit.click().catch(() => {});
+      await settle(1800);
+      await shot('added', 'Added, tested automatically, and the verdict shown inline.');
+    }
+  }
+
+  const github = page.getByText('GitHub', { exact: true }).first();
+  if (await github.count()) {
+    await github.click().catch(() => {});
+    await settle(700);
+    await shot('secret-field', 'A secret field says where the value goes: the OS credential store.');
+  }
+}
+
+async function flowSpend() {
+  await beginFlow(
+    'spend',
+    'Spend',
+    'You are paying for the tokens, so the product tells you what it is costing.',
+  );
+  await nav('Spend');
+  await shot('spend', 'Month to date, by bot and by model, with per-bot budgets.');
+}
+
+async function flowSettings() {
+  await beginFlow('settings', 'Settings', 'The workspace, the engine, the prices and where the data lives.');
+  await nav('Settings');
+  await shot('settings', 'Workspace knowledge is prepended to every request, so it costs on every turn.');
+  await page.mouse.wheel(0, 900);
+  await settle(500);
+  await shot('models', 'The model catalogue: the exact rates the cost estimates come from.');
+  await page.mouse.wheel(0, 900);
+  await settle(500);
+  await shot('data', 'Where the database is, and where the credentials are not.');
+}
+
+const FLOWS = {
+  conversation: flowConversation,
+  approvals: flowApprovals,
+  routines: flowRoutines,
+  connectors: flowConnectors,
+  spend: flowSpend,
+  settings: flowSettings,
+};
+
+/* ------------------------------------------------------------------ */
+/* Contact sheet                                                       */
+/* ------------------------------------------------------------------ */
+
+function writeIndex() {
+  const flows = [];
+  for (const entry of manifest) {
+    if (entry.heading) flows.push({ ...entry, frames: [] });
+    else flows.at(-1)?.frames.push(entry);
+  }
+
+  const html = `<!doctype html>
+<meta charset="utf-8">
+<title>UX flows</title>
+<style>
+  :root { color-scheme: dark; --bg:#0c0c0e; --surface:#141416; --text:#ededee;
+          --muted:#a0a0a8; --faint:#6b6b74; --line:rgba(255,255,255,.07); }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 ui-sans-serif,system-ui,sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 56px 24px 96px; }
+  h1 { font-size: 30px; letter-spacing:-.02em; margin:0 0 8px; }
+  .lede { color: var(--muted); max-width: 46rem; margin: 0 0 12px; }
+  .meta { color: var(--faint); font-size: 12.5px; margin: 0 0 56px; }
+  section { margin: 0 0 72px; }
+  h2 { font-size: 22px; margin: 0 0 6px; }
+  .blurb { color: var(--muted); max-width: 46rem; margin: 0 0 28px; }
+  figure { margin: 0 0 32px; }
+  img { width:100%; display:block; border-radius:10px; border:1px solid var(--line); background:var(--surface); }
+  figcaption { color: var(--muted); font-size:13.5px; margin-top:10px; display:flex; gap:10px; }
+  .n { color: var(--faint); font-variant-numeric: tabular-nums; flex:none; }
+  nav { display:flex; flex-wrap:wrap; gap:8px; margin: 0 0 48px; }
+  nav a { color: var(--muted); text-decoration:none; font-size:13.5px;
+          border:1px solid var(--line); padding:5px 12px; border-radius:999px; }
+  nav a:hover { color: var(--text); }
+</style>
+<main>
+  <h1>UX flows</h1>
+  <p class="lede">Every screen of the product, captured step by step against a running daemon.
+     Nothing here is a mockup — each frame is the real client driving the real protocol.</p>
+  <p class="meta">${VIEWPORT.width}×${VIEWPORT.height} · ${THEME} · regenerate with
+     <code>node scripts/record-flows.mjs</code></p>
+  <nav>${flows.map((f) => `<a href="#${f.flow}">${f.title}</a>`).join('')}</nav>
+  ${flows
+    .map(
+      (f) => `<section id="${f.flow}">
+    <h2>${f.title}</h2>
+    <p class="blurb">${f.blurb}</p>
+    ${f.frames
+      .map(
+        (fr) => `<figure>
+      <img src="${fr.file}" alt="${fr.caption}" loading="lazy">
+      <figcaption><span class="n">${String(fr.step).padStart(2, '0')}</span><span>${fr.caption}</span></figcaption>
+    </figure>`,
+      )
+      .join('\n    ')}
+  </section>`,
+    )
+    .join('\n  ')}
+</main>`;
+
+  writeFileSync(join(OUT, 'index.html'), html);
+
+  const md = `# UX flows
+
+Every screen of the product, captured step by step against a running daemon.
+Nothing here is a mockup — each frame is the real client driving the real
+protocol. Captured at ${VIEWPORT.width}×${VIEWPORT.height} in ${THEME} mode.
+
+Regenerate with:
+
+\`\`\`bash
+node scripts/record-flows.mjs                 # dark, desktop
+node scripts/record-flows.mjs --theme=light
+node scripts/record-flows.mjs --mobile
+\`\`\`
+
+${flows
+  .map(
+    (f) => `## ${f.title}
+
+${f.blurb}
+
+${f.frames
+  .map((fr) => `**${String(fr.step).padStart(2, '0')}. ${fr.caption}**\n\n![${fr.caption}](./${fr.file})`)
+  .join('\n\n')}`,
+  )
+  .join('\n\n')}
+`;
+  writeFileSync(join(OUT, 'README.md'), md);
+}
+
+/** A top-level index listing whatever variants have been recorded. */
+function writeRootIndex() {
+  const variants = readdirSync(FLOWS_ROOT, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .sort();
+
+  const label = (v) => {
+    const [form, theme] = v.split('-');
+    return `${form === 'mobile' ? 'Phone' : 'Desktop'} · ${theme}`;
+  };
+
+  writeFileSync(
+    join(FLOWS_ROOT, 'README.md'),
+    `# UX flows
+
+Every screen of the product, captured step by step against a running daemon.
+Nothing here is a mockup: each frame is the real client driving the real
+protocol, with the daemon serving the client from a single origin exactly as the
+container does.
+
+${variants.map((v) => `- [${label(v)}](./${v}/README.md)`).join('\n')}
+
+Regenerate:
+
+\`\`\`bash
+pnpm --filter @harness/ui build
+node scripts/record-flows.mjs                                  # desktop, dark
+node scripts/record-flows.mjs --theme=light
+node scripts/record-flows.mjs --mobile --only=conversation,approvals
+\`\`\`
+`,
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Main                                                                */
+/* ------------------------------------------------------------------ */
+
+async function main() {
+  const chromium = loadChromium();
+
+  console.log(`\n  Recording UX flows — ${VIEWPORT.width}×${VIEWPORT.height}, ${THEME}\n`);
+
+  rmSync(DATA_DIR, { recursive: true, force: true });
+  // Only this variant's frames -- never a sibling's.
+  rmSync(OUT, { recursive: true, force: true });
+  mkdirSync(OUT, { recursive: true });
+
+  // A built client is what the daemon serves and what a user sees.
+  if (!existsSync(join(ROOT, 'packages/ui/dist/index.html'))) {
+    throw new Error('Build the client first: pnpm --filter @harness/ui build');
+  }
+
+  // The daemon serves the client itself, so the recording runs against exactly
+  // the deployment a user gets from `docker compose up`: one origin, one port,
+  // no separate dev server whose origin the socket would then have to trust.
+  start('daemon', 'npx', [
+    'tsx', 'src/main.ts',
+    `--data-dir=${DATA_DIR}`,
+    '--engine=mock',
+    `--port=${DAEMON_PORT}`,
+    `--ui-dir=${join(ROOT, 'packages/ui/dist')}`,
+  ], join(ROOT, 'packages/server'));
+
+  if (!(await waitFor(`http://127.0.0.1:${DAEMON_PORT}/healthz`))) {
+    throw new Error('the daemon did not start');
+  }
+
+  const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    deviceScaleFactor: 2,
+    colorScheme: THEME === 'light' ? 'light' : 'dark',
+    isMobile: MOBILE,
+    hasTouch: MOBILE,
+  });
+  page = await context.newPage();
+
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+
+  await page.goto(`http://127.0.0.1:${DAEMON_PORT}/`, { waitUntil: 'networkidle' });
+  await settle(1800);
+
+  // Every flow starts from a bot's thread.
+  await nav('Research');
+  await settle(900);
+
+  const chosen = ONLY ? ONLY.split(',') : Object.keys(FLOWS);
+  for (const name of chosen) {
+    const fn = FLOWS[name];
+    if (!fn) {
+      console.warn(`  (no flow named "${name}")`);
+      continue;
+    }
+    await fn();
+  }
+
+  writeIndex();
+  writeRootIndex();
+  await browser.close();
+
+  const frames = manifest.filter((m) => !m.heading).length;
+  console.log(`\n  ${frames} frames in ${chosen.length} flows -> docs/flows/${VARIANT}/index.html`);
+  if (errors.length) {
+    console.log(`\n  ${errors.length} console error(s) during recording:`);
+    for (const e of [...new Set(errors)].slice(0, 5)) console.log(`    ${e}`);
+  } else {
+    console.log('  No console errors.\n');
+  }
+}
+
+main()
+  .then(() => {
+    stopAll();
+    process.exit(0);
+  })
+  .catch((err) => {
+    console.error(`\n  Recording failed: ${err?.message ?? err}\n`);
+    stopAll();
+    process.exit(1);
+  });

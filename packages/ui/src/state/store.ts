@@ -1,6 +1,7 @@
 import type {
   Approval,
   Bootstrap,
+  ConnectorCatalogEntry,
   Bot,
   BotPresence,
   Channel,
@@ -35,9 +36,13 @@ export type View =
   | { kind: 'first_bot' };
 
 export type Drawer =
-  | { kind: 'bot'; botId: Id }
+  /** `focus` scrolls the editor to one field and selects it -- the spend view
+      opens a bot here pointing at its budget. */
+  | { kind: 'bot'; botId: Id; focus?: 'budget' }
   | { kind: 'connector'; connectorId: Id }
+  | { kind: 'connector_add'; connectorKind: string }
   | { kind: 'routine'; routineId: Id }
+  | { kind: 'routine_new' }
   | null;
 
 export interface Toast {
@@ -56,10 +61,14 @@ export interface AppState {
   channels: Channel[];
   presence: Record<Id, BotPresence>;
   connectors: Connector[];
+  /** The connector registry. Fetched once, when the connectors view opens. */
+  catalog: ConnectorCatalogEntry[];
   routines: Routine[];
   auth: Bootstrap['auth'] | null;
   models: Bootstrap['models'];
   engine: string;
+  /** Where the daemon keeps the workspace, and whether it is on a network. */
+  storage: Bootstrap['storage'] | null;
 
   view: View;
   drawer: Drawer;
@@ -77,6 +86,14 @@ export interface AppState {
   expandedRuns: Record<Id, boolean>;
 
   pendingApprovals: Approval[];
+  /**
+   * The audit trail: decided approvals, newest first, read from the daemon.
+   *
+   * `approval.resolved` merges into the head of it so a decision made here
+   * appears without a refetch, but the list itself comes from the database and
+   * is therefore the real record rather than what one client happened to see.
+   */
+  recentDecisions: Approval[];
   spend: SpendSummary | null;
   toasts: Toast[];
 }
@@ -90,10 +107,12 @@ const EMPTY: AppState = {
   channels: [],
   presence: {},
   connectors: [],
+  catalog: [],
   routines: [],
   auth: null,
   models: [],
   engine: '',
+  storage: null,
   view: { kind: 'first_bot' },
   drawer: null,
   paletteOpen: false,
@@ -105,11 +124,15 @@ const EMPTY: AppState = {
   runDetails: {},
   expandedRuns: {},
   pendingApprovals: [],
+  recentDecisions: [],
   spend: null,
   toasts: [],
 };
 
 const TOAST_MS = 6000;
+
+/** How many decided approvals the inbox shows. One screenful, not a log. */
+const DECISION_MEMORY = 20;
 
 function upsert<T extends { id: Id }>(list: T[], item: T): T[] {
   const i = list.findIndex((x) => x.id === item.id);
@@ -205,6 +228,7 @@ export class Store {
       auth: b.auth,
       models: b.models,
       engine: b.engine,
+      storage: b.storage,
     });
   }
 
@@ -264,12 +288,21 @@ export class Store {
     this.set({ pendingApprovals: list });
   }
 
+  /** The decided list, as the daemon has it. */
+  setDecisions(list: Approval[]): void {
+    this.set({ recentDecisions: list.slice(0, DECISION_MEMORY) });
+  }
+
   setSpend(spend: SpendSummary): void {
     this.set({ spend });
   }
 
   setConnectors(connectors: Connector[]): void {
     this.set({ connectors });
+  }
+
+  setCatalog(catalog: ConnectorCatalogEntry[]): void {
+    this.set({ catalog });
   }
 
   setRoutines(routines: Routine[]): void {
@@ -456,6 +489,14 @@ export class Store {
         : this.#state.pendingApprovals.filter((a) => a.id !== approval.id);
 
     const patch: Partial<AppState> = { pendingApprovals: pending };
+    if (approval.state !== 'pending') {
+      // Newest first, and idempotent by id: the same decision arriving as an
+      // event and again in the next history read must appear once.
+      patch.recentDecisions = [
+        approval,
+        ...this.#state.recentDecisions.filter((a) => a.id !== approval.id),
+      ].slice(0, DECISION_MEMORY);
+    }
     if (this.#state.thread?.id === approval.threadId) {
       patch.threadApprovals = upsert(this.#state.threadApprovals, approval);
     }
@@ -516,4 +557,9 @@ export function activeBotId(state: AppState): Id | null {
 
 export function runsForMessage(state: AppState, messageId: Id): Run | undefined {
   return state.runs.find((r) => r.messageId === messageId);
+}
+
+/** Which bots currently name this connector. Used before removing one. */
+export function botsUsingConnector(state: AppState, connectorId: Id): Bot[] {
+  return state.bots.filter((b) => b.connectorIds.includes(connectorId));
 }

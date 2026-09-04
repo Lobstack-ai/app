@@ -7,6 +7,7 @@ import {
   waitingCount,
   type AppState,
 } from '../state/store.js';
+import { botHueStyle } from '../lib/botColor.js';
 import { Coins, Gear, Hash, Inbox, Clock, Plug, Plus } from './Icon.js';
 import './rail.css';
 
@@ -34,20 +35,35 @@ export function PresencePip({
   );
 }
 
+/**
+ * A bot's monogram.
+ *
+ * Pass `id` and the avatar takes that bot's identity hue, which is the same
+ * hue it has in the thread, in the inbox and on its spend row. Without an id
+ * -- a placeholder, a bot that has not been created yet -- it falls back to
+ * the neutral surface it always had.
+ */
 export function Avatar({
   label,
   size = 24,
   muted = false,
+  id,
 }: {
   label: string;
   size?: number;
   muted?: boolean;
+  id?: string | null;
 }): JSX.Element {
   const text = label.trim().slice(0, 2) || '?';
   return (
     <span
-      className={`avatar${muted ? ' avatar--muted' : ''}`}
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.42) }}
+      className={`avatar${muted ? ' avatar--muted' : ''}${id ? ' avatar--hue' : ''}`}
+      style={{
+        width: size,
+        height: size,
+        fontSize: Math.round(size * 0.42),
+        ...(id ? botHueStyle(id) : null),
+      }}
       aria-hidden="true"
     >
       {text}
@@ -153,7 +169,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                   active={active === bot.id && state.view.kind === 'thread'}
                   onClick={go(() => void actions.openBot(bot.id))}
                 >
-                  <Avatar label={bot.avatar} size={22} />
+                  <Avatar label={bot.avatar} size={22} id={bot.id} />
                   <span className="rail-row__name">{bot.name}</span>
                   <PresencePip
                     state={p.state}

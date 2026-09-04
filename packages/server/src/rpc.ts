@@ -93,6 +93,11 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
     auth,
     models,
     engine: runtime.engine,
+    storage: {
+      dataDir: config.dataDir,
+      dbFile: config.dbFile,
+      remote: config.remote,
+    },
   };
 }
 
@@ -244,6 +249,8 @@ export const handlers: HandlerMap = {
 
   'approval.list': (_p, deps) => deps.store.approvals.listPending(),
 
+  'approval.history': (p, deps) => deps.store.approvals.listDecided(p.limit ?? 50),
+
   'approval.decide': async (p, deps) => {
     await deps.orchestrator.decideApproval(p.approvalId, p.decision, p.feedback);
     return { ok: true };
@@ -326,6 +333,40 @@ export const handlers: HandlerMap = {
 
   'routine.list': (_p, deps) => deps.store.routines.list(),
 
+  'routine.create': (p, deps) => {
+    const name = p.name.trim();
+    const instruction = p.instructionMd.trim();
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A routine needs a name.');
+    if (!instruction) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A routine needs an instruction.');
+    }
+    const bot = deps.store.bots.get(p.botId);
+    if (!bot || bot.archived) {
+      throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot does not exist.');
+    }
+    if (p.scheduleCron) assertValidCron(p.scheduleCron);
+
+    const created = deps.store.routines.create({
+      botId: p.botId,
+      name,
+      instructionMd: instruction,
+      // A hand-written routine has no source thread to learn an allowlist from,
+      // so an empty list means "no restriction" -- the bot's own connectors and
+      // approval policy are what bound it, exactly as in a conversation.
+      toolAllowlist: p.toolAllowlist ?? [],
+      sourceThreadId: null,
+      scheduleCron: p.scheduleCron ?? null,
+    });
+    // Arm it here: `routines.create` always stores a null next-run time, and
+    // only the scheduler's boot pass fills those in, so a routine created after
+    // boot would sit dormant until the next restart.
+    const routine = created.scheduleCron
+      ? deps.store.routines.update(created.id, { nextRunAt: nextRunAt(created.scheduleCron) })
+      : created;
+    deps.bus.emit('routine.updated', { routine });
+    return routine;
+  },
+
   'routine.saveFromThread': (p, deps) => {
     const name = p.name.trim();
     if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A routine needs a name.');
@@ -339,6 +380,12 @@ export const handlers: HandlerMap = {
 
   'routine.update': (p, deps) => {
     if (p.patch.scheduleCron) assertValidCron(p.patch.scheduleCron);
+    if (p.patch.botId !== undefined) {
+      const target = deps.store.bots.get(p.patch.botId);
+      if (!target || target.archived) {
+        throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot does not exist.');
+      }
+    }
     const patch = { ...p.patch };
     // Re-arm whenever the schedule or the enabled flag moves, so a routine
     // never sits on a next-run time computed from an old expression.

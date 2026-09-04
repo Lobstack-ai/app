@@ -18,10 +18,13 @@ export function makeRoutineRepo(db: Database): RoutineRepo {
              @schedule_cron, @enabled, @last_run_at, @next_run_at, @created_at)`,
   );
   const updateAll = db.prepare(
+    // Every column the patch type admits is written, `bot_id` included --
+    // a hand-listed subset is how a caller gets silently ignored.
     `UPDATE routine
-        SET name = @name, instruction_md = @instruction_md, tool_allowlist = @tool_allowlist,
-            source_thread_id = @source_thread_id, schedule_cron = @schedule_cron,
-            enabled = @enabled, last_run_at = @last_run_at, next_run_at = @next_run_at
+        SET bot_id = @bot_id, name = @name, instruction_md = @instruction_md,
+            tool_allowlist = @tool_allowlist, source_thread_id = @source_thread_id,
+            schedule_cron = @schedule_cron, enabled = @enabled, last_run_at = @last_run_at,
+            next_run_at = @next_run_at
       WHERE id = @id RETURNING *`,
   );
   const removeStmt = db.prepare('DELETE FROM routine WHERE id = ?');
@@ -62,13 +65,10 @@ export function makeRoutineRepo(db: Database): RoutineRepo {
     },
     update(id, patch) {
       const current = require(id);
-      const next: Routine = {
-        ...current,
-        ...patch,
-        id: current.id,
-        botId: current.botId,
-        createdAt: current.createdAt,
-      };
+      // Moving a routine to another bot is a supported edit, so `botId` flows
+      // through to the UPDATE like any other field. `id` and `createdAt` do
+      // not: the patch type forbids them and the statement never writes them.
+      const next: Routine = { ...current, ...patch, id: current.id };
       const row = updateAll.get(fromRoutine(next)) as RoutineRow | undefined;
       if (!row) throw new Error(`routine not found: ${id}`);
       return toRoutine(row);

@@ -9,6 +9,12 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
   const selectPending = db.prepare(
     "SELECT * FROM approval WHERE state = 'pending' ORDER BY created_at ASC",
   );
+  const selectDecided = db.prepare(
+    `SELECT * FROM approval
+      WHERE state <> 'pending'
+      ORDER BY decided_at DESC, rowid DESC
+      LIMIT ?`,
+  );
   const selectByRun = db.prepare(
     'SELECT * FROM approval WHERE run_id = ? ORDER BY created_at ASC',
   );
@@ -55,6 +61,16 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
     },
     listPending() {
       return (selectPending.all() as ApprovalRow[]).map(toApproval);
+    },
+    /**
+     * Every decided state counts: an expired request is as much a part of the
+     * record as a granted one. The limit is clamped rather than trusted, so a
+     * client cannot ask for the whole table.
+     */
+    listDecided(limit) {
+      const requested = typeof limit === 'number' && Number.isFinite(limit) ? Math.floor(limit) : 50;
+      const clamped = Math.min(500, Math.max(1, requested));
+      return (selectDecided.all(clamped) as ApprovalRow[]).map(toApproval);
     },
     listByRun(runId) {
       return (selectByRun.all(runId) as ApprovalRow[]).map(toApproval);

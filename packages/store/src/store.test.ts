@@ -400,6 +400,250 @@ describe('approvals and tool names', () => {
   });
 });
 
+describe('decided approvals audit trail', () => {
+  /** Real elapsed time, so `decided_at` genuinely differs between decisions. */
+  function tick(ms = 2): void {
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+      /* spin */
+    }
+  }
+
+  function ask(store: Store, ctx: ReturnType<typeof startRun>, botId: string, requestId: string) {
+    return store.approvals.create({
+      runId: ctx.run.id,
+      threadId: ctx.thread.id,
+      botId,
+      requestId,
+      kind: 'mcp',
+      intention: `do ${requestId}`,
+      target: `server/${requestId}`,
+      detail: '',
+      detailJson: null,
+    });
+  }
+
+  it('returns an empty list on a store with nothing decided', () => {
+    const store = freshStore();
+    expect(store.approvals.listDecided()).toEqual([]);
+    const bot = makeBot(store);
+    const ctx = startRun(store, bot.id, bot.name);
+    ask(store, ctx, bot.id, 'still-pending');
+    expect(store.approvals.listDecided()).toEqual([]);
+    store.close();
+  });
+
+  it('orders every decided state newest first and leaves pending out', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const ctx = startRun(store, bot.id, bot.name);
+
+    const granted = ask(store, ctx, bot.id, 'r-granted');
+    const denied = ask(store, ctx, bot.id, 'r-denied');
+    const expired = ask(store, ctx, bot.id, 'r-expired');
+    const pending = ask(store, ctx, bot.id, 'r-pending');
+
+    store.approvals.decide(granted.id, 'granted', 'server/r-granted');
+    tick();
+    store.approvals.decide(denied.id, 'denied');
+    tick();
+    store.approvals.decide(expired.id, 'expired');
+
+    const decided = store.approvals.listDecided();
+    expect(decided.map((a) => a.id)).toEqual([expired.id, denied.id, granted.id]);
+    expect(decided.map((a) => a.state)).toEqual(['expired', 'denied', 'granted']);
+    expect(decided.every((a) => a.decidedAt !== null)).toBe(true);
+    expect(decided.map((a) => a.id)).not.toContain(pending.id);
+
+    // The trail carries the rule that was remembered, not just the verdict.
+    expect(decided[2]?.rememberRule).toBe('server/r-granted');
+    expect(decided[1]?.rememberRule).toBeNull();
+
+    // Pending and decided are complementary views of the same table.
+    expect(store.approvals.listPending().map((a) => a.id)).toEqual([pending.id]);
+    store.close();
+  });
+
+  it('keeps insertion order for same-millisecond decisions', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const ctx = startRun(store, bot.id, bot.name);
+
+    // Decide batches until one lands wholly inside a single millisecond, so the
+    // assertion below is genuinely exercising the rowid tie-break rather than
+    // the timestamp. In-memory decides take microseconds, so this is the first
+    // attempt in practice; the bound just stops a pathological machine hanging.
+    let batch: string[] = [];
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const decided = ['a', 'b', 'c'].map(
+        (n) => store.approvals.decide(ask(store, ctx, bot.id, `same-${attempt}-${n}`).id, 'granted'),
+      );
+      batch = decided.map((a) => a.id);
+      if (new Set(decided.map((a) => a.decidedAt)).size === 1) break;
+    }
+
+    const newest = store.approvals.listDecided(3);
+    expect(new Set(newest.map((a) => a.decidedAt)).size).toBe(1);
+    expect(newest.map((a) => a.id)).toEqual([...batch].reverse());
+    store.close();
+  });
+
+  it('defaults to 50 and clamps the limit at both ends', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const ctx = startRun(store, bot.id, bot.name);
+
+    const total = 505;
+    store.tx(() => {
+      for (let i = 0; i < total; i += 1) {
+        store.approvals.decide(ask(store, ctx, bot.id, `bulk-${i}`).id, 'granted');
+      }
+    });
+
+    expect(store.approvals.listDecided()).toHaveLength(50);
+    expect(store.approvals.listDecided(3)).toHaveLength(3);
+    expect(store.approvals.listDecided(500)).toHaveLength(500);
+
+    // Above the cap and below the floor, the store decides, not the caller.
+    expect(store.approvals.listDecided(10_000)).toHaveLength(500);
+    expect(store.approvals.listDecided(0)).toHaveLength(1);
+    expect(store.approvals.listDecided(-7)).toHaveLength(1);
+    expect(store.approvals.listDecided(Number.NaN)).toHaveLength(50);
+
+    // Newest first, whatever the limit.
+    const [newest] = store.approvals.listDecided(1);
+    expect(newest?.requestId).toBe(`bulk-${total - 1}`);
+    expect(store.approvals.listDecided(3).map((a) => a.requestId)).toEqual([
+      `bulk-${total - 1}`,
+      `bulk-${total - 2}`,
+      `bulk-${total - 3}`,
+    ]);
+    store.close();
+  });
+});
+
+describe('patch updates round-trip every field the type admits', () => {
+  // `Required<...>` on the patch parameter is the point of these three tests:
+  // when a field is added to the domain, the object literal below stops
+  // compiling until the test covers it, and the assertion then proves the
+  // implementation actually writes it. A hand-listed UPDATE that quietly drops
+  // a column is invisible to the type system otherwise.
+
+  it('writes every patchable bot field', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const connector = store.connectors.create({
+      kind: 'github',
+      label: 'GitHub',
+      transport: 'stdio',
+      config: {},
+    });
+
+    const patch: Required<Parameters<Store['bots']['update']>[1]> = {
+      name: 'Ada Reborn',
+      avatar: '🤖',
+      role: 'handles refunds',
+      systemPrompt: 'Be terse.',
+      profileMd: 'Remembers the refund policy.',
+      modelPolicy: { primary: 'claude-opus-5', light: 'gpt-5.6-luna', heavy: 'gpt-5.5' },
+      connectorIds: [connector.id],
+      approvalPolicy: 'ask_always',
+      budgetUsd: 12.5,
+      archived: true,
+    };
+
+    const returned = store.bots.update(bot.id, patch);
+    const reread = store.bots.require(bot.id);
+
+    expect(reread).toEqual(returned);
+    expect(reread).toEqual({
+      ...patch,
+      id: bot.id,
+      workspaceId: bot.workspaceId,
+      createdAt: bot.createdAt,
+      updatedAt: reread.updatedAt,
+    });
+    // Identity and creation time are not patchable, and the mtime moves on its own.
+    expect(reread.updatedAt >= bot.updatedAt).toBe(true);
+    store.close();
+  });
+
+  it('writes every patchable routine field, including a move to another bot', () => {
+    const store = freshStore();
+    const ada = makeBot(store, 'Ada');
+    const bo = makeBot(store, 'Bo');
+    const thread = startRun(store, bo.id, 'Bo').thread;
+
+    const routine = store.routines.create({
+      botId: ada.id,
+      name: 'Daily triage',
+      instructionMd: 'Triage new issues.',
+      toolAllowlist: ['github/list_issues'],
+    });
+    expect(routine.botId).toBe(ada.id);
+
+    const patch: Required<Parameters<Store['routines']['update']>[1]> = {
+      botId: bo.id,
+      name: 'Nightly triage',
+      instructionMd: 'Triage overnight issues.',
+      toolAllowlist: ['github/list_issues', 'gmail/send_message'],
+      sourceThreadId: thread.id,
+      scheduleCron: '0 2 * * *',
+      enabled: false,
+      lastRunAt: '2026-09-01T02:00:00.000Z',
+      nextRunAt: '2026-09-02T02:00:00.000Z',
+    };
+
+    const returned = store.routines.update(routine.id, patch);
+    const reread = store.routines.require(routine.id);
+
+    // The bug this test exists for: `{ botId }` used to compile and be dropped.
+    expect(returned.botId).toBe(bo.id);
+    expect(reread.botId).toBe(bo.id);
+    expect(reread).toEqual(returned);
+    expect(reread).toEqual({ ...patch, id: routine.id, createdAt: routine.createdAt });
+    expect(store.routines.list().map((r) => r.botId)).toEqual([bo.id]);
+    // Not patchable, and so not editable through this door.
+    expect(reread.createdAt).toBe(routine.createdAt);
+
+    // A partial patch still leaves the rest alone.
+    const renamed = store.routines.update(routine.id, { name: 'Renamed' });
+    expect(renamed).toEqual({
+      ...patch,
+      id: routine.id,
+      createdAt: routine.createdAt,
+      name: 'Renamed',
+    });
+    store.close();
+  });
+
+  it('writes every patchable workspace field', () => {
+    const store = freshStore();
+    const before = store.workspace.get();
+
+    const patch: Required<Parameters<Store['workspace']['update']>[0]> = {
+      name: 'Renamed Workspace',
+      knowledgeMd: '# Facts\n\nWe refund within 30 days.',
+    };
+
+    const returned = store.workspace.update(patch);
+    const reread = store.workspace.get();
+
+    expect(reread).toEqual(returned);
+    expect(reread).toEqual({
+      ...patch,
+      id: before.id,
+      createdAt: before.createdAt,
+      updatedAt: reread.updatedAt,
+    });
+    expect(reread.updatedAt >= before.updatedAt).toBe(true);
+
+    // A partial patch leaves the other field alone.
+    expect(store.workspace.update({ name: 'Third Name' }).knowledgeMd).toBe(patch.knowledgeMd);
+    store.close();
+  });
+});
+
 describe('connectors', () => {
   it('round-trips config and status', () => {
     const store = freshStore();

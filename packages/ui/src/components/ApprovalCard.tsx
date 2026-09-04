@@ -3,7 +3,7 @@ import type { Approval, ApprovalKind } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
-import { Check } from './Icon.js';
+import { ArrowOut, Check, Spinner } from './Icon.js';
 import './approval.css';
 
 function DiffView({ detail }: { detail: string }): JSX.Element {
@@ -141,20 +141,43 @@ function Detail({ approval }: { approval: Approval }): JSX.Element | null {
   return approval.detail ? <pre className="code">{approval.detail}</pre> : null;
 }
 
+/**
+ * One request, and the two or three ways to answer it.
+ *
+ * The deny flow can be driven from outside: the approval inbox arms it from
+ * the keyboard, so `denyOpen` and `onDenyOpenChange` make that state
+ * controlled when they are passed and leave it internal when they are not.
+ * `selected` is the inbox's cursor.
+ */
 export function ApprovalCard({
   approval,
   showContext = false,
+  selected = false,
+  denyOpen,
+  onDenyOpenChange,
+  busy = false,
 }: {
   approval: Approval;
   showContext?: boolean;
+  selected?: boolean;
+  denyOpen?: boolean;
+  onDenyOpenChange?: (open: boolean) => void;
+  /** A decision started from outside the card -- the inbox's keyboard. */
+  busy?: boolean;
 }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const [denying, setDenying] = useState(false);
+  const [denyingSelf, setDenyingSelf] = useState(false);
+  const denying = denyOpen ?? denyingSelf;
+  const setDenying = (open: boolean): void => {
+    setDenyingSelf(open);
+    onDenyOpenChange?.(open);
+  };
   const [feedback, setFeedback] = useState('');
   // The daemon rejects a second decision on the same approval, so the buttons
   // go dead the moment one is in flight rather than earning a `conflict` toast.
-  const [deciding, setDeciding] = useState(false);
+  const [decidingSelf, setDecidingSelf] = useState(false);
+  const deciding = decidingSelf || busy;
   const bot = botById(state, approval.botId);
   const structured = structuredDetail(approval);
   const canRemember = structured?.canRememberForSession !== false;
@@ -164,8 +187,8 @@ export function ApprovalCard({
     why?: string,
   ): void => {
     if (deciding) return;
-    setDeciding(true);
-    void actions.decide(approval.id, decision, why).finally(() => setDeciding(false));
+    setDecidingSelf(true);
+    void actions.decide(approval.id, decision, why).finally(() => setDecidingSelf(false));
   };
 
   if (approval.state !== 'pending') {
@@ -186,7 +209,12 @@ export function ApprovalCard({
   }
 
   return (
-    <section className="apr" aria-label="Approval request">
+    <section
+      className={`apr${selected ? ' is-selected' : ''}`}
+      id={`approval-${approval.id}`}
+      aria-label="Approval request"
+      aria-current={selected ? 'true' : undefined}
+    >
       <header className="apr__head">
         {/* The dot never carries the meaning on its own: it sits beside the
             sentence that does. */}
@@ -207,7 +235,8 @@ export function ApprovalCard({
             className="apr__context"
             onClick={() => void actions.openThread(approval.threadId)}
           >
-            {bot.name} — open thread
+            Open the thread
+            <ArrowOut size={11} />
           </button>
         ) : null}
       </p>
@@ -251,8 +280,8 @@ export function ApprovalCard({
             disabled={deciding}
             onClick={() => decide('approve_once')}
           >
-            <Check />
-            Approve
+            {deciding ? <Spinner /> : <Check />}
+            {deciding ? 'Deciding…' : 'Approve'}
           </button>
           {canRemember ? (
             <button

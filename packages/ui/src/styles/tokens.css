@@ -69,6 +69,22 @@
   --accent-wash: color-mix(in srgb, var(--accent-key) 7%, transparent);
   --accent-line: color-mix(in srgb, var(--accent-key) 30%, transparent);
 
+  /* --- bot identity -------------------------------------------------
+     Ten hues, assigned to a bot by hashing its id (see lib/botColor.ts).
+     They exist so four bots in a rail are four things rather than four
+     copies of the accent. Muted on purpose: identity is not decoration,
+     and the product accent stays the only colour that means "act".      */
+  --bot-1: #4fb3a0;
+  --bot-2: #8390e6;
+  --bot-3: #d6a34a;
+  --bot-4: #e0857b;
+  --bot-5: #b183e0;
+  --bot-6: #59aecb;
+  --bot-7: #db83a9;
+  --bot-8: #9dbe63;
+  --bot-9: #db9257;
+  --bot-10: #71a7e6;
+
   /* --- semantic -----------------------------------------------------
      Two more hues, and only for meaning. Amber says a person is needed;
      red says something failed. Neither is decoration.                  */
@@ -198,7 +214,20 @@
     --accent-wash: color-mix(in srgb, var(--accent-key) 5%, transparent);
     --accent-line: color-mix(in srgb, var(--accent-key) 26%, transparent);
 
-    --warn: #9a6212;
+    /* Bot hues, re-tuned: the dark set is far too pale to read as text or
+       as a bar on a near-white ground. Same order, same meaning.        */
+    --bot-1: #17766a;
+    --bot-2: #4a55b8;
+    --bot-3: #876216;
+    --bot-4: #b5544b;
+    --bot-5: #764fb0;
+    --bot-6: #1f6f8a;
+    --bot-7: #a94571;
+    --bot-8: #547520;
+    --bot-9: #9e5a1d;
+    --bot-10: #2c6bb0;
+
+  --warn: #9a6212;
     --warn-quiet: color-mix(in srgb, var(--warn) 11%, transparent);
     --warn-line: color-mix(in srgb, var(--warn) 28%, transparent);
     --danger: #c0392f;
@@ -247,6 +276,19 @@
   --accent-wash: color-mix(in srgb, var(--accent-key) 5%, transparent);
   --accent-line: color-mix(in srgb, var(--accent-key) 26%, transparent);
 
+  /* Bot hues, re-tuned: the dark set is far too pale to read as text or
+     as a bar on a near-white ground. Same order, same meaning.        */
+  --bot-1: #17766a;
+  --bot-2: #4a55b8;
+  --bot-3: #876216;
+  --bot-4: #b5544b;
+  --bot-5: #764fb0;
+  --bot-6: #1f6f8a;
+  --bot-7: #a94571;
+  --bot-8: #547520;
+  --bot-9: #9e5a1d;
+  --bot-10: #2c6bb0;
+
   --warn: #9a6212;
   --warn-quiet: color-mix(in srgb, var(--warn) 11%, transparent);
   --warn-line: color-mix(in srgb, var(--warn) 28%, transparent);
@@ -294,6 +336,22 @@
   --accent-quiet: color-mix(in srgb, var(--accent-key) 13%, transparent);
   --accent-wash: color-mix(in srgb, var(--accent-key) 7%, transparent);
   --accent-line: color-mix(in srgb, var(--accent-key) 30%, transparent);
+
+  /* --- bot identity -------------------------------------------------
+     Ten hues, assigned to a bot by hashing its id (see lib/botColor.ts).
+     They exist so four bots in a rail are four things rather than four
+     copies of the accent. Muted on purpose: identity is not decoration,
+     and the product accent stays the only colour that means "act".      */
+  --bot-1: #4fb3a0;
+  --bot-2: #8390e6;
+  --bot-3: #d6a34a;
+  --bot-4: #e0857b;
+  --bot-5: #b183e0;
+  --bot-6: #59aecb;
+  --bot-7: #db83a9;
+  --bot-8: #9dbe63;
+  --bot-9: #db9257;
+  --bot-10: #71a7e6;
 
   --warn: #e3a857;
   --warn-quiet: color-mix(in srgb, var(--warn) 13%, transparent);

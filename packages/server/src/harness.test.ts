@@ -1289,3 +1289,112 @@ describe('the browser connector', () => {
     expect(test.ok).toBe(true);
   });
 });
+
+/* ================================================================== */
+/* The flow-completing methods                                         */
+/* ================================================================== */
+
+describe('routines can be written from scratch', () => {
+  it('creates, validates and arms a hand-written routine', async () => {
+    const bot = h.store.bots.findByName('Ops')!;
+
+    await expect(
+      h.call('routine.create', { botId: bot.id, name: '', instructionMd: 'do it' }),
+    ).rejects.toThrow(/needs a name/i);
+    await expect(
+      h.call('routine.create', { botId: bot.id, name: 'X', instructionMd: '  ' }),
+    ).rejects.toThrow(/needs an instruction/i);
+    await expect(
+      h.call('routine.create', { botId: 'bot_nope', name: 'X', instructionMd: 'y' }),
+    ).rejects.toThrow(/does not exist/i);
+    await expect(
+      h.call('routine.create', {
+        botId: bot.id,
+        name: 'X',
+        instructionMd: 'y',
+        scheduleCron: 'every tuesday',
+      }),
+    ).rejects.toThrow(/not a valid schedule/i);
+
+    const routine = await h.call<{ id: Id; nextRunAt: string | null; toolAllowlist: string[] }>(
+      'routine.create',
+      {
+        botId: bot.id,
+        name: 'Morning check',
+        instructionMd: 'Check the overnight logs and report anything unusual.',
+        scheduleCron: '0 7 * * 1-5',
+      },
+    );
+
+    // Armed on creation, or it sits dormant until the next restart while the
+    // UI cheerfully reports it as scheduled.
+    expect(routine.nextRunAt).toBeTruthy();
+    expect(routine.toolAllowlist).toEqual([]);
+    expect(h.store.routines.list().some((r) => r.id === routine.id)).toBe(true);
+  });
+
+  it('can move a routine to another bot, and refuses a bot that is gone', async () => {
+    const ops = h.store.bots.findByName('Ops')!;
+    const research = h.store.bots.findByName('Research')!;
+    const routine = await h.call<{ id: Id }>('routine.create', {
+      botId: ops.id,
+      name: 'Handover',
+      instructionMd: 'Do the thing.',
+    });
+
+    const moved = await h.call<{ botId: Id }>('routine.update', {
+      routineId: routine.id,
+      patch: { botId: research.id },
+    });
+    expect(moved.botId).toBe(research.id);
+
+    await expect(
+      h.call('routine.update', { routineId: routine.id, patch: { botId: 'bot_gone' } }),
+    ).rejects.toThrow(/does not exist/i);
+  });
+});
+
+describe('the approval audit trail', () => {
+  it('comes from storage, not from what one client happened to see', async () => {
+    const { threadId } = await openThread('Research');
+
+    const first = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'write the draft to notes.md',
+    });
+    const a1 = await waitForApproval();
+    await h.call('approval.decide', { approvalId: a1.id, decision: 'approve_once' });
+    await h.orchestrator.waitFor(first.runId);
+
+    const second = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'delete the stale records',
+    });
+    const a2 = await waitForApproval();
+    await h.call('approval.decide', { approvalId: a2.id, decision: 'deny', feedback: 'No.' });
+    await h.orchestrator.waitFor(second.runId);
+
+    const history = await h.call<Approval[]>('approval.history', {});
+    expect(history).toHaveLength(2);
+    // Newest first, and both outcomes are on the record.
+    expect(history[0]?.id).toBe(a2.id);
+    expect(history[0]?.state).toBe('denied');
+    expect(history[1]?.state).toBe('granted');
+    // Nothing still pending leaks into the trail.
+    expect(history.every((a) => a.state !== 'pending')).toBe(true);
+
+    const capped = await h.call<Approval[]>('approval.history', { limit: 1 });
+    expect(capped).toHaveLength(1);
+  });
+});
+
+describe('bootstrap tells the client where its data lives', () => {
+  it('names the directory and the database rather than leaving Settings to guess', async () => {
+    const boot = await h.call<{
+      storage: { dataDir: string; dbFile: string; remote: boolean };
+    }>('system.bootstrap');
+    expect(boot.storage.dataDir).toBeTruthy();
+    expect(boot.storage.dbFile).toBeTruthy();
+    expect(boot.storage.remote).toBe(false);
+  });
+});

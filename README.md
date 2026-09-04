@@ -49,6 +49,29 @@ channel. Things worth trying, in this order:
 
 Then save that first thread as a routine, and look at **Spend**.
 
+### See every screen
+
+`docs/flows/` holds a step-by-step record of every flow in the product, captured
+against a running daemon — [desktop](./docs/flows/desktop-dark/README.md) and
+[phone](./docs/flows/mobile-dark/README.md). Nothing there is a mockup. Regenerate
+after any interaction change:
+
+```bash
+pnpm --filter @harness/ui build
+pnpm flows                    # desktop, dark
+pnpm flows -- --mobile --only=conversation,approvals
+```
+
+### Check that all of it works
+
+```bash
+pnpm verify
+```
+
+Walks every phase and checks what that phase actually promised — not that the
+code exists, but that the behaviour holds. Thirty checks, exiting non-zero if
+any fails, so a release can gate on it.
+
 ### Prove P0 for yourself
 
 The riskiest assumption in the plan was that an approval can outlive the process
@@ -257,7 +280,10 @@ and BYOK a first-class path rather than a fallback.
 | `pnpm test` | Every package |
 | `pnpm typecheck` | Every package |
 | `pnpm tauri dev` | The desktop app |
-| `node scripts/sync-product.mjs` | Push branding into the bundle config |
+| `pnpm verify` | Check every phase does what it claims |
+| `pnpm flows` | Re-record the UX flow screenshots |
+| `pnpm signin -- <url>` | Sign a browser profile into a site, by hand |
+| `pnpm sync-product` | Push branding into the bundle config |
 
 ### Desktop builds
 
@@ -335,7 +361,20 @@ on a network.
 - **Single user.** The token is the whole authentication story. Accounts,
   per-user isolation and sharing are not built.
 
+## Prior art
+
+[Rakazo](https://github.com/elie222/rakazo) is the closest thing to this and
+worth your time — same thesis, Apache-2.0, and further along in places. It puts
+a live Linux desktop beside the chat and lets bots drive it; this project bets
+instead on the engine seam and on approvals being the primary surface, and
+reaches the world through MCP rather than a VM. Different wagers on the same
+question.
+
 ## Licence
 
-Not yet chosen. `@github/copilot-sdk` is MIT; its *service* terms are separate
-and unresolved — see above.
+Apache-2.0. See [LICENSE](./LICENSE).
+
+Note that this covers *this* code. `@github/copilot-sdk` is MIT, but its
+**service** terms are separate and unresolved — see "Using the real engine"
+above before shipping anything commercially on other people's Copilot
+subscriptions.

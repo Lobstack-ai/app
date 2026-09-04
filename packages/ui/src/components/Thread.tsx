@@ -136,7 +136,7 @@ export function ThreadView(): JSX.Element {
               onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id })}
               title="Open bot profile"
             >
-              <Avatar label={bot.avatar} size={22} />
+              <Avatar label={bot.avatar} size={22} id={bot.id} />
               <span className="thread-head__bot-name">{bot.name}</span>
             </button>
           ) : null}

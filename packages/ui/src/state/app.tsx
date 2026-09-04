@@ -9,6 +9,7 @@ import type {
   ApprovalPolicy,
   Bootstrap,
   Bot,
+  Connector,
   Id,
   Message,
   MethodParams,
@@ -127,9 +128,22 @@ export class Actions {
     }
   }
 
+  /**
+   * The inbox, both halves of it.
+   *
+   * The queue and the audit trail are read together because they are one
+   * screen: deciding something moves it from the first list to the second, and
+   * a client that refreshed only the queue would show a decision disappearing
+   * into nowhere.
+   */
   async refreshApprovals(): Promise<void> {
     try {
-      this.store.setPendingApprovals(await this.transport.request('approval.list', {}));
+      const [pending, decided] = await Promise.all([
+        this.transport.request('approval.list', {}),
+        this.transport.request('approval.history', { limit: 20 }),
+      ]);
+      this.store.setPendingApprovals(pending);
+      this.store.setDecisions(decided);
     } catch (err) {
       this.#fail(err);
     }
@@ -143,9 +157,27 @@ export class Actions {
     }
   }
 
+  async refreshRoutines(): Promise<void> {
+    try {
+      this.store.setRoutines(await this.transport.request('routine.list', {}));
+    } catch (err) {
+      this.#fail(err);
+    }
+  }
+
   async refreshConnectors(): Promise<void> {
     try {
       this.store.setConnectors(await this.transport.request('connector.list', {}));
+    } catch (err) {
+      this.#fail(err);
+    }
+  }
+
+  /** The registry of connectors that can be added. Static; fetched once. */
+  async refreshCatalog(): Promise<void> {
+    if (this.store.getSnapshot().catalog.length > 0) return;
+    try {
+      this.store.setCatalog(await this.transport.request('connector.catalog', {}));
     } catch (err) {
       this.#fail(err);
     }
@@ -155,7 +187,11 @@ export class Actions {
     this.store.setView(view);
     if (view.kind === 'spend') void this.refreshSpend();
     if (view.kind === 'approvals') void this.refreshApprovals();
-    if (view.kind === 'connectors') void this.refreshConnectors();
+    if (view.kind === 'connectors') {
+      void this.refreshConnectors();
+      void this.refreshCatalog();
+    }
+    if (view.kind === 'routines') void this.refreshRoutines();
   }
 
   setDrawer(drawer: Drawer): void {
@@ -276,14 +312,16 @@ export class Actions {
     approvalId: Id,
     decision: 'approve_once' | 'approve_for_session' | 'deny',
     feedback?: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       const params: MethodParams['approval.decide'] = { approvalId, decision };
       if (feedback) params.feedback = feedback;
       await this.transport.request('approval.decide', params);
       await this.refreshApprovals();
+      return true;
     } catch (err) {
       this.#fail(err);
+      return false;
     }
   }
 
@@ -332,77 +370,144 @@ export class Actions {
     }
   }
 
-  async updateRoutine(routineId: Id, patch: Partial<Omit<Routine, 'id' | 'botId'>>): Promise<void> {
+  /** `patch` may include `botId`: a routine can be moved to another bot. */
+  async updateRoutine(
+    routineId: Id,
+    patch: Partial<Omit<Routine, 'id'>>,
+  ): Promise<Routine | null> {
     try {
       const routine = await this.transport.request('routine.update', { routineId, patch });
       this.store.handle('routine.updated', { routine });
+      return routine;
     } catch (err) {
       this.#fail(err);
+      return null;
     }
   }
 
-  async runRoutine(routineId: Id): Promise<void> {
+  async runRoutine(routineId: Id): Promise<boolean> {
     try {
       await this.transport.request('routine.run', { routineId });
+      return true;
     } catch (err) {
       this.#fail(err);
+      return false;
     }
   }
 
-  async removeRoutine(routineId: Id): Promise<void> {
+  async removeRoutine(routineId: Id): Promise<boolean> {
     try {
       await this.transport.request('routine.remove', { routineId });
       const routines = await this.transport.request('routine.list', {});
       this.store.setRoutines(routines);
       this.store.setDrawer(null);
+      return true;
     } catch (err) {
       this.#fail(err);
+      return false;
     }
   }
 
+  /** Write a routine from scratch. No source thread needed. */
+  async createRoutine(spec: {
+    botId: Id;
+    name: string;
+    instructionMd: string;
+    scheduleCron: string | null;
+    enabled: boolean;
+  }): Promise<{ ok: true; routine: Routine } | { ok: false; message: string }> {
+    try {
+      let routine = await this.transport.request('routine.create', {
+        botId: spec.botId,
+        name: spec.name,
+        instructionMd: spec.instructionMd,
+        scheduleCron: spec.scheduleCron,
+      });
+      // A routine is born enabled, which is what someone writing one almost
+      // always wants. Turning it off at birth is the rare case, and costs the
+      // one extra call rather than a field on the create method.
+      if (!spec.enabled) {
+        routine = await this.transport.request('routine.update', {
+          routineId: routine.id,
+          patch: { enabled: false },
+        });
+      }
+      this.store.handle('routine.updated', { routine });
+      this.store.toast('info', `“${routine.name}” created.`);
+      return { ok: true, routine };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return { ok: false, message };
+    }
+  }
+
+  /**
+   * Add a connector and hand back what the daemon made of it.
+   *
+   * `connector.add` runs its own test before it answers, so the returned row
+   * already carries the verdict. The add form shows that verdict inline
+   * instead of dropping a row into a list and leaving the user to wonder.
+   */
   async addConnector(
     kind: string,
     config: Record<string, unknown>,
     secrets: Record<string, string>,
     label?: string,
-  ): Promise<void> {
+  ): Promise<Connector | null> {
     try {
       const params: MethodParams['connector.add'] = { kind, config, secrets };
       if (label) params.label = label;
       const connector = await this.transport.request('connector.add', params);
       this.store.handle('connector.updated', { connector });
-      this.store.toast('info', `${connector.label} added.`);
+      return connector;
     } catch (err) {
       this.#fail(err);
+      return null;
     }
   }
 
-  async removeConnector(connectorId: Id): Promise<void> {
+  async removeConnector(connectorId: Id): Promise<boolean> {
     try {
       await this.transport.request('connector.remove', { connectorId });
       await this.refreshConnectors();
-      this.store.setDrawer(null);
+      const drawer = this.store.getSnapshot().drawer;
+      if (drawer?.kind === 'connector' && drawer.connectorId === connectorId) {
+        this.store.setDrawer(null);
+      }
+      // A removed connector is detached from every bot that named it, so the
+      // bots on screen are now stale.
+      const b = await this.transport.request('system.bootstrap', {});
+      this.store.set({ bots: b.bots });
+      return true;
     } catch (err) {
       this.#fail(err);
+      return false;
     }
   }
 
-  async testConnector(connectorId: Id): Promise<void> {
+  async testConnector(connectorId: Id): Promise<{ ok: boolean; message: string } | null> {
     try {
-      const res = await this.transport.request('connector.test', { connectorId });
-      this.store.toast(res.ok ? 'info' : 'error', res.message);
+      return await this.transport.request('connector.test', { connectorId });
     } catch (err) {
       this.#fail(err);
+      return null;
     }
   }
 
-  async updateWorkspace(patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd'>>): Promise<void> {
+  /**
+   * Save one workspace field.
+   *
+   * No toast: settings saves on blur, and a toast for every field you tab out
+   * of is noise. The field says "Saved" beside its own label instead.
+   */
+  async updateWorkspace(patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd'>>): Promise<boolean> {
     try {
       const workspace = await this.transport.request('workspace.update', { patch });
       this.store.set({ workspace });
-      this.store.toast('info', 'Saved.');
+      return true;
     } catch (err) {
       this.#fail(err);
+      return false;
     }
   }
 }

@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A push that lands while an earlier run is still going supersedes it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # better-sqlite3 compiles against this Node, and Chromium is needed by the
+      # browser package's tests, which drive a real page rather than a stub.
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends chromium-browser || \
+            sudo apt-get install -y --no-install-recommends chromium
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+          PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: /usr/bin/chromium-browser
+
+      - name: Build the client
+        run: pnpm --filter @harness/ui build
+
+      # The riskiest assumption in the whole design, asserted on every commit:
+      # an approval must survive the death of the process that asked for it.
+      - name: P0 — an approval outlives its process
+        run: pnpm spike
+
+  docker:
+    name: Container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: agent-harness:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # A container that builds and then dies on start is the failure this
+      # step exists to catch -- it has happened once already, when a production
+      # prune stripped the entrypoint's own runtime.
+      - name: It starts and answers
+        run: |
+          docker run -d --name harness -p 8787:8787 \
+            -e HARNESS_TOKEN=ci-token-not-a-secret \
+            -e HARNESS_ENGINE=mock \
+            agent-harness:ci
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8787/healthz >/dev/null 2>&1; then
+              echo "healthy after ${i}s"
+              curl -fsS http://127.0.0.1:8787/readyz
+              docker rm -f harness
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "the container never became healthy"
+          docker logs harness
+          docker rm -f harness
+          exit 1

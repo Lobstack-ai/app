@@ -220,6 +220,17 @@
   background: var(--surface-hover);
 }
 
+/*
+ * The identity hue. A wash of the bot's own colour with the monogram in it --
+ * loud enough to tell four bots apart at a glance, quiet enough that a rail of
+ * them is not a fruit salad. `--hue` is set inline from the bot's id; see
+ * lib/botColor.ts.
+ */
+.avatar--hue {
+  background: color-mix(in srgb, var(--hue) 20%, transparent);
+  color: var(--hue);
+}
+
 /* 6px, and always beside a name -- never the only thing saying what is true. */
 .pip {
   width: 6px;

@@ -134,6 +134,30 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
  */
 function originsFor(config: ServerConfig): string[] {
   const origins = [...config.allowedOrigins];
+
+  // The daemon's own address, whenever it is serving the client.
+  //
+  // If we hand a browser the client from http://host:port, then http://host:port
+  // is by definition a legitimate origin for the socket that client opens back
+  // to us -- and refusing it means the very first `docker run -p 8787:8787`
+  // serves a page that can never connect, with a 403 in the console and
+  // "Connecting…" on screen forever. Requiring the operator to also set
+  // --public-url to unbreak the default path is a trap, not a security control.
+  //
+  // This grants nothing extra: off loopback the token is still mandatory on
+  // every connection, so an origin only narrows which browsers may present one.
+  if (config.uiDir) {
+    const hosts = new Set([config.host, 'localhost', '127.0.0.1']);
+    // 0.0.0.0 is a bind address, not somewhere a browser connects from.
+    hosts.delete('0.0.0.0');
+    hosts.delete('::');
+    for (const host of hosts) {
+      const bracketed = host.includes(':') ? `[${host}]` : host;
+      origins.push(`http://${bracketed}:${config.port}`);
+      origins.push(`https://${bracketed}:${config.port}`);
+    }
+  }
+
   if (config.publicUrl) {
     try {
       origins.push(new URL(config.publicUrl).origin);

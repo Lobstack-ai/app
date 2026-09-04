@@ -82,6 +82,16 @@ export interface Bootstrap {
   auth: AuthStatus;
   models: ModelDescriptor[];
   engine: string;
+  /**
+   * Where the workspace keeps its data, so Settings can name it rather than
+   * describing it vaguely. The client displays this; it never writes there.
+   */
+  storage: {
+    dataDir: string;
+    dbFile: string;
+    /** True when the daemon is reachable over a network, not just loopback. */
+    remote: boolean;
+  };
 }
 
 /** A thread with everything needed to render it. */
@@ -142,6 +152,12 @@ export interface MethodParams {
   'run.resumeFromStep': { runId: Id; stepId: Id; correction?: string };
 
   'approval.list': Record<string, never>;
+  /**
+   * Decided approvals, newest first. The audit trail is a real feature -- what
+   * a bot was allowed to do and who said so -- so it comes from the database
+   * rather than from whatever events one client happened to be connected for.
+   */
+  'approval.history': { limit?: number };
   'approval.decide': {
     approvalId: Id;
     decision: 'approve_once' | 'approve_for_session' | 'deny';
@@ -160,9 +176,17 @@ export interface MethodParams {
   'connector.test': { connectorId: Id };
 
   'routine.list': Record<string, never>;
+  /** Write a routine from scratch, without a source thread to distil. */
+  'routine.create': {
+    botId: Id;
+    name: string;
+    instructionMd: string;
+    scheduleCron?: string | null;
+    toolAllowlist?: string[];
+  };
   /** Distil a routine from a thread that already worked. */
   'routine.saveFromThread': { threadId: Id; name: string; scheduleCron?: string };
-  'routine.update': { routineId: Id; patch: Partial<Omit<Routine, 'id' | 'botId'>> };
+  'routine.update': { routineId: Id; patch: Partial<Omit<Routine, 'id'>> };
   'routine.run': { routineId: Id };
   'routine.remove': { routineId: Id };
 
@@ -198,6 +222,7 @@ export interface MethodResults {
   'run.resumeFromStep': { runId: Id };
 
   'approval.list': Approval[];
+  'approval.history': Approval[];
   'approval.decide': { ok: true };
 
   'connector.list': Connector[];
@@ -207,6 +232,7 @@ export interface MethodResults {
   'connector.test': { ok: boolean; message: string };
 
   'routine.list': Routine[];
+  'routine.create': Routine;
   'routine.saveFromThread': Routine;
   'routine.update': Routine;
   'routine.run': { runId: Id };

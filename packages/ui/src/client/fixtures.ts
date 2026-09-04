@@ -943,6 +943,51 @@ const approvals: Approval[] = [
     decidedAt: iso(3 * MIN),
     createdAt: iso(3 * MIN + 20_000),
   },
+  {
+    id: 'apr_refund',
+    runId: 'run_ledger',
+    threadId: 'th_ledger_payout',
+    botId: 'bot_ledger',
+    requestId: 'rq_ab1129',
+    kind: 'mcp',
+    intention: 'Issue a refund of $1,240 to Harlow Foods',
+    target: 'stripe/create_refund',
+    detail: JSON.stringify({ charge: 'ch_3Qz…', amount: 124000, currency: 'usd' }, null, 2),
+    detailJson: JSON.stringify({
+      kind: 'mcp',
+      server: 'stripe',
+      target: 'stripe/create_refund',
+      readOnly: false,
+      canRememberForSession: false,
+    }),
+    state: 'denied',
+    rememberRule: null,
+    decidedAt: iso(2 * HOUR),
+    createdAt: iso(2 * HOUR + 90_000),
+  },
+  {
+    /* Nobody answered before the run ended. Its own outcome, and worth seeing. */
+    id: 'apr_stale',
+    runId: 'run_triage',
+    threadId: 'th_triage_morning',
+    botId: 'bot_triage',
+    requestId: 'rq_5510ec',
+    kind: 'write',
+    intention: 'Append this morning’s summary to notes/handover.md',
+    target: 'notes/handover.md',
+    detail: '--- a/notes/handover.md\n+++ b/notes/handover.md\n@@ -4,0 +5 @@\n+Overnight: 3 refunds, 1 chargeback.\n',
+    detailJson: JSON.stringify({
+      kind: 'write',
+      server: null,
+      target: 'notes/handover.md',
+      readOnly: false,
+      canRememberForSession: true,
+    }),
+    state: 'expired',
+    rememberRule: null,
+    decidedAt: iso(DAY),
+    createdAt: iso(DAY + 5 * MIN),
+  },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -1239,6 +1284,14 @@ export class FixtureTransport implements Transport {
           return this.#resume(String(p['runId']));
         case 'approval.list':
           return approvals.filter((a) => a.state === 'pending');
+        case 'approval.history':
+          return approvals
+            .filter((a) => a.state !== 'pending')
+            .sort(
+              (a, b) =>
+                Date.parse(b.decidedAt ?? b.createdAt) - Date.parse(a.decidedAt ?? a.createdAt),
+            )
+            .slice(0, Math.min(500, Math.max(1, Number(p['limit'] ?? 50))));
         case 'approval.decide':
           return this.#decide(
             String(p['approvalId']),
@@ -1256,6 +1309,8 @@ export class FixtureTransport implements Transport {
           return this.#testConnector(String(p['connectorId']));
         case 'routine.list':
           return routines;
+        case 'routine.create':
+          return this.#createRoutine(p as unknown as MethodParams['routine.create']);
         case 'routine.saveFromThread':
           return this.#saveRoutine(String(p['threadId']), String(p['name']));
         case 'routine.update':
@@ -1305,6 +1360,11 @@ export class FixtureTransport implements Transport {
       auth,
       models,
       engine: 'mock',
+      storage: {
+        dataDir: '/Users/you/Library/Application Support/harness',
+        dbFile: '/Users/you/Library/Application Support/harness/workspace.db',
+        remote: false,
+      },
     };
   }
 
@@ -1564,6 +1624,26 @@ export class FixtureTransport implements Transport {
       ok,
       message: ok ? `${connector.label} answered in 214ms.` : (connector.statusMessage ?? 'Failed.'),
     };
+  }
+
+  #createRoutine(spec: MethodParams['routine.create']): Routine {
+    this.#seq += 1;
+    const routine: Routine = {
+      id: `rtn_new_${this.#seq}`,
+      botId: spec.botId,
+      name: spec.name,
+      instructionMd: spec.instructionMd,
+      toolAllowlist: spec.toolAllowlist ?? [],
+      sourceThreadId: null,
+      scheduleCron: spec.scheduleCron ?? null,
+      enabled: true,
+      lastRunAt: null,
+      nextRunAt: spec.scheduleCron ? iso(-30 * MIN) : null,
+      createdAt: new Date().toISOString(),
+    };
+    routines.push(routine);
+    this.#emit('routine.updated', { routine });
+    return routine;
   }
 
   #saveRoutine(threadId: string, name: string): Routine {
