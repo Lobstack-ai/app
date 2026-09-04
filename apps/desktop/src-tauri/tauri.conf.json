@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ws://127.0.0.1:8787 ws://localhost:8787; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:"
+      "csp": "default-src 'self'; connect-src 'self' ws://127.0.0.1:8787 ws://localhost:8787; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:"
     }
   },
   "bundle": {
@@ -40,10 +40,12 @@
       "icons/128x128.png",
       "icons/icon.png"
     ],
-    "resources": {},
+    "resources": {
+      "workspace.json": "workspace.json"
+    },
     "windows": {
       "nsis": {
-        "installMode": "perMachine"
+        "installMode": "currentUser"
       }
     },
     "macOS": {

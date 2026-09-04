@@ -23,7 +23,10 @@
     "docker:build": "docker build -t agent-harness .",
     "docker:up": "docker compose up -d --build",
     "verify": "node scripts/verify.mjs",
-    "flows": "node scripts/record-flows.mjs"
+    "flows": "node scripts/record-flows.mjs",
+    "win:web": "powershell -ExecutionPolicy Bypass -File scripts/windows/run-web.ps1",
+    "win:app": "powershell -ExecutionPolicy Bypass -File scripts/windows/run-app.ps1",
+    "win:build": "powershell -ExecutionPolicy Bypass -File scripts/windows/build-app.ps1"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

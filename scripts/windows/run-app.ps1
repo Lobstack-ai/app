@@ -1,0 +1,41 @@
+<#
+.SYNOPSIS
+  Run the real desktop app -- a native window, no installer.
+
+.DESCRIPTION
+  Starts the Tauri shell against the workspace. This is the actual application:
+  a native window with the client inside it, and the daemon spawned as a child
+  process that dies with the window.
+
+  The first run compiles the Rust shell, which takes 5-15 minutes on a cold
+  cargo cache. Every run after that is seconds. If you would rather not wait,
+  run-web.ps1 gives you the same product in a browser immediately.
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts\windows\run-app.ps1
+#>
+[CmdletBinding()]
+param([switch]$SkipInstall)
+
+. "$PSScriptRoot\common.ps1"
+
+$root = Get-RepoRoot
+Write-Host "`n  Workspace  $root" -ForegroundColor White
+
+if (-not (Test-Prerequisites -Level app)) {
+    Write-Host "`nInstall what is missing above, reopen this terminal, and run me again." -ForegroundColor Yellow
+    Write-Host "In the meantime, scripts\windows\run-web.ps1 needs none of it.`n" -ForegroundColor Yellow
+    exit 1
+}
+
+if (-not $SkipInstall) { Install-Workspace -Root $root }
+
+Write-Step 'Starting the desktop app'
+Write-Note 'First run compiles the Rust shell. Later runs are fast.'
+Write-Note 'Close the window to stop; the daemon goes with it.'
+
+Push-Location $root
+try {
+    & pnpm --filter '@harness/desktop' exec tauri dev
+    if ($LASTEXITCODE -ne 0) { throw "tauri dev exited with $LASTEXITCODE" }
+} finally { Pop-Location }

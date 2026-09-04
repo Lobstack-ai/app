@@ -1,0 +1,81 @@
+<#
+.SYNOPSIS
+  Build a Windows installer for the desktop app.
+
+.DESCRIPTION
+  Produces an .exe installer under
+  apps\desktop\src-tauri\target\release\bundle\nsis\, installs per-user (no
+  admin prompt), and puts the app in your Start menu.
+
+  One thing worth understanding before you run it: the daemon is not yet
+  bundled as a standalone binary, so the installed app runs it from THIS
+  workspace using pnpm. The build records this folder's path inside the app so
+  it can find it. That means the installed app keeps working as long as this
+  folder stays where it is -- move or delete it and the app will launch but not
+  connect. Packaging the daemon so the app is genuinely standalone is real
+  remaining work, and it is called out in the README.
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts\windows\build-app.ps1
+#>
+[CmdletBinding()]
+param([switch]$SkipInstall, [switch]$Install)
+
+. "$PSScriptRoot\common.ps1"
+
+$root = Get-RepoRoot
+Write-Host "`n  Workspace  $root" -ForegroundColor White
+
+if (-not (Test-Prerequisites -Level app)) {
+    Write-Host "`nInstall what is missing above, reopen this terminal, and run me again." -ForegroundColor Yellow
+    Write-Host "In the meantime, scripts\windows\run-web.ps1 needs none of it.`n" -ForegroundColor Yellow
+    exit 1
+}
+
+if (-not $SkipInstall) { Install-Workspace -Root $root }
+
+# Record where the workspace is, so the installed app can find the daemon.
+# Without this the app launches from the Start menu with some arbitrary working
+# directory, finds no workspace, and sits on "Connecting..." with nothing on
+# screen explaining why.
+Write-Step 'Recording the workspace path for the installed app'
+$manifest = Join-Path $root 'apps\desktop\src-tauri\workspace.json'
+@{
+    _comment      = 'Written by scripts/windows/build-app.ps1. The installed app reads this to find the workspace it runs the daemon from.'
+    workspaceRoot = $root
+    recordedAt    = (Get-Date).ToString('o')
+} | ConvertTo-Json | Set-Content -Path $manifest -Encoding UTF8
+Write-Ok $root
+
+Write-Step 'Building the installer'
+Write-Note 'First build compiles the Rust shell: 5-15 minutes cold, minutes after.'
+
+Push-Location $root
+try {
+    & pnpm --filter '@harness/desktop' exec tauri build
+    if ($LASTEXITCODE -ne 0) { throw "tauri build exited with $LASTEXITCODE" }
+} finally { Pop-Location }
+
+$bundle = Join-Path $root 'apps\desktop\src-tauri\target\release\bundle'
+$installer = Get-ChildItem -Path $bundle -Recurse -Include '*.exe', '*.msi' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+
+if (-not $installer) {
+    Write-Fail "The build reported success but no installer landed under $bundle"
+    exit 1
+}
+
+Write-Step 'Done'
+Write-Ok $installer.FullName
+Write-Note ("{0:N1} MB" -f ($installer.Length / 1MB))
+Write-Note 'It installs per-user, so Windows will not ask for admin.'
+Write-Note 'SmartScreen will warn on first run: the build is unsigned. "More info" then "Run anyway".'
+
+if ($Install) {
+    Write-Step 'Running the installer'
+    Start-Process $installer.FullName
+} else {
+    Write-Host "`n  Run it with:  " -NoNewline
+    Write-Host "`"$($installer.FullName)`"" -ForegroundColor White
+    Write-Host "  or re-run this script with -Install to launch it now.`n"
+}

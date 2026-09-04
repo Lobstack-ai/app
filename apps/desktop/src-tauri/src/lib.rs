@@ -13,6 +13,7 @@
 //! nothing in the daemon knows a window exists.
 
 use std::net::TcpStream;
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -90,9 +91,25 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
             Command::new(path)
         }
         _ => {
-            println!("[shell] no packaged daemon found; starting from source with pnpm");
+            // No sidecar, so run it from source with pnpm.
+            //
+            // The subtlety that matters: an *installed* app inherits the
+            // working directory of whatever launched it -- the Start menu, an
+            // Explorer double-click -- which is not the workspace. So
+            // `pnpm --filter` would run in the wrong place, find no workspace,
+            // and the window would sit on "Connecting…" forever with nothing
+            // saying why. The build writes the workspace path into a bundled
+            // `workspace.json`; we read it back and spawn there.
+            let root = workspace_root(app);
+            match &root {
+                Some(dir) => println!("[shell] starting the daemon from source in {}", dir.display()),
+                None => println!("[shell] no workspace path recorded; trying the current directory"),
+            }
             let mut c = Command::new(if cfg!(windows) { "pnpm.cmd" } else { "pnpm" });
             c.args(["--filter", "@harness/server", "start"]);
+            if let Some(dir) = root {
+                c.current_dir(dir);
+            }
             c
         }
     };
@@ -110,6 +127,27 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
             eprintln!("[shell] could not start the daemon: {err}");
             None
         }
+    }
+}
+
+/// Where the workspace this app was built from lives.
+///
+/// Written at build time into a bundled resource, because a packaged app has no
+/// other way to find the source it needs to run the daemon from. Absent in a
+/// `tauri dev` run, where the working directory is already the workspace.
+fn workspace_root(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let file = app.path().resource_dir().ok()?.join("workspace.json");
+    let text = std::fs::read_to_string(file).ok()?;
+    let parsed: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let root = parsed.get("workspaceRoot")?.as_str()?;
+    let path = PathBuf::from(root);
+    // A recorded path that no longer exists is worse than none: it would send
+    // pnpm somewhere arbitrary. Fall through to the current directory instead.
+    if path.join("pnpm-workspace.yaml").exists() {
+        Some(path)
+    } else {
+        eprintln!("[shell] recorded workspace {root} is gone or moved");
+        None
     }
 }
 
