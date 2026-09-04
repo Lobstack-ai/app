@@ -182,7 +182,20 @@ const nav = async (label) => {
 };
 
 const say = async (text) => {
+  // The composer is disabled while a run is in flight ("Sending is paused"),
+  // so wait for the previous turn to actually finish rather than racing it.
+  // Without this the recorder passes on a fast desktop pass and times out on
+  // the slower phone one, which is a flaky recording, not a flaky product.
   const box = page.locator('textarea').first();
+  await page
+    .waitForFunction(
+      () => {
+        const el = document.querySelector('textarea');
+        return el instanceof HTMLTextAreaElement && !el.disabled;
+      },
+      { timeout: 45_000 },
+    )
+    .catch(() => {});
   await box.click();
   await box.fill(text);
   await box.press('Enter');

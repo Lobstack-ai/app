@@ -55,3 +55,75 @@ The triage surface. This is the screen someone opens at 6am on a phone.
 **02. The audit trail: what was allowed, what was refused, and when.**
 
 ![The audit trail: what was allowed, what was refused, and when.](./approvals/02-history.png)
+
+## Routines
+
+Turning something that worked once into something that runs on a schedule.
+
+**01. Routines, each with its bot, its schedule in plain English, and its next run.**
+
+![Routines, each with its bot, its schedule in plain English, and its next run.](./routines/01-list.png)
+
+**02. The editor: name, bot, instruction, schedule, tools.**
+
+![The editor: name, bot, instruction, schedule, tools.](./routines/02-editor-empty.png)
+
+**03. Filled in. The schedule builder writes the cron for you.**
+
+![Filled in. The schedule builder writes the cron for you.](./routines/03-editor-filled.png)
+
+**04. A preset writes the expression, and the next run is spelled out.**
+
+![A preset writes the expression, and the next run is spelled out.](./routines/04-schedule.png)
+
+**05. Created and armed. The row shows when it will next fire.**
+
+![Created and armed. The row shows when it will next fire.](./routines/05-created.png)
+
+## Connectors
+
+How a bot reaches the world. Every one is an MCP server; secrets never touch the database.
+
+**01. What is installed, and everything available to add.**
+
+![What is installed, and everything available to add.](./connectors/01-catalogue.png)
+
+**02. The form is generated from the connector definition.**
+
+![The form is generated from the connector definition.](./connectors/02-add-form.png)
+
+**03. A folder chosen. The bot can see nothing outside it.**
+
+![A folder chosen. The bot can see nothing outside it.](./connectors/03-add-filled.png)
+
+**04. Added, tested automatically, and the verdict shown inline.**
+
+![Added, tested automatically, and the verdict shown inline.](./connectors/04-added.png)
+
+**05. A secret field says where the value goes: the OS credential store.**
+
+![A secret field says where the value goes: the OS credential store.](./connectors/05-secret-field.png)
+
+## Spend
+
+You are paying for the tokens, so the product tells you what it is costing.
+
+**01. Month to date, by bot and by model, with per-bot budgets.**
+
+![Month to date, by bot and by model, with per-bot budgets.](./spend/01-spend.png)
+
+## Settings
+
+The workspace, the engine, the prices and where the data lives.
+
+**01. Workspace knowledge is prepended to every request, so it costs on every turn.**
+
+![Workspace knowledge is prepended to every request, so it costs on every turn.](./settings/01-settings.png)
+
+**02. The model catalogue: the exact rates the cost estimates come from.**
+
+![The model catalogue: the exact rates the cost estimates come from.](./settings/02-models.png)
+
+**03. Where the database is, and where the credentials are not.**
+
+![Where the database is, and where the credentials are not.](./settings/03-data.png)

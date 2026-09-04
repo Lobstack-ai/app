@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useActions, useAppState } from '../state/app.js';
 import { presenceFor, waitingCount } from '../state/store.js';
-import { Avatar, PresencePip } from './Rail.js';
+import { PresencePip } from './Rail.js';
+import { BotSigil } from './Sigil.js';
 import { Hash, Search } from './Icon.js';
 import './palette.css';
 
@@ -36,7 +37,7 @@ export function CommandPalette(): JSX.Element | null {
         id: bot.id,
         label: bot.name,
         hint: bot.role,
-        glyph: <Avatar label={bot.avatar} size={24} id={bot.id} />,
+        glyph: <BotSigil id={bot.id} name={bot.name} size={24} />,
         ...(waiting > 0 ? { badge: waiting } : {}),
         run: () => void actions.openBot(bot.id),
       });

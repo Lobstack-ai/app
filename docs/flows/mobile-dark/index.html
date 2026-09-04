@@ -27,7 +27,7 @@
      Nothing here is a mockup — each frame is the real client driving the real protocol.</p>
   <p class="meta">390×844 · dark · regenerate with
      <code>node scripts/record-flows.mjs</code></p>
-  <nav><a href="#conversation">Conversation and approval</a><a href="#approvals">Approvals</a></nav>
+  <nav><a href="#conversation">Conversation and approval</a><a href="#approvals">Approvals</a><a href="#routines">Routines</a><a href="#connectors">Connectors</a><a href="#spend">Spend</a><a href="#settings">Settings</a></nav>
   <section id="conversation">
     <h2>Conversation and approval</h2>
     <p class="blurb">The core loop: ask a bot for something, watch it work, decide when it wants to change the world.</p>
@@ -70,6 +70,78 @@
     <figure>
       <img src="approvals/02-history.png" alt="The audit trail: what was allowed, what was refused, and when." loading="lazy">
       <figcaption><span class="n">02</span><span>The audit trail: what was allowed, what was refused, and when.</span></figcaption>
+    </figure>
+  </section>
+  <section id="routines">
+    <h2>Routines</h2>
+    <p class="blurb">Turning something that worked once into something that runs on a schedule.</p>
+    <figure>
+      <img src="routines/01-list.png" alt="Routines, each with its bot, its schedule in plain English, and its next run." loading="lazy">
+      <figcaption><span class="n">01</span><span>Routines, each with its bot, its schedule in plain English, and its next run.</span></figcaption>
+    </figure>
+    <figure>
+      <img src="routines/02-editor-empty.png" alt="The editor: name, bot, instruction, schedule, tools." loading="lazy">
+      <figcaption><span class="n">02</span><span>The editor: name, bot, instruction, schedule, tools.</span></figcaption>
+    </figure>
+    <figure>
+      <img src="routines/03-editor-filled.png" alt="Filled in. The schedule builder writes the cron for you." loading="lazy">
+      <figcaption><span class="n">03</span><span>Filled in. The schedule builder writes the cron for you.</span></figcaption>
+    </figure>
+    <figure>
+      <img src="routines/04-schedule.png" alt="A preset writes the expression, and the next run is spelled out." loading="lazy">
+      <figcaption><span class="n">04</span><span>A preset writes the expression, and the next run is spelled out.</span></figcaption>
+    </figure>
+    <figure>
+      <img src="routines/05-created.png" alt="Created and armed. The row shows when it will next fire." loading="lazy">
+      <figcaption><span class="n">05</span><span>Created and armed. The row shows when it will next fire.</span></figcaption>
+    </figure>
+  </section>
+  <section id="connectors">
+    <h2>Connectors</h2>
+    <p class="blurb">How a bot reaches the world. Every one is an MCP server; secrets never touch the database.</p>
+    <figure>
+      <img src="connectors/01-catalogue.png" alt="What is installed, and everything available to add." loading="lazy">
+      <figcaption><span class="n">01</span><span>What is installed, and everything available to add.</span></figcaption>
+    </figure>
+    <figure>
+      <img src="connectors/02-add-form.png" alt="The form is generated from the connector definition." loading="lazy">
+      <figcaption><span class="n">02</span><span>The form is generated from the connector definition.</span></figcaption>
+    </figure>
+    <figure>
+      <img src="connectors/03-add-filled.png" alt="A folder chosen. The bot can see nothing outside it." loading="lazy">
+      <figcaption><span class="n">03</span><span>A folder chosen. The bot can see nothing outside it.</span></figcaption>
+    </figure>
+    <figure>
+      <img src="connectors/04-added.png" alt="Added, tested automatically, and the verdict shown inline." loading="lazy">
+      <figcaption><span class="n">04</span><span>Added, tested automatically, and the verdict shown inline.</span></figcaption>
+    </figure>
+    <figure>
+      <img src="connectors/05-secret-field.png" alt="A secret field says where the value goes: the OS credential store." loading="lazy">
+      <figcaption><span class="n">05</span><span>A secret field says where the value goes: the OS credential store.</span></figcaption>
+    </figure>
+  </section>
+  <section id="spend">
+    <h2>Spend</h2>
+    <p class="blurb">You are paying for the tokens, so the product tells you what it is costing.</p>
+    <figure>
+      <img src="spend/01-spend.png" alt="Month to date, by bot and by model, with per-bot budgets." loading="lazy">
+      <figcaption><span class="n">01</span><span>Month to date, by bot and by model, with per-bot budgets.</span></figcaption>
+    </figure>
+  </section>
+  <section id="settings">
+    <h2>Settings</h2>
+    <p class="blurb">The workspace, the engine, the prices and where the data lives.</p>
+    <figure>
+      <img src="settings/01-settings.png" alt="Workspace knowledge is prepended to every request, so it costs on every turn." loading="lazy">
+      <figcaption><span class="n">01</span><span>Workspace knowledge is prepended to every request, so it costs on every turn.</span></figcaption>
+    </figure>
+    <figure>
+      <img src="settings/02-models.png" alt="The model catalogue: the exact rates the cost estimates come from." loading="lazy">
+      <figcaption><span class="n">02</span><span>The model catalogue: the exact rates the cost estimates come from.</span></figcaption>
+    </figure>
+    <figure>
+      <img src="settings/03-data.png" alt="Where the database is, and where the credentials are not." loading="lazy">
+      <figcaption><span class="n">03</span><span>Where the database is, and where the credentials are not.</span></figcaption>
     </figure>
   </section>
 </main>

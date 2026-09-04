@@ -201,35 +201,9 @@
 }
 
 /* ---------------------------------------------------------------- */
-/* Avatar, presence dot, count                                       */
+/* Presence dot, count                                               */
 /* ---------------------------------------------------------------- */
-
-.avatar {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  border-radius: var(--r-full);
-  background: var(--surface-active);
-  color: var(--text-muted);
-  font-weight: var(--w-medium);
-  text-transform: uppercase;
-  line-height: 1;
-}
-
-.avatar--muted {
-  background: var(--surface-hover);
-}
-
-/*
- * The identity hue. A wash of the bot's own colour with the monogram in it --
- * loud enough to tell four bots apart at a glance, quiet enough that a rail of
- * them is not a fruit salad. `--hue` is set inline from the bot's id; see
- * lib/botColor.ts.
- */
-.avatar--hue {
-  background: color-mix(in srgb, var(--hue) 20%, transparent);
-  color: var(--hue);
-}
+/* The bot mark itself lives in sigil.css.                           */
 
 /* 6px, and always beside a name -- never the only thing saying what is true. */
 .pip {

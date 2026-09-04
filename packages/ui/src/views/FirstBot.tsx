@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { BotSigil } from '../components/Sigil.js';
 import type { ApprovalPolicy } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import './views.css';
@@ -110,7 +111,9 @@ export function FirstBot(): JSX.Element {
               className={`suggest${draft?.key === s.key ? ' is-on' : ''}`}
               onClick={() => setDraft(s)}
             >
-              <span className="suggest__avatar">{s.avatar}</span>
+              <span className="suggest__avatar">
+                <BotSigil name={s.name} size={26} />
+              </span>
               <span className="suggest__name">{s.name}</span>
               <span className="suggest__blurb">{s.blurb}</span>
             </button>
@@ -120,25 +123,14 @@ export function FirstBot(): JSX.Element {
         {draft ? (
           <section className="block">
             <h2 className="sect-title block__title">Before you create it</h2>
-            <div className="grid-2">
-              <label className="stack">
-                <span className="label">Name</span>
-                <input
-                  className="field"
-                  value={draft.name}
-                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                />
-              </label>
-              <label className="stack">
-                <span className="label">Monogram</span>
-                <input
-                  className="field"
-                  maxLength={2}
-                  value={draft.avatar}
-                  onChange={(e) => setDraft({ ...draft, avatar: e.target.value })}
-                />
-              </label>
-            </div>
+            <label className="stack">
+              <span className="label">Name</span>
+              <input
+                className="field"
+                value={draft.name}
+                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+              />
+            </label>
             <label className="stack">
               <span className="label">Role</span>
               <input

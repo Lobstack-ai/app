@@ -5,7 +5,7 @@ import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
 import { ApprovalCard } from '../components/ApprovalCard.js';
-import { Avatar } from '../components/Rail.js';
+import { BotSigil } from '../components/Sigil.js';
 import { ArrowOut, ChevronDown, ChevronRight } from '../components/Icon.js';
 import './views.css';
 
@@ -263,7 +263,7 @@ export function ApprovalInbox(): JSX.Element {
           groups.map((g) => (
             <section key={`${g.botId}-${g.items[0]?.id ?? ''}`} className="inbox-group">
               <header className="inbox-group__head" style={botHueStyle(g.botId)}>
-                <Avatar label={g.bot?.avatar ?? '??'} size={20} id={g.botId} />
+                <BotSigil id={g.botId} name={g.bot?.name} size={20} />
                 <span className="inbox-group__name">{g.bot?.name ?? 'Unknown bot'}</span>
                 <span className="inbox-group__count">
                   {g.items.length} waiting

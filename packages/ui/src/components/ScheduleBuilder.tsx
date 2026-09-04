@@ -8,6 +8,8 @@ import {
   type ScheduleDraft,
   type SchedulePreset,
 } from '../lib/cron.js';
+import { Select } from './Select.js';
+import { TimeField } from './TimeField.js';
 import './schedule.css';
 
 const PRESETS: Array<{ value: SchedulePreset; label: string }> = [
@@ -62,28 +64,20 @@ export function ScheduleBuilder({
           {NEEDS_TIME.has(draft.preset) ? (
             <label className="stack stack--time">
               <span className="label">Time</span>
-              <input
-                className="field"
-                type="time"
+              <TimeField
                 value={draft.time}
-                onChange={(e) => onChange({ ...draft, time: e.target.value || '09:00' })}
+                onChange={(time) => onChange({ ...draft, time: time || '09:00' })}
               />
             </label>
           ) : null}
           {draft.preset === 'weekly' ? (
             <label className="stack">
               <span className="label">Day</span>
-              <select
-                className="field"
+              <Select<number>
                 value={draft.weekday}
-                onChange={(e) => onChange({ ...draft, weekday: Number(e.target.value) })}
-              >
-                {WEEKDAY_NAMES.map((name, i) => (
-                  <option key={name} value={i}>
-                    {name}
-                  </option>
-                ))}
-              </select>
+                onChange={(weekday) => onChange({ ...draft, weekday })}
+                options={WEEKDAY_NAMES.map((name, i) => ({ value: i, label: name }))}
+              />
             </label>
           ) : null}
           {draft.preset === 'custom' ? (

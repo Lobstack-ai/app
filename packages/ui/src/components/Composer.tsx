@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Bot, Channel } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById, channelById, presenceFor } from '../state/store.js';
-import { Avatar } from './Rail.js';
+import { BotSigil } from './Sigil.js';
 import { ArrowUp } from './Icon.js';
 import './composer.css';
 
@@ -143,7 +143,7 @@ export function Composer(): JSX.Element {
                   pick(candidate);
                 }}
               >
-                <Avatar label={candidate.avatar} size={24} id={candidate.id} />
+                <BotSigil id={candidate.id} name={candidate.name} size={24} />
                 <span className="mentions__name">{candidate.name}</span>
                 <span className="mentions__role">{candidate.role}</span>
               </button>

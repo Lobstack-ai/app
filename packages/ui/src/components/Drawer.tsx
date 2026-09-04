@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ApprovalPolicy,
   Bot,
@@ -23,6 +23,9 @@ import { formatRelative, parseJsonObject } from '../lib/format.js';
 import { Confirm } from './Menu.js';
 import { ScheduleBuilder } from './ScheduleBuilder.js';
 import { Cross, Play, Refresh, Spinner } from './Icon.js';
+import { Select } from './Select.js';
+import { NumberField } from './NumberField.js';
+import { BotSigil } from './Sigil.js';
 import './drawer.css';
 
 const POLICIES: Array<{ value: ApprovalPolicy; label: string; blurb: string }> = [
@@ -69,6 +72,24 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
   const presence = presenceFor(state, bot.id);
   const budget = useRef<HTMLInputElement>(null);
 
+  /*
+   * The model list, shaped for the dropdown once rather than three times.
+   *
+   * The second line is the tier and the input rate, because the hint under
+   * these fields says this is the setting that decides the bill and then makes
+   * you go somewhere else to find out by how much. Ten times is the gap
+   * between tiers; showing the number is cheaper than describing it.
+   */
+  const modelOptions = useMemo(
+    () =>
+      state.models.map((m) => ({
+        value: m.id,
+        label: m.name,
+        note: `${m.tier} · $${m.inputUsdPerMTok.toFixed(2)} per M in`,
+      })),
+    [state.models],
+  );
+
   useEffect(() => setDraft(bot), [bot]);
 
   /*
@@ -106,25 +127,21 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
   return (
     <>
       <Section title="Identity">
-        <div className="grid-2">
-          <label className="stack">
-            <span className="label">Name</span>
+        {/* The monogram field is gone: the mark is generated from the bot's
+            id, so there is nothing here left to type. It is shown instead, at
+            the size it appears in the rail, so the thing you are editing has
+            a face on the page. */}
+        <label className="stack">
+          <span className="label">Name</span>
+          <span className="identity">
+            <BotSigil id={bot.id} name={draft.name} size={38} />
             <input
-              className="field"
+              className="field identity__name"
               value={draft.name}
               onChange={(e) => patch({ name: e.target.value })}
             />
-          </label>
-          <label className="stack">
-            <span className="label">Monogram</span>
-            <input
-              className="field"
-              maxLength={2}
-              value={draft.avatar}
-              onChange={(e) => patch({ avatar: e.target.value })}
-            />
-          </label>
-        </div>
+          </span>
+        </label>
         <label className="stack">
           <span className="label">Role</span>
           <input
@@ -181,61 +198,38 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
       </Section>
 
       <Section title="Models">
-        <div className="grid-2">
+        {/* Stacked, not paired. Side by side in a 400px drawer each trigger is
+            about 170px, which closes "GPT-5.6 Luna" to "GPT-5…" -- a control
+            whose whole job is to say which model is selected. */}
+        <div className="stack-fields">
           <label className="stack">
             <span className="label">Primary</span>
-            <select
-              className="field"
+            <Select<string>
               value={draft.modelPolicy.primary}
-              onChange={(e) =>
-                patch({ modelPolicy: { ...draft.modelPolicy, primary: e.target.value } })
-              }
-            >
-              {state.models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
+              onChange={(primary) => patch({ modelPolicy: { ...draft.modelPolicy, primary } })}
+              options={modelOptions}
+            />
           </label>
           <label className="stack">
             <span className="label">Light</span>
-            <select
-              className="field"
+            <Select<string>
               value={draft.modelPolicy.light}
-              onChange={(e) =>
-                patch({ modelPolicy: { ...draft.modelPolicy, light: e.target.value } })
-              }
-            >
-              {state.models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
+              onChange={(light) => patch({ modelPolicy: { ...draft.modelPolicy, light } })}
+              options={modelOptions}
+            />
           </label>
         </div>
         <label className="stack">
           <span className="label">Heavy (optional)</span>
-          <select
-            className="field"
+          <Select<string>
             value={draft.modelPolicy.heavy ?? ''}
-            onChange={(e) =>
+            onChange={(heavy) =>
               patch({
-                modelPolicy: {
-                  ...draft.modelPolicy,
-                  heavy: e.target.value === '' ? undefined : e.target.value,
-                },
+                modelPolicy: { ...draft.modelPolicy, heavy: heavy === '' ? undefined : heavy },
               })
             }
-          >
-            <option value="">Same as primary</option>
-            {state.models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
+            options={[{ value: '', label: 'Same as primary' }, ...modelOptions]}
+          />
         </label>
         <p className="hint">
           Triage and summaries go to the light model. The gap between tiers is roughly tenfold, so
@@ -272,14 +266,14 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
       <Section title="Budget">
         <label className="stack">
           <span className="label">Monthly cap (USD)</span>
-          <input
-            className="field"
-            ref={budget}
-            type="number"
+          <NumberField
+            inputRef={budget}
+            value={draft.budgetUsd}
             min={0}
             step={5}
-            value={draft.budgetUsd}
-            onChange={(e) => patch({ budgetUsd: Number(e.target.value) })}
+            unit="$"
+            ariaLabel="Monthly cap in US dollars"
+            onChange={(budgetUsd) => patch({ budgetUsd })}
           />
         </label>
         <p className="hint">
@@ -659,17 +653,15 @@ function RoutineForm({
         </label>
         <label className="stack">
           <span className="label">Runs as</span>
-          <select
-            className="field"
+          <Select<string>
             value={draft.botId}
-            onChange={(e) => onChange({ ...draft, botId: e.target.value })}
-          >
-            {state.bots.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
+            onChange={(botId) => onChange({ ...draft, botId })}
+            options={state.bots.map((b) => ({
+              value: b.id,
+              label: b.name,
+              glyph: <BotSigil id={b.id} name={b.name} size={16} />,
+            }))}
+          />
         </label>
         <p className="hint">
           It runs in a thread of its own, as this bot, under this bot&rsquo;s approval policy. You

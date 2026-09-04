@@ -4,6 +4,7 @@ import { useActions, useAppState } from '../state/app.js';
 import { botsUsingConnector } from '../state/store.js';
 import { Plus, Refresh, Spinner, Trash } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
+import { ConnectorTile } from '../components/ConnectorIcon.js';
 import './views.css';
 
 /* ------------------------------------------------------------------ */
@@ -62,6 +63,7 @@ function InstalledRow({ connector }: { connector: Connector }): JSX.Element {
 
   return (
     <li className="conn">
+      <ConnectorTile kind={connector.kind} size={28} />
       <span className={`dot dot--${connector.status}`} aria-hidden="true" />
       <button
         type="button"
@@ -127,6 +129,7 @@ function CatalogueRow({
 
   return (
     <li className="cat">
+      <ConnectorTile kind={entry.kind} size={34} />
       <button type="button" className="cat__hit" onClick={add}>
         <span className="cat__head">
           <span className="cat__title">{entry.label}</span>

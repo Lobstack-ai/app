@@ -1,0 +1,419 @@
+/*
+ * The dropdown and the stepper.
+ *
+ * Both exist for the same reason: the native controls are drawn by the
+ * operating system, and the operating system does not know about this design.
+ * A native select's list is a square white rectangle; a native number input's
+ * spinners are two tiny grey nubs that appear on hover and vanish on touch.
+ * Neither can be styled into the product, so both are rebuilt here.
+ *
+ * They share the field's shape on purpose -- same height, same radius, same
+ * sunken ground, same focus ring -- so a form reads as one row of controls
+ * rather than three different kinds of box.
+ */
+
+/* ---------------------------------------------------------------- */
+/* Select: the closed control                                        */
+/* ---------------------------------------------------------------- */
+
+.sel {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  height: 34px;
+  padding: 0 var(--s-2) 0 var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-size: var(--t-ui);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.sel:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.sel:focus-visible,
+.sel.is-open {
+  outline: none;
+  border-color: var(--accent-key);
+  box-shadow: 0 0 0 2px var(--accent-quiet);
+}
+
+.sel:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sel__value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sel__value--empty {
+  color: var(--text-faint);
+}
+
+/* The caret is furniture, not information: faint until you touch the control,
+   and it turns over so the open state is legible without reading the list. */
+.sel__caret {
+  flex: none;
+  color: var(--text-faint);
+  transition: transform var(--dur) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.sel:hover .sel__caret {
+  color: var(--text-muted);
+}
+
+.sel.is-open .sel__caret {
+  transform: rotate(180deg);
+  color: var(--text-muted);
+}
+
+.sel__glyph {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  flex: none;
+  color: var(--text-faint);
+}
+
+/* ---------------------------------------------------------------- */
+/* Select: the list                                                  */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Fixed, because it is portalled to the body: the drawer that holds most of
+ * these scrolls, and a popup positioned inside a scrolling box gets its bottom
+ * clipped off.
+ */
+.sel__pop {
+  position: fixed;
+  z-index: 60;
+  padding: var(--s-1);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+  /* Width is set inline: at least the trigger, at most what fits. `fit-content`
+     is what lets a 170px trigger open a list wide enough to read. */
+  width: fit-content;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: sel-in var(--dur-fast) var(--ease);
+  transform-origin: top center;
+}
+
+.sel__pop--above {
+  transform-origin: bottom center;
+  animation-name: sel-in-up;
+}
+
+.sel__pop:focus {
+  outline: none;
+}
+
+@keyframes sel-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+}
+
+@keyframes sel-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+}
+
+.sel__opt {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 32px;
+  padding: var(--s-1) var(--s-2);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: var(--t-ui);
+  cursor: pointer;
+}
+
+/*
+ * One highlight, driven by the keyboard.
+ *
+ * Hover sets the active row rather than painting its own state, so the mouse
+ * and the arrow keys can never disagree about where you are -- which is the
+ * bug every hand-rolled dropdown ships with.
+ */
+.sel__opt.is-active {
+  background: var(--surface-hover);
+}
+
+.sel__opt.is-on {
+  color: var(--accent-key);
+}
+
+.sel__opt.is-on.is-active {
+  background: var(--accent-quiet);
+}
+
+.sel__opt.is-off {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+
+.sel__opt-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sel__opt-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sel__opt-note {
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sel__tick {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  flex: none;
+  color: var(--accent-key);
+}
+
+/* ---------------------------------------------------------------- */
+/* Number stepper                                                    */
+/* ---------------------------------------------------------------- */
+
+/*
+ * The field and its two buttons are one object: the border belongs to the
+ * wrapper, the input inside is bare, and focusing the input lights the whole
+ * thing. Otherwise you get a box inside a box, which is what the native
+ * control looks like and the reason we are here.
+ */
+.num-field {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+.num-field:hover {
+  border-color: var(--border-strong);
+}
+
+.num-field:focus-within {
+  border-color: var(--accent-key);
+  box-shadow: 0 0 0 2px var(--accent-quiet);
+}
+
+.num-field__input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--s-3) 0 var(--s-3) var(--s-4);
+  border: none;
+  background: none;
+  color: var(--text);
+  font-size: var(--t-ui);
+  font-variant-numeric: tabular-nums;
+  /* The native spinners: gone on every engine. They are two grey nubs that
+     appear on hover, sit outside the type scale, and cannot be styled. */
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.num-field__input::-webkit-outer-spin-button,
+.num-field__input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  appearance: none;
+  margin: 0;
+}
+
+.num-field__input:focus,
+.num-field__input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* A prefix that belongs to the value, not to the label: `$` sits in the field
+   so the number reads as money without the label having to say so twice. */
+.num-field__unit {
+  display: grid;
+  place-items: center;
+  padding-left: var(--s-4);
+  color: var(--text-faint);
+  font-size: var(--t-ui);
+  user-select: none;
+}
+
+.num-field__unit + .num-field__input {
+  padding-left: 2px;
+}
+
+/* Stacked, hairline-separated, and only as wide as a chevron needs. Two
+   square nubs side by side is the thing we are replacing. */
+.num-field__steps {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 26px;
+  margin: 3px 3px 3px 0;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+
+.num-field__step {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  color: var(--text-faint);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.num-field__step:first-child {
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.num-field__step:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.num-field__step:active:not(:disabled) {
+  background: var(--surface-active);
+}
+
+.num-field__step:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+/* The chevrons are the icon set's, rotated -- not a second pair of glyphs. */
+.num-field__step svg {
+  display: block;
+}
+
+.num-field__step--up svg {
+  transform: rotate(180deg);
+}
+
+@media (max-width: 760px) {
+  .sel {
+    height: 44px;
+    font-size: 16px; /* iOS zooms anything smaller on focus. */
+  }
+
+  .sel__opt {
+    min-height: 40px;
+  }
+
+  .num-field__input {
+    font-size: 16px;
+  }
+
+  /* A thumb needs more than 26px, and there is room for it on a phone. */
+  .num-field__steps {
+    width: 40px;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* Time                                                              */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Same shell as the stepper, for the same reason: the input keeps doing the
+ * work -- validation, locale, the phone keyboard -- and we take the paint.
+ */
+.time-field {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+.time-field:hover {
+  border-color: var(--border-strong);
+}
+
+.time-field:focus-within {
+  border-color: var(--accent-key);
+  box-shadow: 0 0 0 2px var(--accent-quiet);
+}
+
+.time-field__input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--s-3) 0 var(--s-3) var(--s-4);
+  border: none;
+  background: none;
+  color: var(--text);
+  font-size: var(--t-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.time-field__input:focus,
+.time-field__input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* Chromium's own clock button: a grey square that answers to nothing in this
+   file. Hidden, and replaced by the one beside it. */
+.time-field__input::-webkit-calendar-picker-indicator {
+  display: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.time-field__input::-webkit-datetime-edit {
+  padding: 0;
+}
+
+.time-field__pick {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  margin: 3px 3px 3px 0;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.time-field__pick:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+@media (max-width: 760px) {
+  .time-field__input {
+    font-size: 16px;
+  }
+}

@@ -4,7 +4,7 @@ import { useAppState, useMessage } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { formatClock } from '../lib/format.js';
 import { renderMarkdown } from '../lib/markdown.js';
-import { Avatar } from './Rail.js';
+import { BotSigil } from './Sigil.js';
 
 /**
  * One turn in the thread.
@@ -41,7 +41,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   return (
     <article className={`msg ${human ? 'msg--human' : 'msg--bot'}`}>
       <header className="msg__head">
-        {human ? null : <Avatar label={bot?.avatar ?? '??'} size={24} id={bot?.id} />}
+        {human ? null : <BotSigil id={bot?.id} name={bot?.name} size={24} />}
         <span className="msg__author">{human ? 'You' : (bot?.name ?? 'Bot')}</span>
         {handoff ? <span className="chip">via {handoff.name}</span> : null}
         <time className="msg__time" dateTime={message.createdAt}>

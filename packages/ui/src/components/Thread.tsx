@@ -6,7 +6,7 @@ import { ApprovalCard } from './ApprovalCard.js';
 import { Composer } from './Composer.js';
 import { MessageRow } from './MessageRow.js';
 import { RunCard } from './RunCard.js';
-import { Avatar } from './Rail.js';
+import { BotSigil } from './Sigil.js';
 import { Bookmark } from './Icon.js';
 import './thread.css';
 
@@ -136,7 +136,7 @@ export function ThreadView(): JSX.Element {
               onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id })}
               title="Open bot profile"
             >
-              <Avatar label={bot.avatar} size={22} id={bot.id} />
+              <BotSigil id={bot.id} name={bot.name} size={22} />
               <span className="thread-head__bot-name">{bot.name}</span>
             </button>
           ) : null}

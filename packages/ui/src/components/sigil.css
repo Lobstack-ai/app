@@ -1,0 +1,64 @@
+/*
+ * The bot mark.
+ *
+ * The tile is a rounded square, not a circle: in a product where people and
+ * bots both appear in the same list, round should mean a person.
+ *
+ * Colour comes from `--hue`, set inline from the bot's id, so this stylesheet
+ * writes no literal of its own -- the ten hues live in tokens.css with a
+ * separately tuned light palette, and the mark picks up whichever is current.
+ * The ink is near-white in both themes, which is why the tile is always a
+ * saturated hue rather than a tint: a wash light enough for dark ink in the
+ * light theme is too pale to read as identity at 20px.
+ */
+
+.sigil {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 30%;
+  /* Lit from the top-left, a couple of percent either side of the hue. Enough
+     that the tile has a surface; not so much that a rail of them shimmers. */
+  background: linear-gradient(
+    145deg,
+    color-mix(in oklab, var(--hue, var(--accent-key)) 88%, white),
+    color-mix(in oklab, var(--hue, var(--accent-key)) 84%, black)
+  );
+  /* An inner hairline rather than a border: it keeps the tile's box exactly
+     the size it was asked for, so avatars line up with the text beside them. */
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.94);
+  overflow: hidden;
+  transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+
+.sigil svg {
+  display: block;
+}
+
+.sigil.is-muted {
+  opacity: 0.5;
+  filter: saturate(0.5);
+}
+
+/* The placeholder: no identity yet, so no hue either. */
+.sigil--blank {
+  background: var(--surface-active);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-faint);
+}
+
+/* A row that is a link lifts its mark very slightly on hover. The rest of the
+   row already has a background change; this is what makes it feel connected
+   to the thing you are pointing at rather than a decoration beside it. */
+.rail-row:hover .sigil,
+.sel__opt:hover .sigil {
+  transform: translateY(-1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-row:hover .sigil,
+  .sel__opt:hover .sigil {
+    transform: none;
+  }
+}

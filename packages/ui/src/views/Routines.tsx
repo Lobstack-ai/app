@@ -7,7 +7,7 @@ import { cronToEnglish, describeWhen } from '../lib/cron.js';
 import { formatRelative } from '../lib/format.js';
 import { Pencil, Play, Plus, Spinner, Trash } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
-import { Avatar } from '../components/Rail.js';
+import { BotSigil } from '../components/Sigil.js';
 import './views.css';
 
 /* ------------------------------------------------------------------ */
@@ -81,7 +81,7 @@ function Row({ routine }: { routine: Routine }): JSX.Element {
       </button>
 
       <span className="rtn__bot" style={botHueStyle(routine.botId)}>
-        <Avatar label={bot?.avatar ?? '??'} size={20} id={routine.botId} />
+        <BotSigil id={routine.botId} name={bot?.name} size={20} />
         {bot?.name ?? 'Unknown'}
       </span>
 

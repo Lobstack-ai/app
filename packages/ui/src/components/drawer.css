@@ -413,3 +413,35 @@
     padding: var(--s-3) var(--s-2);
   }
 }
+
+/*
+ * The identity row: the generated mark beside the name it belongs to.
+ *
+ * The monogram field that used to sit here is gone -- the mark is derived from
+ * the bot's id, so there was nothing left to type into it. Showing the mark
+ * instead means the thing being edited has a face on the page rather than an
+ * input that quietly did nothing.
+ */
+.identity {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+/* The label belongs to the whole row and stays at the left edge with every
+   other label in the form. Putting the mark inside a labelled stack instead
+   indented "Name" past it while "Role" underneath stayed put, and two labels
+   at two different left edges is the kind of thing you feel before you see. */
+
+.identity__name {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A column of full-width fields. `.grid-2` pairs them, which is right for two
+   short values and wrong for anything whose text has to stay readable. */
+.stack-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}

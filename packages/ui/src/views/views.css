@@ -483,6 +483,33 @@
 /* Connectors                                                        */
 /* ---------------------------------------------------------------- */
 
+/*
+ * The connector mark.
+ *
+ * A tinted tile rather than a bare glyph, for the same reason bots get one: a
+ * list of eleven line icons in the same grey is a list you have to read. The
+ * hue comes from the ten-colour palette keyed by kind, so Postgres is the same
+ * blue in the catalogue, in the installed list and in a bot's checklist, in
+ * every workspace. Quieter than a bot's mark on purpose -- a connector is a
+ * thing you configured, not somebody you talk to.
+ */
+.conn-tile {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--hue) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 22%, transparent);
+  color: var(--hue);
+}
+
+/* In a tall catalogue row the tile belongs beside the title, not floating in
+   the middle of a paragraph it does not describe. */
+.cat > .conn-tile {
+  align-self: flex-start;
+  margin-top: var(--s-4);
+}
+
 .conn-list,
 .cat-list {
   list-style: none;
@@ -935,22 +962,20 @@
   background: var(--accent-quiet);
 }
 
+/* Holds the neutral mark. A suggestion has no id yet, so there is no real
+   sigil to show -- the tile is a placeholder for the one it will get. */
 .suggest__avatar {
   grid-row: 1 / span 2;
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: var(--r-full);
-  background: var(--surface-active);
-  font-size: var(--t-sm);
-  font-weight: var(--w-medium);
-  color: var(--text-muted);
 }
 
-.suggest.is-on .suggest__avatar {
-  background: var(--accent-key);
-  color: var(--accent-ink);
+.suggest.is-on .suggest__avatar .sigil--blank {
+  background: var(--accent-quiet);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--accent-key);
 }
 
 .suggest__name {
