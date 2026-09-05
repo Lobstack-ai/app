@@ -339,9 +339,10 @@ Honest list, from an adversarial review of the daemon. None of these are
 blocking for local single-user use; all of them matter before Phase 3 puts this
 on a network.
 
-- **The approval card shows the most recently opened tool call's arguments.**
-  With parallel tool calls it can show the wrong ones. The fix is a
-  `toolCallId` on `PermissionAsk`, plumbed through the adapter.
+Fixed since this list was written: the approval card no longer shows another
+call's arguments (the ask carries them now), and the mock can hold more than
+one suspended call across a restart.
+
 - **Sessions are evicted on archive and shutdown, but not on idle.** A very
   long-running workspace with many active threads holds more MCP processes than
   it needs.
