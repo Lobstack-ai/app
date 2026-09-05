@@ -87,6 +87,22 @@ export interface PermissionAsk {
   canRememberForSession: boolean;
   /** MCP server name when applicable. */
   server: string | null;
+  /**
+   * The call's arguments, structured.
+   *
+   * `detail` is a pretty-printed string for a human to read; this is the same
+   * information as data, so the approval card can render a table rather than
+   * re-parsing text the runtime already stringified.
+   *
+   * It lives on the ask -- not looked up afterwards from whichever tool call
+   * happens to be open -- because that lookup is only correct when exactly one
+   * call is in flight. Two parallel calls and the card could show one call's
+   * arguments above the other call's Approve button, which is the one failure
+   * this product must not have.
+   *
+   * Null when the runtime genuinely has no arguments to give.
+   */
+  args: unknown;
 }
 
 export type PermissionDecision =

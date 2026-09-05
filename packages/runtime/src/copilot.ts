@@ -163,6 +163,7 @@ function toPermissionAsk(request: PermissionRequest, requestId: string): Permiss
     requestId,
     canRememberForSession: false,
     server: null as string | null,
+    args: null as unknown,
   };
 
   switch (request.kind) {
@@ -177,6 +178,7 @@ function toPermissionAsk(request: PermissionRequest, requestId: string): Permiss
         // rest of the session. The rule is only as safe as this field.
         target: request.fullCommandText,
         detail: request.fullCommandText,
+        args: { command: request.fullCommandText },
         // The union's own commands[].readOnly describes the parsed commands, not
         // the request. A shell call is treated as mutating unless the runtime
         // says otherwise at the request level, which it does not for shell.
@@ -191,6 +193,7 @@ function toPermissionAsk(request: PermissionRequest, requestId: string): Permiss
         intention: request.intention,
         target: request.fileName,
         detail: request.diff || (request.newFileContents ?? ''),
+        args: { file: request.fileName },
         readOnly: false,
         canRememberForSession: request.canOfferSessionApproval,
       };
@@ -202,6 +205,7 @@ function toPermissionAsk(request: PermissionRequest, requestId: string): Permiss
         intention: request.intention,
         target: request.path,
         detail: request.path,
+        args: { path: request.path },
         readOnly: true,
       };
 
@@ -212,6 +216,7 @@ function toPermissionAsk(request: PermissionRequest, requestId: string): Permiss
         intention: `Call ${request.toolTitle} on ${request.serverName}`,
         target: `${request.serverName}.${request.toolName}`,
         detail: formatArgs(request.args),
+        args: request.args ?? null,
         readOnly: request.readOnly,
         server: request.serverName,
       };
@@ -225,6 +230,9 @@ function toPermissionAsk(request: PermissionRequest, requestId: string): Permiss
         detail: request.redirectedFrom
           ? `${request.url}\n(redirected from ${request.redirectedFrom})`
           : request.url,
+        args: request.redirectedFrom
+          ? { url: request.url, redirectedFrom: request.redirectedFrom }
+          : { url: request.url },
         readOnly: false,
       };
 
@@ -235,6 +243,7 @@ function toPermissionAsk(request: PermissionRequest, requestId: string): Permiss
         intention: request.toolDescription,
         target: request.toolName,
         detail: formatArgs(request.args),
+        args: request.args ?? null,
         readOnly: false,
       };
 
@@ -255,6 +264,7 @@ function toPermissionAsk(request: PermissionRequest, requestId: string): Permiss
         intention: request.hookMessage ?? `Run the hook gating ${request.toolName}`,
         target: request.toolName,
         detail: formatArgs(request.toolArgs),
+        args: request.toolArgs ?? null,
         readOnly: false,
       };
 

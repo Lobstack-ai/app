@@ -104,7 +104,15 @@ interface MockSessionState {
   /** Approval kinds the user said "always allow" to, for this session. */
   sessionApprovals: ApprovalKind[];
   /** An approval this session is suspended on, or null. */
-  pending: PendingAskState | null;
+  /**
+   * Every ask this session is holding, not just the last one.
+   *
+   * A real engine runs tool calls in parallel, so more than one approval can be
+   * outstanding at once. A single slot meant the second one overwrote the first
+   * and a crash lost it -- which quietly broke the one invariant the P0 spike
+   * exists to protect.
+   */
+  pending: PendingAskState[];
   history: HistoryEntry[];
   createdAt: string;
   updatedAt: string;
@@ -119,7 +127,7 @@ function freshState(sessionId: string, spec: StartSessionSpec): MockSessionState
     model: spec.model,
     turns: 0,
     sessionApprovals: [],
-    pending: null,
+    pending: [],
     history: [],
     createdAt: now,
     updatedAt: now,
@@ -151,7 +159,7 @@ function parseState(raw: string, sessionId: string): MockSessionState | null {
     : [];
   const now = new Date().toISOString();
   return {
-    pending: parsePending(o['pending']),
+    pending: parsePendingList(o['pending']),
     sessionId: typeof o['sessionId'] === 'string' ? o['sessionId'] : sessionId,
     threadId: typeof o['threadId'] === 'string' ? o['threadId'] : '',
     botId: typeof o['botId'] === 'string' ? o['botId'] : '',
@@ -168,6 +176,12 @@ function parseState(raw: string, sessionId: string): MockSessionState | null {
  * A pending ask is only worth re-offering if every field needed to finish the
  * call came back intact. A half-read one is dropped rather than replayed.
  */
+function parsePendingList(value: unknown): PendingAskState[] {
+  // Sessions written before this was a list hold a bare object (or null).
+  const items = Array.isArray(value) ? value : [value];
+  return items.map(parsePending).filter((p): p is PendingAskState => p !== null);
+}
+
 function parsePending(value: unknown): PendingAskState | null {
   if (typeof value !== 'object' || value === null) return null;
   const o = value as Record<string, unknown>;
@@ -214,6 +228,42 @@ interface GateSpec {
  * bare `approve` as a shell command -- so the three approval renderers in the
  * UI all have something to exercise without a real engine.
  */
+/**
+ * The gates a prompt asks for.
+ *
+ * Usually one. `both` produces two, which is the only way to exercise what a
+ * real engine does constantly and this mock could not model: two tool calls in
+ * flight at the same time, each with its own approval. That state is where the
+ * approval card used to show one call's arguments above the other call's
+ * Approve button.
+ */
+function classifyGates(prompt: string): GateSpec[] {
+  if (/\bboth\b/i.test(prompt)) {
+    return [
+      {
+        kind: 'mcp',
+        tool: 'send_message',
+        server: 'mock-mail',
+        target: 'mock-mail.send_message',
+        intention: 'Email the finance team',
+        detail: 'to: finance@example.com\nsubject: Q3 numbers',
+        args: { to: 'finance@example.com', subject: 'Q3 numbers' },
+      },
+      {
+        kind: 'write',
+        tool: 'str_replace_editor',
+        server: 'builtin',
+        target: 'notes/summary.md',
+        intention: 'Write notes/summary.md',
+        detail: '--- /dev/null\n+++ b/notes/summary.md\n@@ -0,0 +1 @@\n+Q3 summary.\n',
+        args: { command: 'create', path: 'notes/summary.md', contents: 'Q3 summary.\n' },
+      },
+    ];
+  }
+  const one = classifyGate(prompt);
+  return one ? [one] : [];
+}
+
 function classifyGate(prompt: string): GateSpec | null {
   const lower = prompt.toLowerCase();
   if (/\bdelete\b/.test(lower)) {
@@ -395,12 +445,17 @@ class MockSession implements RuntimeSession {
     this.state.botId = spec.botId;
 
     const suspended = state.pending;
-    if (suspended) {
-      // Head of the queue, so a later send() cannot overtake the call that was
-      // already hanging. The ask goes out immediately and waits in the replay
-      // buffer if nobody has subscribed yet -- a host that resumes and simply
-      // waits still sees it, without having to send anything.
-      this.queue = this.resumeSuspendedCall(suspended).then(
+    if (suspended.length > 0) {
+      // Head of the queue, so a later send() cannot overtake the calls that
+      // were already hanging. The asks go out immediately and wait in the
+      // replay buffer if nobody has subscribed yet -- a host that resumes and
+      // simply waits still sees them, without having to send anything.
+      //
+      // All of them, together: they were in flight together, and re-offering
+      // them one at a time would deadlock on the first one nobody answers.
+      this.queue = Promise.all(
+        suspended.map((call) => this.resumeSuspendedCall(call)),
+      ).then(
         () => undefined,
         () => undefined,
       );
@@ -515,9 +570,13 @@ class MockSession implements RuntimeSession {
 
     const notes: string[] = [];
 
-    const gate = classifyGate(prompt);
-    if (gate) {
-      notes.push(await this.runGatedTool(gate, prompt));
+    const gates = classifyGates(prompt);
+    if (gates.length === 1) {
+      notes.push(await this.runGatedTool(gates[0]!, prompt));
+    } else if (gates.length > 1) {
+      // Together, not in sequence: the point is that both approvals are
+      // outstanding at the same moment.
+      notes.push(...(await Promise.all(gates.map((g) => this.runGatedTool(g, prompt)))));
     }
     if (this.cancelled) return this.finishEarly();
 
@@ -613,8 +672,11 @@ class MockSession implements RuntimeSession {
       readOnly: false,
       canRememberForSession: true,
       server: gate.kind === 'mcp' ? gate.server : null,
+      // The gate already holds these structured; the ask carries them so the
+      // daemon never has to work out which open call they belonged to.
+      args: gate.args ?? null,
     };
-    this.state.pending = { ask, gate, toolCallId, prompt };
+    this.state.pending = [...this.state.pending, { ask, gate, toolCallId, prompt }];
     this.state.updatedAt = new Date().toISOString();
     this.persist(this.state);
 
@@ -662,7 +724,7 @@ class MockSession implements RuntimeSession {
     toolCallId: string,
     decision: PermissionDecision,
   ): Promise<string> {
-    this.state.pending = null;
+    this.state.pending = this.state.pending.filter((p) => p.toolCallId !== toolCallId);
     if (
       decision.decision === 'approve_for_session' &&
       !this.state.sessionApprovals.includes(gate.kind)

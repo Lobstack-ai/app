@@ -768,20 +768,20 @@ export class Orchestrator {
     // Ask a human.
     //
     // The arguments matter more than anything else on the card: "send a message
-    // on your behalf" is not reviewable without seeing the recipient. The
-    // permission ask carries them only as a pretty-printed string, but the tool
-    // call that triggered it is already open and already holds them redacted,
-    // so take them from there.
-    const openCall = [...active.openToolSteps.values()].at(-1);
-    const recorded = openCall ? this.store.toolCalls.get(openCall.toolCallId) : undefined;
-    let args: unknown = null;
-    if (recorded) {
-      try {
-        args = JSON.parse(recorded.argsJson);
-      } catch {
-        args = null;
-      }
-    }
+    // on your behalf" is not reviewable without seeing the recipient.
+    //
+    // They come from the ask itself. They used to be read back from
+    // `openToolSteps` -- the most recently opened tool call -- which is correct
+    // only while exactly one call is in flight. With two running in parallel it
+    // would show one call's arguments above the other call's Approve button:
+    // the person is then told they are approving something other than what they
+    // are approving, which is worse than showing nothing at all.
+    //
+    // The engine's own permission request carries no tool-call id, so there was
+    // never a correlation to recover -- which is why the fix is for the runtime
+    // adapter to put the arguments on the ask rather than for the daemon to
+    // guess better.
+    const args = ask.args ?? null;
 
     const approval = this.store.approvals.create({
       runId: active.runId,
@@ -1010,5 +1010,6 @@ function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string 
     readOnly: false,
     canRememberForSession: true,
     server,
+    args: null,
   });
 }

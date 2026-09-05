@@ -325,6 +325,59 @@ describe('approvals', () => {
   });
 });
 
+describe('two approvals at once', () => {
+  /*
+   * The bug this pins.
+   *
+   * The daemon used to read a suspended ask's arguments from `openToolSteps` --
+   * the most recently opened tool call. That is correct only while exactly one
+   * call is in flight. With two, the second call's arguments were attached to
+   * whichever approval was created last, so the card could show one call's
+   * arguments above the other call's Approve button.
+   *
+   * That is worse than showing nothing: the whole promise of this product is
+   * that a person sees exactly what is about to happen and says yes to that.
+   *
+   * The engine's permission request carries no tool-call id, so there was never
+   * a correlation to recover. The fix is that the runtime puts the arguments on
+   * the ask itself, and the daemon stops guessing.
+   */
+  it('each card shows the arguments of the call it actually gates', async () => {
+    const { threadId } = await openThread('Research');
+    const { runId } = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'do both of those things',
+    });
+
+    // Two suspended calls, two pending approvals, one run.
+    const pending = await waitForApprovals(2);
+    expect(pending.every((a) => a.runId === runId)).toBe(true);
+
+    const byTarget = new Map(pending.map((a) => [a.target, a]));
+    const mail = byTarget.get('mock-mail.send_message');
+    const write = byTarget.get('notes/summary.md');
+    expect(mail, 'the mcp call has its own approval').toBeTruthy();
+    expect(write, 'the write has its own approval').toBeTruthy();
+
+    const argsOf = (a: { detailJson: string | null }): Record<string, unknown> =>
+      JSON.parse(a.detailJson ?? '{}').args ?? {};
+
+    // The heart of it: neither card carries the other call's arguments.
+    expect(argsOf(mail!)).toMatchObject({ to: 'finance@example.com', subject: 'Q3 numbers' });
+    expect(argsOf(write!)).toMatchObject({ command: 'create', path: 'notes/summary.md' });
+    expect(argsOf(mail!)).not.toHaveProperty('path');
+    expect(argsOf(write!)).not.toHaveProperty('to');
+
+    // And the run still terminates once both are answered -- two suspended
+    // calls must not deadlock each other.
+    for (const approval of pending) {
+      await h.call('approval.decide', { approvalId: approval.id, decision: 'approve_once' });
+    }
+    const run = await h.orchestrator.waitFor(runId);
+    expect(run.status).toBe('done');
+  });
+});
+
 describe('budgets', () => {
   it('pauses a bot that has spent its cap, with a message that says what to do', async () => {
     const { threadId, botId } = await openThread('Research');
@@ -745,6 +798,17 @@ async function waitForApproval(timeoutMs = 5000): Promise<Approval> {
   throw new Error('no approval was raised');
 }
 
+/** Wait until exactly `count` approvals are outstanding at the same moment. */
+async function waitForApprovals(count: number, timeoutMs = 5000): Promise<Approval[]> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const pending = h.store.approvals.listPending();
+    if (pending.length >= count) return pending;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error(`only ${h.store.approvals.listPending().length} of ${count} approvals appeared`);
+}
+
 /** Keeps the Run type referenced for readers of this file. */
 export type _Run = Run;
 
@@ -827,6 +891,7 @@ describe('approval rules cannot outlive their session or their audience', () => 
       readOnly: false,
       canRememberForSession: true,
       server: null,
+      args: null,
     };
     const remembered = new Set([ruleFor(ask)]);
 
