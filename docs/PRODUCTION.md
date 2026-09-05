@@ -1,0 +1,266 @@
+# Getting to a desktop app you can hand to a stranger
+
+The target: somebody downloads an installer, runs it, and it works. No
+workspace folder, no `pnpm`, no SmartScreen warning, no instructions from you.
+
+Everything below is measured against that. Items are ordered by what actually
+blocks it, not by how interesting they are. Effort is my estimate of focused
+work, not calendar time.
+
+The short version: **the app does not currently work on a machine that is not
+yours**, for one reason, and it is the first item. Most of the rest is the
+difference between "works" and "you can operate it".
+
+---
+
+## Tier 0 — it does not work for a stranger
+
+### 1. Package the daemon
+
+**Effort: 1–2 days. Everything else is downstream of this.**
+
+`apps/desktop/src-tauri/src/lib.rs` has two branches. The first looks for a
+sidecar binary in the resource directory. The second — the one that actually
+runs today — shells out to `pnpm --filter @harness/server start` in the
+workspace whose path was baked into `workspace.json` at build time.
+
+On your machine that path exists. On a stranger's machine it does not, so the
+window opens, sits on "Connecting…", and never recovers. The `.exe` we can
+build today is a launcher for your source tree, not an application.
+
+What has to happen:
+
+- Compile the daemon ahead of time instead of running it under `tsx`. `tsx`
+  is currently a *runtime* dependency and pulls in esbuild — about 10 MB of
+  compiler shipped to run code we could have built once.
+- Bundle to a single file with esbuild, marking `better-sqlite3` external.
+- Decide how the runtime ships. `better-sqlite3` is the only native module in
+  the whole production closure (verified against `pnpm list --prod`); the rest
+  is pure JavaScript, which makes this much easier than it could have been.
+
+Three ways to ship it, and the choice matters:
+
+| | What ships | Size | Risk |
+| --- | --- | --- | --- |
+| **A. Bundled Node runtime** | `node` + `daemon.cjs` + `better_sqlite3.node` as Tauri resources | ~110 MB raw, ~40 MB in the installer | Lowest. Known-good, nothing exotic. |
+| **B. Node SEA** | One binary with the JS embedded, `.node` beside it | ~90 MB | Medium. Native addon resolution inside a SEA needs patching. |
+| **C. Swap to `node:sqlite`, then SEA** | One genuinely self-contained binary | ~90 MB | Highest now, lowest later. |
+
+I would take **A first**, because it is the one that cannot surprise us, and
+it unblocks signing, updates and everything in Tier 1 the same day.
+
+C is worth doing eventually and is smaller than it sounds — the store touches
+`better-sqlite3` through `prepare` (90 uses), `close`, `exec` (6), `pragma`
+(4) and `transaction` (2), and `node:sqlite` covers all of it with a nearly
+identical shape. It removes node-gyp, prebuild-install and ABI mismatches from
+every future build. The blocker is that `node:sqlite` is still flagged
+experimental on Node 22; it settles on Node 24. Since we would be bundling the
+runtime, we choose that version — so this is a "when we move the floor to 24"
+task, not a never.
+
+**Done when:** the workspace is renamed on the build machine and the installed
+app still starts.
+
+### 2. Code signing and notarization
+
+**Effort: 1 day of work, plus 1–5 business days of waiting on certificates.**
+
+Unsigned today. Two different problems:
+
+- **Windows.** SmartScreen warns. An OV certificate is roughly $200–400/year
+  and the warning fades as reputation accrues; an EV certificate costs more
+  and skips the reputation period. Both now require the key on a hardware
+  token or a cloud HSM, which is why this needs CI plumbing rather than a
+  local build step.
+- **macOS.** Worse than a warning: an unsigned, un-notarized `.dmg` from the
+  internet is refused outright on current macOS, and the message says the app
+  is damaged. Needs an Apple Developer account ($99/year), a Developer ID
+  certificate, and notarization in CI.
+
+Start the certificate applications now regardless of what else is in flight —
+identity validation is the long pole and it blocks nothing else.
+
+### 3. First run, on a machine that has never seen this
+
+**Effort: 2–3 days.**
+
+Today the first run assumes your machine: a workspace on disk, a Copilot
+subscription, a terminal to read errors in. Needs to become a path a stranger
+can walk:
+
+- **Sign-in.** `AgentRuntime.auth()` exists and the onboarding screen reads it,
+  but it has only ever been exercised where a Copilot credential was already
+  present. It needs testing from a clean profile with no credential at all,
+  including the failure where somebody has no Copilot subscription — which
+  should say so plainly rather than looking broken.
+- **Errors have nowhere to go.** The shell swallows daemon output into a
+  console nobody sees. `START-HERE.md` currently tells you to run the web
+  script instead and read the error there. That is a fine instruction for you
+  and no instruction at all for a stranger. See item 5.
+- **The empty workspace.** `FirstBot` exists. It should be walked end to end
+  by somebody who has not read the README.
+
+---
+
+## Tier 1 — it works, but you cannot operate it
+
+### 4. The approval card can show the wrong tool call
+
+**Effort: half a day. Do this one first — it is small and it is the worst bug
+in the list.**
+
+From the README's known gaps: the card shows the most recently opened tool
+call's arguments, so with parallel tool calls it can show arguments belonging
+to a different call than the one being approved.
+
+The whole premise of this product is that a person sees exactly what is about
+to happen and says yes. A card that shows the wrong diff does not degrade that
+premise, it inverts it — you would be clicking Approve on something you were
+not shown. Everything else in this document is about whether the app runs;
+this is about whether it can be trusted when it does.
+
+Fix: `toolCallId` on `PermissionAsk`, plumbed through the adapter, and a test
+with two concurrent calls.
+
+### 5. A log file, and crash reporting
+
+**Effort: 1 day.**
+
+There are 15 `console.log`/`console.error` calls in the daemon and no logger.
+When the app misbehaves on someone else's machine there is nothing to send
+you, and no way for you to learn it happened at all.
+
+- Structured logging to a rotating file under the app data directory, with a
+  **Reveal logs** button in Settings.
+- Redaction at the logger, not the call site — connector secrets and thread
+  content must not be written to disk in plain text.
+- Crash reporting (Sentry or equivalent) in both the Rust shell and the
+  daemon, **off by default with an explicit opt-in**, because the alternative
+  is a product that quietly phones home about a user's private workspace.
+
+### 6. Auto-update
+
+**Effort: 1–2 days, after signing.**
+
+Not configured at all: no updater plugin in `Cargo.toml`, no `plugins` block
+in `tauri.conf.json`, no `createUpdaterArtifacts`. Every fix currently means
+telling every user to download a new installer.
+
+Tauri's updater needs a signing keypair of its own (separate from the code
+signing certificate), a static JSON manifest, and somewhere to host artifacts
+— GitHub Releases is enough. Do it after item 2 so the update payloads are
+signed too.
+
+### 7. A release pipeline
+
+**Effort: 1–2 days.**
+
+`ci.yml` and `codeql.yml` exist and run tests. There is no release workflow:
+no tagged build, no three-OS matrix, no artifacts, no changelog.
+
+Also still true from the README: **the container image has never been built.**
+The Dockerfile is written and the failure mode that would have broken it is
+fixed and verified against the dependency closure, but no Docker daemon was
+available in the sandbox to prove it. First `docker build` is the real test.
+
+---
+
+## Tier 2 — trust
+
+### 8. Secrets belong in the OS keychain
+
+**Effort: 2–3 days.**
+
+`packages/server/src/vault.ts` already says this in its own header. Today:
+AES-256-GCM with the key in a `0600` file next to the encrypted data. That is
+honest local-first storage and it is better than the database, but anything
+that can read the user's home directory has both halves.
+
+`SecretVault` is the seam this swaps behind — Credential Manager on Windows,
+Keychain on macOS, libsecret on Linux, reached through the Rust shell so the
+daemon gains no native dependency. Nothing above that file changes.
+
+### 9. Browser profiles hold live session cookies in plaintext
+
+**Effort: 1–2 days.**
+
+Called out in `START-HERE.md` already, and it is a bigger practical exposure
+than anything in the vault: a stolen profile directory is a logged-in session
+to whatever the user signed into. Encrypt at rest with a key from the same
+keychain as item 8, or make the risk explicit at the moment they sign in
+rather than in a document they will not read.
+
+### 10. Write down the threat model
+
+**Effort: half a day.**
+
+`SECURITY.md` exists. What does not exist is a plain statement of what this
+app can reach, what leaves the machine, and what an attacker gets from each
+piece of it. The WebSocket already carries a real origin-plus-token check
+(`wsServer.ts`), the reasoning is sound, and a stranger evaluating whether to
+trust an agent with their filesystem should be able to read that reasoning
+without reading the source.
+
+---
+
+## Tier 3 — it behaves like a real application
+
+### 11. Routines only fire while the window is open
+
+**Effort: 2–3 days.**
+
+Closing the window stops the clock. Someone who sets up a 7am sweep and closes
+their laptop lid gets nothing, with no indication that is how it works. Either
+a tray icon and background mode, or say it in the UI at the moment they set a
+schedule. The container deployment solves it for people who run servers, which
+is not the audience for a signed desktop app.
+
+### 12. The remaining known gaps
+
+**Effort: 2–3 days for the set.** All from the README:
+
+- Sessions are evicted on archive and shutdown but not on idle, so a
+  long-running workspace holds more MCP processes than it needs.
+- `@mentioning` a second bot in an existing channel thread fails — a thread's
+  engine session belongs to one bot. Key sessions on `(thread, bot)`, or
+  refuse the mention up front and say why.
+- A channel with an empty member list is addressable by any bot. Fail-open, in
+  the wrong direction.
+- No handoff depth limit: A → B → A burns budget until the cap trips.
+- No `browser_switch_tab` — a bot can open and close tabs but cannot go back
+  to the first one.
+
+### 13. Leaving cleanly
+
+**Effort: 1 day.**
+
+Uninstall should offer to remove `%APPDATA%\<app>\` rather than leaving a
+database, a credential vault and browser profiles behind. Export should let
+somebody take their threads with them. Both are trust signals out of
+proportion to their cost.
+
+### 14. `bot.avatar` is dead
+
+**Effort: an hour.**
+
+The generated marks made the monogram field redundant and it is gone from both
+forms, but the column, the protocol field and the seed data still carry it. A
+migration to drop it, or a comment saying why it stays.
+
+---
+
+## Suggested order
+
+1. **Item 4** — the approval card. Half a day, and it is a correctness bug in
+   the one thing this product promises.
+2. **Item 1** — package the daemon. Nothing ships until this is done.
+3. **Item 2** — start the certificate applications in parallel with item 1,
+   since the waiting is the expensive part.
+4. **Items 5, 3** — logs and first run, so the next person to hit a problem
+   can tell you what happened.
+5. **Items 6, 7** — updates and releases, once there is something signed to
+   release.
+6. **Tier 2**, then **Tier 3**.
+
+Rough total to a defensible 1.0: **three to four weeks of focused work**, with
+the certificate wait overlapping the early items.
