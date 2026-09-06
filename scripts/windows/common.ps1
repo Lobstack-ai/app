@@ -146,13 +146,92 @@ function Invoke-PrerequisiteChecks {
     return $ok
 }
 
+function Get-Tool {
+    <#
+    Resolve a tool name to one concrete executable.
+
+    This machine can have more than one of these on PATH: npm's global bin and
+    a standalone pnpm install both provide `pnpm`, and the extensionless files
+    in npm's directory are *shell* scripts meant for Git Bash, not something
+    Windows runs. Letting name resolution pick is how a build ends up handing
+    node a mangled argument and dying on `EISDIR: lstat 'C:'` -- an error that
+    names nothing you can act on.
+
+    So: pick the file ourselves, prefer a real .exe/.cmd/.bat, and say which.
+    #>
+    param([string]$Name)
+
+    $all = @(Get-Command $Name -All -ErrorAction SilentlyContinue)
+    if ($all.Count -eq 0) { throw "$Name is not installed, or not on PATH" }
+
+    $runnable = $all | Where-Object {
+        $_.CommandType -eq 'Application' -and $_.Source -match '\.(exe|cmd|bat)$'
+    } | Select-Object -First 1
+
+    if (-not $runnable) { $runnable = $all | Select-Object -First 1 }
+
+    if ($all.Count -gt 1) {
+        Write-Note ("{0}: {1} on PATH, using {2}" -f $Name, $all.Count, $runnable.Source)
+    }
+    return $runnable.Source
+}
+
+function Invoke-Tool {
+    <#
+    Run a tool and fail loudly, naming the exact command line.
+
+    Every failure this script has produced so far has been a stack trace from
+    something three levels down, with no indication of what was invoked. The
+    command line is the one piece of information that makes such a trace
+    actionable, and it costs one line to print.
+    #>
+    param([string]$Exe, [string[]]$Arguments = @(), [string]$What = 'the command')
+
+    Write-Note ("run: `"{0}`" {1}" -f $Exe, ($Arguments -join ' '))
+    & $Exe @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw ("{0} failed with exit code {1}`n         `"{2}`" {3}" -f $What, $LASTEXITCODE, $Exe, ($Arguments -join ' '))
+    }
+}
+
+function Start-BuildLog {
+    <#
+    Write everything this build prints to a file, as well as the screen.
+
+    Not for the user -- for whoever they are asking for help. A build that
+    fails at minute nine leaves a console someone has to select, copy and
+    paste, and what arrives is usually the last ten lines rather than the ones
+    that matter. A transcript beside the launcher is the whole thing.
+    #>
+    param([string]$Root)
+
+    $candidates = @(
+        (Join-Path (Split-Path $Root -Parent) 'Claude outputs'),
+        $Root
+    )
+    foreach ($dir in $candidates) {
+        if (-not (Test-Path $dir)) { continue }
+        $path = Join-Path $dir 'build-log.txt'
+        try {
+            Start-Transcript -Path $path -Force | Out-Null
+            return $path
+        } catch {
+            continue
+        }
+    }
+    return $null
+}
+
+function Stop-BuildLog {
+    try { Stop-Transcript | Out-Null } catch { }
+}
+
 function Install-Workspace {
     param([string]$Root)
     Write-Step 'Installing dependencies'
     Push-Location $Root
     try {
-        & pnpm install
-        if ($LASTEXITCODE -ne 0) { throw 'pnpm install failed' }
+        Invoke-Tool -Exe (Get-Tool 'pnpm') -Arguments @('install') -What 'pnpm install'
         Write-Ok 'Dependencies installed'
     } finally { Pop-Location }
 }
@@ -162,8 +241,7 @@ function Build-Client {
     Write-Step 'Building the client'
     Push-Location $Root
     try {
-        & pnpm --filter '@harness/ui' build
-        if ($LASTEXITCODE -ne 0) { throw 'the client build failed' }
+        Invoke-Tool -Exe (Get-Tool 'pnpm') -Arguments @('--filter', '@harness/ui', 'build') -What 'the client build'
         Write-Ok 'Client built'
     } finally { Pop-Location }
 }

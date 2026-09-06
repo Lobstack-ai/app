@@ -29,11 +29,15 @@ param([switch]$SkipInstall, [switch]$Install)
 . "$PSScriptRoot\common.ps1"
 
 $root = Get-RepoRoot
+$log = Start-BuildLog -Root $root
+
 Write-Host "`n  Workspace  $root" -ForegroundColor White
+if ($log) { Write-Host "  Log        $log" -ForegroundColor DarkGray }
 
 if (-not (Test-Prerequisites -Level app)) {
     Write-Host "`nInstall what is missing above, reopen this terminal, and run me again." -ForegroundColor Yellow
     Write-Host "In the meantime, scripts\windows\run-web.ps1 needs none of it.`n" -ForegroundColor Yellow
+    Stop-BuildLog
     exit 1
 }
 
@@ -56,8 +60,13 @@ Write-Step 'Packaging the daemon'
 Write-Note 'Bundles the server and copies a Node runtime into the app.'
 Push-Location $root
 try {
-    & node scripts/package-daemon.mjs
-    if ($LASTEXITCODE -ne 0) { throw 'packaging the daemon failed' }
+    # Absolute path, and a node resolved to a real executable. A relative
+    # script path plus whichever `node` happened to win name resolution is
+    # what produced "EISDIR: lstat 'C:'" -- an error from inside Node's module
+    # loader that names nothing you can act on.
+    Invoke-Tool -Exe (Get-Tool 'node') `
+        -Arguments @((Join-Path $root 'scripts\package-daemon.mjs')) `
+        -What 'packaging the daemon'
     Write-Ok 'Daemon packaged'
 } finally { Pop-Location }
 
@@ -66,8 +75,9 @@ Write-Note 'First build compiles the Rust shell: 5-15 minutes cold, minutes afte
 
 Push-Location $root
 try {
-    & pnpm --filter '@harness/desktop' exec tauri build
-    if ($LASTEXITCODE -ne 0) { throw "tauri build exited with $LASTEXITCODE" }
+    Invoke-Tool -Exe (Get-Tool 'pnpm') `
+        -Arguments @('--filter', '@harness/desktop', 'exec', 'tauri', 'build') `
+        -What 'the Tauri build'
 } finally { Pop-Location }
 
 $bundle = Join-Path $root 'apps\desktop\src-tauri\target\release\bundle'
@@ -76,6 +86,7 @@ $installer = Get-ChildItem -Path $bundle -Recurse -Include '*.exe', '*.msi' -Err
 
 if (-not $installer) {
     Write-Fail "The build reported success but no installer landed under $bundle"
+    Stop-BuildLog
     exit 1
 }
 
@@ -93,3 +104,5 @@ if ($Install) {
     Write-Host "`"$($installer.FullName)`"" -ForegroundColor White
     Write-Host "  or re-run this script with -Install to launch it now.`n"
 }
+
+Stop-BuildLog

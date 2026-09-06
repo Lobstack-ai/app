@@ -55,7 +55,18 @@ $opener = Start-Job -ScriptBlock {
 
 Push-Location (Join-Path $root 'packages\server')
 try {
-    & npx tsx src/main.ts --engine=$Engine --port=$Port --ui-dir=$dist
+    # Through pnpm, not `npx`, and with an absolute entry path.
+    #
+    # `npx` on Windows can resolve to npm's extensionless shim -- a shell
+    # script for Git Bash that Windows cannot run, and which mangles the
+    # argument list on the way through. The symptom is node dying inside its
+    # own module loader with "EISDIR: lstat 'C:'", which names neither the
+    # script nor the tool that invoked it.
+    Invoke-Tool -Exe (Get-Tool 'pnpm') -Arguments @(
+        '--filter', '@harness/server', 'exec', 'tsx',
+        (Join-Path $root 'packages\server\src\main.ts'),
+        "--engine=$Engine", "--port=$Port", "--ui-dir=$dist"
+    ) -What 'the daemon'
 } finally {
     Pop-Location
     Stop-Job $opener -ErrorAction SilentlyContinue

@@ -25,9 +25,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" -Install
 set "CODE=%ERRORLEVEL%"
 
 echo.
-if not "%CODE%"=="0" echo   The build did not finish (exit code %CODE%). The error above is the real one.
+if not "%CODE%"=="0" echo   The build did not finish (exit code %CODE%).
+if not "%CODE%"=="0" echo.
+if not "%CODE%"=="0" echo   The whole build, start to finish, is written here:
+if not "%CODE%"=="0" echo     %~dp0Claude outputs\build-log.txt
+if not "%CODE%"=="0" echo.
+if not "%CODE%"=="0" echo   That file is the thing to send. It names the exact command that
+if not "%CODE%"=="0" echo   failed, which the console above usually does not.
+if not "%CODE%"=="0" echo.
 if not "%CODE%"=="0" echo   If it mentions link.exe, the MSVC build tools are missing.
 if "%CODE%"=="0" echo   Done. Open it with "Open Workspace.cmd", or from the Start menu.
+if "%CODE%"=="0" echo   A transcript is in "Claude outputs\build-log.txt" either way.
 echo.
 pause
 exit /b %CODE%

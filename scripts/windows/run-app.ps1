@@ -48,6 +48,7 @@ Write-Note 'Close the window to stop; the daemon goes with it.'
 
 Push-Location $root
 try {
-    & pnpm --filter '@harness/desktop' exec tauri dev
-    if ($LASTEXITCODE -ne 0) { throw "tauri dev exited with $LASTEXITCODE" }
+    Invoke-Tool -Exe (Get-Tool 'pnpm') `
+        -Arguments @('--filter', '@harness/desktop', 'exec', 'tauri', 'dev') `
+        -What 'tauri dev'
 } finally { Pop-Location }
