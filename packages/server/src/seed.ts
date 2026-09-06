@@ -1,6 +1,7 @@
 import { DEFAULT_MODEL_POLICY } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
+import { log } from './logger.js';
 
 /**
  * First-run content.
@@ -109,7 +110,7 @@ export function seedIfEmpty(store: Store, bus: EventBus): boolean {
 
   for (const bot of store.bots.list()) bus.emit('bot.updated', { bot });
   bus.emit('presence.updated', { presence: store.presence() });
-  console.log(`[seed] created ${SEED_BOTS.length} starter bots and #general`);
+  log().info('seed', 'created starter bots and #general', { bots: SEED_BOTS.length });
   return true;
 }
 

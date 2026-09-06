@@ -82,6 +82,10 @@ export function openFileVault(vaultFile: string): SecretVault {
 
   return {
     put(ref, secrets) {
+      // Every stored value becomes redactable. This is the only place secrets
+      // enter the process from the outside, so it is the only place that has
+      // to remember them.
+      for (const value of Object.values(secrets)) rememberSecretForRedaction(value);
       const iv = randomBytes(12);
       const cipher = createCipheriv(ALGO, key, iv);
       const data = Buffer.concat([
@@ -108,7 +112,11 @@ export function openFileVault(vaultFile: string): SecretVault {
         ]);
         const parsed: unknown = JSON.parse(out.toString('utf8'));
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          return parsed as Record<string, string>;
+          // Secrets stored by a previous run of the daemon are read back here
+          // rather than written, so this is where they become redactable.
+          const record = parsed as Record<string, string>;
+          for (const value of Object.values(record)) rememberSecretForRedaction(value);
+          return record;
         }
         return {};
       } catch {
@@ -134,7 +142,10 @@ export function openFileVault(vaultFile: string): SecretVault {
 export function memoryVault(): SecretVault {
   const map = new Map<string, Record<string, string>>();
   return {
-    put: (ref, s) => void map.set(ref, { ...s }),
+    put: (ref, s) => {
+      for (const value of Object.values(s)) rememberSecretForRedaction(value);
+      map.set(ref, { ...s });
+    },
     get: (ref) => ({ ...(map.get(ref) ?? {}) }),
     remove: (ref) => void map.delete(ref),
     has: (ref) => map.has(ref),
@@ -158,10 +169,52 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{16,}/g, '$1 [redacted]'],
 ];
 
+/**
+ * The exact secrets this process is holding.
+ *
+ * The patterns above catch the shapes we know -- a GitHub token, an OpenAI
+ * key, a JWT. They cannot catch what has no shape: the password inside a
+ * Postgres connection string, an API key from a connector somebody added
+ * themselves, anything a future catalogue entry asks for. Those would have
+ * gone to the log file in full.
+ *
+ * So the vault registers every value it stores or reads, and redaction matches
+ * them literally as well as by pattern. Nothing is written down: this lives for
+ * the life of the process, holding values that are already in memory because
+ * the daemon is about to hand them to a subprocess.
+ *
+ * Short values are ignored. Redacting every occurrence of a four-character
+ * secret would blank out ordinary words and make the log worse than useless.
+ */
+const KNOWN_SECRETS = new Set<string>();
+const MIN_TRACKED = 8;
+
+export function rememberSecretForRedaction(value: string): void {
+  if (typeof value === 'string' && value.trim().length >= MIN_TRACKED) {
+    KNOWN_SECRETS.add(value.trim());
+  }
+}
+
+/** Only for tests: nothing in the daemon ever needs to forget one. */
+export function forgetSecretsForRedaction(): void {
+  KNOWN_SECRETS.clear();
+}
+
+function escapeForRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export function redact(text: string): string {
   let out = text;
   for (const [pattern, replacement] of SECRET_PATTERNS) {
     out = out.replace(pattern, replacement);
+  }
+  // Literal matches last, so a value that also matched a pattern is already
+  // gone and this is only cleaning up what the patterns do not know about.
+  for (const secret of KNOWN_SECRETS) {
+    if (out.includes(secret)) {
+      out = out.replace(new RegExp(escapeForRegExp(secret), 'g'), '[redacted]');
+    }
   }
   return out;
 }

@@ -274,6 +274,10 @@ export function Settings(): JSX.Element {
                 <td>{storage?.dataDir ?? 'unknown'}</td>
               </tr>
               <tr>
+                <th scope="row">log file</th>
+                <td>{storage?.logFile ?? 'not writing to disk'}</td>
+              </tr>
+              <tr>
                 <th scope="row">reachable</th>
                 <td className="args__plain">
                   {storage?.remote ? 'over the network' : 'this machine only'}
@@ -293,10 +297,17 @@ export function Settings(): JSX.Element {
             </p>
           )}
           <p className="hint hint--strong">
-            Credentials are not in that database. Every secret you give a connector goes to a
-            separate encrypted vault held by your operating system&rsquo;s credential store, and
-            only a pointer to it is written to the workspace — so a database that is copied, synced
-            or backed up carries no keys with it.
+            If something goes wrong, the log file above is the thing to send. It records what
+            happened — runs, failures, refused connections — and not what was said: no message
+            bodies, no instructions, no tool arguments.
+          </p>
+          <p className="hint hint--strong">
+            Credentials are not in that database. Every secret you give a connector is encrypted
+            into a separate vault file, and only a pointer to it is written to the workspace — so a
+            database that is copied, synced or backed up carries no keys with it. The encryption
+            key sits beside that vault in a file only your account can read, which means anything
+            able to read your home directory can read both. Moving these into your
+            operating system&rsquo;s own credential store is real remaining work.
           </p>
         </section>
       </div>

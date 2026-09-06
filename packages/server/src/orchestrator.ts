@@ -20,6 +20,7 @@ import type { EventBus } from './bus.js';
 import type { ConnectorManager } from './connectors/manager.js';
 import { buildLocalTools } from './localTools.js';
 import { redact, redactValue } from './vault.js';
+import { log } from './logger.js';
 
 /**
  * The orchestrator.
@@ -402,7 +403,7 @@ export class Orchestrator {
       this.store.approvals.decide(approval.id, 'expired');
     }
     if (orphans.length > 0) {
-      console.log(`[orchestrator] recovered ${orphans.length} interrupted run(s) from last boot`);
+      log().info('orchestrator', 'recovered interrupted runs from last boot', { count: orphans.length });
     }
   }
 
@@ -527,9 +528,10 @@ export class Orchestrator {
           .resumeSession(thread.runtimeSessionId, spec)
           .catch(async (err: unknown) => {
             // A session id that no longer resolves should not brick a thread.
-            console.warn(
-              `[orchestrator] could not resume session ${thread.runtimeSessionId}: ${errorMessage(err)}; starting fresh`,
-            );
+            log().warn('orchestrator', 'could not resume session; starting fresh', {
+              sessionId: thread.runtimeSessionId,
+              err,
+            });
             return this.runtime.startSession(spec);
           })
       : await this.runtime.startSession(spec);
@@ -554,7 +556,7 @@ export class Orchestrator {
       try {
         this.onRuntimeEvent(thread.id, event);
       } catch (err) {
-        console.error('[orchestrator] event handler threw', err);
+        log().error('orchestrator', 'event handler threw', { err });
       }
     });
 

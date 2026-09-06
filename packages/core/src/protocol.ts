@@ -89,6 +89,14 @@ export interface Bootstrap {
   storage: {
     dataDir: string;
     dbFile: string;
+    /**
+     * Where the log file is, so Settings can point at it by name.
+     *
+     * A user who hits a problem needs something to send, and "check the
+     * console" is not an instruction anybody outside this repository can
+     * follow. Null when logging to disk is turned off.
+     */
+    logFile: string | null;
     /** True when the daemon is reachable over a network, not just loopback. */
     remote: boolean;
   };

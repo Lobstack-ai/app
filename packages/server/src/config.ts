@@ -69,6 +69,13 @@ function loadProduct(): ProductConfig {
   );
 }
 
+function parseLogLevel(raw: string): 'debug' | 'info' | 'warn' | 'error' | 'off' {
+  const value = raw.trim().toLowerCase();
+  return value === 'debug' || value === 'warn' || value === 'error' || value === 'off'
+    ? value
+    : 'info';
+}
+
 /** Per-OS application data directory, so the database is not left in cwd. */
 function defaultDataDir(dirName: string): string {
   const home = homedir();
@@ -100,6 +107,16 @@ export interface ServerConfig {
   token: string;
   /** Extra browser origins allowed to connect. */
   allowedOrigins: string[];
+  /**
+   * How much to write to the log file. `off` writes nothing to disk.
+   *
+   * The default is `info`, on, because the whole point is that a user who hits
+   * a problem has something to send. Nothing sensitive goes in it -- see
+   * logger.ts for what is deliberately kept out.
+   */
+  logLevel: 'debug' | 'info' | 'warn' | 'error' | 'off';
+  /** Where the log file lives. Under the data directory, so it moves with it. */
+  logDir: string;
   /**
    * Serve the built client from the daemon.
    *
@@ -196,6 +213,8 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
     notifyHeaders: parseHeaders(pick('notify-headers', 'HARNESS_NOTIFY_HEADERS', '')),
     notifyOnFailure: pick('notify-on-failure', 'HARNESS_NOTIFY_ON_FAILURE', '') === 'true',
     remote: !isLoopback(host),
+    logLevel: parseLogLevel(pick('log-level', 'HARNESS_LOG_LEVEL', 'info')),
+    logDir: join(dataDir, 'logs'),
     allowedOrigins: (process.env.HARNESS_ALLOWED_ORIGINS ?? '')
       .split(',')
       .map((o) => o.trim())

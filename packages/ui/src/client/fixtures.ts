@@ -1361,6 +1361,7 @@ export class FixtureTransport implements Transport {
       models,
       engine: 'mock',
       storage: {
+        logFile: '/tmp/harness/logs/daemon.log',
         dataDir: '/Users/you/Library/Application Support/harness',
         dbFile: '/Users/you/Library/Application Support/harness/workspace.db',
         remote: false,

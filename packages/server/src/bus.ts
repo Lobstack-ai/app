@@ -1,4 +1,5 @@
 import type { EventName, EventPayloads } from '@harness/core';
+import { log } from './logger.js';
 
 type Handler = (data: unknown) => void;
 
@@ -15,7 +16,7 @@ export class EventBus {
       try {
         h(event, data);
       } catch (err) {
-        console.error('[bus] handler threw', err);
+        log().error('bus', 'handler threw', { err });
       }
     }
   }

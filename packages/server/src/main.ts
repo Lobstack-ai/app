@@ -2,6 +2,7 @@ import { createRuntime } from '@harness/runtime';
 import { openStore } from '@harness/store';
 import { EventBus } from './bus.js';
 import { loadConfig, type ServerConfig } from './config.js';
+import { createLogger, log, setLogger } from './logger.js';
 import { ConnectorManager } from './connectors/manager.js';
 import { createHttpServer } from './httpServer.js';
 import { attachNotifier, buildNotifier } from './notify.js';
@@ -25,6 +26,28 @@ import { seedIfEmpty } from './seed.js';
  */
 export async function main(argv = process.argv.slice(2)): Promise<void> {
   const config = loadConfig(argv);
+
+  /*
+   * The logger comes first, before anything that could fail.
+   *
+   * Mirroring to the console stays on when a human is watching a terminal and
+   * goes off under the desktop shell, which pipes our stdout into a console
+   * nobody opens -- writing there twice is not more visible, it is just twice.
+   */
+  setLogger(
+    createLogger({
+      dir: config.logDir,
+      level: config.logLevel,
+      console: process.env.HARNESS_PACKAGED !== '1',
+    }),
+  );
+  log().info('daemon', 'starting', {
+    version: process.env.npm_package_version ?? 'dev',
+    node: process.version,
+    platform: `${process.platform}-${process.arch}`,
+    packaged: process.env.HARNESS_PACKAGED === '1',
+    dataDir: config.dataDir,
+  });
 
   const store = openStore({ file: config.dbFile, workspaceName: config.product.displayName });
   const vault = openFileVault(config.vaultFile);
@@ -102,7 +125,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     ready = false;
-    console.log(`\n[daemon] ${signal} — shutting down`);
+    log().info('daemon', `${signal} — shutting down`);
     detachNotifier();
     scheduler.stop();
     await server.close();
@@ -117,12 +140,18 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
   // A crash that leaves the database open is worse than a crash that does not.
+  /*
+   * A crash that leaves the database open is worse than a crash that does not,
+   * and a crash nobody can describe is worse than both. These land in the log
+   * file before the process goes, so the next thing the user does -- send you
+   * the log -- is worth something.
+   */
   process.on('uncaughtException', (err) => {
-    console.error('[daemon] uncaught exception', err);
+    log().error('daemon', 'uncaught exception', { err });
     void shutdown('uncaughtException');
   });
   process.on('unhandledRejection', (reason) => {
-    console.error('[daemon] unhandled rejection', reason);
+    log().error('daemon', 'unhandled rejection', { reason });
   });
 }
 
@@ -162,7 +191,7 @@ function originsFor(config: ServerConfig): string[] {
     try {
       origins.push(new URL(config.publicUrl).origin);
     } catch {
-      console.warn(`[daemon] --public-url is not a valid URL: ${config.publicUrl}`);
+      log().warn('daemon', '--public-url is not a valid URL', { publicUrl: config.publicUrl });
     }
   }
   return origins;
@@ -213,8 +242,7 @@ const invokedDirectly =
 
 if (invokedDirectly || process.env.HARNESS_AUTOSTART === '1') {
   main().catch((err: unknown) => {
-    console.error('[daemon] failed to start');
-    console.error(err);
+    log().error('daemon', 'failed to start', { err });
     process.exit(1);
   });
 }

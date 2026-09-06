@@ -9,6 +9,7 @@ import {
 } from '@harness/core';
 import type { EventBus } from './bus.js';
 import { dispatch, type RpcDeps } from './rpc.js';
+import { log } from './logger.js';
 
 /**
  * The socket.
@@ -116,7 +117,7 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
           done(true);
           return;
         }
-        console.warn('[ws] refused: this daemon requires a token on every connection');
+        log().warn('ws', 'refused: this daemon requires a token on every connection');
         done(false, 401, 'Unauthorized');
         return;
       }
@@ -127,10 +128,10 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
       }
 
       if (origin) {
-        console.warn(`[ws] refused a connection from origin ${origin}`);
+        log().warn('ws', 'refused a connection', { origin });
         done(false, 403, 'Forbidden origin');
       } else {
-        console.warn('[ws] refused a connection with no origin and no valid token');
+        log().warn('ws', 'refused a connection with no origin and no valid token');
         done(false, 401, 'Unauthorized');
       }
     },
@@ -142,7 +143,7 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
     try {
       socket.send(JSON.stringify(frame));
     } catch (err) {
-      console.error('[ws] send failed', err);
+      log().error('ws', 'send failed', { err });
     }
   };
 
@@ -192,7 +193,7 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
           send(socket, { t: 'res', id: frame.id, ok: true, result });
         } catch (err) {
           const isProtocol = err instanceof ProtocolError;
-          if (!isProtocol) console.error(`[ws] ${frame.method} failed`, err);
+          if (!isProtocol) log().error('ws', 'call failed', { method: frame.method, err });
           send(socket, {
             t: 'res',
             id: frame.id,

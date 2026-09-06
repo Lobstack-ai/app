@@ -1,6 +1,7 @@
 import type { Approval, Bot, Run } from '@harness/core';
 import type { EventBus } from './bus.js';
 import type { Store } from '@harness/store';
+import { log } from './logger.js';
 
 /**
  * Notifications.
@@ -35,6 +36,8 @@ export function consoleNotifier(): Notifier {
   return {
     kind: 'console',
     async send(n) {
+      // The console notifier IS the notification when no webhook is set, so
+      // this one stays a plain write rather than a log line.
       console.log(`[notify] ${n.priority === 'high' ? '!' : ' '} ${n.title} — ${n.body}`);
     },
   };
@@ -70,13 +73,11 @@ export function webhookNotifier(url: string, headers: Record<string, string> = {
           signal: AbortSignal.timeout(8000),
         });
         if (!response.ok) {
-          console.warn(`[notify] webhook returned ${response.status}`);
+          log().warn('notify', 'webhook returned a non-2xx status', { status: response.status });
         }
       } catch (err) {
         // A notification that fails must never take a run down with it.
-        console.warn(
-          `[notify] webhook failed: ${err instanceof Error ? err.message : 'unknown error'}`,
-        );
+        log().warn('notify', 'webhook failed', { err });
       }
     },
   };

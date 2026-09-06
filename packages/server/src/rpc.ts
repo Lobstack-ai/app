@@ -19,6 +19,7 @@ import type { ConnectorManager } from './connectors/manager.js';
 import type { Orchestrator } from './orchestrator.js';
 import { assertValidCron, distilRoutine, nextRunAt, type Scheduler } from './routines.js';
 import type { SecretVault } from './vault.js';
+import { log } from './logger.js';
 
 /**
  * Method dispatch.
@@ -96,6 +97,7 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
     storage: {
       dataDir: config.dataDir,
       dbFile: config.dbFile,
+      logFile: log().file,
       remote: config.remote,
     },
   };
