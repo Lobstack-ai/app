@@ -80,9 +80,9 @@ Two things worth knowing:
 with no workspace above it, started with a working directory that is not the
 repo, and has to answer `/healthz`, open its database and seed a workspace.
 
-### 2. Code signing and notarization
+### 2. Code signing and notarization — **plumbed; certificates are yours to buy**
 
-**Effort: 1 day of work, plus 1–5 business days of waiting on certificates.**
+**Was: 1 day of work, plus 1–5 business days of waiting on certificates.**
 
 Unsigned today. Two different problems:
 
@@ -98,6 +98,17 @@ Unsigned today. Two different problems:
 
 Start the certificate applications now regardless of what else is in flight —
 identity validation is the long pole and it blocks nothing else.
+
+**Done:** the release workflow imports either certificate from a secret into a
+throwaway keychain and signs with it. Every signing step skips cleanly when its
+secret is absent, so the pipeline is useful today and starts signing the day
+the secrets land without a line changing. `scripts/verify-release.mjs` reports
+each artifact's real signing status — asked of the OS, not inferred from
+whether a secret was present — and distinguishes *signed* from *notarized* on
+macOS, which is the difference between an app that opens and one that does not.
+
+**Yours:** buying the certificates. `docs/RELEASING.md` says which, roughly what
+they cost, and where each secret goes.
 
 ### 3. First run, on a machine that has never seen this — **mostly done**
 
@@ -189,9 +200,9 @@ it stores or reads back and those are redacted literally as well.
 **Still open:** crash reporting. It needs an account and a DSN, which is your
 call to make, and wiring a vendor SDK before that decision would be guessing.
 
-### 6. Auto-update
+### 6. Auto-update — **wired; needs a key and a host**
 
-**Effort: 1–2 days, after signing.**
+**Was: 1–2 days, after signing.**
 
 Not configured at all: no updater plugin in `Cargo.toml`, no `plugins` block
 in `tauri.conf.json`, no `createUpdaterArtifacts`. Every fix currently means
@@ -199,15 +210,29 @@ telling every user to download a new installer.
 
 Tauri's updater needs a signing keypair of its own (separate from the code
 signing certificate), a static JSON manifest, and somewhere to host artifacts
-— GitHub Releases is enough. Do it after item 2 so the update payloads are
-signed too.
+— GitHub Releases is enough.
 
-### 7. A release pipeline
+**Done:** the plugin is in, and `scripts/configure-updater.mjs` writes the
+endpoint and public key into the config at release time rather than committing
+them — so a development build genuinely has no channel and cannot offer anybody
+an update from a server that is not ours. It refuses a non-https endpoint and a
+key that is not a key, because a bad key produces a build that ships and then
+fails verification on every user's machine, which looks like a broken app
+rather than a bad secret. Settings gains a *Check for updates* only when a
+channel exists; nothing installs without a press.
 
-**Effort: 1–2 days.**
+**Yours:** `tauri signer generate`, and somewhere to put `latest.json`. Keep the
+private key: losing it means every installed copy stops accepting updates
+permanently.
 
-`ci.yml` and `codeql.yml` exist and run tests. There is no release workflow:
-no tagged build, no three-OS matrix, no artifacts, no changelog.
+### 7. A release pipeline — **done, except the container**
+
+**Was: 1–2 days.**
+
+**Done:** `.github/workflows/release.yml` — tag `v*`, three-OS matrix,
+`pnpm verify --phase=pkg` as the gate before anything is signed, artifacts
+uploaded, and a **draft** release so somebody installs one before the world
+can.
 
 Also still true from the README: **the container image has never been built.**
 The Dockerfile is written and the failure mode that would have broken it is
