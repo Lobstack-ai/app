@@ -73,3 +73,60 @@ export async function shellDaemonInfo(): Promise<ShellDaemonInfo | null> {
     return null;
   }
 }
+
+/**
+ * Does this build have an update channel?
+ *
+ * Asked of the shell rather than assumed, because the endpoint and key are
+ * written at release time and a developer build genuinely has neither. A
+ * "Check for updates" button that always fails is worse than no button: it
+ * teaches people to ignore the one that eventually matters.
+ */
+export async function hasUpdateChannel(): Promise<boolean> {
+  const invoke = internals()?.invoke;
+  if (typeof invoke !== 'function') return false;
+  try {
+    return (await invoke('update_channel')) === true;
+  } catch {
+    return false;
+  }
+}
+
+export type UpdateState =
+  | { kind: 'idle' }
+  | { kind: 'checking' }
+  | { kind: 'current' }
+  | { kind: 'available'; version: string }
+  | { kind: 'installing' }
+  | { kind: 'restart' }
+  | { kind: 'failed'; message: string };
+
+/**
+ * Check, download, install.
+ *
+ * The plugin is reached through its JS binding, which only exists inside the
+ * shell -- hence the dynamic import and the honest failure outside it. Nothing
+ * happens without the user pressing something: an app that installs a new
+ * version of itself while somebody is mid-approval is not being helpful.
+ */
+export async function runUpdate(
+  onState: (state: UpdateState) => void,
+): Promise<void> {
+  try {
+    onState({ kind: 'checking' });
+    // Imported lazily: the binding only works inside the shell, and a browser
+    // tab should not pay for it on load.
+    const { check } = await import('@tauri-apps/plugin-updater');
+    const update = await check();
+    if (!update) {
+      onState({ kind: 'current' });
+      return;
+    }
+    onState({ kind: 'available', version: update.version });
+    onState({ kind: 'installing' });
+    await update.downloadAndInstall();
+    onState({ kind: 'restart' });
+  } catch (err) {
+    onState({ kind: 'failed', message: err instanceof Error ? err.message : String(err) });
+  }
+}

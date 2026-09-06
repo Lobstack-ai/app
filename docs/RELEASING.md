@@ -1,0 +1,124 @@
+# Releasing
+
+What to obtain, where to put it, and what happens if you have not got it yet.
+
+The release workflow is deliberately usable before any of this exists. Every
+signing step skips cleanly when its secret is absent, so you can tag a build
+today, get three installers, and install them yourself. What you cannot do is
+hand them to somebody else — that is what the rest of this page buys.
+
+---
+
+## The short version
+
+```bash
+git tag v0.1.0 && git push --tags
+```
+
+Builds on Windows, macOS and Linux, runs `pnpm verify --phase=pkg` first, and
+opens a **draft** release with the artifacts attached. Draft, because somebody
+should install one before the world can.
+
+`workflow_dispatch` does the same without publishing anything, which is how to
+test a change to the pipeline.
+
+---
+
+## What each secret buys
+
+### Update signing — do this first, it is free
+
+Tauri signs update payloads with its own keypair, unrelated to any certificate
+authority. Without it the app builds and installs fine; it just cannot ever be
+offered an update, which means every fix is a fresh download for every user.
+
+```bash
+pnpm --filter '@harness/desktop' exec tauri signer generate -w ~/.tauri/harness.key
+```
+
+| Secret | Value |
+| --- | --- |
+| `TAURI_SIGNING_PRIVATE_KEY` | contents of `~/.tauri/harness.key` |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | the password you chose |
+| `TAURI_UPDATER_PUBKEY` | contents of `~/.tauri/harness.key.pub` |
+| `HARNESS_UPDATE_ENDPOINT` | `https://…/latest.json`, must be https |
+
+The private key never enters this repository. `scripts/configure-updater.mjs`
+writes the public half into `tauri.conf.json` at build time and refuses an
+endpoint that is not https — the signature would still be checked, but there is
+no reason to accept the downgrade.
+
+**Keep the private key somewhere you will still have it in two years.** Lose it
+and every installed copy stops accepting updates permanently; there is no
+recovery, only a new installer that everybody has to download by hand.
+
+### Windows — SmartScreen
+
+Unsigned, SmartScreen shows "Windows protected your PC" and hides the run
+button behind *More info*. Most people stop there.
+
+- **OV certificate** — roughly $200–400/year. The warning fades as the
+  certificate accrues reputation, which takes downloads and time.
+- **EV certificate** — more expensive, no reputation period.
+
+Both now require the private key on a hardware token or in a cloud HSM, which
+is why this is CI plumbing rather than a local build step. Issuers include
+DigiCert, Sectigo and SSL.com; validation of your identity is the slow part.
+
+| Secret | Value |
+| --- | --- |
+| `WINDOWS_CERTIFICATE` | the `.pfx`, base64-encoded |
+| `WINDOWS_CERTIFICATE_PASSWORD` | its password |
+
+### macOS — not a warning, a refusal
+
+An unsigned, un-notarized `.dmg` downloaded from the internet does not warn on
+current macOS. It says the app is damaged and offers to move it to the bin.
+There is no *More info*. As far as the user is concerned you shipped a broken
+file.
+
+You need an Apple Developer account ($99/year), a **Developer ID Application**
+certificate, and notarization — Apple has to see the build, not just your
+signature on it.
+
+| Secret | Value |
+| --- | --- |
+| `APPLE_CERTIFICATE` | the Developer ID `.p12`, base64-encoded |
+| `APPLE_CERTIFICATE_PASSWORD` | its password |
+| `APPLE_SIGNING_IDENTITY` | e.g. `Developer ID Application: Your Name (TEAMID)` |
+| `APPLE_ID` | the Apple ID that owns the account |
+| `APPLE_PASSWORD` | an **app-specific password**, not your Apple ID password |
+| `APPLE_TEAM_ID` | ten characters, from the developer portal |
+
+Tauri notarizes automatically once all four of the bottom rows are set.
+
+---
+
+## How to tell whether it worked
+
+`scripts/verify-release.mjs` runs at the end of every build and prints each
+artifact with its actual signing status — asked of the operating system, not
+inferred from whether a secret happened to be present. Those are two different
+claims and only the second one matters to a user.
+
+It distinguishes the case that catches people out: on macOS, *signed* and
+*notarized* are not the same thing, and only the second gets a downloaded app
+past Gatekeeper. A build that is signed but not notarized is reported as a
+failure in waiting, not a success.
+
+It does not fail on unsigned artifacts, because shipping unsigned is a
+legitimate decision early on. Pass `--require-signed` when it stops being one.
+
+---
+
+## Before the first real release
+
+- [ ] Generate the updater keypair and store the private half somewhere durable
+- [ ] Start the Windows certificate application — identity validation is the
+      long pole and blocks nothing else
+- [ ] Start the Apple Developer enrolment for the same reason
+- [ ] Decide where `latest.json` and the artifacts will live
+- [ ] Install a build on a machine that has never had the workspace on it
+- [ ] Install it on a *second* machine, and then update it from the first
+      version to the second — an update path nobody has walked is not a
+      feature, it is a hypothesis

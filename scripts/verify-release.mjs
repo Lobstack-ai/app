@@ -1,0 +1,125 @@
+#!/usr/bin/env node
+/**
+ * Say what a build actually produced, and whether it is signed.
+ *
+ * An unsigned build that everyone assumes is signed is how an unsigned build
+ * reaches a user. The secrets in the release workflow are all optional by
+ * design -- so that the pipeline is useful before the certificates arrive --
+ * which makes it exactly the kind of pipeline where "signed" quietly becomes
+ * "not signed" and nobody notices for three releases.
+ *
+ * So this prints the truth at the end of every build. It does not fail on an
+ * unsigned artifact: shipping unsigned is a legitimate decision early on. It
+ * fails only when there is nothing to ship at all.
+ *
+ *   node scripts/verify-release.mjs
+ *   node scripts/verify-release.mjs --require-signed   # for the real release
+ */
+
+import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { dirname, extname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const BUNDLE = join(ROOT, 'apps/desktop/src-tauri/target/release/bundle');
+const REQUIRE_SIGNED = process.argv.includes('--require-signed');
+
+const INSTALLERS = new Set(['.exe', '.msi', '.dmg', '.appimage', '.deb']);
+
+const c = {
+  dim: (s) => `\x1b[2m${s}\x1b[0m`,
+  bold: (s) => `\x1b[1m${s}\x1b[0m`,
+  green: (s) => `\x1b[32m${s}\x1b[0m`,
+  amber: (s) => `\x1b[33m${s}\x1b[0m`,
+  red: (s) => `\x1b[31m${s}\x1b[0m`,
+};
+
+function walk(dir) {
+  if (!existsSync(dir)) return [];
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walk(full));
+    else out.push(full);
+  }
+  return out;
+}
+
+const mb = (n) => `${(n / 1024 ** 2).toFixed(1)} MB`;
+
+/**
+ * Is this artifact signed?
+ *
+ * Asked of the operating system rather than inferred from whether a secret was
+ * present, because "the secret existed" and "the binary is signed" are two
+ * different claims and only the second one matters to a user. Where no tool is
+ * available -- checking a Windows installer from Linux, say -- it says unknown
+ * rather than guessing.
+ */
+function signature(file) {
+  const ext = extname(file).toLowerCase();
+
+  if ((ext === '.exe' || ext === '.msi') && process.platform === 'win32') {
+    const out = spawnSync(
+      'powershell',
+      ['-NoProfile', '-Command', `(Get-AuthenticodeSignature '${file}').Status`],
+      { encoding: 'utf8' },
+    );
+    const status = (out.stdout ?? '').trim();
+    if (status === 'Valid') return { signed: true, detail: 'Authenticode valid' };
+    return { signed: false, detail: status || 'unsigned' };
+  }
+
+  if (ext === '.dmg' && process.platform === 'darwin') {
+    const cs = spawnSync('codesign', ['--verify', '--deep', '--strict', file], { encoding: 'utf8' });
+    if (cs.status !== 0) return { signed: false, detail: 'unsigned' };
+    // Signed is not the same as notarized, and on current macOS only the second
+    // one gets the app past Gatekeeper from a download.
+    const gk = spawnSync('spctl', ['-a', '-t', 'open', '--context', 'context:primary-signature', file], {
+      encoding: 'utf8',
+    });
+    return gk.status === 0
+      ? { signed: true, detail: 'signed and notarized' }
+      : { signed: false, detail: 'signed but NOT notarized — macOS will refuse it' };
+  }
+
+  return { signed: null, detail: 'not checkable on this runner' };
+}
+
+const files = walk(BUNDLE);
+const installers = files.filter((f) => INSTALLERS.has(extname(f).toLowerCase()));
+const updates = files.filter((f) => f.endsWith('.sig'));
+
+console.log(`\n  ${c.bold('Release artifacts')}`);
+
+if (installers.length === 0) {
+  console.error(`  ${c.red('nothing was produced')} — looked in ${BUNDLE}\n`);
+  process.exit(1);
+}
+
+let unsigned = 0;
+for (const file of installers) {
+  const { signed, detail } = signature(file);
+  const mark = signed === true ? c.green('✓') : signed === false ? c.amber('!') : c.dim('?');
+  if (signed === false) unsigned += 1;
+  console.log(`  ${mark} ${file.replace(`${BUNDLE}/`, '')}  ${c.dim(`${mb(statSync(file).size)} · ${detail}`)}`);
+}
+
+console.log(
+  updates.length > 0
+    ? `\n  ${c.green('✓')} ${updates.length} update payload${updates.length === 1 ? '' : 's'} signed`
+    : `\n  ${c.amber('!')} no update payloads — this build cannot be offered as an update`,
+);
+
+if (unsigned > 0) {
+  console.log(
+    `\n  ${c.amber(`${unsigned} unsigned installer${unsigned === 1 ? '' : 's'}.`)} ` +
+      'Users will be warned, and on macOS refused outright.',
+  );
+  if (REQUIRE_SIGNED) {
+    console.error(`  ${c.red('refusing to publish unsigned artifacts')}\n`);
+    process.exit(1);
+  }
+}
+console.log('');

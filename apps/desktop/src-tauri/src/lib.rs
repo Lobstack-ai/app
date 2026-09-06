@@ -77,6 +77,24 @@ fn log_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
     Some(base.join(name).join("logs"))
 }
 
+/// Whether this build has somewhere to look for updates.
+///
+/// The endpoint and the public key are written by
+/// `scripts/configure-updater.mjs` at release time rather than committed, so a
+/// development build genuinely has no channel. The window asks rather than
+/// assuming, because the alternative is a "Check for updates" button that
+/// always fails and teaches people to distrust the one that matters.
+#[tauri::command]
+fn update_channel(app: tauri::AppHandle) -> bool {
+    app.config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|v| v.get("endpoints"))
+        .and_then(|v| v.as_array())
+        .is_some_and(|list| !list.is_empty())
+}
+
 fn port_is_open() -> bool {
     TcpStream::connect_timeout(
         &format!("{DAEMON_HOST}:{DAEMON_PORT}").parse().expect("valid address"),
@@ -218,8 +236,11 @@ fn workspace_root(app: &tauri::AppHandle) -> Option<PathBuf> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        // Registered always; only *used* when this build was configured for a
+        // release channel. See `update_channel` for how the window finds out.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(DaemonProcess(Mutex::new(None)))
-        .invoke_handler(tauri::generate_handler![daemon_info])
+        .invoke_handler(tauri::generate_handler![daemon_info, update_channel])
         .setup(|app| {
             let child = spawn_daemon(app.handle());
             if let Some(state) = app.try_state::<DaemonProcess>() {

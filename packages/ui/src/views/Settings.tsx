@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatUsd } from '@harness/core';
 import { applyTheme, readTheme, useActions, useAppState, type ThemeChoice } from '../state/app.js';
-import { Check, Spinner } from '../components/Icon.js';
+import { Check, Refresh, Spinner } from '../components/Icon.js';
+import { hasUpdateChannel, runUpdate, type UpdateState } from '../lib/platform.js';
 import './views.css';
 
 const THEMES: Array<{ value: ThemeChoice; label: string }> = [
@@ -87,6 +88,65 @@ function useSaveOnBlur(
 /* ------------------------------------------------------------------ */
 /* The view                                                            */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Updates, when this build has a channel.
+ *
+ * Absent entirely in a development build and in a browser tab, because there
+ * is nothing there to check: the endpoint and the signing key are written at
+ * release time. A button that always fails is worse than no button.
+ *
+ * Nothing happens without a press. An app that installs a new version of
+ * itself while somebody is halfway through approving a write is not being
+ * helpful.
+ */
+function UpdateSection(): JSX.Element | null {
+  const [available, setAvailable] = useState(false);
+  const [state, setState] = useState<UpdateState>({ kind: 'idle' });
+
+  useEffect(() => {
+    void hasUpdateChannel().then(setAvailable);
+  }, []);
+
+  if (!available) return null;
+
+  const busy = state.kind === 'checking' || state.kind === 'installing';
+
+  return (
+    <section className="sect">
+      <h2 className="sect__title">Updates</h2>
+      <div className="gate__actions">
+        <button
+          type="button"
+          className="btn"
+          disabled={busy}
+          onClick={() => void runUpdate(setState)}
+        >
+          {busy ? <Spinner /> : <Refresh />}
+          {state.kind === 'checking'
+            ? 'Checking…'
+            : state.kind === 'installing'
+              ? 'Installing…'
+              : 'Check for updates'}
+        </button>
+      </div>
+      {state.kind === 'current' ? (
+        <p className="hint hint--strong">You are on the latest version.</p>
+      ) : null}
+      {state.kind === 'available' ? (
+        <p className="hint hint--strong">Version {state.version} is available.</p>
+      ) : null}
+      {state.kind === 'restart' ? (
+        <p className="hint hint--strong">
+          Installed. Close and reopen the app to finish.
+        </p>
+      ) : null}
+      {state.kind === 'failed' ? (
+        <p className="hint err">Could not check for updates: {state.message}</p>
+      ) : null}
+    </section>
+  );
+}
 
 export function Settings(): JSX.Element {
   const state = useAppState();
@@ -259,6 +319,8 @@ export function Settings(): JSX.Element {
             tenth of fresh input, which is why a stable prompt prefix is worth real money.
           </p>
         </section>
+
+        <UpdateSection />
 
         <section className="sect">
           <h2 className="sect__title">Data</h2>

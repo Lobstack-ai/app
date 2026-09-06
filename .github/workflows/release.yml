@@ -1,0 +1,189 @@
+# Build the installers people actually download.
+#
+# `ci.yml` proves the code is correct. This produces the artifacts, on the three
+# platforms Tauri cannot cross-compile between, and signs them.
+#
+# Every signing step is written to be skipped cleanly when its secret is absent,
+# so this workflow is useful before the certificates arrive: it will produce
+# unsigned installers you can test, and start signing them the day the secrets
+# land without a single line changing. What it will not do is pretend --
+# `verify` at the end says out loud which artifacts are signed and which are
+# not, because an unsigned build that everyone assumes is signed is how an
+# unsigned build reaches a user.
+#
+# Secrets, and what happens without each:
+#
+#   TAURI_SIGNING_PRIVATE_KEY           no update artifacts; installers still built
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+#   TAURI_UPDATER_PUBKEY                the app ships with no update channel
+#   HARNESS_UPDATE_ENDPOINT
+#   WINDOWS_CERTIFICATE (base64 .pfx)   Windows build unsigned; SmartScreen warns
+#   WINDOWS_CERTIFICATE_PASSWORD
+#   APPLE_CERTIFICATE (base64 .p12)     macOS build unsigned and un-notarized,
+#   APPLE_CERTIFICATE_PASSWORD          which current macOS refuses outright
+#   APPLE_SIGNING_IDENTITY
+#   APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID
+#
+# See docs/RELEASING.md for how to obtain each one.
+
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build artifacts without publishing a release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows
+          - os: macos-latest
+            target: macos
+          - os: ubuntu-22.04
+            target: linux
+
+    runs-on: ${{ matrix.os }}
+
+    # Whether each certificate exists, decided once at job level.
+    #
+    # A step's own `env:` block is not visible to that step's `if:`, and the
+    # `secrets` context is not available in a step condition at all -- both of
+    # which fail by silently never running the step, which for a signing step
+    # means quietly shipping unsigned.
+    env:
+      HAVE_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+      HAVE_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      # Tauri's Linux target needs WebKitGTK and its friends; nothing else does.
+      - name: Linux build dependencies
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
+            librsvg2-dev patchelf libssl-dev
+
+      - run: pnpm install --frozen-lockfile
+
+      # The gate. An installer nobody can run is not worth signing.
+      - name: Verify
+        run: pnpm verify --phase=pkg
+
+      - name: Point this build at an update channel
+        env:
+          TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+          HARNESS_UPDATE_ENDPOINT: ${{ secrets.HARNESS_UPDATE_ENDPOINT }}
+        run: node scripts/configure-updater.mjs
+
+      # ---- Windows signing -------------------------------------------------
+      # The certificate arrives as base64 in a secret and becomes a file only
+      # for the length of this job. Tauri picks it up through the two
+      # environment variables below; there is no config to change.
+      - name: Import the Windows certificate
+        if: matrix.target == 'windows' && env.HAVE_WINDOWS_CERT == 'true'
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+        shell: pwsh
+        run: |
+          $bytes = [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE)
+          [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\signing.pfx", $bytes)
+          echo "WINDOWS_CERTIFICATE_PATH=$env:RUNNER_TEMP\signing.pfx" >> $env:GITHUB_ENV
+
+      # ---- macOS signing ---------------------------------------------------
+      - name: Import the Apple certificate
+        if: matrix.target == 'macos' && env.HAVE_APPLE_CERT == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          # A throwaway keychain, unlocked for this job only, so the certificate
+          # never touches the runner's default keychain.
+          KEYCHAIN="$RUNNER_TEMP/build.keychain"
+          PASS=$(openssl rand -base64 24)
+          security create-keychain -p "$PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 900 "$KEYCHAIN"
+          security unlock-keychain -p "$PASS" "$KEYCHAIN"
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PASS" "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN"
+          rm -f "$RUNNER_TEMP/cert.p12"
+
+      - name: Build the app
+        env:
+          # Updater artifact signing. Absent means installers but no update
+          # payloads, which is a fine state to be in before the keys exist.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Windows Authenticode.
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          # macOS codesign + notarization. Tauri notarizes when all four are set.
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: pnpm --filter '@harness/desktop' exec tauri build
+
+      # Says plainly what came out, and whether it is signed. The point is that
+      # nobody has to guess, and that shipping an unsigned build is a decision
+      # rather than an accident.
+      - name: What was produced
+        shell: bash
+        run: node scripts/verify-release.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/**/*.exe
+            apps/desktop/src-tauri/target/release/bundle/**/*.msi
+            apps/desktop/src-tauri/target/release/bundle/**/*.dmg
+            apps/desktop/src-tauri/target/release/bundle/**/*.AppImage
+            apps/desktop/src-tauri/target/release/bundle/**/*.deb
+            apps/desktop/src-tauri/target/release/bundle/**/*.sig
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+
+      # Draft, not published. Somebody looks at the list, installs one, and
+      # then presses the button.
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: artifacts/**/*
+          generate_release_notes: true
