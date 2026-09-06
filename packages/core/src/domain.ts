@@ -68,7 +68,6 @@ export interface Bot {
   workspaceId: Id;
   name: string;
   /** Two-letter monogram or emoji. Rendered in the rail. */
-  avatar: string;
   /** One line the user writes: "handles inbound support triage". */
   role: string;
   /** Base instructions. Composed with profileMd and workspace knowledge. */

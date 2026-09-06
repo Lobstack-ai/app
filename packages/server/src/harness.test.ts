@@ -134,7 +134,7 @@ describe('bootstrap', () => {
     const productName = h.deps.config.product.displayName;
     const seeded = h.store.bots
       .list()
-      .map((b) => `${b.name} ${b.role} ${b.systemPrompt} ${b.avatar}`)
+      .map((b) => `${b.name} ${b.role} ${b.systemPrompt}`)
       .join(' ');
 
     expect(productName.length).toBeGreaterThan(0);
@@ -842,18 +842,16 @@ describe('protocol errors', () => {
 
   it('refuses a duplicate bot name', async () => {
     await expect(
-      h.call('bot.create', { name: 'Research', avatar: 'RE', role: '', systemPrompt: '' }),
+      h.call('bot.create', { name: 'Research', role: '', systemPrompt: '' }),
     ).rejects.toThrow(/already a bot/i);
   });
 
   it('gives a new bot a DM immediately', async () => {
-    const bot = await h.call<{ id: Id; avatar: string }>('bot.create', {
+    const bot = await h.call<{ id: Id }>('bot.create', {
       name: 'Finance',
-      avatar: '',
       role: 'watches the numbers',
       systemPrompt: 'You watch the numbers.',
     });
-    expect(bot.avatar).toBe('FI');
     const channels = h.store.channels.list().filter((ch) => ch.memberBotIds.includes(bot.id));
     expect(channels.some((ch) => ch.kind === 'dm')).toBe(true);
   });

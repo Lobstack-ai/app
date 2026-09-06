@@ -167,7 +167,6 @@ export interface BotRow {
   id: string;
   workspace_id: string;
   name: string;
-  avatar: string;
   role: string;
   system_prompt: string;
   profile_md: string;
@@ -342,7 +341,6 @@ export function toBot(r: BotRow): Bot {
     id: str(r.id),
     workspaceId: str(r.workspace_id),
     name: str(r.name),
-    avatar: str(r.avatar),
     role: str(r.role),
     systemPrompt: str(r.system_prompt),
     profileMd: str(r.profile_md),
@@ -361,7 +359,6 @@ export function fromBot(b: Bot): BotRow {
     id: b.id,
     workspace_id: b.workspaceId,
     name: b.name,
-    avatar: b.avatar,
     role: b.role,
     system_prompt: b.systemPrompt,
     profile_md: b.profileMd,

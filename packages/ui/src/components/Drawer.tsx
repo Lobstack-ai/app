@@ -113,7 +113,6 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
   const save = (): void => {
     void actions.updateBot(bot.id, {
       name: draft.name,
-      avatar: draft.avatar,
       role: draft.role,
       systemPrompt: draft.systemPrompt,
       profileMd: draft.profileMd,

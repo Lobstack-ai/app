@@ -39,7 +39,6 @@ export interface BotRepo {
   findByName(name: string): Bot | undefined;
   create(input: {
     name: string;
-    avatar: string;
     role: string;
     systemPrompt: string;
     approvalPolicy?: Bot['approvalPolicy'];

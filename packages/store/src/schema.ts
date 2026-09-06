@@ -239,6 +239,30 @@ export const MIGRATIONS: Migration[] = [
       db.exec(V2);
     },
   },
+  {
+    version: 3,
+    name: 'drop_bot_avatar',
+    /*
+     * The monogram is gone.
+     *
+     * A bot's mark is generated from its id now, so nothing reads this column
+     * and no form writes to it. Leaving a dead column in a schema is how the
+     * next person spends twenty minutes working out whether it matters.
+     *
+     * `DROP COLUMN` needs SQLite 3.35 and better-sqlite3 ships far newer, but a
+     * database that has already lost the column -- a reinstall over an older
+     * data directory, a hand-edited file -- must not stop the daemon starting
+     * over a column nobody wants.
+     */
+    up: (db) => {
+      try {
+        db.exec('ALTER TABLE bot DROP COLUMN avatar');
+      } catch {
+        // Already gone, or an SQLite too old to drop it. Neither is a reason
+        // to refuse to open the workspace.
+      }
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */

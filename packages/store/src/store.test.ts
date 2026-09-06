@@ -17,7 +17,6 @@ function freshStore(): Store {
 function makeBot(store: Store, name = 'Ada') {
   return store.bots.create({
     name,
-    avatar: 'AD',
     role: 'handles inbound triage',
     systemPrompt: 'Be useful.',
   });
@@ -541,7 +540,6 @@ describe('patch updates round-trip every field the type admits', () => {
 
     const patch: Required<Parameters<Store['bots']['update']>[1]> = {
       name: 'Ada Reborn',
-      avatar: '🤖',
       role: 'handles refunds',
       systemPrompt: 'Be terse.',
       profileMd: 'Remembers the refund policy.',
@@ -708,6 +706,7 @@ describe('migration v2 -- approval.detail_json', () => {
       .run(now, now);
     old
       .prepare(
+        // A v1 row, written against the v1 schema -- which still had `avatar`.
         `INSERT INTO bot (id, workspace_id, name, avatar, role, system_prompt, profile_md,
                           model_policy, connector_ids, approval_policy, budget_usd, archived,
                           created_at, updated_at)
@@ -750,9 +749,10 @@ describe('migration v2 -- approval.detail_json', () => {
       .run(now, now);
     old.close();
 
-    // Reopening through openStore runs the pending migration.
+    // Reopening through openStore runs every pending migration, not just the
+    // one this test is named after -- so this asserts "caught up", not "2".
     const store = openStore({ file });
-    expect(currentVersion(new Database(file))).toBe(2);
+    expect(currentVersion(new Database(file))).toBe(MIGRATIONS[MIGRATIONS.length - 1]!.version);
 
     const upgraded = store.approvals.require('apr_v1');
     expect(upgraded.detail).toBe('ls -la');
@@ -783,7 +783,9 @@ describe('migration v2 -- approval.detail_json', () => {
     const versions = new Database(file)
       .prepare('SELECT version FROM schema_migrations ORDER BY version')
       .all() as Array<{ version: number }>;
-    expect(versions.map((v) => v.version)).toEqual([1, 2]);
+    // Every migration recorded exactly once. Pinning the list rather than the
+    // number, so adding one later fails here only if it re-ran.
+    expect(versions.map((v) => v.version)).toEqual(MIGRATIONS.map((m) => m.version));
     reopened.close();
   });
 
@@ -915,10 +917,10 @@ describe('corrupt JSON columns', () => {
        VALUES ('ws_x', 'W', '', ?, ?)`,
     ).run(now, now);
     db.prepare(
-      `INSERT INTO bot (id, workspace_id, name, avatar, role, system_prompt, profile_md,
+      `INSERT INTO bot (id, workspace_id, name, role, system_prompt, profile_md,
                         model_policy, connector_ids, approval_policy, budget_usd, archived,
                         created_at, updated_at)
-       VALUES ('bot_x', 'ws_x', 'Corrupt', 'CO', '', '', '',
+       VALUES ('bot_x', 'ws_x', 'Corrupt', '', '', '',
                '{"primary": ', 'not json at all', 'gibberish', 0, 0, ?, ?)`,
     ).run(now, now);
 
@@ -960,7 +962,6 @@ describe('corrupt JSON columns', () => {
         id: 'bot_y',
         workspace_id: 'ws_x',
         name: 'Y',
-        avatar: '',
         role: '',
         system_prompt: '',
         profile_md: '',

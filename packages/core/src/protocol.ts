@@ -131,7 +131,6 @@ export interface MethodParams {
 
   'bot.create': {
     name: string;
-    avatar: string;
     role: string;
     systemPrompt: string;
     approvalPolicy?: Bot['approvalPolicy'];

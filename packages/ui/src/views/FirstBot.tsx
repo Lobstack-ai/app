@@ -7,7 +7,6 @@ import './views.css';
 interface Suggestion {
   key: string;
   name: string;
-  avatar: string;
   role: string;
   systemPrompt: string;
   approvalPolicy: ApprovalPolicy;
@@ -25,7 +24,6 @@ const SUGGESTIONS: Suggestion[] = [
   {
     key: 'triage',
     name: 'Inbox triage',
-    avatar: 'IT',
     role: 'Reads a shared inbox and files what matters',
     blurb: 'Reads, classifies, files, answers the easy ones and escalates the rest.',
     approvalPolicy: 'ask_on_write',
@@ -40,7 +38,6 @@ const SUGGESTIONS: Suggestion[] = [
   {
     key: 'repo',
     name: 'Repo watcher',
-    avatar: 'RW',
     role: 'Watches a repository and flags anything risky',
     blurb: 'Reads pull requests and CI, explains what changed and what it would break.',
     approvalPolicy: 'ask_on_write',
@@ -55,7 +52,6 @@ const SUGGESTIONS: Suggestion[] = [
   {
     key: 'research',
     name: 'Research',
-    avatar: 'RE',
     role: 'Answers open questions with sources',
     blurb: 'Goes and finds out, then reports what it found and how confident it is.',
     approvalPolicy: 'ask_on_write',
@@ -81,7 +77,6 @@ export function FirstBot(): JSX.Element {
     setBusy(true);
     await actions.createBot({
       name: draft.name,
-      avatar: draft.avatar.slice(0, 2).toUpperCase(),
       role: draft.role,
       systemPrompt: draft.systemPrompt,
       approvalPolicy: draft.approvalPolicy,

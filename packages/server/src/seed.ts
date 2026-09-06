@@ -17,7 +17,6 @@ import { log } from './logger.js';
 
 interface SeedBot {
   name: string;
-  avatar: string;
   role: string;
   systemPrompt: string;
   approvalPolicy: 'ask_always' | 'ask_on_write' | 'auto';
@@ -26,7 +25,6 @@ interface SeedBot {
 const SEED_BOTS: SeedBot[] = [
   {
     name: 'Triage',
-    avatar: 'TR',
     role: 'reads what came in and tells you what needs you',
     approvalPolicy: 'ask_on_write',
     systemPrompt: [
@@ -41,7 +39,6 @@ const SEED_BOTS: SeedBot[] = [
   },
   {
     name: 'Research',
-    avatar: 'RE',
     role: 'looks things up and comes back with an answer, not a reading list',
     approvalPolicy: 'ask_on_write',
     systemPrompt: [
@@ -55,7 +52,6 @@ const SEED_BOTS: SeedBot[] = [
   },
   {
     name: 'Ops',
-    avatar: 'OP',
     role: 'runs the recurring work you would rather not remember',
     approvalPolicy: 'ask_always',
     systemPrompt: [
@@ -77,7 +73,6 @@ export function seedIfEmpty(store: Store, bus: EventBus): boolean {
     for (const seed of SEED_BOTS) {
       const bot = store.bots.create({
         name: seed.name,
-        avatar: seed.avatar,
         role: seed.role,
         systemPrompt: seed.systemPrompt,
         approvalPolicy: seed.approvalPolicy,

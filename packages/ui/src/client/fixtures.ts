@@ -68,7 +68,6 @@ const bots: Bot[] = [
     id: 'bot_repo',
     workspaceId: workspace.id,
     name: 'Repo Watcher',
-    avatar: 'RW',
     role: 'Watches pull requests on api-gateway and flags anything risky',
     systemPrompt: [
       'You watch the northwind/api-gateway repository.',
@@ -97,7 +96,6 @@ const bots: Bot[] = [
     id: 'bot_triage',
     workspaceId: workspace.id,
     name: 'Inbox Triage',
-    avatar: 'IT',
     role: 'Reads support@ and files what matters, answers what it can',
     systemPrompt: [
       'You read the shared support inbox.',
@@ -126,7 +124,6 @@ const bots: Bot[] = [
     id: 'bot_ledger',
     workspaceId: workspace.id,
     name: 'Ledger',
-    avatar: 'LG',
     role: 'Reconciles Stripe payouts against the books each morning',
     systemPrompt: [
       'You reconcile Stripe payouts against the finance ledger.',
@@ -1692,7 +1689,6 @@ export class FixtureTransport implements Transport {
       id: `bot_new_${this.#seq}`,
       workspaceId: workspace.id,
       name: params.name,
-      avatar: params.avatar,
       role: params.role,
       systemPrompt: params.systemPrompt,
       profileMd: '',

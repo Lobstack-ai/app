@@ -345,7 +345,6 @@ export class Actions {
 
   async createBot(spec: {
     name: string;
-    avatar: string;
     role: string;
     systemPrompt: string;
     approvalPolicy?: ApprovalPolicy;

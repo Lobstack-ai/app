@@ -122,7 +122,6 @@ export const handlers: HandlerMap = {
     }
     const bot = deps.store.bots.create({
       name,
-      avatar: p.avatar || monogram(name),
       role: p.role ?? '',
       systemPrompt: p.systemPrompt ?? '',
       ...(p.approvalPolicy ? { approvalPolicy: p.approvalPolicy } : {}),
@@ -432,12 +431,6 @@ export async function dispatch(
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-function monogram(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const first = parts[0]?.[0] ?? '?';
-  const second = parts[1]?.[0] ?? parts[0]?.[1] ?? '';
-  return (first + second).toUpperCase();
-}
 
 /**
  * `@Name` at the start of a channel message picks the bot.
