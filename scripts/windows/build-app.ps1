@@ -7,13 +7,18 @@
   apps\desktop\src-tauri\target\release\bundle\nsis\, installs per-user (no
   admin prompt), and puts the app in your Start menu.
 
-  One thing worth understanding before you run it: the daemon is not yet
-  bundled as a standalone binary, so the installed app runs it from THIS
-  workspace using pnpm. The build records this folder's path inside the app so
-  it can find it. That means the installed app keeps working as long as this
-  folder stays where it is -- move or delete it and the app will launch but not
-  connect. Packaging the daemon so the app is genuinely standalone is real
-  remaining work, and it is called out in the README.
+  The installed app is standalone. Before building, this packages the daemon
+  into the app: the server bundled to one file, a Node runtime (including npm
+  and npx, which every connector needs), and the one native module. That adds
+  about 140 MB to the build and a minute to the run, and it is what lets the
+  app start on a machine that has never seen this folder and has no Node
+  installed. You can move or delete this workspace afterwards.
+
+  The browser connector is the exception -- Playwright is not bundled, because
+  it and its Chromium would treble the installer. Run
+  `node scripts/package-daemon.mjs --with-browser` first if you want it.
+
+  It is still unsigned, so SmartScreen will warn on first run.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\windows\build-app.ps1

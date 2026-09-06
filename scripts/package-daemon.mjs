@@ -160,6 +160,24 @@ function copyRuntime(dest) {
     }
     const npm = join(binDir, 'node_modules', 'npm');
     if (existsSync(npm)) cpSync(npm, join(dest, 'node_modules', 'npm'), { recursive: true });
+
+    /*
+     * A build that quietly ships no runtime is worse than one that stops.
+     *
+     * `process.execPath` is wherever this Node came from, and not every
+     * installation puts npm beside it -- nvm-windows and some scoop layouts
+     * put the launchers somewhere else entirely. Without node.exe the app
+     * cannot start at all; without npx every connector in the catalogue fails
+     * the first time somebody tries to add one, which is a much worse way to
+     * find out.
+     */
+    if (!existsSync(join(dest, 'node.exe'))) {
+      throw new Error(
+        `No node.exe beside ${exe}.\n` +
+          'Package with the Node from a standard installer (nodejs.org), not a ' +
+          'shim -- the app ships this runtime and has to be able to find it.',
+      );
+    }
   } else {
     mkdirSync(join(dest, 'bin'), { recursive: true });
     cpSync(exe, join(dest, 'bin', 'node'));

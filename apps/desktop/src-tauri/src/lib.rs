@@ -185,6 +185,20 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
 /// connector in the catalogue needs and which we can no longer assume is on the
 /// user's PATH.
 fn packaged_daemon(app: &tauri::AppHandle) -> Option<Command> {
+    /*
+     * A debug build runs from source, always.
+     *
+     * `tauri dev` resolves the resource directory to `target/debug`, and the
+     * packager writes into the same tree a release build reads -- so after one
+     * `build-app.ps1`, every subsequent `tauri dev` would silently run the
+     * *packaged* daemon instead of the source you are editing. Nothing would
+     * look wrong; your changes just would not appear. Set
+     * HARNESS_USE_PACKAGED_DAEMON=1 to test the packaged path in a dev build.
+     */
+    if cfg!(debug_assertions) && std::env::var_os("HARNESS_USE_PACKAGED_DAEMON").is_none() {
+        return None;
+    }
+
     let resources = app.path().resource_dir().ok()?.join("daemon");
     let entry = resources.join("daemon.mjs");
     let node = resources.join(node_relative_path());

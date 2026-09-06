@@ -30,6 +30,18 @@ if (-not (Test-Prerequisites -Level app)) {
 
 if (-not $SkipInstall) { Install-Workspace -Root $root }
 
+# Tauri copies `bundle.resources` into the target directory before it compiles,
+# and refuses to build if a listed path is missing. A development build does not
+# want a 140 MB packaged daemon -- it runs the server from source -- but the
+# directory still has to exist for the build to get started. An empty one is
+# exactly right: the shell looks for `daemon.mjs` inside it, finds nothing, and
+# takes the source path.
+$resources = Join-Path $root 'apps\desktop\src-tauri\resources\daemon'
+if (-not (Test-Path $resources)) {
+    New-Item -ItemType Directory -Force -Path $resources | Out-Null
+    Write-Ok 'Prepared an empty resources directory (dev builds run from source)'
+}
+
 Write-Step 'Starting the desktop app'
 Write-Note 'First run compiles the Rust shell. Later runs are fast.'
 Write-Note 'Close the window to stop; the daemon goes with it.'
