@@ -439,11 +439,23 @@ function monogram(name: string): string {
   return (first + second).toUpperCase();
 }
 
-/** `@Name` at the start of a channel message picks the bot. */
+/**
+ * `@Name` at the start of a channel message picks the bot.
+ *
+ * An empty member list used to mean "anybody", which is fail-open in a place
+ * where the whole point of the list is to keep a bot out. A channel with no
+ * members is not a channel everyone is in; it is a channel nobody is in, and
+ * an `@mention` there should find nothing rather than reaching a bot whose
+ * connectors the channel was created to keep away from this conversation.
+ *
+ * Every seeded channel has members, and the UI cannot create one without them,
+ * so this only bites a workspace that got into that state some other way --
+ * which is exactly when a fail-open default is worst.
+ */
 function resolveMention(deps: RpcDeps, body: string, memberBotIds: Id[]): Id | null {
   const match = /^@([\w-]+)/.exec(body.trim());
   if (!match?.[1]) return null;
   const bot = deps.store.bots.findByName(match[1]);
   if (!bot) return null;
-  return memberBotIds.length === 0 || memberBotIds.includes(bot.id) ? bot.id : null;
+  return memberBotIds.includes(bot.id) ? bot.id : null;
 }

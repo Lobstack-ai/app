@@ -317,18 +317,22 @@ a tray icon and background mode, or say it in the UI at the moment they set a
 schedule. The container deployment solves it for people who run servers, which
 is not the audience for a signed desktop app.
 
-### 12. The remaining known gaps
+### 12. The remaining known gaps — **two closed**
 
-**Effort: 2–3 days for the set.** All from the README:
+**Effort: 1–2 days for what is left.**
+
+Closed: a handoff now stops after four hops rather than looping until the
+budget cap trips, and a channel with no members admits nobody rather than
+anybody — that one was fail-open in the single place whose entire purpose is
+keeping a bot out.
+
+Still open, all from the README:
 
 - Sessions are evicted on archive and shutdown but not on idle, so a
   long-running workspace holds more MCP processes than it needs.
 - `@mentioning` a second bot in an existing channel thread fails — a thread's
   engine session belongs to one bot. Key sessions on `(thread, bot)`, or
   refuse the mention up front and say why.
-- A channel with an empty member list is addressable by any bot. Fail-open, in
-  the wrong direction.
-- No handoff depth limit: A → B → A burns budget until the cap trips.
 - No `browser_switch_tab` — a bot can open and close tabs but cannot go back
   to the first one.
 

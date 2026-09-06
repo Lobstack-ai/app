@@ -340,8 +340,10 @@ blocking for local single-user use; all of them matter before Phase 3 puts this
 on a network.
 
 Fixed since this list was written: the approval card no longer shows another
-call's arguments (the ask carries them now), and the mock can hold more than
-one suspended call across a restart.
+call's arguments (the ask carries them now); the mock can hold more than one
+suspended call across a restart; a handoff stops after four hops instead of
+looping until the budget cap trips; and a channel with no members admits nobody
+rather than everybody.
 
 - **Sessions are evicted on archive and shutdown, but not on idle.** A very
   long-running workspace with many active threads holds more MCP processes than
@@ -349,9 +351,6 @@ one suspended call across a restart.
 - **`@mentioning` a second bot in an existing channel thread fails**, because a
   thread's engine session belongs to one bot. Either key sessions on
   `(thread, bot)` or reject the mention up front.
-- **A channel with an empty member list is addressable by any bot.** Fail-open,
-  and the wrong direction.
-- **No handoff depth limit.** A → B → A burns budget until the cap trips.
 - **No `browser_switch_tab`.** A bot can open and close tabs but cannot return
   to the first except by closing the second.
 - **The container image has not been built in CI.** The Dockerfile is written

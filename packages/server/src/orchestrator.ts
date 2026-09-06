@@ -83,6 +83,8 @@ interface ActiveRun {
   openToolSteps: Map<string, { stepId: Id; toolCallId: Id; startedAt: number }>;
   /** Whether a human is expected to be watching. Drives unattended denial. */
   unattended: boolean;
+  /** How many bots this task has already been through. See `handoff`. */
+  handoffDepth: number;
   cancelled: boolean;
 }
 
@@ -97,7 +99,24 @@ export interface StartRunInput {
   unattended?: boolean;
   /** Restrict this run to a subset of tools (routines carry an allowlist). */
   toolAllowlist?: string[];
+  /**
+   * How many handoffs deep this task already is.
+   *
+   * A property of the task rather than of the run, so it survives each hop.
+   * Absent means this is the start of something, which is what a message from
+   * a person or a routine firing always is.
+   */
+  handoffDepth?: number;
 }
+
+/**
+ * How many bots one task may pass through.
+ *
+ * A -> B -> A is a loop nothing else here breaks: every hop is a legitimate
+ * handoff and the only thing that eventually intervenes is a budget cap, after
+ * the money is spent. Four is more than any real task needs.
+ */
+const MAX_HANDOFF_DEPTH = 4;
 
 export class Orchestrator {
   /**
@@ -205,6 +224,7 @@ export class Orchestrator {
       settle,
       openToolSteps: new Map(),
       unattended: input.unattended ?? false,
+      handoffDepth: input.handoffDepth ?? 0,
       cancelled: false,
     };
     this.runs.set(run.id, active);
@@ -501,7 +521,13 @@ export class Orchestrator {
       bot,
       threadId: thread.id,
       runId: active.runId,
-      startHandoffRun: (h) => this.handoff({ ...h, unattended: active.unattended }),
+      startHandoffRun: (h) =>
+        this.handoff({
+          ...h,
+          unattended: active.unattended,
+          // One deeper than the run doing the handing over.
+          depth: active.handoffDepth + 1,
+        }),
     });
 
     // Both engines report local tools under the `harness` server name, so the
@@ -829,9 +855,36 @@ export class Orchestrator {
     task: string;
     context: string;
     unattended: boolean;
+    depth: number;
   }): Promise<{ threadId: Id; runId: Id }> {
     const target = this.store.bots.require(input.toBotId);
     const from = this.store.bots.require(input.fromBotId);
+
+    /*
+     * Somebody has to say when to stop.
+     *
+     * A -> B -> A is a loop the model has no reason to notice it is in, and
+     * nothing else here breaks it: each hop is a legitimate handoff, each run
+     * is a fresh run, and the only thing that eventually intervenes is a budget
+     * cap -- after the money is gone. Four hops is more than any real task
+     * needs and small enough that a loop costs pennies.
+     *
+     * The refusal goes back to the caller as a tool result rather than throwing,
+     * because a bot that is told "no, finish this yourself" does something
+     * useful with that, and a bot whose tool call exploded does not.
+     */
+    if (input.depth >= MAX_HANDOFF_DEPTH) {
+      log().warn('orchestrator', 'refused a handoff: too many hops', {
+        from: from.name,
+        to: target.name,
+        depth: input.depth,
+      });
+      throw new ProtocolError(
+        ErrorCodes.CONFLICT,
+        `This task has already been handed between bots ${input.depth} times. ` +
+          `Finish it yourself, or tell the person what is blocking you.`,
+      );
+    }
     const channel = this.store.channels.dmFor(target.id, target.name);
 
     const thread = this.store.threads.create({
@@ -861,8 +914,10 @@ export class Orchestrator {
       promptForModel: body,
       // The parent's state, not a guess. A handoff from a 3am routine is
       // still 3am: treating it as attended would let one `handoff_to_bot` hop
-      // around the safeguard scheduled runs exist to provide.
+      // around the safeguard scheduled runs exist to provide. The same is true
+      // of the depth: it is a property of the task, not of the run.
       unattended: input.unattended,
+      handoffDepth: input.depth,
     });
 
     return { threadId: thread.id, runId };

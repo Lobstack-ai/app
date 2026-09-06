@@ -378,6 +378,100 @@ describe('two approvals at once', () => {
   });
 });
 
+describe('a handoff loop stops on its own', () => {
+  /*
+   * A -> B -> A is a loop the model has no reason to notice it is in.
+   *
+   * Nothing else here breaks it: every hop is a legitimate handoff, every run
+   * is a fresh run, and the only thing that eventually intervenes is a budget
+   * cap -- which is to say, after the money is gone. Depth is a property of the
+   * task, so it survives each hop rather than resetting.
+   */
+  const handoff = 'use:handoff_to_bot {"bot":"Research","task":"look this up","context":""}';
+
+  it('lets a handoff through under the limit', async () => {
+    const { threadId, botId } = await openThread('Triage');
+    const { runId } = await h.orchestrator.startRun({
+      threadId,
+      botId,
+      prompt: handoff,
+      promptForModel: handoff,
+    });
+    await h.orchestrator.waitFor(runId);
+
+    const call = h.store.toolCalls.listByRun(runId).find((c) => c.tool === 'handoff_to_bot');
+    expect(call?.ok).toBe(true);
+
+    const research = h.store.bots.findByName('Research')!;
+    const dm = h.store.channels.dmFor(research.id, research.name);
+    expect(h.store.threads.listByChannel(dm.id).length).toBeGreaterThan(0);
+  });
+
+  it('refuses once the task has been passed around too many times', async () => {
+    const { threadId, botId } = await openThread('Triage');
+    const { runId } = await h.orchestrator.startRun({
+      threadId,
+      botId,
+      prompt: handoff,
+      promptForModel: handoff,
+      // Already at the ceiling: this is what the fifth hop looks like.
+      handoffDepth: 4,
+    });
+    await h.orchestrator.waitFor(runId);
+
+    // The tool fails rather than the run exploding, because a bot told "finish
+    // it yourself" does something useful with that and a bot whose tool call
+    // threw does not.
+    const call = h.store.toolCalls.listByRun(runId).find((c) => c.tool === 'handoff_to_bot');
+    expect(call?.ok).toBe(false);
+
+    // And nothing was started on the other side.
+    const research = h.store.bots.findByName('Research')!;
+    const dm = h.store.channels.dmFor(research.id, research.name);
+    expect(h.store.threads.listByChannel(dm.id)).toHaveLength(0);
+  });
+});
+
+describe('a channel with no members lets nobody in', () => {
+  /*
+   * Fail-open, in the one place it must not be.
+   *
+   * An empty member list used to mean "any bot", so a channel created to keep
+   * a bot away from a conversation -- which is the only reason to have a member
+   * list at all -- would admit exactly that bot the moment the list emptied.
+   * A channel with no members is a channel nobody is in.
+   */
+  it('refuses an @mention rather than admitting anyone', async () => {
+    const bot = h.store.bots.list()[0]!;
+    const empty = h.store.channels.create({ kind: 'channel', name: 'locked', memberBotIds: [] });
+    const thread = h.store.threads.create({ channelId: empty.id, botId: bot.id });
+
+    await expect(
+      h.call('message.send', { threadId: thread.id, body: `@${bot.name} do the thing` }),
+    ).resolves.toBeTruthy();
+
+    // The mention did not choose the bot; the thread's own bot did, which is
+    // the fallback and is not the same thing as the mention working.
+    const runs = h.store.runs.listByThread(thread.id);
+    expect(runs.length).toBeGreaterThan(0);
+    expect(runs[0]!.botId).toBe(thread.botId);
+  });
+
+  it('still routes an @mention in a channel that has members', async () => {
+    const [a, b] = h.store.bots.list();
+    const open = h.store.channels.create({
+      kind: 'channel',
+      name: 'open',
+      memberBotIds: [a!.id, b!.id],
+    });
+    const thread = h.store.threads.create({ channelId: open.id, botId: a!.id });
+    await h.call('message.send', { threadId: thread.id, body: `@${b!.name} take this` });
+
+    const runs = h.store.runs.listByThread(thread.id);
+    expect(runs.some((r) => r.botId === b!.id)).toBe(true);
+  });
+});
+
 describe('budgets', () => {
   it('pauses a bot that has spent its cap, with a message that says what to do', async () => {
     const { threadId, botId } = await openThread('Research');
