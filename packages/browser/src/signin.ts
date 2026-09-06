@@ -56,6 +56,26 @@ export async function signin(argv = process.argv.slice(2)): Promise<number> {
   console.log('');
   console.log('Anything you sign into here, every bot with this connector can reach.');
   console.log('Use a separate --profile for accounts you do not want to share that way.');
+  console.log('');
+  /*
+   * Say what this actually costs, at the moment it is being paid.
+   *
+   * The profile directory is a signed-in browser. Chromium binds its cookie
+   * encryption to the OS account -- DPAPI on Windows, the Keychain on macOS --
+   * so a copied profile does not open on another machine there. On Linux there
+   * is no such binding by default and the profile is portable, which is worth
+   * saying out loud rather than leaving in a README nobody reads.
+   */
+  const portable = process.platform !== 'win32' && process.platform !== 'darwin';
+  console.log(
+    portable
+      ? 'Note: on this platform the saved session is not bound to your OS account,\n' +
+        'so anyone who copies the profile directory is signed in as you. Keep it on\n' +
+        'an encrypted disk, and prefer a separate profile per account.'
+      : 'The saved session is encrypted against your operating system account, so\n' +
+        'a copy of the profile directory does not open on another machine. Anything\n' +
+        'running as you on this machine can still use it.',
+  );
 
   const context = await chromium.launchPersistentContext(config.userDataDir, {
     headless: false,

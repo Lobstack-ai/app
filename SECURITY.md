@@ -50,3 +50,10 @@ act unwatched at 6am.
   the approval trail.
 - No rate limiting on the socket.
 - The daemon trusts the machine it runs on.
+
+## What this app can reach
+
+`docs/THREAT-MODEL.md` is the straight answer: what a workspace can touch, what
+leaves your machine, what an attacker gets from each file on disk, and what we
+deliberately do not defend against. Read it before pointing this at anything you
+care about.

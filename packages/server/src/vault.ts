@@ -36,7 +36,37 @@ interface VaultFile {
 
 const ALGO = 'aes-256-gcm';
 
+/**
+ * The key that encrypts this vault.
+ *
+ * Three sources, in order of how well the key is protected:
+ *
+ *   1. `HARNESS_VAULT_KEY`, handed to us by the desktop shell, which got it
+ *      from the operating system's credential store. This is the one that
+ *      makes a copied home directory, a backup or a synced folder useless to
+ *      an attacker -- the encrypted vault travels, the key does not.
+ *   2. The key file beside the vault, which is where the key lived before and
+ *      still lives in the container and under `pnpm dev`. Same directory,
+ *      owner-only, and therefore readable by anything that can read the vault.
+ *   3. A new random key, written to that file, on first run.
+ *
+ * The shell adopts an existing key file rather than replacing it, so moving to
+ * the credential store does not strand credentials somebody has already
+ * configured. This function does not need to know that happened.
+ */
 function loadKey(keyFile: string): Buffer {
+  const supplied = process.env.HARNESS_VAULT_KEY?.trim();
+  if (supplied) {
+    const key = Buffer.from(supplied, 'base64');
+    if (key.length === 32) return key;
+    // Wrong length here means the shell handed us something that is not our
+    // key. Carrying on with a file key would decrypt nothing and then silently
+    // re-encrypt everything under the wrong one.
+    throw new Error(
+      `HARNESS_VAULT_KEY is ${key.length} bytes, expected 32. Refusing to open the vault.`,
+    );
+  }
+
   if (existsSync(keyFile)) {
     const raw = readFileSync(keyFile, 'utf8').trim();
     const key = Buffer.from(raw, 'base64');

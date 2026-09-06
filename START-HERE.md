@@ -120,6 +120,9 @@ Worth knowing before you judge it:
 - **Single user.** The token is the entire authentication story.
 - **Scheduled routines only fire while the app is running.** Closing the window
   stops the clock. The container deployment is what fixes that — see the README.
-- **Browser profiles hold live session cookies in plaintext on disk**, protected
-  by file permissions only. Bigger practical exposure than anything in the
-  vault. One profile per account.
+- **A browser profile is a signed-in browser.** Chromium binds its cookie
+  encryption to your OS account — DPAPI on Windows, the Keychain on macOS — so
+  a copied profile does not open elsewhere on those platforms; on Linux there is
+  no such binding and the directory is portable. Either way, anything running as
+  you on this machine can use it. The directory is owner-only, and `signin`
+  says which of those two situations you are in. One profile per account.

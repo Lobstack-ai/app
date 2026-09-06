@@ -196,11 +196,91 @@ fn packaged_daemon(app: &tauri::AppHandle) -> Option<Command> {
     let mut c = Command::new(&node);
     c.arg(&entry);
     c.env("HARNESS_RESOURCES", &resources);
+    if let Some(key) = vault_key() {
+        c.env("HARNESS_VAULT_KEY", key);
+    }
     // The bundle decides whether to start itself by comparing `import.meta.url`
     // with argv[1]. That comparison is correct here, but it is a string match
     // across two path spellings and this costs nothing to be sure of.
     c.env("HARNESS_AUTOSTART", "1");
     Some(c)
+}
+
+/// The key that encrypts the connector vault, from the OS credential store.
+///
+/// Until now that key sat in a 0600 file next to the data it protects, which
+/// means anything able to read the user's home directory had both halves. The
+/// vault file is still AES-GCM on disk and still encrypted the same way; what
+/// changes is where the key lives.
+///
+/// Three things this has to get right, and the third is the one that would ruin
+/// somebody's afternoon:
+///
+///   1. Create the key on first run, and only then. A key that is regenerated
+///      makes every stored credential undecryptable.
+///   2. Fail soft. On a Linux box with no secret service, or a locked keychain,
+///      returning None lets the daemon fall back to the key file rather than
+///      refusing to start. A workspace that will not open is worse than one
+///      whose key is less well protected.
+///   3. Adopt the existing key rather than replacing it. An installed app that
+///      has been running with a key file must keep using that exact key, or
+///      every connector the user has already configured stops working. So the
+///      file is read first and imported; it is not overwritten and not deleted,
+///      because a user who downgrades needs it to still be there.
+///
+/// The key reaches the daemon as an environment variable. On Linux and macOS
+/// another user cannot read that; the same user can, which is the same
+/// exposure as the file it replaces and is not the attacker this defends
+/// against. What it defends against is a copied home directory, a backup, or a
+/// synced folder.
+fn vault_key() -> Option<String> {
+    use base64::Engine as _;
+
+    let entry = keyring::Entry::new("agent-harness", "vault-key").ok()?;
+
+    match entry.get_password() {
+        Ok(existing) if !existing.trim().is_empty() => return Some(existing),
+        Err(keyring::Error::NoEntry) => {}
+        Err(err) => {
+            // No secret service, a locked keychain, a denied prompt.
+            eprintln!("[shell] credential store unavailable ({err}); the daemon will use its key file");
+            return None;
+        }
+        Ok(_) => {}
+    }
+
+    // Nothing stored yet. Adopt the daemon's existing key if there is one, so
+    // credentials configured before this change keep working.
+    let adopted = existing_key_file().and_then(|p| std::fs::read_to_string(p).ok());
+    let key = match adopted {
+        Some(text) if !text.trim().is_empty() => text.trim().to_string(),
+        _ => {
+            let mut raw = [0u8; 32];
+            getrandom::fill(&mut raw).ok()?;
+            base64::engine::general_purpose::STANDARD.encode(raw)
+        }
+    };
+
+    if let Err(err) = entry.set_password(&key) {
+        eprintln!("[shell] could not store the vault key ({err}); falling back to the key file");
+        return None;
+    }
+    Some(key)
+}
+
+/// The pre-keychain key file, if this machine has one.
+fn existing_key_file() -> Option<PathBuf> {
+    let base = if cfg!(target_os = "windows") {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Application Support"))
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
+    }?;
+    let file = base.join("agent-harness").join("vault.key");
+    file.exists().then_some(file)
 }
 
 fn node_relative_path() -> PathBuf {

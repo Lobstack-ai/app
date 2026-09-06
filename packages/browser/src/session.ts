@@ -29,7 +29,7 @@
  *    makes an agent give up on a tool entirely.
  */
 
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import type { BrowserContext, ElementHandle, Page, Route } from 'playwright';
 import { resolveExecutablePath } from './config.js';
@@ -156,7 +156,21 @@ export class BrowserSession {
   }
 
   private async launch(): Promise<BrowserContext> {
-    mkdirSync(this.options.userDataDir, { recursive: true });
+    /*
+     * Owner-only, explicitly.
+     *
+     * This directory is a signed-in browser: whatever a bot has been logged
+     * into, somebody holding a copy of it is logged into too. `mkdir` alone
+     * leaves it at whatever the umask says, which on a shared machine can be
+     * world-readable. Windows ignores the mode and applies the profile
+     * directory's ACLs instead, which is the same answer by a different route.
+     */
+    mkdirSync(this.options.userDataDir, { recursive: true, mode: 0o700 });
+    try {
+      chmodSync(this.options.userDataDir, 0o700);
+    } catch {
+      // Windows, or a filesystem with no POSIX modes.
+    }
 
     const context = await chromium.launchPersistentContext(this.options.userDataDir, {
       headless: this.options.headless,

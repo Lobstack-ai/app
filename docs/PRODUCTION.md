@@ -243,9 +243,9 @@ available in the sandbox to prove it. First `docker build` is the real test.
 
 ## Tier 2 — trust
 
-### 8. Secrets belong in the OS keychain
+### 8. Secrets belong in the OS keychain — **key moved; per-secret storage open**
 
-**Effort: 2–3 days.**
+**Was: 2–3 days.**
 
 `packages/server/src/vault.ts` already says this in its own header. Today:
 AES-256-GCM with the key in a `0600` file next to the encrypted data. That is
@@ -256,26 +256,52 @@ that can read the user's home directory has both halves.
 Keychain on macOS, libsecret on Linux, reached through the Rust shell so the
 daemon gains no native dependency. Nothing above that file changes.
 
-### 9. Browser profiles hold live session cookies in plaintext
+**Done:** the shell keeps the vault key in the OS credential store and hands it
+to the daemon at launch. The vault file stays AES-256-GCM on disk; what changed
+is that the key no longer travels with it, so a copied home directory, a backup
+or a synced folder carries ciphertext and nothing that opens it.
 
-**Effort: 1–2 days.**
+Three things it had to get right, and the third is the one that would have
+ruined somebody's afternoon: create the key only on first run; fail soft to the
+key file when there is no secret service or the keychain is locked, because a
+workspace that will not open is worse than one whose key is less well
+protected; and **adopt** an existing key file rather than replacing it, or every
+connector already configured would stop working.
 
-Called out in `START-HERE.md` already, and it is a bigger practical exposure
-than anything in the vault: a stolen profile directory is a logged-in session
-to whatever the user signed into. Encrypt at rest with a key from the same
-keychain as item 8, or make the risk explicit at the moment they sign in
-rather than in a document they will not read.
+**Still open:** this is one key for the whole vault, not per-secret entries in
+the store. The blast radius of that key is everything.
 
-### 10. Write down the threat model
+### 9. Browser profiles — **the claim was wrong; corrected and tightened**
 
-**Effort: half a day.**
+**Was: 1–2 days.**
 
-`SECURITY.md` exists. What does not exist is a plain statement of what this
-app can reach, what leaves the machine, and what an attacker gets from each
-piece of it. The WebSocket already carries a real origin-plus-token check
-(`wsServer.ts`), the reasoning is sound, and a stranger evaluating whether to
-trust an agent with their filesystem should be able to read that reasoning
-without reading the source.
+Called out in `START-HERE.md` already — and the way it was called out was
+wrong. Chromium binds its cookie encryption to the OS account: DPAPI on
+Windows, the Keychain on macOS. On both of the platforms this is being built
+for, a copied profile does **not** open on another machine. On Linux there is
+no such binding and the directory is portable.
+
+Overstating a risk is its own failure: it trains people to discount the
+warnings that are accurate. The docs now say what is actually true per
+platform, `signin` says which situation you are in at the moment you are
+signing in, and the profile directory is explicitly owner-only rather than
+whatever the umask left it at.
+
+**Still true everywhere:** anything running as you on this machine can use a
+profile. One profile per account.
+
+### 10. Write down the threat model — **done**
+
+**Was: half a day.**
+
+**Done:** `docs/THREAT-MODEL.md`. What a workspace can reach and what it cannot
+until you add a connector; what leaves the machine and to whom; every file in
+the data directory and what somebody gets from taking it; who can open a socket
+and why WebSockets needed their own answer; the four things about the
+permission model that are easy to get wrong and are deliberately not; and a
+section on what we do **not** defend against, including prompt injection
+reaching tools a bot already has. A threat model that claims everything is not
+one.
 
 ---
 
