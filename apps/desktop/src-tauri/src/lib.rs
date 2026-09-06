@@ -47,6 +47,22 @@ fn daemon_info(app: tauri::AppHandle, state: tauri::State<'_, DaemonProcess>) ->
     }
 }
 
+/// Where per-user application data lives on this platform.
+///
+/// One definition, because three copies of it is how the shell and the daemon
+/// end up disagreeing about where the workspace is.
+fn data_root() -> Option<PathBuf> {
+    if cfg!(target_os = "windows") {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Application Support"))
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
+    }
+}
+
 /// The daemon's log directory, worked out the same way the daemon works it out.
 ///
 /// The shell needs this for the case where the daemon never came up at all:
@@ -65,15 +81,7 @@ fn log_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
     let parsed: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(config).ok()?).ok()?;
     let name = parsed.get("dataDirName")?.as_str()?;
 
-    let base = if cfg!(target_os = "windows") {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else if cfg!(target_os = "macos") {
-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Application Support"))
-    } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
-    }?;
+    let base = data_root()?;
     Some(base.join(name).join("logs"))
 }
 
@@ -284,15 +292,7 @@ fn vault_key() -> Option<String> {
 
 /// The pre-keychain key file, if this machine has one.
 fn existing_key_file() -> Option<PathBuf> {
-    let base = if cfg!(target_os = "windows") {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else if cfg!(target_os = "macos") {
-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Application Support"))
-    } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
-    }?;
+    let base = data_root()?;
     let file = base.join("agent-harness").join("vault.key");
     file.exists().then_some(file)
 }
@@ -326,13 +326,111 @@ fn workspace_root(app: &tauri::AppHandle) -> Option<PathBuf> {
     }
 }
 
+/// Say why the app could not start, somewhere a person will find it.
+///
+/// This function exists because of a bug it would have caught in a minute.
+/// `Builder::build()` returned an error, the code called `.expect()` on it, the
+/// release profile is `panic = "abort"`, and a Windows GUI binary has no
+/// console -- so the whole failure was one number: exit code 0xC0000409. No
+/// dialog, no log, nothing to search for. The app had never started once.
+///
+/// So: a message box, because the user is looking at a window that did not
+/// open, and a file, because a message box cannot be pasted into an issue.
+/// Neither can use Tauri -- there is no app -- so the path is worked out from
+/// the executable's own directory.
+fn fatal(what: &str) {
+    let message = format!(
+        "The workspace could not start.\n\n{what}\n\nThis is a bug in the app, not \
+         something you did. The same text is in the log file named below."
+    );
+
+    if let Some(path) = startup_log_path() {
+        let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
+        let stamped = format!("{what}\n");
+        let _ = std::fs::write(&path, stamped);
+        eprintln!("[shell] {what}");
+        eprintln!("[shell] written to {}", path.display());
+        show_dialog(&format!("{message}\n\n{}", path.display()));
+        return;
+    }
+
+    eprintln!("[shell] {what}");
+    show_dialog(&message);
+}
+
+/// `<dataDir>/logs/startup-error.log`, found without Tauri's help.
+///
+/// `product.config.json` ships beside the daemon, one directory down from the
+/// executable, and holds the same `dataDirName` the daemon uses. Reading it
+/// here rather than guessing is what keeps the shell and the daemon pointing at
+/// one directory instead of two.
+fn startup_log_path() -> Option<PathBuf> {
+    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let text = std::fs::read_to_string(exe_dir.join("daemon").join("product.config.json")).ok()?;
+    let parsed: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let name = parsed.get("dataDirName")?.as_str()?;
+    Some(data_root()?.join(name).join("logs").join("startup-error.log"))
+}
+
+#[cfg(windows)]
+fn show_dialog(message: &str) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+
+    fn wide(s: &str) -> Vec<u16> {
+        std::ffi::OsStr::new(s).encode_wide().chain(Some(0)).collect()
+    }
+
+    let body = wide(message);
+    let title = wide("Workspace");
+
+    // SAFETY: both pointers are to null-terminated UTF-16 buffers held in
+    // locals that outlive the call, and a null owner window is valid for a
+    // process-modal box.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            body.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn show_dialog(_message: &str) {
+    // macOS and Linux builds are launched from a terminal often enough, and
+    // both write a crash report of their own. The log file is the contract.
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+
+    /*
+     * Register the updater only when this build was actually configured for a
+     * channel.
+     *
+     * `tauri-plugin-updater`'s config has a required `pubkey` field with no
+     * serde default, and Tauri hands a plugin `Value::Null` when its section is
+     * absent. So registering it on a build that has no `plugins.updater` --
+     * which is every local build, because `scripts/configure-updater.mjs`
+     * deliberately strips the section when the release secrets are not in the
+     * environment -- fails deserialization, fails `build()`, and aborts.
+     *
+     * The plugin is optional. The check is not.
+     */
+    let has_update_channel = context
+        .config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|v| v.get("pubkey"))
+        .and_then(|v| v.as_str())
+        .is_some_and(|key| !key.trim().is_empty());
+
+    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
-        // Registered always; only *used* when this build was configured for a
-        // release channel. See `update_channel` for how the window finds out.
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(DaemonProcess(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![daemon_info, update_channel])
         .setup(|app| {
@@ -343,22 +441,30 @@ pub fn run() {
                 }
             }
             Ok(())
-        })
-        .build(tauri::generate_context!())
-        .expect("failed to build the application")
-        .run(|app, event| {
-            // Kill the daemon on exit. A background process that outlives its
-            // window is the kind of thing users find in Activity Monitor a
-            // week later and never trust again.
-            if let RunEvent::Exit = event {
-                if let Some(state) = app.try_state::<DaemonProcess>() {
-                    if let Ok(mut guard) = state.0.lock() {
-                        if let Some(mut child) = guard.take() {
-                            let _ = child.kill();
-                            let _ = child.wait();
-                        }
+        });
+
+    if has_update_channel {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+
+    let app = match builder.build(context) {
+        Ok(app) => app,
+        Err(err) => return fatal(&format!("{err}")),
+    };
+
+    app.run(|app, event| {
+        // Kill the daemon on exit. A background process that outlives its
+        // window is the kind of thing users find in Activity Monitor a
+        // week later and never trust again.
+        if let RunEvent::Exit = event {
+            if let Some(state) = app.try_state::<DaemonProcess>() {
+                if let Ok(mut guard) = state.0.lock() {
+                    if let Some(mut child) = guard.take() {
+                        let _ = child.kill();
+                        let _ = child.wait();
                     }
                 }
             }
-        });
+        }
+    });
 }

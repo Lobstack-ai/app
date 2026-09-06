@@ -34,16 +34,30 @@ echo   Now starting the app in the foreground. This window waits until it
 echo   closes -- that is deliberate, so an immediate exit shows a code.
 echo.
 
-start /wait "" "%APP%"
+set "CRASH=%~dp0Claude outputs\app-stderr.txt"
+set RUST_BACKTRACE=full
+
+rem The app is a GUI binary with no console of its own, so a panic message goes
+rem nowhere -- unless the handles it inherits are pointed at a file. That is the
+rem whole reason this line looks the way it does.
+"%APP%" > "%CRASH%" 2>&1
 set "CODE=%ERRORLEVEL%"
 
 echo   The app exited with code %CODE%.
 echo.
+
 echo. >> "%OUT%"
 echo -- foreground launch -- >> "%OUT%"
 echo exit code: %CODE% >> "%OUT%"
+echo (-1073740791 is 0xC0000409: a Rust abort, i.e. a panic) >> "%OUT%"
 echo. >> "%OUT%"
-echo -- log, after that run -- >> "%OUT%"
+echo -- what the app printed on its way out -- >> "%OUT%"
+type "%CRASH%" >> "%OUT%" 2>&1
+echo. >> "%OUT%"
+echo -- startup error log, if it wrote one -- >> "%OUT%"
+powershell -NoProfile -Command "if (Test-Path \"$env:APPDATA\agent-harness\logs\startup-error.log\") { Get-Content -Path \"$env:APPDATA\agent-harness\logs\startup-error.log\" } else { 'none' }" >> "%OUT%" 2>&1
+echo. >> "%OUT%"
+echo -- daemon log, after that run -- >> "%OUT%"
 powershell -NoProfile -Command "if (Test-Path \"$env:APPDATA\agent-harness\logs\daemon.log\") { Get-Content -Tail 120 -Path \"$env:APPDATA\agent-harness\logs\daemon.log\" } else { 'no log file' }" >> "%OUT%" 2>&1
 
 echo   The report now includes that exit code and the tail of the log.
@@ -119,6 +133,6 @@ where cargo 2>&1
 echo.
 
 echo -- is anything already holding the daemon port --
-netstat -ano | findstr /c:":8787" 2>&1
+powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8787 -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-String" 2>&1
 echo (end)
 exit /b 0

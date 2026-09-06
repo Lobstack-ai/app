@@ -256,6 +256,54 @@ async function phase4() {
   );
 }
 
+async function phaseShell() {
+  phase('SHELL', 'The desktop shell starts on a machine with no release secrets');
+
+  const conf = JSON.parse(
+    readFileSync(join(ROOT, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'),
+  );
+  const rust = readFileSync(join(ROOT, 'apps/desktop/src-tauri/src/lib.rs'), 'utf8');
+
+  /*
+   * The bug this exists for: `tauri-plugin-updater`'s config has a required
+   * `pubkey` with no serde default, Tauri hands an unconfigured plugin
+   * `Value::Null`, and `configure-updater.mjs` deliberately strips the section
+   * on any build without the release secrets. Register the plugin
+   * unconditionally and every local build aborts before its window opens --
+   * with `panic = "abort"` and no console, the entire symptom is exit code
+   * 0xC0000409. It shipped, and it cost an evening.
+   *
+   * So the rule is: a plugin whose config is mandatory is registered only when
+   * that config is present, and this asserts the two halves still agree.
+   */
+  const section = conf.plugins?.updater;
+  record(
+    'the updater is registered conditionally, not unconditionally',
+    /if has_update_channel \{\s*builder = builder\.plugin\(tauri_plugin_updater/.test(rust),
+    'a required-config plugin must be gated on its config being there',
+  );
+  record(
+    'the gate reads the same key the plugin requires',
+    /get\("updater"\)[\s\S]{0,120}?get\("pubkey"\)/.test(rust),
+  );
+  record(
+    'the committed config has no half-written updater section',
+    section === undefined || (typeof section.pubkey === 'string' && section.pubkey.trim() !== ''),
+    section === undefined ? 'no channel, as committed' : 'a channel with a key',
+  );
+
+  // A failure before the window exists has to say so somewhere. Both halves:
+  // a dialog, because the user is looking at nothing, and a file, because a
+  // dialog cannot be pasted into a bug report.
+  record('a startup failure writes a log file', /startup-error\.log/.test(rust));
+  record('a startup failure shows a dialog on Windows', /MessageBoxW/.test(rust));
+  record(
+    'building the app no longer aborts the process',
+    !/\.expect\("failed to build the application"\)/.test(rust),
+    'expect() under panic = "abort" is a bare exit code',
+  );
+}
+
 async function phasePackaged() {
   phase('PKG', 'The installed app does not need the workspace');
   if (QUICK) {
@@ -319,7 +367,15 @@ async function phasePackaged() {
 
 /* ================================================================== */
 
-const PHASES = { 0: phase0, 1: phase1, 2: phase2, 3: phase3, 4: phase4, pkg: phasePackaged };
+const PHASES = {
+  0: phase0,
+  1: phase1,
+  2: phase2,
+  3: phase3,
+  4: phase4,
+  shell: phaseShell,
+  pkg: phasePackaged,
+};
 
 async function main() {
   console.log(`\n  ${c.bold('Phase verification')}${QUICK ? c.dim('  (quick)') : ''}`);
