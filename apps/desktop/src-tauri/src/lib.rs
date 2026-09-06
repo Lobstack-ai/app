@@ -126,6 +126,21 @@ fn wait_for_daemon(timeout: Duration) -> bool {
     false
 }
 
+/// The file the daemon's stdout and stderr go to, created fresh each launch.
+///
+/// Two handles to the same file rather than one shared handle, because
+/// `Stdio::from` consumes what it is given and both streams need one. Returning
+/// None means we could not open it, and inheriting -- which is nothing, in a
+/// GUI process -- is still better than refusing to start the daemon.
+fn daemon_output(app: &tauri::AppHandle) -> Option<(std::fs::File, std::fs::File)> {
+    let dir = log_dir(app)?;
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join("daemon-output.log");
+    let out = std::fs::File::create(&path).ok()?;
+    let err = out.try_clone().ok()?;
+    Some((out, err))
+}
+
 /// Start the daemon unless one is already listening.
 ///
 /// In development the daemon is usually already running under `pnpm dev`, and
@@ -168,7 +183,26 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         }
     };
 
-    match command.stdout(Stdio::inherit()).stderr(Stdio::inherit()).spawn() {
+    /*
+     * Send the daemon's output to a file, not to a console we do not have.
+     *
+     * `Stdio::inherit()` was the obvious thing and it is wrong here: an
+     * installed GUI app on Windows has no console, so everything the daemon
+     * said on its way out went nowhere. The window showed "the workspace did
+     * not start" and there was no way -- for the user or for us -- to find out
+     * why. Under `tauri dev` there IS a console, which is exactly why this
+     * survived: it only failed where nobody could see it.
+     *
+     * This is the daemon's own stream, separate from the structured log it
+     * writes once it is up. A daemon that dies before it can open that log
+     * still lands here.
+     */
+    let (out, err) = match daemon_output(app) {
+        Some((o, e)) => (Stdio::from(o), Stdio::from(e)),
+        None => (Stdio::inherit(), Stdio::inherit()),
+    };
+
+    match command.stdout(out).stderr(err).spawn() {
         Ok(child) => {
             if !wait_for_daemon(Duration::from_secs(20)) {
                 eprintln!("[shell] the daemon did not start listening within 20s");

@@ -302,6 +302,27 @@ async function phaseShell() {
     !/\.expect\("failed to build the application"\)/.test(rust),
     'expect() under panic = "abort" is a bare exit code',
   );
+
+  /*
+   * The second half of the same mistake. `Stdio::inherit()` looks like it keeps
+   * the daemon's output; in an installed GUI app there is no console to inherit
+   * and it throws every word away. It only worked under `tauri dev`, which is
+   * the one place a console exists -- so it failed exclusively where nobody
+   * could look.
+   */
+  record(
+    "the daemon's output goes to a file, not an inherited console",
+    /daemon-output\.log/.test(rust) && /fn daemon_output/.test(rust),
+  );
+  record(
+    'inherit() is only the fallback when that file cannot be opened',
+    /None => \(Stdio::inherit\(\), Stdio::inherit\(\)\)/.test(rust),
+  );
+  record(
+    'the "did not start" screen names that file',
+    /daemon-output\.log/.test(readFileSync(join(ROOT, 'packages/ui/src/App.tsx'), 'utf8')),
+    'a screen that names a folder the daemon never created is a dead end',
+  );
 }
 
 async function phasePackaged() {

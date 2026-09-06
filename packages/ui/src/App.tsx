@@ -51,8 +51,9 @@ function Booting({ failed, onRetry }: { failed: boolean; onRetry: () => void }):
             </p>
             {logDir ? (
               <p className="boot__detail">
-                Whatever went wrong is written down here. Send us this folder and we can tell you
-                what happened.
+                The daemon writes what happened here. Start with{' '}
+                <code className="boot__inline">daemon-output.log</code> — it catches even a daemon
+                that died before it could open a log of its own.
                 <code className="boot__path">{logDir}</code>
               </p>
             ) : null}

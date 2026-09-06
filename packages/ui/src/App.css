@@ -156,6 +156,16 @@
   text-align: center;
 }
 
+/* Inline, for naming a file mid-sentence. `.boot__path` is the block below. */
+.boot__inline {
+  padding: 0.1em 0.35em;
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+}
+
 .boot__path {
   display: block;
   margin-top: var(--s-3);
