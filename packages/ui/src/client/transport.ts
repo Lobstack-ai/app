@@ -18,6 +18,8 @@ export type Unsubscribe = () => void;
  * parallel codebase.
  */
 export interface Transport {
+  /** The address this transport is dialling. Shown when a connect hangs. */
+  readonly url: string;
   request<M extends MethodName>(method: M, params: MethodParams[M]): Promise<MethodResults[M]>;
   on<E extends EventName>(event: E, handler: (data: EventPayloads[E]) => void): Unsubscribe;
   /** Fires whenever the transport comes (back) up, including the first time. */

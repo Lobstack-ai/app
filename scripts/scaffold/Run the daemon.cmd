@@ -2,19 +2,20 @@
 setlocal
 title The daemon, with its output visible
 
-rem Runs the daemon that ships inside the installed app, in a console, with
+rem Runs the daemon that ships inside the installed app, in this console, with
 rem nothing hiding what it prints.
 rem
-rem This exists because the desktop app is a GUI process: it has no console, so
-rem anything the daemon writes to stdout or stderr goes nowhere at all. A window
-rem stuck on "did not start" is the only symptom you get. Here you get the
-rem actual error.
+rem No PowerShell. The first version of this piped through Tee-Object to get the
+rem output on screen and in a file at once, and PowerShell mangled the argument
+rem list -- node ended up being handed "C:" as its script path and died with
+rem EISDIR before the daemon ran at all. cmd redirects the whole console at the
+rem end instead: less clever, and it works.
 rem
 rem It is also a workaround. The app attaches to a daemon that is already
-rem listening rather than starting a second one -- so if this stays up, you can
-rem open the app in another window and it will connect to this.
+rem listening rather than starting a second one -- so if this stays up, open the
+rem app in another window and it will connect to this one.
 rem
-rem Close the app first, or the port will already be taken.
+rem Close the app first, or the port is already taken.
 
 set "D=%LOCALAPPDATA%\Workspace\daemon"
 set "OUT=%~dp0Claude outputs\daemon-output.txt"
@@ -31,18 +32,21 @@ set "HARNESS_AUTOSTART=1"
 
 echo.
 echo   Starting the packaged daemon. Ctrl-C stops it.
-echo   Everything below is also being written to:
+echo   Everything it prints is going to:
 echo     %OUT%
 echo.
-echo   ----------------------------------------------------------------
+echo   The console stays quiet while it runs -- that is the redirect, not a
+echo   hang. Look at the file, or stop it and it will all be there.
 echo.
 
-powershell -NoProfile -Command "& '%D%\runtime\node.exe' '%D%\daemon.mjs' 2>&1 | Tee-Object -FilePath '%OUT%'"
+"%D%\runtime\node.exe" "%D%\daemon.mjs" > "%OUT%" 2>&1
+set "CODE=%ERRORLEVEL%"
 
 echo.
+echo   The daemon stopped with exit code %CODE%. What it said:
 echo   ----------------------------------------------------------------
-echo.
-echo   The daemon stopped (exit code %ERRORLEVEL%).
+type "%OUT%"
+echo   ----------------------------------------------------------------
 echo.
 pause
-exit /b 0
+exit /b %CODE%

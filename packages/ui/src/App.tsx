@@ -26,10 +26,25 @@ import './App.css';
  * running the user has nothing to start; what they need is the log file, which
  * the shell can name even though nothing else came up.
  */
-function Booting({ failed, onRetry }: { failed: boolean; onRetry: () => void }): JSX.Element {
+function Booting({
+  failed,
+  url,
+  onRetry,
+}: {
+  failed: boolean;
+  url: string;
+  onRetry: () => void;
+}): JSX.Element {
   const [logDir, setLogDir] = useState<string | null>(null);
   const [output, setOutput] = useState<string | null>(null);
   const [inShell, setInShell] = useState(false);
+  const [slow, setSlow] = useState(false);
+
+  useEffect(() => {
+    if (failed) return undefined;
+    const handle = globalThis.setTimeout(() => setSlow(true), 4000);
+    return () => globalThis.clearTimeout(handle);
+  }, [failed]);
 
   useEffect(() => {
     if (!failed) return;
@@ -77,7 +92,19 @@ function Booting({ failed, onRetry }: { failed: boolean; onRetry: () => void }):
             </button>
           </>
         ) : (
-          <p className="boot__text">Connecting…</p>
+          /*
+           * Name the address, once it is clearly not going to answer.
+           *
+           * A spinner that says "Connecting…" and nothing else is
+           * indistinguishable from a client dialling an address that does not
+           * exist -- which is exactly the bug that put this here. Four seconds
+           * of silence is long enough to be worth explaining and short enough
+           * that a slow but healthy start still never shows it.
+           */
+          <>
+            <p className="boot__text">Connecting…</p>
+            {slow ? <code className="boot__path">{url}</code> : null}
+          </>
         )}
       </div>
       <Toasts />
@@ -181,7 +208,15 @@ export function App(): JSX.Element {
     return () => globalThis.removeEventListener('keydown', onKey);
   }, [actions]);
 
-  if (!state.ready) return <Booting failed={state.status === 'failed'} onRetry={() => actions.transport.retry()} />;
+  if (!state.ready) {
+    return (
+      <Booting
+        failed={state.status === 'failed'}
+        url={actions.transport.url}
+        onRetry={() => actions.transport.retry()}
+      />
+    );
+  }
 
   return (
     <div className={`app${navOpen ? ' is-nav-open' : ''}`}>

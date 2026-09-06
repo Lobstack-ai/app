@@ -1189,6 +1189,8 @@ const spend: MethodResults['spend.summary'] = {
 type AnyHandler = (data: never) => void;
 
 export class FixtureTransport implements Transport {
+  readonly url = 'fixtures://';
+
   readonly #events = new Map<string, Set<AnyHandler>>();
   readonly #openHandlers = new Set<() => void>();
   readonly #statusHandlers = new Set<(s: ConnectionStatus) => void>();

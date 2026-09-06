@@ -30,6 +30,48 @@ export function isDesktopShell(): boolean {
 }
 
 /**
+ * Does this window look like a shell, whether or not the bridge has arrived?
+ *
+ * The shell serves the packaged UI from its own origin, and that is true from
+ * the first byte of the document -- unlike `__TAURI_INTERNALS__`, which is
+ * injected by a separate init script. So this answers "am I in a shell" even in
+ * the window between the page parsing and the bridge existing.
+ */
+function looksLikeShell(): boolean {
+  const loc = globalThis.location;
+  if (!loc) return false;
+  return loc.protocol === 'tauri:' || loc.hostname === 'tauri.localhost';
+}
+
+/** How long to wait for the shell's bridge before giving up on it. */
+const BRIDGE_TIMEOUT_MS = 3000;
+const BRIDGE_POLL_MS = 25;
+
+/**
+ * Wait for the shell's bridge, but only if we are plainly inside a shell.
+ *
+ * `__TAURI_INTERNALS__` is injected by an init script, and the UI is an ES
+ * module with a top-level await -- so whether the bridge exists when this
+ * module evaluates is a race, not a guarantee. Losing that race used to mean
+ * falling through to the browser resolution order and connecting to the
+ * window's own origin, which in a shell is not a daemon at all.
+ *
+ * In a real browser `looksLikeShell()` is false and this returns immediately,
+ * so nothing waits for a bridge that is never coming.
+ */
+async function waitForBridge(): Promise<TauriInternals | null> {
+  if (isDesktopShell()) return internals();
+  if (!looksLikeShell()) return null;
+
+  const deadline = Date.now() + BRIDGE_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => globalThis.setTimeout(resolve, BRIDGE_POLL_MS));
+    if (isDesktopShell()) return internals();
+  }
+  return null;
+}
+
+/**
  * Ask the shell where the daemon is.
  *
  * Returns null in a browser, or when the shell answers with something
@@ -59,7 +101,7 @@ export interface ShellDaemonInfo {
  * spawn anything.
  */
 export async function shellDaemonInfo(): Promise<ShellDaemonInfo | null> {
-  const invoke = internals()?.invoke;
+  const invoke = (await waitForBridge())?.invoke;
   if (typeof invoke !== 'function') return null;
   try {
     const info = (await invoke('daemon_info')) as

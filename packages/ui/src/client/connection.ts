@@ -41,10 +41,9 @@ export function resolveDaemonUrl(
 
     // Served by the daemon itself (the containerised deployment): the socket
     // is on this same origin, so derive it rather than assuming localhost.
-    // A page opened from a file or a dev server keeps the local default.
-    if (origin.startsWith('http') && !origin.includes(':5173') && !origin.includes(':4173')) {
-      return origin.replace(/^http/, 'ws');
-    }
+    // A page opened from a file, a dev server, or a desktop shell keeps the
+    // local default.
+    if (servedByDaemon(origin)) return origin.replace(/^http/, 'ws');
     return DEFAULT_URL;
   })();
 
@@ -55,6 +54,39 @@ export function resolveDaemonUrl(
   const url = new URL(base);
   url.searchParams.set('token', token);
   return url.toString();
+}
+
+/**
+ * Origins a desktop shell serves the packaged UI from.
+ *
+ * These are pages, not daemons. Deriving a socket address from one produces
+ * `ws://tauri.localhost` -- a host that does not exist, on port 80, handled by
+ * the webview's own scheme interceptor rather than the network. The socket
+ * neither connects nor errors, so the client never retries and never fails: the
+ * window sits on "Connecting…" until someone closes it.
+ *
+ * That is what this list is for. It cost an evening.
+ */
+const SHELL_ORIGINS = new Set([
+  'tauri://localhost',
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+]);
+
+/** Dev servers serve the UI; the daemon is elsewhere. */
+const DEV_SERVER_PORTS = [':5173', ':4173'];
+
+/**
+ * Is this page being served by the daemon we want to talk to?
+ *
+ * Only then is the page's own origin the right place to open a socket. Anything
+ * else -- a desktop shell, a dev server, a file:// page -- falls back to the
+ * local default, which is what the fallback has always claimed to do.
+ */
+function servedByDaemon(origin: string): boolean {
+  if (!origin.startsWith('http')) return false;
+  if (SHELL_ORIGINS.has(origin)) return false;
+  return !DEV_SERVER_PORTS.some((port) => origin.includes(port));
 }
 
 interface Pending {

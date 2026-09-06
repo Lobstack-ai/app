@@ -209,3 +209,31 @@ describe('Connection', () => {
     conn.close();
   });
 });
+
+describe('resolveDaemonUrl inside a desktop shell', () => {
+  /*
+   * The regression that produced a window stuck on "Connecting…" with no error
+   * and no way to tell why.
+   *
+   * The shell serves the packaged UI from its own origin. Deriving a socket
+   * address from that origin yields `ws://tauri.localhost`: a host that does
+   * not resolve, on port 80, intercepted by the webview's scheme handler rather
+   * than reaching the network. The socket never opens and never errors, so the
+   * client's retry and give-up logic -- both of which work -- are never
+   * reached. Nothing in the app is in a position to notice.
+   */
+  for (const origin of ['http://tauri.localhost', 'https://tauri.localhost', 'tauri://localhost']) {
+    it(`does not dial the shell's own origin (${origin})`, () => {
+      expect(resolveDaemonUrl('', origin)).toBe('ws://127.0.0.1:8787');
+    });
+  }
+
+  it('still derives the socket from a daemon that served the page', () => {
+    expect(resolveDaemonUrl('', 'http://192.168.1.40:8787')).toBe('ws://192.168.1.40:8787');
+  });
+
+  it('still ignores the dev servers', () => {
+    expect(resolveDaemonUrl('', 'http://localhost:5173')).toBe('ws://127.0.0.1:8787');
+    expect(resolveDaemonUrl('', 'http://localhost:4173')).toBe('ws://127.0.0.1:8787');
+  });
+});
