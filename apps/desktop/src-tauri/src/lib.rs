@@ -31,6 +31,13 @@ struct DaemonInfo {
     /// Where the daemon writes its log, so a window that never connects can
     /// name the file instead of telling the user to open a terminal.
     log_dir: Option<String>,
+    /// What the daemon said on its way out, if it said anything.
+    ///
+    /// Naming a log file is what you do when you cannot do better. This is
+    /// better: a window that did not open shows the error that stopped it,
+    /// without the user finding a directory, and without us asking them to run
+    /// something in a terminal to find out what we already know.
+    last_output: Option<String>,
 }
 
 const DAEMON_HOST: &str = "127.0.0.1";
@@ -44,7 +51,31 @@ fn daemon_info(app: tauri::AppHandle, state: tauri::State<'_, DaemonProcess>) ->
         url: format!("ws://{DAEMON_HOST}:{DAEMON_PORT}"),
         spawned: state.0.lock().map(|g| g.is_some()).unwrap_or(false),
         log_dir: log_dir(&app).map(|p| p.display().to_string()),
+        last_output: last_daemon_output(&app),
     }
+}
+
+/// The tail of the daemon's output, for showing in the window.
+///
+/// Capped at the last 40 lines and 4000 characters: enough for a stack trace,
+/// short enough to render, and bounded so a daemon stuck in a logging loop
+/// cannot hand the UI a hundred megabytes.
+fn last_daemon_output(app: &tauri::AppHandle) -> Option<String> {
+    let text = std::fs::read_to_string(log_dir(app)?.join("daemon-output.log")).ok()?;
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let tail: Vec<&str> = trimmed.lines().rev().take(40).collect();
+    let mut out = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
+    if out.len() > 4000 {
+        // Keep the end: the last thing it said is why it stopped.
+        let cut = out.len() - 4000;
+        let start = (cut..out.len()).find(|i| out.is_char_boundary(*i))?;
+        out = format!("…\n{}", &out[start..]);
+    }
+    Some(out)
 }
 
 /// Where per-user application data lives on this platform.

@@ -318,10 +318,26 @@ async function phaseShell() {
     'inherit() is only the fallback when that file cannot be opened',
     /None => \(Stdio::inherit\(\), Stdio::inherit\(\)\)/.test(rust),
   );
+  /*
+   * And the third round of the same lesson. Naming a log file is what you do
+   * when you cannot do better; it is a dead end for anyone not about to open a
+   * terminal, which is most people, including the one person who most needs to
+   * read that text. The shell has already read the daemon's output by the time
+   * the failure screen renders, so it shows it.
+   */
+  const app = readFileSync(join(ROOT, 'packages/ui/src/App.tsx'), 'utf8');
   record(
-    'the "did not start" screen names that file',
-    /daemon-output\.log/.test(readFileSync(join(ROOT, 'packages/ui/src/App.tsx'), 'utf8')),
-    'a screen that names a folder the daemon never created is a dead end',
+    'the shell reads back what the daemon printed',
+    /fn last_daemon_output/.test(rust) && /last_output/.test(rust),
+  );
+  record('that tail is bounded in lines and characters', /take\(40\)/.test(rust) && /4000/.test(rust));
+  record(
+    'the "did not start" screen shows the error, not a path to it',
+    /boot__output/.test(app) && /lastOutput/.test(app),
+  );
+  record(
+    'it still says something when the daemon said nothing',
+    /never got far enough/.test(app),
   );
 }
 

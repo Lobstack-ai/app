@@ -156,6 +156,32 @@
   text-align: center;
 }
 
+/*
+ * The daemon's own words, on the screen that says it did not start.
+ *
+ * Monospace and scrollable because it is a stack trace, left-aligned inside a
+ * centred column because wrapped error text centred is unreadable, and capped
+ * in height so a long trace does not push the Retry button off the window.
+ */
+.boot__output {
+  max-width: 44rem;
+  max-height: 14rem;
+  margin: 0;
+  padding: var(--s-3);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  line-height: var(--lh-ui);
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 /* Inline, for naming a file mid-sentence. `.boot__path` is the block below. */
 .boot__inline {
   padding: 0.1em 0.35em;

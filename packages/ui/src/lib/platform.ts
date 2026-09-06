@@ -45,6 +45,8 @@ export interface ShellDaemonInfo {
   url: string;
   /** Where the daemon writes its log. Null outside the desktop shell. */
   logDir: string | null;
+  /** The tail of what the daemon printed, when it printed anything. */
+  lastOutput: string | null;
 }
 
 /**
@@ -61,13 +63,14 @@ export async function shellDaemonInfo(): Promise<ShellDaemonInfo | null> {
   if (typeof invoke !== 'function') return null;
   try {
     const info = (await invoke('daemon_info')) as
-      | { url?: unknown; log_dir?: unknown }
+      | { url?: unknown; log_dir?: unknown; last_output?: unknown }
       | null;
     const url = info && typeof info.url === 'string' ? info.url : null;
     if (!url || !/^wss?:\/\//.test(url)) return null;
     return {
       url,
       logDir: info && typeof info.log_dir === 'string' ? info.log_dir : null,
+      lastOutput: info && typeof info.last_output === 'string' ? info.last_output : null,
     };
   } catch {
     return null;

@@ -28,6 +28,7 @@ import './App.css';
  */
 function Booting({ failed, onRetry }: { failed: boolean; onRetry: () => void }): JSX.Element {
   const [logDir, setLogDir] = useState<string | null>(null);
+  const [output, setOutput] = useState<string | null>(null);
   const [inShell, setInShell] = useState(false);
 
   useEffect(() => {
@@ -35,6 +36,7 @@ function Booting({ failed, onRetry }: { failed: boolean; onRetry: () => void }):
     void shellDaemonInfo().then((info) => {
       setInShell(Boolean(info));
       setLogDir(info?.logDir ?? null);
+      setOutput(info?.lastOutput ?? null);
     });
   }, [failed]);
 
@@ -49,14 +51,27 @@ function Booting({ failed, onRetry }: { failed: boolean; onRetry: () => void }):
                 ? 'The workspace did not start.'
                 : 'Can’t reach the workspace. Start the daemon, then retry.'}
             </p>
-            {logDir ? (
+            {/*
+              * The error, not a path to the error.
+              *
+              * Every version of this screen before this one named a file and
+              * stopped. That is a dead end for anyone who is not going to open
+              * a terminal -- which is most people, including the person who
+              * most needs to send us this text. The shell has already read the
+              * daemon's output by the time this renders, so show it.
+              */}
+            {output ? (
+              <>
+                <p className="boot__detail">This is what it said on the way out.</p>
+                <pre className="boot__output">{output}</pre>
+              </>
+            ) : (
               <p className="boot__detail">
-                The daemon writes what happened here. Start with{' '}
-                <code className="boot__inline">daemon-output.log</code> — it catches even a daemon
-                that died before it could open a log of its own.
-                <code className="boot__path">{logDir}</code>
+                It stopped without saying anything, which usually means it never got far enough to
+                try.
               </p>
-            ) : null}
+            )}
+            {logDir ? <code className="boot__path">{logDir}</code> : null}
             <button type="button" className="btn" onClick={onRetry}>
               Retry
             </button>
