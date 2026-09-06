@@ -345,13 +345,14 @@ database, a credential vault and browser profiles behind. Export should let
 somebody take their threads with them. Both are trust signals out of
 proportion to their cost.
 
-### 14. `bot.avatar` is dead
+### 14. `bot.avatar` is dead — **done**
 
-**Effort: an hour.**
+**Was: an hour.**
 
-The generated marks made the monogram field redundant and it is gone from both
-forms, but the column, the protocol field and the seed data still carry it. A
-migration to drop it, or a comment saying why it stays.
+**Done.** Gone from the domain type, the protocol, the store, the seed data and
+the create path, with migration 3 dropping the column. The migration tolerates a
+database that has already lost it — a reinstall over an older data directory
+should not stop the daemon starting over a column nobody wants.
 
 ---
 
