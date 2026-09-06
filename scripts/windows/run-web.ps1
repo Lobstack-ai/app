@@ -25,7 +25,10 @@ param(
 . "$PSScriptRoot\common.ps1"
 
 $root = Get-RepoRoot
+$log = Start-BuildLog -Root $root -Name 'web-log.txt'
+
 Write-Host "`n  Workspace  $root" -ForegroundColor White
+if ($log) { Write-Host "  Log        $log" -ForegroundColor DarkGray }
 
 if (-not (Test-Prerequisites -Level web)) {
     Write-Host "`nInstall what is missing above, reopen this terminal, and run me again.`n" -ForegroundColor Yellow
@@ -72,3 +75,5 @@ try {
     Stop-Job $opener -ErrorAction SilentlyContinue
     Remove-Job $opener -ErrorAction SilentlyContinue
 }
+
+Stop-BuildLog

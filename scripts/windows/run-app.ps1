@@ -20,7 +20,10 @@ param([switch]$SkipInstall)
 . "$PSScriptRoot\common.ps1"
 
 $root = Get-RepoRoot
+$log = Start-BuildLog -Root $root -Name 'dev-log.txt'
+
 Write-Host "`n  Workspace  $root" -ForegroundColor White
+if ($log) { Write-Host "  Log        $log" -ForegroundColor DarkGray }
 
 if (-not (Test-Prerequisites -Level app)) {
     Write-Host "`nInstall what is missing above, reopen this terminal, and run me again." -ForegroundColor Yellow
@@ -52,3 +55,5 @@ try {
         -Arguments @('--filter', '@harness/desktop', 'exec', 'tauri', 'dev') `
         -What 'tauri dev'
 } finally { Pop-Location }
+
+Stop-BuildLog

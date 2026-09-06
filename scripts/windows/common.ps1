@@ -203,7 +203,7 @@ function Start-BuildLog {
     paste, and what arrives is usually the last ten lines rather than the ones
     that matter. A transcript beside the launcher is the whole thing.
     #>
-    param([string]$Root)
+    param([string]$Root, [string]$Name = 'build-log.txt')
 
     $candidates = @(
         (Join-Path (Split-Path $Root -Parent) 'Claude outputs'),
@@ -211,7 +211,7 @@ function Start-BuildLog {
     )
     foreach ($dir in $candidates) {
         if (-not (Test-Path $dir)) { continue }
-        $path = Join-Path $dir 'build-log.txt'
+        $path = Join-Path $dir $Name
         try {
             Start-Transcript -Path $path -Force | Out-Null
             return $path
