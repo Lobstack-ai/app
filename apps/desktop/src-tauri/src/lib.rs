@@ -77,33 +77,27 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         return None;
     }
 
-    // Packaged builds ship the daemon as a sidecar binary next to the
-    // executable. In development it runs from source under tsx.
-    let resource_daemon = app
-        .path()
-        .resource_dir()
-        .ok()
-        .map(|dir| dir.join("daemon").join(daemon_binary_name()));
-
-    let mut command = match resource_daemon {
-        Some(path) if path.exists() => {
-            println!("[shell] starting packaged daemon at {}", path.display());
-            Command::new(path)
-        }
-        _ => {
-            // No sidecar, so run it from source with pnpm.
-            //
-            // The subtlety that matters: an *installed* app inherits the
-            // working directory of whatever launched it -- the Start menu, an
-            // Explorer double-click -- which is not the workspace. So
-            // `pnpm --filter` would run in the wrong place, find no workspace,
-            // and the window would sit on "Connecting…" forever with nothing
-            // saying why. The build writes the workspace path into a bundled
-            // `workspace.json`; we read it back and spawn there.
+    let mut command = match packaged_daemon(app) {
+        Some(cmd) => cmd,
+        None => {
+            /*
+             * No packaged daemon: this is a development build.
+             *
+             * `tauri dev` runs with the workspace as its working directory, so
+             * pnpm finds it. An *installed* app inherits the working directory
+             * of whatever launched it -- the Start menu, an Explorer
+             * double-click -- which is not the workspace, so the build writes
+             * the path into a bundled `workspace.json` and we spawn there.
+             *
+             * This path used to be the only one, which is what made a release
+             * build a launcher for the machine it was built on. It is now the
+             * fallback, and `scripts/package-daemon.mjs` is what stops a real
+             * build ever reaching it.
+             */
             let root = workspace_root(app);
             match &root {
-                Some(dir) => println!("[shell] starting the daemon from source in {}", dir.display()),
-                None => println!("[shell] no workspace path recorded; trying the current directory"),
+                Some(dir) => println!("[shell] no packaged daemon; running from source in {}", dir.display()),
+                None => println!("[shell] no packaged daemon and no workspace recorded; trying the current directory"),
             }
             let mut c = Command::new(if cfg!(windows) { "pnpm.cmd" } else { "pnpm" });
             c.args(["--filter", "@harness/server", "start"]);
@@ -130,6 +124,41 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
     }
 }
 
+/// The daemon that ships inside the app, if this build has one.
+///
+/// `scripts/package-daemon.mjs` puts a bundled daemon, a Node runtime and the
+/// one native module under `resources/daemon`. Everything is addressed relative
+/// to that directory and handed to the daemon in `HARNESS_RESOURCES`, so an app
+/// installed anywhere finds its own files -- including `npx`, which every
+/// connector in the catalogue needs and which we can no longer assume is on the
+/// user's PATH.
+fn packaged_daemon(app: &tauri::AppHandle) -> Option<Command> {
+    let resources = app.path().resource_dir().ok()?.join("daemon");
+    let entry = resources.join("daemon.mjs");
+    let node = resources.join(node_relative_path());
+    if !entry.exists() || !node.exists() {
+        return None;
+    }
+
+    println!("[shell] starting the packaged daemon at {}", entry.display());
+    let mut c = Command::new(&node);
+    c.arg(&entry);
+    c.env("HARNESS_RESOURCES", &resources);
+    // The bundle decides whether to start itself by comparing `import.meta.url`
+    // with argv[1]. That comparison is correct here, but it is a string match
+    // across two path spellings and this costs nothing to be sure of.
+    c.env("HARNESS_AUTOSTART", "1");
+    Some(c)
+}
+
+fn node_relative_path() -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from("runtime").join("node.exe")
+    } else {
+        PathBuf::from("runtime").join("bin").join("node")
+    }
+}
+
 /// Where the workspace this app was built from lives.
 ///
 /// Written at build time into a bundled resource, because a packaged app has no
@@ -148,14 +177,6 @@ fn workspace_root(app: &tauri::AppHandle) -> Option<PathBuf> {
     } else {
         eprintln!("[shell] recorded workspace {root} is gone or moved");
         None
-    }
-}
-
-fn daemon_binary_name() -> &'static str {
-    if cfg!(windows) {
-        "harness-daemon.exe"
-    } else {
-        "harness-daemon"
     }
 }
 

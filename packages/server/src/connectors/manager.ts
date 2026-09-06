@@ -5,6 +5,7 @@ import type { Connector, Id, McpServerSpec } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { SecretVault } from '../vault.js';
 import { catalogEntry } from './catalog.js';
+import { resourceDir } from '../config.js';
 
 /**
  * Turns a stored connector row plus its vaulted secrets into the MCP server
@@ -33,10 +34,39 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
  * same whether the daemon was started from the repo root or anywhere else.
  */
 function browserServerCommand(): { command: string; args: string[] } {
+  // Packaged: one bundled file beside the daemon, run by the same Node that is
+  // running us. There is no workspace to walk up to and no tsx to fall back on.
+  const packaged = resourceDir();
+  if (packaged) {
+    const bundled = join(packaged, 'browser-server.mjs');
+    if (existsSync(bundled)) return { command: process.execPath, args: [bundled] };
+  }
   const packageDir = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../browser');
   const built = join(packageDir, 'dist', 'server.js');
   if (existsSync(built)) return { command: process.execPath, args: [built] };
   return { command: process.execPath, args: ['--import', 'tsx', join(packageDir, 'src', 'server.ts')] };
+}
+
+/**
+ * The `npx` that will actually exist on the user's machine.
+ *
+ * Every catalogue connector is `npx -y <some mcp server>`, which is fine on a
+ * developer's machine and an assumption we do not get to make on anybody
+ * else's: a packaged app cannot expect Node to be installed. We ship a Node
+ * distribution beside the daemon, so we point at that one's npx rather than
+ * whatever PATH happens to hold -- or nothing at all.
+ *
+ * The packages themselves are still fetched on first use, which needs a
+ * network. That is the design (a connector can be updated without shipping a
+ * new build), but it is a thing the connector UI has to be honest about.
+ */
+export function npxCommand(): string {
+  const packaged = resourceDir();
+  if (packaged) {
+    const local = join(packaged, 'runtime', process.platform === 'win32' ? 'npx.cmd' : 'bin/npx');
+    if (existsSync(local)) return local;
+  }
+  return 'npx';
 }
 
 const RECIPES: Record<string, Recipe> = {
@@ -45,7 +75,7 @@ const RECIPES: Record<string, Recipe> = {
     toSpec: (name, c) => ({
       name,
       transport: 'stdio',
-      command: 'npx',
+      command: npxCommand(),
       args: ['-y', '@modelcontextprotocol/server-filesystem', str(c.root)],
     }),
   },
@@ -54,7 +84,7 @@ const RECIPES: Record<string, Recipe> = {
     toSpec: (name, _c, s) => ({
       name,
       transport: 'stdio',
-      command: 'npx',
+      command: npxCommand(),
       args: ['-y', '@modelcontextprotocol/server-github'],
       env: { GITHUB_PERSONAL_ACCESS_TOKEN: s.token ?? '' },
     }),
@@ -65,7 +95,7 @@ const RECIPES: Record<string, Recipe> = {
     toSpec: (name, _c, s) => ({
       name,
       transport: 'stdio',
-      command: 'npx',
+      command: npxCommand(),
       args: ['-y', '@modelcontextprotocol/server-postgres', s.connectionString ?? ''],
     }),
   },
@@ -78,7 +108,7 @@ const RECIPES: Record<string, Recipe> = {
     toSpec: (name, c, s) => ({
       name,
       transport: 'stdio',
-      command: 'npx',
+      command: npxCommand(),
       args: ['-y', '@modelcontextprotocol/server-slack'],
       env: { SLACK_BOT_TOKEN: s.botToken ?? '', SLACK_TEAM_ID: str(c.teamId) },
     }),
@@ -88,7 +118,7 @@ const RECIPES: Record<string, Recipe> = {
     toSpec: (name, _c, s) => ({
       name,
       transport: 'stdio',
-      command: 'npx',
+      command: npxCommand(),
       args: ['-y', '@modelcontextprotocol/server-gdrive'],
       env: { GOOGLE_CREDENTIALS_JSON: s.credentialsJson ?? '' },
     }),
@@ -98,7 +128,7 @@ const RECIPES: Record<string, Recipe> = {
     toSpec: (name, _c, s) => ({
       name,
       transport: 'stdio',
-      command: 'npx',
+      command: npxCommand(),
       args: ['-y', 'mcp-linear'],
       env: { LINEAR_API_KEY: s.apiKey ?? '' },
     }),
@@ -108,7 +138,7 @@ const RECIPES: Record<string, Recipe> = {
     toSpec: (name, _c, s) => ({
       name,
       transport: 'stdio',
-      command: 'npx',
+      command: npxCommand(),
       args: ['-y', '@notionhq/notion-mcp-server'],
       env: { NOTION_API_KEY: s.apiKey ?? '' },
     }),
@@ -118,7 +148,7 @@ const RECIPES: Record<string, Recipe> = {
     toSpec: (name, _c, s) => ({
       name,
       transport: 'stdio',
-      command: 'npx',
+      command: npxCommand(),
       args: ['-y', '@stripe/mcp', '--tools=all'],
       env: { STRIPE_SECRET_KEY: s.apiKey ?? '' },
     }),

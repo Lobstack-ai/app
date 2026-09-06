@@ -21,9 +21,29 @@ export interface ProductConfig {
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 
+/**
+ * Where files that ship *beside* the daemon live.
+ *
+ * Two different worlds. Running from source, `import.meta.url` is this file
+ * inside the workspace and everything is found by walking up from it. Packaged,
+ * the daemon is one bundled file in the app's resource directory and there is
+ * no workspace to walk up to -- so the shell sets HARNESS_RESOURCES to that
+ * directory and this is where every lookup starts instead.
+ *
+ * Exported because the connector manager needs the same answer for the browser
+ * server, and two implementations of "where am I" is how one of them goes
+ * stale.
+ */
+export function resourceDir(): string | null {
+  const dir = process.env.HARNESS_RESOURCES;
+  return dir && dir.trim() ? dir : null;
+}
+
 function loadProduct(): ProductConfig {
+  const packaged = resourceDir();
   const candidates = [
     process.env.HARNESS_PRODUCT_CONFIG,
+    packaged ? join(packaged, 'product.config.json') : null,
     resolve(HERE, '../../../product.config.json'),
     resolve(process.cwd(), 'product.config.json'),
   ].filter((p): p is string => Boolean(p));

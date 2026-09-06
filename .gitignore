@@ -17,3 +17,7 @@ packages/cli/.spike/
 
 # Recorder and verifier working directories.
 /tmp-harness-*/
+
+# Built by scripts/package-daemon.mjs: a Node runtime and a bundled daemon,
+# ~140 MB of things that are generated, not authored.
+apps/desktop/src-tauri/resources/

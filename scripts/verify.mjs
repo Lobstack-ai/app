@@ -14,7 +14,8 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -79,7 +80,7 @@ async function waitForHttp(url, ms = 40_000) {
 }
 
 /** Ask the daemon something over the real socket, the way the client does. */
-function ask(port, method, params = {}, token) {
+function ask(port, method, params = {}, token, origin) {
   return new Promise((resolveCall, reject) => {
     let WebSocketImpl;
     try {
@@ -88,7 +89,9 @@ function ask(port, method, params = {}, token) {
       WebSocketImpl = globalThis.WebSocket;
     }
     const url = token ? `ws://127.0.0.1:${port}/?token=${token}` : `ws://127.0.0.1:${port}`;
-    const ws = new WebSocketImpl(url, { headers: { Origin: `http://127.0.0.1:${port}` } });
+    const ws = new WebSocketImpl(url, {
+      headers: { Origin: origin ?? `http://127.0.0.1:${port}` },
+    });
     const timer = setTimeout(() => {
       try { ws.close(); } catch { /* already closed */ }
       reject(new Error(`timed out calling ${method}`));
@@ -253,9 +256,70 @@ async function phase4() {
   );
 }
 
+async function phasePackaged() {
+  phase('PKG', 'The installed app does not need the workspace');
+  if (QUICK) {
+    record('the packaged daemon', false, 'skipped by --quick', true);
+    return;
+  }
+
+  const build = run('node', ['scripts/package-daemon.mjs'], { timeout: 300_000 });
+  record('the daemon packages', build.ok);
+  if (!build.ok) return;
+
+  const res = join(ROOT, 'apps/desktop/src-tauri/resources/daemon');
+  const nodeRel = process.platform === 'win32' ? 'runtime/node.exe' : 'runtime/bin/node';
+  record('a Node runtime ships with it', existsSync(join(res, nodeRel)));
+  record('so does the one native module', existsSync(join(res, 'node_modules/better-sqlite3')));
+  record(
+    'and npx, which every connector needs',
+    existsSync(join(res, process.platform === 'win32' ? 'runtime/npx.cmd' : 'runtime/bin/npx')),
+  );
+
+  /*
+   * The actual claim.
+   *
+   * Copied somewhere with no workspace above it and started with a working
+   * directory that is not the repo, exactly as an installed app would be. This
+   * is the check that would have caught the old build being a launcher for the
+   * machine it was built on.
+   */
+  const away = mkdtempSync(join(tmpdir(), 'harness-pkg-'));
+  const staged = join(away, 'app');
+  cpSync(res, staged, { recursive: true });
+  const data = join(away, 'data');
+  const port = PORT + 3;
+
+  const daemon = spawn(
+    join(staged, nodeRel),
+    [join(staged, 'daemon.mjs'), `--data-dir=${data}`, '--engine=mock', `--port=${port}`],
+    {
+      cwd: tmpdir(),
+      stdio: 'ignore',
+      env: { ...process.env, HARNESS_RESOURCES: staged, HARNESS_AUTOSTART: '1' },
+    },
+  );
+
+  try {
+    const health = await waitForHttp(`http://127.0.0.1:${port}/healthz`, 45_000);
+    record('it starts with no workspace anywhere above it', Boolean(health));
+
+    // Proves the native module loaded and the schema ran, which is the part a
+    // bundler is most likely to have broken.
+    const boot = await ask(port, 'system.bootstrap', {}, undefined, 'http://tauri.localhost').catch(
+      () => null,
+    );
+    record('the database opens and the workspace seeds', (boot?.bots?.length ?? 0) > 0);
+    record('it finds its own product.config.json', Boolean(boot?.product?.displayName));
+  } finally {
+    daemon.kill('SIGKILL');
+    rmSync(away, { recursive: true, force: true });
+  }
+}
+
 /* ================================================================== */
 
-const PHASES = { 0: phase0, 1: phase1, 2: phase2, 3: phase3, 4: phase4 };
+const PHASES = { 0: phase0, 1: phase1, 2: phase2, 3: phase3, 4: phase4, pkg: phasePackaged };
 
 async function main() {
   console.log(`\n  ${c.bold('Phase verification')}${QUICK ? c.dim('  (quick)') : ''}`);

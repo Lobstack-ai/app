@@ -47,6 +47,15 @@ $manifest = Join-Path $root 'apps\desktop\src-tauri\workspace.json'
 } | ConvertTo-Json | Set-Content -Path $manifest -Encoding UTF8
 Write-Ok $root
 
+Write-Step 'Packaging the daemon'
+Write-Note 'Bundles the server and copies a Node runtime into the app.'
+Push-Location $root
+try {
+    & node scripts/package-daemon.mjs
+    if ($LASTEXITCODE -ne 0) { throw 'packaging the daemon failed' }
+    Write-Ok 'Daemon packaged'
+} finally { Pop-Location }
+
 Write-Step 'Building the installer'
 Write-Note 'First build compiles the Rust shell: 5-15 minutes cold, minutes after.'
 

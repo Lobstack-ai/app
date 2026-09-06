@@ -1,0 +1,347 @@
+#!/usr/bin/env node
+/**
+ * Turn the daemon into something an installed app can run.
+ *
+ * Until this existed, a packaged build was a launcher for the machine it was
+ * built on: `lib.rs` fell back to `pnpm --filter @harness/server start` in the
+ * workspace whose path was recorded at build time. On any other machine that
+ * path does not exist, so the window opened and never connected. Everything in
+ * PRODUCTION.md is downstream of fixing that.
+ *
+ * What comes out, under apps/desktop/src-tauri/resources/daemon:
+ *
+ *   daemon.mjs             the whole server, bundled to one file
+ *   browser-server.mjs     the browser MCP server, same treatment
+ *   product.config.json    read at boot; the one place a name lives
+ *   node_modules/          better-sqlite3 only -- the sole native module
+ *   runtime/               a Node distribution, including npm and npx
+ *   manifest.json          what this build contains, for the shell and for us
+ *
+ * Two decisions worth knowing about.
+ *
+ * **The runtime is copied, not downloaded.** It is the Node running this
+ * script. That means you package for the platform you build on, which is
+ * already true of Tauri, and it means the bundle can never disagree with the
+ * Node the code was tested against.
+ *
+ * **npm and npx come too.** Every connector in the catalogue is
+ * `npx -y <some mcp server>`. That is a fine assumption on a developer's
+ * machine and not one we get to make about anybody else's, so the daemon points
+ * at this runtime's npx rather than at PATH.
+ *
+ *   node scripts/package-daemon.mjs
+ *   node scripts/package-daemon.mjs --with-browser   # +Playwright, +~250MB
+ */
+
+import { spawnSync } from 'node:child_process';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  readdirSync,
+} from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const OUT = join(ROOT, 'apps/desktop/src-tauri/resources/daemon');
+const WITH_BROWSER = process.argv.includes('--with-browser');
+
+const c = {
+  dim: (s) => `\x1b[2m${s}\x1b[0m`,
+  bold: (s) => `\x1b[1m${s}\x1b[0m`,
+  green: (s) => `\x1b[32m${s}\x1b[0m`,
+  red: (s) => `\x1b[31m${s}\x1b[0m`,
+  amber: (s) => `\x1b[33m${s}\x1b[0m`,
+};
+
+const step = (m) => console.log(`\n${c.bold(m)}`);
+const ok = (m, detail = '') => console.log(`  ${c.green('✓')} ${m}${detail ? c.dim(`  ${detail}`) : ''}`);
+const note = (m) => console.log(`  ${c.dim(m)}`);
+
+function bytes(n) {
+  if (n > 1024 ** 3) return `${(n / 1024 ** 3).toFixed(2)} GB`;
+  if (n > 1024 ** 2) return `${Math.round(n / 1024 ** 2)} MB`;
+  return `${Math.round(n / 1024)} kB`;
+}
+
+function dirSize(dir) {
+  let total = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) total += dirSize(full);
+    else if (entry.isFile()) total += statSync(full).size;
+  }
+  return total;
+}
+
+/* ------------------------------------------------------------------ */
+/* Bundle                                                              */
+/* ------------------------------------------------------------------ */
+
+async function bundle(entry, outfile, { external }) {
+  const esbuild = require('esbuild');
+  const result = await esbuild.build({
+    entryPoints: [entry],
+    outfile,
+    bundle: true,
+    platform: 'node',
+    // ESM, not CJS: the source is ESM and uses `import.meta.url`, which CJS
+    // output cannot express. Node runs .mjs natively.
+    format: 'esm',
+    target: 'node20',
+    sourcemap: 'linked',
+    // Keeps stack traces from a user's crash report readable, and costs a few
+    // hundred kilobytes we are not short of.
+    minify: false,
+    external,
+    logLevel: 'warning',
+    // esbuild resolves TypeScript's `.js` specifiers back to `.ts` for us,
+    // which is what lets the workspace's ESM-style imports bundle at all.
+    resolveExtensions: ['.ts', '.tsx', '.mjs', '.js', '.json'],
+    define: { 'process.env.HARNESS_PACKAGED': '"1"' },
+    /*
+     * Give the bundle a real `require`.
+     *
+     * ESM output has none, so esbuild emits a shim that throws on any
+     * `require()` it could not resolve at build time -- and CJS dependencies
+     * deep in the tree do exactly that with Node builtins (vscode-jsonrpc
+     * reaches for `util` at import time). The shim checks for an existing
+     * `require` before throwing, so handing it one from `createRequire` makes
+     * every dynamic require work, including the externals we deliberately left
+     * on disk. `__filename` and `__dirname` are here for the same reason: CJS
+     * packages assume them and ESM does not provide them.
+     */
+    banner: {
+      js: [
+        "import { createRequire as __harnessCreateRequire } from 'node:module';",
+        "import { fileURLToPath as __harnessFileURLToPath } from 'node:url';",
+        "import { dirname as __harnessDirname } from 'node:path';",
+        'const require = __harnessCreateRequire(import.meta.url);',
+        'const __filename = __harnessFileURLToPath(import.meta.url);',
+        'const __dirname = __harnessDirname(__filename);',
+      ].join('\n'),
+    },
+  });
+  if (result.errors.length) throw new Error(`${entry} failed to bundle`);
+  return statSync(outfile).size;
+}
+
+/* ------------------------------------------------------------------ */
+/* The Node runtime                                                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Copy the Node distribution running this script.
+ *
+ * Layout differs by platform and the daemon has to find `npx` in both:
+ *   Windows   <root>/node.exe, <root>/npx.cmd, <root>/node_modules/npm
+ *   POSIX     <root>/bin/node, <root>/bin/npx, <root>/lib/node_modules/npm
+ */
+function copyRuntime(dest) {
+  const exe = process.execPath;
+  const binDir = dirname(exe);
+  const win = process.platform === 'win32';
+  const distRoot = win ? binDir : resolve(binDir, '..');
+
+  mkdirSync(dest, { recursive: true });
+
+  if (win) {
+    // On Windows the launchers are real files, not symlinks.
+    for (const name of ['node.exe', 'npm.cmd', 'npx.cmd']) {
+      const from = join(binDir, name);
+      if (existsSync(from)) cpSync(from, join(dest, name));
+    }
+    const npm = join(binDir, 'node_modules', 'npm');
+    if (existsSync(npm)) cpSync(npm, join(dest, 'node_modules', 'npm'), { recursive: true });
+  } else {
+    mkdirSync(join(dest, 'bin'), { recursive: true });
+    cpSync(exe, join(dest, 'bin', 'node'));
+
+    const npm = join(distRoot, 'lib', 'node_modules', 'npm');
+    if (existsSync(npm)) {
+      cpSync(npm, join(dest, 'lib', 'node_modules', 'npm'), { recursive: true, dereference: true });
+      /*
+       * Write the launchers rather than copying them.
+       *
+       * `bin/npx` in a Node distribution is a symlink whose target shape is not
+       * consistent across distributions -- some point at a file, some at a
+       * directory, and `cpSync` needs to be told which before it will follow
+       * one. A four-line shim that resolves everything relative to itself has
+       * no such problem, and it keeps working if the app is installed
+       * somewhere other than where it was packaged.
+       */
+      for (const name of ['npm', 'npx']) {
+        const cli = `${name}-cli.js`;
+        writeFileSync(
+          join(dest, 'bin', name),
+          `#!/bin/sh\nDIR=$(dirname "$(readlink -f "$0")")\n` +
+            `exec "$DIR/node" "$DIR/../lib/node_modules/npm/bin/${cli}" "$@"\n`,
+          { mode: 0o755 },
+        );
+      }
+    }
+  }
+
+  return {
+    version: process.version,
+    platform: process.platform,
+    arch: process.arch,
+    hasNpx: existsSync(join(dest, win ? 'npx.cmd' : 'bin/npx')),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Native module                                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Ship better-sqlite3 whole, rather than bundling it.
+ *
+ * It is the only native module in the daemon's entire production closure --
+ * everything else is pure JavaScript, which is what makes this a copy rather
+ * than a project. Its entry point resolves the compiled `.node` through
+ * `bindings`, which walks the filesystem looking for `build/Release`; bundling
+ * the JavaScript would break that walk. Left as an external and placed in a
+ * `node_modules` beside the bundle, plain `require` finds it with no help.
+ *
+ * The source, the deps and the build intermediates are dropped: about 12 MB in
+ * the workspace becomes about 2 MB shipped.
+ */
+/**
+ * A package's own directory.
+ *
+ * `dirname(require.resolve(name))` lands on whichever file the entry point
+ * happens to be, and walking up from there guesses at the layout. Under pnpm
+ * that guess put us in the virtual store root and the "copy" was 3.3 GB of
+ * every package in the workspace. Resolving the manifest is exact.
+ */
+function packageDir(name) {
+  return dirname(require.resolve(`${name}/package.json`));
+}
+
+function copyBetterSqlite(dest) {
+  const pkgRoot = packageDir('better-sqlite3');
+  const to = join(dest, 'better-sqlite3');
+  mkdirSync(to, { recursive: true });
+
+  for (const name of ['package.json', 'LICENSE', 'lib']) {
+    const from = join(pkgRoot, name);
+    if (existsSync(from)) cpSync(from, join(to, name), { recursive: true });
+  }
+  const addon = join(pkgRoot, 'build', 'Release', 'better_sqlite3.node');
+  if (!existsSync(addon)) {
+    throw new Error(
+      'better-sqlite3 has no compiled addon at build/Release/better_sqlite3.node.\n' +
+        'Run `pnpm install` so its prebuild is fetched, then package again.',
+    );
+  }
+  mkdirSync(join(to, 'build', 'Release'), { recursive: true });
+  cpSync(addon, join(to, 'build', 'Release', 'better_sqlite3.node'));
+
+  // `bindings` is better-sqlite3's own dependency and is how it finds the
+  // addon above.
+  for (const dep of ['bindings', 'file-uri-to-path']) {
+    cpSync(packageDir(dep), join(dest, dep), { recursive: true, dereference: true });
+  }
+
+  return statSync(join(to, 'build', 'Release', 'better_sqlite3.node')).size;
+}
+
+/* ------------------------------------------------------------------ */
+
+async function main() {
+  console.log(`\n  ${c.bold('Packaging the daemon')}`);
+
+  rmSync(OUT, { recursive: true, force: true });
+  mkdirSync(OUT, { recursive: true });
+
+  step('Bundling');
+  const daemonSize = await bundle(join(ROOT, 'packages/server/src/main.ts'), join(OUT, 'daemon.mjs'), {
+    // The native module, and `ws`'s two optional native accelerators, which it
+    // already require()s inside a try/catch.
+    external: ['better-sqlite3', 'bufferutil', 'utf-8-validate'],
+  });
+  ok('daemon.mjs', bytes(daemonSize));
+
+  let browserBundled = false;
+  const browserEntry = join(ROOT, 'packages/browser/src/server.ts');
+  if (existsSync(browserEntry)) {
+    const size = await bundle(browserEntry, join(OUT, 'browser-server.mjs'), {
+      external: ['playwright', 'playwright-core', 'better-sqlite3'],
+    });
+    browserBundled = true;
+    ok('browser-server.mjs', bytes(size));
+  }
+
+  step('Runtime');
+  const runtime = copyRuntime(join(OUT, 'runtime'));
+  ok(`Node ${runtime.version} (${runtime.platform}-${runtime.arch})`, bytes(dirSize(join(OUT, 'runtime'))));
+  if (runtime.hasNpx) ok('npm and npx', 'connectors can install their MCP servers');
+  else console.log(`  ${c.amber('!')} no npx in this runtime — every catalogue connector will fail`);
+
+  step('Native modules');
+  const addonSize = copyBetterSqlite(join(OUT, 'node_modules'));
+  ok('better-sqlite3', `addon ${bytes(addonSize)}`);
+
+  step('Resources');
+  cpSync(join(ROOT, 'product.config.json'), join(OUT, 'product.config.json'));
+  ok('product.config.json');
+
+  /*
+   * Playwright is opt-in.
+   *
+   * The browser connector needs it and a downloaded Chromium, which together
+   * are bigger than everything else here put together. Shipping that by
+   * default would treble the installer for a connector most people will not
+   * turn on, so it is a flag -- and the manifest says which way this build
+   * went, so the connector can tell the user the truth rather than failing to
+   * launch a binary that was never there.
+   */
+  let playwright = false;
+  if (WITH_BROWSER) {
+    try {
+      for (const dep of ['playwright', 'playwright-core']) {
+        cpSync(packageDir(dep), join(OUT, 'node_modules', dep), {
+          recursive: true,
+          dereference: true,
+        });
+      }
+      playwright = true;
+      ok('playwright', 'the browser connector will work');
+      note('Chromium itself is not bundled; it downloads on first use.');
+    } catch {
+      console.log(`  ${c.amber('!')} playwright is not installed here — skipped`);
+    }
+  } else {
+    note('Playwright not included. Pass --with-browser to ship the browser connector.');
+  }
+
+  const manifest = {
+    builtAt: new Date().toISOString(),
+    node: runtime.version,
+    platform: `${runtime.platform}-${runtime.arch}`,
+    entry: 'daemon.mjs',
+    browserServer: browserBundled ? 'browser-server.mjs' : null,
+    playwright,
+    npx: runtime.hasNpx,
+  };
+  writeFileSync(join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+  step('Result');
+  const total = dirSize(OUT);
+  ok(`${OUT.replace(ROOT + sep, '')}`, bytes(total));
+  note('The installed app runs this. It no longer needs the workspace.');
+  console.log('');
+}
+
+main().catch((err) => {
+  console.error(`\n  ${c.red('packaging failed')}: ${err?.message ?? err}\n`);
+  process.exit(1);
+});

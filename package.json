@@ -26,7 +26,8 @@
     "flows": "node scripts/record-flows.mjs",
     "win:web": "powershell -ExecutionPolicy Bypass -File scripts/windows/run-web.ps1",
     "win:app": "powershell -ExecutionPolicy Bypass -File scripts/windows/run-app.ps1",
-    "win:build": "powershell -ExecutionPolicy Bypass -File scripts/windows/build-app.ps1"
+    "win:build": "powershell -ExecutionPolicy Bypass -File scripts/windows/build-app.ps1",
+    "package:daemon": "node scripts/package-daemon.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

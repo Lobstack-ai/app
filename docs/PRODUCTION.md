@@ -15,9 +15,9 @@ difference between "works" and "you can operate it".
 
 ## Tier 0 — it does not work for a stranger
 
-### 1. Package the daemon
+### 1. Package the daemon — **done**
 
-**Effort: 1–2 days. Everything else is downstream of this.**
+**Was: 1–2 days. Everything else is downstream of this.**
 
 `apps/desktop/src-tauri/src/lib.rs` has two branches. The first looks for a
 sidecar binary in the resource directory. The second — the one that actually
@@ -58,8 +58,27 @@ experimental on Node 22; it settles on Node 24. Since we would be bundling the
 runtime, we choose that version — so this is a "when we move the floor to 24"
 task, not a never.
 
-**Done when:** the workspace is renamed on the build machine and the installed
-app still starts.
+**Done.** Took path A. `scripts/package-daemon.mjs` bundles the daemon with
+esbuild, copies the Node distribution that ran the build (including npm and
+npx, because every connector recipe is `npx -y <server>` and a stranger's
+machine has neither), and ships `better-sqlite3` whole beside it. The Rust
+shell spawns that and passes `HARNESS_RESOURCES` so the app finds its own files
+wherever it was installed; the pnpm path survives only as the development
+fallback.
+
+Two things worth knowing:
+
+- **Playwright is opt-in** (`--with-browser`). It and its Chromium are bigger
+  than everything else put together, so the browser connector is not in a
+  default build. The manifest records which way a build went.
+- **Connectors still fetch their MCP servers on first use.** That is the
+  design — a connector can be updated without shipping a new build — but it
+  means a first connector install needs a network, and the UI does not say so
+  yet.
+
+`pnpm verify --phase=pkg` proves it: the packaged output is copied somewhere
+with no workspace above it, started with a working directory that is not the
+repo, and has to answer `/healthz`, open its database and seed a workspace.
 
 ### 2. Code signing and notarization
 

@@ -43,7 +43,8 @@
       "icons/icon.png"
     ],
     "resources": {
-      "workspace.json": "workspace.json"
+      "workspace.json": "workspace.json",
+      "resources/daemon": "daemon"
     },
     "windows": {
       "nsis": {

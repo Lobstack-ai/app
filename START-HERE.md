@@ -62,16 +62,21 @@ Leaves an `.exe` under
 `apps\desktop\src-tauri\target\release\bundle\nsis\`. It installs per-user, so
 no admin prompt. Add `-Install` to run it straight away.
 
-Two things to expect:
+One thing to expect:
 
 - **SmartScreen will warn you.** The build is unsigned. *More info* → *Run
   anyway*. Code signing is real remaining work.
-- **The installed app still needs this folder.** The daemon is not yet packaged
-  as a standalone binary, so the app runs it from this workspace with `pnpm`.
-  The build records this folder's path inside the app. Move or delete the
-  folder and the app will open but never connect. That is the honest state of
-  packaging today, and it is the main thing standing between this and something
-  you could hand to someone else.
+
+The installed app no longer needs this folder. `build-app.ps1` packages the
+daemon — the server bundled to one file, a Node runtime, and the one native
+module — inside the app, so it starts on a machine that has never seen this
+repository and does not have Node installed. That adds about 140 MB to the
+build and a minute to the packaging step.
+
+The browser connector is the exception: Playwright is not bundled by default
+because it and its Chromium would treble the installer. Run
+`node scripts/package-daemon.mjs --with-browser` before building if you want
+it.
 
 ---
 
