@@ -1,0 +1,124 @@
+@echo off
+setlocal
+title Diagnostics
+
+rem Double-click this when something will not start.
+rem
+rem It writes everything it can find out about the install into
+rem "Claude outputs\diagnostics.txt", then tries to start the app in the
+rem foreground so a crash shows its exit code instead of vanishing.
+rem
+rem Nothing here leaves your machine. Read the file before you send it.
+
+set "APP=%LOCALAPPDATA%\Workspace\harness-desktop.exe"
+set "DATA=%APPDATA%\agent-harness"
+set "OUT=%~dp0Claude outputs\diagnostics.txt"
+
+if not exist "%~dp0Claude outputs" mkdir "%~dp0Claude outputs"
+
+echo.
+echo   Collecting. A few seconds.
+echo.
+
+call :report > "%OUT%" 2>&1
+
+echo   Written to:
+echo     %OUT%
+echo.
+
+if not exist "%APP%" echo   The app is not at the expected path, so there is nothing to start.
+if not exist "%APP%" pause
+if not exist "%APP%" exit /b 1
+
+echo   Now starting the app in the foreground. This window waits until it
+echo   closes -- that is deliberate, so an immediate exit shows a code.
+echo.
+
+start /wait "" "%APP%"
+set "CODE=%ERRORLEVEL%"
+
+echo   The app exited with code %CODE%.
+echo.
+echo. >> "%OUT%"
+echo -- foreground launch -- >> "%OUT%"
+echo exit code: %CODE% >> "%OUT%"
+echo. >> "%OUT%"
+echo -- log, after that run -- >> "%OUT%"
+powershell -NoProfile -Command "if (Test-Path \"$env:APPDATA\agent-harness\logs\daemon.log\") { Get-Content -Tail 120 -Path \"$env:APPDATA\agent-harness\logs\daemon.log\" } else { 'no log file' }" >> "%OUT%" 2>&1
+
+echo   The report now includes that exit code and the tail of the log.
+echo.
+pause
+exit /b 0
+
+
+:report
+echo == Workspace diagnostics ==
+echo when: %DATE% %TIME%
+echo user: %USERNAME%
+echo host: %COMPUTERNAME%
+echo.
+
+echo -- the app --
+echo expected: %APP%
+if exist "%APP%" echo status:   PRESENT
+if not exist "%APP%" echo status:   MISSING
+echo.
+echo any copy anywhere under LOCALAPPDATA:
+dir /b /s "%LOCALAPPDATA%\harness-desktop.exe" 2>nul
+echo (end)
+echo.
+
+echo -- install directory, top level --
+dir /a "%LOCALAPPDATA%\Workspace" 2>&1
+echo.
+
+echo -- packaged daemon, top level --
+dir /a "%LOCALAPPDATA%\Workspace\daemon" 2>&1
+echo.
+
+echo -- bundled node runtime --
+if exist "%LOCALAPPDATA%\Workspace\daemon\runtime\node.exe" "%LOCALAPPDATA%\Workspace\daemon\runtime\node.exe" --version 2>&1
+if not exist "%LOCALAPPDATA%\Workspace\daemon\runtime\node.exe" echo node.exe MISSING from the packaged runtime
+echo.
+
+echo -- data directory --
+echo %DATA%
+dir /a "%DATA%" 2>&1
+echo.
+
+echo -- logs --
+dir /a "%DATA%\logs" 2>&1
+echo.
+powershell -NoProfile -Command "if (Test-Path \"$env:APPDATA\agent-harness\logs\daemon.log\") { Get-Content -Tail 120 -Path \"$env:APPDATA\agent-harness\logs\daemon.log\" } else { 'no daemon.log -- the daemon has never written one' }" 2>&1
+echo.
+
+echo -- start menu shortcut --
+dir /a "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Workspace.lnk" 2>&1
+echo.
+
+echo -- uninstall entry --
+reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall" /s /f "Workspace" 2>&1
+echo.
+
+echo -- how this machine handles .cmd --
+assoc .cmd 2>&1
+ftype cmdfile 2>&1
+echo.
+
+echo -- alternate data streams on the launchers (mark of the web) --
+dir /r "%~dp0*.cmd" 2>&1
+echo.
+
+echo -- toolchain --
+where node 2>&1
+node --version 2>&1
+where pnpm 2>&1
+pnpm --version 2>&1
+where cargo 2>&1
+echo.
+
+echo -- is anything already holding the daemon port --
+netstat -ano | findstr /c:":8787" 2>&1
+echo (end)
+exit /b 0
