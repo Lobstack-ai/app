@@ -38,12 +38,37 @@ export function isDesktopShell(): boolean {
  * degrades to "assume localhost" rather than to a blank window.
  */
 export async function daemonUrlFromShell(): Promise<string | null> {
+  return (await shellDaemonInfo())?.url ?? null;
+}
+
+export interface ShellDaemonInfo {
+  url: string;
+  /** Where the daemon writes its log. Null outside the desktop shell. */
+  logDir: string | null;
+}
+
+/**
+ * What the desktop shell knows about the daemon it started.
+ *
+ * The log directory matters in exactly the case where nothing else works: the
+ * daemon never came up, so there is no socket to ask and no bootstrap to read,
+ * and the window would otherwise say "can't reach the daemon" and stop. The
+ * shell can still answer, because it computed the path before it tried to
+ * spawn anything.
+ */
+export async function shellDaemonInfo(): Promise<ShellDaemonInfo | null> {
   const invoke = internals()?.invoke;
   if (typeof invoke !== 'function') return null;
   try {
-    const info = (await invoke('daemon_info')) as { url?: unknown } | null;
+    const info = (await invoke('daemon_info')) as
+      | { url?: unknown; log_dir?: unknown }
+      | null;
     const url = info && typeof info.url === 'string' ? info.url : null;
-    return url && /^wss?:\/\//.test(url) ? url : null;
+    if (!url || !/^wss?:\/\//.test(url)) return null;
+    return {
+      url,
+      logDir: info && typeof info.log_dir === 'string' ? info.log_dir : null,
+    };
   } catch {
     return null;
   }

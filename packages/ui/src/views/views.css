@@ -1249,3 +1249,72 @@
     margin-right: 0;
   }
 }
+
+/* ---------------------------------------------------------------- */
+/* The sign-in gate                                                  */
+/* ---------------------------------------------------------------- */
+
+/*
+ * What the engine actually said, quoted rather than paraphrased. "Not signed
+ * in" and "your token expired" and "this host is unreachable" are three
+ * different problems, and a generic message turns all of them into "broken".
+ */
+.gate__said {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin-bottom: var(--s-8);
+  padding: var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--warn-quiet);
+}
+
+.gate__said-label {
+  font-size: var(--t-sm);
+  color: var(--warn);
+}
+
+.gate__said-text {
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.gate__steps {
+  margin: 0;
+  padding-left: var(--s-5);
+  max-width: var(--measure);
+  color: var(--text-muted);
+  line-height: var(--lh-body);
+}
+
+.gate__steps li + li {
+  margin-top: var(--s-5);
+}
+
+.gate__steps strong {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+/* A command is something to copy, so it gets its own line and room to be
+   selected without catching the prose around it. */
+.gate__cmd {
+  display: block;
+  margin: var(--s-2) 0 0;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  color: var(--text);
+  user-select: all;
+  overflow-x: auto;
+}
+
+.gate__actions {
+  display: flex;
+  gap: var(--s-3);
+  margin: var(--s-8) 0 var(--s-6);
+}

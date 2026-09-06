@@ -99,9 +99,9 @@ Unsigned today. Two different problems:
 Start the certificate applications now regardless of what else is in flight —
 identity validation is the long pole and it blocks nothing else.
 
-### 3. First run, on a machine that has never seen this
+### 3. First run, on a machine that has never seen this — **mostly done**
 
-**Effort: 2–3 days.**
+**Was: 2–3 days.**
 
 Today the first run assumes your machine: a workspace on disk, a Copilot
 subscription, a terminal to read errors in. Needs to become a path a stranger
@@ -118,6 +118,24 @@ can walk:
   and no instruction at all for a stranger. See item 5.
 - **The empty workspace.** `FirstBot` exists. It should be walked end to end
   by somebody who has not read the README.
+
+**Done:**
+
+- A sign-in gate stands in front of the workspace whenever the engine reports
+  no credential. It names the Copilot subscription as a real precondition,
+  gives the two commands, quotes what the engine actually said (the difference
+  between "not signed in", "token expired" and "host unreachable" is the whole
+  value of that line), and offers a re-check that does not throw away the
+  session. The mock engine reports itself authenticated, so it never appears in
+  a demo.
+- The boot-failure screen no longer says "start the daemon" to somebody who has
+  no daemon to start. Inside the packaged app it says the workspace did not
+  start and names the log directory, which the Rust shell computes the same way
+  the daemon does — from `dataDirName`, not from Tauri's own app-data path, so
+  the two cannot drift.
+
+**Still open:** nobody has walked this on a genuinely clean machine with no
+Copilot subscription. The screens are right; the flow is untested by a stranger.
 
 ---
 
@@ -141,9 +159,9 @@ this is about whether it can be trusted when it does.
 Fix: `toolCallId` on `PermissionAsk`, plumbed through the adapter, and a test
 with two concurrent calls.
 
-### 5. A log file, and crash reporting
+### 5. A log file, and crash reporting — **log done, crash reporting open**
 
-**Effort: 1 day.**
+**Was: 1 day.**
 
 There are 15 `console.log`/`console.error` calls in the daemon and no logger.
 When the app misbehaves on someone else's machine there is nothing to send
@@ -156,6 +174,20 @@ you, and no way for you to learn it happened at all.
 - Crash reporting (Sentry or equivalent) in both the Rust shell and the
   daemon, **off by default with an explicit opt-in**, because the alternative
   is a product that quietly phones home about a user's private workspace.
+
+**Done:** JSON lines to `<dataDir>/logs/daemon.log`, rotated at 2 MB and capped
+at five files, path shown in Settings, every console call routed through it,
+uncaught exceptions and unhandled rejections captured before the process goes.
+Message bodies, instructions, memory and tool arguments are deliberately kept
+out.
+
+Writing it turned up a real hole: the redactor only knew *shapes* — a GitHub
+token, a JWT — so a Postgres password inside a connection string had nothing to
+match and would have been written in full. The vault now registers every value
+it stores or reads back and those are redacted literally as well.
+
+**Still open:** crash reporting. It needs an account and a DSN, which is your
+call to make, and wiring a vendor SDK before that decision would be guessing.
 
 ### 6. Auto-update
 

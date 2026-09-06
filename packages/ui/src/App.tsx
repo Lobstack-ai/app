@@ -13,10 +13,76 @@ import { Routines } from './views/Routines.js';
 import { Spend } from './views/Spend.js';
 import { Settings } from './views/Settings.js';
 import { FirstBot } from './views/FirstBot.js';
+import { NotSignedIn } from './views/NotSignedIn.js';
+import { shellDaemonInfo } from './lib/platform.js';
 import './App.css';
+
+/**
+ * Before the workspace exists.
+ *
+ * The failure copy used to be "Can't reach the daemon. Start it, then retry."
+ * -- an instruction only somebody with this repository checked out can follow.
+ * In a packaged app the daemon is started by the app itself, so if it is not
+ * running the user has nothing to start; what they need is the log file, which
+ * the shell can name even though nothing else came up.
+ */
+function Booting({ failed, onRetry }: { failed: boolean; onRetry: () => void }): JSX.Element {
+  const [logDir, setLogDir] = useState<string | null>(null);
+  const [inShell, setInShell] = useState(false);
+
+  useEffect(() => {
+    if (!failed) return;
+    void shellDaemonInfo().then((info) => {
+      setInShell(Boolean(info));
+      setLogDir(info?.logDir ?? null);
+    });
+  }, [failed]);
+
+  return (
+    <div className="app app--booting">
+      <div className="boot">
+        <span className="boot__mark" />
+        {failed ? (
+          <>
+            <p className="boot__text">
+              {inShell
+                ? 'The workspace did not start.'
+                : 'Can’t reach the workspace. Start the daemon, then retry.'}
+            </p>
+            {logDir ? (
+              <p className="boot__detail">
+                Whatever went wrong is written down here. Send us this folder and we can tell you
+                what happened.
+                <code className="boot__path">{logDir}</code>
+              </p>
+            ) : null}
+            <button type="button" className="btn" onClick={onRetry}>
+              Retry
+            </button>
+          </>
+        ) : (
+          <p className="boot__text">Connecting…</p>
+        )}
+      </div>
+      <Toasts />
+    </div>
+  );
+}
 
 function Centre(): JSX.Element {
   const state = useAppState();
+
+  /*
+   * No credential, no workspace.
+   *
+   * This sits in front of every view rather than beside them, because there is
+   * nothing useful to do here without a model: a bot you can open and message
+   * and watch fail is a worse first impression than a screen that says what is
+   * missing. The mock engine reports itself authenticated, so this never
+   * appears in a demo or a test.
+   */
+  if (state.auth && !state.auth.authenticated) return <NotSignedIn />;
+
   switch (state.view.kind) {
     case 'approvals':
       return <ApprovalInbox />;
@@ -99,26 +165,7 @@ export function App(): JSX.Element {
     return () => globalThis.removeEventListener('keydown', onKey);
   }, [actions]);
 
-  if (!state.ready) {
-    return (
-      <div className="app app--booting">
-        <div className="boot">
-          <span className="boot__mark" />
-          <p className="boot__text">
-            {state.status === 'failed'
-              ? 'Can’t reach the daemon. Start it, then retry.'
-              : 'Connecting…'}
-          </p>
-          {state.status === 'failed' ? (
-            <button type="button" className="btn" onClick={() => actions.transport.retry()}>
-              Retry
-            </button>
-          ) : null}
-        </div>
-        <Toasts />
-      </div>
-    );
-  }
+  if (!state.ready) return <Booting failed={state.status === 'failed'} onRetry={() => actions.transport.retry()} />;
 
   return (
     <div className={`app${navOpen ? ' is-nav-open' : ''}`}>

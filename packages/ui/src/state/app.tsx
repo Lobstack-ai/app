@@ -173,6 +173,15 @@ export class Actions {
     }
   }
 
+  /** Ask the daemon to look at the credential again. Drives the sign-in gate. */
+  async refreshAuth(): Promise<void> {
+    try {
+      this.store.setAuth(await this.transport.request('system.auth', {}));
+    } catch (err) {
+      this.#fail(err);
+    }
+  }
+
   /** The registry of connectors that can be added. Static; fetched once. */
   async refreshCatalog(): Promise<void> {
     if (this.store.getSnapshot().catalog.length > 0) return;

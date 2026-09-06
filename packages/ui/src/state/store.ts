@@ -297,6 +297,17 @@ export class Store {
     this.set({ spend });
   }
 
+  /**
+   * Re-read the credential without re-reading the whole workspace.
+   *
+   * The sign-in gate needs to be able to answer "have you signed in yet" on a
+   * button press, and a full bootstrap to answer that would throw away every
+   * open thread and scroll position on a screen the user has not left.
+   */
+  setAuth(auth: AppState['auth']): void {
+    this.set({ auth });
+  }
+
   setConnectors(connectors: Connector[]): void {
     this.set({ connectors });
   }

@@ -28,6 +28,9 @@ struct DaemonInfo {
     url: String,
     /// False when we attached to a daemon someone else started (`pnpm daemon`).
     spawned: bool,
+    /// Where the daemon writes its log, so a window that never connects can
+    /// name the file instead of telling the user to open a terminal.
+    log_dir: Option<String>,
 }
 
 const DAEMON_HOST: &str = "127.0.0.1";
@@ -36,11 +39,42 @@ const DAEMON_PORT: u16 = 8787;
 /// The UI asks for this on boot instead of hardcoding a URL, so a future
 /// remote runner is a config change rather than a code change.
 #[tauri::command]
-fn daemon_info(state: tauri::State<'_, DaemonProcess>) -> DaemonInfo {
+fn daemon_info(app: tauri::AppHandle, state: tauri::State<'_, DaemonProcess>) -> DaemonInfo {
     DaemonInfo {
         url: format!("ws://{DAEMON_HOST}:{DAEMON_PORT}"),
         spawned: state.0.lock().map(|g| g.is_some()).unwrap_or(false),
+        log_dir: log_dir(&app).map(|p| p.display().to_string()),
     }
+}
+
+/// The daemon's log directory, worked out the same way the daemon works it out.
+///
+/// The shell needs this for the case where the daemon never came up at all:
+/// there is no socket to ask, so the window would otherwise say "can't reach
+/// the daemon" and leave the user with nowhere to look. It cannot use Tauri's
+/// own app-data directory, which is keyed on the bundle identifier -- the
+/// daemon keys its directory on `dataDirName` from product.config.json, and two
+/// answers to "where is my data" is how one of them goes stale.
+fn log_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let config = app
+        .path()
+        .resource_dir()
+        .ok()?
+        .join("daemon")
+        .join("product.config.json");
+    let parsed: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(config).ok()?).ok()?;
+    let name = parsed.get("dataDirName")?.as_str()?;
+
+    let base = if cfg!(target_os = "windows") {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Application Support"))
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
+    }?;
+    Some(base.join(name).join("logs"))
 }
 
 fn port_is_open() -> bool {
