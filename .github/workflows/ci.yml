@@ -19,9 +19,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # No `version:` here on purpose. pnpm/action-setup errors with "Multiple
+      # versions of pnpm specified" when the input and package.json's
+      # `packageManager` field disagree about who decides — and it counts
+      # agreeing as disagreeing. package.json is the source of truth, and it is
+      # also what every developer's corepack reads, so pinning it twice was
+      # always going to be the copy that rots.
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
 
       - uses: actions/setup-node@v4
         with:

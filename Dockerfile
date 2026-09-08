@@ -49,6 +49,10 @@ RUN pnpm --filter @harness/ui build \
 # Note that `tsx` is a runtime dependency of the server and the browser package,
 # not a dev one: the container's entrypoint is `tsx src/main.ts`, so pruning it
 # away would produce an image that builds cleanly and dies on start.
+# pnpm 10 asks before removing a modules directory it did not create, and in a
+# build there is no TTY to answer on — ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY.
+# Answering it in advance is the whole fix; the prune itself was always correct.
+ENV npm_config_confirm_modules_purge=false
 RUN pnpm prune --prod
 
 # -------------------------------------------------------------- runtime ----
