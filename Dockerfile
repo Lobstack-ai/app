@@ -49,12 +49,20 @@ RUN pnpm --filter @harness/ui build \
 # Note that `tsx` is a runtime dependency of the server and the browser package,
 # not a dev one: the container's entrypoint is `tsx src/main.ts`, so pruning it
 # away would produce an image that builds cleanly and dies on start.
-# pnpm 10 asks before removing a modules directory it did not create, and in a
-# build there is no TTY to answer on — ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY.
-# Answering in advance is the whole fix; the prune itself was always correct.
-# It has to be passed as a config key: pnpm does not pick this one up from an
-# npm_config_* environment variable, which is what the first attempt tried.
-RUN pnpm prune --prod --config.confirm-modules-purge=false
+# No prune here, deliberately.
+#
+# `pnpm prune --prod` had never actually run — it aborted for want of a TTY, so
+# the image had never been built and nobody had seen what it does next. With
+# that unblocked it runs, and takes the workspace links with it: the daemon
+# starts and dies on "Cannot find package '@harness/runtime'". prune does not
+# understand that a workspace dependency resolved by link: is a production
+# dependency, so it removes the thing the server imports first.
+#
+# A smaller image is worth having, and `pnpm deploy --filter @harness/server
+# --prod` is the way to get one — it resolves the workspace graph properly and
+# writes a self-contained tree. That is a restructure of this file rather than a
+# line, and it wants testing against a real registry, so it is not being done
+# blind here. An image that works is worth more than an image that is small.
 
 # -------------------------------------------------------------- runtime ----
 FROM node:22-bookworm-slim AS runtime
