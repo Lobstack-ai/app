@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Workspace
+title Lob Bot
 
 rem Double-click this to start the installed app.
 rem
@@ -8,7 +8,12 @@ rem Written with CRLF line endings on purpose: cmd.exe seeks by byte offset
 rem when it resolves a label, and a batch file saved with Unix endings can
 rem jump to the wrong place. That is also why there is no GOTO below.
 
-set "APP=%LOCALAPPDATA%\Workspace\harness-desktop.exe"
+rem Two paths, because the product was renamed from "Workspace" to "Lob Bot".
+rem An install from before the rename is still where it was, so checking both
+rem keeps this working across the rebuild instead of falling through to the
+rem search below and reporting it was not where it should be.
+set "APP=%LOCALAPPDATA%\Lob Bot\harness-desktop.exe"
+if not exist "%APP%" set "APP=%LOCALAPPDATA%\Workspace\harness-desktop.exe"
 
 if exist "%APP%" start "" "%APP%"
 if exist "%APP%" exit /b 0
@@ -39,7 +44,7 @@ echo   Either the install did not finish, or it went somewhere unexpected.
 echo   Run "Diagnose.cmd" -- it writes down what it finds, including this --
 echo   or "Rebuild and install.cmd" and let the installer reach Finish.
 echo.
-echo   The app is also in your Start menu as "Workspace".
+echo   The app is also in your Start menu as "Lob Bot" ("Workspace" before the rename).
 echo.
 pause
 exit /b 1
