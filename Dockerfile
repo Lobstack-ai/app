@@ -51,9 +51,10 @@ RUN pnpm --filter @harness/ui build \
 # away would produce an image that builds cleanly and dies on start.
 # pnpm 10 asks before removing a modules directory it did not create, and in a
 # build there is no TTY to answer on — ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY.
-# Answering it in advance is the whole fix; the prune itself was always correct.
-ENV npm_config_confirm_modules_purge=false
-RUN pnpm prune --prod
+# Answering in advance is the whole fix; the prune itself was always correct.
+# It has to be passed as a config key: pnpm does not pick this one up from an
+# npm_config_* environment variable, which is what the first attempt tried.
+RUN pnpm prune --prod --config.confirm-modules-purge=false
 
 # -------------------------------------------------------------- runtime ----
 FROM node:22-bookworm-slim AS runtime

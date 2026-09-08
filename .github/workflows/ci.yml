@@ -32,24 +32,24 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      # better-sqlite3 compiles against this Node, and Chromium is needed by the
-      # browser package's tests, which drive a real page rather than a stub.
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends chromium-browser || \
-            sudo apt-get install -y --no-install-recommends chromium
-
       - run: pnpm install --frozen-lockfile
+
+      # The browser package's tests drive a real page, so they need a real
+      # browser. This used to install apt's chromium and point Playwright at it
+      # with PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH — which Playwright does not
+      # consult when it launches headless. Since 1.49 headless Chromium is a
+      # separate `chrome-headless-shell` binary that only `playwright install`
+      # puts on disk, so all 27 browser tests died looking for a path nothing
+      # had ever written to. Letting Playwright install the browser it wants is
+      # both shorter and the thing that works.
+      - name: Install the browser Playwright actually launches
+        run: pnpm --filter @harness/browser exec playwright install --with-deps chromium
 
       - name: Typecheck
         run: pnpm typecheck
 
       - name: Test
         run: pnpm test
-        env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-          PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: /usr/bin/chromium-browser
 
       - name: Build the client
         run: pnpm --filter @harness/ui build
