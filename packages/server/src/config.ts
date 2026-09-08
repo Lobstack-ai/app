@@ -39,7 +39,9 @@ export function resourceDir(): string | null {
   return dir && dir.trim() ? dir : null;
 }
 
-function loadProduct(): ProductConfig {
+/** Exported so a spawned child process can be told the data directory name;
+ *  it cannot read product.config.json itself. */
+export function loadProduct(): ProductConfig {
   const packaged = resourceDir();
   const candidates = [
     process.env.HARNESS_PRODUCT_CONFIG,
@@ -185,7 +187,22 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
   const uiDirRaw = pick('ui-dir', 'HARNESS_UI_DIR', '');
   const publicUrl = pick('public-url', 'HARNESS_PUBLIC_URL', '');
   const notifyWebhook = pick('notify-webhook', 'HARNESS_NOTIFY_WEBHOOK', '');
-  const engineRaw = pick('engine', 'HARNESS_ENGINE', 'mock');
+  /*
+   * The real engine is the default. The mock is opt-in.
+   *
+   * It was the other way round, and that is how someone installs the app, opens
+   * a bot, gets a reply, and only later notices the reply began "Mock engine,
+   * turn 1". A product whose default is a simulator is lying by omission: the
+   * window looks identical, the run succeeds, the cost line even shows a
+   * number. Nothing tells you no model was called.
+   *
+   * With `copilot` as the default, a machine without a credential gets the
+   * sign-in gate instead -- which is the truth, and is already built. Every
+   * test, script and CI path passes `--engine=mock` explicitly (there is a
+   * check in `pnpm verify` that keeps it that way), so nothing that used to run
+   * against the mock has quietly started spending money.
+   */
+  const engineRaw = pick('engine', 'HARNESS_ENGINE', 'copilot');
   if (engineRaw !== 'copilot' && engineRaw !== 'mock') {
     throw new Error(`Unknown engine "${engineRaw}". Use --engine=copilot or --engine=mock.`);
   }

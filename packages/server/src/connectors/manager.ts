@@ -5,7 +5,7 @@ import type { Connector, Id, McpServerSpec } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { SecretVault } from '../vault.js';
 import { catalogEntry } from './catalog.js';
-import { resourceDir } from '../config.js';
+import { loadProduct, resourceDir } from '../config.js';
 
 /**
  * Turns a stored connector row plus its vaulted secrets into the MCP server
@@ -176,6 +176,12 @@ const RECIPES: Record<string, Recipe> = {
           ...(process.env.HARNESS_BROWSER_EXECUTABLE
             ? { HARNESS_BROWSER_EXECUTABLE: process.env.HARNESS_BROWSER_EXECUTABLE }
             : {}),
+          // The browser server is a separate process and cannot read
+          // product.config.json, so it has to be told where our data lives.
+          // Without this it fell back to a hardcoded 'agent-harness', and a
+          // rename would have stranded every logged-in browser profile in a
+          // directory nothing points at any more.
+          HARNESS_DATA_DIR_NAME: loadProduct().dataDirName,
         },
       };
     },

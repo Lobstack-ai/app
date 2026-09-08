@@ -95,9 +95,15 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     sampleTools: ['list_channels', 'post_message', 'get_thread_replies', 'search_messages'],
   },
   {
+    // Labelled "Gmail and Calendar" until someone read the recipe: it runs
+    // @modelcontextprotocol/server-gdrive, which is Drive. Nothing here could
+    // ever have sent an email or made a calendar event, and the four sample
+    // tools named below were invented to match the wrong label. A catalogue
+    // that promises a capability the server does not have is worse than one
+    // that omits it — the user finds out after handing over OAuth credentials.
     kind: 'google',
-    label: 'Gmail and Calendar',
-    blurb: 'Read and send mail, read and create calendar events.',
+    label: 'Google Drive',
+    blurb: 'Search Drive and read the contents of files.',
     transport: 'stdio',
     fields: [
       {
@@ -106,10 +112,10 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         placeholder: '{"installed":{"client_id":"..."}}',
         secret: true,
         required: true,
-        help: 'From a Google Cloud project with the Gmail and Calendar APIs enabled.',
+        help: 'From a Google Cloud project with the Google Drive API enabled.',
       },
     ],
-    sampleTools: ['search_mail', 'send_mail', 'list_events', 'create_event'],
+    sampleTools: ['search', 'read_file'],
   },
   {
     kind: 'linear',

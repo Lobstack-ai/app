@@ -85,14 +85,33 @@ export function positionalArgs(argv: readonly string[] = process.argv.slice(2)):
  * this path is secret, but everything in it is: a Chromium profile is a
  * credential store, and it should be treated with the same care as the vault.
  */
+/** What shipped before the product had a name. Kept as the fallback so a
+ *  machine set up before a rename still finds its profiles. */
+const LEGACY_DATA_DIR_NAME = 'agent-harness';
+
+/**
+ * The data directory name, from the environment the daemon sets, falling back
+ * to the pre-branding name.
+ *
+ * This used to be the literal 'agent-harness' in all three platform branches,
+ * while the daemon keyed its own directory on `dataDirName` from
+ * product.config.json. Renaming that would have moved the workspace and left
+ * the browser profiles — which are credential stores holding live logged-in
+ * sessions — orphaned in a directory nothing pointed at any more.
+ */
+function dataDirName(): string {
+  return process.env.HARNESS_DATA_DIR_NAME?.trim() || LEGACY_DATA_DIR_NAME;
+}
+
 export function defaultProfileDir(profile: string, home = homedir()): string {
   const safe = profile.replace(/[^A-Za-z0-9._-]/g, '-') || 'default';
+  const name = dataDirName();
   const base =
     process.platform === 'win32'
-      ? join(process.env.APPDATA ?? join(home, 'AppData', 'Roaming'), 'agent-harness')
+      ? join(process.env.APPDATA ?? join(home, 'AppData', 'Roaming'), name)
       : process.platform === 'darwin'
-        ? join(home, 'Library', 'Application Support', 'agent-harness')
-        : join(process.env.XDG_DATA_HOME ?? join(home, '.local', 'share'), 'agent-harness');
+        ? join(home, 'Library', 'Application Support', name)
+        : join(process.env.XDG_DATA_HOME ?? join(home, '.local', 'share'), name);
   return join(base, 'browser-profiles', safe);
 }
 

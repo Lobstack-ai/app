@@ -103,17 +103,37 @@ fn data_root() -> Option<PathBuf> {
 /// daemon keys its directory on `dataDirName` from product.config.json, and two
 /// answers to "where is my data" is how one of them goes stale.
 fn log_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
-    let config = app
-        .path()
-        .resource_dir()
-        .ok()?
-        .join("daemon")
-        .join("product.config.json");
-    let parsed: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(config).ok()?).ok()?;
-    let name = parsed.get("dataDirName")?.as_str()?;
+    Some(data_root()?.join(data_dir_name(app)).join("logs"))
+}
 
-    let base = data_root()?;
-    Some(base.join(name).join("logs"))
+/// The one name every on-disk location is keyed on.
+///
+/// It has to come from product.config.json rather than a literal, and it has to
+/// come from there in EVERY place, which is the part that was wrong: log_dir
+/// read the config while the vault key and the legacy key file used the string
+/// "agent-harness" directly. Renaming `dataDirName` would therefore have moved
+/// the workspace database and the key file while the shell went on looking for
+/// the key under the old name, found nothing, and minted a fresh one --
+/// silently making every connector secret already stored undecryptable, on the
+/// first launch after the rename.
+///
+/// LEGACY_DATA_DIR_NAME is what shipped before branding. `adopt` below reads it
+/// so a machine that predates a rename keeps its vault.
+const LEGACY_DATA_DIR_NAME: &str = "agent-harness";
+
+fn data_dir_name(app: &tauri::AppHandle) -> String {
+    (|| {
+        let config = app
+            .path()
+            .resource_dir()
+            .ok()?
+            .join("daemon")
+            .join("product.config.json");
+        let parsed: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(config).ok()?).ok()?;
+        Some(parsed.get("dataDirName")?.as_str()?.to_string())
+    })()
+    .unwrap_or_else(|| LEGACY_DATA_DIR_NAME.to_string())
 }
 
 /// Whether this build has somewhere to look for updates.
@@ -163,11 +183,31 @@ fn wait_for_daemon(timeout: Duration) -> bool {
 /// `Stdio::from` consumes what it is given and both streams need one. Returning
 /// None means we could not open it, and inheriting -- which is nothing, in a
 /// GUI process -- is still better than refusing to start the daemon.
-fn daemon_output(app: &tauri::AppHandle) -> Option<(std::fs::File, std::fs::File)> {
+fn daemon_output(app: &tauri::AppHandle, command: &Command) -> Option<(std::fs::File, std::fs::File)> {
+    use std::io::Write as _;
+
     let dir = log_dir(app)?;
     std::fs::create_dir_all(&dir).ok()?;
     let path = dir.join("daemon-output.log");
-    let out = std::fs::File::create(&path).ok()?;
+    let mut out = std::fs::File::create(&path).ok()?;
+
+    /*
+     * Write down what we are about to run, before we run it.
+     *
+     * An evening went into an error that named neither the program nor its
+     * arguments. Three lines here would have answered it in a minute, and they
+     * cost nothing on a path that already opens the file.
+     */
+    let _ = writeln!(out, "--- spawning the daemon ---");
+    let _ = writeln!(out, "program : {:?}", command.get_program());
+    let _ = writeln!(
+        out,
+        "args    : {:?}",
+        command.get_args().collect::<Vec<_>>()
+    );
+    let _ = writeln!(out, "cwd     : {:?}", command.get_current_dir());
+    let _ = writeln!(out, "---");
+
     let err = out.try_clone().ok()?;
     Some((out, err))
 }
@@ -228,7 +268,7 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
      * writes once it is up. A daemon that dies before it can open that log
      * still lands here.
      */
-    let (out, err) = match daemon_output(app) {
+    let (out, err) = match daemon_output(app, &command) {
         Some((o, e)) => (Stdio::from(o), Stdio::from(e)),
         None => (Stdio::inherit(), Stdio::inherit()),
     };
@@ -280,10 +320,32 @@ fn packaged_daemon(app: &tauri::AppHandle) -> Option<Command> {
     }
 
     println!("[shell] starting the packaged daemon at {}", entry.display());
+
+    /*
+     * Run from the daemon's own directory and name the script, rather than
+     * handing over a full path.
+     *
+     * This is not tidiness. Passing the absolute path produced a daemon that
+     * died before it executed a line, with:
+     *
+     *     Error: EISDIR: illegal operation on a directory, lstat 'C:'
+     *         at resolveMainPath (node:internal/modules/run_main)
+     *
+     * Node's realpath checks the *root* of the main path before walking it,
+     * and it reports a bare `C:` only when the path is drive-relative --
+     * `C:Users\...` rather than `C:\Users\...`. Somewhere between here and
+     * the child's argv, the separator after the drive was being lost. The same
+     * node.exe and the same daemon.mjs started perfectly from a console.
+     *
+     * A bare filename plus a working directory has no separator to lose. Node
+     * resolves it against the cwd we set, which we already know is right
+     * because we just probed both files through it.
+     */
     let mut c = Command::new(&node);
-    c.arg(&entry);
+    c.current_dir(&resources);
+    c.arg("daemon.mjs");
     c.env("HARNESS_RESOURCES", &resources);
-    if let Some(key) = vault_key() {
+    if let Some(key) = vault_key(app) {
         c.env("HARNESS_VAULT_KEY", key);
     }
     // The bundle decides whether to start itself by comparing `import.meta.url`
@@ -320,14 +382,30 @@ fn packaged_daemon(app: &tauri::AppHandle) -> Option<Command> {
 /// exposure as the file it replaces and is not the attacker this defends
 /// against. What it defends against is a copied home directory, a backup, or a
 /// synced folder.
-fn vault_key() -> Option<String> {
+fn vault_key(app: &tauri::AppHandle) -> Option<String> {
     use base64::Engine as _;
 
-    let entry = keyring::Entry::new("agent-harness", "vault-key").ok()?;
+    let name = data_dir_name(app);
+    let entry = keyring::Entry::new(&name, "vault-key").ok()?;
 
     match entry.get_password() {
         Ok(existing) if !existing.trim().is_empty() => return Some(existing),
-        Err(keyring::Error::NoEntry) => {}
+        Err(keyring::Error::NoEntry) => {
+            // Nothing under the current name. A machine set up before a rename
+            // has it under the old one, and adopting it is the difference
+            // between keeping every configured connector and silently losing
+            // all of them.
+            if name != LEGACY_DATA_DIR_NAME {
+                if let Ok(legacy) = keyring::Entry::new(LEGACY_DATA_DIR_NAME, "vault-key") {
+                    if let Ok(found) = legacy.get_password() {
+                        if !found.trim().is_empty() {
+                            let _ = entry.set_password(&found);
+                            return Some(found);
+                        }
+                    }
+                }
+            }
+        }
         Err(err) => {
             // No secret service, a locked keychain, a denied prompt.
             eprintln!("[shell] credential store unavailable ({err}); the daemon will use its key file");
@@ -338,7 +416,7 @@ fn vault_key() -> Option<String> {
 
     // Nothing stored yet. Adopt the daemon's existing key if there is one, so
     // credentials configured before this change keep working.
-    let adopted = existing_key_file().and_then(|p| std::fs::read_to_string(p).ok());
+    let adopted = existing_key_file(app).and_then(|p| std::fs::read_to_string(p).ok());
     let key = match adopted {
         Some(text) if !text.trim().is_empty() => text.trim().to_string(),
         _ => {
@@ -356,10 +434,19 @@ fn vault_key() -> Option<String> {
 }
 
 /// The pre-keychain key file, if this machine has one.
-fn existing_key_file() -> Option<PathBuf> {
+///
+/// Checks the current data directory first and the pre-branding one second, for
+/// the same reason vault_key does: the file that protects a machine's secrets
+/// must be found wherever a previous version of this app left it.
+fn existing_key_file(app: &tauri::AppHandle) -> Option<PathBuf> {
     let base = data_root()?;
-    let file = base.join("agent-harness").join("vault.key");
-    file.exists().then_some(file)
+    let name = data_dir_name(app);
+    let current = base.join(&name).join("vault.key");
+    if current.exists() {
+        return Some(current);
+    }
+    let legacy = base.join(LEGACY_DATA_DIR_NAME).join("vault.key");
+    (name != LEGACY_DATA_DIR_NAME && legacy.exists()).then_some(legacy)
 }
 
 fn node_relative_path() -> PathBuf {
