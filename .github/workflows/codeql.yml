@@ -11,6 +11,24 @@ on:
 
 jobs:
   analyze:
+    # Code scanning has never been able to finish on this repository, and it is
+    # not the analysis that fails — CodeQL runs, produces javascript.sarif, and
+    # then dies uploading it with "Resource not accessible by integration",
+    # reported as "CodeQL job status was configuration error".
+    #
+    # Uploading code scanning results to a PRIVATE repository requires GitHub
+    # Advanced Security. It is free on public repositories and a paid add-on
+    # otherwise, so nothing in this file could have fixed it.
+    #
+    # Rather than leave a workflow that is red on every commit — which is how a
+    # team learns to stop reading red — this skips when it cannot possibly
+    # succeed. It starts working by itself the day the repository goes public,
+    # and `gh variable set ENABLE_CODEQL --body true` turns it on if Advanced
+    # Security is purchased first. Same approach as release.yml takes with the
+    # signing certificates it does not have yet.
+    if: >-
+      github.event.repository.private == false ||
+      vars.ENABLE_CODEQL == 'true'
     runs-on: ubuntu-latest
     permissions:
       security-events: write
