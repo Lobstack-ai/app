@@ -106,7 +106,10 @@ export interface ServerConfig {
   sessionDir: string;
   host: string;
   port: number;
-  engine: 'copilot' | 'mock';
+  engine: 'copilot' | 'lobstack' | 'mock';
+  /** Lobstack Gateway credentials. Only read when engine is 'lobstack'. */
+  lobstackApiKey: string;
+  lobstackBaseUrl: string;
   /** Where the agent is allowed to treat files as its working directory. */
   workDir: string;
   /**
@@ -211,9 +214,21 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
    * against the mock has quietly started spending money.
    */
   const engineRaw = pick('engine', 'HARNESS_ENGINE', 'copilot');
-  if (engineRaw !== 'copilot' && engineRaw !== 'mock') {
-    throw new Error(`Unknown engine "${engineRaw}". Use --engine=copilot or --engine=mock.`);
+  if (engineRaw !== 'copilot' && engineRaw !== 'lobstack' && engineRaw !== 'mock') {
+    throw new Error(
+      `Unknown engine "${engineRaw}". Use --engine=copilot, --engine=lobstack or --engine=mock.`,
+    );
   }
+
+  /*
+   * The Gateway key is read but never required here.
+   *
+   * A missing key must reach the sign-in screen, which says how to make one,
+   * rather than stopping the daemon from starting -- the same rule the engine
+   * itself follows. `auth()` reports it; `main.ts` carries on regardless.
+   */
+  const lobstackApiKey = pick('lobstack-key', 'LOBSTACK_API_KEY', '');
+  const lobstackBaseUrl = pick('lobstack-url', 'LOBSTACK_BASE_URL', 'https://lobstack.ai');
 
   mkdirSync(dataDir, { recursive: true });
   const sessionDir = join(dataDir, 'sessions');
@@ -230,6 +245,8 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
     host,
     port: Number(pick('port', 'HARNESS_PORT', '8787')),
     engine: engineRaw,
+    lobstackApiKey,
+    lobstackBaseUrl,
     workDir,
     token: process.env.HARNESS_TOKEN ?? loadToken(dataDir),
     uiDir: uiDirRaw ? resolve(uiDirRaw) : null,

@@ -16,7 +16,12 @@ import type { ApprovalKind, Id } from './domain.js';
 /* Configuration                                                       */
 /* ------------------------------------------------------------------ */
 
-export type RuntimeEngine = 'copilot' | 'mock';
+/**
+ * `lobstack` routes inference through the Lobstack Gateway, so every call is
+ * priced and metered by the platform this product belongs to. `copilot` is
+ * unchanged and remains the default.
+ */
+export type RuntimeEngine = 'copilot' | 'lobstack' | 'mock';
 
 export interface McpServerSpec {
   /** Stable name; becomes the `server` field on a tool call. */
@@ -116,16 +121,37 @@ export type PermissionDecision =
 /* Events                                                              */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Where a dollar figure came from, which decides how the UI is allowed to
+ * present it.
+ *
+ * These are not degrees of confidence in one number; they are three different
+ * kinds of number that happen to share a unit, and showing them identically is
+ * how the Spend view came to disagree with the bill:
+ *
+ *   `metered`    the seller's own charge for this exact request. Only the
+ *                Lobstack Gateway can produce one, because only the seller
+ *                knows the rate it actually applied.
+ *   `estimated`  our arithmetic over reported tokens and a published rate
+ *                card. Close, until the rate card moves or the model is one we
+ *                do not have a price for.
+ *   `unpriced`   tokens were spent and we cannot say what they cost. Distinct
+ *                from zero, which a UI renders as free.
+ */
+export type CostBasis = 'metered' | 'estimated' | 'unpriced';
+
 export interface UsageDelta {
   model: string;
   tokensIn: number;
   tokensOut: number;
   tokensCached: number;
   /**
-   * Cost in USD, computed by the adapter from published per-token rates.
-   * An estimate, and labelled as one everywhere it surfaces.
+   * Cost in USD. Read `costBasis` before displaying it: only `metered` is a
+   * charge, and `unpriced` means this zero is missing information rather than
+   * a free request.
    */
   costUsd: number;
+  costBasis: CostBasis;
   latencyMs: number;
 }
 

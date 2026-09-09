@@ -540,6 +540,14 @@ class SessionStream {
               usage.tokensOut,
               usage.tokensCached,
             ),
+            // Always an estimate here, and in a stronger sense than the word
+            // usually carries: Copilot bills a flat subscription and a quota of
+            // premium requests, so there is no per-token charge anywhere for
+            // this figure to be right or wrong about. It is what these tokens
+            // would cost at the providers' list rates — useful for comparing
+            // engines, and not a line on anybody's invoice. The Gateway is the
+            // only engine that can report `metered`.
+            costBasis: 'estimated' as const,
           },
         });
         return;

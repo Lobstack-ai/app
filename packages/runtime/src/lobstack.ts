@@ -1,0 +1,1043 @@
+/**
+ * The Lobstack Gateway adapter.
+ *
+ * The second real engine, and the one that makes this product part of its own
+ * company's stack. Copilot is unchanged and still the default; this is chosen
+ * by setting `engine: "lobstack"` and giving it a key.
+ *
+ * WHAT IT BUYS
+ *
+ * Lob Bot ran entirely on GitHub's subscription. Every token a bot spent was
+ * billed by GitHub, metered by GitHub, and invisible to the Console — the
+ * desktop product of an inference company never touched that company's
+ * inference. Through this adapter every request is an ordinary Gateway call, so
+ * it is priced, metered and visible in the Console the moment it happens, and
+ * the cost shown in the Spend view is the Gateway's own number rather than a
+ * local estimate from published rates.
+ *
+ * WHAT COPILOT GIVES FREE AND THIS FILE HAS TO WRITE
+ *
+ * The Copilot SDK is an agent runtime: it owns the loop, decides when a tool
+ * runs, and asks permission through a callback. The Gateway is an inference
+ * endpoint — it answers one request at a time and has no opinion about tools.
+ * So the loop lives here: send, read the stream, run whatever tools came back,
+ * append the results, send again, until the model stops asking. That loop, the
+ * approval gate in front of every non-read-only call, and the SSE parsing are
+ * the substance of this file.
+ *
+ * CONNECTORS
+ *
+ * Every connector in the catalogue is an MCP server, and the Copilot SDK
+ * spawns and supervises them itself — which is why this engine shipped with
+ * connectors disabled. `mcp.ts` is the client that was missing. A session now
+ * connects its servers on open, offers their tools to the model namespaced as
+ * `server__tool`, and gates each one on the server's own `readOnlyHint` rather
+ * than on its name.
+ *
+ * A connector that fails to start does not fail the session: the bot is told,
+ * in one line, which ones are unavailable and why, because a bot silently
+ * missing half its abilities is worse than one that says so.
+ */
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { McpPool, type McpTool } from './mcp.js';
+import {
+  MODEL_CATALOG,
+  newId,
+  type AgentRuntime,
+  type ApprovalKind,
+  type CostBasis,
+  type AuthStatus,
+  type LocalToolSpec,
+  type ModelDescriptor,
+  type PermissionAsk,
+  type PermissionDecision,
+  type RuntimeEvent,
+  type RuntimeEventHandler,
+  type RuntimeSession,
+  type StartSessionSpec,
+} from '@harness/core';
+
+/* ------------------------------------------------------------------ */
+/* Options                                                             */
+/* ------------------------------------------------------------------ */
+
+export interface LobstackRuntimeOptions {
+  /** `lsk_live_...`. Falls back to LOBSTACK_API_KEY. */
+  apiKey?: string;
+  /** Defaults to https://lobstack.ai, or LOBSTACK_BASE_URL. */
+  baseUrl?: string;
+  /** Where session transcripts are kept, so a thread survives a restart. */
+  persistDir?: string;
+  clientName?: string;
+  /** Stop a runaway loop. Each round trip is one model call. */
+  maxToolRounds?: number;
+  /** Test seam. */
+  fetchImpl?: typeof fetch;
+}
+
+const DEFAULT_BASE_URL = 'https://lobstack.ai';
+const DEFAULT_CLIENT_NAME = 'lob-bot';
+const DEFAULT_MAX_TOOL_ROUNDS = 12;
+
+/** Appended when a connector this session wanted could not be reached. */
+function unavailableNote(failed: { name: string; error?: string }[]): string {
+  const list = failed.map((f) => `${f.name} (${f.error ?? 'unavailable'})`).join('; ');
+  return (
+    `Note: these connectors did not start and their tools cannot be called: ${list}. ` +
+    'Say so plainly if a request needs one of them rather than guessing at the answer.'
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* HTTP                                                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * `fetch`, following redirects ourselves so the credential survives one.
+ *
+ * lobstack.ai 307s to www.lobstack.ai, and every standards-compliant client —
+ * Node's fetch included — drops the Authorization header when a redirect
+ * changes host. That is correct behaviour and it made the documented base URL
+ * unusable: the Gateway answered "missing credentials" to callers holding a
+ * perfectly good key.
+ *
+ * The domain should be fixed, and this still should not trust that it was. We
+ * know exactly who we are talking to, so re-attaching our own header to a
+ * redirect within lobstack.ai is safe in a way a general-purpose client can
+ * never assume. Anything pointing off our own domain is followed WITHOUT the
+ * credential, which is the rule that matters.
+ */
+async function fetchKeepingAuth(
+  f: typeof fetch,
+  url: string,
+  init: RequestInit & { headers: Record<string, string> },
+  hops = 3,
+): Promise<Response> {
+  let target = url;
+  for (let i = 0; i <= hops; i += 1) {
+    const res = await f(target, { ...init, redirect: 'manual' });
+    if (res.status < 300 || res.status > 399) return res;
+    const location = res.headers.get('location');
+    if (!location) return res;
+    const next = new URL(location, target);
+    const sameSite = hostsShareSite(new URL(target).hostname, next.hostname);
+    target = next.toString();
+    if (!sameSite) {
+      const { Authorization: _drop, ...safe } = init.headers;
+      return f(target, { ...init, headers: safe });
+    }
+  }
+  throw new Error(`too many redirects from ${url}`);
+}
+
+/** `lobstack.ai` and `www.lobstack.ai` are the same site; anything else is not. */
+function hostsShareSite(a: string, b: string): boolean {
+  const base = (h: string): string => h.split('.').slice(-2).join('.');
+  return a === b || base(a) === base(b);
+}
+
+/* ------------------------------------------------------------------ */
+/* Wire types                                                          */
+/* ------------------------------------------------------------------ */
+
+interface WireToolCall {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+}
+
+type WireMessage =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string | null; tool_calls?: WireToolCall[] }
+  | { role: 'tool'; tool_call_id: string; content: string };
+
+interface StreamChoiceDelta {
+  content?: string | null;
+  tool_calls?: {
+    index: number;
+    id?: string;
+    function?: { name?: string; arguments?: string };
+  }[];
+}
+
+/**
+ * The Lobstack extension on the trailing usage frame.
+ *
+ * `cost_usd` is what the org is charged for this request, computed by the party
+ * doing the charging. `null` is not zero: it means the Gateway could not price
+ * the model, and a client that renders it as $0.00 has written off a real
+ * charge.
+ */
+interface LobstackUsageExtension {
+  request_id?: string;
+  served_model?: string;
+  requested_model?: string;
+  routed?: boolean;
+  cost_usd?: number | null;
+  savings_usd?: number | null;
+  priced?: boolean;
+}
+
+/** One entry of the Gateway's OpenAI-compatible `/v1/models` listing. */
+interface GatewayModel {
+  id: string;
+  label?: string;
+  tier?: string;
+  price_per_mtok?: { input?: number; output?: number };
+}
+
+/**
+ * The Gateway names five tiers; the app's picker groups into three. Anything
+ * unrecognised lands in `balanced` rather than being hidden — a model we cannot
+ * classify is still a model the Gateway will serve.
+ */
+const TIER_MAP: Record<string, ModelDescriptor['tier']> = {
+  nano: 'light',
+  small: 'light',
+  standard: 'balanced',
+  premium: 'balanced',
+  flagship: 'heavy',
+};
+
+/**
+ * The Gateway's published rates, fetched once per runtime.
+ *
+ * The alternative — the rate card bundled in `@harness/core` — is six models
+ * against the thirty the Gateway serves, and its prices are a copy that drifts
+ * every time a provider reprices. It stays as the last resort for the Copilot
+ * engine, which has no seller to ask; on this engine the seller is one request
+ * away and is the only authority on its own prices.
+ */
+class RateCard {
+  private rates = new Map<string, { in: number; out: number }>();
+  private loading: Promise<void> | null = null;
+  /**
+   * One attempt per runtime, success or failure.
+   *
+   * Without this, a Gateway that does not publish prices is re-asked on every
+   * unpriced turn — and the turns that reach this path are exactly the ones
+   * where it will not answer, so the retry is guaranteed to be wasted.
+   */
+  private tried = false;
+
+  constructor(private readonly fetchModels: () => Promise<Response>) {}
+
+  /** Best-effort and never throws: a missing rate card costs a label, not a turn. */
+  async load(): Promise<void> {
+    if (this.tried) return this.loading ?? undefined;
+    this.tried = true;
+    this.loading ??= (async () => {
+      try {
+        const res = await this.fetchModels();
+        if (!res.ok) return;
+        const body = (await res.json()) as {
+          data?: { id?: string; price_per_mtok?: { input?: number; output?: number } }[];
+        };
+        for (const m of body.data ?? []) {
+          const i = m.price_per_mtok?.input;
+          const o = m.price_per_mtok?.output;
+          if (m.id && typeof i === 'number' && typeof o === 'number') {
+            this.rates.set(m.id, { in: i, out: o });
+          }
+        }
+      } catch {
+        /* offline, or an older Gateway that does not publish prices */
+      }
+    })();
+    await this.loading;
+  }
+
+  /** Null when we hold no rate for this model — never a zero standing in for one. */
+  price(model: string, tokensIn: number, tokensOut: number): number | null {
+    const r = this.rates.get(model);
+    if (!r) return null;
+    const usd = (tokensIn / 1_000_000) * r.in + (tokensOut / 1_000_000) * r.out;
+    return Math.round(usd * 100_000) / 100_000;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Persisted state                                                     */
+/* ------------------------------------------------------------------ */
+
+interface PendingAskState {
+  ask: PermissionAsk;
+  call: WireToolCall;
+}
+
+interface SessionState {
+  sessionId: string;
+  threadId: string;
+  botId: string;
+  model: string;
+  /** The full transcript, in the shape the Gateway wants it back. */
+  messages: WireMessage[];
+  sessionApprovals: ApprovalKind[];
+  pending: PendingAskState[];
+  turns: number;
+  updatedAt: string;
+}
+
+function freshState(sessionId: string, spec: StartSessionSpec): SessionState {
+  return {
+    sessionId,
+    threadId: spec.threadId,
+    botId: spec.botId,
+    model: spec.model,
+    messages: [],
+    sessionApprovals: [],
+    pending: [],
+    turns: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/** A file on disk is untrusted input, even one we wrote. */
+function parseState(raw: string, sessionId: string): SessionState | null {
+  try {
+    const v = JSON.parse(raw) as Partial<SessionState>;
+    if (!v || typeof v !== 'object') return null;
+    return {
+      sessionId,
+      threadId: typeof v.threadId === 'string' ? v.threadId : '',
+      botId: typeof v.botId === 'string' ? v.botId : '',
+      model: typeof v.model === 'string' ? v.model : 'auto',
+      messages: Array.isArray(v.messages) ? (v.messages as WireMessage[]) : [],
+      sessionApprovals: Array.isArray(v.sessionApprovals)
+        ? (v.sessionApprovals.filter((k) => typeof k === 'string') as ApprovalKind[])
+        : [],
+      pending: Array.isArray(v.pending) ? (v.pending as PendingAskState[]) : [],
+      turns: typeof v.turns === 'number' ? v.turns : 0,
+      updatedAt: typeof v.updatedAt === 'string' ? v.updatedAt : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function safeFileName(sessionId: string): string {
+  return `${sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Tools and approvals                                                 */
+/* ------------------------------------------------------------------ */
+
+function toWireTools(local: LocalToolSpec[], mcp: McpTool[]): unknown[] {
+  return [
+    ...local.map((t) => ({
+      type: 'function',
+      function: {
+        name: t.name,
+        description: t.description,
+        parameters: t.parameters ?? { type: 'object', properties: {} },
+      },
+    })),
+    ...mcp.map((t) => ({
+      type: 'function',
+      function: {
+        // Namespaced: two connectors may both expose `search`, and a collision
+        // would silently route one server's call to the other.
+        name: t.wireName,
+        description: t.description,
+        parameters: t.parameters,
+      },
+    })),
+  ];
+}
+
+/**
+ * Which approval a call needs.
+ *
+ * Taken from the tool's own `readOnly` flag, never inferred from its name — a
+ * tool called `list_files` can still delete one, and that rule is the whole
+ * reason this product exists. An unknown tool is treated as dangerous.
+ */
+function kindFor(tool: LocalToolSpec | undefined): ApprovalKind {
+  if (!tool) return 'other';
+  return tool.readOnly ? 'read' : 'custom_tool';
+}
+
+function prettyArgs(raw: string): { parsed: unknown; detail: string } {
+  try {
+    const parsed: unknown = JSON.parse(raw || '{}');
+    return { parsed, detail: JSON.stringify(parsed, null, 2) };
+  } catch {
+    return { parsed: null, detail: raw };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* The session                                                         */
+/* ------------------------------------------------------------------ */
+
+class LobstackSession implements RuntimeSession {
+  readonly sessionId: string;
+
+  private readonly handlers = new Set<RuntimeEventHandler>();
+  private readonly pendingDecisions = new Map<string, (d: PermissionDecision) => void>();
+  private replay: RuntimeEvent[] = [];
+  private delivered = false;
+  private queue: Promise<void> = Promise.resolve();
+  private cancelled = false;
+  private closed = false;
+  private controller: AbortController | null = null;
+
+  constructor(
+    private readonly state: SessionState,
+    private readonly spec: StartSessionSpec,
+    private readonly opts: Required<Pick<LobstackRuntimeOptions, 'baseUrl' | 'maxToolRounds'>> &
+      LobstackRuntimeOptions,
+    private readonly apiKey: string,
+    private readonly f: typeof fetch,
+    private readonly persist: (s: SessionState) => void,
+    private readonly mcp: McpPool,
+    private readonly rates: RateCard,
+  ) {
+    this.sessionId = state.sessionId;
+    this.state.model = spec.model;
+    this.state.threadId = spec.threadId;
+    this.state.botId = spec.botId;
+
+    // The system prompt is rebuilt from the newest spec every time, so a bot
+    // whose instructions changed takes effect on resume rather than replaying
+    // the prompt it was created with.
+    // Only failures are mentioned. A connector that started needs no comment —
+    // its tools are simply there, which is the whole point.
+    const failed = mcp.status().filter((s) => !s.connected);
+    const system =
+      failed.length > 0 ? `${spec.systemPrompt}\n\n${unavailableNote(failed)}` : spec.systemPrompt;
+    this.state.messages = [
+      { role: 'system', content: system },
+      ...this.state.messages.filter((m) => m.role !== 'system'),
+    ];
+
+    // Re-offer anything this session died holding, ahead of any new send.
+    if (state.pending.length > 0) {
+      this.queue = Promise.all(state.pending.map((p) => this.reoffer(p))).then(
+        () => undefined,
+        () => undefined,
+      );
+    }
+  }
+
+  on(handler: RuntimeEventHandler): () => void {
+    this.handlers.add(handler);
+    if (!this.delivered) {
+      this.delivered = true;
+      const buffered = this.replay;
+      this.replay = [];
+      for (const e of buffered) {
+        try {
+          handler(e);
+        } catch {
+          /* a broken subscriber must not take the session down */
+        }
+      }
+    }
+    return () => {
+      this.handlers.delete(handler);
+    };
+  }
+
+  send(prompt: string): Promise<void> {
+    const run = this.queue.then(() => this.runTurn(prompt));
+    this.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  decide(requestId: string, decision: PermissionDecision): void {
+    const resolve = this.pendingDecisions.get(requestId);
+    if (!resolve) return;
+    this.pendingDecisions.delete(requestId);
+    resolve(decision);
+  }
+
+  async interrupt(): Promise<void> {
+    this.cancelled = true;
+    this.controller?.abort();
+    this.releasePending();
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    this.cancelled = true;
+    this.controller?.abort();
+    this.releasePending();
+    this.handlers.clear();
+    this.persist(this.state);
+    // Every connector is a child process or an open socket. Not closing these
+    // is how a workspace ends the day with thirty orphaned `npx` processes.
+    await this.mcp.close();
+  }
+
+  /* -------------------------------------------------------------- */
+
+  private releasePending(): void {
+    for (const [id, resolve] of [...this.pendingDecisions]) {
+      this.pendingDecisions.delete(id);
+      resolve({ decision: 'no_user' });
+    }
+  }
+
+  private emit(event: RuntimeEvent): void {
+    if (!this.delivered) {
+      if (this.replay.length < 200) this.replay.push(event);
+      return;
+    }
+    for (const h of [...this.handlers]) {
+      try {
+        h(event);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  private save(): void {
+    this.state.updatedAt = new Date().toISOString();
+    this.persist(this.state);
+  }
+
+  /**
+   * One user turn: model call, tools, model call, until it stops asking.
+   *
+   * Every iteration is a billable Gateway request, which is the point — and
+   * also why `maxToolRounds` exists. A model that loops on a failing tool would
+   * otherwise spend until someone noticed.
+   */
+  private async runTurn(prompt: string): Promise<void> {
+    if (this.closed) return;
+    this.cancelled = false;
+    this.state.turns += 1;
+    this.state.messages.push({ role: 'user', content: prompt });
+    this.save();
+
+    try {
+      for (let round = 0; round < this.opts.maxToolRounds; round += 1) {
+        const result = await this.callModel();
+        if (this.cancelled) return this.finishEarly();
+
+        if (result.toolCalls.length === 0) {
+          this.state.messages.push({ role: 'assistant', content: result.text });
+          this.emit({ type: 'message', text: result.text });
+          this.save();
+          this.emit({ type: 'idle' });
+          return;
+        }
+
+        this.state.messages.push({
+          role: 'assistant',
+          content: result.text || null,
+          tool_calls: result.toolCalls,
+        });
+        this.save();
+
+        // In parallel, deliberately: two calls the model issued together should
+        // be approved together, not one after the other. That is also the case
+        // the approval card's own `args` field exists for.
+        await Promise.all(result.toolCalls.map((c) => this.runToolCall(c)));
+        if (this.cancelled) return this.finishEarly();
+      }
+
+      this.emit({
+        type: 'error',
+        message: `Stopped after ${this.opts.maxToolRounds} tool rounds without a final answer.`,
+      });
+    } catch (err) {
+      if (this.cancelled) return this.finishEarly();
+      this.emit({ type: 'error', message: describeError(err) });
+    }
+  }
+
+  private async finishEarly(): Promise<void> {
+    this.save();
+    this.emit({ type: 'idle' });
+  }
+
+  /** Approval gate, execution, and the tool result the next round reads. */
+  private async runToolCall(call: WireToolCall): Promise<void> {
+    const name = call.function.name;
+    const local = this.spec.localTools.find((t) => t.name === name);
+    const remote = local ? undefined : this.mcp.find(name);
+    const { parsed, detail } = prettyArgs(call.function.arguments);
+
+    this.emit({
+      type: 'tool_start',
+      toolCallId: call.id,
+      server: remote ? remote.server : 'local',
+      tool: remote ? remote.tool : name,
+      args: parsed,
+    });
+
+    // Read-only-ness comes from whoever owns the tool: the harness for a local
+    // one, the server's own annotation for a connector. Neither is inferred
+    // from the name, and an unannotated connector tool counts as a write.
+    const readOnly = local ? local.readOnly : (remote?.readOnly ?? false);
+    const kind: ApprovalKind = remote ? 'mcp' : kindFor(local);
+    const needsAsk = !readOnly && !this.state.sessionApprovals.includes(kind);
+
+    if (needsAsk) {
+      const ask: PermissionAsk = {
+        requestId: newId('apr'),
+        kind,
+        intention: remote ? `Run ${remote.tool} on ${remote.server}` : `Run ${name}`,
+        target: remote ? remote.tool : name,
+        detail,
+        readOnly,
+        canRememberForSession: true,
+        server: remote?.server ?? null,
+        args: parsed,
+      };
+      // Written before it is emitted, and synchronously: a process killed
+      // between the two would otherwise lose an approval the user can still see
+      // on screen, and resume would never re-offer it.
+      this.state.pending = [...this.state.pending, { ask, call }];
+      this.save();
+
+      const decision = await this.park(ask);
+      const cleared = this.settle(ask, decision);
+      if (!cleared) {
+        this.pushToolResult(call, 'Denied by the user.');
+        this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: 'denied' });
+        return;
+      }
+    }
+
+    if (remote) {
+      // The pool never throws: a connector failing mid-turn is a result the
+      // model can read and route around, not the end of the conversation.
+      const { ok, text } = await this.mcp.call(name, parsed);
+      this.pushToolResult(call, text);
+      this.emit({
+        type: 'tool_end',
+        toolCallId: call.id,
+        ok,
+        result: text,
+        ...(ok ? {} : { error: text }),
+      });
+      return;
+    }
+
+    if (!local) {
+      const msg = `No tool named ${name} is available.`;
+      this.pushToolResult(call, msg);
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: msg });
+      return;
+    }
+
+    try {
+      const out = await local.handler(parsed);
+      const text = typeof out === 'string' ? out : JSON.stringify(out ?? null);
+      this.pushToolResult(call, text);
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: true, result: out });
+    } catch (err) {
+      const msg = describeError(err);
+      this.pushToolResult(call, `Error: ${msg}`);
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: msg });
+    }
+  }
+
+  private pushToolResult(call: WireToolCall, content: string): void {
+    this.state.messages.push({ role: 'tool', tool_call_id: call.id, content });
+    this.save();
+  }
+
+  private park(ask: PermissionAsk): Promise<PermissionDecision> {
+    return new Promise<PermissionDecision>((resolve) => {
+      this.pendingDecisions.set(ask.requestId, resolve);
+      this.emit({ type: 'permission', ask });
+    });
+  }
+
+  /** Clear the stored ask, honour "remember", and say whether to proceed. */
+  private settle(ask: PermissionAsk, decision: PermissionDecision): boolean {
+    this.state.pending = this.state.pending.filter((p) => p.ask.requestId !== ask.requestId);
+    if (decision.decision === 'approve_for_session' && !this.state.sessionApprovals.includes(ask.kind)) {
+      this.state.sessionApprovals.push(ask.kind);
+    }
+    this.save();
+    return decision.decision === 'approve_once' || decision.decision === 'approve_for_session';
+  }
+
+  /** A call this session died holding: replay its start, re-offer the same id. */
+  private async reoffer(p: PendingAskState): Promise<void> {
+    const { parsed } = prettyArgs(p.call.function.arguments);
+    this.emit({
+      type: 'tool_start',
+      toolCallId: p.call.id,
+      server: 'local',
+      tool: p.call.function.name,
+      args: parsed,
+    });
+    const decision = await this.park(p.ask);
+    if (this.closed) return;
+    const cleared = this.settle(p.ask, decision);
+    const spec = this.spec.localTools.find((t) => t.name === p.call.function.name);
+
+    if (!cleared || !spec) {
+      this.pushToolResult(p.call, cleared ? 'Tool unavailable.' : 'Denied by the user.');
+      this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: 'denied' });
+    } else {
+      try {
+        const out = await spec.handler(parsed);
+        this.pushToolResult(p.call, typeof out === 'string' ? out : JSON.stringify(out ?? null));
+        this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: true, result: out });
+      } catch (err) {
+        this.pushToolResult(p.call, `Error: ${describeError(err)}`);
+        this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: describeError(err) });
+      }
+    }
+
+    // Finish the turn the crash interrupted: the model still owes an answer.
+    try {
+      const result = await this.callModel();
+      this.state.messages.push({ role: 'assistant', content: result.text });
+      this.emit({ type: 'message', text: result.text });
+      this.save();
+      this.emit({ type: 'idle' });
+    } catch (err) {
+      this.emit({ type: 'error', message: describeError(err) });
+    }
+  }
+
+  /* -------------------------------------------------------------- */
+
+  /**
+   * One streamed model call.
+   *
+   * Emits text deltas as they arrive and a `usage` event at the end.
+   *
+   * The cost comes from the Gateway, not from us. This adapter used to read
+   * `x-lobstack-cost-usd`, which does not exist on a streamed response — the
+   * headers are written before the provider has reported a token — so every
+   * turn silently fell through to the local rate card. That card carries six
+   * models; the Gateway serves thirty. Anything the router sent elsewhere
+   * priced at exactly $0.00 next to a real charge on the bill.
+   *
+   * So the order is: the metered figure on the trailing frame, then the
+   * Gateway's own published rates for the model it actually served, then
+   * nothing at all — reported as `unpriced` rather than as zero, because a UI
+   * renders zero as free.
+   */
+  /**
+   * What this turn cost, and how much that figure can be trusted.
+   *
+   * Three sources in order of authority, and the order matters more than the
+   * arithmetic: the Gateway's own metered charge, then the Gateway's published
+   * rate for the model it served, then nothing. There is deliberately no fourth
+   * step to the bundled catalogue — falling through to a stale local rate card
+   * is exactly how this adapter came to print $0.00 for billed requests, and a
+   * number that is confidently wrong is worse than an absent one.
+   */
+  private async priceTurn(
+    metered: LobstackUsageExtension | null,
+    servedModel: string,
+    tokensIn: number,
+    tokensOut: number,
+  ): Promise<{ costUsd: number; basis: CostBasis }> {
+    if (metered && typeof metered.cost_usd === 'number') {
+      return { costUsd: metered.cost_usd, basis: 'metered' };
+    }
+    // Only now, and only once per runtime: a current Gateway meters every
+    // stream, so the card is a fallback for an older one and costs nothing in
+    // the normal case. Fetching it at session start would put a round trip in
+    // front of every thread to answer a question most threads never ask.
+    await this.rates.load();
+    const fromCard = this.rates.price(servedModel, tokensIn, tokensOut);
+    if (fromCard !== null) return { costUsd: fromCard, basis: 'estimated' };
+    // Tokens were spent and we cannot say what they cost. Zero carries the
+    // right arithmetic for a running total and the wrong meaning on its own,
+    // which is what `unpriced` is for.
+    return { costUsd: 0, basis: 'unpriced' };
+  }
+
+  private async callModel(): Promise<{ text: string; toolCalls: WireToolCall[] }> {
+    const started = Date.now();
+    this.controller = new AbortController();
+
+    const body: Record<string, unknown> = {
+      model: this.state.model,
+      messages: this.state.messages,
+      stream: true,
+      stream_options: { include_usage: true },
+    };
+    const tools = toWireTools(this.spec.localTools, this.mcp.tools());
+    if (tools.length > 0) body.tools = tools;
+
+    const res = await fetchKeepingAuth(this.f, `${this.opts.baseUrl}/api/gateway/v1/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+        'Content-Type': 'application/json',
+        'x-lobstack-client': this.opts.clientName ?? DEFAULT_CLIENT_NAME,
+      },
+      body: JSON.stringify(body),
+      signal: this.controller.signal,
+    });
+
+    if (!res.ok || !res.body) {
+      throw new Error(await gatewayError(res));
+    }
+
+    let text = '';
+    const calls = new Map<number, WireToolCall>();
+    let usage: { prompt_tokens?: number; completion_tokens?: number } | null = null;
+    let servedModel = this.state.model;
+    let metered: LobstackUsageExtension | null = null;
+
+    for await (const event of sseEvents(res.body)) {
+      if (event === '[DONE]') break;
+      let frame: {
+        choices?: { delta?: StreamChoiceDelta }[];
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+        model?: string;
+        x_lobstack?: LobstackUsageExtension;
+      };
+      try {
+        frame = JSON.parse(event);
+      } catch {
+        continue; // A partial frame is not worth killing a turn over.
+      }
+      if (frame.model) servedModel = frame.model;
+      if (frame.usage) usage = frame.usage;
+      if (frame.x_lobstack) metered = frame.x_lobstack;
+
+      const delta = frame.choices?.[0]?.delta;
+      if (!delta) continue;
+
+      if (typeof delta.content === 'string' && delta.content.length > 0) {
+        text += delta.content;
+        this.emit({ type: 'text_delta', text: delta.content });
+      }
+
+      // Tool calls arrive in fragments keyed by index, with the name in the
+      // first and the arguments spread across many.
+      for (const tc of delta.tool_calls ?? []) {
+        const existing = calls.get(tc.index) ?? {
+          id: tc.id ?? newId('tc'),
+          type: 'function' as const,
+          function: { name: '', arguments: '' },
+        };
+        if (tc.id) existing.id = tc.id;
+        if (tc.function?.name) existing.function.name = tc.function.name;
+        if (tc.function?.arguments) existing.function.arguments += tc.function.arguments;
+        calls.set(tc.index, existing);
+      }
+    }
+
+    const tokensIn = usage?.prompt_tokens ?? 0;
+    const tokensOut = usage?.completion_tokens ?? 0;
+    const priced = await this.priceTurn(metered, servedModel, tokensIn, tokensOut);
+    this.emit({
+      type: 'usage',
+      usage: {
+        model: servedModel,
+        tokensIn,
+        tokensOut,
+        // The Gateway does not report a cache split. Claiming zero cached is
+        // the safe direction: it prices every input token at the fresh rate,
+        // so an estimate here runs high rather than under.
+        tokensCached: 0,
+        costUsd: priced.costUsd,
+        costBasis: priced.basis,
+        latencyMs: Date.now() - started,
+      },
+    });
+
+    return { text, toolCalls: [...calls.values()] };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* SSE                                                                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Yield `data:` payloads from an SSE body.
+ *
+ * Buffered across chunk boundaries on purpose: a network chunk lands wherever
+ * TCP decides, and a boundary inside a JSON object silently drops tokens if you
+ * parse per chunk. That is the bug the Gateway's own check script was written
+ * for; the same one applies to whoever reads it.
+ */
+async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  const reader = body.getReader();
+  let buffer = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let nl = buffer.indexOf('\n');
+      while (nl !== -1) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (line.startsWith('data:')) yield line.slice(5).trim();
+        nl = buffer.indexOf('\n');
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Errors                                                              */
+/* ------------------------------------------------------------------ */
+
+function describeError(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  return typeof err === 'string' ? err : JSON.stringify(err);
+}
+
+/** The Gateway's error shape, with its request id — which support will ask for. */
+async function gatewayError(res: Response): Promise<string> {
+  const requestId = res.headers.get('x-lobstack-request-id');
+  let detail = '';
+  try {
+    const body = (await res.json()) as { error?: { message?: string } };
+    detail = body?.error?.message ?? '';
+  } catch {
+    detail = await res.text().catch(() => '');
+  }
+  const base = detail || `HTTP ${res.status}`;
+  return requestId ? `${base} (request ${requestId})` : base;
+}
+
+/* ------------------------------------------------------------------ */
+/* The runtime                                                         */
+/* ------------------------------------------------------------------ */
+
+export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentRuntime {
+  const apiKey = opts.apiKey ?? process.env.LOBSTACK_API_KEY ?? '';
+  const baseUrl = (opts.baseUrl ?? process.env.LOBSTACK_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
+  const maxToolRounds = opts.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
+  const f = opts.fetchImpl ?? fetch;
+  const dir = opts.persistDir;
+  const resolved = { ...opts, baseUrl, maxToolRounds };
+
+  function persist(state: SessionState): void {
+    if (!dir) return;
+    try {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, safeFileName(state.sessionId)), JSON.stringify(state, null, 2));
+    } catch {
+      // Losing resume is bad; taking the turn down with it is worse.
+    }
+  }
+
+  async function load(sessionId: string): Promise<SessionState | null> {
+    if (!dir) return null;
+    try {
+      return parseState(await readFile(join(dir, safeFileName(sessionId)), 'utf8'), sessionId);
+    } catch {
+      return null;
+    }
+  }
+
+  // One card per runtime, warmed on the first session and reused after: the
+  // Gateway's prices do not change inside a session, and a per-turn fetch would
+  // put a network round trip in front of every usage event.
+  const rates = new RateCard(() => listModels());
+
+  async function listModels(): Promise<Response> {
+    return fetchKeepingAuth(f, `${baseUrl}/api/gateway/v1/models`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'x-lobstack-client': opts.clientName ?? DEFAULT_CLIENT_NAME,
+      },
+    });
+  }
+
+  return {
+    engine: 'lobstack',
+
+    // Nothing to connect to: the Gateway is a request away and holds no
+    // session. Deliberately does NOT verify the key — a bad one must reach the
+    // sign-in screen through auth(), not stop the daemon from starting.
+    async start(): Promise<void> {},
+    async stop(): Promise<void> {},
+
+    async auth(): Promise<AuthStatus> {
+      if (!apiKey) {
+        return {
+          authenticated: false,
+          method: 'none',
+          detail: 'No Lobstack API key. Create one in the Console under API keys and set LOBSTACK_API_KEY.',
+        };
+      }
+      try {
+        const res = await listModels();
+        if (res.ok) {
+          return { authenticated: true, method: 'byok', detail: `Signed in to Lobstack Gateway at ${baseUrl}` };
+        }
+        return { authenticated: false, method: 'none', detail: await gatewayError(res) };
+      } catch (err) {
+        return { authenticated: false, method: 'none', detail: describeError(err) };
+      }
+    },
+
+    async models(): Promise<ModelDescriptor[]> {
+      try {
+        const res = await listModels();
+        if (!res.ok) return MODEL_CATALOG;
+        const body = (await res.json()) as { data?: Partial<GatewayModel>[] };
+        if ((body.data ?? []).length === 0) return MODEL_CATALOG;
+        // The Gateway is the authority on what it will accept; the local
+        // catalogue is the authority on price. Anything it serves that we
+        // cannot price is still offered, at zero, rather than hidden — an
+        // unpriced model is a reporting gap, not a reason to refuse the model.
+        return (body.data ?? [])
+          .filter((m): m is GatewayModel => typeof m.id === 'string')
+          .map((m) => {
+            const known = MODEL_CATALOG.find((c) => c.id === m.id);
+            const input = m.price_per_mtok?.input;
+            const output = m.price_per_mtok?.output;
+            return {
+              id: m.id,
+              name: m.label ?? known?.name ?? m.id,
+              tier: TIER_MAP[m.tier ?? ''] ?? known?.tier ?? 'balanced',
+              // The Gateway's price wins over ours for the same model. When
+              // the two disagree it is our copy that is stale, and ours is the
+              // one the user is reading.
+              inputUsdPerMTok: input ?? known?.inputUsdPerMTok ?? 0,
+              outputUsdPerMTok: output ?? known?.outputUsdPerMTok ?? 0,
+              // Not published per model. A tenth of input is the industry
+              // convention and what our own catalogue assumes.
+              cachedInputUsdPerMTok: input !== undefined ? input / 10 : known?.cachedInputUsdPerMTok ?? 0,
+            };
+          });
+      } catch {
+        return MODEL_CATALOG;
+      }
+    },
+
+    async startSession(spec: StartSessionSpec): Promise<RuntimeSession> {
+      // Prefixed like the mock's, and not a harness domain id: the session id
+      // belongs to the engine, and IdPrefix is the vocabulary of the product.
+      const state = freshState(`lsk_${newId('run').slice(4)}`, spec);
+      persist(state);
+      // Per session, not per runtime: a connector subprocess holds the
+      // credentials of whoever opened the thread, and two bots must not share
+      // one.
+      const mcp = await McpPool.connect(spec.mcpServers);
+      return new LobstackSession(state, spec, resolved, apiKey, f, persist, mcp, rates);
+    },
+
+    async resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
+      const state = (await load(sessionId)) ?? freshState(sessionId, spec);
+      const mcp = await McpPool.connect(spec.mcpServers);
+      return new LobstackSession(state, spec, resolved, apiKey, f, persist, mcp, rates);
+    },
+  };
+}

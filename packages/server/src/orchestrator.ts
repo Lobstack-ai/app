@@ -700,12 +700,20 @@ export class Orchestrator {
 
       case 'usage': {
         const u = event.usage;
+        // The adapter has already decided what this cost and how it knows.
+        // Re-deriving it here from the bundled rate card is what produced two
+        // different numbers for one request; the local estimate is now only a
+        // fallback for an adapter old enough not to say.
         const cost =
-          u.costUsd || estimateCostUsd(u.model, u.tokensIn, u.tokensOut, u.tokensCached);
+          u.costBasis === undefined
+            ? u.costUsd || estimateCostUsd(u.model, u.tokensIn, u.tokensOut, u.tokensCached)
+            : u.costUsd;
         const step = this.store.steps.create({
           runId: active.runId,
           kind: 'think',
-          summary: 'Model call',
+          // Named in the trace so a zero that means "we could not price this"
+          // is not read as a turn that was free.
+          summary: u.costBasis === 'unpriced' ? 'Model call (cost unknown)' : 'Model call',
           model: u.model,
         });
         const completed = this.store.steps.complete(step.id, {
