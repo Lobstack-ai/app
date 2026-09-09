@@ -339,6 +339,40 @@ async function phaseShell() {
     'it still says something when the daemon said nothing',
     /never got far enough/.test(app),
   );
+
+  /*
+   * The engine default, and the guard that comes with it.
+   *
+   * The product ships pointed at the real engine: a default of `mock` means a
+   * fresh install answers you convincingly without calling a model, and the
+   * only clue is the words "Mock engine" inside the reply. But flipping the
+   * default puts real money behind anything that forgets to ask for the mock --
+   * so every automated path has to say so explicitly, and this is what keeps
+   * that true.
+   */
+  const cfg = readFileSync(join(ROOT, 'packages/server/src/config.ts'), 'utf8');
+  record(
+    'the daemon defaults to the real engine',
+    /pick\('engine', 'HARNESS_ENGINE', 'copilot'\)/.test(cfg),
+    'a default of mock is a product that fakes its answers',
+  );
+
+  const mustAskForMock = [
+    ['scripts/verify.mjs', '--engine=mock'],
+    ['scripts/record-flows.mjs', '--engine=mock'],
+    ['scripts/shoot-controls.mjs', '--engine=mock'],
+    ['packages/server/src/harness.test.ts', '--engine=mock'],
+    ['.github/workflows/ci.yml', 'HARNESS_ENGINE=mock'],
+  ];
+  for (const [file, needle] of mustAskForMock) {
+    let ok = false;
+    try {
+      ok = readFileSync(join(ROOT, file), 'utf8').includes(needle);
+    } catch {
+      ok = false;
+    }
+    record(`${file} asks for the mock explicitly`, ok, ok ? '' : `missing ${needle}`);
+  }
 }
 
 async function phasePackaged() {

@@ -15,13 +15,22 @@ The installed app is at `%LOCALAPPDATA%\Workspace\`. It is standalone: the
 daemon, a Node runtime and the one native module are inside it, so it keeps
 working if you move or delete `harness\`.
 
-## The other three
+## The other five
 
 | | What it does |
 | --- | --- |
 | **Diagnose.cmd** | Run this when something will not start. Writes what it finds to `Claude outputs\diagnostics.txt`, then starts the app in the foreground so a crash shows an exit code instead of vanishing. Read the file before you send it anywhere; it does not leave your machine on its own. |
-| **Try it in a browser.cmd** | The same product in a browser tab, running from the source in `harness\` rather than the installed app. Picks up code changes with no rebuild, and prints daemon errors the desktop app swallows. About two minutes. |
+| **Run the daemon.cmd** | Runs the daemon that ships inside the installed app, in a console, with nothing hiding its output. Close the app first. If it stays up, the app will attach to it rather than starting a second one — so this doubles as a way in. |
+| **Try it in a browser.cmd** | The same product in a browser tab, running from the source in `harness\` rather than the installed app. Picks up code changes with no rebuild. About two minutes. |
 | **Rebuild and install.cmd** | Rebuilds the desktop app from source and reinstalls it. Run it after a change you want in the installed app. Minutes now that Rust is cached. |
+| **Clean rebuild.cmd** | The nuclear option. Deletes node_modules, the Rust target, the client bundle and the packaged daemon, then rebuilds all of it and reinstalls. 15-25 minutes. It also writes down every node/npm/npx/pnpm on your PATH, with the text of each launcher script, before touching anything. |
+
+Every one of them writes a transcript into `Claude outputs\` — `build-log.txt`,
+`clean-rebuild-log.txt`, `web-log.txt`, `dev-log.txt`, `daemon-output.txt`,
+`diagnostics.txt`. That is
+deliberate: a console someone is looking at should be identifiable from the
+folder, rather than from what it happens to say. An error pasted out of a stale
+window cost most of an evening once.
 
 ## Where things are
 
@@ -47,9 +56,9 @@ In order:
    problem, not the app.
 2. **`Diagnose.cmd`.** It answers most of this page's questions in one pass and
    leaves the answer in a file.
-3. **`Try it in a browser.cmd`.** Same daemon, same client, but the output is
-   printed where you can read it.
-4. **The log**, below.
+3. **`Run the daemon.cmd`.** If the window opens but never connects, this is the
+   daemon on its own, printing everything.
+4. **`Try it in a browser.cmd`.** Same daemon, same client, from source.
 
 ## When something goes wrong
 

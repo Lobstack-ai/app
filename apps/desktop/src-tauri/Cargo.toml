@@ -21,6 +21,10 @@ tauri-plugin-updater = "2"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 base64 = "0.23.1"
 getrandom = "0.3.4"
+# Strips Windows' `\\?\` extended-length prefix from the resource directory.
+# Already in the lock file via tauri; see `resource_dir` in src/lib.rs for what
+# leaving the prefix in place cost.
+dunce = "1"
 
 # Only for the "it could not start" message box. A GUI binary that fails
 # before its window exists has no console to print to, and an exit code is

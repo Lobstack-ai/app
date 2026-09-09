@@ -17,7 +17,10 @@ rem app in another window and it will connect to this one.
 rem
 rem Close the app first, or the port is already taken.
 
-set "D=%LOCALAPPDATA%\Workspace\daemon"
+rem Named after tauri.conf.json's productName; the old name is still
+rem checked so a pre-rename install keeps working.
+set "D=%LOCALAPPDATA%\Lob Bot\daemon"
+if not exist "%D%" set "D=%LOCALAPPDATA%\Workspace\daemon"
 set "OUT=%~dp0Claude outputs\daemon-output.txt"
 
 if not exist "%~dp0Claude outputs" mkdir "%~dp0Claude outputs"

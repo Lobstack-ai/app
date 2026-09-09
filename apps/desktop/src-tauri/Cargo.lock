@@ -1281,6 +1281,7 @@ name = "harness-desktop"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "dunce",
  "getrandom 0.3.4",
  "keyring",
  "serde",
@@ -1289,6 +1290,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-shell",
  "tauri-plugin-updater",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
