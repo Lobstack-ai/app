@@ -121,12 +121,36 @@ fn log_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
 /// so a machine that predates a rename keeps its vault.
 const LEGACY_DATA_DIR_NAME: &str = "agent-harness";
 
+/// The resource directory, spelled the way the rest of Windows spells it.
+///
+/// Tauri returns the extended-length form -- `\\?\C:\Users\...`. It is a valid
+/// path to the Win32 API and a valid path to Rust, and it is a trap for
+/// everything downstream: it goes into the child's argv, into its environment,
+/// into `lpCurrentDirectory`, and each of those is parsed by something with its
+/// own idea of what a drive letter looks like.
+///
+/// It cost a week. The packaged daemon died before executing a line with
+///
+///     Error: EISDIR: illegal operation on a directory, lstat 'C:'
+///         at resolveMainPath (node:internal/modules/run_main)
+///
+/// which is Node reporting a *drive-relative* main path -- `C:Users\...` rather
+/// than `C:\Users\...`. The same node.exe ran the same daemon.mjs perfectly from
+/// a console, because a console hands it the ordinary spelling. `current_dir`
+/// is the worse half of the same problem: it is the one Win32 path that is
+/// still MAX_PATH-bound and does not reliably accept the prefix at all.
+///
+/// So it is stripped once, here, and nothing below this line ever sees it.
+/// `dunce::simplified` returns the plain form when one exists and the original
+/// otherwise, and is a no-op on every other platform.
+fn resource_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let dir = app.path().resource_dir().ok()?;
+    Some(dunce::simplified(&dir).to_path_buf())
+}
+
 fn data_dir_name(app: &tauri::AppHandle) -> String {
     (|| {
-        let config = app
-            .path()
-            .resource_dir()
-            .ok()?
+        let config = resource_dir(app)?
             .join("daemon")
             .join("product.config.json");
         let parsed: serde_json::Value =
@@ -312,7 +336,7 @@ fn packaged_daemon(app: &tauri::AppHandle) -> Option<Command> {
         return None;
     }
 
-    let resources = app.path().resource_dir().ok()?.join("daemon");
+    let resources = resource_dir(app)?.join("daemon");
     let entry = resources.join("daemon.mjs");
     let node = resources.join(node_relative_path());
     if !entry.exists() || !node.exists() {
@@ -322,24 +346,13 @@ fn packaged_daemon(app: &tauri::AppHandle) -> Option<Command> {
     println!("[shell] starting the packaged daemon at {}", entry.display());
 
     /*
-     * Run from the daemon's own directory and name the script, rather than
-     * handing over a full path.
+     * Run from the daemon's own directory and name the script.
      *
-     * This is not tidiness. Passing the absolute path produced a daemon that
-     * died before it executed a line, with:
-     *
-     *     Error: EISDIR: illegal operation on a directory, lstat 'C:'
-     *         at resolveMainPath (node:internal/modules/run_main)
-     *
-     * Node's realpath checks the *root* of the main path before walking it,
-     * and it reports a bare `C:` only when the path is drive-relative --
-     * `C:Users\...` rather than `C:\Users\...`. Somewhere between here and
-     * the child's argv, the separator after the drive was being lost. The same
-     * node.exe and the same daemon.mjs started perfectly from a console.
-     *
-     * A bare filename plus a working directory has no separator to lose. Node
-     * resolves it against the cwd we set, which we already know is right
-     * because we just probed both files through it.
+     * The EISDIR crash this used to work around is fixed at its source now --
+     * see `resource_dir` above, which strips the `\\?\` prefix that was
+     * mangling the drive letter. This shape is kept anyway, on its own merits:
+     * a daemon should run from its own directory, and a bare filename is one
+     * fewer path spelling to get wrong.
      */
     let mut c = Command::new(&node);
     c.current_dir(&resources);
@@ -463,7 +476,7 @@ fn node_relative_path() -> PathBuf {
 /// other way to find the source it needs to run the daemon from. Absent in a
 /// `tauri dev` run, where the working directory is already the workspace.
 fn workspace_root(app: &tauri::AppHandle) -> Option<PathBuf> {
-    let file = app.path().resource_dir().ok()?.join("workspace.json");
+    let file = resource_dir(app)?.join("workspace.json");
     let text = std::fs::read_to_string(file).ok()?;
     let parsed: serde_json::Value = serde_json::from_str(&text).ok()?;
     let root = parsed.get("workspaceRoot")?.as_str()?;

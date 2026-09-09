@@ -24,7 +24,7 @@ services:
       HARNESS_PORT: 8787
       HARNESS_DATA_DIR: /data
       HARNESS_UI_DIR: /app/packages/ui/dist
-      HARNESS_ENGINE: ${HARNESS_ENGINE:-mock}
+      HARNESS_ENGINE: ${HARNESS_ENGINE:-copilot}
       # Required off loopback. Generate one with: openssl rand -base64 32
       HARNESS_TOKEN: ${HARNESS_TOKEN:?set HARNESS_TOKEN in .env}
       HARNESS_PUBLIC_URL: ${HARNESS_PUBLIC_URL:-}

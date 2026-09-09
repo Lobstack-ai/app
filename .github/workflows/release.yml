@@ -20,7 +20,8 @@
 #   WINDOWS_CERTIFICATE (base64 .pfx)   Windows build unsigned; SmartScreen warns
 #   WINDOWS_CERTIFICATE_PASSWORD
 #   APPLE_CERTIFICATE (base64 .p12)     macOS build unsigned and un-notarized,
-#   APPLE_CERTIFICATE_PASSWORD          which current macOS refuses outright
+#   APPLE_CERTIFICATE_PASSWORD          which current macOS refuses to open without
+#                                       a right-click -> Open. It still builds.
 #   APPLE_SIGNING_IDENTITY
 #   APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID
 #
@@ -138,19 +139,34 @@ jobs:
           security list-keychain -d user -s "$KEYCHAIN"
           rm -f "$RUNNER_TEMP/cert.p12"
 
+          # Exported here rather than in the build step's `env:`, and this is
+          # the whole point of the step. `APPLE_SIGNING_IDENTITY: ${{ secrets.X }}`
+          # sets the variable to the EMPTY STRING when the secret is absent, and
+          # Tauri's macOS bundler branches on whether the variable is *defined*,
+          # not whether it has a value -- so it ran `codesign --sign ""` and the
+          # whole release failed with "failed to sign app". Unsigned was meant
+          # to be a supported state; it was not, and nobody found out until a
+          # tag was pushed. Set from here, the variables simply do not exist
+          # when there is no certificate.
+          {
+            echo "APPLE_SIGNING_IDENTITY=${{ secrets.APPLE_SIGNING_IDENTITY }}"
+            echo "APPLE_ID=${{ secrets.APPLE_ID }}"
+            echo "APPLE_PASSWORD=${{ secrets.APPLE_PASSWORD }}"
+            echo "APPLE_TEAM_ID=${{ secrets.APPLE_TEAM_ID }}"
+          } >> "$GITHUB_ENV"
+
       - name: Build the app
         env:
           # Updater artifact signing. Absent means installers but no update
           # payloads, which is a fine state to be in before the keys exist.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # Windows Authenticode.
+          # Windows Authenticode. Tauri only reads this when it has also been
+          # given a certificate path, which the import step above sets.
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-          # macOS codesign + notarization. Tauri notarizes when all four are set.
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # The four Apple variables are deliberately NOT here. They are
+          # exported by the certificate-import step so that they are absent,
+          # rather than empty, when there is no certificate. See the note there.
         run: pnpm --filter '@harness/desktop' exec tauri build
 
       # Says plainly what came out, and whether it is signed. The point is that

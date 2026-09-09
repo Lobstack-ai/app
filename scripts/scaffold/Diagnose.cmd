@@ -10,7 +10,13 @@ rem foreground so a crash shows its exit code instead of vanishing.
 rem
 rem Nothing here leaves your machine. Read the file before you send it.
 
-set "APP=%LOCALAPPDATA%\Workspace\harness-desktop.exe"
+rem The install directory is tauri.conf.json's productName, so it changed
+rem when the app was branded. Both are checked: a machine that installed
+rem before the rename still has the old one, and a diagnostic that reports
+rem "not installed" about the wrong directory is worse than no diagnostic.
+set "DIR=%LOCALAPPDATA%\Lob Bot"
+if not exist "%DIR%" set "DIR=%LOCALAPPDATA%\Workspace"
+set "APP=%DIR%\harness-desktop.exe"
 set "DATA=%APPDATA%\agent-harness"
 set "OUT=%~dp0Claude outputs\diagnostics.txt"
 
@@ -57,6 +63,12 @@ echo. >> "%OUT%"
 echo -- startup error log, if it wrote one -- >> "%OUT%"
 powershell -NoProfile -Command "if (Test-Path \"$env:APPDATA\agent-harness\logs\startup-error.log\") { Get-Content -Path \"$env:APPDATA\agent-harness\logs\startup-error.log\" } else { 'none' }" >> "%OUT%" 2>&1
 echo. >> "%OUT%"
+echo -- daemon-output.log: everything the spawned daemon printed -- >> "%OUT%"
+powershell -NoProfile -Command "if (Test-Path \"$env:APPDATA\agent-harness\logs\daemon-output.log\") { Get-Content -Path \"$env:APPDATA\agent-harness\logs\daemon-output.log\" } else { 'no daemon-output.log' }" >> "%OUT%" 2>&1
+echo. >> "%OUT%"
+echo -- the spawn, as Windows saw it -- >> "%OUT%"
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Select-Object ProcessId,CommandLine | Format-List | Out-String" >> "%OUT%" 2>&1
+echo. >> "%OUT%"
 echo -- daemon log, after that run -- >> "%OUT%"
 powershell -NoProfile -Command "if (Test-Path \"$env:APPDATA\agent-harness\logs\daemon.log\") { Get-Content -Tail 120 -Path \"$env:APPDATA\agent-harness\logs\daemon.log\" } else { 'no log file' }" >> "%OUT%" 2>&1
 
@@ -84,16 +96,16 @@ echo (end)
 echo.
 
 echo -- install directory, top level --
-dir /a "%LOCALAPPDATA%\Workspace" 2>&1
+dir /a "%DIR%" 2>&1
 echo.
 
 echo -- packaged daemon, top level --
-dir /a "%LOCALAPPDATA%\Workspace\daemon" 2>&1
+dir /a "%DIR%\daemon" 2>&1
 echo.
 
 echo -- bundled node runtime --
-if exist "%LOCALAPPDATA%\Workspace\daemon\runtime\node.exe" "%LOCALAPPDATA%\Workspace\daemon\runtime\node.exe" --version 2>&1
-if not exist "%LOCALAPPDATA%\Workspace\daemon\runtime\node.exe" echo node.exe MISSING from the packaged runtime
+if exist "%DIR%\daemon\runtime\node.exe" "%DIR%\daemon\runtime\node.exe" --version 2>&1
+if not exist "%DIR%\daemon\runtime\node.exe" echo node.exe MISSING from the packaged runtime
 echo.
 
 echo -- data directory --
