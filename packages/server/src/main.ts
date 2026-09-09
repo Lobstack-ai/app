@@ -57,10 +57,48 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const runtime = createRuntime(config.engine, {
     persistDir: config.sessionDir,
     clientName: config.product.id,
+    // Only the Lobstack adapter reads these; the others ignore them.
+    apiKey: config.lobstackApiKey,
+    baseUrl: config.lobstackBaseUrl,
   });
 
   let ready = false;
-  await runtime.start();
+
+  /*
+   * Starting the engine must not be able to stop the daemon.
+   *
+   * This was `await runtime.start()`, and the Copilot adapter's start() is
+   * `await ensureClient()` -- it constructs the SDK client. So anything wrong
+   * with the engine threw here, before a single line of the server ran, and the
+   * process exited. The window then sat on "Connecting..." forever, because
+   * nothing was ever listening on the port for it to connect to.
+   *
+   * Every packaged build did exactly that. `package-daemon.mjs` ships the
+   * bundle plus better-sqlite3, and @github/copilot-sdk resolves its CLI from a
+   * SEPARATE platform package at runtime, so the installed daemon died with
+   * "Could not resolve a @github/copilot platform package" 20ms after start on
+   * every machine it has ever been installed on.
+   *
+   * The irony is that the product already knew how to handle this. `auth()`
+   * wraps the same call in a try/catch and reports the failure as an
+   * AuthStatus, and NotSignedIn.tsx renders `auth.detail` verbatim precisely so
+   * a user sees what the engine actually said. That screen could never be
+   * reached: the daemon was dead before it could serve it.
+   *
+   * So: try, log, carry on. A daemon that is up and honest about a broken
+   * engine is strictly better than one that is not there at all -- Settings,
+   * connectors, existing threads and the sign-in screen all work, and the
+   * engine is retried on first use because ensureClient() is memoised on
+   * success only.
+   */
+  try {
+    await runtime.start();
+  } catch (err) {
+    log().error('daemon', 'the engine did not start; the daemon is up and will report it', {
+      engine: runtime.engine,
+      err,
+    });
+  }
 
   const orchestrator = new Orchestrator(store, runtime, bus, connectors, {
     workDir: config.workDir,

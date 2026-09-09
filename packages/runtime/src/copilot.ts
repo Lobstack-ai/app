@@ -21,6 +21,8 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
 
 import { CopilotClient, defineTool } from '@github/copilot-sdk';
 import type {
@@ -67,9 +69,82 @@ export interface CopilotRuntimeOptions {
   /** A token to authenticate with, instead of the logged-in user. */
   gitHubToken?: string;
   logLevel?: 'none' | 'error' | 'warning' | 'info' | 'debug' | 'all';
+  /**
+   * Where the Copilot CLI binary lives.
+   *
+   * Normally unset -- the SDK finds its own. See `resolveCopilotCli` for when
+   * that is not enough and why this exists.
+   */
+  cliPath?: string;
 }
 
 const DEFAULT_CLIENT_NAME = 'agent-harness';
+
+/* ------------------------------------------------------------------ */
+/* Finding the CLI                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The SDK does not contain the Copilot CLI. It resolves a SEPARATE npm package
+ * at runtime -- `@github/copilot-win32-x64` and friends -- and throws if node
+ * resolution cannot find one:
+ *
+ *     Could not resolve a @github/copilot platform package
+ *     (tried @github/copilot-win32-x64). Ensure @github/copilot is installed,
+ *     or pass cliPath/cliUrl to CopilotClient.
+ *
+ * In a packaged build node resolution starts from the bundled daemon, which has
+ * a `node_modules` containing better-sqlite3 and nothing else. So every
+ * installed app threw this, 20ms into boot, on every platform. It is why the
+ * window sat on "Connecting..." forever: the daemon was dead.
+ *
+ * Bundling the platform package would fix it and cost 283MB -- ten times the
+ * installer, for a file most users already have, since the sign-in screen has
+ * always told them to `npm install -g @github/copilot`. So instead: look where
+ * it actually is. An explicit path wins, then a bundled copy for builds that
+ * chose to ship one, then the global npm install the onboarding asks for, then
+ * PATH.
+ *
+ * Returns undefined when nothing is found, which is not an error here -- the
+ * SDK gets its own chance, and if it also fails, `auth()` reports that to the
+ * sign-in screen rather than the process dying.
+ */
+export function resolveCopilotCli(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const exe = process.platform === 'win32' ? 'copilot.exe' : 'copilot';
+  const pkg = `@github/copilot-${process.platform}-${process.arch}`;
+
+  const candidates: (string | undefined)[] = [
+    // 1. Told explicitly. Always wins; the escape hatch when a machine is odd.
+    env.HARNESS_COPILOT_CLI,
+
+    // 2. Bundled beside the daemon. HARNESS_RESOURCES is set by the desktop
+    //    shell and is where package-daemon.mjs writes node_modules.
+    env.HARNESS_RESOURCES ? join(env.HARNESS_RESOURCES, 'node_modules', pkg, exe) : undefined,
+
+    // 3. The global npm install the sign-in screen asks for. npm puts packages
+    //    under <prefix>/node_modules on Windows and <prefix>/lib/node_modules
+    //    everywhere else, and neither is on NODE_PATH by default.
+    env.APPDATA ? join(env.APPDATA, 'npm', 'node_modules', pkg, exe) : undefined,
+    env.npm_config_prefix ? join(env.npm_config_prefix, 'lib', 'node_modules', pkg, exe) : undefined,
+    '/usr/local/lib/node_modules/' + pkg + '/' + exe,
+    '/opt/homebrew/lib/node_modules/' + pkg + '/' + exe,
+    env.HOME ? join(env.HOME, '.npm-global', 'lib', 'node_modules', pkg, exe) : undefined,
+  ];
+
+  for (const c of candidates) {
+    if (c && existsSync(c)) return c;
+  }
+
+  // 4. On PATH. `copilot` there is usually npm's shim rather than the binary,
+  //    which the SDK can still launch.
+  for (const dir of (env.PATH ?? '').split(delimiter)) {
+    if (!dir) continue;
+    const p = join(dir, exe);
+    if (existsSync(p)) return p;
+  }
+
+  return undefined;
+}
 
 /* ------------------------------------------------------------------ */
 /* Event bus                                                           */
@@ -644,11 +719,16 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
     if (client) return client;
     if (starting) return starting;
     starting = (async () => {
+      // Let the SDK resolve its own CLI when it can; supply a path only when we
+      // found one it would have missed. Passing undefined would override its
+      // search with nothing.
+      const cliPath = opts.cliPath ?? resolveCopilotCli();
       const created = new CopilotClient({
         ...(opts.workingDirectory ? { workingDirectory: opts.workingDirectory } : {}),
         ...(opts.baseDirectory ? { baseDirectory: opts.baseDirectory } : {}),
         ...(opts.gitHubToken ? { gitHubToken: opts.gitHubToken } : {}),
         ...(opts.logLevel ? { logLevel: opts.logLevel } : {}),
+        ...(cliPath ? { cliPath } : {}),
       });
       await created.start();
       client = created;
