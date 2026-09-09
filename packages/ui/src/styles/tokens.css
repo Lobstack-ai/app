@@ -1,11 +1,24 @@
 /*
  * Design tokens.
  *
- * The reference points are Cursor and Grok: near-black grounds, very quiet
- * chrome, generous space, and a single sans face carrying almost everything.
- * The product is a conversation, so the conversation is what should be loud.
- * Everything else -- rails, metadata, run traces, status -- recedes until you
- * ask for it.
+ * These are Lobstack's. Every ground, every text level, every hairline and both
+ * semantic hues below are the same values lobstack.ai and the Console are
+ * painted with, so the three surfaces are one product rather than three. What
+ * used to live here was a separately invented palette that happened to be in
+ * the same neighbourhood -- near-black, quiet chrome -- which is the worst kind
+ * of mismatch, because it is close enough that the difference reads as
+ * sloppiness rather than as a choice.
+ *
+ * The house rule that came with the palette: **accent is ink, not a hue.**
+ * Emphasis is weight and contrast. Red is spent only on destructive actions and
+ * real failures, amber only on "a person is needed", and that is the whole
+ * budget. Lob Bot shipped a mint-green primary button, which was the one colour
+ * that appears nowhere on the website.
+ *
+ * The rest of this file is unchanged in spirit: quiet chrome, generous space,
+ * and a single sans face carrying almost everything. The product is a
+ * conversation, so the conversation is what should be loud. Everything else --
+ * rails, metadata, run traces, status -- recedes until you ask for it.
  *
  * Three rules:
  *
@@ -18,10 +31,13 @@
  *    resort, and when one is needed it is nearly invisible. Boxes everywhere
  *    is what makes an interface look unfinished.
  *
- * The accent is NOT defined here. It is written onto :root at runtime from
- * `product.accentColor`, because product identity lives in one file and this is
- * not it. Everything painted is derived from it, so a new hue moves the whole
- * ramp.
+ * The accent has a designed default here and a white-label override at runtime.
+ * A brand is not one colour: ink on paper and paper on ink are different values,
+ * not one hue inverted, so `product.config.json` may name `accentColor` and
+ * `accentColorDark` and the theme picks. When it names neither -- which is the
+ * shipping configuration -- the Lobstack ink ramp below applies. Nothing is
+ * mixed on the way in any more: the configured value is the colour that gets
+ * painted, because a mix tuned for a saturated hue turns ink into grey-green.
  */
 
 :root {
@@ -32,37 +48,42 @@
      sense of depth and makes every surface above it look like a patch.
      The steps between these are deliberately tiny -- depth here comes
      from 2-3% lifts, not from outlines.                                */
-  --bg: #0c0c0e;
-  --bg-rail: #0c0c0e;
-  --surface: #141416;
-  --surface-raised: #1a1a1d;
-  --surface-sunken: #08080a;
-  --surface-quiet: #121214;
-  --surface-hover: #1c1c20;
+  --bg: #0a0a0b;
+  --bg-rail: #0a0a0b;
+  --surface: #131316;
+  --surface-raised: #1b1b1f;
+  --surface-sunken: #060607;
+  --surface-quiet: #101013;
+  --surface-hover: #1b1b1f;
   --surface-active: #232328;
 
-  /* Borders are hairlines at a few percent. If you can clearly see one,
-     it is too strong.                                                  */
-  --border: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.13);
-  --border-quiet: rgba(255, 255, 255, 0.04);
+  /* Hairlines. Lobstack's are opaque steps rather than white at a few
+     percent, so a border reads the same over the rail, a card and a
+     popover instead of getting lighter as the surface under it does.   */
+  --border: #26262b;
+  --border-strong: #3a3a41;
+  --border-quiet: #1e1e23;
 
   /* --- text ---------------------------------------------------------
      Three levels and no more. Most interfaces look muddy because they
      have six greys doing the work of three.                            */
-  --text: #ededee;
-  --text-muted: #a0a0a8;
-  --text-faint: #6b6b74;
+  --text: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --text-faint: #8b8b92;
 
   /* --- accent -------------------------------------------------------
-     `--accent` is the raw product hue; `--accent-key` is what the UI
-     paints with -- the same hue moved to a lightness that works on THIS
-     ground. Used sparingly: the primary button, the active rail row, a
-     focus ring. Restraint is the point.                                */
-  --accent: var(--accent-fallback);
-  --accent-fallback: #1d6b52;
-  --accent-key: color-mix(in oklab, var(--accent) 42%, #d8f5e6);
-  --accent-ink: #06110c;
+     `--accent-key` is what the UI paints with: the primary button, the
+     active rail row, a focus ring. On this ground that is paper, and on
+     the light ground it is ink -- Lobstack's accent, which carries
+     emphasis with contrast rather than with a hue.
+
+     `--accent-dark` is the white-label seam. It is unset unless
+     product.config.json names `accentColorDark`, in which case
+     applyProduct() writes it and it wins here. `--accent` stays as the
+     name the rest of the app can read.                                 */
+  --accent: var(--accent-dark, #f2f2f3);
+  --accent-key: var(--accent);
+  --accent-ink: var(--accent-fg-dark, #0a0a0b);
   --accent-fg: var(--accent-ink);
   --accent-hover: color-mix(in oklab, var(--accent-key) 88%, #ffffff);
   --accent-quiet: color-mix(in srgb, var(--accent-key) 13%, transparent);
@@ -88,10 +109,10 @@
   /* --- semantic -----------------------------------------------------
      Two more hues, and only for meaning. Amber says a person is needed;
      red says something failed. Neither is decoration.                  */
-  --warn: #e3a857;
+  --warn: #d9a441;
   --warn-quiet: color-mix(in srgb, var(--warn) 13%, transparent);
   --warn-line: color-mix(in srgb, var(--warn) 32%, transparent);
-  --danger: #e2685f;
+  --danger: #e84142;
   --danger-quiet: color-mix(in srgb, var(--danger) 13%, transparent);
   --danger-line: color-mix(in srgb, var(--danger) 32%, transparent);
 
@@ -99,9 +120,9 @@
      it whatever the product's hue happens to be -- and in the light theme,
      where the accent is mixed most of the way to black, that came out as a
      colourless grey. Green and red, tuned to read at the same strength. */
-  --diff-add: rgba(63, 190, 118, 0.16);
-  --diff-add-ink: #57cd93;
-  --diff-del: rgba(226, 104, 95, 0.15);
+  --diff-add: rgba(127, 191, 142, 0.15);
+  --diff-add-ink: #7fbf8e;
+  --diff-del: rgba(232, 65, 66, 0.14);
   --diff-del-ink: var(--danger);
 
   /* --- type ---------------------------------------------------------
@@ -109,7 +130,7 @@
      is genuinely code: a diff, a command, a fenced block, an inline
      span. Mono status labels and mono timestamps are what made the last
      attempt read as a log viewer rather than a product.                */
-  --font: "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
+  --font: "Geist", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
     Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo,
     Consolas, monospace;
@@ -147,11 +168,16 @@
   --s-16: 64px;
 
   /* --- shape --------------------------------------------------------
-     Soft, not sharp. 2px radii read as "technical readout"; this is a
-     product people talk to.                                            */
-  --r-sm: 6px;
-  --r-md: 10px;
-  --r-lg: 14px;
+     Lobstack's scale. The old one was 6/10/14, which is a rounder,
+     softer product than the site and the Console -- and radius is read
+     before colour is, so the two surfaces looked like different eras of
+     the same design even where every hex matched.
+
+     Still soft, not sharp: nothing here is a 2px "technical readout"
+     corner. Just less of it.                                           */
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 12px;
   --r-full: 999px;
 
   /* --- elevation ----------------------------------------------------
@@ -190,26 +216,29 @@
   :root:not([data-theme="dark"]) {
     color-scheme: light;
 
-    --bg: #fbfbfc;
-    --bg-rail: #f6f6f8;
+    --bg: #ffffff;
+    --bg-rail: #fafafa;
     --surface: #ffffff;
-    --surface-raised: #ffffff;
-    --surface-sunken: #f1f1f4;
-    --surface-quiet: #f7f7f9;
-    --surface-hover: #f0f0f3;
-    --surface-active: #e8e8ec;
+    --surface-raised: #f4f4f5;
+    --surface-sunken: #fafafa;
+    --surface-quiet: #fafafa;
+    --surface-hover: #f4f4f5;
+    --surface-active: #e4e4e7;
 
-    --border: rgba(0, 0, 0, 0.08);
-    --border-strong: rgba(0, 0, 0, 0.16);
-    --border-quiet: rgba(0, 0, 0, 0.05);
+    --border: #e8e8e8;
+    --border-strong: #c8c8cc;
+    --border-quiet: #f0f0f0;
 
-    --text: #17171a;
-    --text-muted: #62626c;
-    --text-faint: #8e8e98;
+    --text: #0f0f10;
+    --text-muted: #5c5c60;
+    --text-faint: #71717a;
 
-    --accent-key: color-mix(in oklab, var(--accent) 88%, #000000);
-    --accent-ink: #ffffff;
-    --accent-hover: color-mix(in oklab, var(--accent-key) 88%, #000000);
+    --accent: var(--accent-light, #0f0f10);
+    --accent-key: var(--accent);
+    --accent-ink: var(--accent-fg-light, #ffffff);
+    /* Toward white in both themes. Ink lifts to #2a2a30 and paper lifts to
+       white, which is what the Console does on hover.                     */
+    --accent-hover: color-mix(in oklab, var(--accent-key) 88%, #ffffff);
     --accent-quiet: color-mix(in srgb, var(--accent-key) 10%, transparent);
     --accent-wash: color-mix(in srgb, var(--accent-key) 5%, transparent);
     --accent-line: color-mix(in srgb, var(--accent-key) 26%, transparent);
@@ -227,16 +256,16 @@
     --bot-9: #9e5a1d;
     --bot-10: #2c6bb0;
 
-  --warn: #9a6212;
+  --warn: #7a570f;
     --warn-quiet: color-mix(in srgb, var(--warn) 11%, transparent);
     --warn-line: color-mix(in srgb, var(--warn) 28%, transparent);
-    --danger: #c0392f;
+    --danger: #c23a31;
     --danger-quiet: color-mix(in srgb, var(--danger) 10%, transparent);
     --danger-line: color-mix(in srgb, var(--danger) 28%, transparent);
 
-    --diff-add: rgba(31, 148, 84, 0.15);
-    --diff-add-ink: #14713f;
-    --diff-del: rgba(192, 57, 47, 0.13);
+    --diff-add: rgba(46, 107, 68, 0.13);
+    --diff-add-ink: #2e6b44;
+    --diff-del: rgba(194, 58, 49, 0.12);
     --diff-del-ink: var(--danger);
 
     --overlay: rgba(24, 24, 32, 0.32);
@@ -252,26 +281,29 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --bg: #fbfbfc;
-  --bg-rail: #f6f6f8;
+  --bg: #ffffff;
+  --bg-rail: #fafafa;
   --surface: #ffffff;
-  --surface-raised: #ffffff;
-  --surface-sunken: #f1f1f4;
-  --surface-quiet: #f7f7f9;
-  --surface-hover: #f0f0f3;
-  --surface-active: #e8e8ec;
+  --surface-raised: #f4f4f5;
+  --surface-sunken: #fafafa;
+  --surface-quiet: #fafafa;
+  --surface-hover: #f4f4f5;
+  --surface-active: #e4e4e7;
 
-  --border: rgba(0, 0, 0, 0.08);
-  --border-strong: rgba(0, 0, 0, 0.16);
-  --border-quiet: rgba(0, 0, 0, 0.05);
+  --border: #e8e8e8;
+  --border-strong: #c8c8cc;
+  --border-quiet: #f0f0f0;
 
-  --text: #17171a;
-  --text-muted: #62626c;
-  --text-faint: #8e8e98;
+  --text: #0f0f10;
+  --text-muted: #5c5c60;
+  --text-faint: #71717a;
 
-  --accent-key: color-mix(in oklab, var(--accent) 88%, #000000);
-  --accent-ink: #ffffff;
-  --accent-hover: color-mix(in oklab, var(--accent-key) 88%, #000000);
+  --accent: var(--accent-light, #0f0f10);
+  --accent-key: var(--accent);
+  --accent-ink: var(--accent-fg-light, #ffffff);
+  /* Toward white in both themes. Ink lifts to #2a2a30 and paper lifts to
+     white, which is what the Console does on hover.                     */
+  --accent-hover: color-mix(in oklab, var(--accent-key) 88%, #ffffff);
   --accent-quiet: color-mix(in srgb, var(--accent-key) 10%, transparent);
   --accent-wash: color-mix(in srgb, var(--accent-key) 5%, transparent);
   --accent-line: color-mix(in srgb, var(--accent-key) 26%, transparent);
@@ -289,16 +321,16 @@
   --bot-9: #9e5a1d;
   --bot-10: #2c6bb0;
 
-  --warn: #9a6212;
+  --warn: #7a570f;
   --warn-quiet: color-mix(in srgb, var(--warn) 11%, transparent);
   --warn-line: color-mix(in srgb, var(--warn) 28%, transparent);
-  --danger: #c0392f;
+  --danger: #c23a31;
   --danger-quiet: color-mix(in srgb, var(--danger) 10%, transparent);
   --danger-line: color-mix(in srgb, var(--danger) 28%, transparent);
 
-  --diff-add: rgba(31, 148, 84, 0.15);
-  --diff-add-ink: #14713f;
-  --diff-del: rgba(192, 57, 47, 0.13);
+  --diff-add: rgba(46, 107, 68, 0.13);
+  --diff-add-ink: #2e6b44;
+  --diff-del: rgba(194, 58, 49, 0.12);
   --diff-del-ink: var(--danger);
 
   --overlay: rgba(24, 24, 32, 0.32);
@@ -313,25 +345,26 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #0c0c0e;
-  --bg-rail: #0c0c0e;
-  --surface: #141416;
-  --surface-raised: #1a1a1d;
-  --surface-sunken: #08080a;
-  --surface-quiet: #121214;
-  --surface-hover: #1c1c20;
+  --bg: #0a0a0b;
+  --bg-rail: #0a0a0b;
+  --surface: #131316;
+  --surface-raised: #1b1b1f;
+  --surface-sunken: #060607;
+  --surface-quiet: #101013;
+  --surface-hover: #1b1b1f;
   --surface-active: #232328;
 
-  --border: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.13);
-  --border-quiet: rgba(255, 255, 255, 0.04);
+  --border: #26262b;
+  --border-strong: #3a3a41;
+  --border-quiet: #1e1e23;
 
-  --text: #ededee;
-  --text-muted: #a0a0a8;
-  --text-faint: #6b6b74;
+  --text: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --text-faint: #8b8b92;
 
-  --accent-key: color-mix(in oklab, var(--accent) 42%, #d8f5e6);
-  --accent-ink: #06110c;
+  --accent: var(--accent-dark, #f2f2f3);
+  --accent-key: var(--accent);
+  --accent-ink: var(--accent-fg-dark, #0a0a0b);
   --accent-hover: color-mix(in oklab, var(--accent-key) 88%, #ffffff);
   --accent-quiet: color-mix(in srgb, var(--accent-key) 13%, transparent);
   --accent-wash: color-mix(in srgb, var(--accent-key) 7%, transparent);
@@ -353,10 +386,10 @@
   --bot-9: #db9257;
   --bot-10: #71a7e6;
 
-  --warn: #e3a857;
+  --warn: #d9a441;
   --warn-quiet: color-mix(in srgb, var(--warn) 13%, transparent);
   --warn-line: color-mix(in srgb, var(--warn) 32%, transparent);
-  --danger: #e2685f;
+  --danger: #e84142;
   --danger-quiet: color-mix(in srgb, var(--danger) 13%, transparent);
   --danger-line: color-mix(in srgb, var(--danger) 32%, transparent);
 
@@ -364,9 +397,9 @@
      it whatever the product's hue happens to be -- and in the light theme,
      where the accent is mixed most of the way to black, that came out as a
      colourless grey. Green and red, tuned to read at the same strength. */
-  --diff-add: rgba(63, 190, 118, 0.16);
-  --diff-add-ink: #57cd93;
-  --diff-del: rgba(226, 104, 95, 0.15);
+  --diff-add: rgba(127, 191, 142, 0.15);
+  --diff-add-ink: #7fbf8e;
+  --diff-del: rgba(232, 65, 66, 0.14);
   --diff-del-ink: var(--danger);
 
   /* The ground behind a transient overlay -- the palette, the drawer, the

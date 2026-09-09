@@ -14,7 +14,14 @@ export interface ProductConfig {
   displayName: string;
   shortName: string;
   tagline: string;
-  accentColor: string;
+  /**
+   * White-label accent, both optional. Unset -- which is how Lobstack ships --
+   * means the UI paints the design system's own accent: ink on the light
+   * ground, paper on the dark one. That pair cannot be written as one hex,
+   * which is why there are two of these and not one.
+   */
+  accentColor?: string;
+  accentColorDark?: string;
   dataDirName: string;
   bundleIdentifier: string;
 }
@@ -58,7 +65,8 @@ export function loadProduct(): ProductConfig {
         displayName: raw.displayName ?? 'Workspace',
         shortName: raw.shortName ?? raw.displayName ?? 'Workspace',
         tagline: raw.tagline ?? '',
-        accentColor: raw.accentColor ?? '#1D6B52',
+        accentColor: raw.accentColor,
+        accentColorDark: raw.accentColorDark,
         dataDirName: raw.dataDirName ?? 'agent-harness',
         bundleIdentifier: raw.bundleIdentifier ?? 'com.example.agent-harness',
       };

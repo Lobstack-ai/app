@@ -83,10 +83,6 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const active = activeBotId(state);
   const pending = totalPending(state);
   const conn = statusLine(state);
-  const initial = (state.product?.shortName ?? state.product?.displayName ?? '?')
-    .trim()
-    .charAt(0)
-    .toUpperCase();
   const channels = state.channels.filter((c) => c.kind === 'channel');
   const go = (fn: () => void) => (): void => {
     fn();
@@ -96,9 +92,11 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   return (
     <nav className="rail" aria-label="Workspace">
       <header className="rail-head">
-        {/* Where a logo will go. Until branding lands, the initial and nothing else. */}
+        {/* Both marks ship and CSS picks, so the right one is there on the
+            first paint and no JavaScript is in the path. See rail.css. */}
         <span className="mark" aria-hidden="true">
-          {initial}
+          <img className="mark__dark" src="/brand/lobstack-mark-128.png" alt="" width={18} height={22} />
+          <img className="mark__light" src="/brand/lobstack-mark-light-128.png" alt="" width={18} height={22} />
         </span>
         <span className="rail-head__name">{state.product?.displayName ?? ' '}</span>
         <kbd className="rail-head__key" title="Command palette">

@@ -1,6 +1,12 @@
 /*
  * Self-hosted type.
  *
+ * Geist and JetBrains Mono, because those are the two faces lobstack.ai and the
+ * Console are set in. Lob Bot used to be set in Inter, which is a fine face and
+ * the wrong one: type is the first thing you register about an interface, and a
+ * desktop app in a different face reads as a different company's product no
+ * matter how well the colours match.
+ *
  * The whole design rests on these two faces, so they are not fetched from a
  * third party at runtime. A container with no egress, an office behind a proxy,
  * or a plane all render the product as designed rather than falling back to
@@ -14,12 +20,12 @@
  */
 
 @font-face {
-  font-family: "Inter";
+  font-family: "Geist";
   font-style: normal;
   /* Variable: one file covers every weight the design uses. */
   font-weight: 100 900;
   font-display: swap;
-  src: url("/fonts/inter-latin.woff2") format("woff2-variations");
+  src: url("/fonts/geist-latin.woff2") format("woff2-variations");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
     U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
     U+2212, U+2215, U+FEFF, U+FFFD;

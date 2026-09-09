@@ -26,19 +26,56 @@
   padding: 0 var(--s-4) 0 var(--s-5);
 }
 
-/* Where a logo will go. Until branding lands, the initial and nothing else. */
+/* The Lobstack mark.
+ *
+ * This used to be the product's initial reversed out of an accent-coloured
+ * tile, which was a placeholder waiting for a logo. It also stopped working the
+ * moment the accent became ink: a tile the colour of the text is not a mark.
+ *
+ * The asset is a rendered form with a gradient across its fold, so light and
+ * dark are two files rather than one plus `invert()`, which turns that gradient
+ * inside out. Both are in the DOM and CSS shows one -- no flash, no script. The
+ * mark is portrait (872:1061), so it is sized by height and the width follows;
+ * forcing it square squashes the fold.
+ */
 .mark {
-  display: grid;
-  place-items: center;
-  width: 22px;
+  display: block;
+  width: 18px;
   height: 22px;
-  border-radius: var(--r-sm);
-  background: var(--accent-key);
-  color: var(--accent-ink);
-  font-size: var(--t-sm);
-  font-weight: var(--w-semi);
-  line-height: 1;
   flex: none;
+}
+
+.mark img {
+  display: block;
+  width: 18px;
+  height: 22px;
+}
+
+/* Dark is this product's default ground, so the light mark is the default. */
+.mark .mark__dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) .mark .mark__dark {
+    display: block;
+  }
+  :root:not([data-theme='dark']) .mark .mark__light {
+    display: none;
+  }
+}
+
+:root[data-theme='light'] .mark .mark__dark {
+  display: block;
+}
+:root[data-theme='light'] .mark .mark__light {
+  display: none;
+}
+:root[data-theme='dark'] .mark .mark__dark {
+  display: none;
+}
+:root[data-theme='dark'] .mark .mark__light {
+  display: block;
 }
 
 .rail-head__name {

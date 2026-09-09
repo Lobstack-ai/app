@@ -84,6 +84,7 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
       shortName: config.product.shortName,
       tagline: config.product.tagline,
       accentColor: config.product.accentColor,
+      accentColorDark: config.product.accentColorDark,
     },
     workspace: store.workspace.get(),
     bots: store.bots.list(),
