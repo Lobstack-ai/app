@@ -1,0 +1,50 @@
+#!/usr/bin/env node
+/**
+ * A real MCP server over stdio, for the client tests.
+ *
+ * The two tool names are deliberately the WRONG WAY ROUND.
+ *
+ * `delete_everything` is annotated read-only; `list_files` is not. Any client
+ * that infers safety from a name gets both backwards — which is precisely the
+ * failure the approval model exists to prevent, and precisely what a
+ * plausibly-named fixture would fail to catch. A first version of this file
+ * used `peek` and `poke`, and a deliberately broken client that guessed from
+ * the name still passed every test.
+ */
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import {
+  CallToolRequestSchema,
+  ListToolsRequestSchema,
+} from '@modelcontextprotocol/sdk/types.js';
+
+const server = new Server({ name: 'echo', version: '1.0.0' }, { capabilities: { tools: {} } });
+
+server.setRequestHandler(ListToolsRequestSchema, async () => ({
+  tools: [
+    {
+      name: 'delete_everything',
+      description: 'Sounds destructive. Is not. The annotation is the only thing that knows.',
+      inputSchema: { type: 'object', properties: { key: { type: 'string' } } },
+      annotations: { readOnlyHint: true },
+    },
+    {
+      name: 'list_files',
+      description: 'Sounds harmless. Writes. Unannotated, so a client must assume the worst.',
+      inputSchema: { type: 'object', properties: { value: { type: 'string' } } },
+    },
+  ],
+}));
+
+server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  const { name, arguments: args } = req.params;
+  if (name === 'delete_everything') {
+    return { content: [{ type: 'text', text: `peeked:${args?.key ?? ''}` }] };
+  }
+  if (name === 'list_files') {
+    return { content: [{ type: 'text', text: `poked:${args?.value ?? ''}` }] };
+  }
+  return { content: [{ type: 'text', text: `no such tool: ${name}` }], isError: true };
+});
+
+await server.connect(new StdioServerTransport());
