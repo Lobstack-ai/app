@@ -69,14 +69,37 @@ export function applyTheme(choice: ThemeChoice): void {
 /**
  * The one place the product's identity reaches the stylesheet.
  *
- * `accentColor` comes from the bootstrap payload, which the daemon reads from
- * product.config.json. No component ever names a colour for the brand.
+ * The accent colours come from the bootstrap payload, which the daemon reads
+ * from product.config.json. No component ever names a colour for the brand.
+ *
+ * Both are optional, and unset is the shipping configuration: tokens.css then
+ * paints the design system's own accent, which is ink on the light ground and
+ * paper on the dark one. That pair cannot be expressed as one hex, which is
+ * why this writes `--accent-light` and `--accent-dark` as separate variables
+ * and lets the theme blocks choose, rather than writing `--accent` directly.
+ * An inline style on :root wins over every theme block, so writing `--accent`
+ * here would have frozen one value across both themes -- which is exactly what
+ * put a dark-green button on a dark ground.
  */
 export function applyProduct(product: Bootstrap['product']): void {
   const root = globalThis.document?.documentElement;
   if (!root) return;
-  root.style.setProperty('--accent', product.accentColor);
-  root.style.setProperty('--accent-fg', readableOn(product.accentColor));
+  const light = product.accentColor;
+  const dark = product.accentColorDark ?? product.accentColor;
+  if (light) {
+    root.style.setProperty('--accent-light', light);
+    root.style.setProperty('--accent-fg-light', readableOn(light));
+  } else {
+    root.style.removeProperty('--accent-light');
+    root.style.removeProperty('--accent-fg-light');
+  }
+  if (dark) {
+    root.style.setProperty('--accent-dark', dark);
+    root.style.setProperty('--accent-fg-dark', readableOn(dark));
+  } else {
+    root.style.removeProperty('--accent-dark');
+    root.style.removeProperty('--accent-fg-dark');
+  }
   if (globalThis.document) globalThis.document.title = product.displayName;
 }
 

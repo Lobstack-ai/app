@@ -71,7 +71,15 @@ export interface Bootstrap {
     displayName: string;
     shortName: string;
     tagline: string;
-    accentColor: string;
+    /**
+     * White-label overrides, both optional. Unset -- which is how Lobstack
+     * ships -- means the design system's own accent applies: ink on the light
+     * ground, paper on the dark one. A product that sets only `accentColor`
+     * gets that one value on both grounds, which is right for a mid-tone hue
+     * and wrong for anything near either end, hence the pair.
+     */
+    accentColor?: string;
+    accentColorDark?: string;
   };
   workspace: Workspace;
   bots: Bot[];

@@ -5,9 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark light" />
     <title>Lob Bot</title>
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <!-- The same file the website and the Console serve, rather than a
+         redrawing of it: the mark is a rendered form, and every attempt to
+         re-path it by hand is a slightly different logo. -->
+    <link rel="icon" type="image/png" href="/icon.png" />
     <!--
-      Two faces, both self-hosted (see src/styles/fonts.css). Inter carries the
+      Two faces, both self-hosted (see src/styles/fonts.css). Geist carries the
       entire interface -- names, prose, buttons, labels, costs. JetBrains Mono
       appears only where the content genuinely is code: a diff, a shell command,
       a fenced block, a cron expression. Nothing here reaches a third party, so
@@ -15,7 +18,7 @@
     -->
     <link
       rel="preload"
-      href="/fonts/inter-latin.woff2"
+      href="/fonts/geist-latin.woff2"
       as="font"
       type="font/woff2"
       crossorigin

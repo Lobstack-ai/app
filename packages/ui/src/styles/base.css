@@ -63,7 +63,11 @@ select {
 
 a {
   color: var(--accent-key);
-  text-decoration-color: var(--accent-line);
+  /* The accent is ink, which means a link is very nearly the colour of the
+     sentence it sits in and the underline is the only thing marking it. A
+     hairline at 26% -- which is what --accent-line is, and what this used to
+     use -- is not enough to carry that on its own. */
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
   text-underline-offset: 2px;
 }
 

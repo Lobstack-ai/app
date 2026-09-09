@@ -1348,7 +1348,6 @@ export class FixtureTransport implements Transport {
         displayName: productConfig.displayName,
         shortName: productConfig.shortName,
         tagline: productConfig.tagline,
-        accentColor: productConfig.accentColor,
       },
       workspace,
       bots: bots.filter((b) => !b.archived),
