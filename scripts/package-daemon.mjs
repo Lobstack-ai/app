@@ -13,7 +13,7 @@
  *   daemon.mjs             the whole server, bundled to one file
  *   browser-server.mjs     the browser MCP server, same treatment
  *   product.config.json    read at boot; the one place a name lives
- *   node_modules/          better-sqlite3 only -- the sole native module
+ *   node_modules/          better-sqlite3, and the Copilot CLI when asked for
  *   runtime/               a Node distribution, including npm and npx
  *   manifest.json          what this build contains, for the shell and for us
  *
@@ -31,6 +31,7 @@
  *
  *   node scripts/package-daemon.mjs
  *   node scripts/package-daemon.mjs --with-browser   # +Playwright, +~250MB
+ *   node scripts/package-daemon.mjs --with-copilot   # +the CLI, +~283MB
  */
 
 import { spawnSync } from 'node:child_process';
@@ -52,6 +53,7 @@ const require = createRequire(import.meta.url);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'apps/desktop/src-tauri/resources/daemon');
 const WITH_BROWSER = process.argv.includes('--with-browser');
+const WITH_COPILOT = process.argv.includes('--with-copilot');
 
 const c = {
   dim: (s) => `\x1b[2m${s}\x1b[0m`,
@@ -272,6 +274,48 @@ function copyBetterSqlite(dest) {
   return statSync(join(to, 'build', 'Release', 'better_sqlite3.node')).size;
 }
 
+/**
+ * The Copilot CLI, which the SDK does not contain.
+ *
+ * `@github/copilot-sdk` resolves a SEPARATE platform package at runtime --
+ * `@github/copilot-win32-x64` and friends -- and throws when node resolution
+ * cannot find one. In a packaged build resolution starts from the bundled
+ * daemon, whose node_modules held better-sqlite3 and nothing else, so every
+ * installed app died 20ms into boot with
+ *
+ *     Could not resolve a @github/copilot platform package
+ *
+ * and the window sat on "Connecting..." forever, because nothing was listening.
+ * That was true of every build, on every platform, for the life of the project.
+ *
+ * Two ways to fix it and this script does both halves of the choice:
+ *
+ *   · Ship it. `--with-copilot` copies the CLI in. Self-contained, works on a
+ *     machine with no npm, and costs ~283MB -- ten times the rest of the
+ *     installer put together.
+ *   · Find it. Default. `resolveCopilotCli` in packages/runtime looks in the
+ *     global npm location the sign-in screen already tells people to install
+ *     to, then PATH. Small installer, one prerequisite, and the prerequisite
+ *     was always in the onboarding copy.
+ *
+ * Either way the daemon no longer dies when the CLI is absent -- main.ts starts
+ * regardless and the sign-in screen says what went wrong.
+ */
+function copyCopilotCli(dest) {
+  const pkg = `@github/copilot-${process.platform}-${process.arch}`;
+  // The loader package too: it is 20KB and it is what `copilot` on PATH runs.
+  const wanted = ['@github/copilot', pkg];
+  let total = 0;
+  for (const name of wanted) {
+    const from = packageDir(name);
+    const to = join(dest, ...name.split('/'));
+    mkdirSync(dirname(to), { recursive: true });
+    cpSync(from, to, { recursive: true, dereference: true });
+    total += dirSize(to);
+  }
+  return { pkg, bytes: total };
+}
+
 /* ------------------------------------------------------------------ */
 
 async function main() {
@@ -307,6 +351,20 @@ async function main() {
   step('Native modules');
   const addonSize = copyBetterSqlite(join(OUT, 'node_modules'));
   ok('better-sqlite3', `addon ${bytes(addonSize)}`);
+
+  step('Copilot CLI');
+  let copilot = null;
+  if (WITH_COPILOT) {
+    try {
+      copilot = copyCopilotCli(join(OUT, 'node_modules'));
+      ok(copilot.pkg, bytes(copilot.bytes));
+    } catch (err) {
+      console.log(`  ${c.amber('!')} could not copy the Copilot CLI — ${err.message}`);
+    }
+  } else {
+    note('Not bundled (~283MB). The daemon finds a global `npm i -g @github/copilot`,');
+    note('which is what the sign-in screen asks for. Pass --with-copilot to ship it.');
+  }
 
   step('Resources');
   cpSync(join(ROOT, 'product.config.json'), join(OUT, 'product.config.json'));
@@ -349,6 +407,11 @@ async function main() {
     browserServer: browserBundled ? 'browser-server.mjs' : null,
     playwright,
     npx: runtime.hasNpx,
+    // Which CLI, if any, this build carries. The daemon reads it to tell the
+    // difference between "the engine is missing because we did not ship it" and
+    // "we shipped it and it is broken" -- two very different messages for the
+    // sign-in screen, and it used to be able to say neither.
+    copilotCli: copilot ? copilot.pkg : null,
   };
   writeFileSync(join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 

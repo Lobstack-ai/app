@@ -1,26 +1,31 @@
 import type { SVGProps } from 'react';
 import { Plug } from './Icon.js';
+import { brandMark } from './brandMarks.js';
 
 /**
- * A glyph per connector kind, drawn here.
+ * Real vendor marks where we have the right to one, drawn glyphs everywhere else.
  *
- * These are deliberately *not* vendor logos. Two reasons, and the second is
- * the one that would have bitten us later:
+ * This file used to argue against vendor logos entirely, on two grounds. Both
+ * were right, and both turned out to be answerable rather than fatal:
  *
- *   1. A trademark is not ours to redraw. Shipping a freehand GitHub mark or
- *      Slack mark in a product is a licensing question per vendor, not a
- *      design decision. If real marks are wanted, the way to do it is each
- *      vendor's own SVG under their brand guidelines -- a deliberate,
- *      per-vendor call.
- *   2. A row of real logos would look pasted in. They are flat colour, several
- *      house styles, several optical weights; the rest of this interface is
- *      one 16px line set. The grid would read as a screenshot of a directory
- *      rather than part of the product.
+ *   1. "A trademark is not ours to redraw." Correct -- so nothing here is
+ *      redrawn. `brandMarks.ts` is generated from each vendor's own published
+ *      mark, used nominatively to say which service a connector reaches.
+ *   2. "A row of real logos would look pasted in -- flat colour, several house
+ *      styles, several optical weights." Also correct of logos as shipped.
+ *      Every mark here is a single monochrome path on a 24x24 grid, rendered
+ *      at the same size as the glyphs and inheriting the tile's colour, so the
+ *      grid stays one icon system rather than a directory screenshot.
  *
- * So each connector gets a glyph that says what it *does* -- a folder, a
- * cylinder, a card -- in the same language as everything else: 16x16, 1.5px
- * stroke, round caps, `currentColor`. The kind's tint does the recognising
- * work that a logo's colour would otherwise do.
+ * The exception proves the rule: **Slack keeps its glyph**, because Slack asked
+ * to be removed from the upstream mark set. A vendor that has actively objected
+ * to redistribution is the one whose mark we do not ship, whatever it would
+ * look like. Filesystem, browser and the two custom-MCP kinds keep glyphs for
+ * the simpler reason that they have no brand to borrow.
+ *
+ * A glyph, where one is used, says what the connector *does* -- a folder, a
+ * cylinder, a card -- in the shared language: 16x16, 1.5px stroke, round caps,
+ * `currentColor`.
  */
 
 type Props = SVGProps<SVGSVGElement> & { size?: number };
@@ -168,6 +173,27 @@ export function ConnectorIcon({
   size = 16,
   ...rest
 }: Props & { kind: string }): JSX.Element {
+  const mark = brandMark(kind);
+  if (mark) {
+    // `fill="currentColor"` and not the brand hex: inside a tinted tile the
+    // vendor's own colour fights the tile and loses legibility at 16px. The
+    // shape is what does the recognising; the tile supplies the colour, the
+    // same way it does for a glyph.
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        role="img"
+        aria-label={mark.title}
+        focusable="false"
+        {...rest}
+      >
+        <path d={mark.path} />
+      </svg>
+    );
+  }
   const Glyph = BY_KIND[kind] ?? Plug;
   return <Glyph size={size} {...rest} />;
 }

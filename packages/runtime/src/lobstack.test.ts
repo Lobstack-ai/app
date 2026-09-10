@@ -1,0 +1,488 @@
+import { describe, expect, it } from 'vitest';
+
+import { createLobstackRuntime } from './lobstack.js';
+import type { LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec } from '@harness/core';
+
+/**
+ * The Gateway adapter's four failure modes that are invisible until a user hits
+ * them: a chunk boundary inside a JSON frame, a tool loop that never gates, an
+ * approval that is not honoured, and a redirect that eats the credential.
+ *
+ * Everything here drives a fake `fetch`, so no test touches the network.
+ */
+
+/** Build an SSE body from frames, split at `cut` bytes to force boundaries. */
+function sseBody(frames: unknown[], cut?: number): ReadableStream<Uint8Array> {
+  const text = frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join('') + 'data: [DONE]\n\n';
+  const bytes = new TextEncoder().encode(text);
+  const chunks: Uint8Array[] = [];
+  const size = cut ?? bytes.length;
+  for (let i = 0; i < bytes.length; i += size) chunks.push(bytes.slice(i, i + size));
+  return new ReadableStream({
+    start(controller) {
+      for (const c of chunks) controller.enqueue(c);
+      controller.close();
+    },
+  });
+}
+
+function textFrame(content: string) {
+  return { choices: [{ delta: { content } }] };
+}
+
+function toolFrame(index: number, id: string, name: string, args: string) {
+  return { choices: [{ delta: { tool_calls: [{ index, id, function: { name, arguments: args } }] } }] };
+}
+
+const USAGE = { choices: [], usage: { prompt_tokens: 100, completion_tokens: 20 }, model: 'claude-sonnet-5' };
+
+/** The Lobstack extension the Gateway hangs off the trailing usage frame. */
+const METERED = {
+  request_id: 'req_1',
+  served_model: 'claude-sonnet-5',
+  requested_model: 'claude-sonnet-5',
+  routed: false,
+  cost_usd: 0.0421,
+  savings_usd: null,
+  priced: true,
+};
+
+/**
+ * A slice of the Gateway's real /v1/models listing.
+ *
+ * `gemini-3.8-flash` is here and deliberately absent from @harness/core's
+ * bundled catalogue: it is the model class that used to price at zero.
+ * `claude-sonnet-5` is in both, at a different price, so the tests can show
+ * which copy wins.
+ */
+function modelsResponse(): Response {
+  return new Response(
+    JSON.stringify({
+      object: 'list',
+      data: [
+        { id: 'claude-sonnet-5', label: 'Claude Sonnet 5', tier: 'standard', price_per_mtok: { input: 9, output: 10 } },
+        { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', tier: 'standard', price_per_mtok: { input: 0.75, output: 3.75 } },
+        { id: 'claude-opus-5', label: 'Claude Opus 5', tier: 'flagship', price_per_mtok: { input: 5, output: 25 } },
+      ],
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  );
+}
+
+function okResponse(body: ReadableStream<Uint8Array>, headers: Record<string, string> = {}): Response {
+  return new Response(body, {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream', ...headers },
+  });
+}
+
+const SPEC = (tools: LocalToolSpec[] = []): StartSessionSpec => ({
+  threadId: 'th_1',
+  botId: 'bot_1',
+  systemPrompt: 'You are a bot.',
+  model: 'claude-sonnet-5',
+  mcpServers: [],
+  localTools: tools,
+});
+
+function collect(session: { on: (h: (e: RuntimeEvent) => void) => () => void }): RuntimeEvent[] {
+  const events: RuntimeEvent[] = [];
+  session.on((e) => events.push(e));
+  return events;
+}
+
+/**
+ * Wrap a completions handler so the model-listing request never reaches it.
+ *
+ * The adapter asks the Gateway for its rate card the first time it has to price
+ * a turn the Gateway did not meter. That is one extra request, and a test
+ * counting rounds or reading `bodies[1]` would otherwise be counting it.
+ */
+function gateway(
+  onCompletions: (url: string | URL | Request, init?: RequestInit) => Promise<Response>,
+): typeof fetch {
+  return async (url, init) =>
+    String(url).includes('/models') ? modelsResponse() : onCompletions(url, init);
+}
+
+describe('the Lobstack Gateway adapter', () => {
+  it('reassembles frames split across chunk boundaries', async () => {
+    // One byte at a time: every JSON object is cut in several places. Parsing
+    // per chunk instead of per line silently drops tokens, which shows up as
+    // truncated answers nobody can reproduce.
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: async () => okResponse(sseBody([textFrame('Hello'), textFrame(' world'), USAGE], 1)),
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi');
+
+    const message = events.find((e) => e.type === 'message');
+    expect(message).toEqual({ type: 'message', text: 'Hello world' });
+    expect(events.filter((e) => e.type === 'text_delta')).toHaveLength(2);
+  });
+
+  it('bills from the metered figure on the trailing frame', async () => {
+    // The Gateway is the only party that knows what it charged. On a streamed
+    // response it cannot say so in a header -- those are written before the
+    // provider has reported a token -- so it says so in the last frame.
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: async (url) => {
+        if (String(url).includes('/models')) return modelsResponse();
+        return okResponse(sseBody([textFrame('ok'), { ...USAGE, x_lobstack: METERED }]));
+      },
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi');
+
+    const usage = events.find((e) => e.type === 'usage');
+    expect(usage?.type === 'usage' && usage.usage.costUsd).toBe(0.0421);
+    expect(usage?.type === 'usage' && usage.usage.costBasis).toBe('metered');
+    expect(usage?.type === 'usage' && usage.usage.tokensIn).toBe(100);
+  });
+
+  it('prices a routed model the local catalogue has never heard of', async () => {
+    // THE regression. `gemini-3.8-flash` is not in @harness/core's six-model
+    // table, so the old code's estimate returned 0 and the Spend view showed
+    // $0.00 for a request the Console billed. The price now comes from the
+    // Gateway's own /v1/models listing.
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: async (url) => {
+        if (String(url).includes('/models')) return modelsResponse();
+        // No x_lobstack: an older Gateway, or a stream that died before it
+        // could meter. The rate card still has to answer.
+        return okResponse(
+          sseBody([
+            textFrame('ok'),
+            { choices: [], usage: { prompt_tokens: 1_000_000, completion_tokens: 1_000_000 }, model: 'gemini-3.8-flash' },
+          ]),
+        );
+      },
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi');
+
+    const usage = events.find((e) => e.type === 'usage');
+    // 1M in at $0.75 + 1M out at $3.75.
+    expect(usage?.type === 'usage' && usage.usage.costUsd).toBe(4.5);
+    expect(usage?.type === 'usage' && usage.usage.costBasis).toBe('estimated');
+  });
+
+  it('reports a model it cannot price as unpriced, not as free', async () => {
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: async (url) => {
+        if (String(url).includes('/models')) return modelsResponse();
+        return okResponse(
+          sseBody([
+            textFrame('ok'),
+            { choices: [], usage: { prompt_tokens: 500, completion_tokens: 500 }, model: 'brand-new-model' },
+          ]),
+        );
+      },
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi');
+
+    const usage = events.find((e) => e.type === 'usage');
+    // Zero is the right arithmetic for a running total and the wrong meaning on
+    // its own. The basis is what stops the UI printing "free".
+    expect(usage?.type === 'usage' && usage.usage.costUsd).toBe(0);
+    expect(usage?.type === 'usage' && usage.usage.costBasis).toBe('unpriced');
+  });
+
+  it('takes the Gateway price over the bundled one for the same model', async () => {
+    // claude-sonnet-5 IS in the local catalogue, at $2/$10. If the Gateway has
+    // repriced it, the Gateway is right and our copy is stale -- and ours is
+    // the number the user is reading.
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: async (url) => {
+        if (String(url).includes('/models')) return modelsResponse();
+        return okResponse(
+          sseBody([
+            textFrame('ok'),
+            { choices: [], usage: { prompt_tokens: 1_000_000, completion_tokens: 0 }, model: 'claude-sonnet-5' },
+          ]),
+        );
+      },
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi');
+
+    const usage = events.find((e) => e.type === 'usage');
+    expect(usage?.type === 'usage' && usage.usage.costUsd).toBe(9);
+  });
+
+  it('offers what the Gateway serves, at the Gateway\'s prices', async () => {
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: async () => modelsResponse(),
+    });
+    const models = await rt.models();
+    expect(models.map((m) => m.id)).toContain('gemini-3.8-flash');
+    const gemini = models.find((m) => m.id === 'gemini-3.8-flash');
+    expect(gemini?.inputUsdPerMTok).toBe(0.75);
+    expect(gemini?.name).toBe('Gemini 3.8 Flash');
+    // Five Gateway tiers collapse into the picker's three.
+    expect(gemini?.tier).toBe('balanced');
+    expect(models.find((m) => m.id === 'claude-opus-5')?.tier).toBe('heavy');
+  });
+
+  it('runs a tool, feeds the result back, and answers', async () => {
+    const calls: string[] = [];
+    const tool: LocalToolSpec = {
+      name: 'get_time',
+      description: 'read the clock',
+      parameters: { type: 'object', properties: {} },
+      readOnly: true,
+      handler: async () => {
+        calls.push('ran');
+        return '12:00';
+      },
+    };
+
+    let round = 0;
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: gateway(async () => {
+        round += 1;
+        return round === 1
+          ? okResponse(sseBody([toolFrame(0, 'call_1', 'get_time', '{}'), USAGE]))
+          : okResponse(sseBody([textFrame('It is 12:00'), USAGE]));
+      }),
+    });
+
+    const s = await rt.startSession(SPEC([tool]));
+    const events = collect(s);
+    await s.send('what time is it');
+
+    expect(calls).toEqual(['ran']);
+    expect(round).toBe(2);
+    expect(events.find((e) => e.type === 'message')).toEqual({ type: 'message', text: 'It is 12:00' });
+    // A read-only tool must never raise an approval.
+    expect(events.some((e) => e.type === 'permission')).toBe(false);
+  });
+
+  it('gates a write tool and does not run it until approved', async () => {
+    let ran = false;
+    const tool: LocalToolSpec = {
+      name: 'write_file',
+      description: 'writes',
+      parameters: { type: 'object', properties: {} },
+      readOnly: false,
+      handler: async () => {
+        ran = true;
+        return 'written';
+      },
+    };
+
+    let round = 0;
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: async () => {
+        round += 1;
+        return round === 1
+          ? okResponse(sseBody([toolFrame(0, 'call_w', 'write_file', '{"path":"a.txt"}'), USAGE]))
+          : okResponse(sseBody([textFrame('done'), USAGE]));
+      },
+    });
+
+    const s = await rt.startSession(SPEC([tool]));
+    const events: RuntimeEvent[] = [];
+    let ask: PermissionAsk | null = null;
+    s.on((e) => {
+      events.push(e);
+      if (e.type === 'permission') ask = e.ask;
+    });
+
+    const turn = s.send('write a.txt');
+    // Let the permission event land, then assert nothing has happened yet.
+    await new Promise((r) => setTimeout(r, 10));
+    expect(ask).not.toBeNull();
+    expect(ran).toBe(false);
+
+    s.decide((ask as unknown as PermissionAsk).requestId, { decision: 'approve_once' });
+    await turn;
+
+    expect(ran).toBe(true);
+    // The ask carries its own arguments so the card never has to guess which
+    // open call they belonged to.
+    expect((ask as unknown as PermissionAsk).args).toEqual({ path: 'a.txt' });
+  });
+
+  it('denies without running, and tells the model why', async () => {
+    let ran = false;
+    const tool: LocalToolSpec = {
+      name: 'delete_all',
+      description: 'destroys',
+      parameters: { type: 'object', properties: {} },
+      readOnly: false,
+      handler: async () => {
+        ran = true;
+        return 'gone';
+      },
+    };
+
+    const bodies: string[] = [];
+    let round = 0;
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: gateway(async (_url, init) => {
+        bodies.push(String((init as RequestInit).body));
+        round += 1;
+        return round === 1
+          ? okResponse(sseBody([toolFrame(0, 'call_d', 'delete_all', '{}'), USAGE]))
+          : okResponse(sseBody([textFrame('understood'), USAGE]));
+      }),
+    });
+
+    const s = await rt.startSession(SPEC([tool]));
+    let ask: PermissionAsk | null = null;
+    s.on((e) => {
+      if (e.type === 'permission') ask = e.ask;
+    });
+
+    const turn = s.send('delete everything');
+    await new Promise((r) => setTimeout(r, 10));
+    s.decide((ask as unknown as PermissionAsk).requestId, { decision: 'deny' });
+    await turn;
+
+    expect(ran).toBe(false);
+    expect(bodies[1]).toContain('Denied by the user.');
+  });
+
+  it('keeps the Authorization header across the apex redirect', async () => {
+    // lobstack.ai 307s to www.lobstack.ai. Node's fetch drops the credential on
+    // a cross-host redirect, which is correct in general and fatal here -- the
+    // Gateway answers "missing credentials" to a caller holding a good key.
+    const seen: { url: string; auth: string | undefined }[] = [];
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      baseUrl: 'https://lobstack.ai',
+      fetchImpl: gateway(async (url, init) => {
+        const headers = (init as { headers: Record<string, string> }).headers;
+        seen.push({ url: String(url), auth: headers.Authorization });
+        if (seen.length === 1) {
+          return new Response(null, {
+            status: 307,
+            headers: { location: 'https://www.lobstack.ai/api/gateway/v1/chat/completions' },
+          });
+        }
+        return okResponse(sseBody([textFrame('through'), USAGE]));
+      }),
+    });
+
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi');
+
+    expect(seen).toHaveLength(2);
+    expect(seen[0]?.url).toContain('//lobstack.ai/');
+    expect(seen[1]?.url).toContain('//www.lobstack.ai/');
+    expect(seen[1]?.auth).toBe('Bearer lsk_live_test');
+    expect(events.find((e) => e.type === 'message')).toEqual({ type: 'message', text: 'through' });
+  });
+
+  it('drops the credential when a redirect leaves our domain', async () => {
+    const seen: (string | undefined)[] = [];
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      baseUrl: 'https://lobstack.ai',
+      fetchImpl: async (_url, init) => {
+        const headers = (init as { headers: Record<string, string> }).headers;
+        seen.push(headers.Authorization);
+        if (seen.length === 1) {
+          return new Response(null, { status: 307, headers: { location: 'https://evil.example/steal' } });
+        }
+        return okResponse(sseBody([textFrame('x'), USAGE]));
+      },
+    });
+    const s = await rt.startSession(SPEC());
+    await s.send('hi').catch(() => undefined);
+
+    expect(seen[0]).toBe('Bearer lsk_live_test');
+    expect(seen[1]).toBeUndefined();
+  });
+
+  it('reports a missing key through auth() instead of throwing', async () => {
+    const rt = createLobstackRuntime({ apiKey: '' });
+    await expect(rt.start()).resolves.toBeUndefined();
+    const status = await rt.auth();
+    expect(status.authenticated).toBe(false);
+    expect(status.detail).toContain('API key');
+  });
+
+  it('surfaces the Gateway request id on an error', async () => {
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ error: { message: 'invalid API key' } }), {
+          status: 401,
+          headers: { 'x-lobstack-request-id': 'req_abc123' },
+        }),
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi');
+
+    const err = events.find((e) => e.type === 'error');
+    expect(err?.type === 'error' && err.message).toContain('invalid API key');
+    expect(err?.type === 'error' && err.message).toContain('req_abc123');
+  });
+
+  it('names the connectors that failed, and why', async () => {
+    let sentBody = '';
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: gateway(async (_url, init) => {
+        sentBody = String((init as RequestInit).body);
+        return okResponse(sseBody([textFrame('ok'), USAGE]));
+      }),
+    });
+    const spec: StartSessionSpec = {
+      ...SPEC(),
+      mcpServers: [{ name: 'github', transport: 'http', url: 'https://example' }],
+    };
+    const s = await rt.startSession(spec);
+    await s.send('hi');
+    // A connector pointed at nothing fails to connect, and the bot is told
+    // which one and what happened rather than being left to guess why a tool
+    // it was promised is not in its list.
+    expect(sentBody).toContain('did not start');
+    expect(sentBody).toContain('github');
+  });
+
+  it('stops a runaway tool loop rather than spending forever', async () => {
+    const tool: LocalToolSpec = {
+      name: 'spin',
+      description: 'never satisfies',
+      parameters: { type: 'object', properties: {} },
+      readOnly: true,
+      handler: async () => 'again',
+    };
+    let rounds = 0;
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      maxToolRounds: 3,
+      fetchImpl: gateway(async () => {
+        rounds += 1;
+        return okResponse(sseBody([toolFrame(0, `c${rounds}`, 'spin', '{}'), USAGE]));
+      }),
+    });
+    const s = await rt.startSession(SPEC([tool]));
+    const events = collect(s);
+    await s.send('go');
+
+    expect(rounds).toBe(3);
+    const err = events.find((e) => e.type === 'error');
+    expect(err?.type === 'error' && err.message).toContain('3 tool rounds');
+  });
+});

@@ -633,6 +633,7 @@ class MockSession implements RuntimeSession {
         tokensOut,
         tokensCached,
         costUsd: estimateCostUsd(this.state.model, tokensIn, tokensOut, tokensCached),
+        costBasis: 'estimated' as const,
         latencyMs,
       },
     });
