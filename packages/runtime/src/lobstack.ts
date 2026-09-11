@@ -1018,6 +1018,43 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
     });
   }
 
+  /**
+   * Ask the Gateway whether this key is real.
+   *
+   * `auth()` used to call `listModels()` and read `res.ok`. The model listing is
+   * a PUBLIC catalogue -- it answers 200 to a request with no credential at all,
+   * let alone a wrong one -- so that check passed for every non-empty string.
+   * Typo your key, paste a revoked one, and the app said "Signed in to Lobstack
+   * Gateway", opened the workspace, and failed with a 401 in the middle of the
+   * first run. The sign-in gate existed and verified nothing.
+   *
+   * `/api/v1/usage` is the cheapest route that actually resolves a key, and it
+   * separates the two answers that matter:
+   *
+   *   401  the key is not a key, or has been revoked   -> not signed in
+   *   403  the key is real and lacks `usage:read`      -> SIGNED IN
+   *   200  the key is real and can read usage          -> signed in
+   *
+   * The 403 case is the one worth being careful about: a key minted for
+   * inference alone is a perfectly good credential, and treating a scope it does
+   * not need as a failed sign-in would lock people out of a product their key
+   * works fine for. Anything else is reported verbatim rather than guessed at --
+   * a Gateway that is down is not a credential that is wrong, and telling
+   * someone to re-mint a working key is its own kind of lie.
+   *
+   * A read, not a completion: probing with a one-token chat call would bill the
+   * org every time the app starts.
+   */
+  async function probeCredential(): Promise<Response> {
+    return fetchKeepingAuth(f, `${baseUrl}/api/v1/usage?range=7d`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'x-lobstack-client': opts.clientName ?? DEFAULT_CLIENT_NAME,
+      },
+    });
+  }
+
   return {
     engine: 'lobstack',
 
@@ -1036,11 +1073,25 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
         };
       }
       try {
-        const res = await listModels();
-        if (res.ok) {
+        const res = await probeCredential();
+        // A real key, whether or not it may also read usage. See probeCredential.
+        if (res.ok || res.status === 403) {
           return { authenticated: true, method: 'byok', detail: `Signed in to Lobstack Gateway at ${baseUrl}` };
         }
-        return { authenticated: false, method: 'none', detail: await gatewayError(res) };
+        if (res.status === 401) {
+          return {
+            authenticated: false,
+            method: 'none',
+            detail: `The Lobstack Gateway rejected this key: ${await gatewayError(res)}`,
+          };
+        }
+        // Neither accepted nor rejected -- say which, because "check your key"
+        // is the wrong instruction when the Gateway is the thing that is down.
+        return {
+          authenticated: false,
+          method: 'none',
+          detail: `Could not reach the Lobstack Gateway to check the key: ${await gatewayError(res)}`,
+        };
       } catch (err) {
         return { authenticated: false, method: 'none', detail: describeError(err) };
       }

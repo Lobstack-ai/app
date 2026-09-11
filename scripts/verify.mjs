@@ -159,10 +159,26 @@ async function phase1() {
   const build = run('pnpm', ['--filter', '@harness/ui', 'build'], { timeout: 240_000 });
   record('the client builds', build.ok);
 
+  /*
+   * Read the faces out of fonts.css rather than naming one here.
+   *
+   * This check used to assert that `inter-latin.woff2` existed. The product was
+   * reset in Geist, the file went with it, and the check failed for a product
+   * whose fonts were self-hosted exactly as the check wanted -- it was testing a
+   * filename, not the property. Every `url()` in the stylesheet must resolve to a
+   * file under public/, and nothing anywhere may reach a font CDN at runtime. A
+   * face renamed again passes; a face fetched from Google does not.
+   */
+  const fontCss = readFileSync(join(ROOT, 'packages/ui/src/styles/fonts.css'), 'utf8');
+  const faces = [...fontCss.matchAll(/url\(\"([^\"]+)\"\)/g)].map((m) => m[1]);
+  const remote = /fonts\.(googleapis|gstatic)\.com/;
   record(
     'fonts are self-hosted, not fetched at runtime',
-    existsSync(join(ROOT, 'packages/ui/public/fonts/inter-latin.woff2')) &&
-      !readFileSync(join(ROOT, 'packages/ui/index.html'), 'utf8').includes('fonts.googleapis.com'),
+    faces.length > 0 &&
+      faces.every((href) => existsSync(join(ROOT, 'packages/ui/public', href))) &&
+      !remote.test(fontCss) &&
+      !remote.test(readFileSync(join(ROOT, 'packages/ui/index.html'), 'utf8')),
+    `${faces.length} faces`,
   );
 
   record(
