@@ -739,6 +739,62 @@
   margin-bottom: var(--s-4);
 }
 
+/* ---------------------------------------------------------------- */
+/* Savings                                                           */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Two kinds of figure, one list, and no bar.
+ *
+ * A bar invites comparison against the spend total, and only the `named` rows
+ * belong in that comparison -- a plan-ceiling row is measured against a model
+ * nobody asked for, so its share of anything is meaningless. Each row carries
+ * its own sentence instead, and none of them is tinted as a win.
+ */
+.savings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-3);
+}
+
+.saving {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: baseline;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-sm);
+}
+
+.saving__usd {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-ui);
+  color: var(--text);
+}
+
+.saving__label {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.saving__note {
+  color: var(--text-faint);
+  line-height: var(--lh-ui);
+}
+
+@media (max-width: 760px) {
+  .saving {
+    grid-template-columns: auto 1fr;
+  }
+
+  .saving__note {
+    grid-column: 1 / -1;
+  }
+}
+
 .budgets {
   list-style: none;
   margin: 0;

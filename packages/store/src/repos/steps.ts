@@ -24,6 +24,15 @@ export function makeStepRepo(db: Database): StepRepo {
              @kind, @summary, @model, 0, 0, 0, 0, 0, @created_at)
      RETURNING *`,
   );
+  /*
+   * Tokens and cost accumulate; the baseline is set, not summed.
+   *
+   * They are different kinds of fact. A step's cost is a running total a caller
+   * may add to twice. A baseline is one statement about one model call -- which
+   * model the comparison used and whether the caller named it -- and adding two
+   * of those together produces a figure attributed to neither. COALESCE also
+   * keeps NULL meaning "no engine said", which is not the same as zero.
+   */
   const completeStmt = db.prepare(
     `UPDATE step
         SET summary = COALESCE(@summary, summary),
@@ -31,8 +40,29 @@ export function makeStepRepo(db: Database): StepRepo {
             tokens_out = tokens_out + @tokens_out,
             tokens_cached = tokens_cached + @tokens_cached,
             cost_usd = cost_usd + @cost_usd,
+            savings_usd = COALESCE(@savings_usd, savings_usd),
+            baseline_model = COALESCE(@baseline_model, baseline_model),
+            baseline_reason = COALESCE(@baseline_reason, baseline_reason),
+            baseline_cost_usd = COALESCE(@baseline_cost_usd, baseline_cost_usd),
             latency_ms = @latency_ms
       WHERE id = @id RETURNING *`,
+  );
+  /*
+   * Savings for the month, grouped by what each was measured against.
+   *
+   * Grouped rather than summed because the two reasons are not addable: a
+   * like-for-like routing saving and a comparison against a plan ceiling would
+   * become one number the Spend view could never take apart again. NULL reasons
+   * group together and are read as unnamed downstream.
+   */
+  const savingsByBaselineStmt = db.prepare(
+    `SELECT baseline_reason AS reason,
+            baseline_model AS model,
+            SUM(savings_usd) AS usd
+       FROM step
+      WHERE created_at >= ? AND savings_usd IS NOT NULL AND savings_usd > 0
+      GROUP BY baseline_reason, baseline_model
+      ORDER BY usd DESC`,
   );
   const spendByModelStmt = db.prepare(
     `SELECT model AS model,
@@ -79,10 +109,26 @@ export function makeStepRepo(db: Database): StepRepo {
         tokens_out: u.tokensOut ?? 0,
         tokens_cached: u.tokensCached ?? 0,
         cost_usd: u.costUsd ?? 0,
+        savings_usd: u.savingsUsd ?? null,
+        baseline_model: u.baselineModel ?? null,
+        baseline_reason: u.baselineReason ?? null,
+        baseline_cost_usd: u.baselineCostUsd ?? null,
         latency_ms: u.latencyMs ?? current.latencyMs,
       }) as StepRow | undefined;
       if (!row) throw new Error(`step not found: ${id}`);
       return toStep(row);
+    },
+    savingsByBaseline(sinceIso) {
+      const rows = savingsByBaselineStmt.all(sinceIso) as Array<{
+        reason: string | null;
+        model: string | null;
+        usd: number | null;
+      }>;
+      return rows.map((r) => ({
+        baselineReason: r.reason === 'named' || r.reason === 'plan_ceiling' ? r.reason : null,
+        baselineModel: r.model,
+        savingsUsd: r.usd ?? 0,
+      }));
     },
     spendByModel(sinceIso) {
       const rows = spendByModelStmt.all(sinceIso) as Array<{

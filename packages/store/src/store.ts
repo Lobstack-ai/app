@@ -126,8 +126,9 @@ export function openStore(opts: OpenStoreOptions): Store {
       runs: r.runs,
     }));
     const byModel = steps.spendByModel(monthStart);
+    const savings = steps.savingsByBaseline(monthStart);
     const totalUsd = byBot.reduce((sum, b) => sum + b.usd, 0);
-    return { workspaceId, monthStart, totalUsd, byBot, byModel };
+    return { workspaceId, monthStart, totalUsd, byBot, byModel, savings };
   }
 
   return {

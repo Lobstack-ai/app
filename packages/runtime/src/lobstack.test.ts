@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { createLobstackRuntime } from './lobstack.js';
-import type { LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec } from '@harness/core';
+import { combineSavings, describeSaving } from '@harness/core';
+import type { LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec, UsageDelta } from '@harness/core';
 
 /**
  * The Gateway adapter's four failure modes that are invisible until a user hits
@@ -46,6 +47,52 @@ const METERED = {
   savings_usd: null,
   priced: true,
 };
+
+/**
+ * The same receipt with a baseline the caller named: they asked for Opus and
+ * the router served Sonnet, so the difference is like for like.
+ */
+const METERED_NAMED = {
+  ...METERED,
+  requested_model: 'claude-opus-5',
+  routed: true,
+  savings_usd: 0.0184,
+  baseline_model: 'claude-opus-5',
+  baseline_reason: 'named',
+  baseline_cost_usd: 0.0605,
+};
+
+/**
+ * And with the baseline the caller did not name: `auto` names no model, so the
+ * Gateway measured against the priciest one the plan allows. Same field, same
+ * units, a different claim -- which is the whole reason `baseline_reason` is on
+ * the wire.
+ */
+const METERED_CEILING = {
+  ...METERED,
+  requested_model: 'auto',
+  routed: true,
+  savings_usd: 0.0902,
+  baseline_model: 'gpt-5.5',
+  baseline_reason: 'plan_ceiling',
+  baseline_cost_usd: 0.1323,
+};
+
+/** Drive one turn against a receipt and return the usage it produced. */
+async function usageFor(receipt: unknown): Promise<UsageDelta> {
+  const rt = createLobstackRuntime({
+    apiKey: 'lsk_live_test',
+    fetchImpl: gateway(async () =>
+      okResponse(sseBody([textFrame('ok'), { ...USAGE, x_lobstack: receipt }])),
+    ),
+  });
+  const s = await rt.startSession(SPEC());
+  const events = collect(s);
+  await s.send('hi');
+  const usage = events.find((e) => e.type === 'usage');
+  if (usage?.type !== 'usage') throw new Error('the turn emitted no usage event');
+  return usage.usage;
+}
 
 /**
  * A slice of the Gateway's real /v1/models listing.
@@ -484,5 +531,95 @@ describe('the Lobstack Gateway adapter', () => {
     expect(rounds).toBe(3);
     const err = events.find((e) => e.type === 'error');
     expect(err?.type === 'error' && err.message).toContain('3 tool rounds');
+  });
+
+  /*
+   * The baseline, and the word the UI is allowed to use for it.
+   *
+   * These run the receipt through the adapter and then through `describeSaving`
+   * -- the one function all three views call -- because the bug this guards
+   * against is not a parse failure. It is a correctly parsed plan-ceiling figure
+   * being shown with the word "saved" on it.
+   */
+  it('calls a saving against a named baseline a saving', async () => {
+    const usage = await usageFor(METERED_NAMED);
+
+    expect(usage.savingsUsd).toBe(0.0184);
+    expect(usage.baselineReason).toBe('named');
+    expect(usage.baselineModel).toBe('claude-opus-5');
+    expect(usage.baselineCostUsd).toBe(0.0605);
+
+    const saving = describeSaving(usage);
+    expect(saving?.label).toBe('saved');
+    // Nothing to disclose: the caller asked for the baseline themselves.
+    expect(saving?.note).toBeNull();
+  });
+
+  it('refuses to call a plan-ceiling comparison a saving', async () => {
+    const usage = await usageFor(METERED_CEILING);
+
+    expect(usage.savingsUsd).toBe(0.0902);
+    expect(usage.baselineReason).toBe('plan_ceiling');
+
+    const saving = describeSaving(usage);
+    expect(saving?.label).toBe('vs ceiling');
+    expect(saving?.label).not.toBe('saved');
+    // The model the comparison used is named, because nobody asked for it.
+    expect(saving?.note).toContain('gpt-5.5');
+  });
+
+  it('treats a receipt with no baseline_reason as unnamed, not as a saving', async () => {
+    // An older Gateway sends savings_usd alone. Reading that as like-for-like is
+    // the flattering guess and the wrong one, so the absence resolves the other
+    // way.
+    const usage = await usageFor({ ...METERED, savings_usd: 0.05 });
+
+    expect(usage.savingsUsd).toBe(0.05);
+    expect(usage.baselineReason).toBeNull();
+    expect(describeSaving(usage)?.label).toBe('vs ceiling');
+  });
+
+  it('discards a baseline_reason it does not recognise', async () => {
+    // A newer Gateway, a proxy rewriting the frame, a typo. Anything but the two
+    // known values is null, which reads as unnamed.
+    const usage = await usageFor({ ...METERED_NAMED, baseline_reason: 'cheapest_available' });
+
+    expect(usage.baselineReason).toBeNull();
+    expect(describeSaving(usage)?.label).toBe('vs ceiling');
+  });
+
+  it('reports no baseline at all when the receipt has none', async () => {
+    const usage = await usageFor(METERED);
+
+    expect(usage.savingsUsd).toBeNull();
+    expect(usage.baselineReason).toBeNull();
+    expect(usage.baselineModel).toBeNull();
+    // No positive saving, so nothing is rendered -- not "saved $0.00".
+    expect(describeSaving(usage)).toBeNull();
+  });
+
+  it('lets one delegated call downgrade a whole run\'s total', async () => {
+    // A run is several turns and the total is rendered as one line. A run of
+    // nine named calls and one `auto` is not nine tenths of a saving; the total
+    // is no longer measured against models anybody asked for, so the line stops
+    // claiming one.
+    const named = await usageFor(METERED_NAMED);
+    const ceiling = await usageFor(METERED_CEILING);
+
+    expect(combineSavings([named, named])?.label).toBe('saved');
+
+    const mixed = combineSavings([named, ceiling]);
+    expect(mixed?.label).toBe('vs ceiling');
+    expect(mixed?.usd).toBeCloseTo(0.1086, 6);
+    // Two different baselines went into that total, so the note may not claim
+    // either of them measured the whole thing.
+    expect(mixed?.note).not.toContain('gpt-5.5');
+    expect(mixed?.note).not.toContain('claude-opus-5');
+
+    // A run that delegated every call, all against the same ceiling, may name
+    // it -- the sentence is then true of the whole figure.
+    const allCeiling = combineSavings([ceiling, ceiling]);
+    expect(allCeiling?.label).toBe('vs ceiling');
+    expect(allCeiling?.note).toContain('gpt-5.5');
   });
 });

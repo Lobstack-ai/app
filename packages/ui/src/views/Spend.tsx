@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
-import { formatUsd, usdToCredits } from '@harness/core';
+import { describeSaving, formatUsd, usdToCredits } from '@harness/core';
+import type { SavingDescription, SpendSummary } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { presenceFor } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
@@ -60,6 +61,48 @@ function Bars({ rows, total }: { rows: BarRow[]; total: number }): JSX.Element {
         );
       })}
     </ul>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Savings                                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * What the router saved, kept apart by what it was measured against.
+ *
+ * One combined "saved $X" is the number a person would quote, and it is the one
+ * this view may not print: most of it is usually `plan_ceiling`, where the bot
+ * sent `auto` and the Gateway compared against the priciest model the plan
+ * allows. `describeSaving` -- the same function the run trace uses -- decides
+ * the wording for each group, so a ceiling comparison cannot come to read as
+ * money saved in one view and not the other.
+ */
+function Savings({ rows }: { rows: SpendSummary['savings'] }): JSX.Element | null {
+  const described = rows
+    .map((row) => ({
+      key: `${row.baselineReason ?? 'unnamed'}:${row.baselineModel ?? ''}`,
+      d: describeSaving(row),
+    }))
+    .filter((r): r is { key: string; d: SavingDescription } => r.d !== null);
+
+  if (described.length === 0) return null;
+
+  return (
+    <section className="block">
+      <h2 className="sect-title block__title">Savings</h2>
+      <ul className="savings">
+        {described.map(({ key, d }) => (
+          <li key={key} className={`saving saving--${d.label === 'saved' ? 'named' : 'ceiling'}`}>
+            <span className="saving__usd">{formatUsd(d.usd)}</span>
+            <span className="saving__label">{d.label}</span>
+            <span className="saving__note">
+              {d.note ?? 'Against the models that were actually asked for — like for like.'}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -171,6 +214,8 @@ export function Spend(): JSX.Element {
                 something, there is nothing to add up.
               </p>
             </div>
+            <Savings rows={spend.savings} />
+
             <section className="block">
               <h2 className="sect-title block__title">Budgets</h2>
               <p className="empty__note budgets__lead">
