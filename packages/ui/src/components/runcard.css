@@ -230,6 +230,50 @@
   margin-top: 0;
 }
 
+/*
+ * A saving, and what it was measured against.
+ *
+ * The two cases share a layout and deliberately not a colour: a baseline the
+ * caller named reads as a plain figure, a plan-ceiling comparison reads muted
+ * and carries its sentence of disclosure. Nothing here is styled as good news,
+ * because only one of them is.
+ */
+.step__saving,
+.run__saving {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0 var(--s-2) var(--s-2) calc(var(--s-2) + 5px + var(--s-3));
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.run__saving {
+  padding-left: var(--s-2);
+  margin-top: var(--s-1);
+}
+
+.step__saving-figure,
+.run__saving-figure {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.step__saving--ceiling .step__saving-figure,
+.run__saving--ceiling .run__saving-figure {
+  color: var(--text-faint);
+}
+
+.step__saving-note,
+.run__saving-note {
+  flex: 1 1 18ch;
+  min-width: 0;
+  line-height: var(--lh-ui);
+}
+
 .run__foot {
   margin: var(--s-2) 0 0;
   padding: 0 var(--s-2);

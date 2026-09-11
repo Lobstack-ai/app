@@ -172,6 +172,26 @@ export interface Run {
 
 export type StepKind = 'think' | 'tool' | 'message' | 'error';
 
+/**
+ * What a reported saving was measured against.
+ *
+ * A saving is a subtraction, and a subtraction is only honest if the reader can
+ * see what the first operand was. These are the only two first operands the
+ * Gateway has, and they are not the same kind of claim:
+ *
+ *   `named`         the caller asked for a specific model and the router served
+ *                   something cheaper. Like for like, and the difference is a
+ *                   saving in the ordinary sense of the word.
+ *   `plan_ceiling`  the caller sent `auto`, which names no model, so the Gateway
+ *                   measured against the priciest model the plan allows. A real
+ *                   comparison — and not one anybody asked to be measured
+ *                   against, so it may not be presented as money saved.
+ *
+ * Null means the receipt did not say. That is treated as the unnamed case
+ * everywhere: the flattering reading is the one we must not default to.
+ */
+export type BaselineReason = 'named' | 'plan_ceiling';
+
 export interface Step {
   id: Id;
   runId: Id;
@@ -184,6 +204,18 @@ export interface Step {
   tokensOut: number;
   tokensCached: number;
   costUsd: number;
+  /**
+   * What the engine says this call would have cost otherwise, and against what.
+   *
+   * Null throughout for an engine that does not report a baseline — Copilot
+   * bills a subscription and has nothing to compare against, and an older
+   * Gateway predates the field. Never render `savingsUsd` without
+   * `baselineReason`: `describeSaving` is the one place that decides the word.
+   */
+  savingsUsd: number | null;
+  baselineModel: string | null;
+  baselineReason: BaselineReason | null;
+  baselineCostUsd: number | null;
   latencyMs: number;
   createdAt: IsoDate;
 }
@@ -341,4 +373,16 @@ export interface SpendSummary {
   totalUsd: number;
   byBot: Array<{ botId: Id; botName: string; usd: number; runs: number }>;
   byModel: Array<{ model: string; usd: number; tokensIn: number; tokensOut: number }>;
+  /**
+   * Month-to-date savings, grouped by what each was measured against.
+   *
+   * Deliberately not one number. A single "saved $12.40" would fold like-for-
+   * like routing in with comparisons against a plan ceiling nobody asked for,
+   * and the view has no way to take that apart again.
+   */
+  savings: Array<{
+    baselineReason: BaselineReason | null;
+    baselineModel: string | null;
+    savingsUsd: number;
+  }>;
 }

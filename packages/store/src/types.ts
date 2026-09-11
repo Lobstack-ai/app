@@ -11,6 +11,7 @@ import type {
   Approval,
   ApprovalState,
   Artifact,
+  BaselineReason,
   Bot,
   BotPresence,
   Channel,
@@ -134,11 +135,24 @@ export interface StepRepo {
       tokensOut?: number;
       tokensCached?: number;
       costUsd?: number;
+      /**
+       * What the engine says this call would otherwise have cost, and against
+       * what. Omitted by every engine but the Gateway, and omitted leaves the
+       * columns NULL rather than writing a zero saving.
+       */
+      savingsUsd?: number | null;
+      baselineModel?: string | null;
+      baselineReason?: BaselineReason | null;
+      baselineCostUsd?: number | null;
       latencyMs?: number;
       summary?: string;
     },
   ): Step;
   spendByModel(sinceIso: string): Array<{ model: string; usd: number; tokensIn: number; tokensOut: number }>;
+  /** Month-to-date savings, grouped by what each was measured against. */
+  savingsByBaseline(
+    sinceIso: string,
+  ): Array<{ baselineReason: BaselineReason | null; baselineModel: string | null; savingsUsd: number }>;
 }
 
 export interface ToolCallRepo {

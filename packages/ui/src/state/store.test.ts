@@ -58,6 +58,10 @@ function step(id: string, ordinal: number, runId = 'run_1'): Step {
     tokensOut: 0,
     tokensCached: 0,
     costUsd: 0,
+    savingsUsd: null,
+    baselineModel: null,
+    baselineReason: null,
+    baselineCostUsd: null,
     latencyMs: 1,
     createdAt: iso,
   };

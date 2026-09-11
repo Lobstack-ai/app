@@ -976,3 +976,157 @@ describe('corrupt JSON columns', () => {
     ).toEqual({ primary: 'gpt-5.4', light: DEFAULT_MODEL_POLICY.light });
   });
 });
+
+describe('migration v4 -- the savings baseline on a step', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-store-v4-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('round-trips the baseline, and keeps null distinct from zero', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const { run } = startRun(store, bot.id, bot.name);
+
+    // A Gateway step where the caller named the model they did not get.
+    const named = store.steps.create({ runId: run.id, kind: 'think', summary: 'Model call' });
+    const savedNamed = store.steps.complete(named.id, {
+      tokensIn: 1_000,
+      tokensOut: 100,
+      costUsd: 0.0421,
+      savingsUsd: 0.0184,
+      baselineModel: 'claude-opus-5',
+      baselineReason: 'named',
+      baselineCostUsd: 0.0605,
+      latencyMs: 900,
+    });
+    expect(savedNamed.savingsUsd).toBe(0.0184);
+    expect(savedNamed.baselineReason).toBe('named');
+    expect(savedNamed.baselineModel).toBe('claude-opus-5');
+    expect(savedNamed.baselineCostUsd).toBe(0.0605);
+
+    // And one on `auto`, measured against the plan's ceiling. Same columns, and
+    // the reason is the only thing that stops the two reading alike.
+    const ceiling = store.steps.create({ runId: run.id, kind: 'think', summary: 'Model call' });
+    store.steps.complete(ceiling.id, {
+      costUsd: 0.03,
+      savingsUsd: 0.0902,
+      baselineModel: 'gpt-5.5',
+      baselineReason: 'plan_ceiling',
+      baselineCostUsd: 0.1323,
+      latencyMs: 700,
+    });
+
+    // A Copilot step: cost but no baseline. NULL, not zero -- a saving of
+    // nothing and an engine that reports none are different facts.
+    const noBaseline = store.steps.create({ runId: run.id, kind: 'think', summary: 'Model call' });
+    const savedPlain = store.steps.complete(noBaseline.id, { costUsd: 0.01, latencyMs: 300 });
+    expect(savedPlain.savingsUsd).toBeNull();
+    expect(savedPlain.baselineReason).toBeNull();
+    expect(savedPlain.baselineModel).toBeNull();
+    expect(savedPlain.baselineCostUsd).toBeNull();
+
+    // Survives the read path, not just the RETURNING clause.
+    const reread = store.steps.listByRun(run.id);
+    expect(reread.map((s) => s.baselineReason)).toEqual(['named', 'plan_ceiling', null]);
+
+    // Grouped for the Spend view, never summed into one figure.
+    const savings = store.steps.savingsByBaseline('1970-01-01T00:00:00.000Z');
+    expect(savings).toEqual([
+      { baselineReason: 'plan_ceiling', baselineModel: 'gpt-5.5', savingsUsd: 0.0902 },
+      { baselineReason: 'named', baselineModel: 'claude-opus-5', savingsUsd: 0.0184 },
+    ]);
+    expect(store.spendSummary().savings).toEqual(savings);
+    store.close();
+  });
+
+  it('adds the columns to a database that predates them, without losing steps', () => {
+    const file = join(dir, 'v3-upgrade.sqlite');
+
+    // A database as it exists on disk before v4 shipped: the step table has no
+    // baseline columns and there are already rows in it.
+    const beforeV4 = MIGRATIONS.filter((m) => m.version <= 3);
+    const old = new Database(file);
+    applyPragmas(old);
+    expect(migrate(old, beforeV4)).toEqual([1, 2, 3]);
+    const now = nowIso();
+    old
+      .prepare(
+        `INSERT INTO workspace (id, name, knowledge_md, created_at, updated_at)
+         VALUES ('ws_v3', 'Legacy', '', ?, ?)`,
+      )
+      .run(now, now);
+    old
+      .prepare(
+        `INSERT INTO bot (id, workspace_id, name, role, system_prompt, profile_md,
+                          model_policy, connector_ids, approval_policy, budget_usd, archived,
+                          created_at, updated_at)
+         VALUES ('bot_v3', 'ws_v3', 'Legacy', '', '', '', '{}', '[]', 'auto', 0, 0, ?, ?)`,
+      )
+      .run(now, now);
+    old
+      .prepare(
+        `INSERT INTO channel (id, workspace_id, kind, name, member_bot_ids, created_at)
+         VALUES ('ch_v3', 'ws_v3', 'dm', 'Legacy', '["bot_v3"]', ?)`,
+      )
+      .run(now);
+    old
+      .prepare(
+        `INSERT INTO thread (id, channel_id, title, runtime_session_id, bot_id, status,
+                             created_at, last_active_at)
+         VALUES ('th_v3', 'ch_v3', 'Old thread', NULL, 'bot_v3', 'open', ?, ?)`,
+      )
+      .run(now, now);
+    old
+      .prepare(
+        `INSERT INTO message (id, thread_id, author_kind, author_id, body_md, handoff_from_bot_id, created_at)
+         VALUES ('msg_v3', 'th_v3', 'bot', 'bot_v3', 'hi', NULL, ?)`,
+      )
+      .run(now);
+    old
+      .prepare(
+        `INSERT INTO run (id, message_id, thread_id, bot_id, status, prompt, error,
+                          tokens_in, tokens_out, tokens_cached, cost_usd, started_at, ended_at, routine_id)
+         VALUES ('run_v3', 'msg_v3', 'th_v3', 'bot_v3', 'done', 'do it', NULL, 0, 0, 0, 0.05, ?, ?, NULL)`,
+      )
+      .run(now, now);
+    old
+      .prepare(
+        `INSERT INTO step (id, run_id, ordinal, kind, summary, model,
+                           tokens_in, tokens_out, tokens_cached, cost_usd, latency_ms, created_at)
+         VALUES ('stp_v3', 'run_v3', 0, 'think', 'Model call', 'claude-sonnet-5',
+                 1000, 100, 0, 0.05, 900, ?)`,
+      )
+      .run(now);
+    old.close();
+
+    const store = openStore({ file });
+    expect(currentVersion(new Database(file))).toBe(MIGRATIONS[MIGRATIONS.length - 1]!.version);
+
+    // The old step is intact, and reads as an engine that reported no baseline
+    // rather than as a step that saved nothing.
+    const legacy = store.steps.get('stp_v3');
+    expect(legacy?.costUsd).toBe(0.05);
+    expect(legacy?.savingsUsd).toBeNull();
+    expect(legacy?.baselineReason).toBeNull();
+    expect(store.steps.savingsByBaseline('1970-01-01T00:00:00.000Z')).toEqual([]);
+
+    // The new columns are writable on the upgraded database.
+    const fresh = store.steps.create({ runId: 'run_v3', kind: 'think', summary: 'Model call' });
+    const written = store.steps.complete(fresh.id, {
+      costUsd: 0.01,
+      savingsUsd: 0.02,
+      baselineModel: 'gpt-5.5',
+      baselineReason: 'plan_ceiling',
+      baselineCostUsd: 0.03,
+    });
+    expect(written.baselineReason).toBe('plan_ceiling');
+    store.close();
+
+    const reopened = openStore({ file });
+    expect(reopened.steps.get(fresh.id)?.baselineModel).toBe('gpt-5.5');
+    const versions = new Database(file)
+      .prepare('SELECT version FROM schema_migrations ORDER BY version')
+      .all() as Array<{ version: number }>;
+    expect(versions.map((v) => v.version)).toEqual(MIGRATIONS.map((m) => m.version));
+    reopened.close();
+  });
+});

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatUsd } from '@harness/core';
+import { combineSavings, describeSaving, formatUsd } from '@harness/core';
 import type { Run, RunStatus, Step, ToolCall } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { formatDuration, formatTokens, prettyJson } from '../lib/format.js';
@@ -61,6 +61,9 @@ function StepRow({
   const [open, setOpen] = useState(false);
   const expandable = Boolean(toolCall);
   const failed = step.kind === 'error' || toolCall?.ok === false;
+  // One function decides the word, here and in the run's footer and in Spend.
+  // "saved" is only ever earned by a baseline the caller named.
+  const saving = describeSaving(step);
 
   const line = (
     <>
@@ -112,6 +115,19 @@ function StepRow({
         </div>
       ) : null}
 
+      {saving ? (
+        <p
+          className={`step__saving step__saving--${
+            saving.label === 'saved' ? 'named' : 'ceiling'
+          }`}
+        >
+          <span className="step__saving-figure">
+            {saving.label} {formatUsd(saving.usd)}
+          </span>
+          {saving.note ? <span className="step__saving-note">{saving.note}</span> : null}
+        </p>
+      ) : null}
+
       {failed ? (
         <div className="step__resume">
           <button
@@ -147,6 +163,10 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
   const steps = detail?.steps ?? [];
   const stepCount = steps.length;
   const live = LIVE.includes(run.status);
+  // The run's total, from the steps already loaded for the trace. `combineSavings`
+  // keeps "saved" only when every step that contributed named its own baseline:
+  // one delegated call in ten makes the total a comparison, not a saving.
+  const runSaving = combineSavings(steps);
 
   // One line, assembled from whatever is actually known. A run with no steps
   // and no cost says "Working · 2s" rather than padding itself out with zeros.
@@ -206,6 +226,19 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
             {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out ·{' '}
             {formatTokens(run.tokensCached)} cached · cost estimated from published rates
           </p>
+          {runSaving ? (
+            <p
+              className={`run__saving run__saving--${
+                runSaving.label === 'saved' ? 'named' : 'ceiling'
+              }`}
+            >
+              <span className="run__saving-figure">
+                {runSaving.label} {formatUsd(runSaving.usd)} over {stepCount} step
+                {stepCount === 1 ? '' : 's'}
+              </span>
+              {runSaving.note ? <span className="run__saving-note">{runSaving.note}</span> : null}
+            </p>
+          ) : null}
         </div>
       ) : null}
     </section>

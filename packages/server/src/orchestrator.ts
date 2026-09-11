@@ -721,6 +721,13 @@ export class Orchestrator {
           tokensOut: u.tokensOut,
           tokensCached: u.tokensCached,
           costUsd: cost,
+          // Recorded exactly as the engine reported it, reason included. An
+          // adapter that says nothing leaves these null, and null reads as an
+          // unnamed baseline everywhere downstream -- never as a saving.
+          savingsUsd: u.savingsUsd ?? null,
+          baselineModel: u.baselineModel ?? null,
+          baselineReason: u.baselineReason ?? null,
+          baselineCostUsd: u.baselineCostUsd ?? null,
           latencyMs: u.latencyMs,
         });
         const run = this.store.runs.addUsage(active.runId, {

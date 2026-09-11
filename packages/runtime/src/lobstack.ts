@@ -49,6 +49,7 @@ import {
   newId,
   type AgentRuntime,
   type ApprovalKind,
+  type BaselineReason,
   type CostBasis,
   type AuthStatus,
   type LocalToolSpec,
@@ -171,6 +172,14 @@ interface StreamChoiceDelta {
  * doing the charging. `null` is not zero: it means the Gateway could not price
  * the model, and a client that renders it as $0.00 has written off a real
  * charge.
+ *
+ * `savings_usd` is a subtraction, and `baseline_reason` is the only thing that
+ * says what it was subtracted from. `named` means the caller asked for a model
+ * and the router served a cheaper one. `plan_ceiling` means the caller sent
+ * `auto` and named nothing, so the Gateway measured against the priciest model
+ * the plan allows — a real comparison, and not one the customer asked for.
+ * Reading the saving without the reason is how a client comes to claim credit
+ * for the second as if it were the first.
  */
 interface LobstackUsageExtension {
   request_id?: string;
@@ -179,7 +188,52 @@ interface LobstackUsageExtension {
   routed?: boolean;
   cost_usd?: number | null;
   savings_usd?: number | null;
+  baseline_model?: string | null;
+  baseline_reason?: string | null;
+  baseline_cost_usd?: number | null;
   priced?: boolean;
+}
+
+/** The baseline, off the receipt, in the shape `UsageDelta` carries. */
+interface Baseline {
+  savingsUsd: number | null;
+  baselineModel: string | null;
+  baselineReason: BaselineReason | null;
+  baselineCostUsd: number | null;
+}
+
+const NO_BASELINE: Baseline = {
+  savingsUsd: null,
+  baselineModel: null,
+  baselineReason: null,
+  baselineCostUsd: null,
+};
+
+/**
+ * Read the baseline off the receipt, refusing anything it does not recognise.
+ *
+ * An unknown `baseline_reason` — a newer Gateway, a typo, a proxy rewriting the
+ * frame — becomes null rather than being passed through. Null is read as the
+ * unnamed case downstream, so the one failure this cannot produce is a saving
+ * that claims to be like-for-like when nothing said it was.
+ */
+function readBaseline(metered: LobstackUsageExtension | null): Baseline {
+  if (!metered) return NO_BASELINE;
+  const reason = metered.baseline_reason;
+  return {
+    savingsUsd: finite(metered.savings_usd),
+    baselineModel: nonEmpty(metered.baseline_model),
+    baselineReason: reason === 'named' || reason === 'plan_ceiling' ? reason : null,
+    baselineCostUsd: finite(metered.baseline_cost_usd),
+  };
+}
+
+function finite(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function nonEmpty(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 }
 
 /** One entry of the Gateway's OpenAI-compatible `/v1/models` listing. */
@@ -848,6 +902,11 @@ class LobstackSession implements RuntimeSession {
         tokensCached: 0,
         costUsd: priced.costUsd,
         costBasis: priced.basis,
+        // Straight off the receipt, unaggregated and uninterpreted. What the
+        // saving may be *called* is decided once, in the UI, by
+        // `describeSaving` — an adapter that pre-labels it is a second place
+        // for the two cases to drift apart.
+        ...readBaseline(metered),
         latencyMs: Date.now() - started,
       },
     });

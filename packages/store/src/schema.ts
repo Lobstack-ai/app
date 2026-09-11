@@ -224,6 +224,26 @@ const V2 = `
 ALTER TABLE approval ADD COLUMN detail_json TEXT;
 `;
 
+/**
+ * v4 -- what a saving was measured against.
+ *
+ * The Gateway's receipt reports `savings_usd` beside a baseline: the model the
+ * comparison used and whether the caller named it or delegated the choice and
+ * got measured against their plan's ceiling. Only the second is free money for
+ * the customer to be told about, and without these columns a step remembers the
+ * figure and forgets which kind it was.
+ *
+ * Nullable with no default on purpose. Zero is a saving of nothing; NULL is an
+ * engine that does not report one, which is every Copilot step ever recorded
+ * and every Gateway step written before today.
+ */
+const V4 = `
+ALTER TABLE step ADD COLUMN savings_usd REAL;
+ALTER TABLE step ADD COLUMN baseline_model TEXT;
+ALTER TABLE step ADD COLUMN baseline_reason TEXT;
+ALTER TABLE step ADD COLUMN baseline_cost_usd REAL;
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -261,6 +281,13 @@ export const MIGRATIONS: Migration[] = [
         // Already gone, or an SQLite too old to drop it. Neither is a reason
         // to refuse to open the workspace.
       }
+    },
+  },
+  {
+    version: 4,
+    name: 'step_savings_baseline',
+    up: (db) => {
+      db.exec(V4);
     },
   },
 ];

@@ -19,6 +19,7 @@ import {
   type Artifact,
   type ArtifactKind,
   type AuthorKind,
+  type BaselineReason,
   type Bot,
   type ApprovalPolicy,
   type Channel,
@@ -71,6 +72,22 @@ function str(v: unknown, fallback = ''): string {
 
 function nullableStr(v: unknown): string | null {
   return typeof v === 'string' ? v : null;
+}
+
+/**
+ * A REAL column that is allowed to be absent.
+ *
+ * Distinct from `num`, which floors a missing value at 0. A saving of zero and
+ * an engine that reports no saving are different facts, and collapsing them
+ * here is what makes a UI print "saved $0.00".
+ */
+function nullableNum(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+/** Anything else in the column -- an older build, a hand edit -- reads as unnamed. */
+function baselineReason(v: unknown): BaselineReason | null {
+  return v === 'named' || v === 'plan_ceiling' ? v : null;
 }
 
 /** Stringify a value for a JSON TEXT column. Undefined and cycles become '{}'. */
@@ -237,6 +254,10 @@ export interface StepRow {
   tokens_out: number;
   tokens_cached: number;
   cost_usd: number;
+  savings_usd: number | null;
+  baseline_model: string | null;
+  baseline_reason: string | null;
+  baseline_cost_usd: number | null;
   latency_ms: number;
   created_at: string;
 }
@@ -514,6 +535,10 @@ export function toStep(r: StepRow): Step {
     tokensOut: num(r.tokens_out),
     tokensCached: num(r.tokens_cached),
     costUsd: num(r.cost_usd),
+    savingsUsd: nullableNum(r.savings_usd),
+    baselineModel: nullableStr(r.baseline_model),
+    baselineReason: baselineReason(r.baseline_reason),
+    baselineCostUsd: nullableNum(r.baseline_cost_usd),
     latencyMs: num(r.latency_ms),
     createdAt: str(r.created_at),
   };
@@ -531,6 +556,10 @@ export function fromStep(s: Step): StepRow {
     tokens_out: s.tokensOut,
     tokens_cached: s.tokensCached,
     cost_usd: s.costUsd,
+    savings_usd: s.savingsUsd,
+    baseline_model: s.baselineModel,
+    baseline_reason: s.baselineReason,
+    baseline_cost_usd: s.baselineCostUsd,
     latency_ms: s.latencyMs,
     created_at: s.createdAt,
   };

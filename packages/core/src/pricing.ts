@@ -11,6 +11,7 @@
  * place to update, and every figure derived from it is labelled an estimate.
  */
 
+import type { BaselineReason } from './domain.js';
 import type { ModelDescriptor } from './runtime.js';
 
 export const MODEL_CATALOG: ModelDescriptor[] = [
@@ -103,6 +104,97 @@ export function formatUsd(usd: number): string {
   if (usd < 0.01) return `$${usd.toFixed(4)}`;
   if (usd < 1) return `$${usd.toFixed(3)}`;
   return `$${usd.toFixed(2)}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Savings                                                             */
+/* ------------------------------------------------------------------ */
+
+/** Anything carrying a Gateway baseline: a `UsageDelta`, a `Step`, a spend row. */
+export interface SavingInput {
+  savingsUsd?: number | null;
+  baselineReason?: BaselineReason | null;
+  baselineModel?: string | null;
+}
+
+export interface SavingDescription {
+  /** `saved` only when the caller named the baseline. Otherwise `vs ceiling`. */
+  label: 'saved' | 'vs ceiling';
+  usd: number;
+  /** One sentence of disclosure, or null when the label already says enough. */
+  note: string | null;
+}
+
+/**
+ * How a saving may be described, given where its baseline came from.
+ *
+ * This function exists so the word is chosen once. Three views render savings
+ * and every one of them had to answer the same question; the moment two of them
+ * answer it separately, one of them starts calling a plan-ceiling comparison
+ * money saved, which is the overstatement this codebase has spent days
+ * removing.
+ *
+ * The rule: `named` is a saving, because the caller asked for a model and got a
+ * cheaper one. Everything else — `plan_ceiling`, and a reason the receipt did
+ * not give — is a comparison, and the model it was measured against is named
+ * beside it so the reader can judge. A missing reason resolving to the
+ * flattering case is precisely the bug, so it resolves to the other one.
+ *
+ * Returns null when there is no positive saving to describe, so callers render
+ * nothing at all rather than "saved $0.00".
+ */
+export function describeSaving(input: SavingInput): SavingDescription | null {
+  const usd = input.savingsUsd;
+  if (typeof usd !== 'number' || !Number.isFinite(usd) || usd <= 0) return null;
+  if (input.baselineReason === 'named') return { label: 'saved', usd, note: null };
+
+  const model = input.baselineModel?.trim();
+  return {
+    label: 'vs ceiling',
+    usd,
+    note: model
+      ? `Measured against ${model}, the priciest model this plan allows — not a model anybody asked for.`
+      : 'Measured against the priciest model this plan allows, not against a model anybody asked for.',
+  };
+}
+
+/**
+ * Roll several savings up into one line, then describe that.
+ *
+ * Summing is the easy half. The hard half is the reason, and the answer is that
+ * a total is only a saving when every part of it is: one `auto` call in a run
+ * of ten means the run's total is no longer measured against models anybody
+ * asked for. So the reason survives the sum only when it is unanimously
+ * `named`, and otherwise collapses to null — which `describeSaving` then reads
+ * as the unnamed case. The rollup never picks the word itself.
+ *
+ * The baseline model survives on the same terms and for the same reason. A note
+ * reading "measured against gpt-5.5" has to be true of the whole figure, so the
+ * model is kept only when every part of that figure was measured against it and
+ * dropped otherwise, leaving the wording that names none.
+ */
+export function combineSavings(inputs: readonly SavingInput[]): SavingDescription | null {
+  let usd = 0;
+  let allNamed = true;
+  let model: string | null = null;
+  let first = true;
+
+  for (const input of inputs) {
+    const part = input.savingsUsd;
+    if (typeof part !== 'number' || !Number.isFinite(part) || part <= 0) continue;
+    usd += part;
+    if (input.baselineReason !== 'named') allNamed = false;
+    const partModel = input.baselineModel?.trim() || null;
+    model = first || model === partModel ? partModel : null;
+    first = false;
+  }
+
+  if (usd <= 0) return null;
+  return describeSaving({
+    savingsUsd: usd,
+    baselineReason: allNamed ? 'named' : null,
+    baselineModel: allNamed ? null : model,
+  });
 }
 
 /* ------------------------------------------------------------------ */

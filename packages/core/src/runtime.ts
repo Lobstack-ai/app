@@ -10,7 +10,7 @@
  * Written before any SDK import, deliberately.
  */
 
-import type { ApprovalKind, Id } from './domain.js';
+import type { ApprovalKind, BaselineReason, Id } from './domain.js';
 
 /* ------------------------------------------------------------------ */
 /* Configuration                                                       */
@@ -152,6 +152,19 @@ export interface UsageDelta {
    */
   costUsd: number;
   costBasis: CostBasis;
+  /**
+   * What the engine says this call would otherwise have cost, and against what.
+   *
+   * Optional because only the Lobstack Gateway reports it: Copilot bills a
+   * subscription with nothing to compare against, and a Gateway older than the
+   * baseline fields sends `savings_usd` alone. An adapter that cannot say
+   * leaves these out, and every reader must then treat the saving as unnamed —
+   * `describeSaving` in `pricing.ts` is the only place allowed to decide that.
+   */
+  savingsUsd?: number | null;
+  baselineModel?: string | null;
+  baselineReason?: BaselineReason | null;
+  baselineCostUsd?: number | null;
   latencyMs: number;
 }
 

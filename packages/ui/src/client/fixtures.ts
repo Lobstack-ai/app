@@ -1,5 +1,6 @@
 import type {
   Approval,
+  BaselineReason,
   Bootstrap,
   Bot,
   BotPresence,
@@ -514,6 +515,11 @@ interface StepSeed {
   costUsd: number;
   latencyMs: number;
   agoMs: number;
+  /** The Gateway's baseline, when the seed is modelling a Gateway step. */
+  savingsUsd?: number;
+  baselineModel?: string;
+  baselineReason?: BaselineReason;
+  baselineCostUsd?: number;
   tool?: {
     server: string;
     tool: string;
@@ -536,6 +542,12 @@ const stepSeeds: StepSeed[] = [
     costUsd: 0.0007,
     latencyMs: 1_240,
     agoMs: 52 * MIN,
+    // The caller asked for Sonnet and the router served Luna. Like for like,
+    // and the only case the UI is allowed to call a saving.
+    savingsUsd: 0.0055,
+    baselineModel: 'claude-sonnet-5',
+    baselineReason: 'named',
+    baselineCostUsd: 0.0062,
   },
   {
     runId: 'run_1',
@@ -676,6 +688,13 @@ const stepSeeds: StepSeed[] = [
     costUsd: 0.0399,
     latencyMs: 3_050,
     agoMs: 2 * MIN,
+    // `auto`: the bot named no model, so the Gateway measured against the
+    // priciest one this plan allows. Not a saving anybody asked for, and the
+    // step trace has to say so.
+    savingsUsd: 0.0912,
+    baselineModel: 'gpt-5.5',
+    baselineReason: 'plan_ceiling',
+    baselineCostUsd: 0.1311,
   },
   {
     runId: 'run_2',
@@ -844,6 +863,10 @@ const toolCalls: ToolCall[] = [];
       tokensOut: seed.tokensOut,
       tokensCached: seed.tokensCached,
       costUsd: seed.costUsd,
+      savingsUsd: seed.savingsUsd ?? null,
+      baselineModel: seed.baselineModel ?? null,
+      baselineReason: seed.baselineReason ?? null,
+      baselineCostUsd: seed.baselineCostUsd ?? null,
       latencyMs: seed.latencyMs,
       createdAt: iso(seed.agoMs),
     });
@@ -1180,6 +1203,12 @@ const spend: MethodResults['spend.summary'] = {
     { model: 'gpt-5.6-luna', usd: 1.64, tokensIn: 6_900_000, tokensOut: 240_000 },
     { model: 'gemini-3.7-flash', usd: 0.86, tokensIn: 780_000, tokensOut: 41_000 },
   ],
+  // Both baselines, and the ceiling one is the larger -- which is the usual
+  // shape and the reason this view may never add them together.
+  savings: [
+    { baselineReason: 'plan_ceiling', baselineModel: 'gpt-5.5', savingsUsd: 7.41 },
+    { baselineReason: 'named', baselineModel: 'claude-opus-5', savingsUsd: 1.83 },
+  ],
 };
 
 /* ------------------------------------------------------------------ */
@@ -1471,6 +1500,10 @@ export class FixtureTransport implements Transport {
       tokensOut: 0,
       tokensCached: 0,
       costUsd: 0,
+      savingsUsd: null,
+      baselineModel: null,
+      baselineReason: null,
+      baselineCostUsd: null,
       latencyMs: 240,
       createdAt: new Date().toISOString(),
     };
@@ -1515,6 +1548,12 @@ export class FixtureTransport implements Transport {
       tokensOut: 380,
       tokensCached: 22_100,
       costUsd: 0.0272,
+      // A live turn on `auto`: the figure is real and the baseline is the plan
+      // ceiling, so the trace shows it as a comparison, not as money saved.
+      savingsUsd: 0.0431,
+      baselineModel: 'gpt-5.5',
+      baselineReason: 'plan_ceiling',
+      baselineCostUsd: 0.0703,
       latencyMs: 2_100,
       createdAt: new Date().toISOString(),
     };
