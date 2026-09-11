@@ -1,4 +1,5 @@
-import { createRuntime } from '@harness/runtime';
+import { registerModels } from '@harness/core';
+import { createRuntime, describeEngine } from '@harness/runtime';
 import { openStore } from '@harness/store';
 import { EventBus } from './bus.js';
 import { loadConfig, type ServerConfig } from './config.js';
@@ -11,6 +12,7 @@ import { Scheduler } from './routines.js';
 import type { RpcDeps } from './rpc.js';
 import { startWsServer } from './wsServer.js';
 import { openFileVault } from './vault.js';
+import { engineToStart, gatewayBaseUrl, readGatewayKey } from './engineSettings.js';
 import { seedIfEmpty } from './seed.js';
 
 /**
@@ -54,13 +56,41 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const bus = new EventBus();
   const connectors = new ConnectorManager(store, vault);
 
-  const runtime = createRuntime(config.engine, {
+  /*
+   * Which engine, and how the gateway gets its key.
+   *
+   * `engineToStart` prefers what the user chose in Settings over the shipped
+   * default, and an explicit `--engine` over both -- an operator has to be able
+   * to boot a gateway workspace back onto the mock.
+   *
+   * The key is a closure, not a value. It is entered in Settings while this
+   * process is running, so reading it per request means a key saved at 3pm works
+   * at 3pm instead of after a restart -- and the secret is never held as a field
+   * on the adapter either.
+   */
+  const engine = engineToStart(store, config, argv);
+  const runtime = createRuntime(engine, {
     persistDir: config.sessionDir,
-    clientName: config.product.id,
+    clientName: engine === 'gateway' ? 'lob-bot' : config.product.id,
+    gatewayBaseUrl: gatewayBaseUrl(store, config),
+    apiKey: () => readGatewayKey(vault).key,
   });
 
   let ready = false;
   await runtime.start();
+
+  /*
+   * Teach the estimator what this engine actually serves.
+   *
+   * The shipped rate card is six models; every engine serves more, and until
+   * this call existed a step on anything outside those six was priced at zero
+   * -- silently, and indistinguishably from free. The engine's own catalogue is
+   * the only table that is not already stale.
+   */
+  void runtime
+    .models()
+    .then((models) => registerModels(models))
+    .catch(() => undefined);
 
   const orchestrator = new Orchestrator(store, runtime, bus, connectors, {
     workDir: config.workDir,
@@ -119,6 +149,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   ready = true;
   const auth = await runtime.auth().catch(() => null);
   printBanner(config, runtime.engine, auth?.detail, store.bots.list().length, notifier.kind);
+  log().info('daemon', 'engine selected', { engine: runtime.engine, why: describeEngine(runtime.engine) });
 
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {

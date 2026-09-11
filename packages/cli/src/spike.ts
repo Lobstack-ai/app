@@ -23,6 +23,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { createRuntime } from '@harness/runtime';
+import { formatUsd } from '@harness/core';
 import type { PermissionAsk, RuntimeEvent } from '@harness/core';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -78,7 +79,10 @@ function trace(event: RuntimeEvent): void {
       break;
     case 'usage':
       console.log(
-        `     ${c.dim('usage  ')} ${event.usage.model} · in ${event.usage.tokensIn} · out ${event.usage.tokensOut} · $${event.usage.costUsd.toFixed(4)}`,
+        // `formatUsd` rather than `toFixed`: a null cost means the engine served
+        // the call and nobody could price it, and "$0.0000" would say the
+        // opposite of that.
+        `     ${c.dim('usage  ')} ${event.usage.model} · in ${event.usage.tokensIn} · out ${event.usage.tokensOut} · ${formatUsd(event.usage.costUsd)}`,
       );
       break;
     case 'error':

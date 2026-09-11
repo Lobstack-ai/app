@@ -31,7 +31,7 @@ import type {
   ToolCall,
   Workspace,
 } from './domain.js';
-import type { AuthStatus, ModelDescriptor } from './runtime.js';
+import type { AuthStatus, ModelDescriptor, RuntimeEngine } from './runtime.js';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -91,6 +91,15 @@ export interface Bootstrap {
   models: ModelDescriptor[];
   engine: string;
   /**
+   * Engine settings the user owns, as opposed to the operator's flags.
+   *
+   * Sent on connect so Settings can render the picker without a second round
+   * trip, and so the engine section can say plainly whether a key is present.
+   * The key itself is never here: it goes into the vault and comes back only as
+   * `keySet`.
+   */
+  engineSettings: EngineSettings;
+  /**
    * Where the workspace keeps its data, so Settings can name it rather than
    * describing it vaguely. The client displays this; it never writes there.
    */
@@ -108,6 +117,33 @@ export interface Bootstrap {
     /** True when the daemon is reachable over a network, not just loopback. */
     remote: boolean;
   };
+}
+
+/**
+ * What Settings may change about the engine, and what it may see.
+ *
+ * `keySet` rather than the key. A credential that has been written to the vault
+ * has no business coming back out over a socket to be redrawn in a text field:
+ * the only questions the UI needs answered are whether one is there and which
+ * gateway it points at.
+ */
+export interface EngineSettings {
+  /** The engine in use right now. */
+  engine: RuntimeEngine;
+  /**
+   * The engine stored as this workspace's choice, if any.
+   *
+   * Differs from `engine` between the moment someone picks a new one and the
+   * next restart, which is exactly when the UI has to say so.
+   */
+  chosenEngine: RuntimeEngine | null;
+  /** Everything the picker may offer. */
+  available: readonly RuntimeEngine[];
+  gatewayBaseUrl: string;
+  /** True when a Lobstack API key is in the vault or the environment. */
+  gatewayKeySet: boolean;
+  /** Where the key came from, so "it works but I never typed it" is explicable. */
+  gatewayKeySource: 'vault' | 'environment' | 'none';
 }
 
 /** A thread with everything needed to render it. */
@@ -207,6 +243,20 @@ export interface MethodParams {
 
   'workspace.update': { patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd'>> };
   'spend.summary': Record<string, never>;
+
+  /**
+   * Change the engine, the gateway it points at, or the key it uses.
+   *
+   * Every field is optional and only what is present is written. `gatewayApiKey`
+   * goes straight to the vault and is never echoed back; an empty string is a
+   * request to forget it, which is different from omitting the field.
+   */
+  'engine.configure': {
+    engine?: RuntimeEngine;
+    gatewayBaseUrl?: string;
+    gatewayApiKey?: string;
+  };
+  'engine.settings': Record<string, never>;
 }
 
 export interface MethodResults {
@@ -255,6 +305,18 @@ export interface MethodResults {
 
   'workspace.update': Workspace;
   'spend.summary': SpendSummary;
+
+  /**
+   * The settings as they now stand, plus what changing them needs.
+   *
+   * `restartRequired` is honest rather than convenient: a live engine holds
+   * sessions, and swapping it under a thread whose session id belongs to the
+   * other engine would silently start a new conversation in the middle of an
+   * old one. A base URL or a key take effect on the next request; the engine
+   * takes effect on the next start.
+   */
+  'engine.configure': { settings: EngineSettings; restartRequired: boolean };
+  'engine.settings': EngineSettings;
 }
 
 export type MethodName = keyof MethodParams;

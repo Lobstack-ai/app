@@ -2,19 +2,23 @@ import {
   applyApprovalPolicy,
   composeSystemPrompt,
   estimateCostUsd,
+  resolveModel,
   ProtocolError,
   ErrorCodes,
   ruleFor,
   type AgentRuntime,
+  type StepIntent,
   type ApprovalKind,
   type Bot,
   type Id,
   type PermissionAsk,
   type RuntimeEvent,
   type RuntimeSession,
+  type UsageDelta,
   type Run,
   type Thread,
 } from '@harness/core';
+import { engineRoutes } from '@harness/runtime';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import type { ConnectorManager } from './connectors/manager.js';
@@ -69,6 +73,16 @@ interface LiveSession {
    */
   currentRunId: Id | null;
   lastActiveAt: number;
+  /**
+   * The model this session was opened with.
+   *
+   * Kept so a turn that resolves to a different one can reopen the session
+   * rather than quietly running on the previous turn's model. That is the whole
+   * mechanism the router needs: a session holds one model, so switching models
+   * is a resume -- and every engine's `resumeSession` keeps the conversation,
+   * which is why this costs a round trip and not a thread.
+   */
+  model: string;
 }
 
 interface ActiveRun {
@@ -85,6 +99,8 @@ interface ActiveRun {
   unattended: boolean;
   /** How many bots this task has already been through. See `handoff`. */
   handoffDepth: number;
+  /** What the router is being asked to pick a model for. */
+  intent: StepIntent;
   cancelled: boolean;
 }
 
@@ -99,6 +115,14 @@ export interface StartRunInput {
   unattended?: boolean;
   /** Restrict this run to a subset of tools (routines carry an allowlist). */
   toolAllowlist?: string[];
+  /**
+   * What kind of work this run is, for the router.
+   *
+   * Defaults to `work` -- the user's actual task. The only caller that says
+   * anything else is `resumeFromStep`, which is a planning turn by definition:
+   * something already failed and the next attempt has to reason about why.
+   */
+  intent?: StepIntent;
   /**
    * How many handoffs deep this task already is.
    *
@@ -225,6 +249,7 @@ export class Orchestrator {
       openToolSteps: new Map(),
       unattended: input.unattended ?? false,
       handoffDepth: input.handoffDepth ?? 0,
+      intent: input.intent ?? 'work',
       cancelled: false,
     };
     this.runs.set(run.id, active);
@@ -354,6 +379,9 @@ export class Orchestrator {
       botId: original.botId,
       prompt: correction ?? `Resume from step ${step.ordinal + 1}`,
       promptForModel: prompt,
+      // A retry after a failure is the one turn that is explicitly planning:
+      // the model has to work out why the last attempt did not work.
+      intent: 'plan',
     });
   }
 
@@ -460,18 +488,41 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * Which model this turn asks for.
+   *
+   * The one place the local router is consulted, and the reason it exists at
+   * all: `resolveModel` classifies the work from the bot's own policy, then
+   * either names a model or hands the choice to an engine that can see live
+   * prices across a catalogue this process does not have. Before this, every
+   * run sent `modelPolicy.primary` and the light/heavy policy was collected in
+   * the drawer, stored, tested, documented -- and never read.
+   */
+  private modelFor(intent: StepIntent, bot: Bot): string {
+    return resolveModel(intent, bot.modelPolicy, {
+      engineRoutes: engineRoutes(this.runtime.engine),
+    });
+  }
+
   private async ensureSession(
     thread: Thread,
     bot: Bot,
     active: ActiveRun,
     toolAllowlist?: string[],
   ): Promise<LiveSession> {
+    const model = this.modelFor(active.intent, bot);
     const existing = this.sessions.get(thread.id);
     if (existing) {
       const live = await existing;
-      live.currentRunId = active.runId;
-      live.lastActiveAt = Date.now();
-      return live;
+      if (live.model === model) {
+        live.currentRunId = active.runId;
+        live.lastActiveAt = Date.now();
+        return live;
+      }
+      // The router picked a different model for this turn. Close and reopen:
+      // `createSession` resumes from the thread's stored session id, so the
+      // conversation survives and only the model changes.
+      await this.closeSession(thread.id);
     }
 
     // Register the in-flight promise before the first await, so a concurrent
@@ -543,7 +594,7 @@ export class Orchestrator {
       threadId: thread.id,
       botId: bot.id,
       systemPrompt,
-      model: bot.modelPolicy.primary,
+      model: this.modelFor(active.intent, bot),
       mcpServers: specs,
       localTools: allowed,
       workingDirectory: this.opts.workDir,
@@ -574,6 +625,7 @@ export class Orchestrator {
       sessionRules: new Set(),
       currentRunId: active.runId,
       lastActiveAt: Date.now(),
+      model: spec.model,
     };
     this.liveSessions.set(thread.id, live);
     live.unsubscribe = session.on((event) => {
@@ -700,13 +752,29 @@ export class Orchestrator {
 
       case 'usage': {
         const u = event.usage;
+        /*
+         * A receipt is not an estimate, and the difference is a null.
+         *
+         * When the engine sent a receipt, that number is the number -- even
+         * when it is null, which means the engine served the call and could not
+         * price it. Falling back to a local rate card there is exactly what
+         * printed $0.00 for three months beside a correct invoice. Only an
+         * engine that meters nothing (`basis` unset, or `estimate`) gets the
+         * estimate, and `estimateCostUsd` now returns null rather than 0 for a
+         * model it does not know, so "unpriced" survives that path too.
+         */
         const cost =
-          u.costUsd || estimateCostUsd(u.model, u.tokensIn, u.tokensOut, u.tokensCached);
+          u.basis === 'receipt'
+            ? u.costUsd
+            : (u.costUsd ?? estimateCostUsd(u.model, u.tokensIn, u.tokensOut, u.tokensCached));
+        const served = u.servedModel ?? u.model;
         const step = this.store.steps.create({
           runId: active.runId,
           kind: 'think',
-          summary: 'Model call',
-          model: u.model,
+          summary: summariseModelCall(u),
+          // Filed under what was asked for, so the step reads as the decision
+          // that was made; `servedModel` below records what answered.
+          model: u.requestedModel ?? u.model,
         });
         const completed = this.store.steps.complete(step.id, {
           tokensIn: u.tokensIn,
@@ -714,12 +782,20 @@ export class Orchestrator {
           tokensCached: u.tokensCached,
           costUsd: cost,
           latencyMs: u.latencyMs,
+          servedModel: served,
+          requestedModel: u.requestedModel ?? u.model,
+          savingsUsd: u.savingsUsd ?? null,
+          baselineReason: u.baselineReason ?? null,
+          baselineModel: u.baselineModel ?? null,
+          priced: u.basis === 'receipt' ? (u.priced ?? false) : null,
+          requestId: u.requestId ?? null,
         });
         const run = this.store.runs.addUsage(active.runId, {
           tokensIn: u.tokensIn,
           tokensOut: u.tokensOut,
           tokensCached: u.tokensCached,
           costUsd: cost,
+          savingsUsd: u.savingsUsd ?? null,
         });
         this.bus.emit('step.updated', { step: completed, toolCall: null });
         this.bus.emit('run.updated', { run });
@@ -1027,6 +1103,21 @@ export class Orchestrator {
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                       */
 /* ------------------------------------------------------------------ */
+
+/**
+ * The step line for one model call.
+ *
+ * Names the model that answered when it is not the one that was asked for.
+ * `Model call · claude-haiku-4-5 (asked auto)` is the routing, visible in the
+ * trace without expanding anything -- which is the only place a user would
+ * otherwise have to take our word for it.
+ */
+function summariseModelCall(u: UsageDelta): string {
+  const served = u.servedModel ?? u.model;
+  const asked = u.requestedModel;
+  if (!asked || asked === served) return `Model call · ${served}`;
+  return `Model call · ${served} (asked ${asked})`;
+}
 
 function firstLine(text: string): string {
   const line = text.split('\n').map((l) => l.trim()).find((l) => l.length > 0) ?? '';

@@ -10,6 +10,7 @@
 import type {
   Approval,
   ApprovalState,
+  BaselineReason,
   Artifact,
   Bot,
   BotPresence,
@@ -17,6 +18,7 @@ import type {
   Connector,
   Id,
   Message,
+  ModelSpend,
   Routine,
   Run,
   RunStatus,
@@ -26,6 +28,16 @@ import type {
   ToolCall,
   Workspace,
 } from '@harness/core';
+
+/**
+ * Settings a user chooses, as opposed to ones the operator passes on the
+ * command line. Strings only, and never a secret -- see `settings.ts`.
+ */
+export interface SettingRepo {
+  get(key: string): string | null;
+  /** An empty or null value clears the key, restoring the shipped default. */
+  set(key: string, value: string | null): void;
+}
 
 export interface WorkspaceRepo {
   get(): Workspace;
@@ -105,7 +117,17 @@ export interface RunRepo {
     routineId?: Id | null;
   }): Run;
   setStatus(id: Id, status: RunStatus, error?: string | null): Run;
-  addUsage(id: Id, u: { tokensIn: number; tokensOut: number; tokensCached: number; costUsd: number }): Run;
+  /** `costUsd: null` records an unpriced call rather than a free one. */
+  addUsage(
+    id: Id,
+    u: {
+      tokensIn: number;
+      tokensOut: number;
+      tokensCached: number;
+      costUsd: number | null;
+      savingsUsd?: number | null;
+    },
+  ): Run;
   finish(id: Id, status: Extract<RunStatus, 'done' | 'failed' | 'cancelled'>, error?: string | null): Run;
   /** Runs that are running or awaiting approval. Drives presence. */
   active(): Run[];
@@ -127,18 +149,41 @@ export interface StepRepo {
     summary: string;
     model?: string | null;
   }): Step;
+  /**
+   * Fill in a step as it finishes.
+   *
+   * An omitted `costUsd` leaves the column alone; an explicit `null` is the
+   * statement "this call could not be priced" and is stored as such.
+   */
   complete(
     id: Id,
     u: {
       tokensIn?: number;
       tokensOut?: number;
       tokensCached?: number;
-      costUsd?: number;
+      costUsd?: number | null;
       latencyMs?: number;
       summary?: string;
+      servedModel?: string | null;
+      requestedModel?: string | null;
+      savingsUsd?: number | null;
+      baselineReason?: BaselineReason | null;
+      baselineModel?: string | null;
+      priced?: boolean | null;
+      requestId?: string | null;
     },
   ): Step;
-  spendByModel(sinceIso: string): Array<{ model: string; usd: number; tokensIn: number; tokensOut: number }>;
+  /** Spend by the model that served the call -- where the money went. */
+  spendByModel(sinceIso: string): ModelSpend[];
+  /** Spend by the model that was asked for -- what the policy requested. */
+  spendByRequestedModel(sinceIso: string): ModelSpend[];
+  /** Period totals that decide what the small print under a spend figure says. */
+  receiptTotals(sinceIso: string): {
+    meteredUsd: number;
+    unpricedCalls: number;
+    savingsUsd: number;
+    hasCeilingBaseline: boolean;
+  };
 }
 
 export interface ToolCallRepo {
@@ -237,6 +282,7 @@ export interface Store {
   readonly threads: ThreadRepo;
   readonly messages: MessageRepo;
   readonly runs: RunRepo;
+  readonly settings: SettingRepo;
   readonly steps: StepRepo;
   readonly toolCalls: ToolCallRepo;
   readonly approvals: ApprovalRepo;

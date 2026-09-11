@@ -12,6 +12,17 @@ import type { Database } from 'better-sqlite3';
 export interface Migration {
   version: number;
   name: string;
+  /**
+   * True when this step cannot run inside the runner's transaction.
+   *
+   * Exactly one thing needs this, and it is not a style preference: relaxing a
+   * NOT NULL in SQLite means rebuilding the table, rebuilding means `DROP
+   * TABLE`, and a DROP with foreign keys on fires every ON DELETE CASCADE
+   * pointing at it. `PRAGMA foreign_keys` is a documented no-op inside a
+   * transaction, so a rebuild done in one silently deletes every child row --
+   * measured: every `tool_call` in the workspace. See v4.
+   */
+  standalone?: boolean;
   up(db: Database): void;
 }
 
@@ -224,6 +235,114 @@ const V2 = `
 ALTER TABLE approval ADD COLUMN detail_json TEXT;
 `;
 
+/**
+ * v4 -- the receipt.
+ *
+ * `step.cost_usd` becomes nullable, because null and zero are different
+ * statements. Zero means the call was free; null means nobody could price it.
+ * The old column could only say zero, `rows.ts` coerced NULL and NaN to 0
+ * anyway, and the run card hides a zero cost -- so a call to a model outside
+ * the six-entry rate card rendered as no cost at all rather than as an unknown
+ * one. That is invisible rather than merely wrong.
+ *
+ * The rest is what a metered gateway hands back and nowhere else to put it:
+ * which model actually served the call (the money went there, not to whatever
+ * was asked for), the saving and what it was measured against, whether a price
+ * was claimed at all, and the engine's request id so a disputed line can be
+ * looked up.
+ *
+ * `baseline_model` is stored next to `baseline_reason` on purpose. A
+ * plan-ceiling saving cannot be rendered honestly without naming the model the
+ * comparison used, and a reason with no model to point at is a number with no
+ * provenance.
+ */
+function rebuildStepWithNullableCost(db: Database): void {
+  // Outside any transaction: see `Migration.standalone`. Without this the DROP
+  // below cascades through tool_call.step_id and empties the tool call table.
+  db.pragma('foreign_keys = OFF');
+  try {
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE step_v4 (
+          id              TEXT PRIMARY KEY,
+          run_id          TEXT NOT NULL REFERENCES run(id) ON DELETE CASCADE,
+          ordinal         INTEGER NOT NULL,
+          kind            TEXT NOT NULL,
+          summary         TEXT NOT NULL DEFAULT '',
+          model           TEXT,
+          tokens_in       INTEGER NOT NULL DEFAULT 0,
+          tokens_out      INTEGER NOT NULL DEFAULT 0,
+          tokens_cached   INTEGER NOT NULL DEFAULT 0,
+          cost_usd        REAL,
+          latency_ms      INTEGER NOT NULL DEFAULT 0,
+          created_at      TEXT NOT NULL,
+          served_model    TEXT,
+          requested_model TEXT,
+          savings_usd     REAL,
+          baseline_reason TEXT,
+          baseline_model  TEXT,
+          priced          INTEGER,
+          request_id      TEXT
+        );
+
+        INSERT INTO step_v4
+          (id, run_id, ordinal, kind, summary, model,
+           tokens_in, tokens_out, tokens_cached, cost_usd, latency_ms, created_at)
+        SELECT id, run_id, ordinal, kind, summary, model,
+               tokens_in, tokens_out, tokens_cached, cost_usd, latency_ms, created_at
+          FROM step;
+
+        DROP TABLE step;
+        ALTER TABLE step_v4 RENAME TO step;
+
+        CREATE INDEX step_run_ordinal_idx ON step(run_id, ordinal);
+        CREATE INDEX step_model_idx ON step(model, created_at);
+        CREATE INDEX step_served_model_idx ON step(served_model, created_at);
+      `);
+    })();
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+
+  // Cheap and worth it: the rebuild above is the one migration in here that
+  // could lose rows, so it says out loud that it did not.
+  const orphans = db.pragma('foreign_key_check') as unknown[];
+  if (orphans.length > 0) {
+    throw new Error(
+      `Migration v4 left ${orphans.length} orphaned row(s) behind. Refusing to record it as applied.`,
+    );
+  }
+}
+
+/**
+ * Rolled up onto the run so the collapsed run line does not need a join.
+ *
+ * `cost_usd` on a run stays a number -- the sum of what could be priced is a
+ * real fact -- but it is only the whole bill when `unpriced_calls` is zero.
+ * The counter is what stops a partial total reading as a complete one.
+ */
+const V5 = `
+ALTER TABLE run ADD COLUMN unpriced_calls INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE run ADD COLUMN savings_usd REAL NOT NULL DEFAULT 0;
+`;
+
+/**
+ * v6 -- workspace settings the user sets rather than the operator.
+ *
+ * The engine was a command-line flag only, which is fine for the operator and
+ * useless for a picker in Settings: a choice that does not survive a restart is
+ * not a choice. This is the smallest thing that can hold one -- keys and
+ * strings, no schema per setting, and deliberately not a home for secrets. The
+ * gateway API key goes to the vault; only the base URL it points at lives here.
+ */
+const V6 = `
+CREATE TABLE setting (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -263,6 +382,26 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 4,
+    name: 'step_receipt',
+    standalone: true,
+    up: rebuildStepWithNullableCost,
+  },
+  {
+    version: 5,
+    name: 'run_unpriced_rollup',
+    up: (db) => {
+      db.exec(V5);
+    },
+  },
+  {
+    version: 6,
+    name: 'workspace_settings',
+    up: (db) => {
+      db.exec(V6);
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -284,7 +423,16 @@ export function currentVersion(db: Database): number {
 }
 
 /**
- * Apply every migration newer than the recorded version, in one transaction.
+ * Apply every migration newer than the recorded version, in order.
+ *
+ * Ordinary steps go in one transaction. A `standalone` step gets its own,
+ * because a table rebuild needs `PRAGMA foreign_keys` off and that pragma does
+ * nothing inside a transaction -- so it is run between transactions, with its
+ * version recorded immediately after it succeeds. Ordering is still strictly by
+ * version: the batch before a standalone step is committed before it runs, and
+ * a failure leaves the versions already recorded applied and the rest pending,
+ * which is exactly what a forward-only runner should do.
+ *
  * Returns the versions actually applied, so a caller (and the test) can assert
  * that reopening the same database is a no-op.
  */
@@ -298,12 +446,30 @@ export function migrate(db: Database, migrations: Migration[] = MIGRATIONS): num
   const record = db.prepare(
     'INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)',
   );
-  const run = db.transaction((steps: Migration[]) => {
+  const runBatch = db.transaction((steps: Migration[]) => {
     for (const step of steps) {
       step.up(db);
       record.run(step.version, step.name, new Date().toISOString());
     }
   });
-  run(pending);
+
+  let batch: Migration[] = [];
+  const flush = (): void => {
+    if (batch.length === 0) return;
+    runBatch(batch);
+    batch = [];
+  };
+
+  for (const step of pending) {
+    if (!step.standalone) {
+      batch.push(step);
+      continue;
+    }
+    flush();
+    step.up(db);
+    record.run(step.version, step.name, new Date().toISOString());
+  }
+  flush();
+
   return pending.map((m) => m.version);
 }

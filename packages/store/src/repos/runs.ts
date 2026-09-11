@@ -15,9 +15,11 @@ export function makeRunRepo(db: Database): RunRepo {
   );
   const insert = db.prepare(
     `INSERT INTO run (id, message_id, thread_id, bot_id, status, prompt, error,
-                      tokens_in, tokens_out, tokens_cached, cost_usd, started_at, ended_at, routine_id)
+                      tokens_in, tokens_out, tokens_cached, cost_usd,
+                      unpriced_calls, savings_usd, started_at, ended_at, routine_id)
      VALUES (@id, @message_id, @thread_id, @bot_id, @status, @prompt, @error,
-             @tokens_in, @tokens_out, @tokens_cached, @cost_usd, @started_at, @ended_at, @routine_id)`,
+             @tokens_in, @tokens_out, @tokens_cached, @cost_usd,
+             @unpriced_calls, @savings_usd, @started_at, @ended_at, @routine_id)`,
   );
   const setStatusStmt = db.prepare(
     'UPDATE run SET status = ?, error = ? WHERE id = ? RETURNING *',
@@ -25,13 +27,21 @@ export function makeRunRepo(db: Database): RunRepo {
   const finishStmt = db.prepare(
     'UPDATE run SET status = ?, error = ?, ended_at = ? WHERE id = ? RETURNING *',
   );
-  /** Incremented in SQL so concurrent step completions cannot lose an update. */
+  /**
+   * Incremented in SQL so concurrent step completions cannot lose an update.
+   *
+   * An unpriced call adds nothing to `cost_usd` and increments
+   * `unpriced_calls` instead. Adding zero would be the same arithmetic and a
+   * different claim: that the run's total is complete.
+   */
   const addUsageStmt = db.prepare(
     `UPDATE run
         SET tokens_in = tokens_in + @tokens_in,
             tokens_out = tokens_out + @tokens_out,
             tokens_cached = tokens_cached + @tokens_cached,
-            cost_usd = cost_usd + @cost_usd
+            cost_usd = cost_usd + COALESCE(@cost_usd, 0),
+            unpriced_calls = unpriced_calls + CASE WHEN @cost_usd IS NULL THEN 1 ELSE 0 END,
+            savings_usd = savings_usd + COALESCE(@savings_usd, 0)
       WHERE id = @id RETURNING *`,
   );
   const spendByBotStmt = db.prepare(
@@ -75,6 +85,8 @@ export function makeRunRepo(db: Database): RunRepo {
         tokensOut: 0,
         tokensCached: 0,
         costUsd: 0,
+        unpricedCalls: 0,
+        savingsUsd: 0,
         startedAt: nowIso(),
         endedAt: null,
         routineId: input.routineId ?? null,
@@ -98,7 +110,8 @@ export function makeRunRepo(db: Database): RunRepo {
           tokens_in: u.tokensIn,
           tokens_out: u.tokensOut,
           tokens_cached: u.tokensCached,
-          cost_usd: u.costUsd,
+          cost_usd: u.costUsd ?? null,
+          savings_usd: u.savingsUsd ?? null,
         }) as RunRow | undefined,
         id,
       );

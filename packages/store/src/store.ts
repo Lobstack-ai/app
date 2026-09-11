@@ -24,6 +24,7 @@ import { makeConnectorRepo } from './repos/connectors.js';
 import { makeMessageRepo } from './repos/messages.js';
 import { makeRoutineRepo } from './repos/routines.js';
 import { makeRunRepo } from './repos/runs.js';
+import { makeSettingRepo } from './repos/settings.js';
 import { makeStepRepo } from './repos/steps.js';
 import { makeThreadRepo } from './repos/threads.js';
 import { makeToolCallRepo } from './repos/toolCalls.js';
@@ -69,6 +70,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const messages = makeMessageRepo(db);
   const runs = makeRunRepo(db);
   const steps = makeStepRepo(db);
+  const settings = makeSettingRepo(db);
   const toolCalls = makeToolCallRepo(db);
   const approvals = makeApprovalRepo(db);
   const connectors = makeConnectorRepo(db, workspaceId);
@@ -126,8 +128,21 @@ export function openStore(opts: OpenStoreOptions): Store {
       runs: r.runs,
     }));
     const byModel = steps.spendByModel(monthStart);
+    const byRequestedModel = steps.spendByRequestedModel(monthStart);
+    const receipts = steps.receiptTotals(monthStart);
     const totalUsd = byBot.reduce((sum, b) => sum + b.usd, 0);
-    return { workspaceId, monthStart, totalUsd, byBot, byModel };
+    return {
+      workspaceId,
+      monthStart,
+      totalUsd,
+      byBot,
+      byModel,
+      byRequestedModel,
+      meteredUsd: receipts.meteredUsd,
+      unpricedCalls: receipts.unpricedCalls,
+      savingsUsd: receipts.savingsUsd,
+      hasCeilingBaseline: receipts.hasCeilingBaseline,
+    };
   }
 
   return {
@@ -137,6 +152,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     threads,
     messages,
     runs,
+    settings,
     steps,
     toolCalls,
     approvals,

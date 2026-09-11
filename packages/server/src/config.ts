@@ -4,6 +4,22 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
+import type { RuntimeEngine } from '@harness/core';
+import { DEFAULT_GATEWAY_BASE_URL, RUNTIME_ENGINES, isRuntimeEngine } from '@harness/runtime';
+
+/**
+ * Where the gateway API key lives: the vault, under this reference.
+ *
+ * Not in config, and not in the database. It is a credential, so it goes where
+ * every other credential in this workspace goes -- encrypted at rest under a
+ * key the desktop shell takes from the OS credential store and hands over in
+ * `HARNESS_VAULT_KEY`. A copied, synced or backed-up data directory then
+ * carries the ciphertext and not the key. `LOBSTACK_API_KEY` still wins when
+ * set, because CI has no credential store worth writing to.
+ */
+export const GATEWAY_CREDENTIAL_REF = 'engine:gateway';
+export const GATEWAY_KEY_FIELD = 'apiKey';
+
 /**
  * Product identity is read from product.config.json at the repo root and
  * carried to the client in the bootstrap payload. It is the only place a name
@@ -106,7 +122,23 @@ export interface ServerConfig {
   sessionDir: string;
   host: string;
   port: number;
-  engine: 'copilot' | 'mock';
+  /**
+   * The engine this process starts with.
+   *
+   * A flag or environment variable, and the default for a fresh workspace. A
+   * choice made in Settings is stored in the workspace (see `settings` in the
+   * store) and read over the top of this at boot -- so the picker persists
+   * without the daemon needing a config file it can write.
+   */
+  engine: RuntimeEngine;
+  /**
+   * Where the Lobstack Gateway lives, when that is the engine.
+   *
+   * `www`, not the apex. The apex 307s, every HTTP client drops
+   * `Authorization` across a host change, and the gateway then answers a
+   * perfectly good key with "missing credentials".
+   */
+  gatewayBaseUrl: string;
   /** Where the agent is allowed to treat files as its working directory. */
   workDir: string;
   /**
@@ -211,8 +243,10 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
    * against the mock has quietly started spending money.
    */
   const engineRaw = pick('engine', 'HARNESS_ENGINE', 'copilot');
-  if (engineRaw !== 'copilot' && engineRaw !== 'mock') {
-    throw new Error(`Unknown engine "${engineRaw}". Use --engine=copilot or --engine=mock.`);
+  if (!isRuntimeEngine(engineRaw)) {
+    throw new Error(
+      `Unknown engine "${engineRaw}". Use --engine=${RUNTIME_ENGINES.join(', --engine=')}.`,
+    );
   }
 
   mkdirSync(dataDir, { recursive: true });
@@ -230,6 +264,7 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
     host,
     port: Number(pick('port', 'HARNESS_PORT', '8787')),
     engine: engineRaw,
+    gatewayBaseUrl: pick('gateway-base', 'LOBSTACK_BASE_URL', DEFAULT_GATEWAY_BASE_URL),
     workDir,
     token: process.env.HARNESS_TOKEN ?? loadToken(dataDir),
     uiDir: uiDirRaw ? resolve(uiDirRaw) : null,

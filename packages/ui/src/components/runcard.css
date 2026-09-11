@@ -190,6 +190,45 @@
   text-align: right;
 }
 
+/*
+ * "unpriced" is a word where a number belongs, so it is set in italics rather
+ * than tabular figures -- it should not line up with the money above it and
+ * read as a smaller amount.
+ */
+.step__cost--unpriced {
+  font-style: italic;
+  font-variant-numeric: normal;
+}
+
+/*
+ * The receipt line, indented under the step it belongs to.
+ *
+ * No colour, deliberately. This design system keeps two hues for meaning --
+ * amber says a person is needed, red says something failed -- and a green
+ * saving would be the third, spent on flattering ourselves. The distinction
+ * that matters is carried by the word: "saved" for a like-for-like comparison,
+ * "vs ceiling" for one nobody asked to be measured against. A colour that made
+ * both of them look like good news would undo exactly that.
+ */
+.step__receipt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0 var(--s-2) var(--s-2) calc(var(--s-2) + 5px + var(--s-3));
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.step__saving--named {
+  color: var(--text-muted);
+}
+
+.step__reqid {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
 .step.is-failed .step__text {
   color: var(--danger);
 }

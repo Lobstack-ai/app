@@ -14,6 +14,7 @@ import type {
   Message,
   MethodParams,
   Routine,
+  RuntimeEngine,
   Workspace,
 } from '@harness/core';
 import { Connection } from '../client/connection.js';
@@ -535,6 +536,42 @@ export class Actions {
     try {
       const workspace = await this.transport.request('workspace.update', { patch });
       this.store.set({ workspace });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  /**
+   * Change the engine, the gateway it points at, or the key it uses.
+   *
+   * The key goes one way only. It is sent here and never comes back: the
+   * response carries `gatewayKeySet`, a boolean, so no screen in this app is
+   * ever holding a credential it could redraw into a text field or leak into a
+   * screenshot.
+   *
+   * A restart is announced rather than hidden. A live engine holds sessions, and
+   * a thread's session id belongs to whichever engine minted it -- swapping
+   * underneath one would continue a conversation the new engine has never seen.
+   */
+  async configureEngine(patch: {
+    engine?: RuntimeEngine;
+    gatewayBaseUrl?: string;
+    gatewayApiKey?: string;
+  }): Promise<boolean> {
+    try {
+      const { settings, restartRequired } = await this.transport.request(
+        'engine.configure',
+        patch,
+      );
+      this.store.set({ engineSettings: settings });
+      if (restartRequired) {
+        this.store.toast(
+          'info',
+          `Saved. ${settings.chosenEngine} takes over when the app restarts — the current engine is still ${settings.engine}.`,
+        );
+      }
       return true;
     } catch (err) {
       this.#fail(err);

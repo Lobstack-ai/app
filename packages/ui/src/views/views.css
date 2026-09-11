@@ -1318,3 +1318,65 @@
   gap: var(--s-3);
   margin: var(--s-8) 0 var(--s-6);
 }
+
+/* ------------------------------------------------------------------ */
+/* Engine picker                                                       */
+/* ------------------------------------------------------------------ */
+
+/*
+ * A list of cards rather than the segmented control used for the theme.
+ *
+ * Three engines that differ in what they cost, what they can reach and whether
+ * they call a model at all is not a choice anybody should make from a
+ * three-word tab. Each option carries its own sentence, and the one actually
+ * running is marked -- because the stored choice and the live engine can
+ * legitimately disagree until a restart.
+ */
+.engines {
+  display: grid;
+  gap: var(--s-2);
+  margin: var(--s-4) 0 var(--s-6);
+}
+
+.engine {
+  display: flex;
+  gap: var(--s-3);
+  align-items: flex-start;
+  padding: var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+
+.engine:hover {
+  border-color: var(--border-strong);
+}
+
+.engine.is-on {
+  border-color: var(--accent-line);
+  background: var(--surface-raised);
+}
+
+.engine input {
+  margin-top: 2px;
+  flex: none;
+}
+
+.engine__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.engine__name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-ui);
+  color: var(--text);
+}
+
+.engine__blurb {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}

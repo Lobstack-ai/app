@@ -220,7 +220,9 @@ describe('thread lifecycle', () => {
       tokensIn: steps.reduce((a, s) => a + s.tokensIn, 0),
       tokensOut: steps.reduce((a, s) => a + s.tokensOut, 0),
       tokensCached: steps.reduce((a, s) => a + s.tokensCached, 0),
-      costUsd: steps.reduce((a, s) => a + s.costUsd, 0),
+      // `?? 0` only because this fixture prices every step. A null here would
+      // mean an unpriced call, which is what the migration test covers.
+      costUsd: steps.reduce((a, s) => a + (s.costUsd ?? 0), 0),
     };
     expect(stepTotal.tokensIn).toBe(sum((u) => u.tokensIn));
     expect(finished.tokensIn).toBe(stepTotal.tokensIn);

@@ -420,6 +420,33 @@ const messages: Message[] = [
 /* Runs, steps, tool calls                                             */
 /* ------------------------------------------------------------------ */
 
+/**
+ * What a step looks like on an engine that does not meter.
+ *
+ * Every receipt field null, and `priced: null` -- not `false`. False would
+ * claim the engine served the call and could not price it; null says nobody
+ * ever offered a price, so the figure beside it is our own estimate and is
+ * labelled as one.
+ */
+const NO_RECEIPT = {
+  servedModel: null,
+  requestedModel: null,
+  savingsUsd: null,
+  baselineReason: null,
+  baselineModel: null,
+  priced: null,
+  requestId: null,
+} satisfies Pick<
+  Step,
+  'servedModel' | 'requestedModel' | 'savingsUsd' | 'baselineReason' | 'baselineModel' | 'priced' | 'requestId'
+>;
+
+/** A run whose whole cost is known and which reported no saving. */
+const FULLY_PRICED = { unpricedCalls: 0, savingsUsd: 0 } satisfies Pick<
+  Run,
+  'unpricedCalls' | 'savingsUsd'
+>;
+
 const runs: Run[] = [
   {
     id: 'run_1',
@@ -433,6 +460,7 @@ const runs: Run[] = [
     tokensOut: 3_140,
     tokensCached: 31_500,
     costUsd: 0.1349,
+    ...FULLY_PRICED,
     startedAt: iso(52 * MIN),
     endedAt: iso(48 * MIN),
     routineId: null,
@@ -449,6 +477,7 @@ const runs: Run[] = [
     tokensOut: 690,
     tokensCached: 41_020,
     costUsd: 0.0399,
+    ...FULLY_PRICED,
     startedAt: iso(3 * MIN),
     endedAt: null,
     routineId: null,
@@ -465,6 +494,7 @@ const runs: Run[] = [
     tokensOut: 1_820,
     tokensCached: 18_000,
     costUsd: 0.0812,
+    ...FULLY_PRICED,
     startedAt: iso(19 * MIN),
     endedAt: null,
     routineId: null,
@@ -481,6 +511,7 @@ const runs: Run[] = [
     tokensOut: 5_210,
     tokensCached: 120_800,
     costUsd: 0.3492,
+    ...FULLY_PRICED,
     startedAt: iso(9 * MIN),
     endedAt: null,
     routineId: 'rtn_sweep',
@@ -497,6 +528,7 @@ const runs: Run[] = [
     tokensOut: 420,
     tokensCached: 0,
     costUsd: 0.0220,
+    ...FULLY_PRICED,
     startedAt: iso(25 * HOUR + 4 * MIN),
     endedAt: iso(25 * HOUR),
     routineId: null,
@@ -514,6 +546,8 @@ interface StepSeed {
   costUsd: number;
   latencyMs: number;
   agoMs: number;
+  /** Present on the steps that came from a metered gateway. */
+  receipt?: Partial<typeof NO_RECEIPT>;
   tool?: {
     server: string;
     tool: string;
@@ -846,6 +880,8 @@ const toolCalls: ToolCall[] = [];
       costUsd: seed.costUsd,
       latencyMs: seed.latencyMs,
       createdAt: iso(seed.agoMs),
+      ...NO_RECEIPT,
+      ...(seed.receipt ?? {}),
     });
     if (seed.tool) {
       toolCalls.push({
@@ -1174,12 +1210,30 @@ const spend: MethodResults['spend.summary'] = {
     { botId: 'bot_repo', botName: 'Repo Watcher', usd: 6.42, runs: 28 },
     { botId: 'bot_ledger', botName: 'Ledger', usd: 0.94, runs: 9 },
   ],
+  // Where the money went. Note `gpt-5.4` is absent: the policy asked for it and
+  // the router served something cheaper, which is the whole reason there are
+  // two of these lists.
   byModel: [
-    { model: 'gpt-5.4', usd: 9.11, tokensIn: 3_140_000, tokensOut: 168_000 },
-    { model: 'claude-sonnet-5', usd: 7.62, tokensIn: 2_480_000, tokensOut: 121_000 },
-    { model: 'gpt-5.6-luna', usd: 1.64, tokensIn: 6_900_000, tokensOut: 240_000 },
-    { model: 'gemini-3.7-flash', usd: 0.86, tokensIn: 780_000, tokensOut: 41_000 },
+    { model: 'claude-sonnet-5', usd: 7.62, tokensIn: 2_480_000, tokensOut: 121_000, unpriced: 0 },
+    { model: 'claude-haiku-4-5', usd: 6.98, tokensIn: 3_140_000, tokensOut: 168_000, unpriced: 0 },
+    { model: 'gpt-5.6-luna', usd: 1.64, tokensIn: 6_900_000, tokensOut: 240_000, unpriced: 0 },
+    { model: 'gemini-3.7-flash', usd: 0.86, tokensIn: 780_000, tokensOut: 41_000, unpriced: 0 },
+    // Served, charged, and outside every rate card anybody here holds. It shows
+    // as unpriced rather than as free.
+    { model: 'llama-4-scout-local', usd: 0, tokensIn: 410_000, tokensOut: 22_000, unpriced: 6 },
   ],
+  // What the policy asked for. `auto` is the router being trusted, and it is
+  // why a plan-ceiling saving cannot be called a like-for-like one.
+  byRequestedModel: [
+    { model: 'auto', usd: 8.51, tokensIn: 3_550_000, tokensOut: 190_000, unpriced: 6 },
+    { model: 'claude-sonnet-5', usd: 7.62, tokensIn: 2_480_000, tokensOut: 121_000, unpriced: 0 },
+    { model: 'gpt-5.6-luna', usd: 1.64, tokensIn: 6_900_000, tokensOut: 240_000, unpriced: 0 },
+    { model: 'gemini-3.7-flash', usd: 0.86, tokensIn: 780_000, tokensOut: 41_000, unpriced: 0 },
+  ],
+  meteredUsd: 15.49,
+  unpricedCalls: 6,
+  savingsUsd: 4.12,
+  hasCeilingBaseline: true,
 };
 
 /* ------------------------------------------------------------------ */
@@ -1331,6 +1385,10 @@ export class FixtureTransport implements Transport {
           return this.#updateWorkspace(p['patch'] as Partial<Workspace>);
         case 'spend.summary':
           return spend;
+        case 'engine.settings':
+          return engineSettings;
+        case 'engine.configure':
+          return this.#configureEngine(p as MethodParams['engine.configure']);
         default:
           return { ok: true };
       }
@@ -1339,6 +1397,39 @@ export class FixtureTransport implements Transport {
   }
 
   /* -------------------------------------------------------------- */
+
+  /**
+   * The same three-way split the daemon makes, in miniature: the engine and the
+   * base URL are remembered, the key is reduced to whether there is one.
+   */
+  #configureEngine(
+    p: MethodParams['engine.configure'],
+  ): MethodResults['engine.configure'] {
+    const next = { ...engineSettings };
+    let restartRequired = false;
+    if (p.engine !== undefined) {
+      next.chosenEngine = p.engine;
+      restartRequired = p.engine !== next.engine;
+    }
+    if (p.gatewayBaseUrl !== undefined) {
+      // The apex redirects and a redirect drops the key, so it is corrected
+      // here exactly as the daemon corrects it.
+      next.gatewayBaseUrl = p.gatewayBaseUrl.trim().replace('//lobstack.ai', '//www.lobstack.ai');
+    }
+    if (p.gatewayApiKey !== undefined) {
+      const has = p.gatewayApiKey.trim().length > 0;
+      next.gatewayKeySet = has;
+      next.gatewayKeySource = has ? 'vault' : 'none';
+    }
+    engineSettings = next;
+    this.#emit('notice', {
+      level: 'info',
+      message: restartRequired
+        ? 'Engine saved. It takes effect when the app restarts.'
+        : 'Gateway settings saved.',
+    });
+    return { settings: engineSettings, restartRequired };
+  }
 
   #bootstrap(): Bootstrap {
     return {
@@ -1358,6 +1449,7 @@ export class FixtureTransport implements Transport {
       auth,
       models,
       engine: 'mock',
+      engineSettings,
       storage: {
         logFile: '/tmp/harness/logs/daemon.log',
         dataDir: '/Users/you/Library/Application Support/harness',
@@ -1449,6 +1541,7 @@ export class FixtureTransport implements Transport {
       tokensOut: 0,
       tokensCached: 0,
       costUsd: 0,
+      ...FULLY_PRICED,
       startedAt: new Date().toISOString(),
       endedAt: null,
       routineId: null,
@@ -1470,9 +1563,10 @@ export class FixtureTransport implements Transport {
       tokensIn: 0,
       tokensOut: 0,
       tokensCached: 0,
-      costUsd: 0,
+      costUsd: null,
       latencyMs: 240,
       createdAt: new Date().toISOString(),
+      ...NO_RECEIPT,
     };
     const call: ToolCall = {
       id: `tc_n${n}`,
@@ -1497,9 +1591,19 @@ export class FixtureTransport implements Transport {
       'so the bump only takes effect after `pnpm install --lockfile-only`.\n\n',
       'I have not changed anything yet.',
     ];
+    /*
+     * Emit the delta and nothing else.
+     *
+     * The store holds this very object -- `messages.push(reply)` and the
+     * `message.created` event both pass it by reference -- and its delta handler
+     * appends the chunk itself. Mutating `reply.bodyMd` here as well applied the
+     * first chunk twice, so a demo reply opened with "Looking at it now. Looking
+     * at it now." for a second and a half before the end-of-run update quietly
+     * corrected it. It is in the marketing footage. The final body is set once,
+     * below, where the run finishes.
+     */
     chunks.forEach((text, i) => {
       this.#later(600 + i * 260, () => {
-        reply.bodyMd += text;
         this.#emit('message.delta', { messageId: reply.id, threadId, text });
       });
     });
@@ -1517,6 +1621,16 @@ export class FixtureTransport implements Transport {
       costUsd: 0.0272,
       latencyMs: 2_100,
       createdAt: new Date().toISOString(),
+      // A routed call, priced by the gateway, with a like-for-like saving: the
+      // policy named sonnet and the router served haiku.
+      ...NO_RECEIPT,
+      servedModel: 'claude-haiku-4-5',
+      requestedModel: bot.modelPolicy.primary,
+      savingsUsd: 0.0181,
+      baselineReason: 'named',
+      baselineModel: bot.modelPolicy.primary,
+      priced: true,
+      requestId: 'req_demo_1',
     };
     steps.push(finalStep);
     this.#later(600 + chunks.length * 260 + 200, () => {
@@ -1528,6 +1642,8 @@ export class FixtureTransport implements Transport {
       run.tokensCached = 22_100;
       run.costUsd = 0.0272;
       this.#emit('run.updated', { run });
+      // The authoritative body, so a later `thread.get` returns the whole reply.
+      reply.bodyMd = chunks.join('');
       this.#emit('message.updated', { message: reply });
     });
 
@@ -1744,6 +1860,20 @@ const auth: Bootstrap['auth'] = {
 
 /** The rate table lives in @harness/core; the fixture does not get its own copy. */
 const models: Bootstrap['models'] = MODEL_CATALOG;
+
+/**
+ * Engine settings, mutable so the Settings screen can be driven in a browser
+ * with `?fixtures=1`. `gatewayKeySet` is a boolean and always will be: the key
+ * itself never travels to the client, so there is nothing here to leak.
+ */
+let engineSettings: Bootstrap['engineSettings'] = {
+  engine: 'mock',
+  chosenEngine: null,
+  available: ['copilot', 'gateway', 'mock'],
+  gatewayBaseUrl: 'https://www.lobstack.ai/api/gateway/v1',
+  gatewayKeySet: false,
+  gatewayKeySource: 'none',
+};
 
 /** True when the URL asks for the in-memory daemon. */
 export function fixturesRequested(search = globalThis.location?.search ?? ''): boolean {

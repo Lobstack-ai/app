@@ -163,12 +163,36 @@ export interface Run {
   tokensIn: number;
   tokensOut: number;
   tokensCached: number;
+  /**
+   * Sum of the steps that could be priced. Still a number, because a partial
+   * total is a real fact -- but it is only the whole bill when
+   * `unpricedCalls` is 0, which is why that counter travels next to it.
+   */
   costUsd: number;
+  /** Model calls in this run that nobody could put a price on. */
+  unpricedCalls: number;
+  /** Saving the engine reported against what it measured itself on. */
+  savingsUsd: number;
   startedAt: IsoDate;
   endedAt: IsoDate | null;
   /** Set when this run was started by a routine rather than a human. */
   routineId: Id | null;
 }
+
+/**
+ * How a cost was arrived at.
+ *
+ * `estimate` is token counts times a rate card this process carries.
+ * `receipt` is a number the seller sent back. They are different claims, and
+ * the one sentence of small print under a spend figure depends on which it is.
+ */
+export type CostBasis = 'estimate' | 'receipt';
+
+/**
+ * Where a saving was measured from. See `describeSaving` in pricing.ts -- the
+ * two values must never render identically.
+ */
+export type BaselineReason = 'named' | 'plan_ceiling';
 
 export type StepKind = 'think' | 'tool' | 'message' | 'error';
 
@@ -179,13 +203,33 @@ export interface Step {
   kind: StepKind;
   /** Short human-readable line for the step drawer. */
   summary: string;
+  /** What was asked for. `auto` when the choice was delegated to the engine. */
   model: string | null;
   tokensIn: number;
   tokensOut: number;
   tokensCached: number;
-  costUsd: number;
+  /** **Null means unpriced.** Never 0 for "we do not know". */
+  costUsd: number | null;
   latencyMs: number;
   createdAt: IsoDate;
+
+  /* ---- The receipt, when the engine sent one ---------------------- */
+
+  /** The model that actually ran, which is where the money went. */
+  servedModel: string | null;
+  /** Kept beside `servedModel` so the two axes can be charted separately. */
+  requestedModel: string | null;
+  savingsUsd: number | null;
+  baselineReason: BaselineReason | null;
+  baselineModel: string | null;
+  /**
+   * True when a price came from the engine, false when the engine served the
+   * call and could not price it, null on an engine that does not meter at all
+   * -- where the cost is our own estimate and says so.
+   */
+  priced: boolean | null;
+  /** The engine's id for the call. What support asks for. */
+  requestId: string | null;
 }
 
 export interface ToolCall {
@@ -335,10 +379,42 @@ export interface BotPresence {
   budgetPaused: boolean;
 }
 
+export interface ModelSpend {
+  model: string;
+  usd: number;
+  tokensIn: number;
+  tokensOut: number;
+  /** Calls under this model that nobody could price. */
+  unpriced: number;
+}
+
 export interface SpendSummary {
   workspaceId: Id;
   monthStart: IsoDate;
   totalUsd: number;
   byBot: Array<{ botId: Id; botName: string; usd: number; runs: number }>;
-  byModel: Array<{ model: string; usd: number; tokensIn: number; tokensOut: number }>;
+  /**
+   * Spend by the model that actually served the call -- where the money went.
+   *
+   * This used to be the only axis, keyed on what was asked for, which is the
+   * wrong one the moment routing is real: the chart said `auto` while the
+   * charge landed on whichever model the router picked.
+   */
+  byModel: ModelSpend[];
+  /**
+   * Spend by the model that was *requested*, for the same period.
+   *
+   * Both axes, not one. Served answers "what am I paying for"; requested
+   * answers "what did my policy ask for", and the gap between them is the
+   * routing. One chart cannot say both.
+   */
+  byRequestedModel: ModelSpend[];
+  /** Of `totalUsd`, how much came from a receipt rather than an estimate. */
+  meteredUsd: number;
+  /** Model calls in the period that carry no price at all. */
+  unpricedCalls: number;
+  /** Savings the engine reported, and where it measured them from. */
+  savingsUsd: number;
+  /** True when any reported saving was measured against a plan ceiling. */
+  hasCeilingBaseline: boolean;
 }

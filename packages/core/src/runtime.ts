@@ -10,13 +10,20 @@
  * Written before any SDK import, deliberately.
  */
 
-import type { ApprovalKind, Id } from './domain.js';
+// `BaselineReason` and `CostBasis` live in domain.ts -- they are persisted, and
+// this file may not be imported from there without a cycle.
+import type { ApprovalKind, BaselineReason, CostBasis, Id } from './domain.js';
 
 /* ------------------------------------------------------------------ */
 /* Configuration                                                       */
 /* ------------------------------------------------------------------ */
 
-export type RuntimeEngine = 'copilot' | 'mock';
+/**
+ * `gateway` is a third engine, not a replacement. Copilot keeps its own
+ * subscription and its own server-side sessions; the gateway is stateless HTTP
+ * that hands back a priced receipt. The user picks.
+ */
+export type RuntimeEngine = 'copilot' | 'mock' | 'gateway';
 
 export interface McpServerSpec {
   /** Stable name; becomes the `server` field on a tool call. */
@@ -122,11 +129,33 @@ export interface UsageDelta {
   tokensOut: number;
   tokensCached: number;
   /**
-   * Cost in USD, computed by the adapter from published per-token rates.
-   * An estimate, and labelled as one everywhere it surfaces.
+   * Cost in USD.
+   *
+   * **Null means unpriced** -- nobody could put a number on this call. Never 0:
+   * zero is a figure a UI renders as "free", and writing off a real charge is
+   * the most expensive way to be wrong here. Every consumer of this field has
+   * to have a branch for null.
    */
-  costUsd: number;
+  costUsd: number | null;
   latencyMs: number;
+  /** Estimated from a local rate card, or read off a receipt. */
+  basis?: CostBasis;
+  /**
+   * The model that actually served the call, when the engine routes and says
+   * so. `model` above is what the step is filed under; this is what ran.
+   */
+  servedModel?: string | null;
+  /** What the adapter asked for. `auto` when the choice was delegated. */
+  requestedModel?: string | null;
+  /** Saving against `baselineModel`. Null when there is nothing to compare. */
+  savingsUsd?: number | null;
+  baselineReason?: BaselineReason | null;
+  /** The model the saving was measured against. Names the comparison. */
+  baselineModel?: string | null;
+  /** False when the engine served the call but could not price it. */
+  priced?: boolean;
+  /** The engine's own id for this call, for support and reconciliation. */
+  requestId?: string | null;
 }
 
 export type RuntimeEvent =

@@ -29,6 +29,8 @@ function run(id: string, messageId: string, status: Run['status'] = 'running'): 
     tokensOut: 0,
     tokensCached: 0,
     costUsd: 0,
+    unpricedCalls: 0,
+    savingsUsd: 0,
     startedAt: iso,
     endedAt: null,
     routineId: null,
@@ -59,6 +61,13 @@ function step(id: string, ordinal: number, runId = 'run_1'): Step {
     tokensCached: 0,
     costUsd: 0,
     latencyMs: 1,
+    servedModel: null,
+    requestedModel: null,
+    savingsUsd: null,
+    baselineReason: null,
+    baselineModel: null,
+    priced: null,
+    requestId: null,
     createdAt: iso,
   };
 }

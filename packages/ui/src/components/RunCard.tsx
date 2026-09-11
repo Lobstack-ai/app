@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatUsd } from '@harness/core';
+import { describeSaving, formatUsd, UNPRICED_LABEL } from '@harness/core';
 import type { Run, RunStatus, Step, ToolCall } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { formatDuration, formatTokens, prettyJson } from '../lib/format.js';
@@ -62,6 +62,33 @@ function StepRow({
   const expandable = Boolean(toolCall);
   const failed = step.kind === 'error' || toolCall?.ok === false;
 
+  /*
+   * The receipt, on the step line.
+   *
+   * Three states, and only the first two used to exist:
+   *
+   *   nothing        this step never called a model
+   *   a figure       priced, either by the engine or by our own rate card
+   *   "unpriced"     a model call nobody could put a number on
+   *
+   * The third is why `costUsd` is nullable. `step.costUsd > 0` hid it: a call to
+   * anything outside the six-model rate card scored zero, failed that test, and
+   * rendered as though no money had moved. An empty cell is not a smaller
+   * mistake than a wrong number -- it is the same mistake, silently.
+   */
+  const calledAModel = step.tokensIn > 0 || step.tokensOut > 0 || step.model !== null;
+  const cost =
+    step.costUsd !== null
+      ? step.costUsd > 0
+        ? formatUsd(step.costUsd)
+        : ''
+      : calledAModel
+        ? UNPRICED_LABEL
+        : '';
+  const saving = describeSaving(step);
+  const served = step.servedModel;
+  const routed = served !== null && step.requestedModel !== null && served !== step.requestedModel;
+
   const line = (
     <>
       <span
@@ -70,8 +97,19 @@ function StepRow({
         aria-hidden="true"
       />
       <span className="step__text">{step.summary}</span>
-      <span className="step__model">{step.model ?? ''}</span>
-      <span className="step__cost">{step.costUsd > 0 ? formatUsd(step.costUsd) : ''}</span>
+      <span className="step__model">{served ?? step.model ?? ''}</span>
+      <span
+        className={`step__cost${step.costUsd === null && calledAModel ? ' step__cost--unpriced' : ''}`}
+        title={
+          step.costUsd === null && calledAModel
+            ? 'The engine served this call and did not price it. No cost is claimed.'
+            : step.priced === true
+              ? 'From the engine’s own receipt, not an estimate.'
+              : undefined
+        }
+      >
+        {cost}
+      </span>
     </>
   );
 
@@ -89,6 +127,32 @@ function StepRow({
       ) : (
         <div className="step__line">{line}</div>
       )}
+
+      {/*
+        The routing and the saving, under the step that did it.
+        `describeSaving` decides the word: "saved" only when the caller named
+        the model it did not get, "vs ceiling" when the choice was delegated and
+        the engine measured against the priciest model the plan allows. Nobody
+        asked to be measured against that one, so the two may not read the same.
+      */}
+      {routed || saving ? (
+        <p className="step__receipt">
+          {routed ? (
+            <span className="step__routed">
+              asked {step.requestedModel} · served {served}
+            </span>
+          ) : null}
+          {saving ? (
+            <span
+              className={`step__saving step__saving--${saving.label === 'saved' ? 'named' : 'ceiling'}`}
+              {...(saving.note ? { title: saving.note } : {})}
+            >
+              {saving.label} {formatUsd(saving.usd)}
+            </span>
+          ) : null}
+          {step.requestId ? <span className="step__reqid">{step.requestId}</span> : null}
+        </p>
+      ) : null}
 
       {/* Mono is legitimate here and only here: this is the call, as sent. */}
       {open && toolCall ? (
@@ -154,6 +218,11 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
   if (stepCount > 0) parts.push(`${stepCount} step${stepCount === 1 ? '' : 's'}`);
   if (elapsed > 0) parts.push(formatDuration(elapsed));
   if (run.costUsd > 0) parts.push(formatUsd(run.costUsd));
+  // A partial total must not read as a complete one.
+  if (run.unpricedCalls > 0) {
+    parts.push(`+${run.unpricedCalls} ${UNPRICED_LABEL}`);
+  }
+  if (run.savingsUsd > 0) parts.push(`saved ${formatUsd(run.savingsUsd)}`);
   if (run.routineId) parts.push('routine');
 
   return (
@@ -204,7 +273,19 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
           )}
           <p className="run__foot">
             {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out ·{' '}
-            {formatTokens(run.tokensCached)} cached · cost estimated from published rates
+            {formatTokens(run.tokensCached)} cached ·{' '}
+            {/*
+              Whose number this is, per run rather than as a blanket claim. A run
+              on a metered engine carries the seller's own figures; a run on
+              Copilot carries ours, and saying "estimated" over both was only
+              ever right about one of them.
+            */}
+            {steps.some((s) => s.priced === true)
+              ? 'cost from the engine’s receipts'
+              : 'cost estimated from published rates'}
+            {run.unpricedCalls > 0
+              ? ` · ${run.unpricedCalls} call${run.unpricedCalls === 1 ? '' : 's'} could not be priced`
+              : ''}
           </p>
         </div>
       ) : null}

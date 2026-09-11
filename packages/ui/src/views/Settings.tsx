@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatUsd } from '@harness/core';
+import type { RuntimeEngine } from '@harness/core';
 import { applyTheme, readTheme, useActions, useAppState, type ThemeChoice } from '../state/app.js';
 import { Check, Refresh, Spinner } from '../components/Icon.js';
 import { hasUpdateChannel, runUpdate, type UpdateState } from '../lib/platform.js';
@@ -148,6 +149,181 @@ function UpdateSection(): JSX.Element | null {
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Engine                                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * What each engine is, in one line, at the moment of choosing it.
+ *
+ * The same three sentences `describeEngine` gives a log, because a user picking
+ * between them is asking the same question an operator reading a banner is.
+ */
+const ENGINE_BLURB: Record<RuntimeEngine, { label: string; blurb: string }> = {
+  copilot: {
+    label: 'GitHub Copilot',
+    blurb: 'Uses your Copilot subscription. Sign in with GitHub. Runs MCP connectors.',
+  },
+  gateway: {
+    label: 'Lobstack Gateway',
+    blurb:
+      'One API key, every model, and a receipt for each call — what it cost, which model served it, and what routing saved. No MCP connectors.',
+  },
+  mock: {
+    label: 'Mock',
+    blurb: 'Deterministic and offline. No credentials, no model, no charges. For trying things out.',
+  },
+};
+
+/**
+ * The engine, the gateway it points at, and the key.
+ *
+ * Three fields with three different lifetimes, and the section says so rather
+ * than implying they are alike: the base URL and the key take effect on the next
+ * request, the engine on the next start. A picker that silently did nothing
+ * until a restart would be worse than one that says so.
+ */
+function EngineSection(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const settings = state.engineSettings;
+  const [key, setKey] = useState('');
+  const [keyState, setKeyState] = useState<SaveState>('idle');
+
+  const baseUrl = useSaveOnBlur(settings?.gatewayBaseUrl ?? '', (next) =>
+    actions.configureEngine({ gatewayBaseUrl: next }),
+  );
+
+  const engines = settings?.available ?? [];
+  const live = settings?.engine;
+  const chosen = settings?.chosenEngine ?? live;
+  const pendingRestart = chosen !== undefined && live !== undefined && chosen !== live;
+
+  const saveKey = (): void => {
+    if (!key.trim()) return;
+    setKeyState('saving');
+    void actions.configureEngine({ gatewayApiKey: key }).then((ok) => {
+      setKeyState(ok ? 'saved' : 'idle');
+      // Cleared either way. The field is an input, not a display: there is no
+      // reason for a credential to sit in the DOM after it has been stored.
+      setKey('');
+      if (ok) setTimeout(() => setKeyState('idle'), 2500);
+    });
+  };
+
+  return (
+    <section className="sect">
+      <h2 className="sect__title">Engine</h2>
+
+      <div className="engines" role="radiogroup" aria-label="Agent engine">
+        {engines.map((e) => (
+          <label key={e} className={`engine${chosen === e ? ' is-on' : ''}`}>
+            <input
+              type="radio"
+              name="engine"
+              checked={chosen === e}
+              onChange={() => void actions.configureEngine({ engine: e })}
+            />
+            <span className="engine__body">
+              <span className="engine__name">
+                {ENGINE_BLURB[e]?.label ?? e}
+                {live === e ? <span className="chip">running</span> : null}
+              </span>
+              <span className="engine__blurb">{ENGINE_BLURB[e]?.blurb ?? ''}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+
+      {pendingRestart ? (
+        // Not an error: a fact about when the choice lands. Red is reserved for
+        // something having gone wrong, and nothing has.
+        <p className="hint hint--strong">
+          {ENGINE_BLURB[chosen as RuntimeEngine]?.label ?? chosen} is saved but not running yet.
+          Close and reopen the app to switch. A live engine is holding this workspace&rsquo;s
+          sessions, and handing a thread to a different one mid-conversation would start a new one
+          without saying so.
+        </p>
+      ) : null}
+
+      {chosen === 'gateway' ? (
+        <>
+          <label className="stack">
+            <span className="label">
+              Gateway URL
+              <Saved state={baseUrl.state} />
+            </span>
+            <input
+              className="field"
+              value={baseUrl.draft}
+              onChange={(e) => baseUrl.setDraft(e.target.value)}
+              onBlur={baseUrl.commit}
+              spellCheck={false}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              }}
+            />
+          </label>
+          <p className="hint">
+            Keep the <code>www</code>. The bare domain redirects, every HTTP client drops the
+            Authorization header when a redirect changes host, and the gateway then answers a
+            perfectly good key with &ldquo;missing credentials&rdquo;.
+          </p>
+
+          <label className="stack">
+            <span className="label">
+              API key
+              <Saved state={keyState} />
+            </span>
+            <input
+              className="field"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={
+                settings?.gatewayKeySet
+                  ? settings.gatewayKeySource === 'environment'
+                    ? 'Set by LOBSTACK_API_KEY in the environment'
+                    : 'A key is stored — type a new one to replace it'
+                  : 'lsk_live_…'
+              }
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              onBlur={saveKey}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              }}
+            />
+          </label>
+          <p className="hint hint--strong">
+            The key never goes in the workspace database. It is encrypted into the same vault every
+            connector secret uses, under a key your operating system&rsquo;s credential store holds
+            — so a copied, synced or backed-up data directory carries the ciphertext and not the key.
+            It is also never sent back to this screen: the field above is write-only.
+          </p>
+          {settings?.gatewayKeySource === 'environment' ? (
+            <p className="hint">
+              <code>LOBSTACK_API_KEY</code> is set in the environment and wins over anything stored
+              here, which is what makes a container work without a credential store.
+            </p>
+          ) : null}
+          {settings?.gatewayKeySet ? (
+            <div className="gate__actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => void actions.configureEngine({ gatewayApiKey: '' })}
+              >
+                Forget the stored key
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </section>
+  );
+}
+
 export function Settings(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -241,8 +417,10 @@ export function Settings(): JSX.Element {
           </p>
         </section>
 
+        <EngineSection />
+
         <section className="sect">
-          <h2 className="sect__title">Engine</h2>
+          <h2 className="sect__title">Engine status</h2>
           <table className="args">
             <tbody>
               <tr>
@@ -314,9 +492,9 @@ export function Settings(): JSX.Element {
             </table>
           </div>
           <p className="hint hint--strong">
-            These are the rates every figure on the Spend screen is computed from: published prices
-            per million tokens, applied as each step finishes. Cached input is charged at about a
-            tenth of fresh input, which is why a stable prompt prefix is worth real money.
+            {state.engine === 'gateway'
+              ? 'These are the prices the gateway publishes, and they are here to be read rather than to be multiplied: on this engine every figure on the Spend screen comes back on the response as a receipt, so a stale local copy of a rate card cannot make the totals wrong.'
+              : 'These are the rates every figure on the Spend screen is computed from: published prices per million tokens, applied as each step finishes. Cached input is charged at about a tenth of fresh input, which is why a stable prompt prefix is worth real money.'}
           </p>
         </section>
 
@@ -364,12 +542,13 @@ export function Settings(): JSX.Element {
             bodies, no instructions, no tool arguments.
           </p>
           <p className="hint hint--strong">
-            Credentials are not in that database. Every secret you give a connector is encrypted
-            into a separate vault file, and only a pointer to it is written to the workspace — so a
-            database that is copied, synced or backed up carries no keys with it. The encryption
-            key sits beside that vault in a file only your account can read, which means anything
-            able to read your home directory can read both. Moving these into your
-            operating system&rsquo;s own credential store is real remaining work.
+            Credentials are not in that database. Every secret you give a connector — and the
+            gateway API key above — is encrypted into a separate vault file, and only a pointer to
+            it is written to the workspace, so a database that is copied, synced or backed up
+            carries no keys with it. In the installed app the encryption key comes from your
+            operating system&rsquo;s credential store and never touches the disk. Under{' '}
+            <code>pnpm dev</code> and in the container it falls back to a file beside the vault,
+            readable by anything that can read your home directory.
           </p>
         </section>
       </div>

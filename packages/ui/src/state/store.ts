@@ -67,6 +67,8 @@ export interface AppState {
   auth: Bootstrap['auth'] | null;
   models: Bootstrap['models'];
   engine: string;
+  /** The engine picker's state. Never carries the API key -- only whether one is set. */
+  engineSettings: Bootstrap['engineSettings'] | null;
   /** Where the daemon keeps the workspace, and whether it is on a network. */
   storage: Bootstrap['storage'] | null;
 
@@ -112,6 +114,7 @@ const EMPTY: AppState = {
   auth: null,
   models: [],
   engine: '',
+  engineSettings: null,
   storage: null,
   view: { kind: 'first_bot' },
   drawer: null,
@@ -228,6 +231,7 @@ export class Store {
       auth: b.auth,
       models: b.models,
       engine: b.engine,
+      engineSettings: b.engineSettings,
       storage: b.storage,
     });
   }

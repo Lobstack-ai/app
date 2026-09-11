@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
-import { formatUsd, usdToCredits } from '@harness/core';
+import { formatUsd, usdToCredits, UNPRICED_LABEL } from '@harness/core';
+import type { ModelSpend, SpendSummary } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { presenceFor } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
@@ -14,6 +15,15 @@ interface BarRow {
   key: string;
   label: string;
   usd: number;
+  /**
+   * What to print instead of the figure.
+   *
+   * Exists for one case: a row where every call was unpriced sums to zero, and
+   * `$0.00` beside it says those calls were free rather than unknown. That is
+   * the same substitution the nullable cost exists to prevent, and a chart is
+   * no more entitled to make it than a step line is.
+   */
+  usdLabel?: string;
   note: string;
   hue?: CSSProperties;
   onOpen?: () => void;
@@ -38,7 +48,7 @@ function Bars({ rows, total }: { rows: BarRow[]; total: number }): JSX.Element {
             <span className="bar__pct">
               {total > 0 ? `${Math.round((row.usd / total) * 100)}%` : '—'}
             </span>
-            <span className="bar__usd">{formatUsd(row.usd)}</span>
+            <span className="bar__usd">{row.usdLabel ?? formatUsd(row.usd)}</span>
           </>
         );
         return (
@@ -128,6 +138,80 @@ function Budgets(): JSX.Element {
 /* ------------------------------------------------------------------ */
 /* The view                                                            */
 /* ------------------------------------------------------------------ */
+/* Provenance                                                          */
+/* ------------------------------------------------------------------ */
+
+function modelRow(m: ModelSpend): BarRow {
+  const tokens = `${formatTokens(m.tokensIn)} in · ${formatTokens(m.tokensOut)} out`;
+  return {
+    key: m.model,
+    label: m.model,
+    usd: m.usd,
+    // An unpriced call is named on the row rather than averaged into the bar,
+    // where it would look like a cheap model instead of an unknown charge.
+    note: m.unpriced > 0 ? `${tokens} · ${m.unpriced} ${UNPRICED_LABEL}` : tokens,
+    ...(m.unpriced > 0 && m.usd <= 0 ? { usdLabel: UNPRICED_LABEL } : {}),
+  };
+}
+
+/** True when at least one call was served by something other than what it asked for. */
+function routingHappened(spend: SpendSummary): boolean {
+  const served = new Set(spend.byModel.map((m) => m.model));
+  return spend.byRequestedModel.some((m) => !served.has(m.model) || m.model === 'auto');
+}
+
+/** The three words under the headline figure. Which three depends on the source. */
+function totalCaveat(spend: SpendSummary): string {
+  if (spend.totalUsd <= 0) return 'nothing spent yet';
+  if (spend.meteredUsd <= 0) return 'estimated, not a bill';
+  if (spend.meteredUsd >= spend.totalUsd - 0.000005) return 'from the gateway’s receipts';
+  return 'part receipts, part estimate';
+}
+
+/**
+ * Where these numbers came from, in the number of sentences it actually takes.
+ *
+ * Three claims can be true at once -- some of this is a receipt, some of it is
+ * our arithmetic, and some calls have no price at all -- so each is stated only
+ * when it applies rather than collapsed into one sentence that is wrong about
+ * two thirds of the screen.
+ */
+function Provenance({ spend }: { spend: SpendSummary }): JSX.Element {
+  const estimated = Math.max(0, spend.totalUsd - spend.meteredUsd);
+  return (
+    <>
+      {spend.meteredUsd > 0 ? (
+        <p className="hint hint--strong">
+          {formatUsd(spend.meteredUsd)} of this came back from the gateway as a receipt: the price
+          the seller charged for each call, not a figure computed here.
+        </p>
+      ) : null}
+      {estimated > 0.000005 ? (
+        <p className="hint hint--strong">
+          {spend.meteredUsd > 0 ? `The remaining ${formatUsd(estimated)} is` : 'Every figure here is'}{' '}
+          an estimate, computed from published per-token rates at the time of the call. It is not a
+          bill.
+        </p>
+      ) : null}
+      {spend.unpricedCalls > 0 ? (
+        <p className="hint hint--strong">
+          {spend.unpricedCalls} model call{spend.unpricedCalls === 1 ? '' : 's'} could not be priced
+          at all, so {spend.unpricedCalls === 1 ? 'it is' : 'they are'} counted above and added to
+          nothing. The totals on this screen are lower than the bill by whatever those cost.
+        </p>
+      ) : null}
+      {spend.savingsUsd > 0 ? (
+        <p className="hint hint--strong">
+          {spend.hasCeilingBaseline
+            ? `${formatUsd(spend.savingsUsd)} of the reported saving is measured against the priciest model each plan allows, because those calls delegated the choice. It is a real comparison, and it is not one anybody asked to be measured against.`
+            : `${formatUsd(spend.savingsUsd)} saved against the models that were actually asked for — like for like.`}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 
 export function Spend(): JSX.Element {
   const state = useAppState();
@@ -185,7 +269,7 @@ export function Spend(): JSX.Element {
             <section className="total">
               <span className="total__usd">{formatUsd(spend.totalUsd)}</span>
               <span className="total__credits">{usdToCredits(spend.totalUsd)} credits</span>
-              <span className="total__caveat">estimated, not a bill</span>
+              <span className="total__caveat">{totalCaveat(spend)}</span>
             </section>
 
             <section className="block">
@@ -205,18 +289,32 @@ export function Spend(): JSX.Element {
               />
             </section>
 
+            {/*
+              Two charts, because routing makes them two questions.
+              "Served" is where the money went. "Asked for" is what the policy
+              requested. One chart keyed on one of them cannot answer the other,
+              and this screen used to show only the second -- so it said `auto`
+              while the charge landed somewhere else entirely.
+            */}
             <section className="block">
-              <h2 className="sect-title block__title">By model</h2>
-              <Bars
-                total={spend.totalUsd}
-                rows={spend.byModel.map((m) => ({
-                  key: m.model,
-                  label: m.model,
-                  usd: m.usd,
-                  note: `${formatTokens(m.tokensIn)} in · ${formatTokens(m.tokensOut)} out`,
-                }))}
-              />
+              <h2 className="sect-title block__title">By model served</h2>
+              <Bars total={spend.totalUsd} rows={spend.byModel.map(modelRow)} />
+              <p className="empty__note budgets__lead">
+                Where the money actually went. When an engine routes, this is not the same list as
+                the one below.
+              </p>
             </section>
+
+            {routingHappened(spend) ? (
+              <section className="block">
+                <h2 className="sect-title block__title">By model asked for</h2>
+                <Bars total={spend.totalUsd} rows={spend.byRequestedModel.map(modelRow)} />
+                <p className="empty__note budgets__lead">
+                  What each bot&rsquo;s policy requested. <code>auto</code> is the router being
+                  trusted to choose; the gap between these two lists is the routing.
+                </p>
+              </section>
+            ) : null}
 
             <section className="block">
               <h2 className="sect-title block__title">Budgets</h2>
@@ -228,10 +326,15 @@ export function Spend(): JSX.Element {
           </>
         )}
 
-        <p className="hint hint--strong">
-          Every figure here is an estimate, computed from published per-token rates at the time of
-          the call. It is not a bill.
-        </p>
+        {/*
+          The small print, per source rather than as a blanket claim.
+          "Every figure here is an estimate" was true when every engine was
+          Copilot and we multiplied tokens by our own rate card. It is not true
+          of a call a metered gateway priced and sent back a receipt for --
+          calling that an estimate understates it exactly as badly as calling an
+          estimate a bill overstates it.
+        */}
+        <Provenance spend={spend} />
       </div>
     </div>
   );

@@ -17,9 +17,16 @@ import type { ServerConfig } from './config.js';
 import { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';
 import type { ConnectorManager } from './connectors/manager.js';
 import type { Orchestrator } from './orchestrator.js';
+import { isRuntimeEngine, resolveGatewayBase } from '@harness/runtime';
 import { assertValidCron, distilRoutine, nextRunAt, type Scheduler } from './routines.js';
 import type { SecretVault } from './vault.js';
 import { log } from './logger.js';
+import {
+  ENGINE_SETTING_KEY,
+  GATEWAY_BASE_URL_SETTING_KEY,
+  engineSettings,
+  storeGatewayKey,
+} from './engineSettings.js';
 
 /**
  * Method dispatch.
@@ -95,6 +102,7 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
     auth,
     models,
     engine: runtime.engine,
+    engineSettings: engineSettings(deps),
     storage: {
       dataDir: config.dataDir,
       dbFile: config.dbFile,
@@ -112,6 +120,59 @@ export const handlers: HandlerMap = {
   'system.bootstrap': (_p, deps) => bootstrap(deps),
 
   'system.auth': (_p, deps) => deps.runtime.auth(),
+
+  /* ---------------- engine ---------------- */
+
+  'engine.settings': (_p, deps) => engineSettings(deps),
+
+  /*
+   * Three settings, three different places, and each is where it is for a
+   * reason.
+   *
+   * The engine and the base URL are choices, so they go in the workspace
+   * database where the next start will find them. The key is a credential, so
+   * it goes to the vault -- encrypted under a key the desktop shell takes from
+   * the OS credential store, which is what makes a synced or backed-up data
+   * directory useless on its own. Nothing about the key is written to the
+   * database, and nothing about it comes back out of this method.
+   */
+  'engine.configure': (p, deps) => {
+    let restartRequired = false;
+
+    if (p.engine !== undefined) {
+      if (!isRuntimeEngine(p.engine)) {
+        throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown engine "${String(p.engine)}".`);
+      }
+      deps.store.settings.set(ENGINE_SETTING_KEY, p.engine);
+      // A live engine holds sessions, and a thread's session id belongs to the
+      // engine that minted it. Swapping underneath one would continue a
+      // conversation the new engine has never seen, so the swap waits for a
+      // start rather than pretending to be free.
+      restartRequired = p.engine !== deps.runtime.engine;
+    }
+
+    if (p.gatewayBaseUrl !== undefined) {
+      const { baseUrl, corrected } = resolveGatewayBase(p.gatewayBaseUrl);
+      deps.store.settings.set(GATEWAY_BASE_URL_SETTING_KEY, baseUrl);
+      if (corrected) {
+        deps.bus.emit('notice', {
+          level: 'info',
+          message:
+            `Using ${baseUrl}. The bare domain redirects, and a redirect drops the ` +
+            `Authorization header — a good key would come back as "missing credentials".`,
+        });
+      }
+      // The adapter reads the base URL per request, so this is live. It is
+      // recorded as needing a restart only when the engine itself changed.
+      restartRequired = restartRequired || false;
+    }
+
+    if (p.gatewayApiKey !== undefined) {
+      storeGatewayKey(deps.vault, p.gatewayApiKey);
+    }
+
+    return { settings: engineSettings(deps), restartRequired };
+  },
 
   /* ---------------- bots ---------------- */
 

@@ -65,6 +65,17 @@ function num(v: unknown, fallback = 0): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 }
 
+/**
+ * A REAL column where NULL is a statement, not a missing value.
+ *
+ * `num` turns NULL and NaN into 0, which is right for a token count and wrong
+ * for money: it is the coercion that made an unpriced model call render as a
+ * free one. Anything that is not a finite number stays null here.
+ */
+function nullableNum(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
 function str(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
 }
@@ -221,6 +232,8 @@ export interface RunRow {
   tokens_out: number;
   tokens_cached: number;
   cost_usd: number;
+  unpriced_calls: number;
+  savings_usd: number;
   started_at: string;
   ended_at: string | null;
   routine_id: string | null;
@@ -236,9 +249,17 @@ export interface StepRow {
   tokens_in: number;
   tokens_out: number;
   tokens_cached: number;
-  cost_usd: number;
+  /** Nullable since v4. NULL is "unpriced", not "free". */
+  cost_usd: number | null;
   latency_ms: number;
   created_at: string;
+  served_model: string | null;
+  requested_model: string | null;
+  savings_usd: number | null;
+  baseline_reason: string | null;
+  baseline_model: string | null;
+  priced: number | null;
+  request_id: string | null;
 }
 
 export interface ToolCallRow {
@@ -473,6 +494,8 @@ export function toRun(r: RunRow): Run {
     tokensOut: num(r.tokens_out),
     tokensCached: num(r.tokens_cached),
     costUsd: num(r.cost_usd),
+    unpricedCalls: num(r.unpriced_calls),
+    savingsUsd: num(r.savings_usd),
     startedAt: str(r.started_at),
     endedAt: nullableStr(r.ended_at),
     routineId: nullableStr(r.routine_id),
@@ -492,6 +515,8 @@ export function fromRun(r: Run): RunRow {
     tokens_out: r.tokensOut,
     tokens_cached: r.tokensCached,
     cost_usd: r.costUsd,
+    unpriced_calls: r.unpricedCalls,
+    savings_usd: r.savingsUsd,
     started_at: r.startedAt,
     ended_at: r.endedAt,
     routine_id: r.routineId,
@@ -513,9 +538,20 @@ export function toStep(r: StepRow): Step {
     tokensIn: num(r.tokens_in),
     tokensOut: num(r.tokens_out),
     tokensCached: num(r.tokens_cached),
-    costUsd: num(r.cost_usd),
+    // Deliberately not `num`: a NULL here means nobody priced the call.
+    costUsd: nullableNum(r.cost_usd),
     latencyMs: num(r.latency_ms),
     createdAt: str(r.created_at),
+    servedModel: nullableStr(r.served_model),
+    requestedModel: nullableStr(r.requested_model),
+    savingsUsd: nullableNum(r.savings_usd),
+    baselineReason:
+      r.baseline_reason === 'named' || r.baseline_reason === 'plan_ceiling'
+        ? r.baseline_reason
+        : null,
+    baselineModel: nullableStr(r.baseline_model),
+    priced: nullableBool(r.priced),
+    requestId: nullableStr(r.request_id),
   };
 }
 
@@ -533,6 +569,13 @@ export function fromStep(s: Step): StepRow {
     cost_usd: s.costUsd,
     latency_ms: s.latencyMs,
     created_at: s.createdAt,
+    served_model: s.servedModel,
+    requested_model: s.requestedModel,
+    savings_usd: s.savingsUsd,
+    baseline_reason: s.baselineReason,
+    baseline_model: s.baselineModel,
+    priced: nullableBoolToInt(s.priced),
+    request_id: s.requestId,
   };
 }
 
