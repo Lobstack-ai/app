@@ -300,6 +300,57 @@
   font-size: inherit;
 }
 
+/*
+ * "Where do I get this?", answered next to the field that asks for it.
+ *
+ * Sits under the help text rather than inside it, so the sentence about scope
+ * reads as prose and the page to go to reads as a place you can go.
+ */
+.fieldlink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  margin-top: var(--s-2);
+  font-size: var(--t-sm);
+  text-decoration-color: color-mix(in srgb, var(--accent-key) 45%, transparent);
+}
+
+.fieldlink:hover {
+  text-decoration-color: currentColor;
+}
+
+/* The catalogue's guess at a tool list, which is not the server's answer. It
+   is quieter than a real one on purpose. */
+.tool-list--sample li {
+  background: none;
+  padding-left: 0;
+  padding-right: var(--s-3);
+  color: var(--text-faint);
+}
+
+/* The connector's own mark beside its description, at the top of the add
+   sheet: the same tile the row you clicked was wearing. */
+.drawer__lede {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  margin-bottom: var(--s-5);
+}
+
+.drawer__prose--tight {
+  margin: 0;
+}
+
+/* A connector in a bot's checklist carries its mark and its state, the same
+   two things the Connectors screen shows. */
+.check--conn {
+  gap: var(--s-2);
+}
+
+.check--conn .state {
+  margin-left: auto;
+}
+
 /* Prose inside a drawer is still prose: it gets the measure. */
 .drawer__prose {
   margin: 0 0 var(--s-4);

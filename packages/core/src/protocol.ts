@@ -188,7 +188,15 @@ export interface MethodParams {
     secrets?: Record<string, string>;
   };
   'connector.remove': { connectorId: Id };
-  'connector.test': { connectorId: Id };
+  /**
+   * Check a connector.
+   *
+   * `deep` starts the MCP server and asks it what it can do, which is the only
+   * way to know rather than guess — and costs a process spawn and, on first
+   * use, an npx download. Without it this stays the cheap configuration check
+   * that adding a connector runs for you.
+   */
+  'connector.test': { connectorId: Id; deep?: boolean };
 
   'routine.list': Record<string, never>;
   /** Write a routine from scratch, without a source thread to distil. */
@@ -244,7 +252,12 @@ export interface MethodResults {
   'connector.catalog': ConnectorCatalogEntry[];
   'connector.add': Connector;
   'connector.remove': { ok: true };
-  'connector.test': { ok: boolean; message: string };
+  /**
+   * `tools` is present only when the server was actually started and asked:
+   * these are its own tool names, not the catalogue's examples. Absent means
+   * nobody asked, which is not the same as "none".
+   */
+  'connector.test': { ok: boolean; message: string; tools?: string[] };
 
   'routine.list': Routine[];
   'routine.create': Routine;
@@ -273,9 +286,30 @@ export interface ConnectorCatalogEntry {
     secret: boolean;
     required: boolean;
     help?: string;
+    /**
+     * Where this value is created, on the provider's own site.
+     *
+     * The nearest honest equivalent of a consent screen: a local-first app has
+     * no hosted redirect URI and no registered OAuth client, so it asks for a
+     * token — and the least it can do is say exactly which page mints one.
+     * Only set where the URL is known to be right; a wrong link is worse than
+     * no link.
+     */
+    link?: { url: string; label: string };
   }>;
-  /** Tools this server is expected to expose. Shown before the user commits. */
+  /**
+   * Tools this server is expected to expose. Examples, not a contract: the
+   * real list comes from the server's own handshake (`connector.test` with
+   * `deep`), and the UI must not present these as if it had asked.
+   */
   sampleTools: string[];
+  /**
+   * The generic escape hatch rather than a named service — "any MCP server
+   * over HTTP", "any MCP server by command". Kept out of the directory of
+   * services and given its own route, because nobody browsing for their tool
+   * searches for the word "transport".
+   */
+  custom?: boolean;
 }
 
 /* ------------------------------------------------------------------ */
