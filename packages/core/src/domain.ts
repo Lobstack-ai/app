@@ -80,6 +80,15 @@ export interface Bot {
   modelPolicy: ModelPolicy;
   /** Connector ids this bot may use. Empty array means none. */
   connectorIds: Id[];
+  /**
+   * Skill ids whose instructions are folded into this bot's system prompt.
+   *
+   * Per-bot rather than per-workspace, and deliberately: a skill is a capability
+   * of one agent, the same way a connector is. A workspace-wide skill would be
+   * ambient knowledge every bot pays for on every turn, which is what
+   * `Workspace.knowledgeMd` already is and is the reason it is used sparingly.
+   */
+  skillIds: Id[];
   approvalPolicy: ApprovalPolicy;
   /** Pause the bot when its month-to-date spend exceeds this, in USD. 0 = no cap. */
   budgetUsd: number;
@@ -87,6 +96,49 @@ export interface Bot {
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }
+
+/* ------------------------------------------------------------------ */
+/* Skills                                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * An Agent Skill: a SKILL.md, stored.
+ *
+ * The contrast with `Connector` is the whole point and is worth stating where
+ * both are declared. A connector holds auth config and a credential reference,
+ * is bound to an account, and is worthless as text. A skill holds Markdown, has
+ * no credential, and is worth exactly its text — you can paste it into another
+ * agent and it works there. One grants access; the other teaches.
+ *
+ * Which is why nothing here touches the vault, the network, or the engine. A
+ * skill works identically on `copilot`, `mock` and `lobstack`, because it is
+ * prompt content and every engine has a prompt.
+ */
+export interface Skill {
+  id: Id;
+  workspaceId: Id;
+  /** Directory name from the frontmatter `name`. Unique within a workspace. */
+  slug: string;
+  /** Human title, for the list. Falls back to the slug. */
+  title: string;
+  /** What it does and when to use it. The line the model matches on. */
+  description: string;
+  /** The SKILL.md body: everything below the frontmatter. */
+  body: string;
+  version: string;
+  author: string;
+  license: string;
+  category: string;
+  tags: string[];
+  /** How it arrived. Shown in the list so a user can tell a paste from a folder. */
+  source: SkillSource;
+  /** For `folder`, the path it was read from, so it can be re-read. Else null. */
+  sourcePath: string | null;
+  createdAt: IsoDate;
+  updatedAt: IsoDate;
+}
+
+export type SkillSource = 'paste' | 'folder';
 
 /* ------------------------------------------------------------------ */
 /* Channels, threads, messages                                         */

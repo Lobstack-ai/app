@@ -503,7 +503,16 @@ export class Orchestrator {
       .filter((b) => (channel?.kind === 'channel' ? channel.memberBotIds.includes(b.id) : true))
       .map((b) => ({ name: b.name, role: b.role }));
 
-    const systemPrompt = composeSystemPrompt({ bot, workspace, teammates });
+    // Skills are resolved here rather than stored on the bot as text, so a skill
+    // edited or removed in one place changes every bot that uses it on the next
+    // run. An id that no longer resolves is dropped silently: a deleted skill
+    // is not a reason to refuse to run, and `skill.remove` already unbinds it.
+    const skills = bot.skillIds
+      .map((id) => this.store.skills.get(id))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s))
+      .map((s) => ({ slug: s.slug, title: s.title, description: s.description, body: s.body }));
+
+    const systemPrompt = composeSystemPrompt({ bot, workspace, teammates, skills });
 
     const { specs, skipped } = this.connectors.specsFor(bot.connectorIds, {
       ...(toolAllowlist?.length ? { toolAllowlist } : {}),

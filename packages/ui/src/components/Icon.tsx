@@ -228,3 +228,12 @@ export const ArrowOut = (p: Props): JSX.Element => (
     <path d="M6.2 3.2H3.4v9.4h9.4V9.8M9.2 2.8h4v4M13.2 2.8 7.6 8.4" />
   </Svg>
 );
+
+/** Skills. A page with lines on it: a skill is a file, and the icon says so. */
+export const Page = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M4 2h6l4 4v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z" />
+    <path d="M10 2v4h4" />
+    <path d="M5.75 9h5.5M5.75 11.5h3.5" />
+  </Svg>
+);

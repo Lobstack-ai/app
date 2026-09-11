@@ -1,0 +1,329 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Skill } from '@harness/core';
+import { useActions, useAppState } from '../state/app.js';
+import { Plus, Spinner, Trash, Pencil, ArrowOut } from '../components/Icon.js';
+import { Confirm, OverflowMenu } from '../components/Menu.js';
+import './views.css';
+
+/**
+ * Skills.
+ *
+ * The whole screen is built around one sentence: the copy is the install.
+ * A skill is a SKILL.md, so adding one is pasting text — there is no account to
+ * link, no OAuth round trip, and nothing to authorise. That is the difference
+ * from Connectors, and the two screens are deliberately not symmetrical: this
+ * one leads with a textarea, because pasting is the act.
+ *
+ * It also means a skill works on every engine. Nothing here calls the Gateway,
+ * so a workspace running `copilot` or `mock` gets skills too. Gating portable
+ * Markdown behind a Lobstack sign-in would make the one genuinely portable
+ * thing in the product non-portable.
+ */
+
+/* ------------------------------------------------------------------ */
+/* One installed skill                                                 */
+/* ------------------------------------------------------------------ */
+
+function SkillRow({ skill }: { skill: Skill }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const [confirming, setConfirming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(skill.title);
+  const [slug, setSlug] = useState(skill.slug);
+  const [open, setOpen] = useState(false);
+
+  const users = state.bots.filter((b) => !b.archived && b.skillIds.includes(skill.id));
+
+  if (confirming) {
+    return (
+      <li className="conn conn--confirming">
+        <Confirm
+          text={
+            <>
+              Remove <strong>{skill.title}</strong>?{' '}
+              {users.length > 0 ? (
+                <>
+                  {users.length === 1 ? 'One bot uses it' : `${users.length} bots use it`} (
+                  {users.map((b) => b.name).join(', ')}) and will stop following it on its next run.{' '}
+                </>
+              ) : null}
+              It is only text, so if you have the file you can paste it back.
+            </>
+          }
+          confirmLabel="Remove skill"
+          working={removing}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setRemoving(true);
+            void actions.removeSkill(skill.id).then((ok) => {
+              setRemoving(false);
+              setConfirming(false);
+              if (ok) actions.store.toast('info', `${skill.title} removed.`);
+            });
+          }}
+        />
+      </li>
+    );
+  }
+
+  return (
+    <li className="skill">
+      <div className="skill__head">
+        <button
+          type="button"
+          className="skill__name"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+        >
+          {skill.title}
+        </button>
+        <span className="skill__slug">{skill.slug}</span>
+        <span className="skill__meta">
+          {skill.source === 'folder' ? 'from a folder' : 'pasted'}
+          {skill.version ? ` · v${skill.version}` : ''}
+          {users.length > 0
+            ? ` · ${users.length === 1 ? '1 bot' : `${users.length} bots`}`
+            : ' · not used yet'}
+        </span>
+        <OverflowMenu
+          items={[
+            {
+              label: 'Rename',
+              glyph: <Pencil />,
+              onSelect: () => {
+                setTitle(skill.title);
+                setSlug(skill.slug);
+                setEditing(true);
+              },
+            },
+            {
+              label: 'Copy SKILL.md',
+              glyph: <ArrowOut />,
+              onSelect: () => {
+                void actions.exportSkill(skill.id).then((file) => {
+                  if (!file) return;
+                  void navigator.clipboard
+                    .writeText(file.text)
+                    .then(() => actions.store.toast('info', `${file.filename} copied.`))
+                    .catch(() => actions.store.toast('warn', 'Could not reach the clipboard.'));
+                });
+              },
+            },
+            { label: 'Remove', glyph: <Trash />, danger: true, onSelect: () => setConfirming(true) },
+          ]}
+        />
+      </div>
+
+      {skill.description ? <p className="skill__desc">{skill.description}</p> : null}
+
+      {editing ? (
+        <form
+          className="skill__rename"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void actions.renameSkill(skill.id, slug, title).then((ok) => {
+              if (ok) setEditing(false);
+            });
+          }}
+        >
+          <label>
+            <span>Title</span>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} />
+          </label>
+          <label>
+            <span>Name</span>
+            <input value={slug} onChange={(e) => setSlug(e.target.value)} />
+          </label>
+          <div className="skill__rename-actions">
+            <button type="button" className="btn" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn--primary">
+              Save
+            </button>
+          </div>
+        </form>
+      ) : null}
+
+      {open ? <pre className="skill__body">{skill.body}</pre> : null}
+    </li>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Adding one                                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Paste, or drop a folder.
+ *
+ * The drop handler looks for a SKILL.md inside whatever was dropped rather than
+ * taking the first file it finds, because a real skill folder has a README and
+ * often scripts beside it, and importing the README would produce a skill made
+ * of the wrong file with no error anywhere.
+ */
+function AddSkill(): JSX.Element {
+  const actions = useActions();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const depth = useRef(0);
+
+  async function submit(body: string, opts: { sourcePath?: string; slugHint?: string } = {}) {
+    if (!body.trim() || busy) return;
+    setBusy(true);
+    setWarnings([]);
+    const result = await actions.addSkill(body, opts);
+    setBusy(false);
+    if (!result) return;
+    setText('');
+    setWarnings(result.warnings);
+    actions.store.toast(
+      'info',
+      result.replaced ? `${result.skill.title} updated.` : `${result.skill.title} added.`,
+    );
+  }
+
+  async function onDrop(e: React.DragEvent) {
+    e.preventDefault();
+    depth.current = 0;
+    setDragging(false);
+
+    const files = Array.from(e.dataTransfer.files);
+    // Prefer an actual SKILL.md; fall back to a single dropped .md so that
+    // dragging one renamed file still does the obvious thing.
+    const skillFile =
+      files.find((f) => f.name.toLowerCase() === 'skill.md') ??
+      (files.length === 1 && files[0]?.name.toLowerCase().endsWith('.md') ? files[0] : undefined);
+
+    if (!skillFile) {
+      actions.store.toast(
+        'warn',
+        files.length === 0
+          ? 'Nothing readable in that drop.'
+          : 'No SKILL.md in there. A skill is a folder with a SKILL.md at its root.',
+      );
+      return;
+    }
+
+    const body = await skillFile.text();
+    // `webkitRelativePath` carries the folder a dropped file came from, which is
+    // the skill's own directory name and therefore its best-known slug.
+    const rel = (skillFile as File & { webkitRelativePath?: string }).webkitRelativePath ?? '';
+    const folder = rel.includes('/') ? rel.split('/')[0] : undefined;
+    await submit(body, {
+      sourcePath: rel || skillFile.name,
+      ...(folder ? { slugHint: folder } : {}),
+    });
+  }
+
+  return (
+    <div
+      className={`skill-add${dragging ? ' is-dragging' : ''}`}
+      onDragEnter={(e) => {
+        e.preventDefault();
+        depth.current += 1;
+        setDragging(true);
+      }}
+      onDragOver={(e) => e.preventDefault()}
+      onDragLeave={() => {
+        depth.current -= 1;
+        if (depth.current <= 0) setDragging(false);
+      }}
+      onDrop={(e) => void onDrop(e)}
+    >
+      <textarea
+        className="skill-add__text"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        spellCheck={false}
+        rows={8}
+        placeholder={
+          '---\nname: my-skill\ndescription: "What it does, and when to use it."\n---\n\n' +
+          'Paste a SKILL.md here — or drop the skill folder anywhere on this box.'
+        }
+      />
+      <div className="skill-add__foot">
+        <p className="skill-add__hint">
+          No account, no credentials, no network. A skill is Markdown, so it works the same on
+          every engine.
+        </p>
+        <button
+          type="button"
+          className="btn btn--primary"
+          disabled={!text.trim() || busy}
+          onClick={() => void submit(text)}
+        >
+          {busy ? <Spinner /> : <Plus />}
+          {busy ? 'Adding…' : 'Add skill'}
+        </button>
+      </div>
+
+      {warnings.length > 0 ? (
+        <ul className="skill-add__warn">
+          {warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* The view                                                            */
+/* ------------------------------------------------------------------ */
+
+export function Skills(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+
+  useEffect(() => {
+    void actions.refreshSkills();
+  }, [actions]);
+
+  const none = state.skills.length === 0;
+
+  return (
+    <div className="page">
+      <header className="page__head">
+        <h1 className="page__title">Skills</h1>
+        <p className="page__sub">
+          A skill is a folder with a SKILL.md in it — instructions for one kind of work. Add one
+          here, then give it to a bot in that bot&rsquo;s settings. A connector grants access to a
+          service; a skill teaches a method.
+        </p>
+      </header>
+
+      <div className="page__body">
+        <section className="block">
+          <h2 className="sect-title block__title">Add a skill</h2>
+          <AddSkill />
+        </section>
+
+        <section className="block">
+          <h2 className="sect-title block__title">{none ? 'Installed' : `Installed (${state.skills.length})`}</h2>
+          {none ? (
+            <div className="empty empty--tight">
+              <p className="empty__lead">No skills yet.</p>
+              <p className="empty__note">
+                Skills are how a bot learns a procedure you would otherwise explain every time.
+                Paste one above — the archive at lobstack.ai/skills hands you the file, and the
+                copy is the install.
+              </p>
+            </div>
+          ) : (
+            <ul className="conn-list">
+              {state.skills.map((skill) => (
+                <SkillRow key={skill.id} skill={skill} />
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

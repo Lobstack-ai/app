@@ -262,6 +262,42 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
         )}
       </Section>
 
+      {/*
+        Skills sit beside Connectors, and bind the same way, because both are
+        capabilities of this bot rather than of the workspace. The verbs differ
+        on purpose — a connector is added and authorised, a skill is pasted —
+        but once either exists, giving it to a bot is the same checkbox.
+      */}
+      <Section title="Skills">
+        {state.skills.length === 0 ? (
+          <p className="hint">
+            No skills yet. Add one under Skills in the sidebar — a skill is a SKILL.md, and pasting
+            it is the whole install.
+          </p>
+        ) : (
+          <div className="checks">
+            {state.skills.map((sk) => (
+              <label key={sk.id} className="check">
+                <input
+                  type="checkbox"
+                  checked={draft.skillIds.includes(sk.id)}
+                  onChange={(e) =>
+                    patch({
+                      skillIds: e.target.checked
+                        ? [...draft.skillIds, sk.id]
+                        : draft.skillIds.filter((id) => id !== sk.id),
+                    })
+                  }
+                />
+                <span className="check__label" title={sk.description || undefined}>
+                  {sk.title}
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+      </Section>
+
       <Section title="Budget">
         <label className="stack">
           <span className="label">Monthly cap (USD)</span>

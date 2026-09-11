@@ -1374,3 +1374,148 @@
   gap: var(--s-3);
   margin: var(--s-8) 0 var(--s-6);
 }
+
+/* ------------------------------------------------------------------ */
+/* Skills                                                              */
+/* ------------------------------------------------------------------ */
+
+/*
+ * A skill row is taller than a connector row because it carries a description,
+ * and the description is the part that decides whether the skill ever fires --
+ * hiding it behind a hover would hide the only thing worth reading.
+ */
+.skill {
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-ui);
+}
+
+.skill__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.skill__name {
+  font-weight: var(--w-medium);
+  flex: none;
+  border-radius: var(--r-sm);
+}
+
+.skill__name:hover {
+  color: var(--accent-key);
+}
+
+.skill__slug {
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  flex: none;
+}
+
+.skill__meta {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill__desc {
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  max-width: 68ch;
+}
+
+.skill__body {
+  margin: var(--s-3) 0 0;
+  padding: var(--s-3);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 420px;
+  overflow: auto;
+}
+
+.skill__rename {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+  flex-wrap: wrap;
+}
+
+.skill__rename label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.skill__rename input {
+  min-width: 200px;
+}
+
+.skill__rename-actions {
+  display: flex;
+  gap: var(--s-2);
+}
+
+/*
+ * The add box is the primary act on this screen, so it is a target rather than
+ * a form: the whole box accepts a drop, and the dashed edge only appears while
+ * something is over it. A permanent dashed border would read as "empty state"
+ * on a screen that is not empty.
+ */
+.skill-add {
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  padding: var(--s-3);
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.skill-add.is-dragging {
+  border-style: dashed;
+  border-color: var(--accent-key);
+  background: var(--surface-sunken);
+}
+
+.skill-add__text {
+  width: 100%;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  line-height: 1.55;
+}
+
+.skill-add__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+  flex-wrap: wrap;
+}
+
+.skill-add__hint {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  max-width: 52ch;
+}
+
+.skill-add__warn {
+  margin: var(--s-3) 0 0;
+  padding-left: var(--s-4);
+  font-size: var(--t-sm);
+  color: var(--warn, var(--text-muted));
+}

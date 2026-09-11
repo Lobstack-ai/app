@@ -244,6 +244,42 @@ ALTER TABLE step ADD COLUMN baseline_reason TEXT;
 ALTER TABLE step ADD COLUMN baseline_cost_usd REAL;
 `;
 
+/*
+ * v5 -- Agent Skills.
+ *
+ * A skill is a SKILL.md and nothing else, so this table is the parsed file plus
+ * where it came from. No credential column, no status column, no reachability
+ * check: those exist on `connector` because a connector can be misconfigured or
+ * unreachable, and a skill is text that is either present or not.
+ *
+ * `slug` is unique per workspace because it is the skill's identity — the
+ * directory name an agent would find it under. Adding a second skill with the
+ * same slug is a replacement, and the repo treats it as one, rather than
+ * silently keeping two copies that both land in the prompt.
+ */
+const V5 = `
+CREATE TABLE skill (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
+  slug         TEXT NOT NULL,
+  title        TEXT NOT NULL DEFAULT '',
+  description  TEXT NOT NULL DEFAULT '',
+  body         TEXT NOT NULL DEFAULT '',
+  version      TEXT NOT NULL DEFAULT '',
+  author       TEXT NOT NULL DEFAULT '',
+  license      TEXT NOT NULL DEFAULT '',
+  category     TEXT NOT NULL DEFAULT '',
+  tags_json    TEXT NOT NULL DEFAULT '[]',
+  source       TEXT NOT NULL DEFAULT 'paste',
+  source_path  TEXT,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+CREATE UNIQUE INDEX skill_workspace_slug_idx ON skill(workspace_id, slug);
+
+ALTER TABLE bot ADD COLUMN skill_ids TEXT NOT NULL DEFAULT '[]';
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -288,6 +324,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'step_savings_baseline',
     up: (db) => {
       db.exec(V4);
+    },
+  },
+  {
+    version: 5,
+    name: 'skills',
+    up: (db) => {
+      db.exec(V5);
     },
   },
 ];

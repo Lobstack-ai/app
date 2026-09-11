@@ -32,6 +32,8 @@ import {
   type Routine,
   type Run,
   type RunStatus,
+  type Skill,
+  type SkillSource,
   type Step,
   type StepKind,
   type Thread,
@@ -189,6 +191,7 @@ export interface BotRow {
   profile_md: string;
   model_policy: string;
   connector_ids: string;
+  skill_ids: string;
   approval_policy: string;
   budget_usd: number;
   archived: number;
@@ -292,6 +295,24 @@ export interface ApprovalRow {
   created_at: string;
 }
 
+export interface SkillRow {
+  id: string;
+  workspace_id: string;
+  slug: string;
+  title: string;
+  description: string;
+  body: string;
+  version: string;
+  author: string;
+  license: string;
+  category: string;
+  tags_json: string;
+  source: string;
+  source_path: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface ConnectorRow {
   id: string;
   workspace_id: string;
@@ -367,6 +388,7 @@ export function toBot(r: BotRow): Bot {
     profileMd: str(r.profile_md),
     modelPolicy: parseModelPolicy(r.model_policy),
     connectorIds: parseStringArray(r.connector_ids),
+    skillIds: parseStringArray(r.skill_ids),
     approvalPolicy: oneOf<ApprovalPolicy>(r.approval_policy, APPROVAL_POLICIES, 'ask_on_write'),
     budgetUsd: num(r.budget_usd),
     archived: intToBool(r.archived),
@@ -385,6 +407,7 @@ export function fromBot(b: Bot): BotRow {
     profile_md: b.profileMd,
     model_policy: toJsonText(b.modelPolicy),
     connector_ids: toJsonText(b.connectorIds, '[]'),
+    skill_ids: toJsonText(b.skillIds, '[]'),
     approval_policy: b.approvalPolicy,
     budget_usd: b.budgetUsd,
     archived: boolToInt(b.archived),
@@ -644,6 +667,48 @@ export function fromApproval(a: Approval): ApprovalRow {
 /* ------------------------------------------------------------------ */
 /* Connector                                                           */
 /* ------------------------------------------------------------------ */
+
+const SKILL_SOURCES: readonly SkillSource[] = ['paste', 'folder'];
+
+export function toSkill(r: SkillRow): Skill {
+  return {
+    id: str(r.id),
+    workspaceId: str(r.workspace_id),
+    slug: str(r.slug),
+    title: str(r.title),
+    description: str(r.description),
+    body: str(r.body),
+    version: str(r.version),
+    author: str(r.author),
+    license: str(r.license),
+    category: str(r.category),
+    tags: parseStringArray(r.tags_json),
+    source: oneOf<SkillSource>(r.source, SKILL_SOURCES, 'paste'),
+    sourcePath: nullableStr(r.source_path),
+    createdAt: str(r.created_at),
+    updatedAt: str(r.updated_at),
+  };
+}
+
+export function fromSkill(s: Skill): SkillRow {
+  return {
+    id: s.id,
+    workspace_id: s.workspaceId,
+    slug: s.slug,
+    title: s.title,
+    description: s.description,
+    body: s.body,
+    version: s.version,
+    author: s.author,
+    license: s.license,
+    category: s.category,
+    tags_json: toJsonText(s.tags, '[]'),
+    source: s.source,
+    source_path: s.sourcePath,
+    created_at: s.createdAt,
+    updated_at: s.updatedAt,
+  };
+}
 
 export function toConnector(r: ConnectorRow): Connector {
   return {

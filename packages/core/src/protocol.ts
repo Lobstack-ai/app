@@ -25,6 +25,7 @@ import type {
   Message,
   Routine,
   Run,
+  Skill,
   SpendSummary,
   Step,
   Thread,
@@ -86,6 +87,7 @@ export interface Bootstrap {
   channels: Channel[];
   presence: BotPresence[];
   connectors: Connector[];
+  skills: Skill[];
   routines: Routine[];
   auth: AuthStatus;
   models: ModelDescriptor[];
@@ -143,6 +145,7 @@ export interface MethodParams {
     systemPrompt: string;
     approvalPolicy?: Bot['approvalPolicy'];
     connectorIds?: Id[];
+    skillIds?: Id[];
   };
   'bot.update': { botId: Id; patch: Partial<Omit<Bot, 'id' | 'workspaceId' | 'createdAt'>> };
   'bot.archive': { botId: Id };
@@ -189,6 +192,24 @@ export interface MethodParams {
   };
   'connector.remove': { connectorId: Id };
   'connector.test': { connectorId: Id };
+
+  'skill.list': Record<string, never>;
+  /**
+   * Add a skill from the text of a SKILL.md.
+   *
+   * Text, not a path, because the primary way a skill arrives is a paste out of
+   * a web page — `/skills` hands you the file on a clipboard and the copy is
+   * the install. `sourcePath` is set when the text came from a folder the user
+   * dropped, which is the same act with a different origin.
+   *
+   * There is no `secrets` field here and there never will be. A skill that
+   * needs a credential is a connector wearing a skill's clothes.
+   */
+  'skill.add': { text: string; sourcePath?: string | null; slugHint?: string };
+  'skill.remove': { skillId: Id };
+  'skill.rename': { skillId: Id; slug: string; title: string };
+  /** The SKILL.md as it would be written back out, for copying it onward. */
+  'skill.export': { skillId: Id };
 
   'routine.list': Record<string, never>;
   /** Write a routine from scratch, without a source thread to distil. */
@@ -246,6 +267,13 @@ export interface MethodResults {
   'connector.remove': { ok: true };
   'connector.test': { ok: boolean; message: string };
 
+  'skill.list': Skill[];
+  /** `replaced` distinguishes updating a skill you had from adding a new one. */
+  'skill.add': { skill: Skill; replaced: boolean; warnings: string[] };
+  'skill.remove': { ok: true };
+  'skill.rename': Skill;
+  'skill.export': { filename: string; text: string };
+
   'routine.list': Routine[];
   'routine.create': Routine;
   'routine.saveFromThread': Routine;
@@ -297,6 +325,8 @@ export interface EventPayloads {
 
   'presence.updated': { presence: BotPresence[] };
   'connector.updated': { connector: Connector };
+  'skill.updated': { skill: Skill };
+  'skill.removed': { skillId: Id };
   'routine.updated': { routine: Routine };
   'bot.updated': { bot: Bot };
   'thread.updated': { thread: Thread };

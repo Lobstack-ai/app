@@ -14,6 +14,7 @@ import type {
   Message,
   MethodParams,
   Routine,
+  Skill,
   Workspace,
 } from '@harness/core';
 import { Connection } from '../client/connection.js';
@@ -224,6 +225,7 @@ export class Actions {
       void this.refreshCatalog();
     }
     if (view.kind === 'routines') void this.refreshRoutines();
+    if (view.kind === 'skills') void this.refreshSkills();
   }
 
   setDrawer(drawer: Drawer): void {
@@ -513,6 +515,76 @@ export class Actions {
     } catch (err) {
       this.#fail(err);
       return false;
+    }
+  }
+
+  /* ---------------- skills ---------------- */
+
+  async refreshSkills(): Promise<void> {
+    try {
+      this.store.setSkills(await this.transport.request('skill.list', {}));
+    } catch (err) {
+      this.#fail(err);
+    }
+  }
+
+  /**
+   * Add a skill from the text of a SKILL.md.
+   *
+   * Returns the warnings the parser produced rather than swallowing them: a
+   * skill with no description installs fine and then never fires, and the only
+   * moment that is worth saying is the moment it is added.
+   */
+  async addSkill(
+    text: string,
+    opts: { sourcePath?: string; slugHint?: string } = {},
+  ): Promise<{ skill: Skill; replaced: boolean; warnings: string[] } | null> {
+    try {
+      const params: MethodParams['skill.add'] = { text };
+      if (opts.sourcePath) params.sourcePath = opts.sourcePath;
+      if (opts.slugHint) params.slugHint = opts.slugHint;
+      const result = await this.transport.request('skill.add', params);
+      this.store.handle('skill.updated', { skill: result.skill });
+      return result;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  async removeSkill(skillId: Id): Promise<boolean> {
+    try {
+      await this.transport.request('skill.remove', { skillId });
+      await this.refreshSkills();
+      // Removing a skill unbinds it from every bot that named it, so the bots
+      // held on screen are now stale in exactly the way a stale connector was.
+      const b = await this.transport.request('system.bootstrap', {});
+      this.store.set({ bots: b.bots });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  async renameSkill(skillId: Id, slug: string, title: string): Promise<boolean> {
+    try {
+      const skill = await this.transport.request('skill.rename', { skillId, slug, title });
+      this.store.handle('skill.updated', { skill });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  /** The SKILL.md back out again, so a skill can leave for another agent. */
+  async exportSkill(skillId: Id): Promise<{ filename: string; text: string } | null> {
+    try {
+      return await this.transport.request('skill.export', { skillId });
+    } catch (err) {
+      this.#fail(err);
+      return null;
     }
   }
 
