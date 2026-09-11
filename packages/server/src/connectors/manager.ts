@@ -3,7 +3,8 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Connector, Id, McpServerSpec } from '@harness/core';
 import type { Store } from '@harness/store';
-import type { SecretVault } from '../vault.js';
+import { McpPool } from '@harness/runtime';
+import { redact, type SecretVault } from '../vault.js';
 import { catalogEntry } from './catalog.js';
 import { loadProduct, resourceDir } from '../config.js';
 
@@ -283,6 +284,11 @@ export class ConnectorManager {
    * Check a connector without running a task through it.
    * A configuration check, not a network round trip -- spawning every MCP
    * server on a settings screen would be slow and occasionally destructive.
+   *
+   * What it can honestly say is "this is set up and here is what would run".
+   * It deliberately does not say "connected": nothing has been contacted, and
+   * the status message says so in as many words so that a row which has only
+   * ever been through this cannot read as a working connector.
    */
   test(connectorId: Id): { ok: boolean; message: string } {
     const connector = this.store.connectors.require(connectorId);
@@ -302,8 +308,69 @@ export class ConnectorManager {
       ? ` Expected tools: ${entry.sampleTools.slice(0, 4).join(', ')}.`
       : '';
 
-    this.store.connectors.setStatus(connectorId, 'ready', null);
+    this.store.connectors.setStatus(connectorId, 'ready', 'Set up. Not contacted yet.');
     return { ok: true, message: `${detail}.${tools}` };
+  }
+
+  /**
+   * Start the server and ask it what it can do.
+   *
+   * The expensive half of `test`, and the only one that can tell the truth
+   * about a connector: the catalogue's `sampleTools` are a guess written by us,
+   * while this is the server's own answer to `tools/list`. It costs a process
+   * spawn -- and, the first time, an npx download -- so it is never automatic:
+   * it runs when somebody presses the button, with the same MCP client a real
+   * run uses, so a connector that passes here is a connector that will work.
+   *
+   * The pool is always closed. A settings screen that leaks a child process per
+   * press is worse than one that never checked.
+   */
+  async probe(connectorId: Id): Promise<{ ok: boolean; message: string; tools: string[] }> {
+    const connector = this.store.connectors.require(connectorId);
+    const { spec, error } = this.buildSpec(connector);
+
+    if (!spec) {
+      this.store.connectors.setStatus(connectorId, 'error', error);
+      return { ok: false, message: error ?? 'Not configured.', tools: [] };
+    }
+
+    let pool: McpPool | null = null;
+    try {
+      pool = await McpPool.connect([spec]);
+      const [status] = pool.status();
+
+      if (!status || !status.connected) {
+        // Redacted because a failing stdio server echoes its own command line,
+        // and a connection string is a positional argument.
+        const why = redact(status?.error ?? 'it did not answer');
+        const message = `Could not start it: ${why}`;
+        this.store.connectors.setStatus(connectorId, 'error', message);
+        return { ok: false, message, tools: [] };
+      }
+
+      const tools = pool
+        .tools()
+        .map((t) => t.tool)
+        .sort((a, b) => a.localeCompare(b));
+
+      // A server that starts and offers nothing is not a working connector --
+      // a bot given it gains no tools -- so it does not get to say "ready".
+      if (tools.length === 0) {
+        const message = 'It started but offered no tools.';
+        this.store.connectors.setStatus(connectorId, 'error', message);
+        return { ok: false, message, tools: [] };
+      }
+
+      const message = `Connected. ${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}.`;
+      this.store.connectors.setStatus(connectorId, 'ready', message);
+      return { ok: true, message, tools };
+    } catch (err) {
+      const message = `Could not start it: ${redact(err instanceof Error ? err.message : String(err))}`;
+      this.store.connectors.setStatus(connectorId, 'error', message);
+      return { ok: false, message, tools: [] };
+    } finally {
+      await pool?.close();
+    }
   }
 }
 

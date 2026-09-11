@@ -42,7 +42,10 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         placeholder: 'github_pat_...',
         secret: true,
         required: true,
-        help: 'Needs repo scope. Stored in your credential store, never in the workspace database.',
+        help:
+          'Needs the repo scope (add read:org if the bot should see organisation repositories). ' +
+          'Stored in your credential store, never in the workspace database.',
+        link: { url: 'https://github.com/settings/tokens', label: 'Create a token on GitHub' },
       },
       {
         key: 'owner',
@@ -83,6 +86,11 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         placeholder: 'xoxb-...',
         secret: true,
         required: true,
+        help:
+          'From a Slack app installed to your workspace. Its bot scopes are what the bot can ' +
+          'do: channels:read and channels:history to read, chat:write to post, users:read to ' +
+          'put names to IDs.',
+        link: { url: 'https://api.slack.com/apps', label: 'Your Slack apps' },
       },
       {
         key: 'teamId',
@@ -90,6 +98,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         placeholder: 'T01234567',
         secret: false,
         required: true,
+        help: 'The T... id of the workspace the app was installed to.',
       },
     ],
     sampleTools: ['list_channels', 'post_message', 'get_thread_replies', 'search_messages'],
@@ -112,7 +121,13 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         placeholder: '{"installed":{"client_id":"..."}}',
         secret: true,
         required: true,
-        help: 'From a Google Cloud project with the Google Drive API enabled.',
+        help:
+          'From a Google Cloud project with the Google Drive API enabled: create an OAuth ' +
+          'client ID of type Desktop app and paste the JSON it hands you.',
+        link: {
+          url: 'https://console.cloud.google.com/apis/credentials',
+          label: 'Google Cloud credentials',
+        },
       },
     ],
     sampleTools: ['search', 'read_file'],
@@ -123,7 +138,15 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     blurb: 'Issues, projects and cycles.',
     transport: 'stdio',
     fields: [
-      { key: 'apiKey', label: 'API key', placeholder: 'lin_api_...', secret: true, required: true },
+      {
+        key: 'apiKey',
+        label: 'API key',
+        placeholder: 'lin_api_...',
+        secret: true,
+        required: true,
+        help: 'A personal API key acts as you, with everything you can see in Linear.',
+        link: { url: 'https://linear.app/settings/api', label: 'Linear API settings' },
+      },
     ],
     sampleTools: ['list_issues', 'create_issue', 'update_issue', 'list_projects'],
   },
@@ -133,7 +156,17 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     blurb: 'Search, read and update pages and databases.',
     transport: 'stdio',
     fields: [
-      { key: 'apiKey', label: 'Integration token', placeholder: 'ntn_...', secret: true, required: true },
+      {
+        key: 'apiKey',
+        label: 'Integration token',
+        placeholder: 'ntn_...',
+        secret: true,
+        required: true,
+        help:
+          'Create an internal integration, then share the pages it should reach with it — a ' +
+          'Notion integration sees nothing until a page or database is connected to it.',
+        link: { url: 'https://www.notion.so/my-integrations', label: 'Your Notion integrations' },
+      },
     ],
     sampleTools: ['search', 'get_page', 'update_page', 'query_database'],
   },
@@ -149,7 +182,10 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         placeholder: 'rk_live_...',
         secret: true,
         required: true,
-        help: 'Use a restricted key. A bot rarely needs write access to payments.',
+        help:
+          'Use a restricted key and give it read permissions only. A bot rarely needs write ' +
+          'access to payments.',
+        link: { url: 'https://dashboard.stripe.com/apikeys', label: 'Stripe API keys' },
       },
     ],
     sampleTools: ['list_customers', 'get_customer', 'list_subscriptions', 'list_invoices'],
@@ -198,8 +234,11 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
   },
   {
     kind: 'http-mcp',
-    label: 'Custom MCP server (HTTP)',
-    blurb: 'Point at any MCP server you already run.',
+    label: 'Any MCP server (HTTP)',
+    blurb:
+      'A server you already run, or a hosted one, reached over HTTP. This is how you connect ' +
+      'something that is not in the list above.',
+    custom: true,
     transport: 'http',
     fields: [
       {
@@ -208,6 +247,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         placeholder: 'https://mcp.example.com/sse',
         secret: false,
         required: true,
+        help: 'Streamable HTTP, with a fall back to SSE for servers that predate it.',
       },
       {
         key: 'authorization',
@@ -215,17 +255,32 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         placeholder: 'Bearer ...',
         secret: true,
         required: false,
+        help: 'Sent as Authorization on every request. Leave empty if the server is open.',
       },
     ],
     sampleTools: [],
   },
   {
     kind: 'stdio-mcp',
-    label: 'Custom MCP server (command)',
-    blurb: 'Run any local MCP server by command line.',
+    label: 'Any MCP server (command)',
+    blurb:
+      'Run a server on this machine by its command line. Hundreds are published for services ' +
+      'that are not in the list above.',
+    custom: true,
     transport: 'stdio',
     fields: [
-      { key: 'command', label: 'Command', placeholder: 'npx', secret: false, required: true },
+      {
+        key: 'command',
+        label: 'Command',
+        placeholder: 'npx',
+        secret: false,
+        required: true,
+        help: 'The program to run. It runs on this machine, as you.',
+        link: {
+          url: 'https://github.com/modelcontextprotocol/servers',
+          label: 'Published MCP servers',
+        },
+      },
       {
         key: 'args',
         label: 'Arguments',
