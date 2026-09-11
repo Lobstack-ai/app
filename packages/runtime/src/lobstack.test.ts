@@ -467,6 +467,70 @@ describe('the Lobstack Gateway adapter', () => {
     expect(status.detail).toContain('API key');
   });
 
+  /*
+   * auth() must ask something that can say no.
+   *
+   * The model listing is a public catalogue and answers 200 to anybody, so
+   * reading `res.ok` off it declared every non-empty string a valid credential.
+   * These four pin the probe to a route that resolves the key, and pin the one
+   * non-obvious case: a key with no `usage:read` scope is still a real key.
+   */
+  it('does not call a bad key signed in just because the catalogue is public', async () => {
+    const asked: string[] = [];
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_revoked',
+      fetchImpl: async (url) => {
+        asked.push(String(url));
+        // Exactly the live Gateway: the catalogue is open, the key is not valid.
+        if (String(url).includes('/api/gateway/v1/models')) return modelsResponse();
+        return new Response(JSON.stringify({ error: 'Invalid API key' }), { status: 401 });
+      },
+    });
+
+    const status = await rt.auth();
+    expect(status.authenticated).toBe(false);
+    expect(status.detail).toContain('rejected');
+    // And it did not decide that by asking the catalogue.
+    expect(asked.some((u) => u.includes('/api/v1/usage'))).toBe(true);
+  });
+
+  it('accepts a real key that simply cannot read usage', async () => {
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_inference_only',
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ error: 'this API key lacks the "usage:read" scope' }), {
+          status: 403,
+        }),
+    });
+
+    const status = await rt.auth();
+    expect(status.authenticated).toBe(true);
+    expect(status.method).toBe('byok');
+  });
+
+  it('accepts a key the Gateway answers for', async () => {
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_good',
+      fetchImpl: async () => new Response(JSON.stringify({ totals: {} }), { status: 200 }),
+    });
+
+    const status = await rt.auth();
+    expect(status.authenticated).toBe(true);
+  });
+
+  it('says the Gateway is unreachable rather than blaming the key', async () => {
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_good',
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ error: { message: 'upstream unavailable' } }), { status: 503 }),
+    });
+
+    const status = await rt.auth();
+    expect(status.authenticated).toBe(false);
+    expect(status.detail).toContain('Could not reach');
+    expect(status.detail).not.toContain('rejected');
+  });
+
   it('surfaces the Gateway request id on an error', async () => {
     const rt = createLobstackRuntime({
       apiKey: 'lsk_live_test',
