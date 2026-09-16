@@ -176,6 +176,12 @@ jobs:
         shell: bash
         run: node scripts/verify-release.mjs
 
+      # The updater payloads are listed alongside the installers and are NOT the
+      # same files: macOS updates from a .app.tar.gz and nothing else, so
+      # leaving it out ships the .sig, makes the manifest servable, and tells
+      # every Mac there is an update it cannot fetch. The .nsis.zip and
+      # .AppImage.tar.gz are what `createUpdaterArtifacts: "v1Compatible"`
+      # emits; a build that did not produce them is unaffected.
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
@@ -186,6 +192,9 @@ jobs:
             apps/desktop/src-tauri/target/release/bundle/**/*.AppImage
             apps/desktop/src-tauri/target/release/bundle/**/*.deb
             apps/desktop/src-tauri/target/release/bundle/**/*.sig
+            apps/desktop/src-tauri/target/release/bundle/**/*.app.tar.gz
+            apps/desktop/src-tauri/target/release/bundle/**/*.nsis.zip
+            apps/desktop/src-tauri/target/release/bundle/**/*.AppImage.tar.gz
           if-no-files-found: error
 
   publish:
