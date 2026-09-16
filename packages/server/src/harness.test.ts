@@ -323,6 +323,42 @@ describe('approvals', () => {
       h.call('approval.decide', { approvalId: approval.id, decision: 'deny' }),
     ).rejects.toThrow(/already been decided/i);
   });
+
+  /*
+   * The bug this pins.
+   *
+   * `decideApproval` decided by exclusion: `decision === 'deny' ? denied :
+   * granted`. Nothing validates params at the socket -- the protocol types are
+   * compile-time only -- so every other string on earth was consent. A client
+   * sending `'denied'`, `'reject'`, `''` or nothing at all released the
+   * suspended write and the tool ran. Verified against a live daemon before
+   * the fix: `{ decision: 'rejected' }` on a pending write approval came back
+   * `{ ok: true }`, the row went to `granted`, and `str_replace_editor`
+   * executed.
+   *
+   * A gate that opens on anything it does not recognise is not a gate.
+   */
+  it('refuses a decision it does not recognise instead of reading it as consent', async () => {
+    const { threadId } = await openThread('Research');
+    await h.call('message.send', { threadId, body: 'write it to notes.md' });
+    const approval = await waitForApproval();
+
+    for (const decision of ['rejected', 'approve', '', 'DENY', undefined]) {
+      await expect(
+        h.call('approval.decide', { approvalId: approval.id, decision }),
+      ).rejects.toThrow(/unknown decision/i);
+    }
+
+    // Still parked, and nothing was written on the way past.
+    expect(h.store.approvals.require(approval.id).state).toBe('pending');
+    expect(h.store.runs.require(approval.runId).status).toBe('awaiting_approval');
+    expect(
+      h.store.toolCalls.listByRun(approval.runId).some((t) => t.ok === true),
+    ).toBe(false);
+
+    await h.call('approval.decide', { approvalId: approval.id, decision: 'deny' });
+    expect(h.store.approvals.require(approval.id).state).toBe('denied');
+  });
 });
 
 describe('two approvals at once', () => {
