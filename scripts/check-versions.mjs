@@ -25,7 +25,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const read = (p) => readFileSync(join(ROOT, p), 'utf8');
+// Line endings normalised on read. Git checks these files out with CRLF on
+// Windows, and the Cargo.lock probe below spans two lines — matching on `\n`
+// made it find nothing there and only there, so the check failed on exactly one
+// of the three platforms it is meant to protect.
+const read = (p) => readFileSync(join(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
 const json = (p) => JSON.parse(read(p));
 
 const AUTHORITY = 'apps/desktop/src-tauri/tauri.conf.json';
