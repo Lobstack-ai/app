@@ -32,12 +32,16 @@ name: release
 on:
   push:
     tags: ['v*']
+  # A manual run builds all three platforms and publishes nothing: `publish` is
+  # gated on a tag ref below. That is the rehearsal — do it on main and confirm
+  # three green legs BEFORE pushing the tag, because `publish` needs every leg
+  # and one failure means no release at all. That is exactly how v0.1.0 ended up
+  # with a hand-uploaded .exe and nothing else.
+  #
+  # There used to be a `dry_run` input here. Nothing read it, and a dispatch
+  # cannot publish regardless, so it only ever suggested a choice that did not
+  # exist.
   workflow_dispatch:
-    inputs:
-      dry_run:
-        description: 'Build artifacts without publishing a release'
-        type: boolean
-        default: true
 
 permissions:
   contents: write
@@ -93,6 +97,20 @@ jobs:
             librsvg2-dev patchelf libssl-dev
 
       - run: pnpm install --frozen-lockfile
+
+      # Before anything expensive: every version site must agree, and on a tag
+      # push the tag must agree with tauri.conf.json. Tagging v0.2.0 without
+      # bumping that file produces installers called Lob-Bot-0.1.0-* and an
+      # updater manifest that never offers them — a release that passes CI,
+      # uploads real files, and cannot be installed as an upgrade by anybody.
+      - name: Versions agree
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            node scripts/check-versions.mjs --tag "${GITHUB_REF}"
+          else
+            node scripts/check-versions.mjs
+          fi
 
       # The gate. An installer nobody can run is not worth signing.
       - name: Verify
