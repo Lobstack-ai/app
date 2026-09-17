@@ -214,6 +214,12 @@ jobs:
             apps/desktop/src-tauri/target/release/bundle/**/*.nsis.zip
             apps/desktop/src-tauri/target/release/bundle/**/*.AppImage.tar.gz
           if-no-files-found: error
+          # A rehearsal's artifacts are worth keeping just long enough to
+          # install one; a tag's are worth keeping. Three superseded 178 MB
+          # Linux bundles sitting at the 90-day default is what filled the
+          # account's artifact storage and failed the upload step on a build
+          # that had otherwise succeeded on all three platforms.
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 7 }}
 
   publish:
     needs: build
