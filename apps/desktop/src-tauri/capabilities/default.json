@@ -1,7 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The shell talks to the daemon over a local WebSocket and needs nothing else.",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "description": "The shell talks to the daemon over a local WebSocket, and the Settings screen asks the updater whether a newer build exists.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "updater:default"
+  ]
 }

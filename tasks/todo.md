@@ -1,73 +1,100 @@
-# The receipt's baseline, and the word for it
+# Connector setup: as direct and finished as Claude's own settings
 
 ## Where this starts
 
-Two gateway adapters were written. `packages/runtime/src/lobstack.ts` (PR #8)
-is merged and is the one that stands: it has a real MCP client, it keeps the
-credential across the apex redirect instead of rewriting the URL, and it reports
-`CostBasis = 'metered' | 'estimated' | 'unpriced'` — which separates "we
-estimated this" from "the Gateway could not price it" and is a better design
-than a bare `costUsd: number | null`.
+The Connectors screen is two flat lists — installed rows, then the whole
+catalogue in source order, all eleven entries including the two generic MCP
+escape hatches. There is no search. Status is the raw enum or whatever string
+the daemon last wrote. Adding opens a drawer, which is already the right shape,
+but the drawer calls the catalogue's `sampleTools` "Tools it brings" — a claim
+the daemon cannot back, because `test()` never talks to the server. Where a
+field needs a token there is nowhere to go and get one.
 
-The other, `gateway.ts` on `claude/gateway-engine-plan` (PR #10), is a second
-implementation of the same thing. PR #10 is closed. Nothing is ported from it.
+## What Claude's connector settings actually do, that we do not
 
-What main genuinely cannot know is newer than main: the Gateway's receipt now
-carries `baseline_model`, `baseline_reason` and `baseline_cost_usd` beside
-`cost_usd` and `savings_usd`.
+- A short "connected" zone over a browsable, **searchable** directory.
+- One line per entry saying what it is, before you click.
+- A focused add step that shows only that connector's fields.
+- A statement of what the connector grants, before and after connecting.
+- State that reads as English, not as an enum.
+- Confirmed removal.
 
-## Why the reason is the whole point
-
-`savings_usd` is a subtraction and the reason is the only thing that says what it
-was subtracted from.
-
-- `named` — the caller asked for a model and the router served a cheaper one.
-  Like for like. A saving in the ordinary sense.
-- `plan_ceiling` — the caller sent `auto`, which names no model, so the Gateway
-  measured against the priciest model the plan allows. A real comparison, and
-  **not one the customer asked for.**
-
-Main carried `savings_usd` with no reason beside it, so the two would have
-rendered identically. That is the overstatement this codebase has spent days
-removing.
+The one thing we cannot copy is OAuth. Claude has a hosted redirect URI and a
+registered client per provider; Lob Bot is local-first with neither. Pasting a
+token is the honest local-first equivalent — so make getting the token easy
+rather than faking a consent screen.
 
 ## Plan
 
-- [x] `LobstackUsageExtension` gains the three baseline fields, parsed off
-      `x_lobstack`, rejecting any reason it does not recognise
-- [x] `UsageDelta` carries them; `CostBasis` untouched
-- [x] `Step` carries them; SQLite migration v4 adds four nullable columns
-- [x] One helper decides the word — `describeSaving` in `pricing.ts`
-- [x] Every render site calls it: step row, run footer, Spend
-- [x] Tests: named renders as saved, plan_ceiling does not, a missing reason is
-      unnamed, and the fields survive a round trip through the store
+- [x] `core/protocol.ts`: `ConnectorCatalogEntry.custom?`, field `link?`,
+      `connector.test` takes `deep?` and can return `tools`.
+- [x] `server/connectors/catalog.ts`: token links + scope notes where the URL
+      is certain; mark the two generic MCP entries `custom: true`.
+- [x] `server/connectors/manager.ts`: keep `test()` as the cheap config check;
+      add `probe()`, a real MCP handshake that returns the server's own tools.
+- [x] `server/rpc.ts`: route `deep` to `probe`, redact its message.
+- [x] `ui/lib/connector.ts`: one plain-language reading of connector state.
+- [x] `ui/views/Connectors.tsx`: connected zone, searchable directory, a named
+      route for "not in the list".
+- [x] `ui/components/Drawer.tsx`: example tools labelled as examples, token
+      link under the field that needs it, real tools after a probe, and bind to
+      a bot from the success panel.
+- [x] CSS for both themes and the 760px layout.
+- [x] `pnpm typecheck`, `pnpm test`.
 
 ## Review
 
-**The decision lives in `packages/core/src/pricing.ts`.** `describeSaving` takes
-anything carrying a baseline and returns `{ label, usd, note }`, where `label` is
-`saved` only for `named` and `vs ceiling` for everything else — `plan_ceiling`,
-and a reason the receipt did not give. A missing reason resolving to the
-flattering case is the bug, so it resolves to the other one. `combineSavings`
-rolls several up and delegates the word back to `describeSaving`: the reason
-survives a sum only when every contributing part is `named`, and the baseline
-model is named in the note only when every part shares it.
+### What changed
 
-Three render sites, all through the helper:
+**The daemon can now answer the question the screen was guessing at.**
+`ConnectorManager.probe()` starts the connector with the same MCP client a run
+uses and reports the tools the server itself lists. `test()` is untouched and
+still the cheap check `connector.add` runs, so adding a connector never waits on
+an npx download; `connector.test` only probes when the caller passes `deep`,
+which the UI does when a person presses Check. Failures are redacted through the
+vault's `redact()` before they are stored or shown, because a stdio server
+echoes its own command line and a connection string is a positional argument.
 
-1. `RunCard.tsx` — under each model step
-2. `RunCard.tsx` — the run's total, in the expanded footer
-3. `Spend.tsx` — a `Savings` block, grouped by baseline and never added together
+Verified against a real stdio MCP server (a two-tool server run by node):
+`Connected. 2 tools.` with `['count_beans','say_hello']` written to the row; a
+missing command gives `Could not start it: spawn ... ENOENT` and status `error`;
+a Postgres connector whose vaulted connection string contains a password fails
+without the password appearing anywhere in the message.
 
-Null is kept distinct from zero the whole way down: a REAL column with no
-default, `nullableNum` on read, and `COALESCE` rather than `+` on write, because
-a saving of nothing and an engine that reports none are different facts.
+**The screen.** Connected rows now carry a state word, the daemon's own
+sentence, and who the connector is given to -- the last of which was the gap
+that made "added" feel like "working". The directory is searchable over labels,
+blurbs and tool names, so "issue" finds GitHub and Linear. The two generic MCP
+entries are out of that alphabetical run and under their own heading, "Not in
+the list?", which is never filtered away -- a search that finds nothing is
+exactly when somebody needs it.
 
-`pnpm typecheck`, `pnpm test` (292 tests), `pnpm build` and `pnpm spike` all
-pass. Copilot, mock and the existing `lobstack.ts` behaviour are untouched.
+**Honesty about tools.** `sampleTools` is labelled as examples everywhere it
+appears, in the row and in the add sheet, and is replaced by the server's own
+list once a check has run.
 
-## Still open, and not done here
+**Finishing the job where you started it.** The add sheet's success panel now
+checks the connection and gives the connector to a bot, and the same control is
+in the connector's own drawer. It writes the same per-bot `connectorIds` the bot
+editor writes: nothing became global.
 
-`CostBasis` reaches the orchestrator and stops. It names the step summary and is
-then dropped: the `step` table has no basis column, so the Spend view adds
-`unpriced` zeros into a total it presents as money. Worth its own change.
+### What was deliberately not done
+
+OAuth. Claude connects most integrations with one click because it has a hosted
+redirect URI and a registered OAuth client per provider. Lob Bot has a daemon on
+your machine and no server, so there is nothing to redirect to and nothing to
+register. No "Connect" button implying a consent screen was added. The gap is
+closed the honest way instead: where a field needs a token, the field says which
+scope it needs and links to the exact page that mints one -- GitHub, Slack,
+Google Cloud, Linear, Notion, Stripe, and the MCP server index for the generic
+entries. Providers whose token page could not be stated with confidence got no
+link rather than a guess.
+
+### Checks
+
+- `pnpm typecheck` -- clean across all eight packages.
+- `pnpm test` -- 296 tests pass.
+- `node scripts/verify.mjs` -- 55 passed, 1 skipped.
+- Rendered in fixtures mode at 1380x1000 dark, 1380x1000 light and 390x844:
+  list, search, no-match, add sheet, success panel, connector drawer. No console
+  errors in any pass.

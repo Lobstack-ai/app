@@ -588,9 +588,22 @@ export class Actions {
     }
   }
 
-  async testConnector(connectorId: Id): Promise<{ ok: boolean; message: string } | null> {
+  /**
+   * Check a connector.
+   *
+   * `deep` is the one a person pressed a button for: the daemon starts the
+   * server and asks it what it has, so the tools that come back are the
+   * server's own rather than the catalogue's examples. It costs a spawn and
+   * sometimes an npx download, so the caller has to ask for it.
+   */
+  async testConnector(
+    connectorId: Id,
+    opts: { deep?: boolean } = {},
+  ): Promise<{ ok: boolean; message: string; tools?: string[] } | null> {
     try {
-      return await this.transport.request('connector.test', { connectorId });
+      const params: MethodParams['connector.test'] = { connectorId };
+      if (opts.deep) params.deep = true;
+      return await this.transport.request('connector.test', params);
     } catch (err) {
       this.#fail(err);
       return null;

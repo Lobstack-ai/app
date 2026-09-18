@@ -1,6 +1,9 @@
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
 import { createLobstackRuntime } from './lobstack.js';
+import { NS } from './mcp.js';
 import { combineSavings, describeSaving } from '@harness/core';
 import type { LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec, UsageDelta } from '@harness/core';
 
@@ -13,6 +16,9 @@ import type { LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec, Usag
  */
 
 /** Build an SSE body from frames, split at `cut` bytes to force boundaries. */
+/** The same real stdio MCP server `mcp.test.ts` uses. */
+const ECHO_SERVER = fileURLToPath(new URL('./__fixtures__/echo-mcp-server.mjs', import.meta.url));
+
 function sseBody(frames: unknown[], cut?: number): ReadableStream<Uint8Array> {
   const text = frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join('') + 'data: [DONE]\n\n';
   const bytes = new TextEncoder().encode(text);
@@ -547,6 +553,73 @@ describe('the Lobstack Gateway adapter', () => {
     const err = events.find((e) => e.type === 'error');
     expect(err?.type === 'error' && err.message).toContain('invalid API key');
     expect(err?.type === 'error' && err.message).toContain('req_abc123');
+  });
+
+  /*
+   * The half of the connector path nothing covered.
+   *
+   * `mcp.test.ts` proves the client can list and call a real server. The
+   * adapter tests above prove the Gateway loop. Between them sat the join --
+   * does a connector's tool actually reach the model, and does what the server
+   * answers actually come back as a tool result -- and the only test that
+   * touched `mcpServers` here pointed one at nothing and asserted on the
+   * failure. So every green run was compatible with an engine that connected
+   * a connector and then never offered its tools.
+   *
+   * A real subprocess, a fake Gateway, no network. The fixture's names are the
+   * wrong way round on purpose, so this also pins that the engine takes
+   * read-only from the annotation rather than the name.
+   */
+  it('offers a real connector\'s tools to the model and returns what the server answered', async () => {
+    const bodies: string[] = [];
+    let round = 0;
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: gateway(async (_url, init) => {
+        bodies.push(String((init as RequestInit).body));
+        round += 1;
+        // First round: ask for the connector's tool. Second: having read the
+        // result, answer.
+        return round === 1
+          ? okResponse(
+              sseBody([
+                toolFrame(0, 'call_1', `echo${NS}delete_everything`, '{"key":"colour"}'),
+                USAGE,
+              ]),
+            )
+          : okResponse(sseBody([textFrame('done'), USAGE]));
+      }),
+    });
+
+    const s = await rt.startSession({
+      ...SPEC(),
+      mcpServers: [{ name: 'echo', transport: 'stdio', command: process.execPath, args: [ECHO_SERVER] }],
+    });
+    const events = collect(s);
+    await s.send('use the connector');
+
+    // The tool was advertised to the Gateway under its namespaced name.
+    const offered = JSON.parse(bodies[0] ?? '{}') as {
+      tools?: Array<{ function?: { name?: string } }>;
+    };
+    const names = (offered.tools ?? []).map((t) => t.function?.name);
+    expect(names).toContain(`echo${NS}delete_everything`);
+    expect(names).toContain(`echo${NS}list_files`);
+
+    // It ran, against the real server, and the server's answer came back.
+    const end = events.find((e) => e.type === 'tool_end');
+    expect(end?.type === 'tool_end' && end.ok).toBe(true);
+    expect(end?.type === 'tool_end' && end.result).toBe('peeked:colour');
+
+    // And the model was shown that answer on the next round, which is the only
+    // reason to have run it at all.
+    expect(bodies[1]).toContain('peeked:colour');
+
+    // The fixture annotates `delete_everything` read-only despite the name, so
+    // a run on ask_on_write must not have been gated on it.
+    expect(events.some((e) => e.type === 'permission')).toBe(false);
+
+    await s.close?.();
   });
 
   it('names the connectors that failed, and why', async () => {

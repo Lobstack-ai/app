@@ -70,6 +70,79 @@
   margin: 0 0 var(--s-4);
 }
 
+/* A section heading with a control on the other end of it. */
+.block__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+  margin-bottom: var(--s-4);
+}
+
+.block__bar .block__title {
+  margin: 0;
+}
+
+.block__count {
+  margin-left: var(--s-2);
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.block__lede {
+  margin-bottom: var(--s-4);
+}
+
+/*
+ * Search, as furniture rather than as a form.
+ *
+ * Same shape as the command palette's field -- a glyph, then the text, no box
+ * of its own until you are in it -- so the two searches in this app do not look
+ * like two different ideas.
+ */
+.findfield {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: 0 1 280px;
+  height: 32px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-md);
+  border: 1px solid transparent;
+  background: var(--surface-sunken);
+  color: var(--text-faint);
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.findfield:focus-within {
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+}
+
+.findfield__input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  outline: none;
+  font-family: inherit;
+  font-size: var(--t-ui);
+  color: var(--text);
+}
+
+.findfield__input::placeholder {
+  color: var(--text-faint);
+}
+
+/* Safari draws its own clear button on type=search; ours is Escape-free but
+   the native one lands on top of the glyph. */
+.findfield__input::-webkit-search-decoration,
+.findfield__input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 /* ---------------------------------------------------------------- */
 /* Empty states: centred, calm, and not filled with boxes            */
 /* ---------------------------------------------------------------- */
@@ -517,14 +590,29 @@
   padding: 0;
 }
 
+/*
+ * A connected row says three things, and the second and third used to be
+ * missing: what it is, whether it works, and which bots have it. So it is two
+ * lines rather than one -- the headline and the controls on the first, the
+ * daemon's own sentence and the binding under them -- and a grid rather than a
+ * flex row, because the truncating status column it replaces was hiding the
+ * only part of the row anybody came to read.
+ */
 .conn {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: var(--s-3);
-  min-height: 52px;
-  padding: var(--s-2) 0;
+  column-gap: var(--s-3);
+  row-gap: var(--s-1);
+  padding: var(--s-4) 0;
   border-top: 1px solid var(--border-quiet);
   font-size: var(--t-ui);
+}
+
+.conn > .conn-tile {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: center;
 }
 
 .conn--confirming {
@@ -533,8 +621,10 @@
 }
 
 .conn__name {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: start;
   font-weight: var(--w-medium);
-  flex: none;
   border-radius: var(--r-sm);
 }
 
@@ -542,24 +632,46 @@
   color: var(--accent-key);
 }
 
-.conn__kind {
-  font-size: var(--t-sm);
-  color: var(--text-faint);
-  flex: none;
+.conn__state {
+  grid-column: 3;
+  grid-row: 1;
 }
 
-.conn__status {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--t-sm);
-  color: var(--text-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.conn__actions {
+  grid-column: 4;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
 }
 
-.conn__status.is-bad {
+/* What the daemon last said. It wraps: a failure that has to be read is worth
+   two lines, and one clipped line is worth nothing. */
+.conn__detail {
+  grid-column: 2 / -1;
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+  max-width: var(--measure);
+}
+
+.conn__detail.is-bad {
   color: var(--danger);
+}
+
+/* Adding a connector gives it to nobody. This is the line that says so. */
+.conn__bots {
+  grid-column: 2 / -1;
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-faint);
+}
+
+.conn__tools {
+  grid-column: 2 / -1;
+  margin-top: var(--s-2);
 }
 
 /*
@@ -611,6 +723,15 @@
   max-width: var(--measure);
 }
 
+/* These are examples, and the label above them says so in the row itself --
+   the drawer repeats it in a sentence. */
+.cat__toolhead {
+  display: block;
+  margin-bottom: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
 /* Tool names are identifiers, so they keep the mono chip they have elsewhere. */
 .cat__tools {
   display: flex;
@@ -618,13 +739,21 @@
   gap: var(--s-1);
 }
 
-.cat__tools span {
+.cat__tools span,
+.conn__tools span {
   padding: 2px var(--s-2);
   border-radius: var(--r-sm);
   background: var(--surface-sunken);
   font-family: var(--font-mono);
   font-size: var(--t-sm);
   color: var(--text-faint);
+}
+
+/* Not a tool name, so not mono: it is a count of the ones not shown. */
+.conn__tools .tool-list__more {
+  background: none;
+  font-family: var(--font);
+  padding-left: 0;
 }
 
 .cat__add {
@@ -1079,28 +1208,31 @@
     display: none;
   }
 
+  /* Two columns, and everything below the name spans both: the state under the
+     name, then the message -- on a phone it is usually the whole reason you
+     came here -- then who has it, and the actions last, where a thumb is. */
   .conn {
-    flex-wrap: wrap;
-    gap: var(--s-2);
-    padding: var(--s-3) 0;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: var(--s-2);
   }
 
-  /* Name and kind on the first line, the status message on its own -- on a
-     phone it is usually the whole reason you came here -- and the actions on
-     a line of their own where a thumb can reach them. */
-  .conn__status {
-    flex-basis: 100%;
-    white-space: normal;
-    order: 3;
+  .conn__state {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    justify-self: start;
   }
 
-  .conn .btn {
-    order: 4;
+  .conn__actions {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    order: 9;
+    justify-content: space-between;
   }
 
-  .conn .menu {
-    order: 5;
-    margin-left: auto;
+  .conn__detail,
+  .conn__bots,
+  .conn__tools {
+    grid-column: 1 / -1;
   }
 
   .segmented {
@@ -1156,6 +1288,15 @@
   .rtn .toggle {
     grid-column: 3;
     grid-row: 1;
+  }
+
+  .block__bar {
+    flex-wrap: wrap;
+  }
+
+  .findfield {
+    flex: 1 1 100%;
+    height: 44px;
   }
 
   .cat {

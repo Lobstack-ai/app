@@ -11,16 +11,46 @@ hand them to somebody else — that is what the rest of this page buys.
 
 ## The short version
 
+Bump the version, rehearse, then tag.
+
 ```bash
-git tag v0.1.0 && git push --tags
+# 1. One version, everywhere. tauri.conf.json is the authority; it names the
+#    installer files and it is what the updater compares.
+node scripts/check-versions.mjs
+
+# 2. Rehearse. Builds all three platforms and publishes nothing.
+#    Do this on main and wait for three green legs.
+gh workflow run release.yml --ref main       # or the Actions tab
+
+# 3. Only then tag.
+git tag v0.2.0 && git push --tags
 ```
 
-Builds on Windows, macOS and Linux, runs `pnpm verify --phase=pkg` first, and
-opens a **draft** release with the artifacts attached. Draft, because somebody
-should install one before the world can.
+The tag push builds on Windows, macOS and Linux, checks that the tag matches
+`tauri.conf.json`, runs `pnpm verify --phase=pkg`, and opens a **draft** release
+with the artifacts attached. Draft, because somebody should install one before
+the world can.
 
-`workflow_dispatch` does the same without publishing anything, which is how to
-test a change to the pipeline.
+**Rehearse first, and mean it.** `publish` has `needs: build`, so one failing
+platform means no release at all — not a partial one. That is exactly how v0.1.0
+ended up as a hand-uploaded `.exe` with no macOS build, no Linux build, no
+`.sig` and no updater payload: the macOS leg failed on `codesign --sign ""`,
+`publish` was skipped, and the artifacts CI had successfully built for the other
+two platforms were thrown away with the run.
+
+### The version bump is five places, and nothing used to check
+
+`scripts/check-versions.mjs` now runs in CI and again in the release workflow,
+where a tag push also has to match `tauri.conf.json`. Before it existed, tagging
+`v0.2.0` without editing that file produced installers called
+`Lob-Bot-0.1.0-x64-setup.exe` and an updater manifest that would never offer
+them — a release that passes every check, uploads real files, and cannot be
+installed as an upgrade by anyone.
+
+The sites: `apps/desktop/src-tauri/tauri.conf.json`, every workspace
+`package.json`, `src-tauri/Cargo.toml` **and** `Cargo.lock`, `DAEMON_VERSION` in
+`packages/server/src/main.ts`, and the MCP server version in
+`packages/browser/src/server.ts`.
 
 ---
 
@@ -41,7 +71,38 @@ pnpm --filter '@harness/desktop' exec tauri signer generate -w ~/.tauri/harness.
 | `TAURI_SIGNING_PRIVATE_KEY` | contents of `~/.tauri/harness.key` |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | the password you chose |
 | `TAURI_UPDATER_PUBKEY` | contents of `~/.tauri/harness.key.pub` |
-| `HARNESS_UPDATE_ENDPOINT` | `https://…/latest.json`, must be https |
+| `HARNESS_UPDATE_ENDPOINT` | `https://www.lobstack.ai/api/lob-bot/update/{{target}}/{{arch}}/{{current_version}}` |
+
+Paste that value exactly, braces and all. Tauri substitutes the three
+placeholders itself before it asks: `{{target}}` is `linux`, `windows` or
+`darwin`, `{{arch}}` is `x86_64`, `i686`, `aarch64` or `armv7`, and
+`{{current_version}}` is whatever the installed copy is running.
+
+It is not a `latest.json`, and that is the one thing to get right about it. A
+static manifest is a file with a `platforms` map in it; this is a **dynamic
+endpoint**, which answers a single object — `url`, `version`, `signature`, and
+optionally `notes` and `pub_date` — for the one platform that asked. `200` means
+there is an update, `204 No Content` means there is not. The two formats are not
+interchangeable: point the app at one and serve the other and the update simply
+never happens.
+
+It is served from the website repository, not from here, and it has to be:
+`Lobstack-ai/lob-bot` is private, the updater carries no credential, and a URL
+pointing at a private release asset is a 404 on every machine in the world. So
+the manifest's `url` points back at `lobstack.ai`, which holds a GitHub token
+server-side and streams the payload through. The handler is
+`src/app/api/lob-bot/update/[target]/[arch]/[version]/route.ts` in the
+`lobstack` repo.
+
+Two consequences worth knowing before the first update ships:
+
+- **The endpoint answers 204 for anything it is not certain of** — no release,
+  no updater artifact for that target and architecture, no `.sig` to read a
+  signature out of, or a release that is not strictly newer than the caller.
+  Silence from it is not a failure to investigate; it is the designed answer.
+- **It will not serve a release below the floor it holds.** That floor currently
+  excludes `v0.1.0`, which installs and never connects. The first release that
+  can ever be offered as an update is the first one above it.
 
 The private key never enters this repository. `scripts/configure-updater.mjs`
 writes the public half into `tauri.conf.json` at build time and refuses an
@@ -117,7 +178,11 @@ legitimate decision early on. Pass `--require-signed` when it stops being one.
 - [ ] Start the Windows certificate application — identity validation is the
       long pole and blocks nothing else
 - [ ] Start the Apple Developer enrolment for the same reason
-- [ ] Decide where `latest.json` and the artifacts will live
+- [x] Decide where the manifest and the artifacts live — the artifacts stay on
+      the GitHub release, and `lobstack.ai` serves both the manifest and the
+      bytes because this repository is private
+- [ ] Set `HARNESS_UPDATE_ENDPOINT` to the value in the table above, and check
+      the build log says `updater: configured` rather than `not configured`
 - [ ] Install a build on a machine that has never had the workspace on it
 - [ ] Install it on a *second* machine, and then update it from the first
       version to the second — an update path nobody has walked is not a

@@ -20,12 +20,14 @@ import {
   type ScheduleDraft,
 } from '../lib/cron.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
+import { readConnector } from '../lib/connector.js';
 import { Confirm } from './Menu.js';
 import { ScheduleBuilder } from './ScheduleBuilder.js';
-import { Cross, Play, Refresh, Spinner } from './Icon.js';
+import { ArrowOut, Cross, Play, Refresh, Spinner } from './Icon.js';
 import { Select } from './Select.js';
 import { NumberField } from './NumberField.js';
 import { BotSigil } from './Sigil.js';
+import { ConnectorTile } from './ConnectorIcon.js';
 import './drawer.css';
 
 const POLICIES: Array<{ value: ApprovalPolicy; label: string; blurb: string }> = [
@@ -238,27 +240,56 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
 
       <Section title="Connectors">
         {state.connectors.length === 0 ? (
-          <p className="hint">No connectors installed yet.</p>
+          <>
+            <p className="hint hint--strong">
+              Nothing connected yet, so this bot can think and write but cannot touch anything.
+            </p>
+            <div className="row-gap">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  actions.setDrawer(null);
+                  actions.setView({ kind: 'connectors' });
+                }}
+              >
+                Browse connectors
+              </button>
+            </div>
+          </>
         ) : (
-          <div className="checks">
-            {state.connectors.map((c) => (
-              <label key={c.id} className="check">
-                <input
-                  type="checkbox"
-                  checked={draft.connectorIds.includes(c.id)}
-                  onChange={(e) =>
-                    patch({
-                      connectorIds: e.target.checked
-                        ? [...draft.connectorIds, c.id]
-                        : draft.connectorIds.filter((id) => id !== c.id),
-                    })
-                  }
-                />
-                <span className="check__label">{c.label}</span>
-                <span className={`dot dot--${c.status}`} title={c.status} />
-              </label>
-            ))}
-          </div>
+          <>
+            <div className="checks">
+              {state.connectors.map((c) => {
+                const reading = readConnector(c);
+                return (
+                  <label key={c.id} className="check check--conn">
+                    <input
+                      type="checkbox"
+                      checked={draft.connectorIds.includes(c.id)}
+                      onChange={(e) =>
+                        patch({
+                          connectorIds: e.target.checked
+                            ? [...draft.connectorIds, c.id]
+                            : draft.connectorIds.filter((id) => id !== c.id),
+                        })
+                      }
+                    />
+                    <ConnectorTile kind={c.kind} size={22} />
+                    <span className="check__label">{c.label}</span>
+                    <span className={`state state--${reading.tone}`} title={reading.detail}>
+                      <span className="state__dot" aria-hidden="true" />
+                      {reading.headline}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <p className="hint">
+              Only the ones ticked here reach this bot. Everything else on the Connectors screen
+              stays out of its hands.
+            </p>
+          </>
         )}
       </Section>
 
@@ -339,6 +370,132 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
 /* ------------------------------------------------------------------ */
 
 /**
+ * Where a value is minted, on the provider's own site.
+ *
+ * This is the local-first stand-in for a consent screen. Claude can send you
+ * through OAuth because it has a hosted redirect URI and a registered client
+ * per provider; a desktop app that talks to a daemon on your own machine has
+ * neither, so it asks for a token. The least it can do -- and the thing that
+ * makes the difference between "paste a token" and a twenty-minute hunt -- is
+ * name the page that issues one and the access it needs.
+ *
+ * Same anchor the message renderer already uses for links in a thread, so it
+ * behaves the way every other link in the app does.
+ */
+function FieldLink({ url, label }: { url: string; label: string }): JSX.Element {
+  return (
+    <a className="linkish fieldlink" href={url} target="_blank" rel="noreferrer noopener">
+      {label}
+      <ArrowOut size={12} />
+    </a>
+  );
+}
+
+/**
+ * What the connector gives a bot.
+ *
+ * Two lists that must never be confused with each other. `tools` is what the
+ * server answered when the daemon started it; everything else is the
+ * catalogue's guess, and is labelled as a guess. Presenting examples as
+ * capabilities is how a user ends up asking a bot for something it was never
+ * able to do.
+ */
+function ToolsBlock({
+  tools,
+  samples,
+  checked,
+}: {
+  tools: string[] | null;
+  samples: string[];
+  checked: boolean;
+}): JSX.Element {
+  if (tools && tools.length > 0) {
+    return (
+      <>
+        <ul className="tool-list">
+          {tools.map((tool) => (
+            <li key={tool}>{tool}</li>
+          ))}
+        </ul>
+        <p className="hint">
+          The {tools.length} {tools.length === 1 ? 'tool' : 'tools'} this server reported when the
+          daemon last started it. A bot you give this to can call them, subject to its approval
+          policy.
+        </p>
+      </>
+    );
+  }
+
+  if (samples.length === 0) {
+    return (
+      <p className="hint">
+        {checked
+          ? 'The server reported no tools.'
+          : 'Unknown until the server runs — it is your server, and it says what it has when it starts.'}
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <ul className="tool-list tool-list--sample">
+        {samples.map((tool) => (
+          <li key={tool}>{tool}</li>
+        ))}
+      </ul>
+      <p className="hint">
+        Examples from the catalogue, not this server&rsquo;s own answer. Check the connection to
+        start it and see exactly what it has.
+      </p>
+    </>
+  );
+}
+
+/**
+ * Give this connector to a bot, from here.
+ *
+ * Binding stays per bot -- this writes the same `connectorIds` the bot editor
+ * writes, one bot at a time, and a connector nobody has ticked reaches nobody.
+ * What changes is that you can finish the job where you started it, instead of
+ * being told to go and find each bot.
+ */
+function GiveToBots({ connectorId }: { connectorId: Id }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const [working, setWorking] = useState<Id | null>(null);
+
+  if (state.bots.length === 0) {
+    return <p className="hint hint--strong">No bots yet. The first one you make can have it.</p>;
+  }
+
+  return (
+    <div className="checks">
+      {state.bots.map((bot) => {
+        const has = bot.connectorIds.includes(connectorId);
+        return (
+          <label key={bot.id} className="check">
+            <input
+              type="checkbox"
+              checked={has}
+              disabled={working === bot.id}
+              onChange={() => {
+                setWorking(bot.id);
+                const connectorIds = has
+                  ? bot.connectorIds.filter((id) => id !== connectorId)
+                  : [...bot.connectorIds, connectorId];
+                void actions.updateBot(bot.id, { connectorIds }).finally(() => setWorking(null));
+              }}
+            />
+            <span className="check__label">{bot.name}</span>
+            {working === bot.id ? <Spinner /> : null}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
  * An installed connector.
  *
  * Test says what happened here rather than throwing a toast at the corner of
@@ -350,50 +507,55 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
   const actions = useActions();
   const config = parseJsonObject(connector.configJson) ?? {};
   const [testing, setTesting] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [tools, setTools] = useState<string[] | null>(null);
+  const [checked, setChecked] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const users = botsUsingConnector(state, connector.id);
+  const entry = state.catalog.find((c) => c.kind === connector.kind);
+  const reading = readConnector(connector);
 
   const test = async (): Promise<void> => {
     setTesting(true);
-    setResult(await actions.testConnector(connector.id));
+    const result = await actions.testConnector(connector.id, { deep: true });
     setTesting(false);
+    setChecked(true);
+    setTools(result?.tools ?? null);
   };
 
   return (
     <>
       <Section title="Status">
-        <p className={`status-line status-line--${connector.status}`}>
-          <span className={`dot dot--${connector.status}`} />
-          {connector.statusMessage ?? connector.status}
+        <p className={`state state--${reading.tone} status-line`}>
+          <span className="state__dot" aria-hidden="true" />
+          {reading.headline}
+        </p>
+        <p className={`hint hint--strong${reading.tone === 'bad' ? ' err' : ''}`} role="status">
+          {testing ? 'Starting the server and asking what it has…' : reading.detail}
         </p>
         <div className="row-gap">
           <button type="button" className="btn" disabled={testing} onClick={() => void test()}>
             {testing ? <Spinner /> : <Refresh />}
-            {testing ? 'Testing…' : 'Test connection'}
+            {testing ? 'Checking…' : 'Check connection'}
           </button>
         </div>
-        {result ? (
-          <p className={`hint hint--strong${result.ok ? '' : ' err'}`} role="status">
-            {result.ok ? 'Works. ' : 'Failed. '}
-            {result.message}
-          </p>
-        ) : null}
+        <p className="hint">
+          Checking starts the server the way a run does and asks it for its tools. The first check
+          may fetch the server package, which needs a network.
+        </p>
       </Section>
 
-      <Section title="Used by">
-        {users.length === 0 ? (
-          <p className="hint hint--strong">
-            No bot has this yet. Give it to one from that bot&rsquo;s Connectors section.
-          </p>
-        ) : (
-          <ul className="tool-list tool-list--plain">
-            {users.map((bot) => (
-              <li key={bot.id}>{bot.name}</li>
-            ))}
-          </ul>
-        )}
+      <Section title="Tools">
+        <ToolsBlock tools={tools} samples={entry?.sampleTools ?? []} checked={checked} />
+      </Section>
+
+      <Section title="Given to">
+        <GiveToBots connectorId={connector.id} />
+        <p className="hint">
+          {users.length === 0
+            ? 'No bot has this yet, so nothing can use it. Tick a bot and its tools appear on that bot\u2019s next run.'
+            : 'A bot picks up the change on its next run.'}
+        </p>
       </Section>
 
       <Section title="Configuration">
@@ -483,11 +645,15 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
  * list with a coloured dot and no explanation.
  */
 function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element {
+  const state = useAppState();
   const actions = useActions();
   const [values, setValues] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [working, setWorking] = useState(false);
   const [result, setResult] = useState<Connector | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const [tools, setTools] = useState<string[] | null>(null);
 
   const missing = (key: string): boolean => {
     const field = entry.fields.find((f) => f.key === key);
@@ -516,46 +682,75 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
   };
 
   if (result) {
-    const ok = result.status === 'ready';
+    // The row, not the response: a check run from this panel writes its verdict
+    // back through `connector.updated`, and this must not go on saying "saved"
+    // after the daemon has said "could not start it".
+    const saved = state.connectors.find((c) => c.id === result.id) ?? result;
+    const reading = readConnector(saved);
+    const ok = saved.status !== 'error';
+
     return (
       <>
-        <Section title={ok ? 'Connected' : 'Added, but not working yet'}>
-          <p className={`status-line status-line--${result.status}`}>
-            <span className={`dot dot--${result.status}`} />
-            {ok ? `${result.label} is ready.` : `${result.label} could not start.`}
+        <Section title={ok ? 'Added' : 'Added, but not working yet'}>
+          <p className={`state state--${reading.tone} status-line`}>
+            <span className="state__dot" aria-hidden="true" />
+            {saved.label} — {reading.headline.toLowerCase()}
           </p>
-          <p className="hint hint--strong">
-            {result.statusMessage ??
-              (ok
-                ? 'The daemon started the server and it answered.'
-                : 'The daemon could not start the server.')}
+          <p className={`hint hint--strong${reading.tone === 'bad' ? ' err' : ''}`} role="status">
+            {checking ? 'Starting the server and asking what it has…' : reading.detail}
           </p>
-          {ok ? (
+          <div className="row-gap">
+            <button
+              type="button"
+              className="btn"
+              disabled={checking}
+              onClick={() => {
+                setChecking(true);
+                void actions.testConnector(saved.id, { deep: true }).then((r) => {
+                  setChecking(false);
+                  setChecked(true);
+                  setTools(r?.tools ?? null);
+                });
+              }}
+            >
+              {checking ? <Spinner /> : <Refresh />}
+              {checking ? 'Checking…' : 'Check connection'}
+            </button>
+          </div>
+          {ok ? null : (
             <p className="hint">
-              Give it to a bot from that bot&rsquo;s Connectors section, and its tools appear on the
-              next run.
-            </p>
-          ) : (
-            <p className="hint">
-              Fix what the message names, then press Test on its row. Nothing has been given to a
-              bot yet, so nothing is broken in the meantime.
+              Nothing has been given to a bot yet, so nothing is broken in the meantime. Fix what
+              the message names from its row on the Connectors screen.
             </p>
           )}
         </Section>
+
+        <Section title="What it gives a bot">
+          <ToolsBlock tools={tools} samples={entry.sampleTools} checked={checked} />
+        </Section>
+
+        <Section title="Give it to a bot">
+          <GiveToBots connectorId={saved.id} />
+          <p className="hint">
+            Nothing can use this connector until a bot has it. The tools appear on that bot&rsquo;s
+            next run.
+          </p>
+        </Section>
+
         <footer className="drawer__foot">
           <button
             type="button"
             className="btn btn--primary btn--tall"
-            onClick={() => actions.setDrawer({ kind: 'connector', connectorId: result.id })}
+            onClick={() => actions.setDrawer(null)}
           >
-            Open it
+            Done
           </button>
           <button
             type="button"
             className="btn btn--tall"
-            onClick={() => actions.setDrawer(null)}
+            onClick={() => actions.setDrawer({ kind: 'connector', connectorId: saved.id })}
           >
-            Done
+            Open it
           </button>
         </footer>
       </>
@@ -565,13 +760,12 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
   return (
     <>
       <Section title="What this is">
-        <p className="drawer__prose">{entry.blurb}</p>
-        <p className="label">Tools it brings</p>
-        <ul className="tool-list">
-          {entry.sampleTools.map((tool) => (
-            <li key={tool}>{tool}</li>
-          ))}
-        </ul>
+        <div className="drawer__lede">
+          <ConnectorTile kind={entry.kind} size={34} />
+          <p className="drawer__prose drawer__prose--tight">{entry.blurb}</p>
+        </div>
+        <p className="label">What it gives a bot</p>
+        <ToolsBlock tools={null} samples={entry.sampleTools} checked={false} />
       </Section>
 
       <Section title="Settings">
@@ -608,6 +802,7 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
                 ) : field.help ? (
                   <span className="hint">{field.help}</span>
                 ) : null}
+                {field.link ? <FieldLink url={field.link.url} label={field.link.label} /> : null}
               </label>
             );
           })}

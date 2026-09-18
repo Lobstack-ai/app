@@ -1080,6 +1080,7 @@ const catalog: ConnectorCatalogEntry[] = [
         secret: true,
         required: true,
         help: 'Needs repo and read:org. Fine-grained tokens work.',
+        link: { url: 'https://github.com/settings/tokens', label: 'Create a token on GitHub' },
       },
     ],
     sampleTools: ['list_pull_requests', 'get_file_contents', 'create_branch', 'create_pull_request'],
@@ -1123,6 +1124,20 @@ const catalog: ConnectorCatalogEntry[] = [
       { key: 'bot_token', label: 'Bot token', placeholder: 'xoxb-...', secret: true, required: true },
     ],
     sampleTools: ['post_message', 'list_channels', 'read_history'],
+  },
+  {
+    kind: 'stdio-mcp',
+    label: 'Any MCP server (command)',
+    blurb:
+      'Run a server on this machine by its command line. Hundreds are published for services ' +
+      'that are not in the list above.',
+    custom: true,
+    transport: 'stdio',
+    fields: [
+      { key: 'command', label: 'Command', placeholder: 'npx', secret: false, required: true },
+      { key: 'args', label: 'Arguments', placeholder: '-y my-mcp-server', secret: false, required: false },
+    ],
+    sampleTools: [],
   },
 ];
 
@@ -1654,17 +1669,22 @@ export class FixtureTransport implements Transport {
     return connector;
   }
 
-  #testConnector(connectorId: string): { ok: boolean; message: string } {
+  #testConnector(connectorId: string): { ok: boolean; message: string; tools?: string[] } {
     const connector = connectors.find((c) => c.id === connectorId);
     if (!connector) return { ok: false, message: 'No such connector.' };
     const ok = connector.status !== 'error';
+    // The daemon's deep check reports what the server itself answered, so the
+    // fixture does too -- a demo that only ever shows the catalogue's examples
+    // would not exercise the distinction the real screen is built around.
+    const tools = catalog.find((c) => c.kind === connector.kind)?.sampleTools ?? [];
     connector.statusMessage = ok
-      ? `Handshake fine, ${connector.kind === 'github' ? 31 : 6} tools, just now`
+      ? `Connected. ${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}.`
       : 'Token expired 2 days ago. Re-authorise to resume.';
     this.#emit('connector.updated', { connector });
     return {
       ok,
       message: ok ? `${connector.label} answered in 214ms.` : (connector.statusMessage ?? 'Failed.'),
+      ...(ok ? { tools } : {}),
     };
   }
 

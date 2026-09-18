@@ -1,27 +1,35 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Connector, ConnectorCatalogEntry } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botsUsingConnector } from '../state/store.js';
-import { Plus, Refresh, Spinner, Trash } from '../components/Icon.js';
+import { Plus, Refresh, Search, Spinner, Trash } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import { ConnectorTile } from '../components/ConnectorIcon.js';
+import { matchesQuery, readConnector } from '../lib/connector.js';
 import './views.css';
 
 /* ------------------------------------------------------------------ */
-/* Installed                                                           */
+/* Connected                                                           */
 /* ------------------------------------------------------------------ */
 
 /**
- * An installed connector, as a row.
+ * A connector you already have, as a row.
  *
- * The status dot never speaks alone: the message beside it is what the daemon
- * last said, and pressing Test replaces it with what the daemon says now.
+ * Three things, in reading order: which service, whether it works, and who can
+ * use it. The last one is not decoration -- adding a connector gives it to
+ * nobody, and a screen that does not say so leaves people waiting for a bot to
+ * use a tool it was never given.
+ *
+ * The state never speaks in one word alone. "Ready" over "Set up. Not
+ * contacted yet." is a different fact from "Ready" over "Connected. 26 tools.",
+ * and Check is what turns the first into the second: it starts the server and
+ * asks it, rather than re-reading the form.
  */
 function InstalledRow({ connector }: { connector: Connector }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const [testing, setTesting] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [tools, setTools] = useState<string[] | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const users = botsUsingConnector(state, connector.id);
@@ -58,13 +66,15 @@ function InstalledRow({ connector }: { connector: Connector }): JSX.Element {
     );
   }
 
-  const status = result?.message ?? connector.statusMessage ?? connector.status;
-  const bad = result ? !result.ok : connector.status === 'error';
+  // The store is the authority on state: a check writes its verdict back
+  // through `connector.updated`, so this reads the row rather than a local copy
+  // of what the last press happened to return.
+  const reading = readConnector(connector);
 
   return (
     <li className="conn">
       <ConnectorTile kind={connector.kind} size={28} />
-      <span className={`dot dot--${connector.status}`} aria-hidden="true" />
+
       <button
         type="button"
         className="conn__name"
@@ -72,50 +82,77 @@ function InstalledRow({ connector }: { connector: Connector }): JSX.Element {
       >
         {connector.label}
       </button>
-      <span className="conn__kind">{connector.kind}</span>
-      <span className={`conn__status${bad ? ' is-bad' : ''}`} title={status}>
-        {status}
+
+      <span className={`state state--${reading.tone} conn__state`}>
+        <span className="state__dot" aria-hidden="true" />
+        {reading.headline}
       </span>
-      <button
-        type="button"
-        className="btn"
-        disabled={testing}
-        onClick={() => {
-          setTesting(true);
-          void actions.testConnector(connector.id).then((r) => {
-            setTesting(false);
-            setResult(r);
-          });
-        }}
-      >
-        {testing ? <Spinner /> : <Refresh />}
-        {testing ? 'Testing…' : 'Test'}
-      </button>
-      <OverflowMenu
-        label={`More actions for ${connector.label}`}
-        items={[
-          {
-            label: 'Remove',
-            glyph: <Trash />,
-            danger: true,
-            onSelect: () => setConfirming(true),
-          },
-        ]}
-      />
+
+      <div className="conn__actions">
+        <button
+          type="button"
+          className="btn"
+          disabled={checking}
+          onClick={() => {
+            setChecking(true);
+            void actions.testConnector(connector.id, { deep: true }).then((r) => {
+              setChecking(false);
+              setTools(r?.tools ?? null);
+            });
+          }}
+        >
+          {checking ? <Spinner /> : <Refresh />}
+          {checking ? 'Checking…' : 'Check'}
+        </button>
+        <OverflowMenu
+          label={`More actions for ${connector.label}`}
+          items={[
+            {
+              label: 'Remove',
+              glyph: <Trash />,
+              danger: true,
+              onSelect: () => setConfirming(true),
+            },
+          ]}
+        />
+      </div>
+
+      <p className={`conn__detail${reading.tone === 'bad' ? ' is-bad' : ''}`}>
+        {checking ? 'Starting the server and asking what it has…' : reading.detail}
+      </p>
+
+      <p className="conn__bots">
+        {users.length === 0 ? (
+          <>Not given to a bot yet — no bot can use it.</>
+        ) : (
+          <>Used by {users.map((b) => b.name).join(', ')}.</>
+        )}
+      </p>
+
+      {tools && tools.length > 0 ? (
+        <span className="tool-list conn__tools">
+          {tools.slice(0, 8).map((tool) => (
+            <span key={tool}>{tool}</span>
+          ))}
+          {tools.length > 8 ? <span className="tool-list__more">+{tools.length - 8} more</span> : null}
+        </span>
+      ) : null}
     </li>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Catalogue                                                           */
+/* The directory                                                       */
 /* ------------------------------------------------------------------ */
 
 /**
  * What you would be getting, before you commit to it.
  *
- * The sample tools are the point of this row: "GitHub" tells you nothing, and
- * `search_issues, create_issue, get_file_contents` tells you exactly what a
- * bot would be able to do the moment you add it.
+ * The example tools are the point of this row: "GitHub" tells you nothing, and
+ * `search_issues, create_issue, get_file_contents` tells you roughly what a bot
+ * would be able to do. Roughly is the honest word -- they are the catalogue's
+ * examples, and the row says so, because the only list that is not a guess is
+ * the one the server itself gives after it starts.
  */
 function CatalogueRow({
   entry,
@@ -133,15 +170,19 @@ function CatalogueRow({
       <button type="button" className="cat__hit" onClick={add}>
         <span className="cat__head">
           <span className="cat__title">{entry.label}</span>
-          <span className="chip">{entry.transport}</span>
-          {installed ? <span className="chip chip--ok">installed</span> : null}
+          {installed ? <span className="chip chip--ok">added</span> : null}
         </span>
         <span className="cat__blurb">{entry.blurb}</span>
-        <span className="tool-list cat__tools">
-          {entry.sampleTools.slice(0, 5).map((tool) => (
-            <span key={tool}>{tool}</span>
-          ))}
-        </span>
+        {entry.sampleTools.length > 0 ? (
+          <>
+            <span className="cat__toolhead">Tools it usually brings</span>
+            <span className="tool-list cat__tools">
+              {entry.sampleTools.slice(0, 5).map((tool) => (
+                <span key={tool}>{tool}</span>
+              ))}
+            </span>
+          </>
+        ) : null}
       </button>
       <button type="button" className="btn cat__add" onClick={add}>
         <Plus />
@@ -158,6 +199,7 @@ function CatalogueRow({
 export function Connectors(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     void actions.refreshCatalog();
@@ -166,13 +208,36 @@ export function Connectors(): JSX.Element {
   const installedKinds = new Set(state.connectors.map((c) => c.kind));
   const none = state.connectors.length === 0;
 
+  /*
+   * Two directories, not one list of eleven.
+   *
+   * Nine of these are a service with a name somebody is looking for. The other
+   * two are "any MCP server", which is the answer to a question the first nine
+   * cannot answer -- and which, sitting in the same alphabetical run as
+   * Postgres and Slack, read as two more obscure services rather than as the
+   * way out. They get their own section and their own sentence.
+   */
+  const { services, custom } = useMemo(
+    () => ({
+      services: state.catalog.filter((entry) => !entry.custom && matchesQuery(entry, query)),
+      // Never filtered. A search that finds nothing is the moment somebody most
+      // needs the way out, and a section that disappears exactly then is worse
+      // than one that was never there.
+      custom: state.catalog.filter((entry) => entry.custom),
+    }),
+    [state.catalog, query],
+  );
+
+  const nothingFound = query.trim().length > 0 && services.length === 0;
+
   return (
     <div className="page">
       <header className="page__head">
         <h1 className="page__title">Connectors</h1>
         <p className="page__sub">
           A connector is one place your bots can reach — a folder, a repository, a mailbox. Each is
-          an MCP server the daemon runs for them, with credentials you hold.
+          an MCP server the daemon runs for them, with credentials you hold. Adding one here makes
+          it available; a bot gets it when you give it to that bot.
         </p>
       </header>
 
@@ -188,7 +253,10 @@ export function Connectors(): JSX.Element {
           </div>
         ) : (
           <section className="block">
-            <h2 className="sect-title block__title">Installed</h2>
+            <h2 className="sect-title block__title">
+              Connected
+              <span className="block__count">{state.connectors.length}</span>
+            </h2>
             <ul className="conn-list">
               {state.connectors.map((connector) => (
                 <InstalledRow key={connector.id} connector={connector} />
@@ -198,12 +266,32 @@ export function Connectors(): JSX.Element {
         )}
 
         <section className="block">
-          <h2 className="sect-title block__title">{none ? 'Available' : 'Add another'}</h2>
+          <div className="block__bar">
+            <h2 className="sect-title block__title">Browse</h2>
+            <div className="findfield">
+              <Search />
+              <input
+                type="search"
+                className="findfield__input"
+                placeholder="Search connectors and tools…"
+                aria-label="Search connectors"
+                value={query}
+                spellCheck={false}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+          </div>
+
           {state.catalog.length === 0 ? (
             <p className="empty__note">Reading the catalogue…</p>
+          ) : nothingFound ? (
+            <p className="empty__note">
+              Nothing in the catalogue matches “{query.trim()}”. If the service you want is not
+              listed, Lob Bot can still run its MCP server — see below.
+            </p>
           ) : (
             <ul className="cat-list">
-              {state.catalog.map((entry) => (
+              {services.map((entry) => (
                 <CatalogueRow
                   key={entry.kind}
                   entry={entry}
@@ -213,6 +301,26 @@ export function Connectors(): JSX.Element {
             </ul>
           )}
         </section>
+
+        {custom.length > 0 ? (
+          <section className="block">
+            <h2 className="sect-title block__title">Not in the list?</h2>
+            <p className="empty__note block__lede">
+              Anything with an MCP server can be a connector here, whether or not we have written a
+              recipe for it. Point Lob Bot at a server you already run, or give it the command to
+              run one on this machine.
+            </p>
+            <ul className="cat-list">
+              {custom.map((entry) => (
+                <CatalogueRow
+                  key={entry.kind}
+                  entry={entry}
+                  installed={installedKinds.has(entry.kind)}
+                />
+              ))}
+            </ul>
+          </section>
+        ) : null}
       </div>
     </div>
   );

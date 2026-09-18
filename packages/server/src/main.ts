@@ -14,6 +14,18 @@ import { openFileVault } from './vault.js';
 import { seedIfEmpty } from './seed.js';
 
 /**
+ * Reported on the daemon's HTTP surface.
+ *
+ * Hardcoded, and checked. The daemon is bundled into a single file by
+ * esbuild, so there is no package.json to read at runtime — but a hand-copied
+ * version is a copy that gets forgotten, and this one reported 0.1.0 for the
+ * whole of the 0.1.0 release cycle and would have reported it for 0.2.0 too.
+ * `scripts/check-versions.mjs` now fails CI when it disagrees with the
+ * workspace version.
+ */
+const DAEMON_VERSION = '0.2.0';
+
+/**
  * The daemon.
  *
  * Fork A in practice: this process knows nothing about a window. Spawned as a
@@ -133,7 +145,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
 
   const http = createHttpServer({
     ...(config.uiDir ? { uiDir: config.uiDir } : {}),
-    version: '0.1.0',
+    version: DAEMON_VERSION,
     isReady: () => ready,
   });
 

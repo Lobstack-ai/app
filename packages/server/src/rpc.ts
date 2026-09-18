@@ -336,8 +336,16 @@ export const handlers: HandlerMap = {
     return { ok: true };
   },
 
-  'connector.test': (p, deps) => {
-    const result = deps.connectors.test(p.connectorId);
+  /**
+   * `deep` is the one somebody pressed a button for: it starts the server and
+   * reports the tools it actually has. The cheap check stays the default so
+   * that adding a connector -- which runs this for you -- never waits on an
+   * npx download, and so a caller has to ask for the expensive one.
+   */
+  'connector.test': async (p, deps) => {
+    const result = p.deep
+      ? await deps.connectors.probe(p.connectorId)
+      : deps.connectors.test(p.connectorId);
     deps.bus.emit('connector.updated', {
       connector: deps.store.connectors.require(p.connectorId),
     });

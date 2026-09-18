@@ -243,6 +243,33 @@ export class Orchestrator {
     decision: 'approve_once' | 'approve_for_session' | 'deny',
     feedback?: string,
   ): Promise<void> {
+    /*
+     * Consent is an allowlist, not "anything that is not the word deny".
+     *
+     * This was `decision === 'deny' ? 'denied' : 'granted'`, and the socket
+     * does no runtime validation of params -- the types are erased. So a
+     * client that sent `decision: 'denied'`, `'reject'`, `''` or `undefined`
+     * did not get an error and did not get a denial: it silently GRANTED the
+     * write and released the suspended tool call. Every value that is not
+     * exactly the one spelling fell open, which is the wrong direction for the
+     * one gate this product exists to provide.
+     *
+     * Checked here rather than in rpc.ts because this is the only function
+     * that can grant, so it is the only place the check cannot be routed
+     * around.
+     */
+    if (
+      decision !== 'approve_once' &&
+      decision !== 'approve_for_session' &&
+      decision !== 'deny'
+    ) {
+      throw new ProtocolError(
+        ErrorCodes.BAD_REQUEST,
+        `Unknown decision ${JSON.stringify(decision)}. ` +
+          'Use approve_once, approve_for_session or deny.',
+      );
+    }
+
     const approval = this.store.approvals.require(approvalId);
     if (approval.state !== 'pending') {
       throw new ProtocolError(ErrorCodes.CONFLICT, 'That approval has already been decided.');
@@ -256,7 +283,7 @@ export class Orchestrator {
 
     const updated = this.store.approvals.decide(
       approvalId,
-      decision === 'deny' ? 'denied' : 'granted',
+      decision === 'approve_once' || decision === 'approve_for_session' ? 'granted' : 'denied',
       rule,
     );
     this.pendingAsks.delete(approval.requestId);
