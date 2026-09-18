@@ -47,7 +47,34 @@ permissions:
   contents: write
 
 jobs:
+  # Opens the draft release before anything uploads to it.
+  #
+  # The three build jobs attach their own installers directly, so something has
+  # to create the release first and exactly once — three parallel jobs each
+  # running `gh release create` is a race whose loser fails the run.
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "  release $TAG already exists — reusing it"
+          else
+            gh release create "$TAG" --draft --generate-notes --title "$TAG"
+            echo "  opened draft release $TAG"
+          fi
+
   build:
+    # `always()` because `draft` is skipped on every rehearsal run, and a
+    # skipped dependency would otherwise skip the builds with it.
+    needs: [draft]
+    if: ${{ always() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
@@ -200,7 +227,51 @@ jobs:
       # every Mac there is an update it cannot fetch. The .nsis.zip and
       # .AppImage.tar.gz are what `createUpdaterArtifacts: "v1Compatible"`
       # emits; a build that did not produce them is unaffected.
+      # On a tag the installers go STRAIGHT onto the release.
+      #
+      # They used to travel build -> upload-artifact -> download-artifact ->
+      # release, which put every installer through Actions artifact storage.
+      # That storage is account-wide and finite, and when it filled, a build
+      # that had compiled, bundled and verified on all three platforms failed at
+      # the last step with nothing to show for eleven minutes. Release assets
+      # are a different pool entirely, so uploading directly means a full
+      # artifact quota can no longer stand between a tag and a release.
+      - name: Attach the installers to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # `find`, not a `**` glob. macOS runners ship bash 3.2, which has no
+          # `globstar` — `**` would silently collapse to a single level there
+          # and quietly ship a subset. -print0 because every filename contains a
+          # space ("Lob Bot_0.2.0_amd64.AppImage").
+          BUNDLE=apps/desktop/src-tauri/target/release/bundle
+          files=()
+          while IFS= read -r -d "" f; do files+=("$f"); done < <(
+            find "$BUNDLE" -type f \( \
+              -name "*.exe" -o -name "*.msi" -o -name "*.dmg" \
+              -o -name "*.AppImage" -o -name "*.deb" -o -name "*.sig" \
+              -o -name "*.app.tar.gz" -o -name "*.nsis.zip" \
+              -o -name "*.AppImage.tar.gz" \) -print0
+          )
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::no installers to attach — verify-release should have caught this"
+            exit 1
+          fi
+          printf '  attaching %s\n' "${files[@]}"
+          gh release upload "$TAG" "${files[@]}" --clobber
+
+      # Rehearsal copies, so a branch run can still be installed and tried.
+      #
+      # `continue-on-error` because this is now a convenience, not the delivery
+      # path: `verify-release` above already fails the job when nothing was
+      # produced, so a storage problem here cannot hide a build that shipped
+      # nothing — it can only lose a copy of something that exists.
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: ${{ matrix.target }}
           path: |
@@ -221,18 +292,32 @@ jobs:
           # that had otherwise succeeded on all three platforms.
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 7 }}
 
+  # The release is already assembled by the time this runs — each build job
+  # attached its own installers. This exists to say so, and to fail loudly if a
+  # tag produced a release with nothing on it.
+  #
+  # It no longer downloads artifacts. That round trip was the whole problem: it
+  # made the account's Actions storage quota a hard dependency of shipping.
   publish:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
-        with: { path: artifacts }
-
-      # Draft, not published. Somebody looks at the list, installs one, and
-      # then presses the button.
-      - uses: softprops/action-gh-release@v2
-        with:
-          draft: true
-          files: artifacts/**/*
-          generate_release_notes: true
+      - uses: actions/checkout@v4
+      - name: What the release carries
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          count=$(gh release view "$TAG" --json assets --jq '.assets | length')
+          gh release view "$TAG" --json assets \
+            --jq '.assets[] | "  \(.name)  \(.size / 1048576 | floor)MB"'
+          if [ "$count" -eq 0 ]; then
+            echo "::error::$TAG is a release with no assets"
+            exit 1
+          fi
+          echo ""
+          echo "  $TAG is a DRAFT with $count asset(s)."
+          echo "  Install one, then publish it by hand — that gate is deliberate."
