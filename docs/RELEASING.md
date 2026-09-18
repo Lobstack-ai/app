@@ -11,16 +11,46 @@ hand them to somebody else — that is what the rest of this page buys.
 
 ## The short version
 
+Bump the version, rehearse, then tag.
+
 ```bash
-git tag v0.1.0 && git push --tags
+# 1. One version, everywhere. tauri.conf.json is the authority; it names the
+#    installer files and it is what the updater compares.
+node scripts/check-versions.mjs
+
+# 2. Rehearse. Builds all three platforms and publishes nothing.
+#    Do this on main and wait for three green legs.
+gh workflow run release.yml --ref main       # or the Actions tab
+
+# 3. Only then tag.
+git tag v0.2.0 && git push --tags
 ```
 
-Builds on Windows, macOS and Linux, runs `pnpm verify --phase=pkg` first, and
-opens a **draft** release with the artifacts attached. Draft, because somebody
-should install one before the world can.
+The tag push builds on Windows, macOS and Linux, checks that the tag matches
+`tauri.conf.json`, runs `pnpm verify --phase=pkg`, and opens a **draft** release
+with the artifacts attached. Draft, because somebody should install one before
+the world can.
 
-`workflow_dispatch` does the same without publishing anything, which is how to
-test a change to the pipeline.
+**Rehearse first, and mean it.** `publish` has `needs: build`, so one failing
+platform means no release at all — not a partial one. That is exactly how v0.1.0
+ended up as a hand-uploaded `.exe` with no macOS build, no Linux build, no
+`.sig` and no updater payload: the macOS leg failed on `codesign --sign ""`,
+`publish` was skipped, and the artifacts CI had successfully built for the other
+two platforms were thrown away with the run.
+
+### The version bump is five places, and nothing used to check
+
+`scripts/check-versions.mjs` now runs in CI and again in the release workflow,
+where a tag push also has to match `tauri.conf.json`. Before it existed, tagging
+`v0.2.0` without editing that file produced installers called
+`Lob-Bot-0.1.0-x64-setup.exe` and an updater manifest that would never offer
+them — a release that passes every check, uploads real files, and cannot be
+installed as an upgrade by anyone.
+
+The sites: `apps/desktop/src-tauri/tauri.conf.json`, every workspace
+`package.json`, `src-tauri/Cargo.toml` **and** `Cargo.lock`, `DAEMON_VERSION` in
+`packages/server/src/main.ts`, and the MCP server version in
+`packages/browser/src/server.ts`.
 
 ---
 

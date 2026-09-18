@@ -1,7 +1,7 @@
 {
   "name": "agent-harness",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "engines": {
@@ -23,6 +23,7 @@
     "docker:build": "docker build -t agent-harness .",
     "docker:up": "docker compose up -d --build",
     "verify": "node scripts/verify.mjs",
+    "check:versions": "node scripts/check-versions.mjs",
     "flows": "node scripts/record-flows.mjs",
     "win:web": "powershell -ExecutionPolicy Bypass -File scripts/windows/run-web.ps1",
     "win:app": "powershell -ExecutionPolicy Bypass -File scripts/windows/run-app.ps1",
