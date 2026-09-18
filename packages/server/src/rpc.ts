@@ -10,6 +10,9 @@ import {
   type MethodParams,
   type MethodResults,
   type ThreadView,
+  parseSkillFile,
+  renderSkillFile,
+  slugify,
 } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
@@ -20,6 +23,15 @@ import type { Orchestrator } from './orchestrator.js';
 import { assertValidCron, distilRoutine, nextRunAt, type Scheduler } from './routines.js';
 import type { SecretVault } from './vault.js';
 import { log } from './logger.js';
+
+/**
+ * The largest SKILL.md we will store, in characters.
+ *
+ * Roughly 16k tokens. Not a storage limit — SQLite would not notice — but a
+ * prompt limit: a skill is re-sent on every turn of every bot bound to it, so
+ * an enormous one is a recurring bill rather than a one-off import.
+ */
+const MAX_SKILL_CHARS = 64_000;
 
 /**
  * Method dispatch.
@@ -91,6 +103,7 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
     channels: store.channels.list(),
     presence: store.presence(),
     connectors: store.connectors.list(),
+    skills: store.skills.list(),
     routines: store.routines.list(),
     auth,
     models,
@@ -337,6 +350,104 @@ export const handlers: HandlerMap = {
       connector: deps.store.connectors.require(p.connectorId),
     });
     return result;
+  },
+
+  /* ---------------- skills ---------------- */
+
+  'skill.list': (_p, deps) => deps.store.skills.list(),
+
+  /**
+   * Add a skill from pasted text, or from a SKILL.md a folder drop read for us.
+   *
+   * Nothing here reaches the network, the vault or the engine. That is the
+   * point: a skill works the same on `copilot`, `mock` and `lobstack`, because
+   * it is prompt content and every engine has a prompt. Requiring a signed-in
+   * Lobstack account to use one would make a portable artefact non-portable.
+   */
+  'skill.add': (p, deps) => {
+    const text = p.text ?? '';
+    if (!text.trim()) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'There is nothing to add — the text is empty.');
+    }
+    // A skill is prompt content, and prompt content is billed on every turn of
+    // every bot it is bound to. A runaway paste is a standing cost, not a
+    // one-off, so it is refused at the door with the size named.
+    if (text.length > MAX_SKILL_CHARS) {
+      throw new ProtocolError(
+        ErrorCodes.BAD_REQUEST,
+        `That skill is ${Math.round(text.length / 1000)}k characters. The limit is ` +
+          `${MAX_SKILL_CHARS / 1000}k, because a skill goes into the prompt on every ` +
+          `turn of every bot that uses it.`,
+      );
+    }
+
+    const parsed = parseSkillFile(text, p.slugHint ?? undefined);
+    const { skill, replaced } = deps.store.skills.upsert({
+      slug: parsed.slug,
+      title: parsed.title,
+      description: parsed.description,
+      body: parsed.body,
+      version: parsed.version,
+      author: parsed.author,
+      license: parsed.license,
+      category: parsed.category,
+      tags: parsed.tags,
+      source: p.sourcePath ? 'folder' : 'paste',
+      sourcePath: p.sourcePath ?? null,
+    });
+
+    deps.bus.emit('skill.updated', { skill });
+    return { skill, replaced, warnings: parsed.warnings };
+  },
+
+  'skill.remove': (p, deps) => {
+    deps.store.skills.require(p.skillId);
+    // Unbind it everywhere first, for the same reason `connector.remove` does:
+    // a bot left pointing at a skill that no longer exists silently composes a
+    // shorter prompt on every run and never says why.
+    for (const bot of deps.store.bots.list({ includeArchived: true })) {
+      if (!bot.skillIds.includes(p.skillId)) continue;
+      const updated = deps.store.bots.update(bot.id, {
+        skillIds: bot.skillIds.filter((id) => id !== p.skillId),
+      });
+      deps.bus.emit('bot.updated', { bot: updated });
+    }
+    deps.store.skills.remove(p.skillId);
+    deps.bus.emit('skill.removed', { skillId: p.skillId });
+    return { ok: true };
+  },
+
+  'skill.rename': (p, deps) => {
+    const slug = slugify(p.slug ?? '');
+    const existing = deps.store.skills.bySlug(slug);
+    if (existing && existing.id !== p.skillId) {
+      throw new ProtocolError(
+        ErrorCodes.BAD_REQUEST,
+        `A skill called "${slug}" is already here. Names are how skills are told apart.`,
+      );
+    }
+    const skill = deps.store.skills.rename(p.skillId, slug, p.title?.trim() || slug);
+    deps.bus.emit('skill.updated', { skill });
+    return skill;
+  },
+
+  /** Hand the file back out, so a skill can leave for another agent. */
+  'skill.export': (p, deps) => {
+    const s = deps.store.skills.require(p.skillId);
+    return {
+      filename: `${s.slug}/SKILL.md`,
+      text: renderSkillFile({
+        slug: s.slug,
+        title: s.title,
+        description: s.description,
+        body: s.body,
+        version: s.version,
+        author: s.author,
+        license: s.license,
+        category: s.category,
+        tags: s.tags,
+      }),
+    };
   },
 
   /* ---------------- routines ---------------- */

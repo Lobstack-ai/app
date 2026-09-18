@@ -13,6 +13,7 @@ import type {
   Routine,
   Run,
   RunDetail,
+  Skill,
   SpendSummary,
   Step,
   Thread,
@@ -31,6 +32,7 @@ export type View =
   | { kind: 'approvals' }
   | { kind: 'routines' }
   | { kind: 'connectors' }
+  | { kind: 'skills' }
   | { kind: 'spend' }
   | { kind: 'settings' }
   | { kind: 'first_bot' };
@@ -63,6 +65,7 @@ export interface AppState {
   connectors: Connector[];
   /** The connector registry. Fetched once, when the connectors view opens. */
   catalog: ConnectorCatalogEntry[];
+  skills: Skill[];
   routines: Routine[];
   auth: Bootstrap['auth'] | null;
   models: Bootstrap['models'];
@@ -108,6 +111,7 @@ const EMPTY: AppState = {
   presence: {},
   connectors: [],
   catalog: [],
+  skills: [],
   routines: [],
   auth: null,
   models: [],
@@ -224,6 +228,7 @@ export class Store {
       channels: b.channels,
       presence,
       connectors: b.connectors,
+      skills: b.skills,
       routines: b.routines,
       auth: b.auth,
       models: b.models,
@@ -316,6 +321,10 @@ export class Store {
     this.set({ catalog });
   }
 
+  setSkills(skills: Skill[]): void {
+    this.set({ skills });
+  }
+
   setRoutines(routines: Routine[]): void {
     this.set({ routines });
   }
@@ -391,6 +400,16 @@ export class Store {
       case 'connector.updated': {
         const { connector } = data as EventPayloads['connector.updated'];
         this.set({ connectors: upsert(this.#state.connectors, connector) });
+        return;
+      }
+      case 'skill.updated': {
+        const { skill } = data as EventPayloads['skill.updated'];
+        this.set({ skills: upsert(this.#state.skills, skill) });
+        return;
+      }
+      case 'skill.removed': {
+        const { skillId } = data as EventPayloads['skill.removed'];
+        this.set({ skills: this.#state.skills.filter((s) => s.id !== skillId) });
         return;
       }
       case 'routine.updated': {

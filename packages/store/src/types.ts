@@ -21,6 +21,7 @@ import type {
   Routine,
   Run,
   RunStatus,
+  Skill,
   SpendSummary,
   Step,
   Thread,
@@ -44,6 +45,7 @@ export interface BotRepo {
     systemPrompt: string;
     approvalPolicy?: Bot['approvalPolicy'];
     connectorIds?: Id[];
+    skillIds?: Id[];
     modelPolicy?: Bot['modelPolicy'];
   }): Bot;
   /**
@@ -194,6 +196,35 @@ export interface ApprovalRepo {
   countPendingByBot(): Map<Id, number>;
 }
 
+export interface SkillRepo {
+  list(): Skill[];
+  get(id: Id): Skill | undefined;
+  require(id: Id): Skill;
+  bySlug(slug: string): Skill | undefined;
+  /**
+   * Add a skill, or replace the one already under this slug.
+   *
+   * `replaced` tells the caller which happened, so the UI can say "updated"
+   * rather than "added" — re-pasting a skill you already have is the common
+   * case, not an error.
+   */
+  upsert(input: {
+    slug: string;
+    title: string;
+    description: string;
+    body: string;
+    version: string;
+    author: string;
+    license: string;
+    category: string;
+    tags: string[];
+    source: Skill['source'];
+    sourcePath?: string | null;
+  }): { skill: Skill; replaced: boolean };
+  rename(id: Id, slug: string, title: string): Skill;
+  remove(id: Id): void;
+}
+
 export interface ConnectorRepo {
   list(): Connector[];
   get(id: Id): Connector | undefined;
@@ -255,6 +286,7 @@ export interface Store {
   readonly toolCalls: ToolCallRepo;
   readonly approvals: ApprovalRepo;
   readonly connectors: ConnectorRepo;
+  readonly skills: SkillRepo;
   readonly routines: RoutineRepo;
   readonly artifacts: ArtifactRepo;
 

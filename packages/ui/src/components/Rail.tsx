@@ -7,7 +7,7 @@ import {
   waitingCount,
   type AppState,
 } from '../state/store.js';
-import { Coins, Gear, Hash, Inbox, Clock, Plug, Plus } from './Icon.js';
+import { Coins, Gear, Hash, Inbox, Clock, Page, Plug, Plus } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 import './rail.css';
 
@@ -209,6 +209,15 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
             <Plug />
           </span>
           <span className="rail-row__name">Connectors</span>
+        </RailRow>
+        <RailRow
+          active={state.view.kind === 'skills'}
+          onClick={go(() => actions.setView({ kind: 'skills' }))}
+        >
+          <span className="rail-row__glyph">
+            <Page />
+          </span>
+          <span className="rail-row__name">Skills</span>
         </RailRow>
         <RailRow
           active={state.view.kind === 'spend'}

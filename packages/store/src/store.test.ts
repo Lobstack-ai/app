@@ -545,6 +545,7 @@ describe('patch updates round-trip every field the type admits', () => {
       profileMd: 'Remembers the refund policy.',
       modelPolicy: { primary: 'claude-opus-5', light: 'gpt-5.6-luna', heavy: 'gpt-5.5' },
       connectorIds: [connector.id],
+      skillIds: [],
       approvalPolicy: 'ask_always',
       budgetUsd: 12.5,
       archived: true,
@@ -663,6 +664,106 @@ describe('connectors', () => {
     store.connectors.remove(connector.id);
     expect(store.connectors.list()).toHaveLength(0);
     expect(() => store.connectors.require(connector.id)).toThrow(/connector not found/);
+    store.close();
+  });
+});
+
+describe('skills', () => {
+  it('re-adding the same slug replaces it and keeps the id', () => {
+    // The natural act is re-pasting: a skill gets a new version upstream and
+    // you copy it again. If that produced a second row, both would land in the
+    // prompt, and every bot that had the old one bound would still be on it.
+    const store = freshStore();
+    const first = store.skills.upsert({
+      slug: 'refunds',
+      title: 'Refunds',
+      description: 'when a refund is asked for',
+      body: 'v1 body',
+      version: '1.0.0',
+      author: 'lobstack',
+      license: 'MIT',
+      category: 'support',
+      tags: ['refunds'],
+      source: 'paste',
+    });
+    expect(first.replaced).toBe(false);
+
+    const second = store.skills.upsert({
+      slug: 'refunds',
+      title: 'Refunds',
+      description: 'when a refund is asked for',
+      body: 'v2 body',
+      version: '2.0.0',
+      author: 'lobstack',
+      license: 'MIT',
+      category: 'support',
+      tags: ['refunds'],
+      source: 'paste',
+    });
+    expect(second.replaced).toBe(true);
+    expect(second.skill.id).toBe(first.skill.id);
+    expect(second.skill.body).toBe('v2 body');
+    expect(store.skills.list()).toHaveLength(1);
+    store.close();
+  });
+
+  it('keeps a bot bound across a replacement', () => {
+    const store = freshStore();
+    const { skill } = store.skills.upsert({
+      slug: 'refunds',
+      title: 'Refunds',
+      description: '',
+      body: 'v1',
+      version: '',
+      author: '',
+      license: '',
+      category: '',
+      tags: [],
+      source: 'paste',
+    });
+    const bot = makeBot(store);
+    store.bots.update(bot.id, { skillIds: [skill.id] });
+
+    store.skills.upsert({
+      slug: 'refunds',
+      title: 'Refunds',
+      description: '',
+      body: 'v2',
+      version: '',
+      author: '',
+      license: '',
+      category: '',
+      tags: [],
+      source: 'paste',
+    });
+
+    expect(store.bots.require(bot.id).skillIds).toEqual([skill.id]);
+    store.close();
+  });
+
+  it('round-trips tags and source, and removes cleanly', () => {
+    const store = freshStore();
+    const { skill } = store.skills.upsert({
+      slug: 'dropped',
+      title: 'Dropped',
+      description: 'd',
+      body: 'b',
+      version: '',
+      author: '',
+      license: '',
+      category: '',
+      tags: ['a', 'b'],
+      source: 'folder',
+      sourcePath: 'dropped/SKILL.md',
+    });
+    expect(skill.tags).toEqual(['a', 'b']);
+    expect(skill.source).toBe('folder');
+    expect(skill.sourcePath).toBe('dropped/SKILL.md');
+    expect(store.skills.bySlug('dropped')?.id).toBe(skill.id);
+
+    store.skills.remove(skill.id);
+    expect(store.skills.list()).toHaveLength(0);
+    expect(() => store.skills.require(skill.id)).toThrow(/skill not found/);
     store.close();
   });
 });
@@ -967,6 +1068,7 @@ describe('corrupt JSON columns', () => {
         profile_md: '',
         model_policy: '{"primary":"gpt-5.4"}',
         connector_ids: '{}',
+        skill_ids: '[]',
         approval_policy: 'auto',
         budget_usd: 0,
         archived: 0,
@@ -1128,5 +1230,98 @@ describe('migration v4 -- the savings baseline on a step', () => {
       .all() as Array<{ version: number }>;
     expect(versions.map((v) => v.version)).toEqual(MIGRATIONS.map((m) => m.version));
     reopened.close();
+  });
+});
+
+describe('migration v5 -- skills', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-store-v5-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('upgrades a v4 database without losing a bot, and defaults skill_ids to empty', () => {
+    // Everyone already running the app has a v4 database, and v5 adds a NOT NULL
+    // column to `bot`. An ALTER that forgot the default would fail on any
+    // database with a row in it -- which is every database in the field.
+    const file = join(dir, 'v4-upgrade.sqlite');
+    const now = nowIso();
+
+    const v4Only = MIGRATIONS.filter((m) => m.version <= 4);
+    const old = new Database(file);
+    applyPragmas(old);
+    expect(migrate(old, v4Only)).toEqual([1, 2, 3, 4]);
+
+    old
+      .prepare(
+        `INSERT INTO workspace (id, name, knowledge_md, created_at, updated_at)
+         VALUES ('ws_v4', 'Legacy', '', ?, ?)`,
+      )
+      .run(now, now);
+    old
+      .prepare(
+        `INSERT INTO bot (id, workspace_id, name, role, system_prompt, profile_md,
+                          model_policy, connector_ids, approval_policy, budget_usd, archived,
+                          created_at, updated_at)
+         VALUES ('bot_v4', 'ws_v4', 'Legacy', '', '', '', '{}', '[]', 'auto', 0, 0, ?, ?)`,
+      )
+      .run(now, now);
+    old.close();
+
+    const store = openStore({ file });
+    const bot = store.bots.require('bot_v4');
+    expect(bot.name).toBe('Legacy');
+    // The column is new, so a bot that predates it has no skills rather than
+    // an undefined that would blow up the prompt composer on the next run.
+    expect(bot.skillIds).toEqual([]);
+
+    const { skill } = store.skills.upsert({
+      slug: 'refunds',
+      title: 'Refunds',
+      description: 'when a refund is asked for',
+      body: 'Ask for the order id.',
+      version: '',
+      author: '',
+      license: '',
+      category: '',
+      tags: [],
+      source: 'paste',
+    });
+    expect(store.bots.update('bot_v4', { skillIds: [skill.id] }).skillIds).toEqual([skill.id]);
+    store.close();
+
+    const reopened = openStore({ file });
+    expect(reopened.bots.require('bot_v4').skillIds).toEqual([skill.id]);
+    expect(reopened.skills.list()).toHaveLength(1);
+    const versions = new Database(file)
+      .prepare('SELECT version FROM schema_migrations ORDER BY version')
+      .all() as Array<{ version: number }>;
+    expect(versions.map((v) => v.version)).toEqual(MIGRATIONS.map((m) => m.version));
+    reopened.close();
+  });
+
+  it('enforces one skill per slug in the database, not just in the repo', () => {
+    // upsert-by-slug is only meaningful if the database agrees. Without the
+    // unique index it is a convention, and the next writer to insert directly
+    // gets two rows with the same name that both land in the prompt.
+    const file = join(dir, 'unique-slug.sqlite');
+    const store = openStore({ file });
+    const workspaceId = store.workspace.get().id;
+    store.skills.upsert({
+      slug: 'dupe', title: 'A', description: '', body: 'a',
+      version: '', author: '', license: '', category: '', tags: [], source: 'paste',
+    });
+    store.close();
+
+    const raw = new Database(file);
+    const now = nowIso();
+    expect(() =>
+      raw
+        .prepare(
+          `INSERT INTO skill (id, workspace_id, slug, title, description, body, version,
+                              author, license, category, tags_json, source, source_path,
+                              created_at, updated_at)
+           VALUES ('skl_x', ?, 'dupe', 'B', '', 'b', '', '', '', '', '[]', 'paste', NULL, ?, ?)`,
+        )
+        .run(workspaceId, now, now),
+    ).toThrow(/UNIQUE/i);
+    raw.close();
   });
 });

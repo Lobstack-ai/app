@@ -16,16 +16,17 @@ export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
   );
   const insert = db.prepare(
     `INSERT INTO bot (id, workspace_id, name, role, system_prompt, profile_md,
-                      model_policy, connector_ids, approval_policy, budget_usd, archived,
-                      created_at, updated_at)
+                      model_policy, connector_ids, skill_ids, approval_policy, budget_usd,
+                      archived, created_at, updated_at)
      VALUES (@id, @workspace_id, @name, @role, @system_prompt, @profile_md,
-             @model_policy, @connector_ids, @approval_policy, @budget_usd, @archived,
-             @created_at, @updated_at)`,
+             @model_policy, @connector_ids, @skill_ids, @approval_policy, @budget_usd,
+             @archived, @created_at, @updated_at)`,
   );
   const updateAll = db.prepare(
     `UPDATE bot SET name = @name, role = @role, system_prompt = @system_prompt,
                     profile_md = @profile_md, model_policy = @model_policy,
-                    connector_ids = @connector_ids, approval_policy = @approval_policy,
+                    connector_ids = @connector_ids, skill_ids = @skill_ids,
+                    approval_policy = @approval_policy,
                     budget_usd = @budget_usd, archived = @archived, updated_at = @updated_at
      WHERE id = @id RETURNING *`,
   );
@@ -74,6 +75,7 @@ export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
         profileMd: '',
         modelPolicy: input.modelPolicy ?? { ...DEFAULT_MODEL_POLICY },
         connectorIds: input.connectorIds ?? [],
+        skillIds: input.skillIds ?? [],
         approvalPolicy: input.approvalPolicy ?? 'ask_on_write',
         budgetUsd: 0,
         archived: false,
@@ -98,6 +100,7 @@ export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
         ...fromBot(next),
         model_policy: toJsonText(next.modelPolicy),
         connector_ids: toJsonText(next.connectorIds, '[]'),
+        skill_ids: toJsonText(next.skillIds, '[]'),
         archived: boolToInt(next.archived),
       }) as BotRow | undefined;
       if (!row) throw new Error(`bot not found: ${id}`);

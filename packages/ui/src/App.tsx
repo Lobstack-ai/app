@@ -9,6 +9,7 @@ import { CommandPalette } from './components/CommandPalette.js';
 import { Menu } from './components/Icon.js';
 import { ApprovalInbox } from './views/ApprovalInbox.js';
 import { Connectors } from './views/Connectors.js';
+import { Skills } from './views/Skills.js';
 import { Routines } from './views/Routines.js';
 import { Spend } from './views/Spend.js';
 import { Settings } from './views/Settings.js';
@@ -131,6 +132,8 @@ function Centre(): JSX.Element {
       return <ApprovalInbox />;
     case 'connectors':
       return <Connectors />;
+    case 'skills':
+      return <Skills />;
     case 'routines':
       return <Routines />;
     case 'spend':

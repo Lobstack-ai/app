@@ -2,12 +2,18 @@
  * System prompt composition and approval policy.
  *
  * Prompt assembly is deliberately stable in ordering -- base, then identity,
- * then durable memory, then workspace knowledge -- because the prefix is what
- * the provider's cache keys on. Reshuffling it per turn quietly multiplies the
- * bill (see pricing.ts).
+ * then instructions, then skills, then durable memory, then workspace knowledge
+ * -- because the prefix is what the provider's cache keys on. Reshuffling it
+ * per turn quietly multiplies the bill (see pricing.ts).
+ *
+ * Skills sit above `profileMd` for that reason and no other. Ordering here is
+ * by how often a section changes, most stable first: a bot's skills change when
+ * someone adds one, which is rare, while its profile changes whenever it is
+ * corrected, which is not. Putting the volatile section last keeps the longest
+ * possible prefix identical between turns.
  */
 
-import type { ApprovalPolicy, Bot, Workspace } from './domain.js';
+import type { ApprovalPolicy, Bot, Skill, Workspace } from './domain.js';
 import type { PermissionAsk } from './runtime.js';
 
 export interface PromptParts {
@@ -15,6 +21,13 @@ export interface PromptParts {
   workspace: Pick<Workspace, 'name' | 'knowledgeMd'>;
   /** Other bots in the same channel, so handoff targets are addressable. */
   teammates: Array<{ name: string; role: string }>;
+  /**
+   * Skills bound to this bot, in the order they should be read.
+   *
+   * Only the fields a prompt needs, so a caller cannot accidentally widen this
+   * into "the whole Skill row goes in the context".
+   */
+  skills?: Array<Pick<Skill, 'slug' | 'title' | 'description' | 'body'>>;
 }
 
 const BASE = `You are a bot in a shared workspace. People message you the way they
@@ -45,6 +58,29 @@ export function composeSystemPrompt(parts: PromptParts): string {
 
   if (parts.bot.systemPrompt.trim()) {
     sections.push(`## Your instructions\n\n${parts.bot.systemPrompt.trim()}`);
+  }
+
+  const skills = parts.skills ?? [];
+  if (skills.length > 0) {
+    // Each skill keeps its own heading, name and description rather than being
+    // concatenated into one wall of Markdown. The description is what makes a
+    // skill fire at the right moment, so it has to survive into the prompt
+    // attached to the instructions it belongs to -- a merged blob gives the
+    // model instructions with no trigger.
+    const rendered = skills
+      .map((s) => {
+        const head = `### ${s.title}` + (s.slug !== s.title ? ` (${s.slug})` : '');
+        const when = s.description.trim() ? `\n\n_When to use: ${s.description.trim()}_` : '';
+        return `${head}${when}\n\n${s.body.trim()}`;
+      })
+      .join('\n\n---\n\n');
+
+    sections.push(
+      `## Your skills\n\n` +
+        `Procedures you have been given for specific kinds of work. Each says when ` +
+        `it applies; follow the matching one rather than improvising, and ignore ` +
+        `the rest.\n\n${rendered}`,
+    );
   }
 
   if (parts.bot.profileMd.trim()) {
