@@ -205,6 +205,48 @@ async function phase2() {
   record('an unattended run refuses rather than guesses', has(/unattended|nobody is watching/i));
 }
 
+/**
+ * Stop a spawned daemon and wait for the OS to actually release it.
+ *
+ * `child.kill()` signals; it does not wait. On Windows that matters: the
+ * packaged daemon has `better_sqlite3.node` mapped into its address space, and
+ * a mapped DLL cannot be unlinked, so deleting the staging directory
+ * immediately after the kill fails with
+ *
+ *   EPERM: operation not permitted, unlink
+ *   '...\\harness-pkg-XXXX\\app\\node_modules\\better-sqlite3\\build\\Release\\better_sqlite3.node'
+ *
+ * It is a race, so it passed on Windows for several runs and then failed one —
+ * which is the worst shape for a release gate, because `publish` needs all
+ * three platforms and one flaky leg means no release at all. That is how v0.1.0
+ * ended up as a hand-uploaded .exe.
+ */
+async function stopAndWait(child, ms = 10_000) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  child.kill('SIGKILL');
+  await Promise.race([exited, new Promise((r) => setTimeout(r, ms))]);
+}
+
+/**
+ * Remove a directory, and do not fail the verification if it cannot be.
+ *
+ * `force: true` only swallows ENOENT. `maxRetries`/`retryDelay` are Node's
+ * documented answer to exactly this Windows condition (EBUSY, EPERM, ENOTEMPTY
+ * from a handle an antivirus scanner or the search indexer is still holding).
+ *
+ * And if it still will not go: warn. The claim under test is that the packaged
+ * app starts, which has already been recorded by the time this runs. A release
+ * must never be blocked by an inability to delete a file in the temp directory.
+ */
+function removeQuietly(dir) {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
+  } catch (err) {
+    console.warn(`  note: could not remove ${dir} (${err?.code ?? err}). Left for the OS to reap.`);
+  }
+}
+
 async function phase3() {
   phase('P3', 'One container, one URL, reachable from a phone');
 
@@ -249,7 +291,7 @@ async function phase3() {
     const docker = run('docker', ['info'], { timeout: 12_000 });
     record('container image builds', false, docker.ok ? 'run: pnpm docker:build' : 'no docker daemon here', true);
   } finally {
-    daemon.kill('SIGKILL');
+    await stopAndWait(daemon);
   }
 }
 
@@ -447,8 +489,10 @@ async function phasePackaged() {
     record('the database opens and the workspace seeds', (boot?.bots?.length ?? 0) > 0);
     record('it finds its own product.config.json', Boolean(boot?.product?.displayName));
   } finally {
-    daemon.kill('SIGKILL');
-    rmSync(away, { recursive: true, force: true });
+    // Order matters: the process has to be gone before its mapped DLLs can be
+    // unlinked, and the removal must not be able to fail the run.
+    await stopAndWait(daemon);
+    removeQuietly(away);
   }
 }
 
