@@ -168,7 +168,16 @@ export interface Thread {
    * daemon restarts. Null until the first run starts.
    */
   runtimeSessionId: string | null;
-  /** Which bot owns the runtime session for this thread. */
+  /**
+   * The bot this conversation was OPENED for.
+   *
+   * Not an owner. In a DM it is the only participant and is what lets the
+   * thread resume without anyone being addressed. In a channel it is merely who
+   * went first: whoever is addressed answers, and two bots may hold sessions in
+   * one thread at the same time. The orchestrator used to read this as
+   * exclusive and refuse everyone else, which is what made a second @mention in
+   * `#general` fail.
+   */
   botId: Id;
   status: ThreadStatus;
   createdAt: IsoDate;
@@ -186,6 +195,21 @@ export interface Message {
   bodyMd: string;
   /** Set when this message was produced by a handoff from another bot. */
   handoffFromBotId: Id | null;
+  /** The message this one replies to, for a threaded conversation. */
+  parentId: Id | null;
+  /**
+   * How many bot hops produced this message.
+   *
+   * A human's message is 0. A bot message produced by a run that a depth-N
+   * message triggered is N+1. The dispatcher refuses to invoke anyone once this
+   * reaches its cap, which is the only thing standing between "bots can address
+   * each other" and an exchange that runs until a monthly budget stops it.
+   *
+   * On the message rather than on the run, and in the database rather than in
+   * memory, because a daemon restart must not hand a runaway conversation a
+   * fresh allowance.
+   */
+  triggerDepth: number;
   createdAt: IsoDate;
 }
 

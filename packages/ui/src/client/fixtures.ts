@@ -290,6 +290,8 @@ const messages: Message[] = [
     bodyMd:
       'Dependabot has been nagging about Fastify 5 on api-gateway for a fortnight. Is it actually safe for us? Check what we use, not what the changelog says in general.',
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(52 * MIN),
   },
   {
@@ -311,6 +313,8 @@ const messages: Message[] = [
       'Want me to prepare the branch?',
     ].join('\n'),
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(48 * MIN),
   },
   {
@@ -320,6 +324,8 @@ const messages: Message[] = [
     authorId: 'user',
     bodyMd: 'Yes please. Branch it, make the four call-site changes, and leave the lockfile alone for now.',
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(4 * MIN),
   },
   {
@@ -333,6 +339,8 @@ const messages: Message[] = [
       'I have the edit ready for `package.json` and the first `reply.status()` call site. It changes files in the working tree, so it needs your say-so.',
     ].join('\n'),
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(70 * 1000),
   },
   {
@@ -343,6 +351,8 @@ const messages: Message[] = [
     bodyMd:
       '@Repo Watcher the auth suite has failed three times today on CI and passed on retry every time. Can you work out what is racing?',
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(3 * HOUR),
   },
   {
@@ -363,6 +373,8 @@ const messages: Message[] = [
       'I would like to run the suite twenty times locally to confirm the rate before changing anything.',
     ].join('\n'),
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(11 * MIN),
   },
   {
@@ -372,6 +384,8 @@ const messages: Message[] = [
     authorId: 'user',
     bodyMd: 'What came in overnight?',
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(6 * HOUR),
   },
   {
@@ -390,6 +404,8 @@ const messages: Message[] = [
       'I am drafting the reply to the CSV reporters now.',
     ].join('\n'),
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(4 * MIN),
   },
   {
@@ -399,6 +415,8 @@ const messages: Message[] = [
     authorId: 'user',
     bodyMd: 'Reconcile yesterday.',
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(26 * HOUR),
   },
   {
@@ -409,6 +427,8 @@ const messages: Message[] = [
     bodyMd:
       'I could not finish. The payout report fetch came back `401` -- the Stripe restricted key in the connector no longer has `rak_read` on payouts. Nothing was written to the ledger.',
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(25 * HOUR),
   },
   {
@@ -418,6 +438,8 @@ const messages: Message[] = [
     authorId: 'user',
     bodyMd: 'Anyone deploying this afternoon? I want to land the gateway bump without stepping on a release.',
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(2 * DAY),
   },
 ];
@@ -1478,6 +1500,8 @@ export class FixtureTransport implements Transport {
       authorId: 'user',
       bodyMd: body,
       handoffFromBotId: null,
+      parentId: null,
+      triggerDepth: 0,
       createdAt: new Date().toISOString(),
     };
     messages.push(human);
@@ -1489,6 +1513,8 @@ export class FixtureTransport implements Transport {
       authorId: bot.id,
       bodyMd: '',
       handoffFromBotId: null,
+      parentId: null,
+      triggerDepth: 0,
       createdAt: new Date().toISOString(),
     };
     messages.push(reply);
