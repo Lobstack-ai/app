@@ -19,6 +19,8 @@ import type { EventBus } from './bus.js';
 import type { ServerConfig } from './config.js';
 import { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';
 import type { ConnectorManager } from './connectors/manager.js';
+import type { Dispatcher } from './dispatch.js';
+import { resolveMentions } from './dispatch.js';
 import type { Orchestrator } from './orchestrator.js';
 import { assertValidCron, distilRoutine, nextRunAt, type Scheduler } from './routines.js';
 import type { SecretVault } from './vault.js';
@@ -65,6 +67,16 @@ export interface RpcDeps {
   runtime: RuntimeHost;
   bus: EventBus;
   orchestrator: Orchestrator;
+  /**
+   * Who a message reaches, and when the answering stops.
+   *
+   * Separate from the orchestrator because they answer different questions: the
+   * orchestrator knows how to run one bot, and this knows which bots a message
+   * is allowed to set off. Keeping the loop brake out of `startRun` also keeps
+   * it out of the scheduler's path, which is not a conversation and must not be
+   * rate-limited as if it were.
+   */
+  dispatcher: Dispatcher;
   connectors: ConnectorManager;
   scheduler: Scheduler;
   vault: SecretVault;
@@ -197,7 +209,29 @@ export const handlers: HandlerMap = {
     return channel;
   },
 
-  'channel.update': (p, deps) => deps.store.channels.setMembers(p.channelId, p.memberBotIds),
+  /**
+   * Change who is in a channel.
+   *
+   * Removing a bot has to take its sessions away with it. A live session holds
+   * the channel's conversation -- `promptFor` has been feeding it the transcript
+   * -- so a bot left holding one keeps reading a channel it is no longer in
+   * until the daemon restarts. Revoking access has to revoke the thing access
+   * bought.
+   */
+  'channel.update': async (p, deps) => {
+    const before = deps.store.channels.require(p.channelId);
+    const removed = before.memberBotIds.filter((id) => !p.memberBotIds.includes(id));
+    const channel = deps.store.channels.setMembers(p.channelId, p.memberBotIds);
+
+    if (removed.length > 0) {
+      for (const thread of deps.store.threads.listByChannel(p.channelId)) {
+        for (const botId of removed) {
+          await deps.orchestrator.closeSessionFor(thread.id, botId);
+        }
+      }
+    }
+    return channel;
+  },
 
   /* ---------------- threads ---------------- */
 
@@ -237,29 +271,68 @@ export const handlers: HandlerMap = {
     const thread = deps.store.threads.require(p.threadId);
     const channel = deps.store.channels.require(thread.channelId);
 
-    // In a channel, an @mention picks the bot; in a DM the thread owns one.
-    const botId = p.botId ?? resolveMention(deps, body, channel.memberBotIds) ?? thread.botId;
+    /*
+     * Who this message is for.
+     *
+     * Every @mention that resolves to a member of this channel, plus whichever
+     * bot the client named explicitly, de-duplicated — a composer that resolves
+     * the leading mention itself must not suppress the rest of the line.
+     *
+     * The fallback is unchanged and still matters: a message that names nobody
+     * goes to the bot the thread was opened for, which is what makes a DM work
+     * and what an `@mention` at a non-member falls back to. "Nobody was
+     * addressed" is not the same as "nobody answers".
+     */
+    /*
+     * `p.botId` is checked against membership, not trusted.
+     *
+     * It was trusted before this change, and that was already wrong — but it was
+     * wrong in a way that only started a run. It is now the difference between
+     * starting a run and handing over the channel: `promptFor` gives the invoked
+     * bot up to 8,000 characters of this channel's conversation, so an
+     * unchecked `botId` exfiltrates a private channel's contents to the one bot
+     * it was created to keep out. `thread.create` already refuses this; so does
+     * this now, and loudly, because a client sending it has a bug and silently
+     * answering as somebody else would hide it.
+     */
+    if (
+      p.botId &&
+      channel.kind === 'channel' &&
+      !channel.memberBotIds.includes(p.botId)
+    ) {
+      throw new ProtocolError(
+        ErrorCodes.BAD_REQUEST,
+        'That bot is not a member of this channel.',
+      );
+    }
+
+    const mentioned = resolveMentions(deps.store, body, channel.memberBotIds);
+    const targets = [...new Set([...(p.botId ? [p.botId] : []), ...mentioned])];
+    const botIds = targets.length > 0 ? targets : [thread.botId];
 
     const message = deps.store.messages.create({
       threadId: p.threadId,
       authorKind: 'human',
       authorId: 'user',
       bodyMd: body,
+      // A person's message is the root of every chain. Spelled out rather than
+      // defaulted, because this is the one place the depth counter starts.
+      triggerDepth: 0,
     });
     deps.bus.emit('message.created', { message });
     deps.store.threads.touch(p.threadId);
 
-    const { runId, messageId } = await deps.orchestrator.startRun({
-      threadId: p.threadId,
-      botId,
-      prompt: body,
-    });
+    const dispatched = await deps.dispatcher.fromHuman(message, botIds);
+    const first = dispatched[0];
+    if (!first) {
+      throw new ProtocolError(ErrorCodes.INTERNAL, 'The message reached nobody.');
+    }
 
-    const botMessage = deps.store.messages.get(messageId);
+    const botMessage = deps.store.messages.get(first.messageId);
     if (!botMessage) {
       throw new ProtocolError(ErrorCodes.INTERNAL, 'The run started without a message to fill.');
     }
-    return { message, botMessage, runId };
+    return { message, botMessage, runId: first.runId, dispatched };
   },
 
   /* ---------------- runs ---------------- */
@@ -686,25 +759,3 @@ export async function dispatch(
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
-
-
-/**
- * `@Name` at the start of a channel message picks the bot.
- *
- * An empty member list used to mean "anybody", which is fail-open in a place
- * where the whole point of the list is to keep a bot out. A channel with no
- * members is not a channel everyone is in; it is a channel nobody is in, and
- * an `@mention` there should find nothing rather than reaching a bot whose
- * connectors the channel was created to keep away from this conversation.
- *
- * Every seeded channel has members, and the UI cannot create one without them,
- * so this only bites a workspace that got into that state some other way --
- * which is exactly when a fail-open default is worst.
- */
-function resolveMention(deps: RpcDeps, body: string, memberBotIds: Id[]): Id | null {
-  const match = /^@([\w-]+)/.exec(body.trim());
-  if (!match?.[1]) return null;
-  const bot = deps.store.bots.findByName(match[1]);
-  if (!bot) return null;
-  return memberBotIds.includes(bot.id) ? bot.id : null;
-}

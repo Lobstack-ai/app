@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useActions, useAppState } from '../state/app.js';
 import { presenceFor, waitingCount } from '../state/store.js';
+import { displayChannelName } from '../lib/channel.js';
 import { PresencePip } from './Rail.js';
 import { BotSigil } from './Sigil.js';
 import { Hash, Search } from './Icon.js';
@@ -45,7 +46,7 @@ export function CommandPalette(): JSX.Element | null {
     for (const channel of state.channels.filter((c) => c.kind === 'channel')) {
       list.push({
         id: channel.id,
-        label: channel.name,
+        label: displayChannelName(channel.name),
         hint: `${channel.memberBotIds.length} bots`,
         glyph: (
           <span className="palette__glyph">
@@ -61,6 +62,7 @@ export function CommandPalette(): JSX.Element | null {
       ['Connectors', 'Tools your bots can reach', () => actions.setView({ kind: 'connectors' })],
       ['Spend', 'Month to date', () => actions.setView({ kind: 'spend' })],
       ['Settings', 'Workspace and engine', () => actions.setView({ kind: 'settings' })],
+      ['New channel', 'A room for several bots', () => actions.setView({ kind: 'new_channel' })],
     ];
     for (const [label, hint, run] of views) {
       list.push({

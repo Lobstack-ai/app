@@ -1,7 +1,20 @@
 export { main } from './main.js';
 export { loadConfig, type ServerConfig, type ProductConfig } from './config.js';
 export { EventBus } from './bus.js';
-export { Orchestrator, type StartRunInput } from './orchestrator.js';
+export {
+  Orchestrator,
+  MAX_DISPATCHES_PER_RUN,
+  MAX_TRIGGER_DEPTH,
+  type StartRunInput,
+} from './orchestrator.js';
+export {
+  Dispatcher,
+  resolveMentions,
+  type DispatchAdmission,
+  type DispatchOutcome,
+  type DispatcherOptions,
+  type TeammateDispatcher,
+} from './dispatch.js';
 export { Scheduler, distilRoutine, nextRunAt, assertValidCron } from './routines.js';
 export { ConnectorManager } from './connectors/manager.js';
 export { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';

@@ -17,12 +17,13 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BUNDLE = join(ROOT, 'apps/desktop/src-tauri/target/release/bundle');
+const CONF = join(ROOT, 'apps/desktop/src-tauri/tauri.conf.json');
 const REQUIRE_SIGNED = process.argv.includes('--require-signed');
 
 const INSTALLERS = new Set(['.exe', '.msi', '.dmg', '.appimage', '.deb']);
@@ -110,6 +111,32 @@ console.log(
   updates.length > 0
     ? `\n  ${c.green('✓')} ${updates.length} update payload${updates.length === 1 ? '' : 's'} signed`
     : `\n  ${c.amber('!')} no update payloads — this build cannot be offered as an update`,
+);
+
+/*
+ * The other half of the same question, and the half nobody checks.
+ *
+ * Signed payloads say this build can BE an update. The channel says whether
+ * this build will ever ASK for one — and it is written into the config by
+ * `configure-updater.mjs` seconds before the build, from two secrets that are
+ * allowed to be absent. Absent, the app installs perfectly and its Settings
+ * screen has an explanation where a working button should be. That is a
+ * decision worth seeing in the log rather than discovering on a user's machine.
+ */
+const channel = (() => {
+  try {
+    return JSON.parse(readFileSync(CONF, 'utf8')).plugins?.updater ?? null;
+  } catch {
+    return null;
+  }
+})();
+const endpoint = Array.isArray(channel?.endpoints) ? channel.endpoints[0] : null;
+
+console.log(
+  endpoint
+    ? `  ${c.green('✓')} update channel: ${c.dim(endpoint)}`
+    : `  ${c.amber('!')} no update channel — this build will never ask for an update.\n` +
+        `    ${c.dim('Set TAURI_UPDATER_PUBKEY and HARNESS_UPDATE_ENDPOINT; see docs/RELEASING.md.')}`,
 );
 
 if (unsigned > 0) {

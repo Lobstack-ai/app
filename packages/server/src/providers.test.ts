@@ -7,6 +7,7 @@ import { openStore, type Store } from '@harness/store';
 import type { EventName } from '@harness/core';
 import { EventBus } from './bus.js';
 import { ConnectorManager } from './connectors/manager.js';
+import { Dispatcher } from './dispatch.js';
 import { Orchestrator } from './orchestrator.js';
 import { Scheduler } from './routines.js';
 import { dispatch, type RpcDeps } from './rpc.js';
@@ -61,6 +62,8 @@ async function makeHarness(argv: string[] = []): Promise<Harness> {
   await runtime.start();
 
   const orchestrator = new Orchestrator(store, runtime, bus, connectors, { workDir: dir });
+  const dispatcher = new Dispatcher(store, bus, orchestrator);
+  orchestrator.attachDispatcher(dispatcher);
   const scheduler = new Scheduler(store, orchestrator, bus, { intervalMs: 10_000 });
 
   const events: Array<{ event: EventName; data: unknown }> = [];
@@ -72,6 +75,7 @@ async function makeHarness(argv: string[] = []): Promise<Harness> {
     runtime: new RuntimeHost(runtime),
     bus,
     orchestrator,
+    dispatcher,
     connectors,
     scheduler,
     vault,

@@ -3,7 +3,12 @@ import { formatUsd } from '@harness/core';
 import { applyTheme, readTheme, useActions, useAppState, type ThemeChoice } from '../state/app.js';
 import { Check, Refresh, Spinner } from '../components/Icon.js';
 import { ProviderPanel } from '../components/ProviderPanel.js';
-import { hasUpdateChannel, runUpdate, type UpdateState } from '../lib/platform.js';
+import {
+  runUpdate,
+  updateChannel,
+  type UpdateChannel,
+  type UpdateState,
+} from '../lib/platform.js';
 import './views.css';
 
 const THEMES: Array<{ value: ThemeChoice; label: string }> = [
@@ -91,26 +96,32 @@ function useSaveOnBlur(
 /* ------------------------------------------------------------------ */
 
 /**
- * Updates, when this build has a channel.
+ * Updates.
  *
- * Absent entirely in a development build and in a browser tab, because there
- * is nothing there to check: the endpoint and the signing key are written at
- * release time. A button that always fails is worse than no button.
+ * Absent in a browser tab, where there is no app to replace. Present in the
+ * desktop shell whether or not this build has a channel — and that is the
+ * point. The endpoint and the public key are written at release time, so a
+ * build made without them cannot ever find an update; the section says so in
+ * words rather than leaving a control that quietly does nothing, which is how
+ * people learn to ignore the one that eventually matters.
  *
  * Nothing happens without a press. An app that installs a new version of
  * itself while somebody is halfway through approving a write is not being
  * helpful.
  */
 function UpdateSection(): JSX.Element | null {
-  const [available, setAvailable] = useState(false);
+  // `null` is "still asking". Rendering "no channel" for a frame and then
+  // replacing it with a working button reads as a bug, so it waits.
+  const [channel, setChannel] = useState<UpdateChannel | null>(null);
   const [state, setState] = useState<UpdateState>({ kind: 'idle' });
 
   useEffect(() => {
-    void hasUpdateChannel().then(setAvailable);
+    void updateChannel().then(setChannel);
   }, []);
 
-  if (!available) return null;
+  if (channel === null || channel === 'browser') return null;
 
+  const configured = channel === 'ready';
   const busy = state.kind === 'checking' || state.kind === 'installing';
 
   return (
@@ -120,7 +131,7 @@ function UpdateSection(): JSX.Element | null {
         <button
           type="button"
           className="btn"
-          disabled={busy}
+          disabled={busy || !configured}
           onClick={() => void runUpdate(setState)}
         >
           {busy ? <Spinner /> : <Refresh />}
@@ -131,6 +142,18 @@ function UpdateSection(): JSX.Element | null {
               : 'Check for updates'}
         </button>
       </div>
+      {/*
+       * The honest empty state. It names the cause and gives the one thing
+       * that still works, because "not configured" on its own leaves somebody
+       * stuck on an old build with nowhere to go.
+       */}
+      {!configured ? (
+        <p className="hint">
+          This build has no update channel — it was produced without the release signing key, so
+          it cannot check for or install anything. Install a newer version by hand from the
+          downloads page.
+        </p>
+      ) : null}
       {state.kind === 'current' ? (
         <p className="hint hint--strong">You are on the latest version.</p>
       ) : null}
@@ -143,7 +166,12 @@ function UpdateSection(): JSX.Element | null {
         </p>
       ) : null}
       {state.kind === 'failed' ? (
-        <p className="hint err">Could not check for updates: {state.message}</p>
+        <p className="hint err">
+          {state.phase === 'installing'
+            ? 'Could not install the update: '
+            : 'Could not check for updates: '}
+          {state.message}
+        </p>
       ) : null}
     </section>
   );

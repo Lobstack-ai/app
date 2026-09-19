@@ -25,7 +25,12 @@ import type {
 } from '@harness/core';
 import { MODEL_CATALOG } from '@harness/core';
 import productConfig from '../../../../product.config.json';
-import type { ConnectionStatus, Transport, Unsubscribe } from './transport.js';
+import {
+  RequestError,
+  type ConnectionStatus,
+  type Transport,
+  type Unsubscribe,
+} from './transport.js';
 
 /**
  * An in-memory daemon, good enough to build the whole UI against.
@@ -290,6 +295,8 @@ const messages: Message[] = [
     bodyMd:
       'Dependabot has been nagging about Fastify 5 on api-gateway for a fortnight. Is it actually safe for us? Check what we use, not what the changelog says in general.',
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(52 * MIN),
   },
   {
@@ -311,6 +318,8 @@ const messages: Message[] = [
       'Want me to prepare the branch?',
     ].join('\n'),
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(48 * MIN),
   },
   {
@@ -320,6 +329,8 @@ const messages: Message[] = [
     authorId: 'user',
     bodyMd: 'Yes please. Branch it, make the four call-site changes, and leave the lockfile alone for now.',
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(4 * MIN),
   },
   {
@@ -333,6 +344,8 @@ const messages: Message[] = [
       'I have the edit ready for `package.json` and the first `reply.status()` call site. It changes files in the working tree, so it needs your say-so.',
     ].join('\n'),
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(70 * 1000),
   },
   {
@@ -343,6 +356,8 @@ const messages: Message[] = [
     bodyMd:
       '@Repo Watcher the auth suite has failed three times today on CI and passed on retry every time. Can you work out what is racing?',
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(3 * HOUR),
   },
   {
@@ -363,6 +378,8 @@ const messages: Message[] = [
       'I would like to run the suite twenty times locally to confirm the rate before changing anything.',
     ].join('\n'),
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(11 * MIN),
   },
   {
@@ -372,6 +389,8 @@ const messages: Message[] = [
     authorId: 'user',
     bodyMd: 'What came in overnight?',
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(6 * HOUR),
   },
   {
@@ -390,6 +409,8 @@ const messages: Message[] = [
       'I am drafting the reply to the CSV reporters now.',
     ].join('\n'),
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(4 * MIN),
   },
   {
@@ -399,6 +420,8 @@ const messages: Message[] = [
     authorId: 'user',
     bodyMd: 'Reconcile yesterday.',
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(26 * HOUR),
   },
   {
@@ -409,6 +432,8 @@ const messages: Message[] = [
     bodyMd:
       'I could not finish. The payout report fetch came back `401` -- the Stripe restricted key in the connector no longer has `rak_read` on payouts. Nothing was written to the ledger.',
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(25 * HOUR),
   },
   {
@@ -418,6 +443,8 @@ const messages: Message[] = [
     authorId: 'user',
     bodyMd: 'Anyone deploying this afternoon? I want to land the gateway bump without stepping on a release.',
     handoffFromBotId: null,
+    parentId: null,
+    triggerDepth: 0,
     createdAt: iso(2 * DAY),
   },
 ];
@@ -1374,8 +1401,15 @@ export class FixtureTransport implements Transport {
         case 'bot.archive':
           return { ok: true };
         case 'channel.create':
+          return this.#createChannel(
+            String(p['name']),
+            (p['memberBotIds'] as string[] | undefined) ?? [],
+          );
         case 'channel.update':
-          return channels[0];
+          return this.#setChannelMembers(
+            String(p['channelId']),
+            (p['memberBotIds'] as string[] | undefined) ?? [],
+          );
         case 'workspace.update':
           return this.#updateWorkspace(p['patch'] as Partial<Workspace>);
         case 'spend.summary':
@@ -1478,6 +1512,8 @@ export class FixtureTransport implements Transport {
       authorId: 'user',
       bodyMd: body,
       handoffFromBotId: null,
+      parentId: null,
+      triggerDepth: 0,
       createdAt: new Date().toISOString(),
     };
     messages.push(human);
@@ -1489,6 +1525,8 @@ export class FixtureTransport implements Transport {
       authorId: bot.id,
       bodyMd: '',
       handoffFromBotId: null,
+      parentId: null,
+      triggerDepth: 0,
       createdAt: new Date().toISOString(),
     };
     messages.push(reply);
@@ -1597,7 +1635,15 @@ export class FixtureTransport implements Transport {
       this.#emit('message.updated', { message: reply });
     });
 
-    return { message: human, botMessage: reply, runId: run.id };
+    // `dispatched` is the whole answer now that one message can address several
+    // bots; this fixture starts exactly one, so it carries the one entry that
+    // `runId` and `botMessage` are the first of.
+    return {
+      message: human,
+      botMessage: reply,
+      runId: run.id,
+      dispatched: [{ botId: bot.id, runId: run.id, messageId: reply.id }],
+    };
   }
 
   #decide(
@@ -1793,6 +1839,41 @@ export class FixtureTransport implements Transport {
     this.#emit('bot.updated', { bot });
     this.#emit('presence.updated', { presence });
     return bot;
+  }
+
+  /**
+   * A channel, made the way the daemon makes one.
+   *
+   * Two details are copied deliberately rather than approximated. The name is
+   * trimmed and loses a leading `#`, because that is exactly what `rpc.ts`
+   * does, and a fixture that stored `#design` while the daemon stored `design`
+   * would hide a display bug until someone ran the real thing. And nothing is
+   * emitted: the protocol has no `channel.created` event, so the reply is the
+   * only notice a client gets -- a fixture that broadcast one would make the
+   * rail look self-updating in a demo and stale in production.
+   */
+  #createChannel(name: string, memberBotIds: string[]): Channel {
+    const clean = name.trim().replace(/^#/, '');
+    if (!clean) throw new RequestError('bad_request', 'A channel needs a name.');
+    this.#seq += 1;
+    const channel: Channel = {
+      id: `ch_new_${this.#seq}`,
+      workspaceId: workspace.id,
+      kind: 'channel',
+      name: clean,
+      memberBotIds: [...memberBotIds],
+      createdAt: new Date().toISOString(),
+    };
+    channels.push(channel);
+    return channel;
+  }
+
+  /** Replace the member list, as `store.channels.setMembers` does. */
+  #setChannelMembers(channelId: string, memberBotIds: string[]): Channel {
+    const channel = channels.find((c) => c.id === channelId);
+    if (!channel) throw new RequestError('not_found', `channel not found: ${channelId}`);
+    channel.memberBotIds = [...memberBotIds];
+    return channel;
   }
 
   #updateBot(botId: string, patch: Partial<Bot>): Bot {

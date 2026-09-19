@@ -1,19 +1,36 @@
-import type { Bot, Id, LocalToolSpec } from '@harness/core';
+import type { Bot, Id, LocalToolSpec, Message } from '@harness/core';
 import { nowIso } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
+import type { DispatchOutcome } from './dispatch.js';
 import { grantedToolNames, assertValidCron, nextRunAt } from './routines.js';
 import { redact } from './vault.js';
 
 /**
  * Tools the harness implements itself.
  *
- * These are the difference between a chat client and a team: a bot can pass
- * work to a colleague, write down what it learned, and turn a thread that
- * worked into a routine that runs again. They are ordinary tool calls from the
- * model's point of view, and they go through the same approval machinery as
- * anything else -- `handoff_to_bot` and `save_routine` are not read-only, so a
- * bot on `ask_on_write` has to ask before spending another bot's time.
+ * These are the difference between a chat client and a team: a bot can speak to
+ * a colleague, pass work to one, write down what it learned, and turn a thread
+ * that worked into a routine that runs again. They are ordinary tool calls from
+ * the model's point of view, and they go through the same approval machinery as
+ * anything else -- `ask_teammate`, `handoff_to_bot` and `save_routine` are not
+ * read-only, so a bot on `ask_on_write` has to ask before spending another bot's
+ * time.
+ *
+ * TWO WAYS TO REACH A COLLEAGUE, AND THE MODEL MUST NOT CONFUSE THEM
+ *
+ * `ask_teammate` speaks HERE: a real message in this thread, visible to the
+ * person and to everyone else, answered here, with the whole conversation
+ * readable by whoever is asked.
+ *
+ * `handoff_to_bot` sends work AWAY: a private thread nobody in this
+ * conversation can see, started from nothing but what the caller writes down,
+ * with no reply coming back.
+ *
+ * They are both legitimate and they are not substitutes. Their descriptions
+ * below are written to be told apart at a glance, because a model that reaches
+ * for the wrong one either drops the conversation into a thread nobody is
+ * watching or clutters a channel with work that should have been delegated.
  */
 
 export interface LocalToolContext {
@@ -22,6 +39,13 @@ export interface LocalToolContext {
   bot: Bot;
   threadId: Id;
   runId: Id;
+  /** The message this run is streaming into. Parent for anything else it posts. */
+  runMessageId: Id;
+  /**
+   * The `triggerDepth` every message this run writes must carry.
+   * See `MAX_TRIGGER_DEPTH` in the orchestrator for what counts it.
+   */
+  messageDepth: number;
   /** Start a run on another bot. Injected to avoid a cycle with the orchestrator. */
   startHandoffRun: (input: {
     toBotId: Id;
@@ -29,6 +53,16 @@ export interface LocalToolContext {
     task: string;
     context: string;
   }) => Promise<{ threadId: Id; runId: Id }>;
+  /**
+   * Invoke a teammate on a message already posted in this thread.
+   *
+   * Optional: a daemon with no dispatcher attached simply does not offer
+   * `ask_teammate`. Never throws -- see `Dispatcher.fromBot`.
+   */
+  dispatchToTeammate?: (input: {
+    message: Message;
+    toBotId: Id;
+  }) => Promise<DispatchOutcome>;
 }
 
 const asString = (v: unknown, fallback = ''): string =>
@@ -89,16 +123,126 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
   });
 
   /* ---------------------------------------------------------------- */
+  /* ask_teammate                                                      */
+  /* ---------------------------------------------------------------- */
+  const dispatchToTeammate = ctx.dispatchToTeammate;
+  if (teammates.length > 0 && dispatchToTeammate) {
+    tools.push({
+      name: 'ask_teammate',
+      description:
+        'Say something to another bot IN THIS CONVERSATION and get them to answer here. ' +
+        'Your message is posted in this thread where the person and everyone else can read ' +
+        'it, and their reply lands here too -- they can see everything that has been said. ' +
+        'Use this to ask a colleague a question, get a second opinion, or have them check ' +
+        'something being discussed right now. ' +
+        'This is NOT handoff_to_bot: that takes a job away into a private thread nobody ' +
+        'here can see and nothing comes back. Ask here; hand off only to delegate. ' +
+        'Say it once and stop -- they will answer on their own, and repeating yourself ' +
+        'starts a second run. Available bots: ' +
+        teammates.map((b) => `${b.name} (${b.role || 'no stated role'})`).join('; '),
+      readOnly: false,
+      parameters: {
+        type: 'object',
+        properties: {
+          bot: {
+            type: 'string',
+            description: 'The name of the bot to speak to.',
+            enum: teammates.map((b) => b.name),
+          },
+          message: {
+            type: 'string',
+            description:
+              'What you want to say to them, written as you would say it out loud in the ' +
+              'channel. They can see the conversation, so do not re-explain it.',
+          },
+        },
+        required: ['bot', 'message'],
+      },
+      handler: async (args) => {
+        const a = (args ?? {}) as { bot?: unknown; message?: unknown };
+        const name = asString(a.bot).trim();
+        const text = asString(a.message).trim();
+
+        const target = ctx.store.bots.findByName(name);
+        if (!target || !teammates.some((b) => b.id === target.id)) {
+          return {
+            ok: false,
+            error: `No bot called "${name}" is in this conversation. Here: ${teammates
+              .map((b) => b.name)
+              .join(', ')}.`,
+          };
+        }
+        if (target.id === ctx.bot.id) {
+          return { ok: false, error: 'You cannot address yourself.' };
+        }
+        if (!text) return { ok: false, error: 'message was empty.' };
+
+        // Posted BEFORE the dispatch is decided, so the question is on screen
+        // whatever the answer is. A refusal with nothing to refuse reads as a
+        // bot that ignored its colleague.
+        const posted = ctx.store.messages.create({
+          threadId: ctx.threadId,
+          authorKind: 'bot',
+          authorId: ctx.bot.id,
+          bodyMd: redact(`**@${target.name}** ${text}`),
+          parentId: ctx.runMessageId,
+          triggerDepth: ctx.messageDepth,
+        });
+        ctx.bus.emit('message.created', { message: posted });
+
+        // The dispatcher does not throw, but this handler runs inside another
+        // bot's turn and a surprise here would fail that run rather than this
+        // call. Belt and braces.
+        const outcome = await dispatchToTeammate({ message: posted, toBotId: target.id }).catch(
+          (err: unknown) => ({
+            botId: target.id,
+            runId: null,
+            messageId: null,
+            reason: 'unavailable' as const,
+            detail: err instanceof Error ? err.message : 'That bot could not be started.',
+          }),
+        );
+
+        if (!outcome.runId) {
+          return {
+            ok: false,
+            posted: true,
+            error:
+              outcome.detail ??
+              `${target.name} could not be brought into the conversation.`,
+            note:
+              'Your message is in the thread, but nobody was invoked. Carry on without ' +
+              'them and say what you could not get an answer on.',
+          };
+        }
+
+        return {
+          ok: true,
+          asked: target.name,
+          note:
+            `${target.name} is answering in this thread. Do not wait for them and do not ` +
+            `ask again — finish your own reply and say what you asked them.`,
+          at: nowIso(),
+        };
+      },
+    });
+  }
+
+  /* ---------------------------------------------------------------- */
   /* handoff_to_bot                                                    */
   /* ---------------------------------------------------------------- */
   if (teammates.length > 0) {
     tools.push({
       name: 'handoff_to_bot',
       description:
-        'Hand a piece of work to another bot in this workspace and let it run. Use this when a ' +
-        'teammate is better suited to part of the task -- they have the connector, the context, ' +
-        'or the job description for it. Include everything they need; they cannot see this ' +
-        'conversation. Available bots: ' +
+        'Hand a whole piece of work AWAY to another bot, to be done privately and ' +
+        'separately. They get their own thread, which nobody in this conversation can see; ' +
+        'they start from nothing but what you write here, and nothing they find comes back ' +
+        'to you. Use this to delegate a job -- they have the connector, the context or the ' +
+        'job description for it -- not to ask a question. ' +
+        'To speak to a colleague about what is being discussed here, where the person can ' +
+        'see it and the answer arrives in this thread, use ask_teammate instead. ' +
+        'Available bots: ' +
         teammates.map((b) => `${b.name} (${b.role || 'no stated role'})`).join('; '),
       readOnly: false,
       parameters: {
@@ -128,11 +272,23 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         const task = asString(a.task).trim();
         const context = asString(a.context).trim();
 
+        // Visible bots only, exactly as `ask_teammate` does.
+        //
+        // `findByName` alone resolved ANY bot in the workspace, which is the
+        // lateral path the comment at the top of this file describes and then
+        // failed to close on this tool: a bot exposed in a public channel --
+        // and therefore exposed to whatever it reads there -- could hand work
+        // to one sitting in a private channel with production connectors, and
+        // that bot would carry it out in a thread nobody in the public channel
+        // can see. The offered `enum` was already narrow; an enum is a hint to
+        // a model, not a control.
         const target = ctx.store.bots.findByName(name);
-        if (!target) {
+        if (!target || !teammates.some((b) => b.id === target.id)) {
           return {
             ok: false,
-            error: `No bot named "${name}". Available: ${teammates.map((b) => b.name).join(', ')}.`,
+            error:
+              `You cannot hand work to "${name}" — it is not in this conversation. ` +
+              `Available: ${teammates.map((b) => b.name).join(', ')}.`,
           };
         }
         if (target.id === ctx.bot.id) {
@@ -284,6 +440,12 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         bodyMd: redact(
           `**${ctx.bot.name} needs an answer**\n\n${question}${why ? `\n\n_${why}_` : ''}`,
         ),
+        parentId: ctx.runMessageId,
+        // Same depth as the rest of this run's output. It addresses a person,
+        // not a bot, so nothing chains off it -- but a message with a depth of
+        // 0 sitting in the middle of a deep exchange would be a lie in a column
+        // the loop brake reads.
+        triggerDepth: ctx.messageDepth,
       });
       ctx.bus.emit('message.created', { message });
       ctx.bus.emit('notice', {

@@ -9,6 +9,7 @@ import type {
   ApprovalPolicy,
   Bootstrap,
   Bot,
+  Channel,
   Connector,
   Id,
   Message,
@@ -16,6 +17,7 @@ import type {
   ProviderResult,
   Routine,
   Skill,
+  Thread,
   Workspace,
 } from '@harness/core';
 import { Connection } from '../client/connection.js';
@@ -328,12 +330,88 @@ export class Actions {
       }
       const state = this.store.getSnapshot();
       const channel = state.channels.find((c) => c.id === channelId);
-      const fallbackBot = botId ?? channel?.memberBotIds[0] ?? state.bots[0]?.id;
+      /*
+       * A thread has to be started by a bot that is in the channel.
+       *
+       * `thread.create` refuses any other bot, and falling back to the first
+       * bot in the workspace was only ever safe while every channel was seeded
+       * with everybody in it. Now that channels are made here, with a chosen
+       * few in them, that fallback would fail on a channel the user just made.
+       */
+      const fallbackBot = botId ?? (channel ? channel.memberBotIds[0] : state.bots[0]?.id);
       if (!fallbackBot) return;
       const thread = await this.transport.request('thread.create', {
         channelId,
         botId: fallbackBot,
       });
+      await this.openThread(thread.id);
+    } catch (err) {
+      this.#fail(err);
+    }
+  }
+
+  /* ---------------- channels ---------------- */
+
+  /**
+   * Make a channel, and put it in the rail without asking for the workspace
+   * again.
+   *
+   * There is no `channel.created` event in the protocol, so this reply is the
+   * only notice this client gets -- and the only notice any client gets. A
+   * second window will not see the new channel until it reconnects; that is a
+   * gap in the protocol, not something this method can paper over.
+   *
+   * The failure comes back rather than being toasted, for the same reason the
+   * routine form's does: "there is already a channel called #eng" is a sentence
+   * about the field the user is looking at.
+   */
+  async createChannel(
+    name: string,
+    memberBotIds: Id[],
+  ): Promise<{ ok: true; channel: Channel } | { ok: false; message: string }> {
+    try {
+      const channel = await this.transport.request('channel.create', { name, memberBotIds });
+      this.store.putChannel(channel);
+      this.store.setView({ kind: 'channel', channelId: channel.id });
+      return { ok: true, channel };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /**
+   * Change who is in a channel.
+   *
+   * This is the only thing that decides who can be reached with an `@mention`
+   * there, and who a bot in it can hand work to, so it is worth being blunt in
+   * the UI about what the checkbox does.
+   */
+  async setChannelMembers(channelId: Id, memberBotIds: Id[]): Promise<Channel | null> {
+    try {
+      const channel = await this.transport.request('channel.update', { channelId, memberBotIds });
+      this.store.putChannel(channel);
+      return channel;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  /** Every thread in a channel, newest activity first. Null means it failed. */
+  async threadsIn(channelId: Id): Promise<Thread[] | null> {
+    try {
+      const threads = await this.transport.request('thread.list', { channelId });
+      return [...threads].sort((a, b) => Date.parse(b.lastActiveAt) - Date.parse(a.lastActiveAt));
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  /** Start a conversation in a channel, with one of its members. */
+  async startThread(channelId: Id, botId: Id): Promise<void> {
+    try {
+      const thread = await this.transport.request('thread.create', { channelId, botId });
       await this.openThread(thread.id);
     } catch (err) {
       this.#fail(err);

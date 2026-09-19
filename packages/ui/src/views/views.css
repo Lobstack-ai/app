@@ -1671,3 +1671,97 @@
   font-size: var(--t-sm);
   color: var(--warn, var(--text-muted));
 }
+
+/* ---------------------------------------------------------------- */
+/* Channels: members, and the threads in one                         */
+/* ---------------------------------------------------------------- */
+
+/* The head's own buttons, side by side. `.row-gap` carries a top margin for
+   the forms it was written for; in a page head it would push the pair below
+   the title's baseline. */
+.chan__actions {
+  margin-top: 0;
+  flex: none;
+}
+
+.thr-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/*
+ * A thread as a row: what it is about, who is in it, when it last moved. Same
+ * grid discipline as the routine list, for the same reason -- a column of
+ * names of wildly different lengths otherwise turns the dates into a staircase.
+ */
+.thr {
+  display: grid;
+  grid-template-columns: minmax(160px, 2fr) minmax(120px, 0.9fr) minmax(110px, auto);
+  align-items: center;
+  gap: var(--s-4);
+  min-height: 48px;
+  padding: var(--s-2) 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-ui);
+}
+
+.thr__name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-width: 0;
+  text-align: left;
+  color: var(--text);
+  font-weight: var(--w-medium);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thr__name:hover {
+  color: var(--accent-key);
+}
+
+.thr__glyph {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--text-faint);
+}
+
+/* The thread that is already open, so the list says where you came from. */
+.thr.is-open .thr__name {
+  color: var(--accent-key);
+}
+
+.thr__bot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  color: var(--hue, var(--text-muted));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thr__when {
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  white-space: nowrap;
+}
+
+/* Phone: the bot and the time fold under the title rather than crushing it. */
+@media (max-width: 760px) {
+  .thr {
+    grid-template-columns: 1fr auto;
+  }
+
+  .thr__name {
+    grid-column: 1 / -1;
+  }
+}

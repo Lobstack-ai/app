@@ -103,6 +103,24 @@ Two consequences worth knowing before the first update ships:
 - **It will not serve a release below the floor it holds.** That floor currently
   excludes `v0.1.0`, which installs and never connects. The first release that
   can ever be offered as an update is the first one above it.
+- **It must only look at published releases.** Every tag build opens a *draft*
+  and attaches its installers to it, and a draft's assets are already reachable
+  with a token — which the endpoint has. An endpoint that walks every release
+  therefore hands a build to the entire installed base the moment CI goes green,
+  hours before anybody decided to publish it, which is precisely the gate the
+  draft exists to be. Filter on `draft == false`; GitHub's `/releases/latest`
+  already does. While a release is still a draft, a user who presses *Check for
+  updates* is told they are on the latest version, which is the correct answer.
+
+**A build without these two secrets is not broken, and now says so.** The
+Settings screen shows the *Updates* section in every desktop build. Without a
+channel the button is disabled under a line explaining that this build was
+produced without the release signing key and that new versions have to be
+installed by hand. It used to hide the whole section instead, which from the
+outside is indistinguishable from a control that does nothing. The release
+workflow raises a warning on any tag built without them, and
+`scripts/verify-release.mjs` prints the channel — or its absence — at the end of
+every build.
 
 The private key never enters this repository. `scripts/configure-updater.mjs`
 writes the public half into `tauri.conf.json` at build time and refuses an

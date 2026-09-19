@@ -91,6 +91,9 @@ export interface MessageRepo {
     authorId: string;
     bodyMd: string;
     handoffFromBotId?: Id | null;
+    parentId?: Id | null;
+    /** How many bot hops produced this. Omitted means 0 — a human's depth. */
+    triggerDepth?: number;
   }): Message;
   setBody(id: Id, bodyMd: string): Message;
   appendBody(id: Id, chunk: string): Message;

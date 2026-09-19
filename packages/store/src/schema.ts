@@ -280,6 +280,62 @@ CREATE UNIQUE INDEX skill_workspace_slug_idx ON skill(workspace_id, slug);
 ALTER TABLE bot ADD COLUMN skill_ids TEXT NOT NULL DEFAULT '[]';
 `;
 
+/*
+ * v6 — a channel where more than one bot can speak.
+ *
+ * WHAT WAS ACTUALLY IN THE WAY
+ *
+ * Not the schema. `#general` could hold exactly one bot's conversation because
+ * `orchestrator.ts` refused to serve a second one: a session opened for one bot
+ * threw CONFLICT for another, and `thread.bot_id NOT NULL` looked like the
+ * reason. It was not. The column records which bot the thread was OPENED for,
+ * which is true and useful — a DM resumes with it and nobody has to be
+ * addressed. Exclusivity was a rule the orchestrator applied on top of it.
+ *
+ * So the column stays exactly as it is, and the rule goes. Who answers is
+ * decided per message by who was addressed, bounded by channel membership.
+ *
+ * The first version of this migration rebuilt `thread` to relax the NOT NULL.
+ * The store's own migration tests caught what that costs: migrations run inside
+ * `db.transaction()`, and `PRAGMA foreign_keys` is a NO-OP inside a
+ * transaction, so the OFF/ON dance around it did nothing and `DROP TABLE
+ * thread` cascaded through `message`, `run` and `approval`. A schema change
+ * that silently empties three tables on upgrade is the worst thing in this
+ * file, and the only reason it is not in it is that those tests exist.
+ *
+ * TRIGGER DEPTH IS THE LOOP BRAKE, AND IT IS PERSISTED ON PURPOSE
+ *
+ * `MAX_HANDOFF_DEPTH` already guarded `handoff_to_bot`, but it lived on an
+ * in-memory `ActiveRun` and covered only that one tool. Once a bot can address
+ * another bot, A -> B -> A is reachable with nothing to stop it: a
+ * message-triggered run would start at depth 0 every time, and the only backstop
+ * is a per-bot monthly budget, which is money already spent.
+ *
+ * So the depth rides on the MESSAGE, in the database. A human's message is 0. A
+ * bot message produced by a run that a depth-N message triggered is N+1. The
+ * dispatcher refuses at the cap. Persisting it is the point: an in-memory
+ * counter resets when the daemon restarts, and a restart mid-exchange would
+ * hand a runaway conversation a fresh allowance.
+ *
+ * PARENT_ID IS THREADING, AND IT IS DELIBERATELY NOT LOAD-BEARING YET
+ *
+ * A reply chain is what stops a busy channel becoming unreadable. The column
+ * lands now, nullable, so replies can be recorded from the first message rather
+ * than backfilled later against messages that never carried one.
+ *
+ * Two ALTER TABLE ADD COLUMN and two indexes. Nothing is rebuilt, nothing is
+ * dropped, and no existing row is rewritten.
+ */
+const V6 = `
+ALTER TABLE message ADD COLUMN parent_id TEXT REFERENCES message(id) ON DELETE SET NULL;
+ALTER TABLE message ADD COLUMN trigger_depth INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX message_parent_idx ON message(parent_id);
+
+-- Two bots may now hold sessions in one thread, so a run is looked up by the
+-- pair rather than by the thread alone.
+CREATE INDEX run_thread_bot_idx ON run(thread_id, bot_id);
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -331,6 +387,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'skills',
     up: (db) => {
       db.exec(V5);
+    },
+  },
+  {
+    version: 6,
+    name: 'channel_conversations',
+    up: (db) => {
+      db.exec(V6);
     },
   },
 ];

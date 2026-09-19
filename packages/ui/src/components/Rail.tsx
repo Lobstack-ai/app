@@ -3,10 +3,12 @@ import { useActions, useAppState } from '../state/app.js';
 import {
   activeBotId,
   presenceFor,
+  realChannels,
   totalPending,
   waitingCount,
   type AppState,
 } from '../state/store.js';
+import { bareChannelName } from '../lib/channel.js';
 import { Coins, Gear, Hash, Inbox, Clock, Page, Plug, Plus } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 import './rail.css';
@@ -83,7 +85,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const active = activeBotId(state);
   const pending = totalPending(state);
   const conn = statusLine(state);
-  const channels = state.channels.filter((c) => c.kind === 'channel');
+  const channels = realChannels(state);
   const go = (fn: () => void) => (): void => {
     fn();
     onNavigate?.();
@@ -158,23 +160,44 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           </button>
         </section>
 
-        {channels.length > 0 ? (
-          <section className="rail-section">
-            <h2 className="rail-section__title">Channels</h2>
-            {channels.map((channel) => (
+        {/*
+          * Always here, even with nothing in it.
+          *
+          * This section used to disappear when the workspace had no channels,
+          * which made "you can have channels" a fact you could only learn by
+          * already having one. Now that one can be made from here, an empty
+          * list with a way out of it is the more useful state.
+          */}
+        <section className="rail-section">
+          <h2 className="rail-section__title">Channels</h2>
+          {channels.length === 0 ? (
+            <p className="rail-empty">No channels yet.</p>
+          ) : (
+            channels.map((channel) => (
               <RailRow
                 key={channel.id}
-                active={state.thread?.channelId === channel.id && state.view.kind === 'thread'}
+                active={
+                  (state.view.kind === 'thread' && state.thread?.channelId === channel.id) ||
+                  (state.view.kind === 'channel' && state.view.channelId === channel.id)
+                }
                 onClick={go(() => void actions.openChannel(channel.id))}
               >
                 <span className="rail-row__glyph">
                   <Hash />
                 </span>
-                <span className="rail-row__name">{channel.name.replace(/^#/, '')}</span>
+                <span className="rail-row__name">{bareChannelName(channel.name)}</span>
               </RailRow>
-            ))}
-          </section>
-        ) : null}
+            ))
+          )}
+          <button
+            type="button"
+            className="rail-add"
+            onClick={go(() => actions.setView({ kind: 'new_channel' }))}
+          >
+            <Plus size={14} />
+            New channel
+          </button>
+        </section>
       </div>
 
       <footer className="rail-foot">

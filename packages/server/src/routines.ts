@@ -126,6 +126,14 @@ export function nextRunAt(expression: string, from = new Date()): string | null 
  * running. That is precisely the gap Phase 3 closes by moving this same code
  * into a container.
  */
+/**
+ * The conversation depth a routine's own run writes at.
+ *
+ * One, not zero: see the note at the `startDepth` argument below for why a tick
+ * is treated as a bot's turn rather than as a person's message.
+ */
+const ROUTINE_START_DEPTH = 1;
+
 export class Scheduler {
   private timer: NodeJS.Timeout | null = null;
 
@@ -198,6 +206,8 @@ export class Scheduler {
       bodyMd: `**Routine: ${routine.name}**${
         opts.unattended ? '\n\n_Started on schedule._' : '\n\n_Started manually._'
       }`,
+      // Depth 1, the same as the run it starts -- see `startDepth` below.
+      triggerDepth: ROUTINE_START_DEPTH,
     });
     this.bus.emit('message.created', { message });
 
@@ -209,6 +219,20 @@ export class Scheduler {
       routineId: routine.id,
       unattended: opts.unattended ?? false,
       toolAllowlist: routine.toolAllowlist,
+      /*
+       * A routine firing is not a person speaking.
+       *
+       * It used to start at depth 0, which handed every tick the same allowance
+       * a human message gets: four bot turns rather than three. And a routine
+       * makes a NEW thread every tick, so the per-thread rate window arrives
+       * empty each time and cannot claw that back -- with a `* * * * *` schedule
+       * that is sixty fresh allowances an hour, forever, with nobody watching.
+       *
+       * So it begins where a bot's first reply begins. It still gets to hand work
+       * on, which is what routines are for; it does not get the free hop that
+       * exists because a person asked for something.
+       */
+      startDepth: ROUTINE_START_DEPTH,
     });
 
     const updated = this.store.routines.update(routine.id, {

@@ -1,0 +1,115 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { runUpdate, updateChannel, type UpdateState } from './platform.js';
+
+/**
+ * The update affordance has exactly one job: never finish quietly.
+ *
+ * It shipped as a section that rendered only when the build had a channel, and
+ * since no release has ever been built with the updater secrets, it rendered
+ * nowhere. From the outside that is indistinguishable from a control that does
+ * nothing — so these tests pin the three answers the UI now branches on, and
+ * pin that every exit from `runUpdate` reports a state.
+ */
+
+const KEY = '__TAURI_INTERNALS__';
+
+type Shell = { invoke?: (cmd: string, args?: unknown) => Promise<unknown> };
+const w = globalThis as Record<string, unknown>;
+
+function asShell(invoke: Shell['invoke']): void {
+  w[KEY] = { invoke };
+}
+
+afterEach(() => {
+  delete w[KEY];
+  vi.resetModules();
+  vi.unstubAllGlobals();
+});
+
+describe('updateChannel', () => {
+  it('is browser outside a shell, so Settings shows nothing at all', async () => {
+    await expect(updateChannel()).resolves.toBe('browser');
+  });
+
+  it('is ready when the shell says it has an endpoint', async () => {
+    asShell(async (cmd) => (cmd === 'update_channel' ? true : undefined));
+    await expect(updateChannel()).resolves.toBe('ready');
+  });
+
+  it('is unconfigured when the shell says it has none', async () => {
+    asShell(async () => false);
+    await expect(updateChannel()).resolves.toBe('unconfigured');
+  });
+
+  it('is unconfigured, not ready, when the shell cannot answer', async () => {
+    asShell(async () => {
+      throw new Error('no such command');
+    });
+    await expect(updateChannel()).resolves.toBe('unconfigured');
+  });
+});
+
+describe('runUpdate', () => {
+  it('reports a failure rather than nothing when there is no shell', async () => {
+    const seen: UpdateState[] = [];
+    await runUpdate((s) => seen.push(s));
+    expect(seen).toEqual([
+      {
+        kind: 'failed',
+        phase: 'checking',
+        message: 'updates are only available in the desktop app',
+      },
+    ]);
+  });
+
+  it('says it is current when the endpoint offers nothing', async () => {
+    asShell(async () => true);
+    vi.doMock('@tauri-apps/plugin-updater', () => ({ check: async () => null }));
+    const { runUpdate: fresh } = await import('./platform.js');
+
+    const seen: UpdateState[] = [];
+    await fresh((s) => seen.push(s));
+    expect(seen.map((s) => s.kind)).toEqual(['checking', 'current']);
+  });
+
+  it('blames the check, and names the cause, when the check throws', async () => {
+    asShell(async () => true);
+    vi.doMock('@tauri-apps/plugin-updater', () => ({
+      check: async () => {
+        throw new Error('Could not fetch a valid release JSON');
+      },
+    }));
+    const { runUpdate: fresh } = await import('./platform.js');
+
+    const seen: UpdateState[] = [];
+    await fresh((s) => seen.push(s));
+    const last = seen.at(-1);
+    expect(last).toEqual({
+      kind: 'failed',
+      phase: 'checking',
+      message: 'Could not fetch a valid release JSON',
+    });
+  });
+
+  it('blames the install, not the check, when the download fails', async () => {
+    asShell(async () => true);
+    vi.doMock('@tauri-apps/plugin-updater', () => ({
+      check: async () => ({
+        version: '0.3.0',
+        downloadAndInstall: async () => {
+          throw new Error('signature verification failed');
+        },
+      }),
+    }));
+    const { runUpdate: fresh } = await import('./platform.js');
+
+    const seen: UpdateState[] = [];
+    await fresh((s) => seen.push(s));
+    expect(seen.map((s) => s.kind)).toEqual(['checking', 'available', 'installing', 'failed']);
+    const last = seen.at(-1);
+    expect(last).toMatchObject({ kind: 'failed', phase: 'installing' });
+    // The original text survives translation -- a message nobody can paste
+    // into an issue is only half a message.
+    expect((last as { message: string }).message).toContain('signature verification failed');
+  });
+});

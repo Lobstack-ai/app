@@ -80,8 +80,18 @@
 
 .thread-head__channel {
   flex: none;
+  padding: 2px var(--s-2);
+  border-radius: var(--r-sm);
   font-size: var(--t-sm);
   color: var(--text-faint);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+/* It goes somewhere now -- the channel's own page -- so it has to look like it
+   does. Quiet until the pointer is on it. */
+.thread-head__channel:hover {
+  background: var(--surface-hover);
+  color: var(--text-muted);
 }
 
 .thread-head__spacer {

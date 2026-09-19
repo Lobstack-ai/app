@@ -97,6 +97,11 @@ jobs:
     env:
       HAVE_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
       HAVE_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
+      # The two halves of an update: somewhere to ask, and a key to sign what
+      # comes back. Either one missing makes the release a dead end for every
+      # copy already installed, which is worth saying out loud on the run.
+      HAVE_UPDATE_CHANNEL: ${{ secrets.TAURI_UPDATER_PUBKEY != '' && secrets.HARNESS_UPDATE_ENDPOINT != '' }}
+      HAVE_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
 
     steps:
       - uses: actions/checkout@v5
@@ -148,6 +153,21 @@ jobs:
           TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
           HARNESS_UPDATE_ENDPOINT: ${{ secrets.HARNESS_UPDATE_ENDPOINT }}
         run: node scripts/configure-updater.mjs
+
+      # A tag is a release people will install and then live with. Shipping one
+      # that can never update itself is a legitimate decision — it is how every
+      # release before the keys existed was cut — but it has to be a decision,
+      # not a thing discovered later from a Settings screen that explains why
+      # the button is greyed out. So the run says it, on the run summary, where
+      # somebody deciding whether to publish the draft will see it.
+      - name: Say so if this release can never update anybody
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && (env.HAVE_UPDATE_CHANNEL != 'true' || env.HAVE_SIGNING_KEY != 'true') }}
+        shell: bash
+        run: |
+          missing=()
+          [ "${HAVE_UPDATE_CHANNEL}" = "true" ] || missing+=("TAURI_UPDATER_PUBKEY + HARNESS_UPDATE_ENDPOINT")
+          [ "${HAVE_SIGNING_KEY}" = "true" ] || missing+=("TAURI_SIGNING_PRIVATE_KEY")
+          echo "::warning title=No auto-update::${GITHUB_REF_NAME} is being built without ${missing[*]}. Installers work; nobody can be offered this version as an update, and this build will never ask for one. See docs/RELEASING.md."
 
       # ---- Windows signing -------------------------------------------------
       # The certificate arrives as base64 in a secret and becomes a file only
@@ -221,12 +241,20 @@ jobs:
         shell: bash
         run: node scripts/verify-release.mjs
 
-      # The updater payloads are listed alongside the installers and are NOT the
-      # same files: macOS updates from a .app.tar.gz and nothing else, so
-      # leaving it out ships the .sig, makes the manifest servable, and tells
-      # every Mac there is an update it cannot fetch. The .nsis.zip and
-      # .AppImage.tar.gz are what `createUpdaterArtifacts: "v1Compatible"`
-      # emits; a build that did not produce them is unaffected.
+      # The updater payloads are listed alongside the installers and are NOT
+      # always the same files: macOS updates from a .app.tar.gz and nothing
+      # else, so leaving it out ships the .sig, makes the release look
+      # servable, and tells every Mac there is an update it cannot fetch.
+      #
+      # `configure-updater.mjs` sets `createUpdaterArtifacts: true`, the v2
+      # format, where Windows updates from the -setup.exe itself and Linux from
+      # the .AppImage itself — the same files as the installers, plus a .sig
+      # each. .nsis.zip and .AppImage.tar.gz are the v1Compatible shapes and are
+      # kept in the list only so switching back cannot silently ship a subset.
+      #
+      # Every payload needs its .sig next to it on the release: the endpoint
+      # reads the signature out of that file, and a payload without one is a
+      # version the updater will refuse.
       # On a tag the installers go STRAIGHT onto the release.
       #
       # They used to travel build -> upload-artifact -> download-artifact ->
@@ -327,6 +355,20 @@ jobs:
             echo "::error::$TAG is a release with no assets"
             exit 1
           fi
+          sigs=$(gh release view "$TAG" --json assets --jq '[.assets[] | select(.name | endswith(".sig"))] | length')
           echo ""
-          echo "  $TAG is a DRAFT with $count asset(s)."
+          echo "  $TAG is a DRAFT with $count asset(s), $sigs of them signatures."
+          if [ "$sigs" -eq 0 ]; then
+            echo "::warning title=Not an updatable release::$TAG carries no .sig files, so no installed copy can ever be offered it as an update. Installers still work."
+          fi
           echo "  Install one, then publish it by hand — that gate is deliberate."
+          echo ""
+          # The draft gate and the update endpoint have to agree about what
+          # "released" means. A draft's assets are reachable with a token --
+          # which the endpoint holds -- so an endpoint that walks every release
+          # will hand a half-tested build to everybody the moment this job ends,
+          # hours before anybody decided to publish it. The endpoint must read
+          # only PUBLISHED releases (`draft == false`); GitHub's
+          # /releases/latest already does. Until the draft is published, a user
+          # who checks is correctly told they are up to date.
+          echo "  Until it is published, the update endpoint must not offer it."

@@ -226,6 +226,8 @@ export interface MessageRow {
   author_id: string;
   body_md: string;
   handoff_from_bot_id: string | null;
+  parent_id: string | null;
+  trigger_depth: number;
   created_at: string;
 }
 
@@ -484,6 +486,8 @@ export function toMessage(r: MessageRow): Message {
     authorId: str(r.author_id),
     bodyMd: str(r.body_md),
     handoffFromBotId: nullableStr(r.handoff_from_bot_id),
+    parentId: r.parent_id == null ? null : str(r.parent_id),
+    triggerDepth: Number(r.trigger_depth ?? 0),
     createdAt: str(r.created_at),
   };
 }
@@ -496,6 +500,8 @@ export function fromMessage(m: Message): MessageRow {
     author_id: m.authorId,
     body_md: m.bodyMd,
     handoff_from_bot_id: m.handoffFromBotId,
+    parent_id: m.parentId,
+    trigger_depth: m.triggerDepth,
     created_at: m.createdAt,
   };
 }

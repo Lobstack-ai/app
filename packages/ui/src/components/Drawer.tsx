@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ApprovalPolicy,
   Bot,
+  Channel,
   Connector,
   ConnectorCatalogEntry,
   Id,
@@ -10,6 +11,7 @@ import type {
 import { formatUsd } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById, botsUsingConnector, presenceFor } from '../state/store.js';
+import { displayChannelName } from '../lib/channel.js';
 import {
   cronFromDraft,
   cronToEnglish,
@@ -1194,6 +1196,101 @@ function RoutineCreate(): JSX.Element {
 }
 
 /* ------------------------------------------------------------------ */
+/* Channel members                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Who is in a channel.
+ *
+ * This is the one control in the app that decides who can be spoken to where.
+ * The daemon resolves an `@mention` against `memberBotIds` and nothing else,
+ * and it fails closed, so a bot outside this list cannot be addressed here and
+ * cannot be handed work by a bot that is. The copy says that in as many words,
+ * because a list of checkboxes labelled "Members" reads like decoration.
+ *
+ * Each tick is saved on the spot, like the connector's "give it to a bot" list:
+ * there is no draft worth losing, and a Save button under three checkboxes is a
+ * step that only exists to be forgotten.
+ *
+ * The last member cannot be unticked. `channel.update` would accept it -- the
+ * daemon has no opinion -- and the result would be a channel nobody can be
+ * reached in, permanently, since there is no way to delete one.
+ */
+function ChannelEditor({ channel }: { channel: Channel }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const [working, setWorking] = useState<Id | null>(null);
+  const members = channel.memberBotIds;
+
+  if (state.bots.length === 0) {
+    return (
+      <p className="hint hint--strong">
+        No bots yet. The first one you make can join this channel.
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <Section title="Who can be reached here">
+        <div className="checks">
+          {state.bots.map((bot) => {
+            const inChannel = members.includes(bot.id);
+            const last = inChannel && members.length === 1;
+            return (
+              <label key={bot.id} className="check">
+                <input
+                  type="checkbox"
+                  checked={inChannel}
+                  disabled={working === bot.id || last}
+                  onChange={() => {
+                    setWorking(bot.id);
+                    const next = inChannel
+                      ? members.filter((id) => id !== bot.id)
+                      : [...members, bot.id];
+                    void actions
+                      .setChannelMembers(channel.id, next)
+                      .finally(() => setWorking(null));
+                  }}
+                />
+                <BotSigil id={bot.id} name={bot.name} size={20} />
+                <span className="check__label">{bot.name}</span>
+                {working === bot.id ? <Spinner /> : null}
+              </label>
+            );
+          })}
+        </div>
+        <p className="hint">
+          A bot in this channel can be addressed with an <strong>@mention</strong> and can hand work
+          to the others in it. One that is not in it cannot be reached from here at all — a message
+          naming it is answered by nobody.
+        </p>
+        {members.length === 1 ? (
+          <p className="hint hint--strong">
+            The last member stays. A channel with nobody in it cannot be addressed, and there is no
+            way to delete one.
+          </p>
+        ) : null}
+      </Section>
+
+      <Section title="Threads">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            actions.setDrawer(null);
+            actions.setView({ kind: 'channel', channelId: channel.id });
+          }}
+        >
+          Open the channel
+        </button>
+        <p className="hint">Every conversation in this channel, newest first.</p>
+      </Section>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Shell                                                               */
 /* ------------------------------------------------------------------ */
 
@@ -1223,6 +1320,13 @@ export function Drawer(): JSX.Element | null {
     title = bot.name;
     subtitle = bot.role;
     body = <BotEditor bot={bot} focus={drawer.focus} />;
+  } else if (drawer.kind === 'channel') {
+    const channel = state.channels.find((c) => c.id === drawer.channelId);
+    if (!channel) return null;
+    title = displayChannelName(channel.name);
+    const count = channel.memberBotIds.length;
+    subtitle = count === 1 ? '1 bot in it' : `${count} bots in it`;
+    body = <ChannelEditor channel={channel} />;
   } else if (drawer.kind === 'connector') {
     const connector = state.connectors.find((c) => c.id === drawer.connectorId);
     if (!connector) return null;

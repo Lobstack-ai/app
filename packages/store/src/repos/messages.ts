@@ -9,8 +9,10 @@ export function makeMessageRepo(db: Database): MessageRepo {
   );
   const selectOne = db.prepare('SELECT * FROM message WHERE id = ?');
   const insert = db.prepare(
-    `INSERT INTO message (id, thread_id, author_kind, author_id, body_md, handoff_from_bot_id, created_at)
-     VALUES (@id, @thread_id, @author_kind, @author_id, @body_md, @handoff_from_bot_id, @created_at)`,
+    `INSERT INTO message (id, thread_id, author_kind, author_id, body_md, handoff_from_bot_id,
+                          parent_id, trigger_depth, created_at)
+     VALUES (@id, @thread_id, @author_kind, @author_id, @body_md, @handoff_from_bot_id,
+             @parent_id, @trigger_depth, @created_at)`,
   );
   const setBodyStmt = db.prepare('UPDATE message SET body_md = ? WHERE id = ? RETURNING *');
   /**
@@ -40,6 +42,10 @@ export function makeMessageRepo(db: Database): MessageRepo {
         authorId: input.authorId,
         bodyMd: input.bodyMd,
         handoffFromBotId: input.handoffFromBotId ?? null,
+        parentId: input.parentId ?? null,
+        // Defaults to 0, which is a human's depth. A caller that is creating a
+        // message on a bot's behalf must say so, or the brake never engages.
+        triggerDepth: input.triggerDepth ?? 0,
         createdAt: nowIso(),
       };
       insert.run(fromMessage(message));
