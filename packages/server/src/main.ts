@@ -1,20 +1,15 @@
 import { createRuntime } from '@harness/runtime';
-import { openStore } from '@harness/store';
-import { EventBus } from './bus.js';
 import { loadConfig, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
-import { ConnectorManager } from './connectors/manager.js';
-import { Dispatcher } from './dispatch.js';
 import { createHttpServer } from './httpServer.js';
 import { attachNotifier, buildNotifier } from './notify.js';
-import { Orchestrator } from './orchestrator.js';
-import { Scheduler } from './routines.js';
 import type { RpcDeps } from './rpc.js';
 import { startWsServer } from './wsServer.js';
 import { openFileVault } from './vault.js';
 import { readProviderSettings, resolveProvider } from './providers.js';
 import { RuntimeHost } from './runtimeHost.js';
-import { seedIfEmpty } from './seed.js';
+import { WorkspaceRegistry } from './workspaces/registry.js';
+import { WorkspaceManager } from './workspaces/manager.js';
 
 /**
  * Reported on the daemon's HTTP surface.
@@ -64,10 +59,32 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     dataDir: config.dataDir,
   });
 
-  const store = openStore({ file: config.dbFile, workspaceName: config.product.displayName });
+  /*
+   * The vault and the session directory stay per install, not per workspace.
+   *
+   * It looks inconsistent beside "one database file per workspace", and it is
+   * the right inconsistency. Both of these belong to the ENGINE, and there is
+   * one engine per install: `provider.json` sits in the data directory, the
+   * vault holds that engine's API key under `provider:lobstack`, and the key
+   * that encrypts the vault comes from the OS credential store for the
+   * install as a whole. Splitting them per workspace would mean switching
+   * workspace signed you out, and it would mean the desktop shell had to keep
+   * one keychain entry per workspace it does not know about yet.
+   *
+   * The cost is that connector secrets for every workspace share one vault
+   * file. They are namespaced by connector id, which is random and lives only
+   * in that workspace's database, so nothing can reach another workspace's
+   * secret without already having its database. What it would have broken is
+   * deletion -- an `rm` of the directory would leave the secrets behind -- and
+   * that is why `WorkspaceManager.remove` sweeps the vault before removing
+   * anything.
+   *
+   * Engine session files are per install for the same reason: the runtime is
+   * one object, constructed once, swappable while the daemon runs. They are
+   * keyed by engine session id and are scratch; a deleted workspace leaves its
+   * own behind, orphaned and never read again.
+   */
   const vault = openFileVault(config.vaultFile);
-  const bus = new EventBus();
-  const connectors = new ConnectorManager(store, vault);
 
   /*
    * The engine comes from three places in a fixed order — an explicit flag or
@@ -136,42 +153,77 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     });
   }
 
-  const orchestrator = new Orchestrator(store, runtime, bus, connectors, {
-    workDir: config.workDir,
-  });
-  orchestrator.reconcileOnBoot();
-
-  // Attached rather than constructed inside, because the dispatcher needs
-  // `startRun` and the orchestrator needs `ask_teammate` to reach the
-  // dispatcher. One of the two ends has to be wired after the fact.
-  const dispatcher = new Dispatcher(store, bus, orchestrator);
-  orchestrator.attachDispatcher(dispatcher);
-
-  const scheduler = new Scheduler(store, orchestrator, bus);
-
-  seedIfEmpty(store, bus);
-  scheduler.start();
-
   // The one state worth waking someone for.
   const notifier = buildNotifier({
     ...(config.notifyWebhook ? { webhookUrl: config.notifyWebhook } : {}),
     webhookHeaders: config.notifyHeaders,
   });
-  const detachNotifier = attachNotifier(bus, store, notifier, {
-    ...(config.publicUrl ? { publicUrl: config.publicUrl } : {}),
-    onFailure: config.notifyOnFailure,
+
+  /*
+   * The registry adopts an installed user's single database on the way past.
+   *
+   * This is the first thing that touches the data directory and the only thing
+   * that can lose anything, so it happens before a socket is open and before
+   * anything else has the database in its hands. See `registry.ts`.
+   */
+  const registry = config.dbPinned
+    ? WorkspaceRegistry.pinned(config.dbFile, config.product.displayName)
+    : WorkspaceRegistry.open({
+        dataDir: config.dataDir,
+        legacyDbFile: config.dbFile,
+        defaultName: config.product.displayName,
+      });
+
+  const workspaces = new WorkspaceManager({
+    registry,
+    runtime,
+    vault,
+    workDir: config.workDir,
+    /*
+     * One notifier per workspace, not one for the workspace on screen. A
+     * webhook is the only way a person finds out that a bot in a workspace
+     * they are not looking at is stuck waiting for them.
+     */
+    onOpen: (handle) =>
+      attachNotifier(handle.bus, handle.store, notifier, {
+        ...(config.publicUrl ? { publicUrl: config.publicUrl } : {}),
+        onFailure: config.notifyOnFailure,
+      }),
   });
 
+  workspaces.startSchedulers();
+
+  /*
+   * The handlers are written against one workspace and stay that way.
+   *
+   * Every field below that used to be a value is now a getter onto the active
+   * workspace, so `deps.store` means what it always meant -- the store for the
+   * workspace this call is about -- and not one line of the sixty-odd handlers
+   * had to learn that there is more than one.
+   */
   const deps: RpcDeps = {
-    store,
+    get store() {
+      return workspaces.active().store;
+    },
     runtime,
-    bus,
-    orchestrator,
-    dispatcher,
-    connectors,
-    scheduler,
+    get bus() {
+      return workspaces.active().bus;
+    },
+    get orchestrator() {
+      return workspaces.active().orchestrator;
+    },
+    get dispatcher() {
+      return workspaces.active().dispatcher;
+    },
+    get connectors() {
+      return workspaces.active().connectors;
+    },
+    get scheduler() {
+      return workspaces.active().scheduler;
+    },
     vault,
     config,
+    workspaces,
   };
 
   const http = createHttpServer({
@@ -184,7 +236,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     host: config.host,
     port: config.port,
     deps,
-    bus,
+    // The socket follows the active workspace. `onAny` here re-points itself
+    // on a switch, so a client never receives an event from a workspace it is
+    // not looking at.
+    bus: workspaces,
     token: config.token,
     allowedOrigins: originsFor(config),
     httpServer: http,
@@ -199,7 +254,14 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
 
   ready = true;
   const auth = await runtime.auth().catch(() => null);
-  printBanner(config, runtime.engine, auth?.detail, store.bots.list().length, notifier.kind);
+  printBanner(
+    config,
+    runtime.engine,
+    auth?.detail,
+    workspaces.active().store.bots.list().length,
+    notifier.kind,
+    workspaces.list().length,
+  );
 
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
@@ -207,13 +269,11 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     shuttingDown = true;
     ready = false;
     log().info('daemon', `${signal} — shutting down`);
-    detachNotifier();
-    scheduler.stop();
     await server.close();
     await new Promise<void>((done) => http.close(() => done()));
-    await orchestrator.shutdown();
+    // Every workspace, not the active one: they have all been running.
+    await workspaces.shutdown();
     await runtime.stop().catch(() => undefined);
-    store.close();
     process.exit(0);
   };
 
@@ -284,6 +344,7 @@ function printBanner(
   authDetail: string | undefined,
   botCount: number,
   notifierKind: string,
+  workspaceCount: number,
 ): void {
   const scheme = config.publicUrl?.startsWith('https') ? 'wss' : 'ws';
   const lines = [
@@ -293,6 +354,7 @@ function printBanner(
     `  engine      ${engine}${authDetail ? ` (${authDetail})` : ''}`,
     `  data        ${config.dataDir}`,
     `  notify      ${notifierKind}`,
+    `  workspaces  ${workspaceCount}${workspaceCount > 1 ? ' (all running)' : ''}`,
     `  bots        ${botCount}`,
   ];
 
