@@ -3,7 +3,7 @@ import {
   newId,
   PROTOCOL_VERSION,
   ProtocolError,
-  type AgentRuntime,
+  type ProviderView,
   type Bootstrap,
   type Id,
   type MethodName,
@@ -23,6 +23,17 @@ import type { Orchestrator } from './orchestrator.js';
 import { assertValidCron, distilRoutine, nextRunAt, type Scheduler } from './routines.js';
 import type { SecretVault } from './vault.js';
 import { log } from './logger.js';
+import { createRuntime } from '@harness/runtime';
+import {
+  describeProviders,
+  isByokVendor,
+  isSelectableEngine,
+  readProviderSettings,
+  resolveProvider,
+  writeCredential,
+  writeProviderSettings,
+} from './providers.js';
+import type { RuntimeHost } from './runtimeHost.js';
 
 /**
  * The largest SKILL.md we will store, in characters.
@@ -44,7 +55,14 @@ const MAX_SKILL_CHARS = 64_000;
 
 export interface RpcDeps {
   store: Store;
-  runtime: AgentRuntime;
+  /**
+   * The engine, behind a host that can be replaced while the daemon runs.
+   *
+   * Typed as the concrete `RuntimeHost` rather than `AgentRuntime` because the
+   * provider handlers need `swap`. Every other handler uses it as the interface
+   * and does not know the difference.
+   */
+  runtime: RuntimeHost;
   bus: EventBus;
   orchestrator: Orchestrator;
   connectors: ConnectorManager;
@@ -533,7 +551,125 @@ export const handlers: HandlerMap = {
   'workspace.update': (p, deps) => deps.store.workspace.update(p.patch),
 
   'spend.summary': (_p, deps) => deps.store.spendSummary(),
+
+  /* ── Providers ──────────────────────────────────────────────────────── */
+
+  'provider.get': (_p, deps) => providerView(deps),
+
+  'provider.set': async (p, deps) => {
+    if (!isSelectableEngine(p.engine)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown provider "${String(p.engine)}".`);
+    }
+
+    /*
+     * A flag wins, and saying so is better than pretending.
+     *
+     * Writing the setting anyway would "work" — the file would change and the
+     * UI would show the new choice — while the running engine stayed exactly
+     * as it was, which is the kind of silent no-op a user debugs for an hour.
+     */
+    if (deps.config.engineOverride) {
+      throw new ProtocolError(
+        ErrorCodes.CONFLICT,
+        `The engine is fixed to "${deps.config.engineOverride}" by a launch flag ` +
+          'or the HARNESS_ENGINE environment variable. Remove it to choose here.',
+      );
+    }
+
+    /*
+     * Never swap out from under live work.
+     *
+     * A run mid-turn holds an open HTTP stream and a half-written message.
+     * Swapping would strand both, and the transcript would keep the fragment
+     * forever. Refusing is a sentence the UI can render; the alternative is a
+     * corrupted thread.
+     */
+    // Both sources, because neither alone is the whole answer: the store knows
+    // about runs that outlived a restart (`awaiting_approval`), and the
+    // orchestrator knows about the ones it is holding right now, including the
+    // `queued` moment the store's query deliberately does not count.
+    const busy = Math.max(deps.store.runs.active().length, deps.orchestrator.inFlight);
+    if (busy > 0) {
+      throw new ProtocolError(
+        ErrorCodes.CONFLICT,
+        busy === 1
+          ? 'A bot is working right now. Wait for it to finish, then switch.'
+          : `${busy} bots are working right now. Wait for them to finish, then switch.`,
+      );
+    }
+
+    const settings = readProviderSettings(deps.config.providerFile);
+    settings.engine = p.engine;
+
+    if (typeof p.baseUrl === 'string') {
+      if (p.engine === 'byok') settings.byok.baseUrl = p.baseUrl;
+      else if (p.engine === 'lobstack') settings.lobstack.baseUrl = p.baseUrl;
+    }
+    if (p.engine === 'byok' && p.vendor && isByokVendor(p.vendor)) {
+      settings.byok.vendor = p.vendor;
+    }
+
+    // Undefined keeps what is stored; '' is an explicit forget. The difference
+    // is what lets someone switch back to a provider they set up last week.
+    if (typeof p.apiKey === 'string' && (p.engine === 'lobstack' || p.engine === 'byok')) {
+      writeCredential(deps.vault, p.engine, p.apiKey);
+    }
+
+    const saved = writeProviderSettings(deps.config.providerFile, settings);
+    const resolved = resolveProvider(saved, deps.vault, null);
+
+    const auth = await deps.runtime.swap(
+      createRuntime(resolved.engine, {
+        persistDir: deps.config.sessionDir,
+        clientName: deps.config.product.id,
+        apiKey: resolved.apiKey,
+        baseUrl: resolved.baseUrl,
+        vendor: resolved.vendor,
+      }),
+      async () => {
+        /*
+         * A session id belongs to the engine that minted it.
+         *
+         * Copilot's id means nothing to the Gateway. Left on the thread, the
+         * next message would resume against an engine that never saw it —
+         * which throws on a strict engine and, on a lenient one, silently
+         * opens an EMPTY session, so the bot answers with no memory of the
+         * conversation it is visibly part of. Our transcript is ours and
+         * survives; the engine's hidden state does not and cannot.
+         */
+        await deps.orchestrator.closeAllSessions();
+        for (const thread of deps.store.threads.withRuntimeSessions()) {
+          deps.store.threads.setRuntimeSession(thread.id, null);
+        }
+      },
+    );
+
+    const models = await deps.runtime.models().catch(() => []);
+    deps.bus.emit('provider.changed', { engine: deps.runtime.engine, auth });
+    return { provider: providerView(deps), auth, models };
+  },
+
+  'provider.test': async (_p, deps) => {
+    const auth = await deps.runtime.auth().catch((err: unknown) => ({
+      authenticated: false,
+      method: 'none' as const,
+      detail: err instanceof Error ? err.message : String(err),
+    }));
+    const models = await deps.runtime.models().catch(() => []);
+    return { provider: providerView(deps), auth, models };
+  },
 };
+
+/** The provider panel's data, assembled from settings + vault + live engine. */
+function providerView(deps: RpcDeps): ProviderView {
+  const settings = readProviderSettings(deps.config.providerFile);
+  return describeProviders(
+    settings,
+    deps.vault,
+    deps.runtime.engine,
+    deps.config.engineOverride != null,
+  );
+}
 
 export async function dispatch(
   method: string,

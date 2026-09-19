@@ -1,0 +1,378 @@
+import { useEffect, useState } from 'react';
+import { useActions, useAppState } from '../state/app.js';
+import { Check, Refresh, Spinner } from './Icon.js';
+import {
+  ENGINES,
+  VENDORS,
+  draftFrom,
+  engineLabel,
+  isDirty,
+  lockReason,
+  providerSetParams,
+  storedKey,
+  type Engine,
+  type ProviderDraft,
+  type Vendor,
+} from '../lib/provider.js';
+import './provider.css';
+
+/**
+ * Choosing which engine the bots run on, and giving it a key.
+ *
+ * WHY THIS IS A COMPONENT AND NOT A SETTINGS SECTION
+ *
+ * It has to appear in two places that are never on screen together. Settings
+ * is where you would look for it; the sign-in gate is where you are standing
+ * when you need it, because that screen replaces the entire workspace the
+ * moment there is no working credential -- Settings included. A provider
+ * picker that lives only in Settings is unreachable by exactly the person it
+ * exists for.
+ *
+ * THE KEY IS WRITE-ONLY
+ *
+ * Nothing here can read a stored key back; `keyHint` is four characters so a
+ * person can tell which key is in there, and that is all the daemon will say.
+ * So an empty field is ambiguous by construction, and the form has to resolve
+ * that ambiguity out loud: it says what will happen on save, and it gives an
+ * explicit way to forget a key rather than making "clear the box" a gesture
+ * nobody would guess. See lib/provider.ts for the rule itself.
+ */
+export function ProviderPanel({ title = 'Engine' }: { title?: string }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const view = state.provider;
+
+  const [choice, setChoice] = useState<Engine>(view?.configured ?? 'copilot');
+  const [draft, setDraft] = useState<ProviderDraft>(() => draftFrom(view));
+  const [busy, setBusy] = useState<'idle' | 'saving' | 'testing'>('idle');
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  /*
+   * The daemon's answer is the truth, and it arrives twice: once at boot and
+   * again after every set or test. Re-seeding from it clears the key field,
+   * which is the behaviour that matters -- a key that stayed on screen after
+   * being saved would invite a second save that meant something different.
+   */
+  useEffect(() => {
+    if (!view) return;
+    setChoice(view.configured);
+    setDraft(draftFrom(view));
+  }, [view]);
+
+  const locked = lockReason(view);
+  const frozen = locked !== null || busy !== 'idle';
+  const dirty = isDirty(view, choice, draft);
+  const stored = storedKey(view, choice);
+  const side = choice === 'lobstack' ? draft.lobstack : draft.byok;
+  const detail = state.auth?.detail?.trim();
+  const signedIn = state.auth?.authenticated === true;
+
+  const setKey = (text: string): void => {
+    setDraft((d) =>
+      choice === 'lobstack'
+        ? { ...d, lobstack: { ...d.lobstack, key: { text, edited: true } } }
+        : { ...d, byok: { ...d.byok, key: { text, edited: true } } },
+    );
+  };
+
+  /** Arm or disarm the explicit forget. Nothing is sent until save. */
+  const setForget = (forget: boolean): void => {
+    setDraft((d) =>
+      choice === 'lobstack'
+        ? { ...d, lobstack: { ...d.lobstack, key: { text: '', edited: forget } } }
+        : { ...d, byok: { ...d.byok, key: { text: '', edited: forget } } },
+    );
+  };
+
+  const setBaseUrl = (text: string): void => {
+    setDraft((d) =>
+      choice === 'lobstack'
+        ? { ...d, lobstack: { ...d.lobstack, baseUrl: text } }
+        : { ...d, byok: { ...d.byok, baseUrl: text } },
+    );
+  };
+
+  const apply = async (): Promise<void> => {
+    setBusy('saving');
+    setRefusal(null);
+    setNote(null);
+    const result = await actions.setProvider(providerSetParams(choice, draft));
+    setBusy('idle');
+    if (!result.ok) {
+      setRefusal(result.message);
+      return;
+    }
+    /*
+     * Only the good news needs saying here.
+     *
+     * A credential the new engine will not accept is quoted above, in the
+     * engine's own words -- and it also moves this whole screen. Failing auth
+     * is a whole-app state: App.tsx puts the sign-in gate in front of every
+     * view the moment `auth.authenticated` goes false, so someone who switches
+     * to an engine with a bad key lands on the gate mid-press. That is the
+     * right place for them to be and it is not a dead end, because the gate
+     * carries this same panel with the same stored view.
+     */
+    if (result.result.auth.authenticated) {
+      setNote(`Now running on ${engineLabel(result.result.provider.engine)}.`);
+    }
+  };
+
+  const test = async (): Promise<void> => {
+    setBusy('testing');
+    setRefusal(null);
+    setNote(null);
+    const result = await actions.testProvider();
+    setBusy('idle');
+    if (!result.ok) {
+      setRefusal(result.message);
+      return;
+    }
+    if (result.result.auth.authenticated) setNote('Checked. The credential works.');
+  };
+
+  return (
+    <section className="sect prov">
+      <h2 className="sect__title">{title}</h2>
+
+      <p className="prov__now">
+        Running on <strong>{engineLabel(state.engine)}</strong>
+        <span className={`chip ${signedIn ? 'chip--ok' : 'chip--bad'}`}>
+          {signedIn ? 'signed in' : 'not signed in'}
+        </span>
+      </p>
+
+      {/*
+        * What the engine said, verbatim, and only ever verbatim.
+        *
+        * "Not signed in", "your token expired" and "this host is unreachable"
+        * are three different problems with three different fixes, and every
+        * paraphrase this screen has ever carried turned all of them into
+        * "broken". Quoting costs nothing and is sometimes the whole answer.
+        */}
+      {detail ? (
+        <div className={`gate__said${signedIn ? ' gate__said--ok' : ''}`}>
+          <span className="gate__said-label">The engine says</span>
+          <code className="gate__said-text">{detail}</code>
+        </div>
+      ) : null}
+
+      {locked ? <p className="hint err prov__locked">{locked}</p> : null}
+
+      <div className="prov__choices" role="radiogroup" aria-label="Engine">
+        {ENGINES.map((e) => (
+          <button
+            key={e.engine}
+            type="button"
+            role="radio"
+            aria-checked={choice === e.engine}
+            disabled={frozen}
+            className={`prov-choice${choice === e.engine ? ' is-on' : ''}`}
+            onClick={() => {
+              setChoice(e.engine);
+              setRefusal(null);
+              setNote(null);
+            }}
+          >
+            <span className="prov-choice__name">
+              {e.name}
+              {view?.configured === e.engine ? <span className="chip">chosen</span> : null}
+            </span>
+            <span className="prov-choice__cost">{e.cost}</span>
+            <span className="prov-choice__needs">{e.needs}</span>
+          </button>
+        ))}
+      </div>
+
+      {choice === 'byok' ? (
+        <div className="stack">
+          <span className="label">Vendor</span>
+          <div className="segmented" role="radiogroup" aria-label="Vendor">
+            {VENDORS.map((v) => (
+              <button
+                key={v.value}
+                type="button"
+                role="radio"
+                aria-checked={draft.byok.vendor === v.value}
+                disabled={frozen}
+                className={`segmented__btn${draft.byok.vendor === v.value ? ' is-on' : ''}`}
+                onClick={() =>
+                  setDraft((d) => ({ ...d, byok: { ...d.byok, vendor: v.value as Vendor } }))
+                }
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+          <p className="hint">
+            {VENDORS.find((v) => v.value === draft.byok.vendor)?.hint}
+          </p>
+        </div>
+      ) : null}
+
+      {choice === 'copilot' ? (
+        <p className="hint hint--strong">
+          Nothing to enter. The Copilot CLI holds the credential and this app reads the one it
+          stored — there is no second login, and this window never sees your password or your
+          token. If it says you are not signed in, run <code>copilot</code> in a terminal once.
+        </p>
+      ) : (
+        <>
+          <label className="stack">
+            <span className="label">
+              {choice === 'lobstack' ? 'Lobstack API key' : 'Vendor API key'}
+            </span>
+            <input
+              className="field field--mono"
+              type="password"
+              autoComplete="new-password"
+              spellCheck={false}
+              disabled={frozen}
+              placeholder={
+                choice === 'lobstack'
+                  ? 'lsk_live_…'
+                  : draft.byok.vendor === 'anthropic'
+                    ? 'sk-ant-…'
+                    : 'sk-…'
+              }
+              value={side.key.text}
+              onChange={(e) => setKey(e.target.value)}
+            />
+          </label>
+          <KeyState
+            stored={stored}
+            edited={side.key.edited}
+            text={side.key.text}
+            frozen={frozen}
+            onForget={() => setForget(true)}
+            onKeep={() => setForget(false)}
+          />
+
+          <label className="stack">
+            <span className="label">
+              Base URL<span className="label__opt"> optional</span>
+            </span>
+            <input
+              className="field field--mono"
+              type="text"
+              spellCheck={false}
+              disabled={frozen}
+              placeholder={
+                choice === 'lobstack'
+                  ? 'https://api.lobstack.ai'
+                  : draft.byok.vendor === 'anthropic'
+                    ? 'https://api.anthropic.com'
+                    : 'https://api.openai.com/v1'
+              }
+              value={side.baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+            />
+          </label>
+          <p className="hint">
+            {choice === 'lobstack'
+              ? 'Empty means the Gateway’s own host. Set this only for a self-hosted or regional Gateway.'
+              : 'Empty means the vendor’s own host. This is where an OpenAI-compatible endpoint goes — Azure, OpenRouter, Together, Groq, or a local Ollama or LM Studio.'}
+          </p>
+        </>
+      )}
+
+      <div className="gate__actions">
+        <button
+          type="button"
+          className="btn btn--primary"
+          disabled={frozen || !dirty}
+          onClick={() => void apply()}
+        >
+          {busy === 'saving' ? <Spinner /> : <Check />}
+          {busy === 'saving' ? 'Switching…' : 'Save and switch'}
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy !== 'idle'}
+          onClick={() => void test()}
+        >
+          {busy === 'testing' ? <Spinner /> : <Refresh />}
+          {busy === 'testing' ? 'Testing…' : 'Test connection'}
+        </button>
+      </div>
+
+      {refusal ? (
+        <p className="hint err" role="alert">
+          {refusal}
+        </p>
+      ) : null}
+      {note ? (
+        <p className="hint hint--strong" role="status">
+          {note}
+        </p>
+      ) : null}
+      <p className="hint">
+        Switching ends every open engine session. Your threads survive — the transcript is ours —
+        but a bot that was midway through a long piece of work starts its next turn without the
+        engine’s own memory of it.
+      </p>
+    </section>
+  );
+}
+
+/**
+ * The one sentence that says what an empty box is about to mean.
+ *
+ * Without it the form is a trap in both directions: leave it blank meaning
+ * "keep my key" and it might have been wiped, or clear it meaning "forget
+ * that" and nothing happens. Saying it in advance is cheaper than either.
+ */
+function KeyState({
+  stored,
+  edited,
+  text,
+  frozen,
+  onForget,
+  onKeep,
+}: {
+  stored: { hasKey: boolean; keyHint: string } | null;
+  edited: boolean;
+  text: string;
+  frozen: boolean;
+  onForget: () => void;
+  onKeep: () => void;
+}): JSX.Element {
+  const clearing = edited && text.trim() === '';
+
+  if (clearing && stored?.hasKey) {
+    return (
+      <p className="hint err prov__keystate">
+        Saving now forgets the stored key.{' '}
+        <button type="button" className="btn btn--quiet btn--inline" disabled={frozen} onClick={onKeep}>
+          Keep it
+        </button>
+      </p>
+    );
+  }
+  if (edited && text.trim() !== '') {
+    return (
+      <p className="hint hint--strong prov__keystate">
+        {stored?.hasKey ? 'This replaces the stored key when you save.' : 'Saved when you switch.'}
+      </p>
+    );
+  }
+  if (stored?.hasKey) {
+    return (
+      <p className="hint hint--strong prov__keystate">
+        A key is already stored — {stored.keyHint}. Leave this blank and it stays, including if you
+        switch away and come back.{' '}
+        <button
+          type="button"
+          className="btn btn--quiet btn--inline"
+          disabled={frozen}
+          onClick={onForget}
+        >
+          Forget it
+        </button>
+      </p>
+    );
+  }
+  return <p className="hint prov__keystate">No key stored for this one yet.</p>;
+}

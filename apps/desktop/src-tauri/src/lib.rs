@@ -1,11 +1,19 @@
 //! The desktop shell.
 //!
 //! Deliberately almost empty. Its whole job is to open a window, start the
-//! daemon as a child process, and stop it again on exit. All product behaviour
-//! is in the daemon and the web UI, reached over a local WebSocket -- which is
-//! Fork A from the plan made concrete: the same daemon binary runs here as a
-//! child process today and in a container in Phase 3, and the client cannot
-//! tell the difference because it only ever speaks the protocol.
+//! daemon as a child process, keep it alive for as long as the app is running,
+//! and stop it again on quit. All product behaviour is in the daemon and the
+//! web UI, reached over a local WebSocket -- which is Fork A from the plan made
+//! concrete: the same daemon binary runs here as a child process today and in a
+//! container in Phase 3, and the client cannot tell the difference because it
+//! only ever speaks the protocol.
+//!
+//! "For as long as the app is running" is doing work in that sentence. Closing
+//! the window used to end the process, which ended the daemon, which stopped
+//! every bot and every scheduled routine -- a 7am sweep that silently does not
+//! happen is worse than no scheduling at all. So the window now closes to a
+//! tray icon and the app keeps running; `Quit` in that tray menu is the only
+//! thing that ends it. See `RunEvent::ExitRequested` in `run` below.
 //!
 //! That also means the escape hatch stays open. If WebKitGTK on Linux turns
 //! into a week of rendering bugs, swapping this shell for Electron is a
@@ -15,12 +23,26 @@
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use tauri::{Manager, RunEvent};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::{Manager, RunEvent, WindowEvent};
 
-/// The daemon we spawned, so it can be killed when the window closes.
+/// Set exactly once, by `Quit` in the tray menu, and never unset.
+///
+/// Everything else that looks like an exit -- the window's close button, the
+/// last window going away on macOS -- is now a request to hide, so both the
+/// close handler and the exit handler refuse it. This flag is how the one
+/// genuine quit gets past them. A process-wide fact with exactly one instance,
+/// so it is a static rather than managed state: there is no app handle in
+/// scope at every point that has to read it, and nothing to keep in sync.
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
+/// The daemon we spawned, so it can be stopped when the app quits.
+///
+/// Quits, not closes. Closing the window hides it; see `close_to_tray`.
 struct DaemonProcess(Mutex<Option<Child>>);
 
 #[derive(serde::Serialize)]
@@ -491,6 +513,153 @@ fn workspace_root(app: &tauri::AppHandle) -> Option<PathBuf> {
     }
 }
 
+/// Bring the window back, from the tray or from a second launch.
+///
+/// `show` alone is not enough: a window hidden while minimised comes back
+/// minimised, and one that comes back behind the browser you were reading has
+/// not, from the user's point of view, opened at all.
+fn show_main_window(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        // Only reachable if the window was destroyed, which `close_to_tray`
+        // below exists to prevent. Say so rather than failing silently.
+        eprintln!("[shell] asked to show the main window, but there isn't one");
+        return;
+    };
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+/// Hide the window instead of closing it, so the daemon keeps running.
+///
+/// This is the whole tray feature from the window's side. The close button is
+/// the ordinary way people put an app away, and it has to stop meaning "stop
+/// my bots" -- but only while there is a tray icon to get the window back
+/// from. `QUITTING` is the tray's `Quit` saying it means it.
+fn close_to_tray(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let handle = window.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            if !QUITTING.load(Ordering::SeqCst) {
+                api.prevent_close();
+                let _ = handle.hide();
+            }
+        }
+    });
+}
+
+/// Attach a menu and a click handler to the tray icon.
+///
+/// The icon itself comes from `app.trayIcon` in tauri.conf.json, which Tauri
+/// builds during `Builder::build` -- this only fills in the parts the config
+/// cannot express. Doing it the other way round, building the icon here, would
+/// give two tray icons the moment the config block stayed behind.
+///
+/// The menu is deliberately two items. Showing live daemon state here is the
+/// obvious third, and it is not cheap: the shell has no push channel from the
+/// daemon, so it would mean a timer opening a TCP connection to the daemon's
+/// WebSocket port every few seconds and dropping it without ever speaking
+/// HTTP -- recurring noise in the daemon's own logs to render a line that
+/// `Open` answers properly in one click.
+fn setup_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let open = MenuItem::with_id(app, "open", "Open Lob Bot", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Lob Bot", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &separator, &quit])?;
+
+    // No tray means `app.trayIcon` went missing from tauri.conf.json, or this
+    // build was compiled without tauri's `tray-icon` feature. Either way the
+    // window would close to nothing, so the caller leaves closing alone.
+    let tray = app
+        .tray_by_id("main")
+        .ok_or("no tray icon with id `main`; check `app.trayIcon` in tauri.conf.json")?;
+
+    tray.set_menu(Some(menu))?;
+    tray.on_menu_event(|app, event| match event.id().as_ref() {
+        "open" => show_main_window(app),
+        "quit" => {
+            // The order matters. `exit` unwinds the event loop, which fires
+            // ExitRequested, which is refused unless this is already set.
+            QUITTING.store(true, Ordering::SeqCst);
+            app.exit(0);
+        }
+        other => eprintln!("[shell] unknown tray menu item {other}"),
+    });
+
+    tray.on_tray_icon_event(|tray, event| {
+        // Windows only -- macOS opens the menu on a left click and Linux emits
+        // no tray events at all, so on both of those `Open` in the menu is the
+        // path. This is here because on Windows double-clicking a tray icon is
+        // what people try first.
+        if let tauri::tray::TrayIconEvent::DoubleClick { .. } = event {
+            show_main_window(tray.app_handle());
+        }
+    });
+
+    Ok(())
+}
+
+/// Stop the daemon the way the daemon expects to be stopped.
+///
+/// `Child::kill` is SIGKILL on Unix and TerminateProcess on Windows, so the
+/// daemon's own shutdown -- `packages/server/src/main.ts`, registered for
+/// SIGINT and SIGTERM -- never ran once. That shutdown stops the scheduler,
+/// closes the WebSocket server, shuts down the orchestrator so engine sessions
+/// end rather than leak, and closes the SQLite handle. Skipping it is how you
+/// get a stale lock and a half-written run.
+///
+/// So: ask first, insist second. Three seconds is chosen to be longer than the
+/// shutdown path takes and shorter than a person will wait staring at a window
+/// that has already gone.
+///
+/// On Windows there is no SIGTERM and no honest way to fake one here: the
+/// daemon is spawned without a console, so `GenerateConsoleCtrlEvent` has
+/// nothing to signal, and Node has no other out-of-band stop. The daemon is
+/// terminated abruptly there and its shutdown handler does not run. SQLite's
+/// journal makes the database recoverable; engine sessions are not closed
+/// cleanly. Fixing that properly means a shutdown message over the WebSocket
+/// the two already share, which is a protocol change, not a shell change.
+fn stop_daemon(mut child: Child) {
+    #[cfg(unix)]
+    {
+        // SAFETY: `kill(2)` with a pid this process owns and a valid signal
+        // number. The child has not been reaped -- `wait` is only called below
+        // -- so the pid cannot have been reused. A failure (already exited) is
+        // reported in the return value, which is why it is not checked: the
+        // wait loop below is the thing that decides what happens next.
+        unsafe {
+            libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
+        }
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            match child.try_wait() {
+                // Exited on its own: the shutdown handler ran. Done, and
+                // already reaped by `try_wait`.
+                Ok(Some(_)) => return,
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Ok(None) => {
+                    eprintln!("[shell] the daemon did not stop within 3s; killing it");
+                    break;
+                }
+                // We cannot tell whether it is still there. Make sure.
+                Err(err) => {
+                    eprintln!("[shell] could not wait on the daemon ({err}); killing it");
+                    break;
+                }
+            }
+        }
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Say why the app could not start, somewhere a person will find it.
 ///
 /// This function exists because of a bug it would have caught in a minute.
@@ -595,6 +764,23 @@ pub fn run() {
         .is_some_and(|key| !key.trim().is_empty());
 
     let mut builder = tauri::Builder::default()
+        /*
+         * Single instance, registered first because the plugin has to claim
+         * the lock before anything else in this process starts doing work.
+         *
+         * This closes a bug that predates the tray. `spawn_daemon` attaches to
+         * an already-listening port instead of starting a second daemon, and
+         * records `None` for the child -- correct for `pnpm daemon` in
+         * development, wrong for a second copy of the app, which then had two
+         * windows sharing one daemon that only the first window would ever
+         * stop. Quitting the first took the daemon out from under the second,
+         * and nothing would start another, because spawning only happens in
+         * `setup`. A window that hides rather than closes makes that far more
+         * likely, because "reopen the app" is what people will do.
+         */
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            show_main_window(app);
+        }))
         .plugin(tauri_plugin_shell::init())
         .manage(DaemonProcess(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![daemon_info, update_channel])
@@ -605,6 +791,24 @@ pub fn run() {
                     *guard = child;
                 }
             }
+
+            /*
+             * No tray means no close-to-tray.
+             *
+             * Hiding a window the user has no way to bring back is worse than
+             * quitting, so the two are wired together: `close_to_tray` is only
+             * installed once there is a tray icon holding a working `Open`.
+             * `RunEvent::ExitRequested` reads the same flag for the same
+             * reason.
+             */
+            match setup_tray(app.handle()) {
+                Ok(()) => close_to_tray(app.handle()),
+                Err(err) => {
+                    eprintln!("[shell] no tray icon ({err}); closing will quit");
+                    QUITTING.store(true, Ordering::SeqCst);
+                }
+            }
+
             Ok(())
         });
 
@@ -617,19 +821,67 @@ pub fn run() {
         Err(err) => return fatal(&format!("{err}")),
     };
 
-    app.run(|app, event| {
-        // Kill the daemon on exit. A background process that outlives its
-        // window is the kind of thing users find in Activity Monitor a
-        // week later and never trust again.
-        if let RunEvent::Exit = event {
+    app.run(|app, event| match event {
+        /*
+         * Closing the window is not quitting.
+         *
+         * This used to be the whole story: the last window closed, the process
+         * exited, and `RunEvent::Exit` below killed the daemon -- because a
+         * background process that outlives its window is the kind of thing
+         * users find in Activity Monitor a week later and never trust again.
+         *
+         * That reasoning still holds and the kill below still happens. What
+         * changed is what counts as the window being gone. A process that
+         * silently outlives its window is untrustworthy; a tray icon is not
+         * silent. It is a visible, clickable statement that the app is still
+         * there, with `Quit` one click away -- which is the difference between
+         * a background process and a hidden one. Scheduled routines are the
+         * reason it is worth making: a 7am sweep that does not run because a
+         * laptop lid closed at midnight is a promise the app was not keeping.
+         *
+         * `code` is `Some` only for a programmatic exit -- our own `Quit`, or
+         * the updater restarting the app. Those are never refused. A `None`
+         * code is the user closing the last window, and that is what the tray
+         * is for.
+         */
+        RunEvent::ExitRequested { code, api, .. }
+            if code.is_none() && !QUITTING.load(Ordering::SeqCst) =>
+        {
+            api.prevent_exit();
+        }
+
+        /*
+         * Stop the daemon we started -- and only the one we started.
+         *
+         * `spawn_daemon` records `None` when it attached to a daemon somebody
+         * else is running (`pnpm daemon` in development). Killing that one
+         * would take down a process this app does not own, so `take()` on a
+         * `None` does nothing, which is exactly right.
+         */
+        RunEvent::Exit => {
             if let Some(state) = app.try_state::<DaemonProcess>() {
                 if let Ok(mut guard) = state.0.lock() {
-                    if let Some(mut child) = guard.take() {
-                        let _ = child.kill();
-                        let _ = child.wait();
+                    if let Some(child) = guard.take() {
+                        stop_daemon(child);
                     }
                 }
             }
         }
+
+        /*
+         * Clicking the dock icon on macOS, with the window hidden.
+         *
+         * `applicationShouldHandleReopen` is the only signal for it, and
+         * without this the dock icon of a running app does nothing at all --
+         * the one macOS-specific way the tray change would otherwise make the
+         * app feel broken rather than better.
+         */
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } => show_main_window(app),
+
+        _ => {}
     });
 }

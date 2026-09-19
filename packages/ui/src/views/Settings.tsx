@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatUsd } from '@harness/core';
 import { applyTheme, readTheme, useActions, useAppState, type ThemeChoice } from '../state/app.js';
 import { Check, Refresh, Spinner } from '../components/Icon.js';
+import { ProviderPanel } from '../components/ProviderPanel.js';
 import { hasUpdateChannel, runUpdate, type UpdateState } from '../lib/platform.js';
 import './views.css';
 
@@ -241,35 +242,19 @@ export function Settings(): JSX.Element {
           </p>
         </section>
 
-        <section className="sect">
-          <h2 className="sect__title">Engine</h2>
-          <table className="args">
-            <tbody>
-              <tr>
-                <th scope="row">engine</th>
-                <td className="args__plain">{state.engine || 'unknown'}</td>
-              </tr>
-              <tr>
-                <th scope="row">signed in</th>
-                <td className="args__plain">
-                  {state.auth?.authenticated ? 'yes' : 'no'}
-                  {state.auth?.method ? ` · ${state.auth.method}` : ''}
-                </td>
-              </tr>
-              {state.auth?.detail ? (
-                <tr>
-                  <th scope="row">detail</th>
-                  <td className="args__plain">{state.auth.detail}</td>
-                </tr>
-              ) : null}
-              <tr>
-                <th scope="row">daemon</th>
-                <td className="args__plain">{actions.transport.status()}</td>
-              </tr>
-            </tbody>
-          </table>
+        {/*
+          * The engine used to be four read-only rows here, which meant the one
+          * decision that determines who bills you for this product was the
+          * only thing on this page you could not change. It is a control now.
+          */}
+        <ProviderPanel />
 
-          <h3 className="sect__sub">Models</h3>
+        <section className="sect">
+          <h2 className="sect__title">Models</h2>
+          <p className="hint hint--strong">
+            What the engine above accepts. It is re-read every time the engine changes, so a list
+            that looks wrong usually means the switch did not take.
+          </p>
           <div className="table-scroll">
             <table className="table table--dense">
               <thead>
@@ -344,6 +329,10 @@ export function Settings(): JSX.Element {
                 <td className="args__plain">
                   {storage?.remote ? 'over the network' : 'this machine only'}
                 </td>
+              </tr>
+              <tr>
+                <th scope="row">daemon</th>
+                <td className="args__plain">{actions.transport.status()}</td>
               </tr>
             </tbody>
           </table>

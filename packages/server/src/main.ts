@@ -11,6 +11,8 @@ import { Scheduler } from './routines.js';
 import type { RpcDeps } from './rpc.js';
 import { startWsServer } from './wsServer.js';
 import { openFileVault } from './vault.js';
+import { readProviderSettings, resolveProvider } from './providers.js';
+import { RuntimeHost } from './runtimeHost.js';
 import { seedIfEmpty } from './seed.js';
 
 /**
@@ -66,13 +68,34 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const bus = new EventBus();
   const connectors = new ConnectorManager(store, vault);
 
-  const runtime = createRuntime(config.engine, {
-    persistDir: config.sessionDir,
-    clientName: config.product.id,
-    // Only the Lobstack adapter reads these; the others ignore them.
-    apiKey: config.lobstackApiKey,
-    baseUrl: config.lobstackBaseUrl,
-  });
+  /*
+   * The engine comes from three places in a fixed order — an explicit flag or
+   * env var, then the stored provider setting, then the shipped default. See
+   * providers.ts for why the stored setting cannot outrank the flag.
+   *
+   * It is wrapped in a RuntimeHost so Settings can change it later without
+   * restarting this process. The daemon is a child of the window; restarting it
+   * to act on a dropdown would drop the socket and every live session with it.
+   */
+  const providerSettings = readProviderSettings(config.providerFile);
+  const resolved = resolveProvider(
+    providerSettings,
+    vault,
+    config.engineOverride,
+    config.lobstackApiKey,
+    config.lobstackBaseUrl,
+  );
+
+  const runtime = new RuntimeHost(
+    createRuntime(resolved.engine, {
+      persistDir: config.sessionDir,
+      clientName: config.product.id,
+      // Each adapter reads only what it understands and ignores the rest.
+      apiKey: resolved.apiKey,
+      baseUrl: resolved.baseUrl,
+      vendor: resolved.vendor,
+    }),
+  );
 
   let ready = false;
 

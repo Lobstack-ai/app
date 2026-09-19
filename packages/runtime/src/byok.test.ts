@@ -1,0 +1,709 @@
+import { describe, expect, it } from 'vitest';
+
+import { createByokRuntime } from './byok.js';
+import type { LocalToolSpec, RuntimeEvent, StartSessionSpec, UsageDelta } from '@harness/core';
+
+/**
+ * The BYOK adapter's failure modes, and they are not the Gateway's.
+ *
+ * Three of them are translation: the Messages API is a genuinely different wire
+ * format, and every one of `system` at the top level, `max_tokens` being
+ * mandatory, and tools being flat is a 400 the moment it is got wrong — at the
+ * user's first message, on the user's own bill. The fourth is the one that
+ * cannot be caught by a 400 at all: a BYOK cost that claims to be metered. We
+ * never see this vendor's receipt, so a `metered` basis here is a number the
+ * Spend view would present as a charge while the real invoice says something
+ * else.
+ *
+ * Everything here drives a fake `fetch`, so no test touches the network.
+ */
+
+/* ------------------------------------------------------------------ */
+/* Stream builders                                                     */
+/* ------------------------------------------------------------------ */
+
+/** An SSE body, optionally sliced at `cut` bytes to force chunk boundaries. */
+function sseBody(lines: string[], cut?: number): ReadableStream<Uint8Array> {
+  const bytes = new TextEncoder().encode(lines.join(''));
+  const chunks: Uint8Array[] = [];
+  const size = cut ?? bytes.length;
+  for (let i = 0; i < bytes.length; i += size) chunks.push(bytes.slice(i, i + size));
+  return new ReadableStream({
+    start(controller) {
+      for (const c of chunks) controller.enqueue(c);
+      controller.close();
+    },
+  });
+}
+
+/** Chat Completions: plain `data:` frames terminated by `[DONE]`. */
+function openAiStream(frames: unknown[]): ReadableStream<Uint8Array> {
+  return sseBody([...frames.map((f) => `data: ${JSON.stringify(f)}\n\n`), 'data: [DONE]\n\n']);
+}
+
+/**
+ * Messages API: a named `event:` line above each `data:` line.
+ *
+ * Written the way the vendor actually writes it, including the event names the
+ * parser deliberately ignores — the payload's own `type` is what the adapter
+ * reads, and this is the test that proves the extra lines do no harm.
+ */
+function anthropicStream(frames: { type: string; [k: string]: unknown }[]): ReadableStream<Uint8Array> {
+  return sseBody(frames.map((f) => `event: ${f.type}\ndata: ${JSON.stringify(f)}\n\n`));
+}
+
+function textFrame(content: string) {
+  return { choices: [{ delta: { content } }] };
+}
+
+const OPENAI_USAGE = {
+  choices: [],
+  usage: { prompt_tokens: 100, completion_tokens: 20 },
+  model: 'gpt-5.4',
+};
+
+/** The smallest complete Anthropic message: one text block, both usage halves. */
+function anthropicTextTurn(text: string, model = 'claude-sonnet-5') {
+  return anthropicStream([
+    { type: 'message_start', message: { model, usage: { input_tokens: 100, output_tokens: 0 } } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 20 } },
+    { type: 'message_stop' },
+  ]);
+}
+
+function okStream(body: ReadableStream<Uint8Array>): Response {
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
+
+const SPEC = (tools: LocalToolSpec[] = [], model = 'claude-sonnet-5'): StartSessionSpec => ({
+  threadId: 'th_1',
+  botId: 'bot_1',
+  systemPrompt: 'You are a bot.',
+  model,
+  mcpServers: [],
+  localTools: tools,
+});
+
+function collect(session: { on: (h: (e: RuntimeEvent) => void) => () => void }): RuntimeEvent[] {
+  const events: RuntimeEvent[] = [];
+  session.on((e) => events.push(e));
+  return events;
+}
+
+function usageOf(events: RuntimeEvent[]): UsageDelta {
+  const usage = events.find((e) => e.type === 'usage');
+  if (usage?.type !== 'usage') throw new Error('the turn emitted no usage event');
+  return usage.usage;
+}
+
+const READ_TOOL: LocalToolSpec = {
+  name: 'get_time',
+  description: 'read the clock',
+  parameters: { type: 'object', properties: { zone: { type: 'string' } } },
+  readOnly: true,
+  handler: async () => '12:00',
+};
+
+/* ------------------------------------------------------------------ */
+
+describe('the BYOK adapter, Anthropic wire', () => {
+  it('sends system at the top level, a max_tokens, and flat tools', async () => {
+    // Every one of these is a 400 if it is wrong, and the 400 arrives at the
+    // user's first message rather than at startup.
+    let sent = '';
+    let url = '';
+    let headers: Record<string, string> = {};
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async (u, init) => {
+        url = String(u);
+        sent = String((init as RequestInit).body);
+        headers = (init as { headers: Record<string, string> }).headers;
+        return okStream(anthropicTextTurn('hello'));
+      },
+    });
+
+    const s = await rt.startSession(SPEC([READ_TOOL]));
+    await s.send('hi');
+
+    expect(url).toBe('https://api.anthropic.com/v1/messages');
+    expect(headers['x-api-key']).toBe('sk-ant-test');
+    expect(headers['anthropic-version']).toBe('2023-06-01');
+    expect(headers['content-type']).toBe('application/json');
+    // No Bearer: that is the other vendor's scheme and this one ignores it.
+    expect(headers.Authorization).toBeUndefined();
+
+    const body = JSON.parse(sent) as {
+      system?: unknown;
+      max_tokens?: unknown;
+      messages?: { role: string; content: unknown }[];
+      tools?: { name?: string; description?: string; input_schema?: unknown; function?: unknown }[];
+    };
+
+    expect(body.system).toBe('You are a bot.');
+    expect(typeof body.max_tokens).toBe('number');
+    // And the system prompt is NOT also a message, which the API rejects.
+    expect((body.messages ?? []).some((m) => m.role === 'system')).toBe(false);
+    expect(body.messages).toEqual([{ role: 'user', content: [{ type: 'text', text: 'hi' }] }]);
+
+    const tool = body.tools?.[0];
+    expect(tool?.name).toBe('get_time');
+    expect(tool?.description).toBe('read the clock');
+    expect(tool?.input_schema).toEqual({ type: 'object', properties: { zone: { type: 'string' } } });
+    // Flat: no `{type:'function', function:{...}}` envelope anywhere.
+    expect(tool?.function).toBeUndefined();
+  });
+
+  it('assembles a tool call from partial_json fragments', async () => {
+    // `input_json_delta` fragments are arbitrary slices of a JSON document and
+    // are individually unparseable. Parsing before `content_block_stop` fails
+    // on every call that took more than one frame, which is all of them.
+    let round = 0;
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async () => {
+        round += 1;
+        if (round > 1) return okStream(anthropicTextTurn('it is 12:00'));
+        return okStream(
+          anthropicStream([
+            {
+              type: 'message_start',
+              message: { model: 'claude-sonnet-5', usage: { input_tokens: 10, output_tokens: 0 } },
+            },
+            {
+              type: 'content_block_start',
+              index: 0,
+              content_block: { type: 'tool_use', id: 'toolu_1', name: 'get_time', input: {} },
+            },
+            { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"zo' } },
+            { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: 'ne":"U' } },
+            { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: 'TC"}' } },
+            { type: 'content_block_stop', index: 0 },
+            { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } },
+            { type: 'message_stop' },
+          ]),
+        );
+      },
+    });
+
+    const s = await rt.startSession(SPEC([READ_TOOL]));
+    const events = collect(s);
+    await s.send('what time is it');
+
+    const start = events.find((e) => e.type === 'tool_start');
+    expect(start?.type === 'tool_start' && start.toolCallId).toBe('toolu_1');
+    expect(start?.type === 'tool_start' && start.tool).toBe('get_time');
+    expect(start?.type === 'tool_start' && start.args).toEqual({ zone: 'UTC' });
+
+    const end = events.find((e) => e.type === 'tool_end');
+    expect(end?.type === 'tool_end' && end.ok).toBe(true);
+    expect(events.find((e) => e.type === 'message')).toEqual({ type: 'message', text: 'it is 12:00' });
+    expect(round).toBe(2);
+  });
+
+  it('feeds tool results back as tool_result blocks on a user message', async () => {
+    // The Messages API has no `tool` role: results ride inside the NEXT user
+    // message, and results from calls the model issued together must share one
+    // message or the request is rejected.
+    const bodies: string[] = [];
+    let round = 0;
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async (_u, init) => {
+        bodies.push(String((init as RequestInit).body));
+        round += 1;
+        if (round > 1) return okStream(anthropicTextTurn('done'));
+        return okStream(
+          anthropicStream([
+            {
+              type: 'message_start',
+              message: { model: 'claude-sonnet-5', usage: { input_tokens: 10, output_tokens: 0 } },
+            },
+            {
+              type: 'content_block_start',
+              index: 0,
+              content_block: { type: 'tool_use', id: 'toolu_a', name: 'get_time', input: {} },
+            },
+            { type: 'content_block_stop', index: 0 },
+            {
+              type: 'content_block_start',
+              index: 1,
+              content_block: { type: 'tool_use', id: 'toolu_b', name: 'get_time', input: {} },
+            },
+            { type: 'content_block_stop', index: 1 },
+            { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } },
+            { type: 'message_stop' },
+          ]),
+        );
+      },
+    });
+
+    const s = await rt.startSession(SPEC([READ_TOOL]));
+    await s.send('twice please');
+
+    const second = JSON.parse(bodies[1] ?? '{}') as {
+      messages: { role: string; content: { type: string; tool_use_id?: string; content?: string }[] }[];
+    };
+    const last = second.messages[second.messages.length - 1];
+    expect(last?.role).toBe('user');
+    // Both results, one message. Two user messages is the failure this pins.
+    expect(last?.content.map((b) => b.type)).toEqual(['tool_result', 'tool_result']);
+    expect(last?.content.map((b) => b.tool_use_id)).toEqual(['toolu_a', 'toolu_b']);
+    expect(last?.content[0]?.content).toBe('12:00');
+
+    // A tool taking no arguments emits no input_json_delta, which is an empty
+    // string rather than `{}`; the assistant turn must still replay cleanly.
+    const assistant = second.messages.find((m) => m.role === 'assistant');
+    expect(assistant?.content.map((b) => b.type)).toEqual(['tool_use', 'tool_use']);
+  });
+
+  it('reads input tokens from message_start and output tokens from message_delta', async () => {
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async () =>
+        okStream(
+          anthropicStream([
+            {
+              type: 'message_start',
+              message: {
+                model: 'claude-sonnet-5',
+                usage: { input_tokens: 1_000_000, output_tokens: 0, cache_read_input_tokens: 400 },
+              },
+            },
+            { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } },
+            { type: 'content_block_stop', index: 0 },
+            { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1_000_000 } },
+            { type: 'message_stop' },
+          ]),
+        ),
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi');
+
+    const usage = usageOf(events);
+    expect(usage.tokensIn).toBe(1_000_000);
+    expect(usage.tokensOut).toBe(1_000_000);
+    // Anthropic counts cache reads separately from input_tokens, so both can be
+    // reported without pricing the same token twice.
+    expect(usage.tokensCached).toBe(400);
+    // 1M in at $2 + 1M out at $10 + 400 cached at $0.20/M.
+    expect(usage.costUsd).toBeCloseTo(12.00008, 6);
+  });
+
+  it('surfaces an error frame instead of a truncated answer', async () => {
+    // A stream that dies mid-message otherwise reads as the model's real reply.
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async () =>
+        okStream(
+          anthropicStream([
+            {
+              type: 'message_start',
+              message: { model: 'claude-sonnet-5', usage: { input_tokens: 5, output_tokens: 0 } },
+            },
+            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'half an ans' } },
+            { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } },
+          ]),
+        ),
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi');
+
+    const err = events.find((e) => e.type === 'error');
+    expect(err?.type === 'error' && err.message).toContain('Overloaded');
+    expect(events.some((e) => e.type === 'message')).toBe(false);
+  });
+});
+
+describe('the BYOK adapter, OpenAI-compatible wire', () => {
+  it('assembles indexed tool_calls fragments and posts to the chat endpoint', async () => {
+    const urls: string[] = [];
+    let round = 0;
+    const rt = createByokRuntime({
+      apiKey: 'sk-test',
+      vendor: 'openai',
+      fetchImpl: async (u) => {
+        urls.push(String(u));
+        round += 1;
+        if (round > 1) return okStream(openAiStream([textFrame('it is 12:00'), OPENAI_USAGE]));
+        return okStream(
+          openAiStream([
+            // Only the first fragment carries the id and the name; the
+            // arguments are spread across the rest, keyed by index alone.
+            { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', function: { name: 'get_time', arguments: '' } }] } }] },
+            { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '{"zo' } }] } }] },
+            { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'ne":"UTC"}' } }] } }] },
+            OPENAI_USAGE,
+          ]),
+        );
+      },
+    });
+
+    const s = await rt.startSession(SPEC([READ_TOOL], 'gpt-5.4'));
+    const events = collect(s);
+    await s.send('what time is it');
+
+    expect(urls[0]).toBe('https://api.openai.com/v1/chat/completions');
+    const start = events.find((e) => e.type === 'tool_start');
+    expect(start?.type === 'tool_start' && start.toolCallId).toBe('call_1');
+    expect(start?.type === 'tool_start' && start.args).toEqual({ zone: 'UTC' });
+    expect(events.find((e) => e.type === 'message')).toEqual({ type: 'message', text: 'it is 12:00' });
+  });
+
+  it('puts the system prompt in the messages array and asks for usage', async () => {
+    let sent = '';
+    let headers: Record<string, string> = {};
+    const rt = createByokRuntime({
+      apiKey: 'sk-test',
+      vendor: 'openai',
+      fetchImpl: async (_u, init) => {
+        sent = String((init as RequestInit).body);
+        headers = (init as { headers: Record<string, string> }).headers;
+        return okStream(openAiStream([textFrame('ok'), OPENAI_USAGE]));
+      },
+    });
+    const s = await rt.startSession(SPEC([READ_TOOL], 'gpt-5.4'));
+    await s.send('hi');
+
+    expect(headers.Authorization).toBe('Bearer sk-test');
+    const body = JSON.parse(sent) as {
+      messages: { role: string }[];
+      stream_options?: { include_usage?: boolean };
+      tools?: { type?: string; function?: { name?: string } }[];
+      max_tokens?: unknown;
+    };
+    expect(body.messages[0]?.role).toBe('system');
+    // Without include_usage a streamed response never reports tokens at all.
+    expect(body.stream_options?.include_usage).toBe(true);
+    // The envelope Anthropic must not get, and this vendor requires.
+    expect(body.tools?.[0]?.type).toBe('function');
+    expect(body.tools?.[0]?.function?.name).toBe('get_time');
+    // max_tokens is Anthropic's requirement, not this one's; sending a cap the
+    // user never asked for would truncate long answers.
+    expect(body.max_tokens).toBeUndefined();
+  });
+
+  it('honours a custom base URL, which is how every other compatible host is reached', async () => {
+    // Azure, OpenRouter, Together, Groq, Ollama, LM Studio: same code path.
+    let url = '';
+    const rt = createByokRuntime({
+      apiKey: 'sk-local',
+      vendor: 'openai',
+      baseUrl: 'http://127.0.0.1:11434/',
+      fetchImpl: async (u) => {
+        url = String(u);
+        return okStream(openAiStream([textFrame('ok'), OPENAI_USAGE]));
+      },
+    });
+    const s = await rt.startSession(SPEC([], 'gpt-5.4'));
+    await s.send('hi');
+    // Trailing slash trimmed, so the path is not doubled.
+    expect(url).toBe('http://127.0.0.1:11434/v1/chat/completions');
+  });
+
+  it('reassembles frames split across chunk boundaries', async () => {
+    const rt = createByokRuntime({
+      apiKey: 'sk-test',
+      vendor: 'openai',
+      fetchImpl: async () =>
+        okStream(
+          sseBody(
+            [
+              `data: ${JSON.stringify(textFrame('Hello'))}\n\n`,
+              `data: ${JSON.stringify(textFrame(' world'))}\n\n`,
+              `data: ${JSON.stringify(OPENAI_USAGE)}\n\n`,
+              'data: [DONE]\n\n',
+            ],
+            1,
+          ),
+        ),
+    });
+    const s = await rt.startSession(SPEC([], 'gpt-5.4'));
+    const events = collect(s);
+    await s.send('hi');
+    expect(events.find((e) => e.type === 'message')).toEqual({ type: 'message', text: 'Hello world' });
+  });
+});
+
+describe('what BYOK is allowed to say about money', () => {
+  /*
+   * The vendor bills the user directly and we never see the receipt. A
+   * `metered` basis is a claim that this number IS the charge, and here it can
+   * only ever be arithmetic over reported tokens. These two are the contract.
+   */
+  it('never reports a cost as metered, on either wire', async () => {
+    const anthropic = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async () => okStream(anthropicTextTurn('ok')),
+    });
+    const openai = createByokRuntime({
+      apiKey: 'sk-test',
+      vendor: 'openai',
+      fetchImpl: async () => okStream(openAiStream([textFrame('ok'), OPENAI_USAGE])),
+    });
+
+    for (const rt of [anthropic, openai]) {
+      const s = await rt.startSession(SPEC([], 'gpt-5.4'));
+      const events = collect(s);
+      await s.send('hi');
+      const usage = usageOf(events);
+      expect(usage.costBasis).not.toBe('metered');
+      expect(usage.costBasis).toBe('estimated');
+      // No baseline exists, so none may be claimed: `describeSaving` reads a
+      // present-but-unreasoned saving as a plan-ceiling comparison, which would
+      // be a statement about a number nobody computed.
+      expect(usage.savingsUsd ?? null).toBeNull();
+      expect(usage.baselineModel ?? null).toBeNull();
+      expect(usage.baselineReason ?? null).toBeNull();
+    }
+  });
+
+  it('reports a model the rate card has never heard of as unpriced, not as free', async () => {
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async () => okStream(anthropicTextTurn('ok', 'claude-opus-7-unreleased')),
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi');
+
+    const usage = usageOf(events);
+    expect(usage.model).toBe('claude-opus-7-unreleased');
+    expect(usage.costUsd).toBe(0);
+    // Zero is the right arithmetic for a running total and the wrong meaning on
+    // its own. The basis is what stops the UI printing "free".
+    expect(usage.costBasis).toBe('unpriced');
+  });
+});
+
+describe('BYOK credentials and models', () => {
+  it('maps a 401 to a rejected key, with the vendor\'s own words', async () => {
+    const asked: string[] = [];
+    const rt = createByokRuntime({
+      apiKey: 'sk-revoked',
+      vendor: 'openai',
+      fetchImpl: async (u) => {
+        asked.push(String(u));
+        return new Response(
+          JSON.stringify({ error: { message: 'Incorrect API key provided: sk-revo***' } }),
+          { status: 401 },
+        );
+      },
+    });
+
+    const status = await rt.auth();
+    expect(status.authenticated).toBe(false);
+    expect(status.method).toBe('none');
+    expect(status.detail).toContain('rejected');
+    expect(status.detail).toContain('Incorrect API key');
+    // It decided that by asking something that can say no.
+    expect(asked[0]).toBe('https://api.openai.com/v1/models');
+  });
+
+  it('blames the vendor, not the key, when the vendor is down', async () => {
+    const rt = createByokRuntime({
+      apiKey: 'sk-good',
+      vendor: 'anthropic',
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ error: { message: 'upstream unavailable' } }), { status: 503 }),
+    });
+    const status = await rt.auth();
+    expect(status.authenticated).toBe(false);
+    expect(status.detail).toContain('Could not reach');
+    expect(status.detail).not.toContain('rejected');
+  });
+
+  it('accepts a key the vendor answers for', async () => {
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-good',
+      vendor: 'anthropic',
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ data: [{ id: 'claude-sonnet-5', display_name: 'Claude Sonnet 5' }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    });
+    const status = await rt.auth();
+    expect(status.authenticated).toBe(true);
+    expect(status.method).toBe('byok');
+  });
+
+  it('reports a missing key through auth() instead of throwing', async () => {
+    const rt = createByokRuntime({ apiKey: '', vendor: 'anthropic', fetchImpl: async () => new Response(null) });
+    await expect(rt.start()).resolves.toBeUndefined();
+    const status = await rt.auth();
+    expect(status.authenticated).toBe(false);
+    expect(status.method).toBe('none');
+    // Actionable: it says where to get one.
+    expect(status.detail).toContain('ANTHROPIC_API_KEY');
+  });
+
+  it('offers the vendor\'s chat models, and falls back to the catalogue', async () => {
+    const listing = createByokRuntime({
+      apiKey: 'sk-test',
+      vendor: 'openai',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            data: [
+              { id: 'gpt-5.4' },
+              { id: 'text-embedding-3-large' },
+              { id: 'whisper-1' },
+              { id: 'some-future-chat-model' },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    });
+    const ids = (await listing.models()).map((m) => m.id);
+    expect(ids).toContain('gpt-5.4');
+    // A model released after this file was written must still show up.
+    expect(ids).toContain('some-future-chat-model');
+    // Things a chat runtime cannot call must not reach the picker.
+    expect(ids).not.toContain('text-embedding-3-large');
+    expect(ids).not.toContain('whisper-1');
+    // Priced from the bundled card where we have one, zero where we do not.
+    const known = (await listing.models()).find((m) => m.id === 'gpt-5.4');
+    expect(known?.inputUsdPerMTok).toBe(2.5);
+
+    // Offline, or a compatible server with no /v1/models at all: the Settings
+    // table and the Spend view still have to render something.
+    const offline = createByokRuntime({
+      apiKey: 'sk-test',
+      vendor: 'openai',
+      fetchImpl: async () => {
+        throw new Error('ECONNREFUSED');
+      },
+    });
+    expect((await offline.models()).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the BYOK tool loop', () => {
+  it('gates a write tool and does not run it until approved', async () => {
+    let ran = false;
+    const tool: LocalToolSpec = {
+      name: 'write_file',
+      description: 'writes',
+      parameters: { type: 'object', properties: {} },
+      readOnly: false,
+      handler: async () => {
+        ran = true;
+        return 'written';
+      },
+    };
+
+    let round = 0;
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async () => {
+        round += 1;
+        if (round > 1) return okStream(anthropicTextTurn('done'));
+        return okStream(
+          anthropicStream([
+            {
+              type: 'message_start',
+              message: { model: 'claude-sonnet-5', usage: { input_tokens: 5, output_tokens: 0 } },
+            },
+            {
+              type: 'content_block_start',
+              index: 0,
+              content_block: { type: 'tool_use', id: 'toolu_w', name: 'write_file', input: {} },
+            },
+            { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"path":"a.txt"}' } },
+            { type: 'content_block_stop', index: 0 },
+            { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } },
+            { type: 'message_stop' },
+          ]),
+        );
+      },
+    });
+
+    const s = await rt.startSession(SPEC([tool]));
+    let requestId: string | null = null;
+    let args: unknown = null;
+    s.on((e) => {
+      if (e.type === 'permission') {
+        requestId = e.ask.requestId;
+        args = e.ask.args;
+      }
+    });
+
+    const turn = s.send('write a.txt');
+    await new Promise((r) => setTimeout(r, 10));
+    expect(requestId).not.toBeNull();
+    expect(ran).toBe(false);
+
+    s.decide(requestId as unknown as string, { decision: 'approve_once' });
+    await turn;
+
+    expect(ran).toBe(true);
+    // The ask carries its own arguments so the card never has to guess which
+    // open call they belonged to.
+    expect(args).toEqual({ path: 'a.txt' });
+  });
+
+  it('stops a runaway tool loop rather than spending the user\'s own money forever', async () => {
+    const tool: LocalToolSpec = {
+      name: 'spin',
+      description: 'never satisfies',
+      parameters: { type: 'object', properties: {} },
+      readOnly: true,
+      handler: async () => 'again',
+    };
+    let rounds = 0;
+    const rt = createByokRuntime({
+      apiKey: 'sk-test',
+      vendor: 'openai',
+      maxToolRounds: 3,
+      fetchImpl: async () => {
+        rounds += 1;
+        return okStream(
+          openAiStream([
+            { choices: [{ delta: { tool_calls: [{ index: 0, id: `c${rounds}`, function: { name: 'spin', arguments: '{}' } }] } }] },
+            OPENAI_USAGE,
+          ]),
+        );
+      },
+    });
+    const s = await rt.startSession(SPEC([tool], 'gpt-5.4'));
+    const events = collect(s);
+    await s.send('go');
+
+    expect(rounds).toBe(3);
+    const err = events.find((e) => e.type === 'error');
+    expect(err?.type === 'error' && err.message).toContain('3 tool rounds');
+  });
+
+  it('surfaces the vendor\'s message when the request itself is refused', async () => {
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ error: { type: 'invalid_request_error', message: 'max_tokens: field required' } }),
+          { status: 400 },
+        ),
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi');
+
+    const err = events.find((e) => e.type === 'error');
+    expect(err?.type === 'error' && err.message).toContain('max_tokens: field required');
+  });
+});

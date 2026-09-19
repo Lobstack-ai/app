@@ -4,6 +4,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
+import type { RuntimeEngine } from '@harness/core';
+
 /**
  * Product identity is read from product.config.json at the repo root and
  * carried to the client in the bootstrap payload. It is the only place a name
@@ -106,8 +108,20 @@ export interface ServerConfig {
   sessionDir: string;
   host: string;
   port: number;
-  engine: 'copilot' | 'lobstack' | 'mock';
-  /** Lobstack Gateway credentials. Only read when engine is 'lobstack'. */
+  /**
+   * The engine to fall back to when nothing is stored and nothing was asked
+   * for. Not necessarily the engine that runs — see `engineOverride`.
+   */
+  engine: RuntimeEngine;
+  /**
+   * The engine a flag or environment variable demanded, or null when neither
+   * did. Non-null means the stored provider setting is ignored and the UI's
+   * picker is inert, which the UI is told so it can say so.
+   */
+  engineOverride: RuntimeEngine | null;
+  /** Where the provider choice is stored. Secrets go in the vault, not here. */
+  providerFile: string;
+  /** Legacy Gateway credential flags. Still honoured; no longer the only way. */
   lobstackApiKey: string;
   lobstackBaseUrl: string;
   /** Where the agent is allowed to treat files as its working directory. */
@@ -214,11 +228,35 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
    * against the mock has quietly started spending money.
    */
   const engineRaw = pick('engine', 'HARNESS_ENGINE', 'copilot');
-  if (engineRaw !== 'copilot' && engineRaw !== 'lobstack' && engineRaw !== 'mock') {
+  if (
+    engineRaw !== 'copilot' &&
+    engineRaw !== 'lobstack' &&
+    engineRaw !== 'byok' &&
+    engineRaw !== 'mock'
+  ) {
     throw new Error(
-      `Unknown engine "${engineRaw}". Use --engine=copilot, --engine=lobstack or --engine=mock.`,
+      `Unknown engine "${engineRaw}". ` +
+        'Use --engine=copilot, --engine=lobstack, --engine=byok or --engine=mock.',
     );
   }
+
+  /*
+   * Whether anyone actually ASKED for that engine, as opposed to getting the
+   * fallback above.
+   *
+   * The engine is a stored setting now (see providers.ts), and a stored setting
+   * has to sit somewhere in the precedence order. It sits below an explicit
+   * flag or environment variable and above the shipped default — which is the
+   * only arrangement that works, because every test, script and CI path in this
+   * repo passes `--engine=mock` and `pnpm verify` asserts that they do. If a
+   * settings file could outrank that, a developer's saved provider choice would
+   * silently redirect the test suite at a paid engine.
+   *
+   * `pick` cannot answer this: its fallback is indistinguishable from someone
+   * typing the fallback. So the raw sources are read again, unmerged.
+   */
+  const engineAsked = flags.get('engine') ?? process.env.HARNESS_ENGINE ?? null;
+  const engineOverride = engineAsked ? engineRaw : null;
 
   /*
    * The Gateway key is read but never required here.
@@ -228,7 +266,7 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
    * itself follows. `auth()` reports it; `main.ts` carries on regardless.
    */
   const lobstackApiKey = pick('lobstack-key', 'LOBSTACK_API_KEY', '');
-  const lobstackBaseUrl = pick('lobstack-url', 'LOBSTACK_BASE_URL', 'https://lobstack.ai');
+  const lobstackBaseUrl = pick('lobstack-url', 'LOBSTACK_BASE_URL', '');
 
   mkdirSync(dataDir, { recursive: true });
   const sessionDir = join(dataDir, 'sessions');
@@ -245,6 +283,8 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
     host,
     port: Number(pick('port', 'HARNESS_PORT', '8787')),
     engine: engineRaw,
+    engineOverride,
+    providerFile: join(dataDir, 'provider.json'),
     lobstackApiKey,
     lobstackBaseUrl,
     workDir,

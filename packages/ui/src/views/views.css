@@ -1471,6 +1471,17 @@
   color: var(--warn);
 }
 
+/* The same quote when the news is good: the provider panel shows what the
+   engine said whether or not it is a complaint, and a warm block for "signed
+   in as dan@northwind.com" would read as a problem. */
+.gate__said--ok {
+  background: var(--surface-sunken);
+}
+
+.gate__said--ok .gate__said-label {
+  color: var(--text-faint);
+}
+
 .gate__said-text {
   font-family: var(--font-mono);
   font-size: var(--t-sm);

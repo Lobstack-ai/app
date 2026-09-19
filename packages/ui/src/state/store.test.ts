@@ -316,3 +316,36 @@ describe('notices', () => {
     }
   });
 });
+
+describe('provider.changed', () => {
+  /*
+   * A second window is connected to the same daemon. When the engine moves
+   * under it, both halves have to move together: the engine name alone would
+   * leave the sign-in gate giving the old engine's instructions, and the auth
+   * alone would leave Settings naming an engine that is no longer running.
+   */
+  it('moves the engine and the credential verdict together', () => {
+    const store = new Store();
+    store.set({ engine: 'copilot', auth: { authenticated: true, method: 'copilot', detail: 'ok' } });
+
+    const detail = 'No API key for the Lobstack Gateway.';
+    store.handle('provider.changed', {
+      engine: 'lobstack',
+      auth: { authenticated: false, method: 'none', detail },
+    });
+
+    const after = store.getSnapshot();
+    expect(after.engine).toBe('lobstack');
+    expect(after.auth?.authenticated).toBe(false);
+    expect(after.auth?.detail).toBe(detail);
+  });
+
+  it('leaves the stored view alone -- the event does not carry it', () => {
+    const store = new Store();
+    store.handle('provider.changed', {
+      engine: 'byok',
+      auth: { authenticated: true, method: 'byok', detail: 'OpenAI, key ••••9zzz' },
+    });
+    expect(store.getSnapshot().provider).toBeNull();
+  });
+});

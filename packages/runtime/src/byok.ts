@@ -1,0 +1,1208 @@
+/**
+ * The bring-your-own-key adapter.
+ *
+ * The third engine, and the only one with no seller in the middle. `copilot`
+ * spends a GitHub subscription; `lobstack` spends a Lobstack org's balance and
+ * is metered by it. This one takes a key the user minted at a model vendor and
+ * talks to that vendor directly, so the request never touches our infrastructure
+ * and neither does the charge.
+ *
+ * WHAT THAT COSTS US, AND WHY IT IS STILL WORTH HAVING
+ *
+ * We never see a receipt. The vendor bills the user on their own invoice, at
+ * whatever rate their account is on, and nothing in this process can observe
+ * that number. So every figure this adapter reports is arithmetic over the
+ * tokens the vendor admitted to and a rate card bundled in `@harness/core` —
+ * which is to say `estimated` at best and `unpriced` when the model is not in
+ * that card. A BYOK usage event may never be `metered`; see `priceTurn`.
+ *
+ * What it buys is the person who already pays Anthropic or OpenAI and is not
+ * going to route their traffic through a third party to try a desktop app.
+ *
+ * TWO WIRE FORMATS, ONE ADAPTER
+ *
+ * `vendor: 'openai'` is Chat Completions, which is the lingua franca: with a
+ * custom `baseUrl` the same code path reaches Azure, OpenRouter, Together,
+ * Groq, Fireworks, a local Ollama or an LM Studio server. Nothing below is
+ * specific to OpenAI the company, which is why it is spelled "OpenAI-compatible"
+ * throughout.
+ *
+ * `vendor: 'anthropic'` is the Messages API, natively. There is a
+ * compatibility shim on the vendor's side that would have let this file pretend
+ * everything is Chat Completions, and it was not used: that shim is a lossy
+ * translation maintained by someone else, and the things it loses — the cache
+ * token split, the real stop reason, the streaming tool-input format — are
+ * exactly the things this adapter has to report honestly. Translating both
+ * directions here is fifty lines and keeps the cost line truthful.
+ *
+ * Both paths normalise onto the same `RuntimeEvent` stream, so nothing above
+ * `AgentRuntime` can tell which one ran.
+ */
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { McpPool, type McpTool } from './mcp.js';
+import {
+  describeError,
+  freshState,
+  kindFor,
+  parseState,
+  prettyArgs,
+  safeFileName,
+  sseEvents,
+  toWireTools,
+  unavailableNote,
+  type PendingAskState,
+  type SessionState as WireSessionState,
+  type StreamChoiceDelta,
+  type WireToolCall,
+} from './wire.js';
+import {
+  MODEL_CATALOG,
+  estimateCostUsd,
+  findModel,
+  newId,
+  type AgentRuntime,
+  type ApprovalKind,
+  type AuthStatus,
+  type CostBasis,
+  type LocalToolSpec,
+  type ModelDescriptor,
+  type PermissionAsk,
+  type PermissionDecision,
+  type RuntimeEvent,
+  type RuntimeEventHandler,
+  type RuntimeSession,
+  type StartSessionSpec,
+} from '@harness/core';
+
+/* ------------------------------------------------------------------ */
+/* Options                                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Which wire format to speak. This is not "which company" — `openai` plus a
+ * `baseUrl` is how every OpenAI-compatible endpoint is reached.
+ */
+export type ByokVendor = 'openai' | 'anthropic';
+
+export interface ByokRuntimeOptions {
+  /** The user's own key. Falls back to BYOK_API_KEY, then the vendor's own variable. */
+  apiKey?: string;
+  /** Wire format. Defaults to BYOK_VENDOR, then `openai`. */
+  vendor?: ByokVendor;
+  /** Empty means the vendor default. Set it for Azure, OpenRouter, Ollama, LM Studio. */
+  baseUrl?: string;
+  /** Where session transcripts are kept, so a thread survives a restart. */
+  persistDir?: string;
+  clientName?: string;
+  /** Stop a runaway loop. Each round trip is one model call, on the user's bill. */
+  maxToolRounds?: number;
+  /** Test seam. */
+  fetchImpl?: typeof fetch;
+}
+
+const VENDOR_BASE_URL: Record<ByokVendor, string> = {
+  openai: 'https://api.openai.com',
+  anthropic: 'https://api.anthropic.com',
+};
+
+const DEFAULT_CLIENT_NAME = 'lob-bot';
+const DEFAULT_MAX_TOOL_ROUNDS = 12;
+
+/**
+ * The version of the Messages API this file was written against.
+ *
+ * Anthropic pins breaking changes behind this header rather than a URL path, so
+ * omitting it is not "latest" — it is a 400. Bumping it is a deliberate act that
+ * means re-reading the stream handling below.
+ */
+const ANTHROPIC_VERSION = '2023-06-01';
+
+/**
+ * `max_tokens` is required on every Messages request, and there is no "as many
+ * as the model will give" value to send.
+ *
+ * 8192 is chosen to be larger than any answer a chat turn in this product
+ * actually produces while still being inside the output ceiling of every
+ * current Claude model, including the smaller ones. A number picked to match
+ * one model's ceiling would 400 the day someone selects a different model; a
+ * number picked small would silently truncate a long answer, which is the worse
+ * failure because it looks like the model stopping rather than us cutting it off.
+ */
+const ANTHROPIC_MAX_TOKENS = 8192;
+
+/* ------------------------------------------------------------------ */
+/* The transcript                                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * One turn of the conversation, in neither vendor's shape.
+ *
+ * Kept engine-neutral and translated at the edge because the two formats
+ * disagree about the parts that matter: Chat Completions carries a tool result
+ * as its own `tool` role, the Messages API carries it as a block inside the
+ * *user's* next message, and a transcript stored in either shape cannot be
+ * replayed to the other. Storing the meaning rather than the encoding also
+ * means a user who switches vendor mid-thread keeps their history.
+ *
+ * The system prompt is deliberately NOT in here: Anthropic takes it as a
+ * top-level field, and a `role: 'system'` entry in the messages array is a 400.
+ * It is rebuilt from the newest spec on every session instead.
+ */
+type ByokMessage =
+  | { role: 'user'; content: string }
+  | { role: 'assistant'; content: string | null; toolCalls?: WireToolCall[] }
+  | { role: 'tool'; toolCallId: string; content: string };
+
+type SessionState = WireSessionState<ByokMessage>;
+
+/* ------------------------------------------------------------------ */
+/* OpenAI-compatible wire                                              */
+/* ------------------------------------------------------------------ */
+
+type OpenAiMessage =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string | null; tool_calls?: WireToolCall[] }
+  | { role: 'tool'; tool_call_id: string; content: string };
+
+function toOpenAiMessages(system: string, messages: ByokMessage[]): OpenAiMessage[] {
+  return [
+    { role: 'system', content: system },
+    ...messages.map((m): OpenAiMessage => {
+      if (m.role === 'user') return { role: 'user', content: m.content };
+      if (m.role === 'tool') return { role: 'tool', tool_call_id: m.toolCallId, content: m.content };
+      return {
+        role: 'assistant',
+        content: m.content,
+        ...(m.toolCalls && m.toolCalls.length > 0 ? { tool_calls: m.toolCalls } : {}),
+      };
+    }),
+  ];
+}
+
+/* ------------------------------------------------------------------ */
+/* Anthropic Messages wire                                             */
+/* ------------------------------------------------------------------ */
+
+type AnthropicBlock =
+  | { type: 'text'; text: string }
+  | { type: 'tool_use'; id: string; name: string; input: unknown }
+  | { type: 'tool_result'; tool_use_id: string; content: string };
+
+interface AnthropicMessage {
+  role: 'user' | 'assistant';
+  content: AnthropicBlock[];
+}
+
+/** Arguments that did not survive the stream are sent as `{}` rather than as a crash. */
+function toolInput(raw: string): unknown {
+  try {
+    return JSON.parse(raw || '{}');
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The transcript in Messages-API shape.
+ *
+ * The one non-obvious rule is the grouping. Tool results are not their own role
+ * here — they are `tool_result` blocks in a `user` message — and when the model
+ * issued two calls in one turn, both results must come back in a SINGLE user
+ * message. Emitting one user message per result is accepted by nothing: the API
+ * rejects an assistant turn whose `tool_use` blocks are not all answered by the
+ * message directly after it. Since this adapter runs parallel tool calls by
+ * design (two calls the model issued together get approved together), that case
+ * is the normal one, not the edge.
+ *
+ * An assistant turn that produced neither text nor a tool call is dropped
+ * rather than sent as an empty block list, which is also a 400 and carries no
+ * information worth preserving.
+ */
+function toAnthropicMessages(messages: ByokMessage[]): AnthropicMessage[] {
+  const out: AnthropicMessage[] = [];
+  let results: AnthropicBlock[] = [];
+
+  const flushResults = (): void => {
+    if (results.length === 0) return;
+    out.push({ role: 'user', content: results });
+    results = [];
+  };
+
+  for (const m of messages) {
+    if (m.role === 'tool') {
+      results.push({ type: 'tool_result', tool_use_id: m.toolCallId, content: m.content });
+      continue;
+    }
+    flushResults();
+
+    if (m.role === 'user') {
+      out.push({ role: 'user', content: [{ type: 'text', text: m.content }] });
+      continue;
+    }
+
+    const blocks: AnthropicBlock[] = [];
+    if (m.content) blocks.push({ type: 'text', text: m.content });
+    for (const call of m.toolCalls ?? []) {
+      blocks.push({
+        type: 'tool_use',
+        id: call.id,
+        name: call.function.name,
+        input: toolInput(call.function.arguments),
+      });
+    }
+    if (blocks.length > 0) out.push({ role: 'assistant', content: blocks });
+  }
+
+  flushResults();
+  return out;
+}
+
+/**
+ * Tools, flat.
+ *
+ * The Messages API takes `{name, description, input_schema}` directly, with no
+ * `{type: 'function', function: {...}}` envelope around it. Sending the
+ * Chat Completions shape here is accepted by no version of the API and fails
+ * with a schema error that names a field the reader never wrote.
+ */
+function toAnthropicTools(local: LocalToolSpec[], mcp: McpTool[]): unknown[] {
+  return [
+    ...local.map((t) => ({
+      name: t.name,
+      description: t.description,
+      input_schema: t.parameters ?? { type: 'object', properties: {} },
+    })),
+    ...mcp.map((t) => ({
+      // Namespaced for the same reason as the OpenAI path: two connectors may
+      // both expose `search`, and a collision routes one server's call to the other.
+      name: t.wireName,
+      description: t.description,
+      input_schema: t.parameters,
+    })),
+  ];
+}
+
+/* ------------------------------------------------------------------ */
+/* Cost                                                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * What this turn cost, and how much that figure can be trusted.
+ *
+ * BYOK NEVER PRODUCES `metered`, and no future edit to this function may make
+ * it. `metered` means the seller's own charge for this exact request, and the
+ * seller here is a vendor billing the user directly on an account we cannot
+ * read, at a rate we do not know. The best that is available is our arithmetic
+ * over the tokens the vendor reported and the bundled rate card — `estimated` —
+ * and when the model is not in that card there is no honest number at all, so
+ * it is `unpriced` with a zero that the UI is required to read as "missing"
+ * rather than "free".
+ *
+ * For the same reason no `savingsUsd`, `baselineModel` or `baselineReason` is
+ * ever emitted by this adapter: a saving is a subtraction, there is nothing here
+ * to subtract from, and an absent reason is read downstream by `describeSaving`
+ * as an unnamed comparison — which would be a claim about a baseline nobody
+ * computed. Leaving the fields off is the only correct answer.
+ */
+function priceTurn(
+  model: string,
+  tokensIn: number,
+  tokensOut: number,
+  tokensCached: number,
+): { costUsd: number; basis: CostBasis } {
+  if (!findModel(model)) return { costUsd: 0, basis: 'unpriced' };
+  return {
+    costUsd: estimateCostUsd(model, tokensIn, tokensOut, tokensCached),
+    basis: 'estimated',
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* HTTP                                                                */
+/* ------------------------------------------------------------------ */
+
+interface Endpoint {
+  vendor: ByokVendor;
+  baseUrl: string;
+  apiKey: string;
+  clientName: string;
+}
+
+/**
+ * Headers for one vendor.
+ *
+ * Unlike the Gateway adapter, nothing here re-attaches a credential across a
+ * redirect. That trick is only ever defensible when you own both hostnames; a
+ * user's OpenAI or Anthropic key being replayed to wherever a redirect points
+ * is the single worst thing this file could do, so redirects are left to
+ * `fetch`, which drops the credential on a host change exactly as it should.
+ */
+function headersFor(e: Endpoint, body: boolean): Record<string, string> {
+  const headers: Record<string, string> =
+    e.vendor === 'anthropic'
+      ? { 'x-api-key': e.apiKey, 'anthropic-version': ANTHROPIC_VERSION }
+      : { Authorization: `Bearer ${e.apiKey}` };
+  headers['user-agent'] = e.clientName;
+  if (body) headers['content-type'] = 'application/json';
+  return headers;
+}
+
+function completionsUrl(e: Endpoint): string {
+  return e.vendor === 'anthropic' ? `${e.baseUrl}/v1/messages` : `${e.baseUrl}/v1/chat/completions`;
+}
+
+/** Both vendors list models at the same path, and both require the key to do it. */
+function modelsUrl(e: Endpoint): string {
+  return `${e.baseUrl}/v1/models`;
+}
+
+/**
+ * The error a vendor sent, in words.
+ *
+ * OpenAI and Anthropic happen to agree on `{error: {message}}`, and an
+ * OpenAI-compatible proxy that does not is read as text rather than being
+ * reported as an empty string — "HTTP 500" with nothing after it is the message
+ * that sends people to the wrong support desk.
+ */
+async function vendorError(res: Response): Promise<string> {
+  let detail = '';
+  try {
+    const body = (await res.json()) as { error?: { message?: string } | string };
+    const err = body?.error;
+    detail = typeof err === 'string' ? err : (err?.message ?? '');
+  } catch {
+    detail = await res.text().catch(() => '');
+  }
+  return detail || `HTTP ${res.status}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* The session                                                         */
+/* ------------------------------------------------------------------ */
+
+interface TurnResult {
+  text: string;
+  toolCalls: WireToolCall[];
+  model: string;
+  tokensIn: number;
+  tokensOut: number;
+  tokensCached: number;
+}
+
+class ByokSession implements RuntimeSession {
+  readonly sessionId: string;
+
+  private readonly handlers = new Set<RuntimeEventHandler>();
+  private readonly pendingDecisions = new Map<string, (d: PermissionDecision) => void>();
+  private readonly system: string;
+  private replay: RuntimeEvent[] = [];
+  private delivered = false;
+  private queue: Promise<void> = Promise.resolve();
+  private cancelled = false;
+  private closed = false;
+  private controller: AbortController | null = null;
+
+  constructor(
+    private readonly state: SessionState,
+    private readonly spec: StartSessionSpec,
+    private readonly endpoint: Endpoint,
+    private readonly maxToolRounds: number,
+    private readonly f: typeof fetch,
+    private readonly persist: (s: SessionState) => void,
+    private readonly mcp: McpPool,
+  ) {
+    this.sessionId = state.sessionId;
+    this.state.model = spec.model;
+    this.state.threadId = spec.threadId;
+    this.state.botId = spec.botId;
+
+    // Rebuilt from the newest spec every time, so a bot whose instructions
+    // changed takes effect on resume rather than replaying the prompt it was
+    // created with. Only connector FAILURES are mentioned: one that started
+    // needs no comment, its tools are simply there.
+    const failed = mcp.status().filter((s) => !s.connected);
+    this.system =
+      failed.length > 0 ? `${spec.systemPrompt}\n\n${unavailableNote(failed)}` : spec.systemPrompt;
+
+    // Re-offer anything this session died holding, ahead of any new send.
+    if (state.pending.length > 0) {
+      this.queue = Promise.all(state.pending.map((p) => this.reoffer(p))).then(
+        () => undefined,
+        () => undefined,
+      );
+    }
+  }
+
+  on(handler: RuntimeEventHandler): () => void {
+    this.handlers.add(handler);
+    if (!this.delivered) {
+      this.delivered = true;
+      const buffered = this.replay;
+      this.replay = [];
+      for (const e of buffered) {
+        try {
+          handler(e);
+        } catch {
+          /* a broken subscriber must not take the session down */
+        }
+      }
+    }
+    return () => {
+      this.handlers.delete(handler);
+    };
+  }
+
+  send(prompt: string): Promise<void> {
+    const run = this.queue.then(() => this.runTurn(prompt));
+    this.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  decide(requestId: string, decision: PermissionDecision): void {
+    const resolve = this.pendingDecisions.get(requestId);
+    if (!resolve) return;
+    this.pendingDecisions.delete(requestId);
+    resolve(decision);
+  }
+
+  async interrupt(): Promise<void> {
+    this.cancelled = true;
+    this.controller?.abort();
+    this.releasePending();
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    this.cancelled = true;
+    this.controller?.abort();
+    this.releasePending();
+    this.handlers.clear();
+    this.persist(this.state);
+    // Every connector is a child process or an open socket. Not closing these
+    // is how a workspace ends the day with thirty orphaned `npx` processes.
+    await this.mcp.close();
+  }
+
+  /* -------------------------------------------------------------- */
+
+  private releasePending(): void {
+    for (const [id, resolve] of [...this.pendingDecisions]) {
+      this.pendingDecisions.delete(id);
+      resolve({ decision: 'no_user' });
+    }
+  }
+
+  private emit(event: RuntimeEvent): void {
+    if (!this.delivered) {
+      if (this.replay.length < 200) this.replay.push(event);
+      return;
+    }
+    for (const h of [...this.handlers]) {
+      try {
+        h(event);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  private save(): void {
+    this.state.updatedAt = new Date().toISOString();
+    this.persist(this.state);
+  }
+
+  /**
+   * One user turn: model call, tools, model call, until it stops asking.
+   *
+   * Every iteration is a billable request on somebody's personal account, which
+   * is why `maxToolRounds` is not optional. A model looping on a failing tool
+   * against a Gateway shows up in a Console someone reads; against a BYOK key it
+   * shows up on a credit card statement at the end of the month.
+   */
+  private async runTurn(prompt: string): Promise<void> {
+    if (this.closed) return;
+    this.cancelled = false;
+    this.state.turns += 1;
+    this.state.messages.push({ role: 'user', content: prompt });
+    this.save();
+
+    try {
+      for (let round = 0; round < this.maxToolRounds; round += 1) {
+        const result = await this.callModel();
+        if (this.cancelled) return this.finishEarly();
+
+        if (result.toolCalls.length === 0) {
+          this.state.messages.push({ role: 'assistant', content: result.text });
+          this.emit({ type: 'message', text: result.text });
+          this.save();
+          this.emit({ type: 'idle' });
+          return;
+        }
+
+        this.state.messages.push({
+          role: 'assistant',
+          content: result.text || null,
+          toolCalls: result.toolCalls,
+        });
+        this.save();
+
+        // In parallel, deliberately: two calls the model issued together should
+        // be approved together, not one after the other. That is also the case
+        // the approval card's own `args` field exists for.
+        await Promise.all(result.toolCalls.map((c) => this.runToolCall(c)));
+        if (this.cancelled) return this.finishEarly();
+      }
+
+      this.emit({
+        type: 'error',
+        message: `Stopped after ${this.maxToolRounds} tool rounds without a final answer.`,
+      });
+    } catch (err) {
+      if (this.cancelled) return this.finishEarly();
+      this.emit({ type: 'error', message: describeError(err) });
+    }
+  }
+
+  private async finishEarly(): Promise<void> {
+    this.save();
+    this.emit({ type: 'idle' });
+  }
+
+  /** Approval gate, execution, and the tool result the next round reads. */
+  private async runToolCall(call: WireToolCall): Promise<void> {
+    const name = call.function.name;
+    const local = this.spec.localTools.find((t) => t.name === name);
+    const remote = local ? undefined : this.mcp.find(name);
+    const { parsed, detail } = prettyArgs(call.function.arguments);
+
+    this.emit({
+      type: 'tool_start',
+      toolCallId: call.id,
+      server: remote ? remote.server : 'local',
+      tool: remote ? remote.tool : name,
+      args: parsed,
+    });
+
+    // Read-only-ness comes from whoever owns the tool: the harness for a local
+    // one, the server's own annotation for a connector. Neither is inferred
+    // from the name, and an unannotated connector tool counts as a write.
+    const readOnly = local ? local.readOnly : (remote?.readOnly ?? false);
+    const kind: ApprovalKind = remote ? 'mcp' : kindFor(local);
+    const needsAsk = !readOnly && !this.state.sessionApprovals.includes(kind);
+
+    if (needsAsk) {
+      const ask: PermissionAsk = {
+        requestId: newId('apr'),
+        kind,
+        intention: remote ? `Run ${remote.tool} on ${remote.server}` : `Run ${name}`,
+        target: remote ? remote.tool : name,
+        detail,
+        readOnly,
+        canRememberForSession: true,
+        server: remote?.server ?? null,
+        args: parsed,
+      };
+      // Written before it is emitted, and synchronously: a process killed
+      // between the two would otherwise lose an approval the user can still see
+      // on screen, and resume would never re-offer it.
+      this.state.pending = [...this.state.pending, { ask, call }];
+      this.save();
+
+      const decision = await this.park(ask);
+      const cleared = this.settle(ask, decision);
+      if (!cleared) {
+        this.pushToolResult(call, 'Denied by the user.');
+        this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: 'denied' });
+        return;
+      }
+    }
+
+    if (remote) {
+      // The pool never throws: a connector failing mid-turn is a result the
+      // model can read and route around, not the end of the conversation.
+      const { ok, text } = await this.mcp.call(name, parsed);
+      this.pushToolResult(call, text);
+      this.emit({
+        type: 'tool_end',
+        toolCallId: call.id,
+        ok,
+        result: text,
+        ...(ok ? {} : { error: text }),
+      });
+      return;
+    }
+
+    if (!local) {
+      const msg = `No tool named ${name} is available.`;
+      this.pushToolResult(call, msg);
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: msg });
+      return;
+    }
+
+    try {
+      const out = await local.handler(parsed);
+      const text = typeof out === 'string' ? out : JSON.stringify(out ?? null);
+      this.pushToolResult(call, text);
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: true, result: out });
+    } catch (err) {
+      const msg = describeError(err);
+      this.pushToolResult(call, `Error: ${msg}`);
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: msg });
+    }
+  }
+
+  private pushToolResult(call: WireToolCall, content: string): void {
+    this.state.messages.push({ role: 'tool', toolCallId: call.id, content });
+    this.save();
+  }
+
+  private park(ask: PermissionAsk): Promise<PermissionDecision> {
+    return new Promise<PermissionDecision>((resolve) => {
+      this.pendingDecisions.set(ask.requestId, resolve);
+      this.emit({ type: 'permission', ask });
+    });
+  }
+
+  /** Clear the stored ask, honour "remember", and say whether to proceed. */
+  private settle(ask: PermissionAsk, decision: PermissionDecision): boolean {
+    this.state.pending = this.state.pending.filter((p) => p.ask.requestId !== ask.requestId);
+    if (
+      decision.decision === 'approve_for_session' &&
+      !this.state.sessionApprovals.includes(ask.kind)
+    ) {
+      this.state.sessionApprovals.push(ask.kind);
+    }
+    this.save();
+    return decision.decision === 'approve_once' || decision.decision === 'approve_for_session';
+  }
+
+  /** A call this session died holding: replay its start, re-offer the same id. */
+  private async reoffer(p: PendingAskState): Promise<void> {
+    const { parsed } = prettyArgs(p.call.function.arguments);
+    this.emit({
+      type: 'tool_start',
+      toolCallId: p.call.id,
+      server: 'local',
+      tool: p.call.function.name,
+      args: parsed,
+    });
+    const decision = await this.park(p.ask);
+    if (this.closed) return;
+    const cleared = this.settle(p.ask, decision);
+    const spec = this.spec.localTools.find((t) => t.name === p.call.function.name);
+
+    if (!cleared || !spec) {
+      this.pushToolResult(p.call, cleared ? 'Tool unavailable.' : 'Denied by the user.');
+      this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: 'denied' });
+    } else {
+      try {
+        const out = await spec.handler(parsed);
+        this.pushToolResult(p.call, typeof out === 'string' ? out : JSON.stringify(out ?? null));
+        this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: true, result: out });
+      } catch (err) {
+        this.pushToolResult(p.call, `Error: ${describeError(err)}`);
+        this.emit({
+          type: 'tool_end',
+          toolCallId: p.call.id,
+          ok: false,
+          result: null,
+          error: describeError(err),
+        });
+      }
+    }
+
+    // Finish the turn the crash interrupted: the model still owes an answer.
+    try {
+      const result = await this.callModel();
+      this.state.messages.push({ role: 'assistant', content: result.text });
+      this.emit({ type: 'message', text: result.text });
+      this.save();
+      this.emit({ type: 'idle' });
+    } catch (err) {
+      this.emit({ type: 'error', message: describeError(err) });
+    }
+  }
+
+  /* -------------------------------------------------------------- */
+
+  /** One streamed model call, in whichever wire format this runtime speaks. */
+  private async callModel(): Promise<{ text: string; toolCalls: WireToolCall[] }> {
+    const started = Date.now();
+    this.controller = new AbortController();
+    const anthropic = this.endpoint.vendor === 'anthropic';
+
+    const res = await this.f(completionsUrl(this.endpoint), {
+      method: 'POST',
+      headers: headersFor(this.endpoint, true),
+      body: JSON.stringify(anthropic ? this.anthropicBody() : this.openAiBody()),
+      signal: this.controller.signal,
+    });
+
+    if (!res.ok || !res.body) throw new Error(await vendorError(res));
+
+    const result = anthropic
+      ? await this.readAnthropicStream(res.body)
+      : await this.readOpenAiStream(res.body);
+
+    const priced = priceTurn(result.model, result.tokensIn, result.tokensOut, result.tokensCached);
+    this.emit({
+      type: 'usage',
+      usage: {
+        model: result.model,
+        tokensIn: result.tokensIn,
+        tokensOut: result.tokensOut,
+        tokensCached: result.tokensCached,
+        costUsd: priced.costUsd,
+        costBasis: priced.basis,
+        // No savingsUsd, no baseline. See priceTurn: there is no receipt and no
+        // baseline here, and an omitted field is the only honest form of that.
+        latencyMs: Date.now() - started,
+      },
+    });
+
+    return { text: result.text, toolCalls: result.toolCalls };
+  }
+
+  private openAiBody(): Record<string, unknown> {
+    const body: Record<string, unknown> = {
+      model: this.state.model,
+      messages: toOpenAiMessages(this.system, this.state.messages),
+      stream: true,
+      // Without this the trailing usage frame never arrives on a streamed
+      // response, and every turn reports zero tokens at zero cost.
+      stream_options: { include_usage: true },
+    };
+    const tools = toWireTools(this.spec.localTools, this.mcp.tools());
+    if (tools.length > 0) body.tools = tools;
+    return body;
+  }
+
+  private anthropicBody(): Record<string, unknown> {
+    const body: Record<string, unknown> = {
+      model: this.state.model,
+      // Top-level, not a message. See ByokMessage.
+      system: this.system,
+      max_tokens: ANTHROPIC_MAX_TOKENS,
+      messages: toAnthropicMessages(this.state.messages),
+      stream: true,
+    };
+    const tools = toAnthropicTools(this.spec.localTools, this.mcp.tools());
+    if (tools.length > 0) body.tools = tools;
+    return body;
+  }
+
+  /** Chat Completions: text deltas, plus tool calls assembled from indexed fragments. */
+  private async readOpenAiStream(body: ReadableStream<Uint8Array>): Promise<TurnResult> {
+    let text = '';
+    const calls = new Map<number, WireToolCall>();
+    let model = this.state.model;
+    let tokensIn = 0;
+    let tokensOut = 0;
+
+    for await (const event of sseEvents(body)) {
+      if (event === '[DONE]') break;
+      let frame: {
+        choices?: { delta?: StreamChoiceDelta }[];
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+        model?: string;
+      };
+      try {
+        frame = JSON.parse(event);
+      } catch {
+        continue; // A partial frame is not worth killing a turn over.
+      }
+      if (frame.model) model = frame.model;
+      if (frame.usage) {
+        tokensIn = frame.usage.prompt_tokens ?? 0;
+        tokensOut = frame.usage.completion_tokens ?? 0;
+      }
+
+      const delta = frame.choices?.[0]?.delta;
+      if (!delta) continue;
+
+      if (typeof delta.content === 'string' && delta.content.length > 0) {
+        text += delta.content;
+        this.emit({ type: 'text_delta', text: delta.content });
+      }
+
+      // Tool calls arrive in fragments keyed by index, with the name in the
+      // first and the arguments spread across many. Keying on the index rather
+      // than on the id matters: only the first fragment carries an id.
+      for (const tc of delta.tool_calls ?? []) {
+        const existing = calls.get(tc.index) ?? {
+          id: tc.id ?? newId('tc'),
+          type: 'function' as const,
+          function: { name: '', arguments: '' },
+        };
+        if (tc.id) existing.id = tc.id;
+        if (tc.function?.name) existing.function.name = tc.function.name;
+        if (tc.function?.arguments) existing.function.arguments += tc.function.arguments;
+        calls.set(tc.index, existing);
+      }
+    }
+
+    return {
+      text,
+      toolCalls: [...calls.values()],
+      model,
+      tokensIn,
+      tokensOut,
+      // Chat Completions reports `prompt_tokens` INCLUSIVE of any cache read,
+      // so splitting it out here would price the same token twice. Reporting
+      // zero cached charges every input token at the fresh rate, which makes
+      // the estimate run high rather than under — the safe direction to be
+      // wrong in when the number sits next to a real invoice.
+      tokensCached: 0,
+    };
+  }
+
+  /**
+   * The Messages API: named events carrying a block-structured message.
+   *
+   * The shape worth spelling out is `input_json_delta`. A tool call's arguments
+   * do not arrive as JSON — they arrive as `partial_json`, arbitrary string
+   * slices of a JSON document that are individually unparseable. They must be
+   * concatenated across every delta for that block index and parsed only once
+   * `content_block_stop` says the block is whole. Parsing early gets a syntax
+   * error on every call that took more than one frame, which is all of them.
+   *
+   * Usage is split across two frames by design: `message_start` knows the input
+   * count before generation begins, and only `message_delta` at the end knows
+   * how many tokens came out.
+   */
+  private async readAnthropicStream(body: ReadableStream<Uint8Array>): Promise<TurnResult> {
+    let text = '';
+    const open = new Map<number, { id: string; name: string; json: string }>();
+    const calls: WireToolCall[] = [];
+    let model = this.state.model;
+    let tokensIn = 0;
+    let tokensOut = 0;
+    let tokensCached = 0;
+
+    for await (const event of sseEvents(body)) {
+      let frame: {
+        type?: string;
+        index?: number;
+        message?: {
+          model?: string;
+          usage?: {
+            input_tokens?: number;
+            output_tokens?: number;
+            cache_read_input_tokens?: number;
+          };
+        };
+        content_block?: { type?: string; id?: string; name?: string };
+        delta?: { type?: string; text?: string; partial_json?: string };
+        usage?: { output_tokens?: number };
+        error?: { message?: string };
+      };
+      try {
+        frame = JSON.parse(event);
+      } catch {
+        continue;
+      }
+
+      switch (frame.type) {
+        case 'message_start': {
+          if (frame.message?.model) model = frame.message.model;
+          tokensIn = frame.message?.usage?.input_tokens ?? 0;
+          // Anthropic reports cache reads SEPARATELY from `input_tokens`, so
+          // unlike the Chat Completions path these two can both be counted
+          // without pricing anything twice.
+          tokensCached = frame.message?.usage?.cache_read_input_tokens ?? 0;
+          tokensOut = frame.message?.usage?.output_tokens ?? 0;
+          break;
+        }
+        case 'content_block_start': {
+          if (frame.content_block?.type === 'tool_use') {
+            open.set(frame.index ?? 0, {
+              id: frame.content_block.id ?? newId('tc'),
+              name: frame.content_block.name ?? '',
+              json: '',
+            });
+          }
+          break;
+        }
+        case 'content_block_delta': {
+          const d = frame.delta;
+          if (d?.type === 'text_delta' && typeof d.text === 'string' && d.text.length > 0) {
+            text += d.text;
+            this.emit({ type: 'text_delta', text: d.text });
+          } else if (d?.type === 'input_json_delta' && typeof d.partial_json === 'string') {
+            const block = open.get(frame.index ?? 0);
+            if (block) block.json += d.partial_json;
+          }
+          break;
+        }
+        case 'content_block_stop': {
+          const index = frame.index ?? 0;
+          const block = open.get(index);
+          if (block) {
+            open.delete(index);
+            calls.push({
+              id: block.id,
+              type: 'function',
+              // A tool taking no arguments emits no `input_json_delta` at all,
+              // which is an empty string and not valid JSON.
+              function: { name: block.name, arguments: block.json || '{}' },
+            });
+          }
+          break;
+        }
+        case 'message_delta': {
+          if (typeof frame.usage?.output_tokens === 'number') tokensOut = frame.usage.output_tokens;
+          break;
+        }
+        case 'error': {
+          // An error frame ends the stream mid-message. Surfacing it is the
+          // difference between "the model failed" and a silently truncated
+          // answer the user reads as the model's actual reply.
+          throw new Error(frame.error?.message ?? 'the model ended the stream with an error');
+        }
+        default:
+          break;
+      }
+    }
+
+    // Any block still open never got its `content_block_stop`, so its arguments
+    // are a truncated JSON document. Running a tool on half its arguments is
+    // worse than not running it, so these are dropped rather than repaired.
+    open.clear();
+
+    return { text, toolCalls: calls, model, tokensIn, tokensOut, tokensCached };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Models                                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Ids a vendor's listing returns that no chat runtime can call.
+ *
+ * `/v1/models` on a real OpenAI account is every model the account can reach,
+ * which includes embeddings, speech, transcription, moderation and image
+ * models. Putting those in the model picker means somebody eventually selects
+ * `whisper-1` for a bot and finds out at the first message, which is the worst
+ * possible moment to learn it.
+ *
+ * Matched on a prefix, and anything unrecognised is KEPT: a chat model released
+ * tomorrow must appear the day it ships, and a stray non-chat row in the table
+ * is a much cheaper mistake than a chat model nobody can select.
+ */
+const NON_CHAT_PREFIXES = [
+  'text-embedding',
+  'text-moderation',
+  'omni-moderation',
+  'whisper',
+  'tts-',
+  'dall-e',
+  'gpt-image',
+  'babbage-',
+  'davinci-',
+];
+
+function isChatModel(id: string): boolean {
+  return !NON_CHAT_PREFIXES.some((p) => id.startsWith(p));
+}
+
+/** One entry of either vendor's `/v1/models`. Anthropic adds `display_name`. */
+interface VendorModel {
+  id: string;
+  display_name?: string;
+}
+
+/**
+ * What the vendor will serve, priced from the bundled card where we can.
+ *
+ * Neither vendor publishes prices on this endpoint, so unlike the Gateway there
+ * is no seller to ask and the local catalogue is the only rate card there is. A
+ * model we cannot price is still offered, at zero, rather than hidden — an
+ * unpriced model is a reporting gap, not a reason to refuse the model — and the
+ * `unpriced` basis on its usage events is what stops the Spend view calling it
+ * free.
+ */
+function toDescriptors(models: VendorModel[]): ModelDescriptor[] {
+  return models
+    .filter((m) => typeof m.id === 'string' && isChatModel(m.id))
+    .map((m) => {
+      const known = findModel(m.id);
+      return {
+        id: m.id,
+        name: m.display_name ?? known?.name ?? m.id,
+        tier: known?.tier ?? 'balanced',
+        inputUsdPerMTok: known?.inputUsdPerMTok ?? 0,
+        outputUsdPerMTok: known?.outputUsdPerMTok ?? 0,
+        cachedInputUsdPerMTok: known?.cachedInputUsdPerMTok ?? 0,
+      };
+    });
+}
+
+/* ------------------------------------------------------------------ */
+/* The runtime                                                         */
+/* ------------------------------------------------------------------ */
+
+function resolveVendor(opts: ByokRuntimeOptions): ByokVendor {
+  if (opts.vendor) return opts.vendor;
+  return process.env.BYOK_VENDOR === 'anthropic' ? 'anthropic' : 'openai';
+}
+
+function resolveKey(opts: ByokRuntimeOptions, vendor: ByokVendor): string {
+  if (opts.apiKey) return opts.apiKey;
+  const vendorVar = vendor === 'anthropic' ? process.env.ANTHROPIC_API_KEY : process.env.OPENAI_API_KEY;
+  return process.env.BYOK_API_KEY ?? vendorVar ?? '';
+}
+
+export function createByokRuntime(opts: ByokRuntimeOptions = {}): AgentRuntime {
+  const vendor = resolveVendor(opts);
+  const endpoint: Endpoint = {
+    vendor,
+    // `||`, not `??`: an empty string in a config file means "the default", not
+    // "http:///v1/messages".
+    baseUrl: (opts.baseUrl || process.env.BYOK_BASE_URL || VENDOR_BASE_URL[vendor]).replace(/\/+$/, ''),
+    apiKey: resolveKey(opts, vendor),
+    clientName: opts.clientName ?? DEFAULT_CLIENT_NAME,
+  };
+  const maxToolRounds = opts.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
+  const f = opts.fetchImpl ?? fetch;
+  const dir = opts.persistDir;
+
+  function persist(state: SessionState): void {
+    if (!dir) return;
+    try {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, safeFileName(state.sessionId)), JSON.stringify(state, null, 2));
+    } catch {
+      // Losing resume is bad; taking the turn down with it is worse.
+    }
+  }
+
+  async function load(sessionId: string): Promise<SessionState | null> {
+    if (!dir) return null;
+    try {
+      return parseState<ByokMessage>(
+        await readFile(join(dir, safeFileName(sessionId)), 'utf8'),
+        sessionId,
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  async function listModels(): Promise<Response> {
+    return f(modelsUrl(endpoint), { method: 'GET', headers: headersFor(endpoint, false) });
+  }
+
+  return {
+    engine: 'byok',
+
+    // Nothing to connect to: the vendor is a request away and holds no session.
+    // Deliberately does NOT verify the key — a bad one must reach the sign-in
+    // screen through auth(), not stop the daemon from starting.
+    async start(): Promise<void> {},
+    async stop(): Promise<void> {},
+
+    /**
+     * Ask the vendor whether this key is real.
+     *
+     * A real request, not a length check on a string. The Gateway adapter
+     * learned this the expensive way — it once verified a key against a
+     * catalogue that answers 200 to anybody, so every non-empty string read as
+     * signed in and the failure surfaced mid-run. `/v1/models` is the right
+     * probe HERE for the opposite reason: at a direct vendor it is
+     * authenticated, it is free, and it returns nothing the user is billed for.
+     * A one-token completion would also work and would put a charge on somebody
+     * else's card every time the app starts.
+     *
+     * The three answers are kept apart on purpose. A rejected key and an
+     * unreachable vendor need different sentences from the user: "re-mint your
+     * key" is the wrong instruction when the vendor is the thing that is down.
+     */
+    async auth(): Promise<AuthStatus> {
+      if (!endpoint.apiKey) {
+        const where =
+          vendor === 'anthropic'
+            ? 'console.anthropic.com, then set ANTHROPIC_API_KEY'
+            : 'your provider\'s dashboard, then set OPENAI_API_KEY';
+        return {
+          authenticated: false,
+          method: 'none',
+          detail: `No API key for this engine. Create one at ${where} (or pass it in settings).`,
+        };
+      }
+      try {
+        const res = await listModels();
+        if (res.ok) {
+          return {
+            authenticated: true,
+            method: 'byok',
+            detail: `Using your own ${vendor} key at ${endpoint.baseUrl}. Usage is billed to you by the vendor, not metered here.`,
+          };
+        }
+        if (res.status === 401 || res.status === 403) {
+          return {
+            authenticated: false,
+            method: 'none',
+            detail: `The vendor rejected that key: ${await vendorError(res)}`,
+          };
+        }
+        return {
+          authenticated: false,
+          method: 'none',
+          detail: `Could not reach ${endpoint.baseUrl} to check the key: ${await vendorError(res)}`,
+        };
+      } catch (err) {
+        // A DNS failure, a refused connection, a proxy in the way. The text is
+        // the error's own, because a guess at which of those it was is worse
+        // than the message the network already produced.
+        return { authenticated: false, method: 'none', detail: describeError(err) };
+      }
+    },
+
+    /**
+     * Degrades to the bundled catalogue, on purpose.
+     *
+     * Same rule as the Copilot adapter: offline, unauthenticated, or pointed at
+     * a custom base URL that does not implement `/v1/models` at all — several
+     * OpenAI-compatible servers do not — the Settings model table and the Spend
+     * view still have to render something. A static six-model list is a worse
+     * answer than the vendor's own and a far better one than an empty screen.
+     */
+    async models(): Promise<ModelDescriptor[]> {
+      try {
+        const res = await listModels();
+        if (!res.ok) return MODEL_CATALOG;
+        const body = (await res.json()) as { data?: VendorModel[] };
+        const mapped = toDescriptors(body.data ?? []);
+        return mapped.length > 0 ? mapped : MODEL_CATALOG;
+      } catch {
+        return MODEL_CATALOG;
+      }
+    },
+
+    async startSession(spec: StartSessionSpec): Promise<RuntimeSession> {
+      // Prefixed like the other engines', and not a harness domain id: the
+      // session id belongs to the engine, and IdPrefix is the product's
+      // vocabulary.
+      const state = freshState<ByokMessage>(`byok_${newId('run').slice(4)}`, spec);
+      persist(state);
+      // Per session, not per runtime: a connector subprocess holds the
+      // credentials of whoever opened the thread, and two bots must not share one.
+      const mcp = await McpPool.connect(spec.mcpServers);
+      return new ByokSession(state, spec, endpoint, maxToolRounds, f, persist, mcp);
+    },
+
+    async resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
+      const state = (await load(sessionId)) ?? freshState<ByokMessage>(sessionId, spec);
+      const mcp = await McpPool.connect(spec.mcpServers);
+      return new ByokSession(state, spec, endpoint, maxToolRounds, f, persist, mcp);
+    },
+  };
+}

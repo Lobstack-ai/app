@@ -43,7 +43,22 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { McpPool, type McpTool } from './mcp.js';
+import { McpPool } from './mcp.js';
+import {
+  describeError,
+  freshState,
+  kindFor,
+  parseState,
+  prettyArgs,
+  safeFileName,
+  sseEvents,
+  toWireTools,
+  unavailableNote,
+  type PendingAskState,
+  type SessionState as WireSessionState,
+  type StreamChoiceDelta,
+  type WireToolCall,
+} from './wire.js';
 import {
   MODEL_CATALOG,
   newId,
@@ -52,7 +67,6 @@ import {
   type BaselineReason,
   type CostBasis,
   type AuthStatus,
-  type LocalToolSpec,
   type ModelDescriptor,
   type PermissionAsk,
   type PermissionDecision,
@@ -83,15 +97,6 @@ export interface LobstackRuntimeOptions {
 const DEFAULT_BASE_URL = 'https://lobstack.ai';
 const DEFAULT_CLIENT_NAME = 'lob-bot';
 const DEFAULT_MAX_TOOL_ROUNDS = 12;
-
-/** Appended when a connector this session wanted could not be reached. */
-function unavailableNote(failed: { name: string; error?: string }[]): string {
-  const list = failed.map((f) => `${f.name} (${f.error ?? 'unavailable'})`).join('; ');
-  return (
-    `Note: these connectors did not start and their tools cannot be called: ${list}. ` +
-    'Say so plainly if a request needs one of them rather than guessing at the answer.'
-  );
-}
 
 /* ------------------------------------------------------------------ */
 /* HTTP                                                                */
@@ -145,25 +150,10 @@ function hostsShareSite(a: string, b: string): boolean {
 /* Wire types                                                          */
 /* ------------------------------------------------------------------ */
 
-interface WireToolCall {
-  id: string;
-  type: 'function';
-  function: { name: string; arguments: string };
-}
-
 type WireMessage =
   | { role: 'system' | 'user'; content: string }
   | { role: 'assistant'; content: string | null; tool_calls?: WireToolCall[] }
   | { role: 'tool'; tool_call_id: string; content: string };
-
-interface StreamChoiceDelta {
-  content?: string | null;
-  tool_calls?: {
-    index: number;
-    id?: string;
-    function?: { name?: string; arguments?: string };
-  }[];
-}
 
 /**
  * The Lobstack extension on the trailing usage frame.
@@ -318,112 +308,11 @@ class RateCard {
 /* Persisted state                                                     */
 /* ------------------------------------------------------------------ */
 
-interface PendingAskState {
-  ask: PermissionAsk;
-  call: WireToolCall;
-}
-
-interface SessionState {
-  sessionId: string;
-  threadId: string;
-  botId: string;
-  model: string;
-  /** The full transcript, in the shape the Gateway wants it back. */
-  messages: WireMessage[];
-  sessionApprovals: ApprovalKind[];
-  pending: PendingAskState[];
-  turns: number;
-  updatedAt: string;
-}
-
-function freshState(sessionId: string, spec: StartSessionSpec): SessionState {
-  return {
-    sessionId,
-    threadId: spec.threadId,
-    botId: spec.botId,
-    model: spec.model,
-    messages: [],
-    sessionApprovals: [],
-    pending: [],
-    turns: 0,
-    updatedAt: new Date().toISOString(),
-  };
-}
-
-/** A file on disk is untrusted input, even one we wrote. */
-function parseState(raw: string, sessionId: string): SessionState | null {
-  try {
-    const v = JSON.parse(raw) as Partial<SessionState>;
-    if (!v || typeof v !== 'object') return null;
-    return {
-      sessionId,
-      threadId: typeof v.threadId === 'string' ? v.threadId : '',
-      botId: typeof v.botId === 'string' ? v.botId : '',
-      model: typeof v.model === 'string' ? v.model : 'auto',
-      messages: Array.isArray(v.messages) ? (v.messages as WireMessage[]) : [],
-      sessionApprovals: Array.isArray(v.sessionApprovals)
-        ? (v.sessionApprovals.filter((k) => typeof k === 'string') as ApprovalKind[])
-        : [],
-      pending: Array.isArray(v.pending) ? (v.pending as PendingAskState[]) : [],
-      turns: typeof v.turns === 'number' ? v.turns : 0,
-      updatedAt: typeof v.updatedAt === 'string' ? v.updatedAt : new Date().toISOString(),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function safeFileName(sessionId: string): string {
-  return `${sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`;
-}
-
-/* ------------------------------------------------------------------ */
-/* Tools and approvals                                                 */
-/* ------------------------------------------------------------------ */
-
-function toWireTools(local: LocalToolSpec[], mcp: McpTool[]): unknown[] {
-  return [
-    ...local.map((t) => ({
-      type: 'function',
-      function: {
-        name: t.name,
-        description: t.description,
-        parameters: t.parameters ?? { type: 'object', properties: {} },
-      },
-    })),
-    ...mcp.map((t) => ({
-      type: 'function',
-      function: {
-        // Namespaced: two connectors may both expose `search`, and a collision
-        // would silently route one server's call to the other.
-        name: t.wireName,
-        description: t.description,
-        parameters: t.parameters,
-      },
-    })),
-  ];
-}
-
 /**
- * Which approval a call needs.
- *
- * Taken from the tool's own `readOnly` flag, never inferred from its name — a
- * tool called `list_files` can still delete one, and that rule is the whole
- * reason this product exists. An unknown tool is treated as dangerous.
+ * The Gateway's transcript is a Chat Completions message list; everything else
+ * about a session on disk is the shared envelope in `wire.ts`.
  */
-function kindFor(tool: LocalToolSpec | undefined): ApprovalKind {
-  if (!tool) return 'other';
-  return tool.readOnly ? 'read' : 'custom_tool';
-}
-
-function prettyArgs(raw: string): { parsed: unknown; detail: string } {
-  try {
-    const parsed: unknown = JSON.parse(raw || '{}');
-    return { parsed, detail: JSON.stringify(parsed, null, 2) };
-  } catch {
-    return { parsed: null, detail: raw };
-  }
-}
+type SessionState = WireSessionState<WireMessage>;
 
 /* ------------------------------------------------------------------ */
 /* The session                                                         */
@@ -916,47 +805,8 @@ class LobstackSession implements RuntimeSession {
 }
 
 /* ------------------------------------------------------------------ */
-/* SSE                                                                 */
-/* ------------------------------------------------------------------ */
-
-/**
- * Yield `data:` payloads from an SSE body.
- *
- * Buffered across chunk boundaries on purpose: a network chunk lands wherever
- * TCP decides, and a boundary inside a JSON object silently drops tokens if you
- * parse per chunk. That is the bug the Gateway's own check script was written
- * for; the same one applies to whoever reads it.
- */
-async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
-  const decoder = new TextDecoder();
-  const reader = body.getReader();
-  let buffer = '';
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let nl = buffer.indexOf('\n');
-      while (nl !== -1) {
-        const line = buffer.slice(0, nl).trim();
-        buffer = buffer.slice(nl + 1);
-        if (line.startsWith('data:')) yield line.slice(5).trim();
-        nl = buffer.indexOf('\n');
-      }
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
-
-/* ------------------------------------------------------------------ */
 /* Errors                                                              */
 /* ------------------------------------------------------------------ */
-
-function describeError(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  return typeof err === 'string' ? err : JSON.stringify(err);
-}
 
 /** The Gateway's error shape, with its request id — which support will ask for. */
 async function gatewayError(res: Response): Promise<string> {
@@ -997,7 +847,7 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
   async function load(sessionId: string): Promise<SessionState | null> {
     if (!dir) return null;
     try {
-      return parseState(await readFile(join(dir, safeFileName(sessionId)), 'utf8'), sessionId);
+      return parseState<WireMessage>(await readFile(join(dir, safeFileName(sessionId)), 'utf8'), sessionId);
     } catch {
       return null;
     }
@@ -1135,7 +985,7 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
     async startSession(spec: StartSessionSpec): Promise<RuntimeSession> {
       // Prefixed like the mock's, and not a harness domain id: the session id
       // belongs to the engine, and IdPrefix is the vocabulary of the product.
-      const state = freshState(`lsk_${newId('run').slice(4)}`, spec);
+      const state = freshState<WireMessage>(`lsk_${newId('run').slice(4)}`, spec);
       persist(state);
       // Per session, not per runtime: a connector subprocess holds the
       // credentials of whoever opened the thread, and two bots must not share
@@ -1145,7 +995,7 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
     },
 
     async resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
-      const state = (await load(sessionId)) ?? freshState(sessionId, spec);
+      const state = (await load(sessionId)) ?? freshState<WireMessage>(sessionId, spec);
       const mcp = await McpPool.connect(spec.mcpServers);
       return new LobstackSession(state, spec, resolved, apiKey, f, persist, mcp, rates);
     },

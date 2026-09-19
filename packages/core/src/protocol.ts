@@ -112,6 +112,38 @@ export interface Bootstrap {
   };
 }
 
+/**
+ * Which engine this install talks to, and whether it has what it needs.
+ *
+ * Carries NO secret, ever. `keyHint` is the last four characters of a stored
+ * key and exists so a user can tell which key is in there; a client that could
+ * read a key back would make the vault pointless, since the window is the least
+ * protected place the key could be.
+ */
+export interface ProviderView {
+  /** The engine in force right now. */
+  engine: string;
+  /** The stored choice. Differs from `engine` when a flag overrode it. */
+  configured: 'copilot' | 'lobstack' | 'byok';
+  /**
+   * True when a launch flag or environment variable is dictating the engine.
+   * The picker is then inert and the UI must say why rather than accepting a
+   * change it cannot honour.
+   */
+  overridden: boolean;
+  lobstack: { baseUrl: string; hasKey: boolean; keyHint: string };
+  byok: { vendor: 'openai' | 'anthropic'; baseUrl: string; hasKey: boolean; keyHint: string };
+}
+
+/** The outcome of switching engines, or of testing a credential in place. */
+export interface ProviderResult {
+  provider: ProviderView;
+  /** The new engine's own account of itself. Rendered verbatim on failure. */
+  auth: AuthStatus;
+  /** Models the chosen engine accepts, so the client need not re-ask. */
+  models: ModelDescriptor[];
+}
+
 /** A thread with everything needed to render it. */
 export interface ThreadView {
   thread: Thread;
@@ -236,6 +268,23 @@ export interface MethodParams {
 
   'workspace.update': { patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd'>> };
   'spend.summary': Record<string, never>;
+
+  'provider.get': Record<string, never>;
+  /**
+   * Choose an engine and, optionally, set its credential.
+   *
+   * `apiKey` is write-only and optional: omitting it keeps whatever is stored,
+   * which is what lets a user switch back to a provider they configured last
+   * week without retyping the key. An empty string is the explicit "forget it".
+   */
+  'provider.set': {
+    engine: 'copilot' | 'lobstack' | 'byok';
+    apiKey?: string;
+    baseUrl?: string;
+    vendor?: 'openai' | 'anthropic';
+  };
+  /** Re-ask the current engine whether its credential works. Changes nothing. */
+  'provider.test': Record<string, never>;
 }
 
 export interface MethodResults {
@@ -295,6 +344,10 @@ export interface MethodResults {
   'routine.remove': { ok: true };
 
   'workspace.update': Workspace;
+
+  'provider.get': ProviderView;
+  'provider.set': ProviderResult;
+  'provider.test': ProviderResult;
   'spend.summary': SpendSummary;
 }
 
@@ -365,6 +418,17 @@ export interface EventPayloads {
   'bot.updated': { bot: Bot };
   'thread.updated': { thread: Thread };
   'artifact.created': { artifact: Artifact };
+
+  /**
+   * The engine changed under a connected client.
+   *
+   * Carried as an event rather than left to the RPC's own reply because a
+   * second window is also connected to this daemon and is now showing a
+   * provider that is no longer in force — and because the auth gate is a
+   * whole-app state, so every client has to re-render it, not just the one
+   * whose user clicked.
+   */
+  'provider.changed': { engine: string; auth: AuthStatus };
 
   /** Non-fatal, user-visible. Rendered as a toast. */
   'notice': { level: 'info' | 'warn' | 'error'; message: string };

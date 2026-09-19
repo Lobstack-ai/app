@@ -422,6 +422,36 @@ export class Orchestrator {
     await live.session.close().catch(() => undefined);
   }
 
+  /**
+   * How many runs this process currently has in flight.
+   *
+   * Not the same question as `store.runs.active()`, which counts `running` and
+   * `awaiting_approval` — the two states that survive a restart and are
+   * therefore the only ones worth persisting as "active". A run is `queued` for
+   * the moment between being created and `execute` picking it up, which is
+   * brief, in-process, and invisible to that query. Brief is not zero: a
+   * provider swap landing in that window would tear down the engine a run is
+   * about to ask for. The map knows, so the map is asked.
+   */
+  get inFlight(): number {
+    return this.runs.size;
+  }
+
+  /**
+   * Release every live session, without touching runs.
+   *
+   * Distinct from `shutdown()`, which also fails in-flight runs and latches
+   * `stopping` — correct at process exit and wrong for a provider swap, where
+   * the daemon keeps serving and the caller has already refused to proceed if
+   * anything was running. This is the narrow half: let go of the engine's
+   * sessions so a new engine can open its own.
+   */
+  async closeAllSessions(): Promise<void> {
+    for (const threadId of [...this.sessions.keys()]) {
+      await this.closeSession(threadId);
+    }
+  }
+
   /** Release every session belonging to a bot. Used when a bot is archived. */
   async closeSessionsForBot(botId: Id): Promise<void> {
     for (const [threadId, live] of [...this.liveSessions]) {

@@ -1,0 +1,319 @@
+/**
+ * Which engine this install talks to, and the credential that lets it.
+ *
+ * WHY THIS FILE EXISTS
+ *
+ * The engine was a startup flag and nothing else: `--engine=lobstack`, or
+ * `HARNESS_ENGINE`, or the hardcoded default. The desktop shell spawns the
+ * daemon with no engine argument, so a packaged user got Copilot and had no way
+ * to say otherwise — the Gateway adapter was 1153 tested lines that no
+ * installed copy of this product could reach. The sign-in screen said so out
+ * loud: "There is no field in this window for it yet."
+ *
+ * The key was worse than unreachable. `config.ts` read it once into a closure
+ * and nothing wrote it anywhere, so a user who did find the flag had to supply
+ * it again on every launch, from their shell environment, in plaintext.
+ *
+ * WHAT IS STORED, AND WHERE
+ *
+ * Two places, deliberately:
+ *
+ *   the choice      a small JSON file in the data directory. Not secret, and
+ *                   not in the database — see below.
+ *   the credential  the vault, encrypted at rest under a key the desktop shell
+ *                   keeps in the OS credential store. The same vault connector
+ *                   secrets already use, for the same reason: a copied or
+ *                   synced home directory must not hand over an API key.
+ *
+ * WHY NOT THE DATABASE
+ *
+ * Because a workspace is about to become a database file. Multi-workspace here
+ * is "several SQLite files", not "a workspace_id column" — `repos/workspace.ts`
+ * has said so since it was written. An engine choice living in one of those
+ * files would mean either a different provider per workspace (nobody asked for
+ * that, and it multiplies the credentials to manage) or the same row copied
+ * into every file and kept in sync by hand. The install is the right scope, and
+ * the data directory is where install-scoped state already lives, next to
+ * `vault.json` and the session directory.
+ *
+ * PRECEDENCE
+ *
+ * A flag or an environment variable still wins, and must: every automated path
+ * in this repo asks for `--engine=mock` explicitly, and `scripts/verify.mjs`
+ * enforces that they do. Stored settings sit between that override and the
+ * shipped default. So:
+ *
+ *     --engine=X  >  HARNESS_ENGINE  >  provider.json  >  'copilot'
+ *
+ * `mock` is reachable only from the override. A stored setting cannot select
+ * it, because a settings file that quietly makes a product fake its answers is
+ * a failure mode with no upside — see `sanitise` below.
+ */
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+import type { RuntimeEngine } from '@harness/core';
+
+import { rememberSecretForRedaction, type SecretVault } from './vault.js';
+
+/* ------------------------------------------------------------------ */
+/* Shape                                                               */
+/* ------------------------------------------------------------------ */
+
+/** The engines a user may choose. `mock` is not one of them; see the header. */
+export const SELECTABLE_ENGINES = ['copilot', 'lobstack', 'byok'] as const;
+export type SelectableEngine = (typeof SELECTABLE_ENGINES)[number];
+
+export function isSelectableEngine(v: unknown): v is SelectableEngine {
+  return typeof v === 'string' && (SELECTABLE_ENGINES as readonly string[]).includes(v);
+}
+
+/** Which vendor a BYOK key belongs to. Decides the wire format, not just the host. */
+export const BYOK_VENDORS = ['openai', 'anthropic'] as const;
+export type ByokVendor = (typeof BYOK_VENDORS)[number];
+
+export function isByokVendor(v: unknown): v is ByokVendor {
+  return typeof v === 'string' && (BYOK_VENDORS as readonly string[]).includes(v);
+}
+
+export interface ProviderSettings {
+  engine: SelectableEngine;
+  lobstack: {
+    /**
+     * Where the Gateway lives. Overridable because a self-hosted Gateway is a
+     * supported deployment, and because pointing a build at staging should not
+     * require a rebuild.
+     */
+    baseUrl: string;
+  };
+  byok: {
+    vendor: ByokVendor;
+    /** Empty means "the vendor's own default host". Set it for a proxy. */
+    baseUrl: string;
+  };
+}
+
+export const DEFAULT_LOBSTACK_BASE_URL = 'https://www.lobstack.ai';
+
+/**
+ * `www`, not the apex, and it is load-bearing.
+ *
+ * `lobstack.ai` answers a 307 to `www.lobstack.ai`, and RFC 9110 requires a
+ * client to drop `Authorization` when a redirect changes host — so an apex base
+ * URL hands a customer with a perfectly good key a 401 reading "missing
+ * credentials". The Gateway adapter carries its own workaround for this
+ * (`fetchKeepingAuth`), but defaulting to the host that does not redirect means
+ * the workaround is a safety net rather than the load path.
+ */
+
+export function defaultProviderSettings(): ProviderSettings {
+  return {
+    engine: 'copilot',
+    lobstack: { baseUrl: DEFAULT_LOBSTACK_BASE_URL },
+    byok: { vendor: 'anthropic', baseUrl: '' },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Credentials                                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The vault reference a provider's credential lives under.
+ *
+ * Namespaced with a prefix a connector cannot produce: connector refs are
+ * `connector:<id>` (see ConnectorManager), so `provider:<engine>` cannot
+ * collide with one however a connector is named.
+ */
+export function credentialRef(engine: SelectableEngine): string {
+  return `provider:${engine}`;
+}
+
+/** The stored key for an engine, or `''` when there is none. */
+export function readCredential(vault: SecretVault, engine: SelectableEngine): string {
+  const secrets = vault.get(credentialRef(engine));
+  const key = (secrets.apiKey ?? '').trim();
+  // Anything we are about to hand to an HTTP client is also something that can
+  // end up in a log line or an error body. The redactor is the only reason a
+  // stack trace from the engine is safe to show a user verbatim.
+  if (key) rememberSecretForRedaction(key);
+  return key;
+}
+
+/** Store a key, or clear it when `key` is empty. Returns whether one is now set. */
+export function writeCredential(vault: SecretVault, engine: SelectableEngine, key: string): boolean {
+  const trimmed = key.trim();
+  if (!trimmed) {
+    vault.remove(credentialRef(engine));
+    return false;
+  }
+  vault.put(credentialRef(engine), { apiKey: trimmed });
+  rememberSecretForRedaction(trimmed);
+  return true;
+}
+
+export function hasCredential(vault: SecretVault, engine: SelectableEngine): boolean {
+  return readCredential(vault, engine).length > 0;
+}
+
+/**
+ * Enough to render a credential without disclosing it.
+ *
+ * Last four characters only, and only when there are enough characters that
+ * four of them are not most of the key. A user needs to recognise *which* key
+ * is stored; nobody needs to read it back out of the window they typed it into.
+ */
+export function describeCredential(key: string): string {
+  if (!key) return '';
+  if (key.length <= 8) return '••••';
+  return `••••${key.slice(-4)}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Persistence                                                         */
+/* ------------------------------------------------------------------ */
+
+interface ProviderFile {
+  version: 1;
+  settings: ProviderSettings;
+}
+
+/**
+ * Coerce whatever is on disk into something the daemon can act on.
+ *
+ * A settings file is user-writable and survives upgrades, so every field is
+ * treated as untrusted: an unknown engine, a `mock` engine, a missing section
+ * or an outright corrupt file all resolve to the shipped default rather than
+ * throwing. A daemon that will not boot because a JSON file has a typo in it is
+ * a worse outcome than one that boots on defaults and says so in the UI.
+ */
+function sanitise(raw: unknown): ProviderSettings {
+  const base = defaultProviderSettings();
+  if (!raw || typeof raw !== 'object') return base;
+  const r = raw as Record<string, unknown>;
+
+  // `mock` deliberately cannot be selected here — see the header.
+  if (isSelectableEngine(r.engine)) base.engine = r.engine;
+
+  const lob = r.lobstack as Record<string, unknown> | undefined;
+  if (lob && typeof lob.baseUrl === 'string' && lob.baseUrl.trim()) {
+    base.lobstack.baseUrl = lob.baseUrl.trim().replace(/\/+$/, '');
+  }
+
+  const byok = r.byok as Record<string, unknown> | undefined;
+  if (byok) {
+    if (isByokVendor(byok.vendor)) base.byok.vendor = byok.vendor;
+    if (typeof byok.baseUrl === 'string') base.byok.baseUrl = byok.baseUrl.trim().replace(/\/+$/, '');
+  }
+
+  return base;
+}
+
+export function readProviderSettings(file: string): ProviderSettings {
+  if (!existsSync(file)) return defaultProviderSettings();
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as ProviderFile;
+    return sanitise(parsed?.settings);
+  } catch {
+    // A corrupt file is not worth a crash and not worth silently rewriting:
+    // the user gets defaults, and the file stays put for them to look at.
+    return defaultProviderSettings();
+  }
+}
+
+export function writeProviderSettings(file: string, settings: ProviderSettings): ProviderSettings {
+  const clean = sanitise(settings);
+  mkdirSync(dirname(file), { recursive: true });
+  const body: ProviderFile = { version: 1, settings: clean };
+  writeFileSync(file, `${JSON.stringify(body, null, 2)}\n`, 'utf8');
+  return clean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Resolution                                                          */
+/* ------------------------------------------------------------------ */
+
+export interface ResolvedProvider {
+  engine: RuntimeEngine;
+  apiKey: string;
+  baseUrl: string;
+  vendor: ByokVendor;
+  /** True when a flag or env var overrode the stored choice. */
+  overridden: boolean;
+}
+
+/**
+ * The engine this process will actually run, and what to build it with.
+ *
+ * `override` is the value `config.ts` resolved from `--engine` / `HARNESS_ENGINE`
+ * — already validated there — or null when neither was given. It wins, because
+ * every automated path in this repo passes `--engine=mock` and CI asserts that
+ * they do; a stored setting that could override a test harness would make those
+ * runs non-deterministic and, worse, occasionally expensive.
+ */
+export function resolveProvider(
+  settings: ProviderSettings,
+  vault: SecretVault,
+  override: RuntimeEngine | null,
+  /** Legacy `--lobstack-key` / `LOBSTACK_API_KEY`, which still wins if present. */
+  keyOverride = '',
+  /** Legacy `--lobstack-url` / `LOBSTACK_BASE_URL`. */
+  urlOverride = '',
+): ResolvedProvider {
+  const engine: RuntimeEngine = override ?? settings.engine;
+  const overridden = override != null && override !== settings.engine;
+
+  // `mock` and `copilot` take no credential of ours: Copilot authenticates
+  // through its own CLI, and mock authenticates against nothing.
+  const credentialEngine = engine === 'lobstack' || engine === 'byok' ? engine : null;
+  const stored = credentialEngine ? readCredential(vault, credentialEngine) : '';
+  const apiKey = (keyOverride.trim() || stored) ?? '';
+  if (apiKey) rememberSecretForRedaction(apiKey);
+
+  const baseUrl =
+    engine === 'byok'
+      ? settings.byok.baseUrl
+      : urlOverride.trim() || settings.lobstack.baseUrl || DEFAULT_LOBSTACK_BASE_URL;
+
+  return { engine, apiKey, baseUrl, vendor: settings.byok.vendor, overridden };
+}
+
+/**
+ * What the UI needs to render the provider screen. Never carries a secret.
+ */
+export interface ProviderStatus {
+  engine: RuntimeEngine;
+  /** The stored choice, which differs from `engine` when a flag overrode it. */
+  configured: SelectableEngine;
+  /** True when a flag or env var is in force, so the UI can say the picker is inert. */
+  overridden: boolean;
+  lobstack: { baseUrl: string; hasKey: boolean; keyHint: string };
+  byok: { vendor: ByokVendor; baseUrl: string; hasKey: boolean; keyHint: string };
+}
+
+export function describeProviders(
+  settings: ProviderSettings,
+  vault: SecretVault,
+  active: RuntimeEngine,
+  overridden: boolean,
+): ProviderStatus {
+  const lobKey = readCredential(vault, 'lobstack');
+  const byokKey = readCredential(vault, 'byok');
+  return {
+    engine: active,
+    configured: settings.engine,
+    overridden,
+    lobstack: {
+      baseUrl: settings.lobstack.baseUrl,
+      hasKey: lobKey.length > 0,
+      keyHint: describeCredential(lobKey),
+    },
+    byok: {
+      vendor: settings.byok.vendor,
+      baseUrl: settings.byok.baseUrl,
+      hasKey: byokKey.length > 0,
+      keyHint: describeCredential(byokKey),
+    },
+  };
+}

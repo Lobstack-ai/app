@@ -1,0 +1,109 @@
+/* ---------------------------------------------------------------- */
+/* The provider picker                                               */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Three choices that differ in who bills you, which is not a difference a
+ * radio button can carry. So each one is a tile with room for the cost and the
+ * precondition, in that order -- the two things people find out too late.
+ */
+
+.prov__now {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-4);
+  font-size: var(--t-ui);
+  color: var(--text-muted);
+}
+
+.prov__now strong {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.prov__locked {
+  margin-bottom: var(--s-4);
+}
+
+.prov__choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin-bottom: var(--s-6);
+}
+
+.prov-choice {
+  display: grid;
+  gap: 2px;
+  padding: var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  text-align: left;
+  transition:
+    background var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+
+.prov-choice:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.prov-choice.is-on {
+  border-color: var(--accent-line);
+  background: var(--accent-quiet);
+}
+
+/*
+ * A launch flag has the engine, so the picker is not a control right now. It
+ * stays visible -- what is chosen is still worth reading -- and stops
+ * pretending to be pressable.
+ */
+.prov-choice:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.prov-choice__name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-body);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.prov-choice__cost {
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.prov-choice__needs {
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-faint);
+}
+
+.prov__keystate {
+  margin-top: var(--s-2);
+}
+
+/* A verb inside a sentence, not a button parked beside it. */
+.btn--inline {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.btn--inline:hover {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+}

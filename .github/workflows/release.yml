@@ -56,7 +56,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Open the draft release
         shell: bash
         env:
@@ -99,12 +99,12 @@ jobs:
       HAVE_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # See the note in ci.yml — the version comes from package.json.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: pnpm
@@ -264,13 +264,23 @@ jobs:
           printf '  attaching %s\n' "${files[@]}"
           gh release upload "$TAG" "${files[@]}" --clobber
 
-      # Rehearsal copies, so a branch run can still be installed and tried.
+      # Rehearsal copies, so a BRANCH run can still be installed and tried.
       #
-      # `continue-on-error` because this is now a convenience, not the delivery
-      # path: `verify-release` above already fails the job when nothing was
-      # produced, so a storage problem here cannot hide a build that shipped
-      # nothing — it can only lose a copy of something that exists.
-      - uses: actions/upload-artifact@v4
+      # Skipped entirely on a tag. The step above has already put those exact
+      # files on the release, so on a tag this is a second copy of something
+      # already delivered — and it is the copy that costs. Actions artifact
+      # storage is account-wide and finite; three superseded ~180 MB Linux
+      # bundles at the 90-day default is what filled it. Uploading a release's
+      # installers there bought nothing and was the only remaining reason a tag
+      # run still showed "Artifact storage quota has been hit" three times, once
+      # per platform, on a run that had otherwise succeeded end to end.
+      #
+      # `continue-on-error` stays for the branch case: `verify-release` above
+      # already fails the job when nothing was produced, so a storage problem
+      # here cannot hide a build that shipped nothing — it can only lose a
+      # convenience copy of something that exists.
+      - uses: actions/upload-artifact@v6
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         continue-on-error: true
         with:
           name: ${{ matrix.target }}
@@ -285,12 +295,11 @@ jobs:
             apps/desktop/src-tauri/target/release/bundle/**/*.nsis.zip
             apps/desktop/src-tauri/target/release/bundle/**/*.AppImage.tar.gz
           if-no-files-found: error
-          # A rehearsal's artifacts are worth keeping just long enough to
-          # install one; a tag's are worth keeping. Three superseded 178 MB
-          # Linux bundles sitting at the 90-day default is what filled the
-          # account's artifact storage and failed the upload step on a build
-          # that had otherwise succeeded on all three platforms.
-          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 7 }}
+          # A week. This only runs on a branch now, and a rehearsal build is
+          # worth keeping exactly long enough to install one — the tag builds
+          # that were worth keeping live on the release, which is a different
+          # storage pool with no quota of ours on it.
+          retention-days: 7
 
   # The release is already assembled by the time this runs — each build job
   # attached its own installers. This exists to say so, and to fail loudly if a
@@ -303,7 +312,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: What the release carries
         shell: bash
         env:

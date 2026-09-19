@@ -13,6 +13,8 @@ import type {
   MethodName,
   MethodParams,
   MethodResults,
+  ProviderResult,
+  ProviderView,
   Routine,
   Run,
   Step,
@@ -1378,6 +1380,12 @@ export class FixtureTransport implements Transport {
           return this.#updateWorkspace(p['patch'] as Partial<Workspace>);
         case 'spend.summary':
           return spend;
+        case 'provider.get':
+          return providerView();
+        case 'provider.set':
+          return this.#setProvider(p as unknown as MethodParams['provider.set']);
+        case 'provider.test':
+          return { provider: providerView(), auth: providerAuth(), models };
         default:
           return { ok: true };
       }
@@ -1405,7 +1413,7 @@ export class FixtureTransport implements Transport {
       routines,
       auth,
       models,
-      engine: 'mock',
+      engine: providerState.engine,
       storage: {
         logFile: '/tmp/harness/logs/daemon.log',
         dataDir: '/Users/you/Library/Application Support/harness',
@@ -1798,9 +1806,31 @@ export class FixtureTransport implements Transport {
     Object.assign(workspace, patch, { updatedAt: new Date().toISOString() });
     return workspace;
   }
+
+  /**
+   * Switch engines the way the daemon does, including the part that bites.
+   *
+   * An absent `apiKey` leaves the stored one alone; `''` deletes it. Sending
+   * the field's value unconditionally therefore destroys a working credential
+   * here, silently, exactly as it would in the vault.
+   */
+  #setProvider(p: MethodParams['provider.set']): ProviderResult {
+    providerState.configured = p.engine;
+    providerState.engine = p.engine;
+    if (p.engine === 'byok' && p.vendor) providerState.byok.vendor = p.vendor;
+    if (typeof p.baseUrl === 'string' && p.engine !== 'copilot') {
+      providerState[p.engine].baseUrl = p.baseUrl;
+    }
+    if (typeof p.apiKey === 'string' && p.engine !== 'copilot') {
+      providerState[p.engine].key = p.apiKey;
+    }
+    auth = providerAuth();
+    this.#emit('provider.changed', { engine: providerState.engine, auth });
+    return { provider: providerView(), auth, models };
+  }
 }
 
-const auth: Bootstrap['auth'] = {
+let auth: Bootstrap['auth'] = {
   authenticated: true,
   method: 'copilot',
   detail: 'GitHub Copilot, signed in as dan@northwind.com',
@@ -1808,6 +1838,87 @@ const auth: Bootstrap['auth'] = {
 
 /** The rate table lives in @harness/core; the fixture does not get its own copy. */
 const models: Bootstrap['models'] = MODEL_CATALOG;
+
+/* ------------------------------------------------------------------ */
+/* Providers                                                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The engine choice, held the way the daemon holds it.
+ *
+ * Two rules are worth faking properly rather than stubbing, because they are
+ * the two the UI can get wrong without anything failing loudly:
+ *
+ *   - the key is write-only. What goes back out is `hasKey` and four
+ *     characters, so a panel that tried to prefill the field would show blanks
+ *     here exactly as it would against a real daemon.
+ *   - `undefined` keeps the stored key and `''` forgets it. A picker that sent
+ *     the field's value unconditionally would wipe the Gateway key below the
+ *     first time somebody clicked Copilot to read what it said, and this
+ *     fixture is where that shows up without a vault.
+ *
+ * `engine` starts on the mock runtime, which is what the fixtures are, while
+ * the stored choice is Copilot -- the same shape a launch flag produces, minus
+ * `overridden`.
+ */
+const providerState = {
+  engine: 'mock' as string,
+  configured: 'copilot' as 'copilot' | 'lobstack' | 'byok',
+  lobstack: { baseUrl: '', key: 'lsk_live_8f21c4d9b7a1b2' },
+  byok: { vendor: 'openai' as 'openai' | 'anthropic', baseUrl: '', key: '' },
+};
+
+const hint = (key: string): string => (key ? `••••${key.slice(-4)}` : '');
+
+function providerView(): ProviderView {
+  return {
+    engine: providerState.engine,
+    configured: providerState.configured,
+    overridden: false,
+    lobstack: {
+      baseUrl: providerState.lobstack.baseUrl,
+      hasKey: providerState.lobstack.key.length > 0,
+      keyHint: hint(providerState.lobstack.key),
+    },
+    byok: {
+      vendor: providerState.byok.vendor,
+      baseUrl: providerState.byok.baseUrl,
+      hasKey: providerState.byok.key.length > 0,
+      keyHint: hint(providerState.byok.key),
+    },
+  };
+}
+
+/** What each engine says about itself, given what is on file for it. */
+function providerAuth(): Bootstrap['auth'] {
+  if (providerState.configured === 'copilot') {
+    return {
+      authenticated: true,
+      method: 'copilot',
+      detail: 'GitHub Copilot, signed in as dan@northwind.com',
+    };
+  }
+  const side =
+    providerState.configured === 'lobstack' ? providerState.lobstack : providerState.byok;
+  if (!side.key) {
+    return {
+      authenticated: false,
+      method: 'none',
+      detail:
+        providerState.configured === 'lobstack'
+          ? 'No API key for the Lobstack Gateway. Mint one in the Console and add it here.'
+          : 'No vendor API key on this machine.',
+    };
+  }
+  return {
+    authenticated: true,
+    method: 'byok',
+    detail:
+      providerState.configured === 'lobstack'
+        ? `Lobstack Gateway, key ${hint(side.key)}, org Northwind`
+        : `${providerState.byok.vendor === 'anthropic' ? 'Anthropic' : 'OpenAI'}, key ${hint(side.key)}`,
+  };
+}
 
 /** True when the URL asks for the in-memory daemon. */
 export function fixturesRequested(search = globalThis.location?.search ?? ''): boolean {

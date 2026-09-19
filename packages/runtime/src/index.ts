@@ -9,17 +9,22 @@
 
 import type { AgentRuntime, RuntimeEngine } from '@harness/core';
 
+import { createByokRuntime, type ByokRuntimeOptions } from './byok.js';
 import { createCopilotRuntime, type CopilotRuntimeOptions } from './copilot.js';
 import { createLobstackRuntime, type LobstackRuntimeOptions } from './lobstack.js';
 import { createMockRuntime, type MockRuntimeOptions } from './mock.js';
 
+export { createByokRuntime, type ByokRuntimeOptions, type ByokVendor } from './byok.js';
 export { createCopilotRuntime, resolveCopilotCli, type CopilotRuntimeOptions } from './copilot.js';
 export { createLobstackRuntime, type LobstackRuntimeOptions } from './lobstack.js';
 export { McpPool, flattenToolResult, splitWireName, NS, type McpTool, type McpServerStatus } from './mcp.js';
 export { createMockRuntime, parseLocalToolCalls, type MockRuntimeOptions } from './mock.js';
 
 /** Options accepted by whichever engine you ask for. */
-export type RuntimeOptions = CopilotRuntimeOptions & LobstackRuntimeOptions & MockRuntimeOptions;
+export type RuntimeOptions = CopilotRuntimeOptions &
+  LobstackRuntimeOptions &
+  ByokRuntimeOptions &
+  MockRuntimeOptions;
 
 /**
  * Pick an engine by name.
@@ -33,12 +38,16 @@ export function createRuntime(engine: RuntimeEngine, opts: RuntimeOptions = {}):
       return createCopilotRuntime(opts);
     case 'lobstack':
       return createLobstackRuntime(opts);
+    case 'byok':
+      return createByokRuntime(opts);
     case 'mock':
       return createMockRuntime(opts);
     default: {
       // `engine` is typed, but it arrives from a config file at runtime.
       const name: string = engine;
-      throw new Error(`Unknown agent engine "${name}". Expected "copilot", "lobstack" or "mock".`);
+      throw new Error(
+        `Unknown agent engine "${name}". Expected "copilot", "lobstack", "byok" or "mock".`,
+      );
     }
   }
 }
@@ -50,6 +59,8 @@ export function describeEngine(engine: RuntimeEngine): string {
       return 'GitHub Copilot — uses your Copilot subscription; sign in with GitHub.';
     case 'lobstack':
       return 'Lobstack Gateway — routes through your Lobstack org; billed and metered in the Console.';
+    case 'byok':
+      return 'Your own key — talks to the model vendor directly; they bill you, so costs here are estimates.';
     case 'mock':
       return 'Mock engine — deterministic, offline, no credentials required.';
     default: {
