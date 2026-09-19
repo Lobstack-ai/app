@@ -4,6 +4,7 @@ import { EventBus } from './bus.js';
 import { loadConfig, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
 import { ConnectorManager } from './connectors/manager.js';
+import { Dispatcher } from './dispatch.js';
 import { createHttpServer } from './httpServer.js';
 import { attachNotifier, buildNotifier } from './notify.js';
 import { Orchestrator } from './orchestrator.js';
@@ -140,6 +141,12 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   });
   orchestrator.reconcileOnBoot();
 
+  // Attached rather than constructed inside, because the dispatcher needs
+  // `startRun` and the orchestrator needs `ask_teammate` to reach the
+  // dispatcher. One of the two ends has to be wired after the fact.
+  const dispatcher = new Dispatcher(store, bus, orchestrator);
+  orchestrator.attachDispatcher(dispatcher);
+
   const scheduler = new Scheduler(store, orchestrator, bus);
 
   seedIfEmpty(store, bus);
@@ -160,6 +167,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     runtime,
     bus,
     orchestrator,
+    dispatcher,
     connectors,
     scheduler,
     vault,

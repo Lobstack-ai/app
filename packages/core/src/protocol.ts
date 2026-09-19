@@ -160,6 +160,29 @@ export interface ThreadView {
   artifacts: Artifact[];
 }
 
+/** One bot that a message actually got moving, and the bubble it will fill. */
+export interface DispatchedRun {
+  botId: Id;
+  runId: Id;
+  /** The empty bot message this run streams into. */
+  messageId: Id;
+}
+
+/** Why a bot that was addressed did not run. */
+export type DispatchRefusal =
+  /** The exchange has been through too many bot hops with no person in it. */
+  | 'depth'
+  /** Too many bot-to-bot turns in this thread too quickly. */
+  | 'cooldown'
+  /** One run tried to set off too many others at once. */
+  | 'fanout'
+  /** A bot addressed itself. A loop with one participant. */
+  | 'self'
+  /** Nobody is watching, so nobody can read what was said or answer it. */
+  | 'unattended'
+  /** The bot could not be started: archived, budget-paused, already busy. */
+  | 'unavailable';
+
 /** The expanded step drawer for one run. */
 export interface RunDetail {
   run: Run;
@@ -307,8 +330,19 @@ export interface MethodResults {
    * `botMessage` is the empty message the run will stream into. Returned here
    * so the client can render the pending bubble without waiting for the
    * `message.created` event to race the response.
+   *
+   * One message can now address several bots (`@Ana @Ben what do you think`),
+   * so `dispatched` is the whole answer and carries one entry per bot that was
+   * actually started. `runId` and `botMessage` are the FIRST of those, kept
+   * because a client that only knows how to render one pending bubble is still
+   * correct with them — it simply sees fewer bubbles than it could.
    */
-  'message.send': { message: Message; botMessage: Message; runId: Id };
+  'message.send': {
+    message: Message;
+    botMessage: Message;
+    runId: Id;
+    dispatched: DispatchedRun[];
+  };
 
   'run.get': RunDetail;
   'run.interrupt': { ok: true };
@@ -409,6 +443,28 @@ export interface EventPayloads {
 
   'approval.requested': { approval: Approval };
   'approval.resolved': { approval: Approval };
+
+  /**
+   * A bot was addressed and the workspace refused to invoke it.
+   *
+   * Carried as an event, and accompanied by a `system` message in the thread,
+   * because a brake that engages silently is indistinguishable from a bot that
+   * is broken — and the person watching has no other way to find out that the
+   * conversation was stopped on purpose. `noticeMessageId` is that message, so
+   * a client can scroll to it rather than render a second, duplicate toast.
+   */
+  'dispatch.refused': {
+    threadId: Id;
+    /** The bot that was addressed and did not run. */
+    botId: Id;
+    /** The message that addressed it. */
+    triggerMessageId: Id;
+    /** The `system` message posted into the thread saying so. */
+    noticeMessageId: Id;
+    reason: DispatchRefusal;
+    /** The same sentence the thread shows, for a toast or a log line. */
+    detail: string;
+  };
 
   'presence.updated': { presence: BotPresence[] };
   'connector.updated': { connector: Connector };

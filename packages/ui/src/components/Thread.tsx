@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Approval, Run } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById, channelById } from '../state/store.js';
+import { displayChannelName } from '../lib/channel.js';
 import { ApprovalCard } from './ApprovalCard.js';
 import { Composer } from './Composer.js';
 import { MessageRow } from './MessageRow.js';
@@ -144,8 +145,18 @@ export function ThreadView(): JSX.Element {
           <h1 className={`thread-head__title${title ? '' : ' is-untitled'}`}>
             {title || 'New thread'}
           </h1>
+          {/* The way out of a thread and into everything else said in this
+              channel: `openChannel` only ever opens the newest thread, so
+              without this the older ones have no route to them. */}
           {channel && channel.kind === 'channel' ? (
-            <span className="thread-head__channel">{channel.name}</span>
+            <button
+              type="button"
+              className="thread-head__channel"
+              title="Open the channel"
+              onClick={() => actions.setView({ kind: 'channel', channelId: channel.id })}
+            >
+              {displayChannelName(channel.name)}
+            </button>
           ) : null}
           <span className="thread-head__spacer" />
           {/* Keyed: the name field seeds from the thread's title, and a title

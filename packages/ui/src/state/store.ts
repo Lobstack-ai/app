@@ -30,6 +30,9 @@ import type { ConnectionStatus } from '../client/transport.js';
 
 export type View =
   | { kind: 'thread'; threadId: Id }
+  /** A channel's own page: who is in it, and every thread in it. */
+  | { kind: 'channel'; channelId: Id }
+  | { kind: 'new_channel' }
   | { kind: 'approvals' }
   | { kind: 'routines' }
   | { kind: 'connectors' }
@@ -42,6 +45,8 @@ export type Drawer =
   /** `focus` scrolls the editor to one field and selects it -- the spend view
       opens a bot here pointing at its budget. */
   | { kind: 'bot'; botId: Id; focus?: 'budget' }
+  /** Who is in a channel -- which is who can be @mentioned in it. */
+  | { kind: 'channel'; channelId: Id }
   | { kind: 'connector'; connectorId: Id }
   | { kind: 'connector_add'; connectorKind: string }
   | { kind: 'routine'; routineId: Id }
@@ -277,6 +282,18 @@ export class Store {
       runDetails,
       view: { kind: 'thread', threadId: view.thread.id },
     });
+  }
+
+  /**
+   * A channel this client just made or just changed.
+   *
+   * The protocol has no `channel.created` or `channel.updated` event, so the
+   * reply to `channel.create` / `channel.update` is the only notice this client
+   * ever gets that the list moved. Patching it here is what keeps the rail from
+   * needing a reconnect to show a channel that already exists.
+   */
+  putChannel(channel: Channel): void {
+    this.set({ channels: upsert(this.#state.channels, channel) });
   }
 
   setView(view: View): void {
@@ -604,6 +621,17 @@ export function waitingCount(state: AppState, botId: Id): number {
 
 export function totalPending(state: AppState): number {
   return state.pendingApprovals.length;
+}
+
+/** The channels proper, in creation order. DMs are the rail's bot rows. */
+export function realChannels(state: AppState): Channel[] {
+  return state.channels.filter((c) => c.kind === 'channel');
+}
+
+/** The bots in a channel, in the order the workspace lists them. */
+export function channelMembers(state: AppState, channel: Channel | undefined): Bot[] {
+  if (!channel) return [];
+  return state.bots.filter((b) => channel.memberBotIds.includes(b.id));
 }
 
 export function dmChannelFor(state: AppState, botId: Id): Channel | undefined {

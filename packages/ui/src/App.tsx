@@ -14,8 +14,11 @@ import { Routines } from './views/Routines.js';
 import { Spend } from './views/Spend.js';
 import { Settings } from './views/Settings.js';
 import { FirstBot } from './views/FirstBot.js';
+import { NewChannel } from './views/NewChannel.js';
+import { ChannelPage } from './views/ChannelPage.js';
 import { NotSignedIn } from './views/NotSignedIn.js';
 import { shellDaemonInfo } from './lib/platform.js';
+import { displayChannelName } from './lib/channel.js';
 import './App.css';
 
 /**
@@ -142,6 +145,10 @@ function Centre(): JSX.Element {
       return <Settings />;
     case 'first_bot':
       return <FirstBot />;
+    case 'new_channel':
+      return <NewChannel />;
+    case 'channel':
+      return <ChannelPage channelId={state.view.channelId} />;
     case 'thread':
     default:
       return <ThreadView />;
@@ -156,6 +163,7 @@ const VIEW_LABEL: Record<string, string> = {
   spend: 'Spend',
   settings: 'Settings',
   first_bot: 'New bot',
+  new_channel: 'New channel',
 };
 
 /**
@@ -167,10 +175,18 @@ const VIEW_LABEL: Record<string, string> = {
 function MobileBar({ onMenu }: { onMenu: () => void }): JSX.Element {
   const state = useAppState();
   const pending = totalPending(state);
+  // A channel's label is its name, which no static table can hold. The view is
+  // read into a local first: TypeScript drops the narrowing inside the
+  // callback otherwise, because `state.view` is a mutable property.
+  const view = state.view;
+  const channel =
+    view.kind === 'channel' ? state.channels.find((c) => c.id === view.channelId) : undefined;
   const label =
     state.view.kind === 'thread'
       ? (state.thread?.title.trim() || 'Thread')
-      : (VIEW_LABEL[state.view.kind] ?? 'Workspace');
+      : channel
+        ? displayChannelName(channel.name)
+        : (VIEW_LABEL[state.view.kind] ?? 'Workspace');
 
   return (
     <header className="mbar">

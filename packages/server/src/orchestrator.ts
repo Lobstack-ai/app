@@ -1,5 +1,6 @@
 import {
   applyApprovalPolicy,
+  composeConversationContext,
   composeSystemPrompt,
   estimateCostUsd,
   ProtocolError,
@@ -9,6 +10,8 @@ import {
   type ApprovalKind,
   type Bot,
   type Id,
+  type ContextMessage,
+  type Message,
   type PermissionAsk,
   type RuntimeEvent,
   type RuntimeSession,
@@ -18,6 +21,7 @@ import {
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import type { ConnectorManager } from './connectors/manager.js';
+import type { TeammateDispatcher } from './dispatch.js';
 import { buildLocalTools } from './localTools.js';
 import { redact, redactValue } from './vault.js';
 import { log } from './logger.js';
@@ -48,9 +52,35 @@ import { log } from './logger.js';
  */
 export const LOCAL_TOOL_SERVER = 'harness';
 
+/**
+ * A live session belongs to a (thread, bot) PAIR, and this is how that pair is
+ * spelled as a map key.
+ *
+ * Sessions used to be keyed by thread alone, which is what made a channel
+ * single-bot: the second bot addressed in `#general` found a session belonging
+ * to the first and was refused with CONFLICT. Nothing about a runtime session
+ * requires that — a session holds one bot's prompt, tools and engine-side
+ * memory, and two of them in one thread are two colleagues in one room.
+ *
+ * Ids are `prefix_hex` (see `newId`) and can never contain the separator, so
+ * the split back out is unambiguous.
+ */
+const KEY_SEP = '::';
+
+function sessionKey(threadId: Id, botId: Id): string {
+  return `${threadId}${KEY_SEP}${botId}`;
+}
+
+function threadOfKey(key: string): Id {
+  const at = key.indexOf(KEY_SEP);
+  return at === -1 ? key : key.slice(0, at);
+}
+
 interface LiveSession {
   session: RuntimeSession;
   botId: Id;
+  /** Kept beside the key so every teardown path can filter without parsing. */
+  threadId: Id;
   unsubscribe: () => void;
   /**
    * Rules the user granted with "allow for this session".
@@ -85,6 +115,21 @@ interface ActiveRun {
   unattended: boolean;
   /** How many bots this task has already been through. See `handoff`. */
   handoffDepth: number;
+  /**
+   * The `triggerDepth` stamped on every message this run writes.
+   *
+   * One more than the depth of the message that started the run, so a chain of
+   * bots addressing each other counts up and the dispatcher can refuse at the
+   * top. Every message the run produces carries it -- the streamed reply, an
+   * `ask_teammate` post, an `ask_human` question -- because any of them could
+   * be the next link.
+   */
+  messageDepth: number;
+  /**
+   * How many other runs this one has already set off, across both tools.
+   * See `MAX_DISPATCHES_PER_RUN`.
+   */
+  dispatchesStarted: number;
   cancelled: boolean;
 }
 
@@ -107,6 +152,27 @@ export interface StartRunInput {
    * a person or a routine firing always is.
    */
   handoffDepth?: number;
+  /**
+   * The message that caused this run, when a message did.
+   *
+   * Carries two things the run needs and cannot work out for itself: the parent
+   * for the reply chain, and the depth the loop brake counts. `depth` is the
+   * TRIGGERING message's own depth; everything this run writes lands one above
+   * it.
+   *
+   * Absent for a routine firing and for `resumeFromStep`, both of which start
+   * something rather than continue it.
+   */
+  trigger?: { messageId: Id; depth: number };
+  /**
+   * The depth to stamp on this run's messages when no message triggered it.
+   *
+   * Defaults to 0, which is where a person's conversation starts. The scheduler
+   * passes 1: a routine firing is a turn nobody asked for individually, so it
+   * begins where a bot's first reply begins rather than being handed the extra
+   * free hop a human message buys. Ignored when `trigger` is present.
+   */
+  startDepth?: number;
 }
 
 /**
@@ -118,15 +184,69 @@ export interface StartRunInput {
  */
 const MAX_HANDOFF_DEPTH = 4;
 
+/**
+ * How many bot replies one human message may set off in a row.
+ *
+ * THE TWO DEPTHS, AND WHY THEY ARE NOT THE SAME NUMBER
+ *
+ * `MAX_HANDOFF_DEPTH` above counts hops of `handoff_to_bot`: a task being
+ * carried out of this conversation into a private thread, once per hop, with
+ * nothing coming back. It lives on the in-memory `ActiveRun` and resets when the
+ * daemon restarts, which is survivable because each hop also creates a thread
+ * and a run row somebody can see.
+ *
+ * This one counts something else: bots talking IN a conversation, one message
+ * at a time, in a thread a person is watching. It rides on `message.trigger_depth`
+ * in the database, because that chain can be interrupted by a restart and must
+ * not be handed a fresh allowance when the daemon comes back up. A human's
+ * message is 0; a reply to it is 1; a bot addressed by that reply answers at 2.
+ *
+ * They deliberately do not share a counter. They bound different things, and one
+ * merged number would have to be the smaller of the two, which would refuse
+ * handoffs that have never been a problem. They DO compose: a handoff carries
+ * the sending run's `messageDepth` onto the message it writes, so a bot cannot
+ * launder a deep conversation into a fresh one by handing it off.
+ *
+ * Three is the cap because the thing being bounded is an exchange with no person
+ * in it. Human -> Ana -> Ben -> Carol is already three model calls nobody asked
+ * for individually; a fourth is a bill, not a conversation. It is low on purpose:
+ * the person can always say something, which resets the window and lets the
+ * exchange continue.
+ */
+export const MAX_TRIGGER_DEPTH = 3;
+
+/**
+ * How many other runs ONE run may set off.
+ *
+ * Depth bounds how LONG a chain gets. This bounds how WIDE it gets, and without
+ * it the two caps above are worth very little: a bot that calls `handoff_to_bot`
+ * five times in one turn has five children, each of which may do the same, and
+ * three levels of that is 125 runs from one message with every individual hop
+ * inside every other limit. Both engines execute a turn's tool calls with
+ * `Promise.all`, so the fan-out is simultaneous rather than sequential and
+ * nothing downstream gets a chance to notice it happening.
+ *
+ * Counted on the `ActiveRun` and taken where each CALL is handled, not where
+ * the turn starts -- a counter read at the top of a turn is read once and five
+ * parallel calls all pass it. The increment below is synchronous and happens
+ * before any await, which is what makes it safe against that parallelism.
+ *
+ * Three covers delegating a job and asking a colleague about it. A bot that
+ * wants a fourth is fanning out rather than working, and the tool result says
+ * so in words a model can act on.
+ */
+export const MAX_DISPATCHES_PER_RUN = 3;
+
 export class Orchestrator {
   /**
-   * Sessions, keyed by thread.
+   * Sessions, keyed by (thread, bot) -- see `sessionKey`.
    *
    * The value is a promise, not a session: creating one is async, and two
-   * concurrent runs on the same thread would otherwise each open their own,
-   * leaking one and silently overwriting the thread's stored session id.
+   * concurrent runs for the same bot on the same thread would otherwise each
+   * open their own, leaking one and silently overwriting the thread's stored
+   * session id.
    */
-  private sessions = new Map<Id, Promise<LiveSession>>();
+  private sessions = new Map<string, Promise<LiveSession>>();
   /**
    * Resolved sessions, for the synchronous paths.
    *
@@ -134,11 +254,20 @@ export class Orchestrator {
    * arriving while the session is still being created has nowhere to go -- so
    * a session is recorded here the moment it exists.
    */
-  private liveSessions = new Map<Id, LiveSession>();
+  private liveSessions = new Map<string, LiveSession>();
   private runs = new Map<Id, ActiveRun>();
   /** runtime requestId -> our approval id, for the currently suspended asks. */
   private pendingAsks = new Map<string, { approvalId: Id; runId: Id; threadId: Id }>();
   private stopping = false;
+  /**
+   * Who decides whether one bot may address another.
+   *
+   * Injected after construction rather than taken in the constructor, because
+   * the dispatcher needs `startRun` and would otherwise be a cycle. Null until
+   * it is attached, and `ask_teammate` is simply not offered in that state --
+   * a daemon wired without one is less capable, not broken.
+   */
+  private dispatcher: TeammateDispatcher | null = null;
 
   constructor(
     private store: Store,
@@ -147,6 +276,11 @@ export class Orchestrator {
     private connectors: ConnectorManager,
     private opts: { workDir: string },
   ) {}
+
+  /** Wire in the dispatcher. See the field. */
+  attachDispatcher(dispatcher: TeammateDispatcher): void {
+    this.dispatcher = dispatcher;
+  }
 
   /* ================================================================ */
   /* Public API                                                        */
@@ -169,12 +303,17 @@ export class Orchestrator {
       throw new ProtocolError(ErrorCodes.CONFLICT, 'This thread is archived.');
     }
 
-    // One run at a time per thread. A bot is a colleague, not a thread pool:
-    // two runs sharing a session interleave their output into each other's
-    // messages and misattribute every token. Refusing is honest; the client
-    // disables the composer while a run is live.
+    // One run at a time per (thread, BOT). A bot is a colleague, not a thread
+    // pool: two runs sharing one session interleave their output into each
+    // other's messages and misattribute every token.
+    //
+    // Per thread was too strong, and was what stopped `#general` ever holding a
+    // conversation: two different bots answering in one channel share nothing at
+    // all -- separate sessions, separate messages, separate token accounts -- so
+    // there was nothing for them to corrupt. The real invariant the sentence
+    // above describes is one run per session, and a session is a pair.
     for (const live of this.runs.values()) {
-      if (live.threadId === thread.id) {
+      if (live.threadId === thread.id && live.botId === bot.id) {
         throw new ProtocolError(
           ErrorCodes.CONFLICT,
           `${bot.name} is still working on the previous message in this thread.`,
@@ -192,11 +331,19 @@ export class Orchestrator {
       );
     }
 
+    // One above the message that caused this run, so a chain of bots addressing
+    // each other counts up towards MAX_TRIGGER_DEPTH. No trigger means nobody
+    // was answered -- a routine, a resume -- and `startDepth` says where those
+    // begin.
+    const messageDepth = input.trigger ? input.trigger.depth + 1 : (input.startDepth ?? 0);
+
     const botMessage = this.store.messages.create({
       threadId: thread.id,
       authorKind: 'bot',
       authorId: bot.id,
       bodyMd: '',
+      parentId: input.trigger?.messageId ?? null,
+      triggerDepth: messageDepth,
     });
     this.bus.emit('message.created', { message: botMessage });
 
@@ -225,6 +372,8 @@ export class Orchestrator {
       openToolSteps: new Map(),
       unattended: input.unattended ?? false,
       handoffDepth: input.handoffDepth ?? 0,
+      messageDepth,
+      dispatchesStarted: 0,
       cancelled: false,
     };
     this.runs.set(run.id, active);
@@ -275,7 +424,9 @@ export class Orchestrator {
       throw new ProtocolError(ErrorCodes.CONFLICT, 'That approval has already been decided.');
     }
 
-    const live = this.liveSessions.get(approval.threadId);
+    // The approval row records both halves of the pair, which is what lets a
+    // decision reach the right session now that a thread can hold several.
+    const live = this.liveSessions.get(sessionKey(approval.threadId, approval.botId));
     const rule =
       decision === 'approve_for_session'
         ? rememberRuleFor(approval.kind, approval.target, approval.detailJson)
@@ -338,7 +489,7 @@ export class Orchestrator {
       throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That run is not active.');
     }
     active.cancelled = true;
-    const live = this.liveSessions.get(active.threadId);
+    const live = this.liveSessions.get(sessionKey(active.threadId, active.botId));
     // finishRun releases every pending approval this run holds, so interrupt
     // does not need its own copy of that logic -- one terminal path, not two.
     await live?.session.interrupt().catch(() => undefined);
@@ -392,9 +543,7 @@ export class Orchestrator {
 
   async shutdown(): Promise<void> {
     this.stopping = true;
-    for (const threadId of [...this.sessions.keys()]) {
-      await this.closeSession(threadId);
-    }
+    await this.closeAllSessions();
     // Any run still open at shutdown is failed rather than left mid-flight, so
     // a restart does not show a bot that has been "working" since yesterday.
     for (const run of this.store.runs.active()) {
@@ -403,19 +552,39 @@ export class Orchestrator {
   }
 
   /**
-   * Close the session for a thread and let go of everything it holds.
+   * Close EVERY session on a thread and let go of everything they hold.
    *
    * Sessions are not free: each one holds an engine session, an event
    * subscription, and (with the real engine) a spawned process per configured
    * MCP server. A workspace left open for a week with a session per thread
    * ever opened is a slow leak with a process count attached, so archiving a
    * thread or a bot releases them.
+   *
+   * Plural since sessions became per (thread, bot): archiving a channel thread
+   * that two bots were talking in has to release both, and a version of this
+   * that closed only one would leak the other for the life of the process.
    */
   async closeSession(threadId: Id): Promise<void> {
-    const pending = this.sessions.get(threadId);
-    this.sessions.delete(threadId);
-    const live = this.liveSessions.get(threadId) ?? (pending ? await pending.catch(() => null) : null);
-    this.liveSessions.delete(threadId);
+    for (const key of [...this.sessions.keys()]) {
+      if (threadOfKey(key) === threadId) await this.closeSessionByKey(key);
+    }
+  }
+
+  /**
+   * Close one bot's session on one thread.
+   *
+   * Used when a bot loses access to a channel: it keeps a live session, with the
+   * channel's accumulated transcript inside it, until something takes it away.
+   */
+  async closeSessionFor(threadId: Id, botId: Id): Promise<void> {
+    await this.closeSessionByKey(sessionKey(threadId, botId));
+  }
+
+  private async closeSessionByKey(key: string): Promise<void> {
+    const pending = this.sessions.get(key);
+    this.sessions.delete(key);
+    const live = this.liveSessions.get(key) ?? (pending ? await pending.catch(() => null) : null);
+    this.liveSessions.delete(key);
     if (!live) return;
     live.unsubscribe();
     live.sessionRules.clear();
@@ -447,15 +616,26 @@ export class Orchestrator {
    * sessions so a new engine can open its own.
    */
   async closeAllSessions(): Promise<void> {
-    for (const threadId of [...this.sessions.keys()]) {
-      await this.closeSession(threadId);
+    for (const key of [...this.sessions.keys()]) {
+      await this.closeSessionByKey(key);
     }
   }
 
-  /** Release every session belonging to a bot. Used when a bot is archived. */
+  /**
+   * Release every session belonging to a bot. Used when a bot is archived.
+   *
+   * Keyed teardown, not `closeSession(threadId)`: in a channel that would take
+   * down a colleague's live session as collateral for archiving one bot.
+   */
   async closeSessionsForBot(botId: Id): Promise<void> {
-    for (const [threadId, live] of [...this.liveSessions]) {
-      if (live.botId === botId) await this.closeSession(threadId);
+    for (const [key, live] of [...this.liveSessions]) {
+      if (live.botId === botId) await this.closeSessionByKey(key);
+    }
+    // A session still being created has no `LiveSession` to inspect yet, so it
+    // is matched on the key instead. Without this an archive that lands during
+    // the first turn leaves a session nothing will ever close.
+    for (const key of [...this.sessions.keys()]) {
+      if (key.endsWith(`${KEY_SEP}${botId}`)) await this.closeSessionByKey(key);
     }
   }
 
@@ -500,15 +680,18 @@ export class Orchestrator {
 
     const live = await this.ensureSession(thread, bot, active, input.toolAllowlist);
 
-    // A session created for one bot cannot serve another; threads are owned.
+    // An invariant now, not a rule: the map is keyed by the pair, so a session
+    // found under (thread, bot) is this bot's by construction. Kept as a cheap
+    // assertion because the alternative failure -- one bot answering out of
+    // another bot's session, with its prompt and its tools -- is silent.
     if (live.botId !== bot.id) {
       throw new ProtocolError(
-        ErrorCodes.CONFLICT,
-        'This thread belongs to a different bot. Start a new thread.',
+        ErrorCodes.INTERNAL,
+        'A session was found for the wrong bot. This is a bug; start a new thread.',
       );
     }
 
-    const prompt = input.promptForModel ?? input.prompt;
+    const prompt = this.promptFor(thread, bot, active, input);
     try {
       await live.session.send(prompt);
       if (!active.cancelled) this.finishRun(active, 'done', null);
@@ -517,13 +700,108 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * What the model is actually sent.
+   *
+   * In a DM this is the instruction and nothing else, exactly as before: the
+   * thread has one bot, its engine session is persisted and resumed, and the
+   * engine already holds the history. Prepending a transcript there would be
+   * paying twice for the same conversation.
+   *
+   * In a CHANNEL it is the instruction followed by the recent messages. A bot
+   * addressed in a channel may never have held a session on that thread -- and
+   * even when it has, every word its colleagues and the person said went
+   * through somebody else's session and is invisible to it. Without this, "what
+   * do you two think" reaches two bots that cannot see the thing they are being
+   * asked about.
+   *
+   * The instruction goes FIRST and the transcript after it, so the task is not
+   * buried under context and so the first line of the prompt is still the thing
+   * being asked.
+   *
+   * ONLY WHAT THIS BOT HAS NOT ALREADY BEEN SENT
+   *
+   * The first version of this sent the whole recent transcript on every turn,
+   * and that is quadratic rather than linear. A prompt does not replace the
+   * engine session's message array, it is APPENDED to it, and the whole array
+   * goes back over the wire on the next call. A session survives between runs in
+   * `liveSessions`, so turn N carried N overlapping copies of the same
+   * conversation: twenty turns of a 2k-token transcript is ~40k tokens of
+   * repetition in one request, and still growing. The reasoning already written
+   * above for DMs -- that paying twice for the same conversation is the thing
+   * this must not do -- applies just as much to a bot on its second turn in a
+   * channel.
+   *
+   * So the window starts at this bot's own last run in this thread. That run's
+   * prompt was built at the moment its message row was created, so everything up
+   * to that row was sent to it and everything after it was not. Deriving the
+   * mark from the run table rather than remembering it in memory is what makes
+   * it survive a restart: a resumed session holds what it was sent before the
+   * daemon stopped, and this finds the same boundary again.
+   *
+   * HOW THIS WAS CHECKED, since the mock engine has no message array to inspect
+   * and therefore cannot show the growth at all. The mock does have one usable
+   * property: it runs a read-only tool whenever the word "search" appears
+   * ANYWHERE in what it is sent. A test puts that word in an early message, runs
+   * the same bot again later, and asserts the second run makes no such call --
+   * which is only true if the early message was left out of the second prompt.
+   * That pins the boundary. The size claim itself is arithmetic on what is sent,
+   * not something any test here observes.
+   */
+  private promptFor(
+    thread: Thread,
+    bot: Bot,
+    active: ActiveRun,
+    input: StartRunInput,
+  ): string {
+    const instruction = input.promptForModel ?? input.prompt;
+
+    const channel = this.store.channels.get(thread.channelId);
+    if (channel?.kind !== 'channel') return instruction;
+
+    const all = this.store.messages.listByThread(thread.id);
+
+    // Where this bot's last turn ended. `listByThread` is ordered, so the index
+    // of that run's message is the boundary.
+    const previous = this.store.runs
+      .listByThread(thread.id)
+      .filter((r) => r.botId === bot.id && r.id !== active.runId);
+    const seenThrough = new Set(previous.map((r) => r.messageId));
+    let from = 0;
+    for (let i = all.length - 1; i >= 0; i -= 1) {
+      if (seenThrough.has(all[i]!.id)) {
+        from = i + 1;
+        break;
+      }
+    }
+
+    const triggerId = input.trigger?.messageId ?? null;
+    const turns: ContextMessage[] = all
+      .slice(from)
+      // The triggering message is already the instruction; quoting it back a
+      // second line later is paid-for duplication. The run's own placeholder
+      // message is empty and drops out with every other empty body.
+      .filter((m) => m.id !== triggerId)
+      .map((m) => ({
+        authorKind: m.authorKind,
+        authorName:
+          m.authorKind === 'bot' ? (this.store.bots.get(m.authorId)?.name ?? null) : null,
+        isSelf: m.authorKind === 'bot' && m.authorId === bot.id,
+        bodyMd: m.bodyMd,
+      }));
+
+    const context = composeConversationContext(turns);
+    return context ? `${instruction}\n\n${context}` : instruction;
+  }
+
   private async ensureSession(
     thread: Thread,
     bot: Bot,
     active: ActiveRun,
     toolAllowlist?: string[],
   ): Promise<LiveSession> {
-    const existing = this.sessions.get(thread.id);
+    const key = sessionKey(thread.id, bot.id);
+    const existing = this.sessions.get(key);
     if (existing) {
       const live = await existing;
       live.currentRunId = active.runId;
@@ -534,13 +812,13 @@ export class Orchestrator {
     // Register the in-flight promise before the first await, so a concurrent
     // caller waits on this one instead of starting a second session.
     const creating = this.createSession(thread, bot, active, toolAllowlist);
-    this.sessions.set(thread.id, creating);
+    this.sessions.set(key, creating);
     try {
       const live = await creating;
       live.currentRunId = active.runId;
       return live;
     } catch (err) {
-      this.sessions.delete(thread.id);
+      this.sessions.delete(key);
       throw err;
     }
   }
@@ -581,19 +859,60 @@ export class Orchestrator {
       });
     }
 
+    const dispatcher = this.dispatcher;
+    const takeRunSlot = (): boolean => {
+      // Synchronous, and before any await, which is what makes this safe against
+      // a turn whose tool calls run under `Promise.all`. See
+      // MAX_DISPATCHES_PER_RUN.
+      if (active.dispatchesStarted >= MAX_DISPATCHES_PER_RUN) return false;
+      active.dispatchesStarted += 1;
+      return true;
+    };
+
     const localTools = buildLocalTools({
       store: this.store,
       bus: this.bus,
       bot,
       threadId: thread.id,
       runId: active.runId,
+      runMessageId: active.messageId,
+      messageDepth: active.messageDepth,
       startHandoffRun: (h) =>
         this.handoff({
           ...h,
+          fromThreadId: thread.id,
+          fromMessageId: active.messageId,
           unattended: active.unattended,
           // One deeper than the run doing the handing over.
           depth: active.handoffDepth + 1,
+          // The conversation depth travels with the work, so a bot cannot
+          // launder a deep exchange into a fresh allowance by handing it off.
+          messageDepth: active.messageDepth,
+          takeRunSlot,
         }),
+      // Withheld from an unattended run. The tool's whole premise is that it
+      // speaks in front of a person who can read it and answer -- at 3am there
+      // is nobody there, so every claim in its description is false and the only
+      // thing it can produce is a conversation nobody asked for. This is also
+      // what closes the `auto` approval-policy hole: a bot on `auto` is never
+      // asked before a write, so policy could not have gated this, and gating it
+      // here does not depend on what any particular engine chooses to ask about.
+      ...(dispatcher && !active.unattended
+        ? {
+            dispatchToTeammate: (i: { message: Message; toBotId: Id }) =>
+              dispatcher.fromBot({
+                message: i.message,
+                fromBotId: bot.id,
+                toBotId: i.toBotId,
+                unattended: active.unattended,
+                // Inherited, not reset. Without this every `ask_teammate` hop
+                // handed the next bot a fresh MAX_HANDOFF_DEPTH allowance, so
+                // alternating the two tools made the handoff cap unreachable.
+                handoffDepth: active.handoffDepth,
+                takeRunSlot,
+              }),
+          }
+        : {}),
     });
 
     // Both engines report local tools under the `harness` server name, so the
@@ -615,42 +934,87 @@ export class Orchestrator {
       workingDirectory: this.opts.workDir,
     };
 
-    const session = thread.runtimeSessionId
-      ? await this.runtime
-          .resumeSession(thread.runtimeSessionId, spec)
-          .catch(async (err: unknown) => {
-            // A session id that no longer resolves should not brick a thread.
-            log().warn('orchestrator', 'could not resume session; starting fresh', {
-              sessionId: thread.runtimeSessionId,
-              err,
-            });
-            return this.runtime.startSession(spec);
-          })
+    /*
+     * `thread.runtime_session_id` IS THE DM FAST-PATH, AND ONLY THAT.
+     *
+     * It is one column and a thread can now hold N bots' sessions, so it cannot
+     * mean "this thread's session" any more. Two ways out: give it a table, or
+     * narrow what it means. It is narrowed, deliberately.
+     *
+     * What it means now: the persisted session belongs to `thread.bot_id` --
+     * the bot the thread was opened for -- and to nobody else. In a DM that is
+     * the only participant, so nothing changes and a conversation still resumes
+     * across a daemon restart, which is the case the column exists for. In a
+     * channel, every other bot's session lives in memory for the life of the
+     * process and is rebuilt from scratch after a restart.
+     *
+     * What that costs, stated plainly: a channel bot that is not the thread's
+     * own loses the ENGINE's memory of the thread on restart. It does not lose
+     * the conversation -- `promptFor` re-sends the recent messages from our own
+     * transcript on every turn, which is the whole reason that exists -- so the
+     * failure is a colder start, not amnesia. A session table would fix the
+     * cold start and is the right change when somebody wants it; it is not
+     * worth a migration today.
+     *
+     * The important half is the guard. `createSession` used to resume
+     * `thread.runtimeSessionId` under WHICHEVER bot was invoked, which in a DM
+     * was harmless (same bot every time) and in a multi-bot thread would hand
+     * one bot the other's engine-side history: its reasoning, its tool results,
+     * its half of the conversation, under a different system prompt. That bug
+     * was reachable before this change and would have been reachable far more
+     * often after it. The pair check is what closes it.
+     */
+    const ownsPersistedSession = bot.id === thread.botId;
+    const resumeId = ownsPersistedSession ? thread.runtimeSessionId : null;
+
+    const session = resumeId
+      ? await this.runtime.resumeSession(resumeId, spec).catch(async (err: unknown) => {
+          // A session id that no longer resolves should not brick a thread.
+          log().warn('orchestrator', 'could not resume session; starting fresh', {
+            sessionId: resumeId,
+            err,
+          });
+          return this.runtime.startSession(spec);
+        })
       : await this.runtime.startSession(spec);
 
-    if (session.sessionId !== thread.runtimeSessionId) {
+    if (ownsPersistedSession && session.sessionId !== thread.runtimeSessionId) {
       const updated = this.store.threads.setRuntimeSession(thread.id, session.sessionId);
       this.bus.emit('thread.updated', { thread: updated });
     }
 
+    const key = sessionKey(thread.id, bot.id);
     const live: LiveSession = {
       session,
       botId: bot.id,
+      threadId: thread.id,
       unsubscribe: () => undefined,
       sessionRules: new Set(),
       currentRunId: active.runId,
       lastActiveAt: Date.now(),
     };
-    this.liveSessions.set(thread.id, live);
-    live.unsubscribe = session.on((event) => {
-      // The handler is sync from the runtime's point of view; anything async
-      // inside is fire-and-forget with its own error handling.
-      try {
-        this.onRuntimeEvent(thread.id, event);
-      } catch (err) {
-        log().error('orchestrator', 'event handler threw', { err });
-      }
-    });
+    this.liveSessions.set(key, live);
+    try {
+      live.unsubscribe = session.on((event) => {
+        // The handler is sync from the runtime's point of view; anything async
+        // inside is fire-and-forget with its own error handling.
+        try {
+          this.onRuntimeEvent(key, event);
+        } catch (err) {
+          log().error('orchestrator', 'event handler threw', { err });
+        }
+      });
+    } catch (err) {
+      // `liveSessions` is written before subscribing, so a throw here used to
+      // leave an entry behind that nothing could reach: `ensureSession` removes
+      // the failed promise from `sessions`, and every teardown path iterates
+      // `sessions.keys()`. The orphan kept an engine session -- and, with the
+      // real engine, one child process per configured MCP server -- for the life
+      // of the daemon.
+      this.liveSessions.delete(key);
+      await session.close().catch(() => undefined);
+      throw err;
+    }
 
     return live;
   }
@@ -659,8 +1023,9 @@ export class Orchestrator {
   /* Runtime event mapping                                             */
   /* ================================================================ */
 
-  private onRuntimeEvent(threadId: Id, event: RuntimeEvent): void {
-    const active = this.currentRunFor(threadId);
+  private onRuntimeEvent(key: string, event: RuntimeEvent): void {
+    const active = this.currentRunFor(key);
+    const threadId = threadOfKey(key);
 
     if (!active) {
       // The run ended -- cancelled, failed, or already finished -- while a tool
@@ -668,7 +1033,7 @@ export class Orchestrator {
       // holding a promise that never settles, and the session wedged forever.
       // Invariant 2: somebody always answers.
       if (event.type === 'permission') {
-        this.liveSessions.get(threadId)?.session.decide(event.ask.requestId, {
+        this.liveSessions.get(key)?.session.decide(event.ask.requestId, {
           decision: 'deny',
           feedback: 'The run had already ended.',
         });
@@ -808,7 +1173,7 @@ export class Orchestrator {
       }
 
       case 'permission': {
-        this.handlePermission(threadId, active, event.ask);
+        this.handlePermission(key, active, event.ask);
         return;
       }
 
@@ -839,10 +1204,11 @@ export class Orchestrator {
   /* Approvals                                                         */
   /* ================================================================ */
 
-  private handlePermission(threadId: Id, active: ActiveRun, ask: PermissionAsk): void {
+  private handlePermission(key: string, active: ActiveRun, ask: PermissionAsk): void {
     const bot = this.store.bots.require(active.botId);
-    const live = this.liveSessions.get(threadId);
+    const live = this.liveSessions.get(key);
     if (!live) return;
+    const threadId = active.threadId;
 
     // Session rules only. The persisted `rememberRule` on an approval row is
     // an audit record of what was granted and when -- it is deliberately not
@@ -937,6 +1303,19 @@ export class Orchestrator {
     context: string;
     unattended: boolean;
     depth: number;
+    /** The conversation depth of the run handing over. See MAX_TRIGGER_DEPTH. */
+    messageDepth: number;
+    /**
+     * The thread the handing-over run is in, and its own message.
+     *
+     * Both are about the ORIGINATING conversation rather than the private thread
+     * this is about to create, and that is the whole point of them -- see the
+     * admission check below.
+     */
+    fromThreadId: Id;
+    fromMessageId: Id;
+    /** Consume one of the originating run's fan-out slots. */
+    takeRunSlot: () => boolean;
   }): Promise<{ threadId: Id; runId: Id }> {
     const target = this.store.bots.require(input.toBotId);
     const from = this.store.bots.require(input.fromBotId);
@@ -966,6 +1345,53 @@ export class Orchestrator {
           `Finish it yourself, or tell the person what is blocking you.`,
       );
     }
+
+    /*
+     * AND THE SAME DISCIPLINE ask_teammate IS UNDER.
+     *
+     * MAX_HANDOFF_DEPTH above was the only thing guarding this, and it was not
+     * enough by a very long way. A handoff creates a NEW thread every hop, so:
+     * the per-thread rate window was always empty, and the one-run-per-(thread,
+     * bot) guard in `startRun` never fired, which let one bot hold unbounded
+     * concurrent runs. Nothing capped how many handoffs one turn could make, and
+     * both engines run a turn's tool calls with `Promise.all`.
+     *
+     * The traced cost of leaving it there: one human message addressing three
+     * bots in a four-member channel of a ten-bot workspace fans out to roughly
+     * fourteen hundred model calls in a couple of minutes. Every individual hop
+     * is legal. The only backstop is the per-bot monthly budget -- money already
+     * spent -- which is exactly the failure the dispatcher's own comments claim
+     * to prevent, while this path was never brought under them.
+     *
+     * So the admission check runs against the ORIGINATING thread and the
+     * ORIGINATING run: the rate window is the one the conversation is already
+     * spending, not the empty one that comes free with a new thread, and the
+     * fan-out slot belongs to the turn making the call.
+     *
+     * It goes back to the caller as a tool failure, like the depth refusal above,
+     * because a bot told "no, finish this yourself" does something useful with
+     * that. The dispatcher has also put a message in the originating thread by
+     * then, so the person watching can see what was stopped.
+     */
+    if (this.dispatcher) {
+      const admitted = this.dispatcher.admitHandoff({
+        fromThreadId: input.fromThreadId,
+        fromMessageId: input.fromMessageId,
+        fromBotId: from.id,
+        toBotId: target.id,
+        messageDepth: input.messageDepth,
+        takeRunSlot: input.takeRunSlot,
+      });
+      if (!admitted.ok) {
+        log().warn('orchestrator', 'refused a handoff', {
+          from: from.name,
+          to: target.name,
+          reason: admitted.reason,
+        });
+        throw new ProtocolError(ErrorCodes.CONFLICT, admitted.detail);
+      }
+    }
+
     const channel = this.store.channels.dmFor(target.id, target.name);
 
     const thread = this.store.threads.create({
@@ -985,6 +1411,9 @@ export class Orchestrator {
       authorId: from.id,
       bodyMd: body,
       handoffFromBotId: from.id,
+      // Carried across the hop, so `A -> ask_teammate -> B -> handoff -> C`
+      // cannot reset the conversation brake by changing mechanism halfway.
+      triggerDepth: input.messageDepth,
     });
     this.bus.emit('message.created', { message });
 
@@ -993,6 +1422,7 @@ export class Orchestrator {
       botId: target.id,
       prompt: input.task,
       promptForModel: body,
+      trigger: { messageId: message.id, depth: input.messageDepth },
       // The parent's state, not a guess. A handoff from a 3am routine is
       // still 3am: treating it as attended would let one `handoff_to_bot` hop
       // around the safeguard scheduled runs exist to provide. The same is true
@@ -1015,8 +1445,8 @@ export class Orchestrator {
    * the first run on the thread returns the *oldest* live run, which is how an
    * approval ends up filed against a run that has already moved on.
    */
-  private currentRunFor(threadId: Id): ActiveRun | undefined {
-    const live = this.liveSessions.get(threadId);
+  private currentRunFor(key: string): ActiveRun | undefined {
+    const live = this.liveSessions.get(key);
     if (!live?.currentRunId) return undefined;
     return this.runs.get(live.currentRunId);
   }
@@ -1033,7 +1463,7 @@ export class Orchestrator {
     // fails while an approval is pending leaves the bot showing "needs you"
     // forever, and the card the user then clicks reports success while
     // changing nothing -- invariant 2, and the most confusing possible state.
-    const live = this.liveSessions.get(active.threadId);
+    const live = this.liveSessions.get(sessionKey(active.threadId, active.botId));
     for (const [requestId, ask] of this.pendingAsks) {
       if (ask.runId !== active.runId) continue;
       const approval = this.store.approvals.get(ask.approvalId);

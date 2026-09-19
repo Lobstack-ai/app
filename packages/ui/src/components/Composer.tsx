@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Bot, Channel } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById, channelById, presenceFor } from '../state/store.js';
+import { displayChannelName } from '../lib/channel.js';
 import { BotSigil } from './Sigil.js';
 import { ArrowUp } from './Icon.js';
 import './composer.css';
@@ -124,7 +125,7 @@ export function Composer(): JSX.Element {
   };
 
   const placeholder = isChannel
-    ? `Message ${channel?.name ?? 'the channel'} — @ to pick a bot`
+    ? `Message ${channel ? displayChannelName(channel.name) : 'the channel'} — @ to pick a bot`
     : `Message ${bot?.name ?? 'this bot'}`;
 
   return (

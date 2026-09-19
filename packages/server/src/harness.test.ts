@@ -7,7 +7,8 @@ import { openStore, type Store } from '@harness/store';
 import type { AgentRuntime, Approval, EventName, Id, Run } from '@harness/core';
 import { EventBus } from './bus.js';
 import { ConnectorManager } from './connectors/manager.js';
-import { Orchestrator } from './orchestrator.js';
+import { Dispatcher, resolveMentions } from './dispatch.js';
+import { MAX_DISPATCHES_PER_RUN, MAX_TRIGGER_DEPTH, Orchestrator } from './orchestrator.js';
 import { Scheduler, distilRoutine } from './routines.js';
 import { dispatch, type RpcDeps } from './rpc.js';
 import { RuntimeHost } from './runtimeHost.js';
@@ -28,6 +29,7 @@ interface Harness {
   bus: EventBus;
   runtime: AgentRuntime;
   orchestrator: Orchestrator;
+  dispatcher: Dispatcher;
   scheduler: Scheduler;
   deps: RpcDeps;
   events: Array<{ event: EventName; data: unknown }>;
@@ -45,6 +47,8 @@ async function makeHarness(): Promise<Harness> {
   await runtime.start();
 
   const orchestrator = new Orchestrator(store, runtime, bus, connectors, { workDir: dir });
+  const dispatcher = new Dispatcher(store, bus, orchestrator);
+  orchestrator.attachDispatcher(dispatcher);
   const scheduler = new Scheduler(store, orchestrator, bus, { intervalMs: 10_000 });
 
   const events: Array<{ event: EventName; data: unknown }> = [];
@@ -57,6 +61,7 @@ async function makeHarness(): Promise<Harness> {
     runtime: new RuntimeHost(runtime),
     bus,
     orchestrator,
+    dispatcher,
     connectors,
     scheduler,
     vault,
@@ -68,6 +73,7 @@ async function makeHarness(): Promise<Harness> {
     bus,
     runtime,
     orchestrator,
+    dispatcher,
     scheduler,
     deps,
     events,
@@ -565,6 +571,8 @@ describe('handoff', () => {
       bot: triage,
       threadId: thread.id,
       runId: 'run_test',
+      runMessageId: 'msg_test',
+      messageDepth: 0,
       startHandoffRun: (input) =>
         h.orchestrator
           .startRun({ threadId: thread.id, botId: input.toBotId, prompt: input.task })
@@ -603,6 +611,8 @@ describe('memory', () => {
       bot,
       threadId: thread.id,
       runId: 'run_test',
+      runMessageId: 'msg_test',
+      messageDepth: 0,
       startHandoffRun: async () => ({ threadId: thread.id, runId: 'run_x' }),
     });
     const remember = tools.find((t) => t.name === 'remember')!;
@@ -1185,6 +1195,8 @@ describe('handoff', () => {
       bot: a!,
       threadId: thread.id,
       runId: 'run_test',
+      runMessageId: 'msg_test',
+      messageDepth: 0,
       startHandoffRun: async () => ({ threadId: thread.id, runId: 'run_x' }),
     });
 
@@ -1208,6 +1220,8 @@ describe('secrets do not reach durable state', () => {
       bot,
       threadId: thread.id,
       runId: 'run_test',
+      runMessageId: 'msg_test',
+      messageDepth: 0,
       startHandoffRun: async () => ({ threadId: thread.id, runId: 'run_x' }),
     });
     const remember = tools.find((t) => t.name === 'remember')!;
@@ -1250,6 +1264,8 @@ describe('routines created by a bot actually fire', () => {
       bot,
       threadId: thread.id,
       runId: 'run_test',
+      runMessageId: 'msg_test',
+      messageDepth: 0,
       startHandoffRun: async () => ({ threadId: thread.id, runId: 'run_x' }),
     });
     const save = tools.find((t) => t.name === 'save_routine')!;
@@ -1590,5 +1606,920 @@ describe('bootstrap tells the client where its data lives', () => {
     expect(boot.storage.dataDir).toBeTruthy();
     expect(boot.storage.dbFile).toBeTruthy();
     expect(boot.storage.remote).toBe(false);
+  });
+});
+
+/* ================================================================== */
+/* Bots that converse in a channel                                     */
+/* ================================================================== */
+
+/** A thread in the seeded `#general`, the way a channel conversation starts. */
+async function openChannelThread(opener = 'Triage'): Promise<{ channelId: Id; threadId: Id }> {
+  const bot = h.store.bots.findByName(opener);
+  if (!bot) throw new Error(`no bot named ${opener}`);
+  const channel = h.store.channels.list().find((c) => c.kind === 'channel');
+  if (!channel) throw new Error('no channel was seeded');
+  const thread = await h.call<{ id: Id }>('thread.create', {
+    channelId: channel.id,
+    botId: bot.id,
+  });
+  return { channelId: channel.id, threadId: thread.id };
+}
+
+/**
+ * The two fields every `fromBot` caller has to supply, defaulted for tests that
+ * are not about the handoff chain or the fan-out cap.
+ *
+ * `takeRunSlot` is a real counter rather than `() => true`, so a test that calls
+ * `fromBot` more than MAX_DISPATCHES_PER_RUN times sees what a run would.
+ */
+const runSlots = (
+  limit = MAX_DISPATCHES_PER_RUN,
+  handoffDepth = 0,
+): { handoffDepth: number; takeRunSlot: () => boolean } => {
+  let used = 0;
+  return {
+    handoffDepth,
+    takeRunSlot: () => {
+      if (used >= limit) return false;
+      used += 1;
+      return true;
+    },
+  };
+};
+
+const named = (name: string): { id: Id; name: string } => {
+  const bot = h.store.bots.findByName(name);
+  if (!bot) throw new Error(`no bot named ${name}`);
+  return bot;
+};
+
+describe('one message, several bots', () => {
+  it('starts a run for every bot a person names, and for nobody else', async () => {
+    const { threadId } = await openChannelThread();
+
+    const sent = await h.call<{ dispatched: Array<{ botId: Id; runId: Id }> }>('message.send', {
+      threadId,
+      body: '@Triage @Research what do you two make of this?',
+    });
+
+    expect(sent.dispatched.map((d) => d.botId).sort()).toEqual(
+      [named('Triage').id, named('Research').id].sort(),
+    );
+    for (const d of sent.dispatched) await h.orchestrator.waitFor(d.runId);
+
+    const runs = h.store.runs.listByThread(threadId);
+    expect(runs.some((r) => r.botId === named('Triage').id)).toBe(true);
+    expect(runs.some((r) => r.botId === named('Research').id)).toBe(true);
+    // The one who was not asked was not billed.
+    expect(runs.some((r) => r.botId === named('Ops').id)).toBe(false);
+  });
+
+  it('ignores a mention of a bot that is not in the channel', async () => {
+    const triage = named('Triage');
+    const research = named('Research');
+    const closed = h.store.channels.create({
+      kind: 'channel',
+      name: 'triage-only',
+      memberBotIds: [triage.id],
+    });
+    const thread = h.store.threads.create({ channelId: closed.id, botId: triage.id });
+
+    const sent = await h.call<{ dispatched: Array<{ botId: Id; runId: Id }> }>('message.send', {
+      threadId: thread.id,
+      body: '@Research can you take this one?',
+    });
+
+    // Research is not a member, so the mention finds nobody and the thread's
+    // own bot answers. That fallback is not the mention working.
+    expect(sent.dispatched.map((d) => d.botId)).toEqual([triage.id]);
+    await h.orchestrator.waitFor(sent.dispatched[0]!.runId);
+    expect(
+      h.store.runs.listByThread(thread.id).some((r) => r.botId === research.id),
+    ).toBe(false);
+  });
+
+  /*
+   * The bug this pins.
+   *
+   * `resolveMention` was one id from a start-anchored, case-sensitive regex, and
+   * the composer's own was neither. A workspace with a bot called "Data Ops" had
+   * a client that routed to it and a server that did not — and the server's
+   * answer was the one that ran.
+   */
+  it('reads a mention the way the composer does: any case, anywhere, names with spaces', () => {
+    const triage = named('Triage');
+    const data = h.store.bots.create({ name: 'Data Ops', role: '', systemPrompt: '' });
+    const members = [triage.id, data.id];
+
+    expect(resolveMentions(h.store, 'thanks @data ops — and @TRIAGE too', members)).toEqual([
+      data.id,
+      triage.id,
+    ]);
+    // Longest name first, so a bot called "Data" would not steal "Data Ops".
+    expect(resolveMentions(h.store, 'ping @Data Ops', members)).toEqual([data.id]);
+    // Prose with an @ in it addresses nobody.
+    expect(resolveMentions(h.store, 'email @support about it', members)).toEqual([]);
+    // Said twice is still once.
+    expect(resolveMentions(h.store, '@Triage and @triage', members)).toEqual([triage.id]);
+  });
+});
+
+describe('two bots in one thread', () => {
+  /*
+   * The bug this pins.
+   *
+   * `orchestrator.ts` cached one session per THREAD and threw CONFLICT when a
+   * second bot was invoked in a thread that had one. So a human could not get
+   * two bots talking in `#general`: the second `@mention` failed outright.
+   * Nothing about a session required that — two bots in one channel share no
+   * session, no message and no token account.
+   */
+  it('lets both hold a run at the same time, which used to be a CONFLICT', async () => {
+    const { threadId } = await openChannelThread();
+
+    const sent = await h.call<{ dispatched: Array<{ botId: Id; runId: Id }> }>('message.send', {
+      threadId,
+      body: '@Triage @Research write the summary to notes.md',
+    });
+    expect(sent.dispatched).toHaveLength(2);
+
+    // Both suspended on their own approval, at the same moment, in one thread.
+    const pending = await waitForApprovals(2);
+    expect(new Set(pending.map((a) => a.botId)).size).toBe(2);
+    expect(h.store.runs.active().filter((r) => r.threadId === threadId)).toHaveLength(2);
+
+    for (const approval of pending) {
+      await h.call('approval.decide', { approvalId: approval.id, decision: 'approve_once' });
+    }
+    for (const d of sent.dispatched) {
+      expect((await h.orchestrator.waitFor(d.runId)).status).toBe('done');
+    }
+
+    // Two replies, one each, neither written into the other's message.
+    const replies = h.store.messages
+      .listByThread(threadId)
+      .filter((m) => m.authorKind === 'bot');
+    expect(replies).toHaveLength(2);
+    expect(new Set(replies.map((m) => m.authorId)).size).toBe(2);
+  });
+
+  it('still refuses to ask ONE bot two things at once', async () => {
+    const { threadId } = await openChannelThread();
+    const first = h.call('message.send', {
+      threadId,
+      body: '@Research write the first draft to notes.md',
+    });
+    await new Promise((r) => setTimeout(r, 5));
+
+    await expect(
+      h.call('message.send', { threadId, body: '@Research and another thing' }),
+    ).rejects.toThrow(/still working/i);
+
+    await first;
+    const approval = await waitForApproval();
+    await h.call('approval.decide', { approvalId: approval.id, decision: 'approve_once' });
+  });
+});
+
+describe('a bot can see the conversation', () => {
+  /*
+   * A bot invoked in a channel used to be sent one instruction and nothing
+   * else, so "what do you two think" reached two bots that could not see the
+   * thing they were being asked about.
+   *
+   * Observed through the mock's own rule rather than by reading the prompt: it
+   * runs a read-only tool when it sees the word "search" ANYWHERE in what it is
+   * sent. That word is nowhere in what the second bot was asked — it is only in
+   * what the first bot was asked — so a tool call on the second run is proof
+   * the transcript reached the engine.
+   */
+  it('hands a channel bot the recent messages, and leaves a DM alone', async () => {
+    const { threadId } = await openChannelThread();
+
+    const first = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: '@Triage please search the ledger',
+    });
+    await h.orchestrator.waitFor(first.runId);
+
+    const second = await h.call<{ dispatched: Array<{ botId: Id; runId: Id }> }>(
+      'message.send',
+      { threadId, body: '@Research and what do you think?' },
+    );
+    const theirs = second.dispatched[0]!;
+    await h.orchestrator.waitFor(theirs.runId);
+    expect(theirs.botId).toBe(named('Research').id);
+    expect(h.store.toolCalls.listByRun(theirs.runId).length).toBeGreaterThan(0);
+
+    // The same two messages in a DM carry no transcript: one bot, one engine
+    // session, and the history is already in it. Paying twice for it is the
+    // thing this must not do.
+    const dm = await openThread('Research');
+    const a = await h.call<{ runId: Id }>('message.send', {
+      threadId: dm.threadId,
+      body: 'please search the ledger',
+    });
+    await h.orchestrator.waitFor(a.runId);
+    const b = await h.call<{ runId: Id }>('message.send', {
+      threadId: dm.threadId,
+      body: 'and what do you think?',
+    });
+    await h.orchestrator.waitFor(b.runId);
+    expect(h.store.toolCalls.listByRun(b.runId)).toHaveLength(0);
+  });
+});
+
+describe('ask_teammate', () => {
+  /** Triage, told to ask Research something, in a channel thread. */
+  async function askResearch(message = 'What do you make of it?'): Promise<{
+    threadId: Id;
+    human: { id: Id; triggerDepth: number };
+    runId: Id;
+  }> {
+    const { threadId } = await openChannelThread();
+    const human = h.store.messages.create({
+      threadId,
+      authorKind: 'human',
+      authorId: 'user',
+      bodyMd: 'Kick this off.',
+    });
+    // The first line is what the mock echoes back, so the tool call goes on the
+    // second one: a reply that quoted `use:` would set the same tool off again
+    // the next time anybody read the transcript.
+    const { runId } = await h.orchestrator.startRun({
+      threadId,
+      botId: named('Triage').id,
+      prompt: 'kick off',
+      promptForModel:
+        `Kick this off.\nuse:ask_teammate ${JSON.stringify({ bot: 'Research', message })}`,
+      trigger: { messageId: human.id, depth: human.triggerDepth },
+    });
+    await h.orchestrator.waitFor(runId);
+    return { threadId, human, runId };
+  }
+
+  it('posts a real message in THIS thread and gets the other bot to answer here', async () => {
+    const { threadId } = await askResearch();
+    const research = named('Research');
+
+    const asked = h.store.messages
+      .listByThread(threadId)
+      .find((m) => m.bodyMd.startsWith('**@Research**'));
+    expect(asked, 'the question is a visible message, not a private prompt').toBeDefined();
+    expect(asked!.authorKind).toBe('bot');
+    expect(asked!.authorId).toBe(named('Triage').id);
+
+    const theirRun = h.store.runs.listByThread(threadId).find((r) => r.botId === research.id);
+    expect(theirRun, 'and it actually invoked them').toBeDefined();
+    await h.orchestrator.waitFor(theirRun!.id);
+    expect(h.store.runs.require(theirRun!.id).status).toBe('done');
+
+    // Nothing went anywhere private. That is the whole difference from
+    // handoff_to_bot, which routes to a DM nobody in this conversation sees.
+    const dm = h.store.channels.dmFor(research.id, research.name);
+    expect(h.store.threads.listByChannel(dm.id)).toHaveLength(0);
+  });
+
+  it('counts the depth up as the conversation passes from bot to bot', async () => {
+    const { threadId, human } = await askResearch();
+    const research = named('Research');
+
+    const asked = h.store.messages
+      .listByThread(threadId)
+      .find((m) => m.bodyMd.startsWith('**@Research**'))!;
+    const theirRun = h.store.runs.listByThread(threadId).find((r) => r.botId === research.id)!;
+    await h.orchestrator.waitFor(theirRun.id);
+    const reply = h.store.messages.get(h.store.runs.require(theirRun.id).messageId)!;
+
+    expect(h.store.messages.get(human.id)!.triggerDepth).toBe(0);
+    expect(asked.triggerDepth).toBe(1);
+    expect(reply.triggerDepth).toBe(2);
+    // And the chain is recorded, not just counted.
+    expect(reply.parentId).toBe(asked.id);
+  });
+
+  it('refuses to address itself', async () => {
+    const { threadId } = await openChannelThread();
+    const triage = named('Triage');
+
+    const mine = h.store.messages.create({
+      threadId,
+      authorKind: 'bot',
+      authorId: triage.id,
+      bodyMd: '**@Triage** any thoughts?',
+      triggerDepth: 1,
+    });
+    const outcome = await h.dispatcher.fromBot({
+      message: mine,
+      fromBotId: triage.id,
+      toBotId: triage.id,
+      unattended: false,
+      ...runSlots(),
+    });
+
+    expect(outcome.runId).toBeNull();
+    expect(outcome.reason).toBe('self');
+    expect(h.store.runs.listByThread(threadId)).toHaveLength(0);
+    expect(
+      h.store.messages.listByThread(threadId).some((m) => m.authorKind === 'system'),
+    ).toBe(true);
+  });
+});
+
+describe('a bot talking is not a bot dispatching', () => {
+  /*
+   * The easiest way to burn money here, and the hardest to debug: a bot writes
+   * "as @Ana said earlier", that invokes Ana, Ana's reply names somebody, and
+   * the bill arrives before anyone has read the thread. The trigger would be a
+   * sentence rather than a call, which is why nothing subscribes to
+   * `message.created` and a bot reaches a colleague only through a tool.
+   */
+  it('a name in a bot reply summons nobody', async () => {
+    const { threadId } = await openChannelThread();
+    const triage = named('Triage');
+
+    const { runId } = await h.orchestrator.startRun({
+      threadId,
+      botId: triage.id,
+      prompt: 'who would know',
+      promptForModel: '@Research would know about this, and so would @Ops.',
+    });
+    await h.orchestrator.waitFor(runId);
+
+    const reply = h.store.messages.get(h.store.runs.require(runId).messageId)!;
+    expect(reply.authorKind).toBe('bot');
+    expect(reply.bodyMd, 'the names really were in the text').toContain('@Research');
+
+    expect(
+      h.store.runs.listByThread(threadId).filter((r) => r.botId !== triage.id),
+    ).toHaveLength(0);
+  });
+});
+
+describe('the loop brake', () => {
+  it('lets an exchange through below the cap', async () => {
+    const { threadId } = await openChannelThread();
+    const triage = named('Triage');
+    const research = named('Research');
+
+    const message = h.store.messages.create({
+      threadId,
+      authorKind: 'bot',
+      authorId: triage.id,
+      bodyMd: '**@Research** one more thing',
+      triggerDepth: MAX_TRIGGER_DEPTH - 1,
+    });
+    const outcome = await h.dispatcher.fromBot({
+      message,
+      fromBotId: triage.id,
+      toBotId: research.id,
+      unattended: false,
+      ...runSlots(),
+    });
+
+    expect(outcome.runId).toBeTruthy();
+    expect((await h.orchestrator.waitFor(outcome.runId!)).status).toBe('done');
+  });
+
+  /*
+   * Depth is persisted for exactly this reason: an in-memory counter would be
+   * reset by a daemon restart, and a restart mid-exchange must not hand a
+   * runaway conversation a fresh allowance.
+   */
+  it('refuses at the cap, and says so where a person can see it', async () => {
+    const { threadId } = await openChannelThread();
+    const triage = named('Triage');
+    const research = named('Research');
+
+    const message = h.store.messages.create({
+      threadId,
+      authorKind: 'bot',
+      authorId: triage.id,
+      bodyMd: '**@Research** and again',
+      triggerDepth: MAX_TRIGGER_DEPTH,
+    });
+    const outcome = await h.dispatcher.fromBot({
+      message,
+      fromBotId: triage.id,
+      toBotId: research.id,
+      unattended: false,
+      ...runSlots(),
+    });
+
+    expect(outcome.runId).toBeNull();
+    expect(outcome.reason).toBe('depth');
+    expect(h.store.runs.listByThread(threadId)).toHaveLength(0);
+
+    // Visible, not silent: a cap that engages quietly looks like a broken bot.
+    const notice = h.store.messages
+      .listByThread(threadId)
+      .find((m) => m.authorKind === 'system');
+    expect(notice, 'the thread says the conversation was stopped').toBeDefined();
+    expect(notice!.bodyMd).toMatch(/Research/);
+    expect(notice!.bodyMd).toMatch(/not called in/i);
+    // And it never becomes another hop something could chain off.
+    expect(notice!.triggerDepth).toBe(MAX_TRIGGER_DEPTH);
+
+    const refusals = eventsNamed('dispatch.refused') as Array<{ reason: string; botId: Id }>;
+    expect(refusals.some((e) => e.reason === 'depth' && e.botId === research.id)).toBe(true);
+  });
+
+  /*
+   * The failure depth does NOT cover: two bots at depth 1, each answering the
+   * person rather than each other, volleying indefinitely. Every chain is
+   * short; the thread is still a runaway. So the thread has a rate as well.
+   */
+  it('stops a fast ping-pong that never gets deep', async () => {
+    const { threadId } = await openChannelThread();
+    const triage = named('Triage');
+    const research = named('Research');
+
+    // One turn per window, so the second volley is the one that is refused.
+    const tight = new Dispatcher(h.store, h.bus, h.orchestrator, {
+      maxBotTurnsPerWindow: 1,
+      windowMs: 60_000,
+    });
+
+    const serve = h.store.messages.create({
+      threadId,
+      authorKind: 'bot',
+      authorId: triage.id,
+      bodyMd: '**@Research** your turn',
+      triggerDepth: 1,
+    });
+    const first = await tight.fromBot({
+      message: serve,
+      fromBotId: triage.id,
+      toBotId: research.id,
+      unattended: false,
+      ...runSlots(),
+    });
+    expect(first.runId).toBeTruthy();
+    await h.orchestrator.waitFor(first.runId!);
+
+    const volley = h.store.messages.create({
+      threadId,
+      authorKind: 'bot',
+      authorId: research.id,
+      bodyMd: '**@Triage** back to you',
+      triggerDepth: 1,
+    });
+    const second = await tight.fromBot({
+      message: volley,
+      fromBotId: research.id,
+      toBotId: triage.id,
+      unattended: false,
+      ...runSlots(),
+    });
+
+    expect(second.runId).toBeNull();
+    expect(second.reason).toBe('cooldown');
+    expect(h.store.runs.listByThread(threadId).some((r) => r.botId === triage.id)).toBe(false);
+    expect(
+      h.store.messages.listByThread(threadId).some((m) => m.authorKind === 'system'),
+    ).toBe(true);
+
+    // A person speaking clears the window. The brake is there to stop bots
+    // running away with a conversation, not to stop the person having one.
+    const human = h.store.messages.create({
+      threadId,
+      authorKind: 'human',
+      authorId: 'user',
+      bodyMd: 'carry on, you two',
+    });
+    const resumed = await tight.fromHuman(human, [triage.id]);
+    expect(resumed).toHaveLength(1);
+    expect((await h.orchestrator.waitFor(resumed[0]!.runId)).status).toBe('done');
+  });
+
+  /*
+   * The per-bot monthly budget is the last line, and it must still be reached
+   * on a dispatched run — a bot invoked by a colleague spends exactly the same
+   * money as one invoked by a person.
+   */
+  it('a budget-paused bot is refused, visibly, rather than run', async () => {
+    const { threadId } = await openChannelThread();
+    const triage = named('Triage');
+    const research = named('Research');
+
+    // Spend something, then put the cap below it.
+    const spend = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: '@Research summarise where we are',
+    });
+    await h.orchestrator.waitFor(spend.runId);
+    h.store.bots.update(research.id, {
+      budgetUsd: h.store.runs.require(spend.runId).costUsd / 2,
+    });
+    expect(h.store.presence().find((p) => p.botId === research.id)?.budgetPaused).toBe(true);
+
+    const message = h.store.messages.create({
+      threadId,
+      authorKind: 'bot',
+      authorId: triage.id,
+      bodyMd: '**@Research** one more?',
+      triggerDepth: 1,
+    });
+    const outcome = await h.dispatcher.fromBot({
+      message,
+      fromBotId: triage.id,
+      toBotId: research.id,
+      unattended: false,
+      ...runSlots(),
+    });
+
+    expect(outcome.runId).toBeNull();
+    expect(outcome.reason).toBe('unavailable');
+    expect(outcome.detail).toMatch(/budget/i);
+    expect(
+      h.store.messages.listByThread(threadId).some((m) => m.authorKind === 'system'),
+    ).toBe(true);
+  });
+});
+
+describe('sessions belong to a pair, not to a thread', () => {
+  /*
+   * `thread.runtime_session_id` is one column and a thread can now hold several
+   * bots' sessions, so it has been narrowed rather than widened: it is the
+   * persisted session of `thread.bot_id` and of nobody else.
+   *
+   * The bug that guard closes was already reachable. `createSession` resumed
+   * `thread.runtimeSessionId` under WHICHEVER bot was invoked — harmless in a
+   * DM, where it is the same bot every time, and in a multi-bot thread it would
+   * hand one bot the other's engine-side history under a different system
+   * prompt. Keying sessions by the pair makes that far easier to hit, so the
+   * check lands in the same change.
+   */
+  it('never lets one bot resume another bot\'s engine session', async () => {
+    const { threadId } = await openChannelThread('Triage');
+
+    const first = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: '@Triage take a first look',
+    });
+    await h.orchestrator.waitFor(first.runId);
+    const triageSession = h.store.threads.require(threadId).runtimeSessionId;
+    expect(triageSession).toBeTruthy();
+
+    const second = await h.call<{ dispatched: Array<{ botId: Id; runId: Id }> }>(
+      'message.send',
+      { threadId, body: '@Research and your view?' },
+    );
+    await h.orchestrator.waitFor(second.dispatched[0]!.runId);
+
+    // Research opened its own session and neither inherited this one nor
+    // overwrote it. The column still means what the thread's own bot resumes.
+    expect(h.store.threads.require(threadId).runtimeSessionId).toBe(triageSession);
+  });
+});
+
+/* ================================================================== */
+/* Handing work away is under the same discipline as asking about it   */
+/* ================================================================== */
+
+describe('handoff_to_bot is rated, metered and scoped', () => {
+  /*
+   * WHAT WAS WRONG.
+   *
+   * `handoff()` checked `MAX_HANDOFF_DEPTH` and nothing else. It creates a NEW
+   * thread every hop, so the per-thread rate window was always empty and the
+   * one-run-per-(thread, bot) guard never fired; nothing capped how many
+   * handoffs one turn could make; and `ask_teammate` passed no `handoffDepth`,
+   * so every hop through it reset the only counter that did exist.
+   *
+   * Traced cost of leaving it: one human message addressing three bots in a
+   * four-member channel fans out to roughly fourteen hundred model calls in a
+   * couple of minutes, every hop individually legal, the per-bot monthly budget
+   * the only backstop.
+   */
+
+  it('does not get a fresh handoff allowance by going through ask_teammate', async () => {
+    const { threadId } = await openChannelThread();
+
+    // Research is told to hand off. If it inherits Triage's handoff depth of 3
+    // its own hop is the fifth and is refused; if the depth reset to 0 -- the
+    // bug -- the hop goes through and Ops gets a thread.
+    const inner =
+      `Take it from here.\nuse:handoff_to_bot ` +
+      JSON.stringify({ bot: 'Ops', task: 'finish the reconciliation' });
+    const outer =
+      `Get a second opinion.\nuse:ask_teammate ` +
+      JSON.stringify({ bot: 'Research', message: inner });
+
+    const { runId } = await h.orchestrator.startRun({
+      threadId,
+      botId: named('Triage').id,
+      prompt: 'second opinion',
+      promptForModel: outer,
+      handoffDepth: 3,
+    });
+    await h.orchestrator.waitFor(runId);
+
+    const theirs = h.store.runs
+      .listByThread(threadId)
+      .find((r) => r.botId === named('Research').id);
+    expect(theirs, 'ask_teammate still worked').toBeDefined();
+    await h.orchestrator.waitFor(theirs!.id);
+
+    const call = h.store.toolCalls
+      .listByRun(theirs!.id)
+      .find((c) => c.tool === 'handoff_to_bot');
+    expect(call?.ok, 'the inherited depth refused the hop').toBe(false);
+    expect(call?.resultJson).toMatch(/handed between bots/i);
+
+    const opsDm = h.store.channels.dmFor(named('Ops').id, 'Ops');
+    expect(h.store.threads.listByChannel(opsDm.id)).toHaveLength(0);
+  });
+
+  it('refuses at the conversation depth cap, not just the handoff cap', async () => {
+    const { threadId } = await openChannelThread();
+
+    // A message already at the cap, so the run it starts writes at the cap too.
+    const deep = h.store.messages.create({
+      threadId,
+      authorKind: 'bot',
+      authorId: named('Research').id,
+      bodyMd: '**@Triage** carry this on',
+      triggerDepth: MAX_TRIGGER_DEPTH - 1,
+    });
+    const { runId } = await h.orchestrator.startRun({
+      threadId,
+      botId: named('Triage').id,
+      prompt: 'carry on',
+      promptForModel:
+        `Passing it along.\nuse:handoff_to_bot ` +
+        JSON.stringify({ bot: 'Ops', task: 'finish the reconciliation' }),
+      trigger: { messageId: deep.id, depth: deep.triggerDepth },
+    });
+    await h.orchestrator.waitFor(runId);
+
+    const call = h.store.toolCalls.listByRun(runId).find((c) => c.tool === 'handoff_to_bot');
+    expect(call?.ok).toBe(false);
+
+    // Nothing was started on the other side, and no private thread was created
+    // to hide it in.
+    const opsDm = h.store.channels.dmFor(named('Ops').id, 'Ops');
+    expect(h.store.threads.listByChannel(opsDm.id)).toHaveLength(0);
+
+    // The refusal is visible in the conversation the person is watching, not in
+    // the thread the handoff would have created.
+    const notice = h.store.messages
+      .listByThread(threadId)
+      .find((m) => m.authorKind === 'system');
+    expect(notice, 'the originating thread says what was stopped').toBeDefined();
+    expect(notice!.bodyMd).toMatch(/Ops/);
+
+    const refusals = eventsNamed('dispatch.refused') as Array<{ reason: string; botId: Id }>;
+    expect(refusals.some((e) => e.reason === 'depth' && e.botId === named('Ops').id)).toBe(true);
+  });
+
+  it('caps how many bots one turn may set going', async () => {
+    const { threadId } = await openChannelThread();
+
+    // Four hops in one turn. The mock runs them one after another; the real
+    // engines use Promise.all, which is why the counter is taken inside each
+    // call rather than read once at the top of the turn.
+    const hop = (n: number): string =>
+      `use:handoff_to_bot ${JSON.stringify({ bot: 'Research', task: `item ${n}` })}`;
+    const { runId } = await h.orchestrator.startRun({
+      threadId,
+      botId: named('Triage').id,
+      prompt: 'fan out',
+      promptForModel: `Splitting this up.\n${hop(1)}\n${hop(2)}\n${hop(3)}\n${hop(4)}`,
+    });
+    await h.orchestrator.waitFor(runId);
+
+    const calls = h.store.toolCalls
+      .listByRun(runId)
+      .filter((c) => c.tool === 'handoff_to_bot');
+    expect(calls).toHaveLength(4);
+    expect(calls.filter((c) => c.ok === true)).toHaveLength(MAX_DISPATCHES_PER_RUN);
+    expect(calls.filter((c) => c.ok === false)).toHaveLength(1);
+
+    // And the refusal stopped a thread being created, not just a run.
+    const researchDm = h.store.channels.dmFor(named('Research').id, 'Research');
+    expect(h.store.threads.listByChannel(researchDm.id)).toHaveLength(
+      MAX_DISPATCHES_PER_RUN,
+    );
+  });
+
+  /*
+   * The comment at the top of `localTools.ts` says offering every bot in the
+   * workspace gives a bot exposed in a public channel a lateral path to one
+   * sitting in a private channel with production connectors. `ask_teammate`
+   * enforced that; `handoff_to_bot` resolved any name in the workspace.
+   */
+  it('refuses a target that is not in this conversation', async () => {
+    const triage = named('Triage');
+    const research = named('Research');
+    const closed = h.store.channels.create({
+      kind: 'channel',
+      name: 'triage-alone',
+      memberBotIds: [triage.id],
+    });
+    const thread = h.store.threads.create({ channelId: closed.id, botId: triage.id });
+
+    const tools = (await import('./localTools.js')).buildLocalTools({
+      store: h.store,
+      bus: h.bus,
+      bot: h.store.bots.require(triage.id),
+      threadId: thread.id,
+      runId: 'run_test',
+      runMessageId: 'msg_test',
+      messageDepth: 0,
+      startHandoffRun: async () => {
+        throw new Error('a non-member handoff must never reach the orchestrator');
+      },
+    });
+
+    const handoff = tools.find((t) => t.name === 'handoff_to_bot');
+    expect(handoff, 'the tool is still offered — Triage has no teammates here').toBeUndefined();
+
+    // And with a second member present, the one outside is still refused.
+    const open = h.store.channels.create({
+      kind: 'channel',
+      name: 'two-of-us',
+      memberBotIds: [triage.id, named('Ops').id],
+    });
+    const shared = h.store.threads.create({ channelId: open.id, botId: triage.id });
+    const scoped = (await import('./localTools.js')).buildLocalTools({
+      store: h.store,
+      bus: h.bus,
+      bot: h.store.bots.require(triage.id),
+      threadId: shared.id,
+      runId: 'run_test',
+      runMessageId: 'msg_test',
+      messageDepth: 0,
+      startHandoffRun: async () => {
+        throw new Error('a non-member handoff must never reach the orchestrator');
+      },
+    });
+    const scopedHandoff = scoped.find((t) => t.name === 'handoff_to_bot')!;
+    const refused = (await scopedHandoff.handler({
+      bot: research.name,
+      task: 'read the private ledger',
+    })) as { ok: boolean; error?: string };
+
+    expect(refused.ok).toBe(false);
+    expect(refused.error).toMatch(/not in this conversation/i);
+  });
+});
+
+describe('a client cannot name a bot the channel keeps out', () => {
+  /*
+   * Trusting `p.botId` predates this work, but its consequence does not:
+   * `promptFor` now hands the invoked bot up to 8,000 characters of the
+   * channel's conversation, so an unchecked id went from "starts a run" to
+   * "hands a private channel's contents to the bot it was created to exclude".
+   */
+  it('refuses an explicit botId that is not a member', async () => {
+    const triage = named('Triage');
+    const research = named('Research');
+    const closed = h.store.channels.create({
+      kind: 'channel',
+      name: 'need-to-know',
+      memberBotIds: [triage.id],
+    });
+    const thread = h.store.threads.create({ channelId: closed.id, botId: triage.id });
+
+    await expect(
+      h.call('message.send', {
+        threadId: thread.id,
+        body: 'what is in the ledger?',
+        botId: research.id,
+      }),
+    ).rejects.toThrow(/not a member/i);
+
+    expect(h.store.runs.listByThread(thread.id)).toHaveLength(0);
+  });
+});
+
+describe('a refusal the RPC does not report still leaves a mark', () => {
+  /*
+   * `@Ana @Ben` where Ben is out of budget used to emit a toast and nothing
+   * else. Ana answered, the RPC returned success, and after a reload the thread
+   * held no evidence Ben had ever been asked — the same silence the loop brake
+   * goes out of its way to avoid.
+   */
+  it('posts a system message when one of several mentioned bots cannot start', async () => {
+    const research = named('Research');
+
+    // Spend Research's budget somewhere else, then put the cap under it.
+    const dm = await openThread('Research');
+    const spent = await h.call<{ runId: Id }>('message.send', {
+      threadId: dm.threadId,
+      body: 'summarise the docs',
+    });
+    await h.orchestrator.waitFor(spent.runId);
+    h.store.bots.update(research.id, {
+      budgetUsd: h.store.runs.require(spent.runId).costUsd / 2,
+    });
+    expect(h.store.presence().find((p) => p.botId === research.id)?.budgetPaused).toBe(true);
+
+    const { threadId } = await openChannelThread();
+    const sent = await h.call<{ dispatched: Array<{ botId: Id; runId: Id }> }>(
+      'message.send',
+      { threadId, body: '@Triage @Research what do you two make of this?' },
+    );
+
+    // The message did work, so it is not an error — Triage answered.
+    expect(sent.dispatched.map((d) => d.botId)).toEqual([named('Triage').id]);
+    await h.orchestrator.waitFor(sent.dispatched[0]!.runId);
+
+    const notice = h.store.messages
+      .listByThread(threadId)
+      .find((m) => m.authorKind === 'system');
+    expect(notice, 'the thread records that Research was asked and did not come').toBeDefined();
+    expect(notice!.bodyMd).toMatch(/Research/);
+    expect(notice!.bodyMd).toMatch(/budget/i);
+
+    const refusals = eventsNamed('dispatch.refused') as Array<{ reason: string; botId: Id }>;
+    expect(
+      refusals.some((e) => e.reason === 'unavailable' && e.botId === research.id),
+    ).toBe(true);
+  });
+});
+
+describe('a routine is a bot turn, not a person speaking', () => {
+  /*
+   * A routine fired at depth 0, which is a person's depth, so every tick got
+   * four bot hops instead of three. It also creates a new thread per tick, so
+   * the per-thread rate window arrives empty every time and cannot claw that
+   * back — and nothing stops a bot writing itself a `* * * * *` schedule.
+   */
+  it('starts its run at depth 1', async () => {
+    const { threadId } = await openThread('Ops');
+    const seed = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'read the logs',
+    });
+    await h.orchestrator.waitFor(seed.runId);
+
+    const routine = distilRoutine(h.store, threadId, 'Daily check', null);
+    const { runId } = await h.call<{ runId: Id }>('routine.run', { routineId: routine.id });
+
+    const run = h.store.runs.require(runId);
+    expect(h.store.messages.get(run.messageId)!.triggerDepth).toBe(1);
+    // The routine's own banner too, so nothing in that thread claims to be a
+    // person's message.
+    const banner = h.store.messages
+      .listByThread(run.threadId)
+      .find((m) => m.authorKind === 'system');
+    expect(banner!.triggerDepth).toBe(1);
+
+    await h.call('run.interrupt', { runId });
+  });
+});
+
+describe('the transcript does not grow quadratically', () => {
+  /*
+   * A prompt is APPENDED to the engine session's message array, and the whole
+   * array is re-sent on the next call. The session survives between runs in
+   * `liveSessions`, so sending the full transcript every turn meant turn N
+   * carried N overlapping copies of the same conversation.
+   *
+   * The mock has no message array, so the growth itself is invisible to any
+   * test here. What IS observable is the boundary: the mock picks a read-only
+   * tool from a keyword anywhere in what it is sent, and picks `grep`
+   * specifically for "search". That word is in the FIRST message only.
+   *
+   * The assertion is on the tool NAME rather than on there being no tool call at
+   * all, and that is not a softening: the mock's own note for a read-only call
+   * says "which is read-only", and its `\bread\b` rule matches that, so any
+   * transcript quoting an earlier tool note keeps `view` in play forever. `grep`
+   * is reachable only from the word "search", so `grep` on the second turn would
+   * mean the first message was re-sent.
+   */
+  it('sends a bot only what has happened since its own last turn', async () => {
+    const { threadId } = await openChannelThread();
+
+    const first = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: '@Triage please search the ledger',
+    });
+    await h.orchestrator.waitFor(first.runId);
+    expect(
+      h.store.toolCalls.listByRun(first.runId).map((c) => c.tool),
+      'the keyword really does provoke exactly this tool',
+    ).toContain('grep');
+
+    // Somebody else speaks, with no keyword in it.
+    const middle = await h.call<{ dispatched: Array<{ runId: Id }> }>('message.send', {
+      threadId,
+      body: '@Research have a quick look',
+    });
+    await h.orchestrator.waitFor(middle.dispatched[0]!.runId);
+
+    // Triage's second turn. Its window starts after its own first message, so
+    // the first message — and its keyword — is not in this prompt.
+    const again = await h.call<{ dispatched: Array<{ runId: Id }> }>('message.send', {
+      threadId,
+      body: '@Triage anything to add?',
+    });
+    const second = again.dispatched[0]!.runId;
+    await h.orchestrator.waitFor(second);
+
+    expect(h.store.toolCalls.listByRun(second).map((c) => c.tool)).not.toContain('grep');
   });
 });
