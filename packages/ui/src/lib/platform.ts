@@ -120,20 +120,40 @@ export async function shellDaemonInfo(): Promise<ShellDaemonInfo | null> {
 }
 
 /**
- * Does this build have an update channel?
+ * What kind of update story does this window have?
  *
- * Asked of the shell rather than assumed, because the endpoint and key are
- * written at release time and a developer build genuinely has neither. A
- * "Check for updates" button that always fails is worse than no button: it
- * teaches people to ignore the one that eventually matters.
+ * Three answers, not two, because "no button" and "a button that cannot work"
+ * are different situations and only one of them is worth explaining:
+ *
+ *  - `browser` — a plain tab. There is no app here to replace, so there is
+ *    nothing to say and Settings shows nothing.
+ *  - `unconfigured` — the desktop shell, built without the release secrets.
+ *    The endpoint and the public key are written by
+ *    `scripts/configure-updater.mjs` at release time, so this is every local
+ *    build and every release cut before those secrets existed. Saying so is
+ *    the whole point: an update control that silently does nothing teaches
+ *    people to distrust the one that eventually matters.
+ *  - `ready` — the shell, with somewhere to ask and a key to verify with.
  */
-export async function hasUpdateChannel(): Promise<boolean> {
-  const invoke = internals()?.invoke;
-  if (typeof invoke !== 'function') return false;
+export type UpdateChannel = 'browser' | 'unconfigured' | 'ready';
+
+/**
+ * Ask the shell which of the three it is.
+ *
+ * Through `waitForBridge` rather than `internals()` directly: the bridge is
+ * injected by a separate init script, so reading it the instant a component
+ * mounts is a race. Losing that race used to answer `browser` inside a real
+ * shell, which hid the section on exactly the builds it was written for.
+ */
+export async function updateChannel(): Promise<UpdateChannel> {
+  const invoke = (await waitForBridge())?.invoke;
+  if (typeof invoke !== 'function') return 'browser';
   try {
-    return (await invoke('update_channel')) === true;
+    return (await invoke('update_channel')) === true ? 'ready' : 'unconfigured';
   } catch {
-    return false;
+    // A shell that does not know the command is a shell that cannot have a
+    // channel. Report the honest state rather than the flattering one.
+    return 'unconfigured';
   }
 }
 
@@ -144,7 +164,28 @@ export type UpdateState =
   | { kind: 'available'; version: string }
   | { kind: 'installing' }
   | { kind: 'restart' }
-  | { kind: 'failed'; message: string };
+  /** `phase` is what was being attempted, so the copy can say which failed. */
+  | { kind: 'failed'; phase: 'checking' | 'installing'; message: string };
+
+/**
+ * Turn whatever the plugin threw into something a person can act on.
+ *
+ * The updater's errors arrive as plain strings as often as `Error`s, and two of
+ * them are routinely mistaken for bugs in the app. Both are translated; the
+ * original text is kept, because a message a user cannot paste into an issue is
+ * only half a message.
+ */
+function describeUpdateError(err: unknown): string {
+  const raw = (err instanceof Error ? err.message : String(err)).trim();
+  if (raw === '') return 'the updater failed without saying why';
+  if (/plugin .*updater.* not found|not allowed|forbidden/i.test(raw)) {
+    return `this build has no updater to ask (${raw})`;
+  }
+  if (/signature|verif/i.test(raw)) {
+    return `the download did not match its signature and was refused (${raw})`;
+  }
+  return raw;
+}
 
 /**
  * Check, download, install.
@@ -153,10 +194,26 @@ export type UpdateState =
  * shell -- hence the dynamic import and the honest failure outside it. Nothing
  * happens without the user pressing something: an app that installs a new
  * version of itself while somebody is mid-approval is not being helpful.
+ *
+ * Every exit reports a state. The one thing this must never do is finish
+ * quietly, which is what a "Check for updates" button that appears to do
+ * nothing actually is.
  */
 export async function runUpdate(
   onState: (state: UpdateState) => void,
 ): Promise<void> {
+  if (!isDesktopShell()) {
+    onState({
+      kind: 'failed',
+      phase: 'checking',
+      message: 'updates are only available in the desktop app',
+    });
+    return;
+  }
+
+  // Carried so a failure can say which half of the job it was doing. The same
+  // catch covers both, and "could not check" on a failed install is a lie.
+  let phase: 'checking' | 'installing' = 'checking';
   try {
     onState({ kind: 'checking' });
     // Imported lazily: the binding only works inside the shell, and a browser
@@ -168,10 +225,11 @@ export async function runUpdate(
       return;
     }
     onState({ kind: 'available', version: update.version });
+    phase = 'installing';
     onState({ kind: 'installing' });
     await update.downloadAndInstall();
     onState({ kind: 'restart' });
   } catch (err) {
-    onState({ kind: 'failed', message: err instanceof Error ? err.message : String(err) });
+    onState({ kind: 'failed', phase, message: describeUpdateError(err) });
   }
 }

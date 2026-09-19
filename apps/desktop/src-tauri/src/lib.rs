@@ -189,15 +189,24 @@ fn data_dir_name(app: &tauri::AppHandle) -> String {
 /// development build genuinely has no channel. The window asks rather than
 /// assuming, because the alternative is a "Check for updates" button that
 /// always fails and teaches people to distrust the one that matters.
+///
+/// Both halves, deliberately. `run` below registers the plugin only when
+/// `pubkey` is present, so answering `true` on an endpoint alone would offer a
+/// live button whose first press reaches a command that was never registered.
+/// The two conditions have to be the same condition.
 #[tauri::command]
 fn update_channel(app: tauri::AppHandle) -> bool {
-    app.config()
-        .plugins
-        .0
-        .get("updater")
+    let plugins = &app.config().plugins.0;
+    let section = plugins.get("updater");
+    let has_endpoint = section
         .and_then(|v| v.get("endpoints"))
         .and_then(|v| v.as_array())
-        .is_some_and(|list| !list.is_empty())
+        .is_some_and(|list| !list.is_empty());
+    let has_key = section
+        .and_then(|v| v.get("pubkey"))
+        .and_then(|v| v.as_str())
+        .is_some_and(|key| !key.trim().is_empty());
+    has_endpoint && has_key
 }
 
 fn port_is_open() -> bool {
