@@ -21,6 +21,7 @@ import type {
   ThreadView,
   ToolCall,
   Workspace,
+  WorkspaceSummary,
 } from '@harness/core';
 import type { ConnectionStatus } from '../client/transport.js';
 
@@ -33,6 +34,8 @@ export type View =
   /** A channel's own page: who is in it, and every thread in it. */
   | { kind: 'channel'; channelId: Id }
   | { kind: 'new_channel' }
+  /** Make a workspace: a whole separate database with its own everything. */
+  | { kind: 'new_workspace' }
   | { kind: 'approvals' }
   | { kind: 'routines' }
   | { kind: 'connectors' }
@@ -51,6 +54,8 @@ export type Drawer =
   | { kind: 'connector_add'; connectorKind: string }
   | { kind: 'routine'; routineId: Id }
   | { kind: 'routine_new' }
+  /** Rename a workspace, or delete it. The only place delete is reachable. */
+  | { kind: 'workspace'; workspaceId: string }
   | null;
 
 export interface Toast {
@@ -65,6 +70,17 @@ export interface AppState {
 
   product: Bootstrap['product'] | null;
   workspace: Workspace | null;
+  /**
+   * Every workspace on this install, and which one everything else here
+   * belongs to.
+   *
+   * `bots`, `channels`, `connectors`, `skills`, `routines` and the open thread
+   * are all `activeWorkspaceId`'s. Switching replaces every one of them in a
+   * single `applyBootstrap`, which is why a switch returns a whole bootstrap
+   * rather than a diff.
+   */
+  workspaces: WorkspaceSummary[];
+  activeWorkspaceId: string;
   bots: Bot[];
   channels: Channel[];
   presence: Record<Id, BotPresence>;
@@ -122,6 +138,8 @@ const EMPTY: AppState = {
   ready: false,
   product: null,
   workspace: null,
+  workspaces: [],
+  activeWorkspaceId: '',
   bots: [],
   channels: [],
   presence: {},
@@ -234,6 +252,32 @@ export class Store {
     this.set({ status });
   }
 
+  /**
+   * Forget everything that belonged to the workspace we are leaving.
+   *
+   * Called before the new workspace's bootstrap is applied. Ids are random, so
+   * nothing would collide -- but a thread, a run trace, an approval or a cached
+   * message body left over from Engineering has no business being reachable
+   * while the window says Marketing, and "it can never be rendered" is a much
+   * weaker guarantee than "it is not there".
+   */
+  forgetWorkspaceContents(): void {
+    this.#messages.clear();
+    this.set({
+      thread: null,
+      threadLoading: false,
+      messageIds: [],
+      runs: [],
+      threadApprovals: [],
+      runDetails: {},
+      expandedRuns: {},
+      pendingApprovals: [],
+      recentDecisions: [],
+      spend: null,
+      drawer: null,
+    });
+  }
+
   applyBootstrap(b: Bootstrap): void {
     const presence: Record<Id, BotPresence> = {};
     for (const p of b.presence) presence[p.botId] = p;
@@ -241,6 +285,8 @@ export class Store {
       ready: true,
       product: b.product,
       workspace: b.workspace,
+      workspaces: b.workspaces,
+      activeWorkspaceId: b.activeWorkspaceId,
       bots: b.bots,
       channels: b.channels,
       presence,
@@ -417,6 +463,11 @@ export class Store {
       case 'approval.resolved':
         this.#onApproval((data as EventPayloads['approval.resolved']).approval, false);
         return;
+      case 'workspace.updated': {
+        const d = data as EventPayloads['workspace.updated'];
+        this.set({ workspaces: d.workspaces, activeWorkspaceId: d.activeId });
+        return;
+      }
       case 'presence.updated': {
         const presence: Record<Id, BotPresence> = {};
         for (const p of (data as EventPayloads['presence.updated']).presence) {

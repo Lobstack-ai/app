@@ -331,3 +331,162 @@
     font-size: var(--t-body);
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Workspace switcher                                                  */
+/* ------------------------------------------------------------------ */
+
+/*
+ * It sits above Bots because everything below it belongs to whichever
+ * workspace this names. The closed state is one line and a chevron; the open
+ * state is the whole list, inline rather than floating, so the rail grows and
+ * nothing is hidden behind a popup on a phone.
+ */
+.wss {
+  padding: var(--s-4) var(--s-3) 0;
+}
+
+.wss__current {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  height: 34px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.wss__current:hover,
+.wss__current.is-open {
+  background: var(--surface-hover);
+}
+
+.wss__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wss__chev {
+  display: grid;
+  place-items: center;
+  color: var(--text-faint);
+  flex: none;
+}
+
+.wss__list {
+  margin-top: var(--s-2);
+  padding: var(--s-2);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.wss__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.wss__item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.wss__item:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.wss__item.is-active {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.wss__item-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* "working" rather than a count: the number of runs is not actionable, the
+   fact that something is happening somewhere else is. */
+.wss__note {
+  flex: none;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.wss__edit {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.wss__row:hover .wss__edit,
+.wss__edit:focus-visible {
+  opacity: 1;
+}
+
+.wss__edit:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.wss__add {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  height: 30px;
+  margin-top: 2px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  font-size: var(--t-ui);
+  text-align: left;
+}
+
+.wss__add:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.wss__foot {
+  margin: var(--s-2) 0 0;
+  padding: 0 var(--s-3);
+  font-size: var(--t-sm);
+  line-height: 1.4;
+  color: var(--text-faint);
+}
+
+/* A count for somewhere you are not. Quieter than the one on a bot row, which
+   is about the workspace you are in and therefore actionable right now. */
+.badge--quiet {
+  background: var(--surface-hover);
+  color: var(--text-faint);
+}

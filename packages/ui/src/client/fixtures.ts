@@ -1412,6 +1412,22 @@ export class FixtureTransport implements Transport {
           );
         case 'workspace.update':
           return this.#updateWorkspace(p['patch'] as Partial<Workspace>);
+        case 'workspace.list':
+          return { workspaces: this.#bootstrap().workspaces, activeId: 'default' };
+        /*
+         * The fixtures are one workspace pretending to be a screenshot.
+         *
+         * A second one would mean a second of everything below -- bots,
+         * channels, threads, runs -- and these fixtures exist so the UI can be
+         * photographed and tested without a daemon, not so it can simulate
+         * one. The switcher is therefore real and visible here, and pressing
+         * it says what it would have done instead of doing something else.
+         */
+        case 'workspace.switch':
+        case 'workspace.create':
+        case 'workspace.rename':
+        case 'workspace.remove':
+          throw new Error('Workspaces need a running daemon; this is the fixture demo.');
         case 'spend.summary':
           return spend;
         case 'provider.get':
@@ -1439,6 +1455,30 @@ export class FixtureTransport implements Transport {
         tagline: productConfig.tagline,
       },
       workspace,
+      // Two of them, so the demo shows what the switcher is for. The second
+      // one has an approval waiting in it, which is the state the switcher
+      // exists to make visible: work continues where you are not looking.
+      workspaces: [
+        {
+          id: 'default',
+          name: workspace.name,
+          active: true,
+          bots: bots.filter((b) => !b.archived).length,
+          pendingApprovals: approvals.filter((a) => a.state === 'pending').length,
+          activeRuns: 0,
+          createdAt: workspace.createdAt,
+        },
+        {
+          id: 'side-projects',
+          name: 'Side Projects',
+          active: false,
+          bots: 2,
+          pendingApprovals: 1,
+          activeRuns: 0,
+          createdAt: workspace.createdAt,
+        },
+      ],
+      activeWorkspaceId: 'default',
       bots: bots.filter((b) => !b.archived),
       channels,
       presence,

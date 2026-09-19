@@ -1294,6 +1294,180 @@ function ChannelEditor({ channel }: { channel: Channel }): JSX.Element {
 /* Shell                                                               */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* Workspace                                                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Rename a workspace, or delete it.
+ *
+ * Delete is the only control in this application that destroys a database
+ * rather than archiving a row, so it is built to be hard to do by accident and
+ * impossible to do by momentum: it is behind a disclosure, it needs the name
+ * typed exactly, and the daemon checks that name again before it removes
+ * anything. The last workspace has no delete at all -- not a disabled button
+ * with a tooltip, nothing, because there is no version of this the user should
+ * be talked out of.
+ */
+function WorkspaceEditor({ workspaceId }: { workspaceId: string }): JSX.Element | null {
+  const state = useAppState();
+  const actions = useActions();
+  const workspace = state.workspaces.find((w) => w.id === workspaceId);
+
+  const [name, setName] = useState(workspace?.name ?? '');
+  const [renaming, setRenaming] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
+
+  const [confirming, setConfirming] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  if (!workspace) return null;
+
+  const last = state.workspaces.length <= 1;
+  const isActive = workspace.id === state.activeWorkspaceId;
+  const matches = typed.trim() === workspace.name;
+
+  const save = async (): Promise<void> => {
+    const next = name.trim();
+    if (!next || next === workspace.name) {
+      setName(workspace.name);
+      return;
+    }
+    setRenaming(true);
+    setRenameError(null);
+    const result = await actions.renameWorkspace(workspace.id, next);
+    setRenaming(false);
+    if (!result.ok) {
+      setRenameError(result.message);
+      setName(workspace.name);
+    }
+  };
+
+  const remove = async (): Promise<void> => {
+    setDeleting(true);
+    setDeleteError(null);
+    const result = await actions.removeWorkspace(workspace.id, typed.trim());
+    setDeleting(false);
+    if (!result.ok) setDeleteError(result.message);
+  };
+
+  return (
+    <>
+      <Section title="Name">
+        <input
+          className="field"
+          value={name}
+          maxLength={60}
+          disabled={renaming}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() => void save()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+        />
+        {renameError ? (
+          <span className="err">{renameError}</span>
+        ) : (
+          <p className="hint">
+            Renaming changes the name only. The workspace stays in the same place on disk, so
+            nothing that points at it breaks.
+          </p>
+        )}
+      </Section>
+
+      <Section title="What is in it">
+        <p className="hint">
+          {workspace.bots === 1 ? '1 bot' : `${workspace.bots} bots`}
+          {workspace.pendingApprovals > 0
+            ? `, ${workspace.pendingApprovals} waiting on you`
+            : ''}
+          {workspace.activeRuns > 0
+            ? `, ${workspace.activeRuns === 1 ? '1 run' : `${workspace.activeRuns} runs`} going`
+            : ''}
+          .
+        </p>
+        {!isActive ? (
+          <p className="hint">
+            This is not the workspace you are in. It is running anyway — its routines fire and its
+            bots finish their work whether or not it is on screen.
+          </p>
+        ) : null}
+      </Section>
+
+      {last ? (
+        <Section title="Delete">
+          <p className="hint">
+            This is your only workspace, so there is nothing to delete it into. Make another one
+            first.
+          </p>
+        </Section>
+      ) : (
+        <Section title="Delete">
+          {!confirming ? (
+            <>
+              <button
+                type="button"
+                className="btn btn--danger"
+                onClick={() => {
+                  setConfirming(true);
+                  setTyped('');
+                  setDeleteError(null);
+                }}
+              >
+                Delete this workspace
+              </button>
+              <p className="hint">
+                Permanent. Its database is removed from disk with every bot, channel, thread,
+                message, run, connector, skill and routine in it. There is no undo and no archive.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="hint hint--strong">
+                Type <strong>{workspace.name}</strong> to confirm. This cannot be undone.
+              </p>
+              <input
+                className="field"
+                value={typed}
+                autoFocus
+                disabled={deleting}
+                aria-label={`Type ${workspace.name} to confirm deletion`}
+                placeholder={workspace.name}
+                onChange={(e) => {
+                  setTyped(e.target.value);
+                  setDeleteError(null);
+                }}
+              />
+              {deleteError ? <span className="err">{deleteError}</span> : null}
+              <div className="row-gap">
+                <button
+                  type="button"
+                  className="btn btn--danger-solid"
+                  disabled={!matches || deleting}
+                  onClick={() => void remove()}
+                >
+                  {deleting ? <Spinner /> : null}
+                  Delete {workspace.name}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--quiet"
+                  disabled={deleting}
+                  onClick={() => setConfirming(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </>
+          )}
+        </Section>
+      )}
+    </>
+  );
+}
+
 export function Drawer(): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
@@ -1339,6 +1513,12 @@ export function Drawer(): JSX.Element | null {
     title = `Add ${entry.label}`;
     subtitle = `${entry.kind} · ${entry.transport}`;
     body = <ConnectorAdd entry={entry} />;
+  } else if (drawer.kind === 'workspace') {
+    const workspace = state.workspaces.find((w) => w.id === drawer.workspaceId);
+    if (!workspace) return null;
+    title = workspace.name;
+    subtitle = workspace.active ? 'The workspace you are in' : 'Another workspace';
+    body = <WorkspaceEditor workspaceId={drawer.workspaceId} />;
   } else if (drawer.kind === 'routine_new') {
     title = 'New routine';
     subtitle = 'Work on a clock';

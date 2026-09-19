@@ -19,6 +19,7 @@ import type {
   Skill,
   Thread,
   Workspace,
+  WorkspaceSwitch,
 } from '@harness/core';
 import { Connection } from '../client/connection.js';
 import { FixtureTransport, fixturesRequested } from '../client/fixtures.js';
@@ -43,6 +44,7 @@ const EVENTS: EventName[] = [
   'thread.updated',
   'artifact.created',
   'provider.changed',
+  'workspace.updated',
   'notice',
 ];
 
@@ -131,7 +133,18 @@ export class Actions {
 
   async boot(): Promise<void> {
     try {
+      const was = this.store.getSnapshot().activeWorkspaceId;
       const b = await this.transport.request('system.bootstrap', {});
+      /*
+       * A reconnect can land in a different workspace.
+       *
+       * The daemon remembers which one was open across a restart, and another
+       * window can switch while this one is offline. Whatever this client is
+       * still holding -- the open thread, its messages, its run traces --
+       * belongs to the workspace it left, and re-reading a thread id from
+       * somewhere else only produces a "not found" toast.
+       */
+      if (was && was !== b.activeWorkspaceId) this.store.forgetWorkspaceContents();
       applyProduct(b.product);
       this.store.applyBootstrap(b);
       await Promise.all([this.refreshApprovals(), this.refreshSpend(), this.refreshProvider()]);
@@ -146,7 +159,10 @@ export class Actions {
         await this.openThread(state.thread.id);
         return;
       }
-      if (state.view.kind !== 'first_bot') return;
+      // A view that is not a thread stays put -- unless it is a thread view
+      // whose thread was just dropped with the workspace it belonged to, which
+      // would otherwise leave an empty centre with nothing to open it.
+      if (state.view.kind !== 'first_bot' && state.view.kind !== 'thread') return;
       const needy =
         state.bots.find((bot) => (state.presence[bot.id]?.pendingApprovals ?? 0) > 0) ??
         state.bots[0];
@@ -761,6 +777,107 @@ export class Actions {
     } catch (err) {
       this.#fail(err);
       return false;
+    }
+  }
+
+  /* ---------------- workspaces ---------------- */
+
+  /**
+   * Apply a switch: drop the old workspace, adopt the new one, land somewhere.
+   *
+   * `WorkspaceSwitch` carries a whole `Bootstrap` precisely so this can be one
+   * assignment. Applying it field by field would leave a frame in which one
+   * workspace's bots were on screen beside another's channels.
+   */
+  async #adopt(result: WorkspaceSwitch): Promise<void> {
+    this.store.forgetWorkspaceContents();
+    this.store.applyBootstrap(result.bootstrap);
+    await Promise.all([this.refreshApprovals(), this.refreshSpend(), this.refreshProvider()]);
+
+    const state = this.store.getSnapshot();
+    const first = state.bots[0];
+    if (first) await this.openBot(first.id);
+    else this.store.setView({ kind: 'first_bot' });
+  }
+
+  async refreshWorkspaces(): Promise<void> {
+    try {
+      const { workspaces, activeId } = await this.transport.request('workspace.list', {});
+      this.store.set({ workspaces, activeWorkspaceId: activeId });
+    } catch (err) {
+      this.#fail(err);
+    }
+  }
+
+  /**
+   * Open another workspace.
+   *
+   * Nothing is stopped. The daemon runs every workspace at once -- that is why
+   * a routine in one still fires while you are looking at another -- so this
+   * changes what this window is subscribed to and leaves the work where it is.
+   */
+  async switchWorkspace(workspaceId: string): Promise<boolean> {
+    if (workspaceId === this.store.getSnapshot().activeWorkspaceId) return true;
+    try {
+      await this.#adopt(await this.transport.request('workspace.switch', { workspaceId }));
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  /** Make a workspace and open it. It arrives seeded, like a first run. */
+  async createWorkspace(
+    name: string,
+  ): Promise<{ ok: true } | { ok: false; message: string }> {
+    try {
+      await this.#adopt(await this.transport.request('workspace.create', { name }));
+      this.store.toast('info', `“${name}” is ready. It starts with its own bots.`);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async renameWorkspace(
+    workspaceId: string,
+    name: string,
+  ): Promise<{ ok: true } | { ok: false; message: string }> {
+    try {
+      await this.transport.request('workspace.rename', { workspaceId, name });
+      await this.refreshWorkspaces();
+      if (workspaceId === this.store.getSnapshot().activeWorkspaceId) {
+        const workspace = this.store.getSnapshot().workspace;
+        if (workspace) this.store.set({ workspace: { ...workspace, name } });
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /**
+   * Delete a workspace and everything in it.
+   *
+   * `confirmName` is the name the user typed. It goes to the daemon rather
+   * than being checked here and discarded: the daemon refuses a mismatch, so
+   * the guard survives a second window, a script, and a bug in this file.
+   */
+  async removeWorkspace(
+    workspaceId: string,
+    confirmName: string,
+  ): Promise<{ ok: true } | { ok: false; message: string }> {
+    try {
+      const result = await this.transport.request('workspace.remove', {
+        workspaceId,
+        confirmName,
+      });
+      this.store.setDrawer(null);
+      await this.#adopt(result);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
   }
 }

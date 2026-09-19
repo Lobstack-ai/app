@@ -163,6 +163,18 @@ export class Scheduler {
     this.timer = null;
   }
 
+  /**
+   * Whether this scheduler is ticking.
+   *
+   * Since workspaces there is one of these per workspace and they are all
+   * meant to be running -- a routine that only fires while you are looking at
+   * its workspace is not a routine -- so "is it actually started" became a
+   * question worth being able to ask.
+   */
+  get running(): boolean {
+    return this.timer !== null;
+  }
+
   /** Exposed so tests can drive time rather than wait for it. */
   async tick(now = new Date()): Promise<Id[]> {
     const fired: Id[] = [];

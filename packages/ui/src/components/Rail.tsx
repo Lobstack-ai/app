@@ -11,6 +11,7 @@ import {
 import { bareChannelName } from '../lib/channel.js';
 import { Coins, Gear, Hash, Inbox, Clock, Page, Plug, Plus } from './Icon.js';
 import { BotSigil } from './Sigil.js';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
 import './rail.css';
 
 const PRESENCE_LABEL: Record<PresenceState, string> = {
@@ -119,6 +120,10 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
       ) : null}
 
       <div className="rail-scroll">
+        {/* Above Bots, because every list below it belongs to the workspace
+            this names -- and to no other. */}
+        <WorkspaceSwitcher onNavigate={onNavigate} />
+
         <section className="rail-section">
           <h2 className="rail-section__title">Bots</h2>
           {state.bots.length === 0 ? (

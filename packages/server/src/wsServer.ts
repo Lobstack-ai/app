@@ -24,7 +24,15 @@ export interface WsServerOptions {
   host: string;
   port: number;
   deps: RpcDeps;
-  bus: EventBus;
+  /**
+   * What to forward to connected clients.
+   *
+   * Typed as "anything with `onAny`" rather than as an `EventBus`, because the
+   * daemon passes the workspace manager here: there is one bus per workspace,
+   * and the manager's `onAny` follows whichever one is active. A test passes a
+   * bare bus and gets the old behaviour.
+   */
+  bus: Pick<EventBus, 'onAny'>;
   /**
    * Shared secret the client must present. When set, a connection without it
    * is refused before any frame is dispatched.
@@ -147,8 +155,10 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
     }
   };
 
-  // Every server event goes to every connected client. There is one workspace
-  // and one user; per-socket filtering is a Phase 3 problem, not this one.
+  // Every event from the ACTIVE workspace goes to every connected client.
+  // There is one user, so per-socket filtering is still a Phase 3 problem --
+  // but per-WORKSPACE filtering is not optional, and it happens upstream of
+  // here: `opts.bus` is subscribed to one workspace at a time.
   const unsubscribe = opts.bus.onAny((event, data) => {
     const frame: ServerFrame = { t: 'evt', event: event as EventName, data } as ServerFrame;
     for (const socket of sockets) send(socket, frame);

@@ -22,6 +22,7 @@ import type {
   Channel,
   Connector,
   Id,
+  IsoDate,
   Message,
   Routine,
   Run,
@@ -64,6 +65,44 @@ export type ClientFrame = RequestEnvelope;
 /* Requests                                                            */
 /* ------------------------------------------------------------------ */
 
+/**
+ * One workspace, as the switcher needs to know it.
+ *
+ * Not a `Workspace`: that is a row inside one database, and this is a summary
+ * ACROSS databases, so it carries the registry's stable id (the directory) and
+ * the two numbers that answer "should I be looking at this one instead".
+ *
+ * `pendingApprovals` and `activeRuns` are read from that workspace's own store
+ * on demand. They are the visible consequence of the daemon running every
+ * workspace rather than only the one on screen: work continues where you are
+ * not looking, and the switcher has to say so.
+ */
+export interface WorkspaceSummary {
+  /** Stable across renames. The directory the workspace lives in. */
+  id: string;
+  name: string;
+  active: boolean;
+  bots: number;
+  pendingApprovals: number;
+  activeRuns: number;
+  createdAt: IsoDate;
+}
+
+/**
+ * The answer to anything that changes which workspace is open.
+ *
+ * It carries a whole `Bootstrap` because that is literally what changing
+ * workspace means: different bots, different channels, different connectors,
+ * different everything. A client that applied a switch field by field would
+ * have a window in which it was showing one workspace's bots against
+ * another's channels.
+ */
+export interface WorkspaceSwitch {
+  workspaces: WorkspaceSummary[];
+  activeId: string;
+  bootstrap: Bootstrap;
+}
+
 /** Everything the client needs on connect, in one round trip. */
 export interface Bootstrap {
   protocolVersion: number;
@@ -83,6 +122,16 @@ export interface Bootstrap {
     accentColorDark?: string;
   };
   workspace: Workspace;
+  /**
+   * Every workspace on this install, and which one this payload describes.
+   *
+   * The rest of this object -- bots, channels, connectors, skills, routines --
+   * belongs to `activeWorkspaceId` and to nothing else. A client that mixed in
+   * another workspace's rows would be doing by hand what the one-file-per-
+   * workspace design exists to make impossible.
+   */
+  workspaces: WorkspaceSummary[];
+  activeWorkspaceId: string;
   bots: Bot[];
   channels: Channel[];
   presence: BotPresence[];
@@ -290,6 +339,31 @@ export interface MethodParams {
   'routine.remove': { routineId: Id };
 
   'workspace.update': { patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd'>> };
+
+  /** Every workspace on this install, with what each one is waiting on. */
+  'workspace.list': Record<string, never>;
+  /**
+   * Make a workspace and open it.
+   *
+   * A new one is a new database file, seeded like a first run -- its own bots,
+   * its own #general, its own everything. Creating without switching would
+   * leave the user on the old one wondering whether it worked, so this does
+   * both and answers with the bootstrap for the new one.
+   */
+  'workspace.create': { name: string };
+  'workspace.switch': { workspaceId: string };
+  'workspace.rename': { workspaceId: string; name: string };
+  /**
+   * Delete a workspace, permanently.
+   *
+   * `confirmName` must equal the workspace's name. This is the one call in the
+   * protocol that destroys a database, and the daemon refuses rather than
+   * trusting a client to have asked -- a confirmation that only exists in the
+   * UI is a confirmation that a second client, a script, or a bug does not
+   * have. The last workspace cannot be deleted.
+   */
+  'workspace.remove': { workspaceId: string; confirmName: string };
+
   'spend.summary': Record<string, never>;
 
   'provider.get': Record<string, never>;
@@ -378,6 +452,11 @@ export interface MethodResults {
   'routine.remove': { ok: true };
 
   'workspace.update': Workspace;
+  'workspace.list': { workspaces: WorkspaceSummary[]; activeId: string };
+  'workspace.create': WorkspaceSwitch;
+  'workspace.switch': WorkspaceSwitch;
+  'workspace.rename': WorkspaceSummary;
+  'workspace.remove': WorkspaceSwitch;
 
   'provider.get': ProviderView;
   'provider.set': ProviderResult;
@@ -467,6 +546,18 @@ export interface EventPayloads {
   };
 
   'presence.updated': { presence: BotPresence[] };
+
+  /**
+   * The list of workspaces, or what one of them is waiting on, changed.
+   *
+   * Emitted on the ACTIVE workspace's bus, including when the thing that
+   * changed happened in a workspace nobody is looking at -- that is the whole
+   * point. Every workspace's scheduler runs, so an approval can appear in
+   * Marketing while the window shows Engineering, and this is how the switcher
+   * finds out. It carries counts and names only: no message, no run, nothing
+   * from inside another workspace's database.
+   */
+  'workspace.updated': { workspaces: WorkspaceSummary[]; activeId: string };
   'connector.updated': { connector: Connector };
   'skill.updated': { skill: Skill };
   'skill.removed': { skillId: Id };

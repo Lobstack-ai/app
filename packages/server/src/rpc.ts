@@ -10,6 +10,7 @@ import {
   type MethodParams,
   type MethodResults,
   type ThreadView,
+  type WorkspaceSwitch,
   parseSkillFile,
   renderSkillFile,
   slugify,
@@ -36,6 +37,7 @@ import {
   writeProviderSettings,
 } from './providers.js';
 import type { RuntimeHost } from './runtimeHost.js';
+import type { WorkspaceManager } from './workspaces/manager.js';
 
 /**
  * The largest SKILL.md we will store, in characters.
@@ -81,6 +83,36 @@ export interface RpcDeps {
   scheduler: Scheduler;
   vault: SecretVault;
   config: ServerConfig;
+  /**
+   * Every workspace on this install.
+   *
+   * Optional, and absent means exactly one thing: this daemon is running a
+   * single database and cannot make another. That is true of a test harness
+   * and of a daemon started with `--db=`, and the workspace handlers say so
+   * rather than pretending the call worked. Everything else in this object is
+   * the ACTIVE workspace's -- `main.ts` supplies those as getters, which is
+   * why no handler below had to learn that there is more than one.
+   */
+  workspaces?: WorkspaceManager;
+}
+
+function requireWorkspaces(deps: RpcDeps): WorkspaceManager {
+  if (!deps.workspaces) {
+    throw new ProtocolError(
+      ErrorCodes.CONFLICT,
+      'This daemon is running a single database, so it has no workspaces to switch between.',
+    );
+  }
+  return deps.workspaces;
+}
+
+/** The whole new world, in one reply. See `WorkspaceSwitch`. */
+async function switchResult(deps: RpcDeps, workspaces: WorkspaceManager): Promise<WorkspaceSwitch> {
+  return {
+    workspaces: workspaces.list(),
+    activeId: workspaces.activeId,
+    bootstrap: await bootstrap(deps),
+  };
 }
 
 type Handler<M extends MethodName> = (
@@ -108,7 +140,7 @@ function threadView(store: Store, threadId: Id): ThreadView {
 }
 
 async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
-  const { store, runtime, config } = deps;
+  const { store, runtime, config, workspaces } = deps;
   const [auth, models] = await Promise.all([
     runtime.auth().catch(() => ({
       authenticated: false,
@@ -117,6 +149,26 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
     })),
     runtime.models().catch(() => []),
   ]);
+
+  const workspace = store.workspace.get();
+  /*
+   * A daemon with no manager still has a workspace; it just has exactly one
+   * and no way to make another. Saying so in the same shape the switcher reads
+   * means the client has one code path rather than two, and the switcher
+   * simply has nothing to switch to.
+   */
+  const summaries = workspaces?.list() ?? [
+    {
+      id: 'default',
+      name: workspace.name,
+      active: true,
+      bots: store.bots.list().length,
+      pendingApprovals: store.approvals.listPending().length,
+      activeRuns: store.runs.active().length,
+      createdAt: workspace.createdAt,
+    },
+  ];
+  const activeId = workspaces?.activeId ?? 'default';
 
   return {
     protocolVersion: PROTOCOL_VERSION,
@@ -128,7 +180,9 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
       accentColor: config.product.accentColor,
       accentColorDark: config.product.accentColorDark,
     },
-    workspace: store.workspace.get(),
+    workspace,
+    workspaces: summaries,
+    activeWorkspaceId: activeId,
     bots: store.bots.list(),
     channels: store.channels.list(),
     presence: store.presence(),
@@ -140,7 +194,12 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
     engine: runtime.engine,
     storage: {
       dataDir: config.dataDir,
-      dbFile: config.dbFile,
+      // The ACTIVE workspace's database, not the pre-workspaces path in the
+      // config. Settings names this file on screen, and naming a file that no
+      // longer exists is worse than naming none.
+      dbFile: workspaces
+        ? workspaces.registry.dbFile(workspaces.activeId)
+        : config.dbFile,
       logFile: log().file,
       remote: config.remote,
     },
@@ -621,7 +680,122 @@ export const handlers: HandlerMap = {
 
   /* ---------------- workspace ---------------- */
 
-  'workspace.update': (p, deps) => deps.store.workspace.update(p.patch),
+  /**
+   * The name lives in two places, and both are written here.
+   *
+   * The database row is the authority -- it is what the bots read and what
+   * survives the workspace being copied to another machine. The registry's
+   * index is a cache of it, so that listing workspaces does not mean opening
+   * every database file. A rename that wrote only one of them would show the
+   * old name in the switcher until the next restart.
+   */
+  'workspace.update': (p, deps) => {
+    const workspace = deps.store.workspace.update(p.patch);
+    if (p.patch.name !== undefined && deps.workspaces) {
+      deps.workspaces.registry.rename(deps.workspaces.activeId, workspace.name);
+      deps.bus.emit('workspace.updated', {
+        workspaces: deps.workspaces.list(),
+        activeId: deps.workspaces.activeId,
+      });
+    }
+    return workspace;
+  },
+
+  'workspace.list': (_p, deps) => {
+    const workspaces = requireWorkspaces(deps);
+    return { workspaces: workspaces.list(), activeId: workspaces.activeId };
+  },
+
+  'workspace.create': async (p, deps) => {
+    const workspaces = requireWorkspaces(deps);
+    const name = p.name.trim();
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A workspace needs a name.');
+    if (name.length > 60) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That name is too long for a workspace.');
+    }
+    if (workspaces.list().some((w) => w.name.toLowerCase() === name.toLowerCase())) {
+      throw new ProtocolError(ErrorCodes.CONFLICT, `There is already a workspace called ${name}.`);
+    }
+
+    let created;
+    try {
+      created = workspaces.create(name);
+    } catch (err) {
+      throw new ProtocolError(
+        ErrorCodes.CONFLICT,
+        err instanceof Error ? err.message : 'The workspace could not be created.',
+      );
+    }
+    workspaces.switchTo(created.id);
+    return switchResult(deps, workspaces);
+  },
+
+  /**
+   * Open another workspace.
+   *
+   * Nothing is torn down. Every workspace's scheduler and every run in flight
+   * keeps going -- switching changes which one this socket is subscribed to
+   * and nothing else -- so there is no reason to refuse while a bot is working
+   * and no reason to interrupt one. The only honest thing left to do is say
+   * what is still going on where you came from, which `busyDescription` is
+   * for and which the switcher shows.
+   */
+  'workspace.switch': async (p, deps) => {
+    const workspaces = requireWorkspaces(deps);
+    if (!workspaces.get(p.workspaceId)) {
+      throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That workspace no longer exists.');
+    }
+    workspaces.switchTo(p.workspaceId);
+    return switchResult(deps, workspaces);
+  },
+
+  'workspace.rename': (p, deps) => {
+    const workspaces = requireWorkspaces(deps);
+    const name = p.name.trim();
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A workspace needs a name.');
+    if (!workspaces.get(p.workspaceId)) {
+      throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That workspace no longer exists.');
+    }
+    if (
+      workspaces
+        .list()
+        .some((w) => w.id !== p.workspaceId && w.name.toLowerCase() === name.toLowerCase())
+    ) {
+      throw new ProtocolError(ErrorCodes.CONFLICT, `There is already a workspace called ${name}.`);
+    }
+    return workspaces.rename(p.workspaceId, name);
+  },
+
+  /**
+   * Delete a workspace and everything in it.
+   *
+   * The typed name is checked HERE, not only in the dialog that asked for it.
+   * A confirmation that lives in one client is not a confirmation: a second
+   * window, a script, or a bug in the first client all reach this method
+   * directly, and this is the call that removes a directory containing
+   * somebody's entire history.
+   */
+  'workspace.remove': async (p, deps) => {
+    const workspaces = requireWorkspaces(deps);
+    const target = workspaces.list().find((w) => w.id === p.workspaceId);
+    if (!target) {
+      throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That workspace no longer exists.');
+    }
+    if (workspaces.list().length <= 1) {
+      throw new ProtocolError(
+        ErrorCodes.CONFLICT,
+        'This is the only workspace. Make another one before deleting this one.',
+      );
+    }
+    if (p.confirmName.trim() !== target.name) {
+      throw new ProtocolError(
+        ErrorCodes.BAD_REQUEST,
+        `To delete this workspace, type its name exactly: ${target.name}.`,
+      );
+    }
+    await workspaces.remove(p.workspaceId);
+    return switchResult(deps, workspaces);
+  },
 
   'spend.summary': (_p, deps) => deps.store.spendSummary(),
 
@@ -661,7 +835,14 @@ export const handlers: HandlerMap = {
     // about runs that outlived a restart (`awaiting_approval`), and the
     // orchestrator knows about the ones it is holding right now, including the
     // `queued` moment the store's query deliberately does not count.
-    const busy = Math.max(deps.store.runs.active().length, deps.orchestrator.inFlight);
+    //
+    // Across EVERY workspace, not just the one on screen. The engine belongs
+    // to the install -- one provider setting, one credential, one RuntimeHost
+    // shared by all of them -- so a swap that only checked here would strand a
+    // run mid-turn in a workspace whose scheduler fired while nobody watched.
+    const busy = deps.workspaces
+      ? deps.workspaces.busyRuns()
+      : Math.max(deps.store.runs.active().length, deps.orchestrator.inFlight);
     if (busy > 0) {
       throw new ProtocolError(
         ErrorCodes.CONFLICT,
@@ -709,10 +890,17 @@ export const handlers: HandlerMap = {
          * opens an EMPTY session, so the bot answers with no memory of the
          * conversation it is visibly part of. Our transcript is ours and
          * survives; the engine's hidden state does not and cannot.
+         *
+         * Every workspace's, for the same reason the busy check above counts
+         * every workspace: the stale ids are stale everywhere.
          */
-        await deps.orchestrator.closeAllSessions();
-        for (const thread of deps.store.threads.withRuntimeSessions()) {
-          deps.store.threads.setRuntimeSession(thread.id, null);
+        if (deps.workspaces) {
+          await deps.workspaces.releaseEngineSessions();
+        } else {
+          await deps.orchestrator.closeAllSessions();
+          for (const thread of deps.store.threads.withRuntimeSessions()) {
+            deps.store.threads.setRuntimeSession(thread.id, null);
+          }
         }
       },
     );

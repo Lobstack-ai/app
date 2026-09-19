@@ -52,13 +52,23 @@ message bodies, instructions, memory or tool arguments.
 
 | | What it is | If someone takes it |
 | --- | --- | --- |
-| `workspace.db` | Threads, messages, runs, approvals, memory | Everything you and your bots have said |
+| `workspaces/<name>/harness.db` | One per workspace: threads, messages, runs, approvals, memory | Everything you and your bots have said, in that workspace |
+| `workspaces/index.json` | The list of workspaces and which was open last | Their names |
 | `vault.json` | Connector secrets, AES-256-GCM | Nothing, without the key |
 | `vault.key` | The key — **only when the credential store was unavailable** | Everything in the vault |
 | `sessions/` | Engine session state | Conversation content |
 | `browser/` | Chromium profiles | See below |
 | `logs/` | What happened, redacted | Little; no content, no secrets |
 | `token` | The daemon's auth token, owner-only | The ability to drive your bots |
+
+**Workspaces are separate files, and the vault is not.** Each workspace is its
+own database, so nothing in one can read anything in another — there is no
+query that could, which is why the isolation is a file boundary rather than a
+`workspace_id` column. The vault is shared across them, because it also holds
+the engine credential and there is one engine per install. Secrets in it are
+keyed by connector id, which is random and exists only inside the workspace
+that owns it; deleting a workspace removes its secrets from the vault before
+the directory goes.
 
 **The vault key.** The desktop app keeps it in your operating system's
 credential store — Credential Manager, Keychain, or the Secret Service — and

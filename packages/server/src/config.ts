@@ -103,7 +103,30 @@ function defaultDataDir(dirName: string): string {
 export interface ServerConfig {
   product: ProductConfig;
   dataDir: string;
+  /**
+   * The database the daemon would use if there were only one.
+   *
+   * Since workspaces, this is where an installed user's single database USED
+   * to be: the registry adopts it into `<dataDir>/workspaces/<id>/harness.db`
+   * on first boot and it stops existing. The live path is the active
+   * workspace's, which only the workspace manager knows.
+   */
   dbFile: string;
+  /**
+   * True when `--db=` or `HARNESS_DB` named a file explicitly.
+   *
+   * That is a deliberate instruction to run one specific database, so the
+   * daemon honours it and runs single-workspace: nothing is adopted, nothing
+   * is created beside it, and the workspace calls refuse with a sentence
+   * rather than quietly ignoring the flag.
+   */
+  dbPinned: boolean;
+  /** `<dataDir>/workspaces`. Where the registry and every workspace live. */
+  workspacesDir: string;
+  /**
+   * The vault, and the engine's session files, are per install rather than per
+   * workspace -- see the note in `main.ts`.
+   */
   vaultFile: string;
   sessionDir: string;
   host: string;
@@ -274,10 +297,14 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
   const workDir = pick('work-dir', 'HARNESS_WORK_DIR', join(dataDir, 'work'));
   mkdirSync(workDir, { recursive: true });
 
+  const dbAsked = flags.get('db') ?? process.env.HARNESS_DB ?? null;
+
   return {
     product,
     dataDir,
-    dbFile: pick('db', 'HARNESS_DB', join(dataDir, 'harness.db')),
+    dbFile: dbAsked ?? join(dataDir, 'harness.db'),
+    dbPinned: dbAsked !== null,
+    workspacesDir: join(dataDir, 'workspaces'),
     vaultFile: join(dataDir, 'vault.json'),
     sessionDir,
     host,

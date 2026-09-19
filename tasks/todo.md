@@ -1,100 +1,84 @@
-# Connector setup: as direct and finished as Claude's own settings
+# Multi-workspace
 
-## Where this starts
-
-The Connectors screen is two flat lists — installed rows, then the whole
-catalogue in source order, all eleven entries including the two generic MCP
-escape hatches. There is no search. Status is the raw enum or whatever string
-the daemon last wrote. Adding opens a drawer, which is already the right shape,
-but the drawer calls the catalogue's `sampleTools` "Tools it brings" — a claim
-the daemon cannot back, because `test()` never talks to the server. Where a
-field needs a token there is nowhere to go and get one.
-
-## What Claude's connector settings actually do, that we do not
-
-- A short "connected" zone over a browsable, **searchable** directory.
-- One line per entry saying what it is, before you click.
-- A focused add step that shows only that connector's fields.
-- A statement of what the connector grants, before and after connecting.
-- State that reads as English, not as an enum.
-- Confirmed removal.
-
-The one thing we cannot copy is OAuth. Claude has a hosted redirect URI and a
-registered client per provider; Lob Bot is local-first with neither. Pasting a
-token is the honest local-first equivalent — so make getting the token easy
-rather than faking a consent screen.
+One SQLite file per workspace. The schema does not change; `openStore` already
+produces a complete, independent workspace when pointed at a new file. The work
+is in the daemon: holding several of those at once and routing by workspace.
 
 ## Plan
 
-- [x] `core/protocol.ts`: `ConnectorCatalogEntry.custom?`, field `link?`,
-      `connector.test` takes `deep?` and can return `tools`.
-- [x] `server/connectors/catalog.ts`: token links + scope notes where the URL
-      is certain; mark the two generic MCP entries `custom: true`.
-- [x] `server/connectors/manager.ts`: keep `test()` as the cheap config check;
-      add `probe()`, a real MCP handshake that returns the server's own tools.
-- [x] `server/rpc.ts`: route `deep` to `probe`, redact its message.
-- [x] `ui/lib/connector.ts`: one plain-language reading of connector state.
-- [x] `ui/views/Connectors.tsx`: connected zone, searchable directory, a named
-      route for "not in the list".
-- [x] `ui/components/Drawer.tsx`: example tools labelled as examples, token
-      link under the field that needs it, real tools after a probe, and bind to
-      a bot from the success panel.
-- [x] CSS for both themes and the 760px layout.
-- [x] `pnpm typecheck`, `pnpm test`.
+- [x] Registry: `<dataDir>/workspaces/<id>/harness.db`, index at
+      `<dataDir>/workspaces/index.json`, which also records the active id.
+- [x] Migrate an installed user's `<dataDir>/harness.db` into workspace one.
+      Copy, verify, then archive the original. Idempotent, interrupt-safe.
+- [x] `WorkspaceRuntime` — store, bus, connectors, orchestrator, dispatcher,
+      scheduler, one per workspace, all live.
+- [x] `WorkspaceManager` — open/create/switch/rename/delete, event fan-out from
+      the active workspace's bus.
+- [x] `RpcDeps` keeps its field names; they become getters onto the active
+      workspace, so no handler and no test changed.
+- [x] Protocol: `workspace.list/create/switch/rename/remove`, workspaces in
+      bootstrap, a `workspace.updated` event.
+- [x] UI: a switcher above Bots, a create view, a delete confirmation that
+      makes you type the name.
+- [x] Tests: isolation, migration fidelity, switch-survives-restart.
 
 ## Review
 
-### What changed
+### The decisions
 
-**The daemon can now answer the question the screen was guessing at.**
-`ConnectorManager.probe()` starts the connector with the same MCP client a run
-uses and reports the tools the server itself lists. `test()` is untouched and
-still the cheap check `connector.add` runs, so adding a connector never waits on
-an npx download; `connector.test` only probes when the caller passes `deep`,
-which the UI does when a person presses Check. Failures are redacted through the
-vault's `redact()` before they are stored or shown, because a stdio server
-echoes its own command line and a connection string is a positional argument.
+**Every workspace runs; one is watched.** The alternative — tear down on switch
+— is less code and silently stops another workspace's routines, which the user
+discovers a week later as a report that never arrived. The feared cost does not
+survive inspection: an idle workspace is a SQLite handle and a one-minute
+timer, because engine sessions and MCP processes are per (thread, bot) and only
+exist while a run does.
 
-Verified against a real stdio MCP server (a two-tool server run by node):
-`Connected. 2 tools.` with `['count_beans','say_hello']` written to the row; a
-missing command gives `Could not start it: spawn ... ENOENT` and status `error`;
-a Postgres connector whose vaulted connection string contains a password fails
-without the password appearing anywhere in the message.
+**One `EventBus` per workspace.** Sharing one would put a background run's
+`message.created` into a window looking at somewhere else — the leak the
+file-per-workspace design exists to prevent, re-entering through the back door.
+`WorkspaceManager.onAny` subscribes the socket to the active bus and re-points
+itself on a switch.
 
-**The screen.** Connected rows now carry a state word, the daemon's own
-sentence, and who the connector is given to -- the last of which was the gap
-that made "added" feel like "working". The directory is searchable over labels,
-blurbs and tool names, so "issue" finds GitHub and Linear. The two generic MCP
-entries are out of that alphabetical run and under their own heading, "Not in
-the list?", which is never filtered away -- a search that finds nothing is
-exactly when somebody needs it.
+**`RpcDeps` became getters.** `store`, `bus`, `orchestrator`, `dispatcher`,
+`connectors` and `scheduler` now resolve to the active workspace. Sixty-odd
+handlers and the whole existing test harness were untouched.
 
-**Honesty about tools.** `sampleTools` is labelled as examples everywhere it
-appears, in the row and in the add sheet, and is replaced by the server's own
-list once a check has run.
+**The vault and the session directory stay per install.** Both belong to the
+ENGINE, and there is one engine per install: one `provider.json`, one API key,
+one keychain entry the desktop shell knows how to ask for. Per-workspace vaults
+would mean switching workspace signed you out. The cost is that deleting a
+workspace must sweep its connector secrets out of the shared vault first, which
+`WorkspaceManager.remove` does; engine session files are scratch and are left.
 
-**Finishing the job where you started it.** The add sheet's success panel now
-checks the connection and gives the connector to a bot, and the same control is
-in the connector's own drawer. It writes the same per-bot `connectorIds` the bot
-editor writes: nothing became global.
+**Delete is in scope, for workspaces only.** Permanently deleting a channel or
+a bot is a separate change: both cascade into threads, messages, runs, steps,
+tool calls and approvals, and bots already archive. A half-considered cascade
+is how a migration empties three tables.
 
-### What was deliberately not done
+### The migration's failure modes
 
-OAuth. Claude connects most integrations with one click because it has a hosted
-redirect URI and a registered OAuth client per provider. Lob Bot has a daemon on
-your machine and no server, so there is nothing to redirect to and nothing to
-register. No "Connect" button implying a consent screen was added. The gap is
-closed the honest way instead: where a field needs a token, the field says which
-scope it needs and links to the exact page that mints one -- GitHub, Slack,
-Google Cloud, Linear, Notion, Stripe, and the MCP server index for the generic
-entries. Providers whose token page could not be stated with confidence got no
-link rather than a guess.
+`adoptLegacyDatabase` copies with `VACUUM INTO` to a temporary name, counts
+every row on both sides, renames into place, re-reads the copy through a fresh
+connection, and only then archives the original (with its `-wal` and `-shm`)
+into `<dataDir>/pre-workspaces-backup/`. Nothing is deleted, ever.
 
-### Checks
+- **Interrupted mid-copy** — a claim ticket (`adopted-from.json`) is written
+  into the destination directory before the first byte. A later boot finds the
+  ticket, resumes that directory, and does not make a second workspace.
+- **Interrupted after the copy, before the archive** — same ticket; the second
+  boot verifies the copy and finishes the archive.
+- **A short copy** — the census mismatch throws before anything moves.
+- **A file that is not one of ours** — left alone; an empty workspace is made
+  beside it.
+- **A directory that vanished** — dropped from the index on the next boot.
+- **A directory that appeared** — adopted, because the id is the directory
+  name and nothing else.
 
-- `pnpm typecheck` -- clean across all eight packages.
-- `pnpm test` -- 296 tests pass.
-- `node scripts/verify.mjs` -- 55 passed, 1 skipped.
-- Rendered in fixtures mode at 1380x1000 dark, 1380x1000 light and 390x844:
-  list, search, no-match, add sheet, success panel, connector drawer. No console
-  errors in any pass.
+### Not verified
+
+- Windows and macOS. `rename` across the data directory is same-filesystem on
+  both, but neither was run.
+- A `-wal` that cannot be renamed (a handle still open) falls back to unlink;
+  that branch was reasoned about, not executed.
+- Concurrent daemons over one data directory. That was already unsupported and
+  still is.

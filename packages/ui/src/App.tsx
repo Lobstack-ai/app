@@ -15,6 +15,7 @@ import { Spend } from './views/Spend.js';
 import { Settings } from './views/Settings.js';
 import { FirstBot } from './views/FirstBot.js';
 import { NewChannel } from './views/NewChannel.js';
+import { NewWorkspace } from './views/NewWorkspace.js';
 import { ChannelPage } from './views/ChannelPage.js';
 import { NotSignedIn } from './views/NotSignedIn.js';
 import { shellDaemonInfo } from './lib/platform.js';
@@ -147,6 +148,8 @@ function Centre(): JSX.Element {
       return <FirstBot />;
     case 'new_channel':
       return <NewChannel />;
+    case 'new_workspace':
+      return <NewWorkspace />;
     case 'channel':
       return <ChannelPage channelId={state.view.channelId} />;
     case 'thread':
@@ -164,6 +167,7 @@ const VIEW_LABEL: Record<string, string> = {
   settings: 'Settings',
   first_bot: 'New bot',
   new_channel: 'New channel',
+  new_workspace: 'New workspace',
 };
 
 /**
