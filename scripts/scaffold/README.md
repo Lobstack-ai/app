@@ -84,5 +84,7 @@ way if you edit them.
 
 - **SmartScreen warns on install.** The build is unsigned. Certificates are
   bought, not built — `docs\RELEASING.md` says which and roughly what they cost.
-- **Scheduled routines only fire while the app is open.** Closing the window
-  stops the clock. A tray mode is on the list.
+- **Scheduled routines only fire while the app is running.** Closing the window
+  is fine — it hides to a tray icon and the workspace keeps running. Quitting
+  from the tray menu stops it, and so does a reboot: there is no launch-at-login
+  yet.

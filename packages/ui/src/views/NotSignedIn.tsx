@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useActions, useAppState } from '../state/app.js';
 import { Refresh, Spinner } from '../components/Icon.js';
+import { ProviderPanel } from '../components/ProviderPanel.js';
 import './views.css';
 
 /**
@@ -18,25 +19,35 @@ import './views.css';
  *   1. Say what is actually needed, including the part that costs money. A
  *      Copilot subscription is a real precondition and finding that out after
  *      installing is a bad way to find out.
- *   2. Give the exact command, because the sign-in lives outside this window --
- *      in the engine's own CLI, or in the Console -- and there is no way for
- *      this window to do it for you.
+ *   2. Let you fix it from here. This is the change: the picker is on this
+ *      screen, not behind it.
  *   3. Show what the engine actually said. `auth.detail` is the difference
  *      between "not signed in" and "your token expired" and "this host is
- *      unreachable", and hiding it behind a generic message helps nobody.
+ *      unreachable", and hiding it behind a generic message helps nobody. The
+ *      panel quotes it, so the quote and the control that answers it are one
+ *      block rather than two.
+ *
+ * IT MUST NOT BE A DEAD END
+ *
+ * This screen gates the whole app — Settings included. So for as long as the
+ * only way to choose an engine was a launch flag, everything it said was
+ * advice about a terminal: install a CLI, export a variable, restart the
+ * daemon. Someone running a packaged build has no terminal in the story and no
+ * flag to pass; the honest reading of the old screen was "you cannot fix this
+ * from here", and it was correct. `provider.set` is what made it wrong, and
+ * the picker below is what makes it visibly wrong.
  *
  * IT MUST MATCH THE ENGINE THAT IS ACTUALLY RUNNING
  *
- * There are two now. This screen said "Your bots run on GitHub Copilot" and
+ * There are three now. This screen said "Your bots run on GitHub Copilot" and
  * gave the Copilot CLI's login regardless, so a daemon started with
  * `--engine=lobstack` and no key put up a page of instructions that could not
- * possibly fix it: install a CLI, sign in to a service, come back, still
- * blocked. A gate that sends you somewhere irrelevant is worse than no gate,
- * because you believe you followed it.
+ * possibly fix it. A gate that sends you somewhere irrelevant is worse than no
+ * gate, because you believe you followed it.
  *
- * `engine` comes from the same bootstrap payload as `auth`, so the copy below is
- * chosen by what the daemon is really running rather than by what it shipped
- * with. An unknown engine falls back to Copilot's wording, which is the default.
+ * `engine` comes from the same bootstrap payload as `auth`, so the copy below
+ * is chosen by what the daemon is really running. An unknown engine falls back
+ * to Copilot's wording, which is the default.
  *
  * It is deliberately not dismissable. Everything past this point needs a model.
  */
@@ -44,33 +55,32 @@ export function NotSignedIn(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [checking, setChecking] = useState(false);
-  const detail = state.auth?.detail?.trim();
-  const gateway = state.engine === 'lobstack';
+  const engine = state.engine;
 
   return (
     <div className="page">
       <header className="page__head">
-        <h1 className="page__title">Sign in to continue</h1>
+        <h1 className="page__title">Pick an engine to continue</h1>
         <p className="page__sub">
-          {gateway
-            ? 'Your bots run on the Lobstack Gateway, and this machine has no key for it yet. Nothing else here works until it does.'
-            : 'Your bots run on GitHub Copilot, and this machine is not signed in to it yet. Nothing else here works until it is.'}
+          {engine === 'lobstack'
+            ? 'Your bots run on the Lobstack Gateway, and this machine has no key for it yet. Nothing else here works until it does — but you can change that, or change engines, right here.'
+            : engine === 'byok'
+              ? 'Your bots run on your own vendor key, and this machine has no working one yet. Nothing else here works until it does — but you can fix that, or change engines, right here.'
+              : 'Your bots run on GitHub Copilot, and this machine is not signed in to it yet. Nothing else here works until it is — but you can fix that, or choose a different engine, right here.'}
         </p>
       </header>
 
       <div className="page__body page__body--narrow">
-        {detail ? (
-          <div className="gate__said">
-            {/* What the engine said, verbatim. Usually "Not signed in to GitHub
-                Copilot", sometimes something far more useful. */}
-            <span className="gate__said-label">The engine says</span>
-            <code className="gate__said-text">{detail}</code>
-          </div>
-        ) : null}
+        {/* The way out, first. Everything below it is context for the choice. */}
+        <ProviderPanel title="Choose how your bots run" />
 
         <section className="block">
-          <h2 className="sect-title block__title">What you need</h2>
-          {gateway ? (
+          <h2 className="sect-title block__title">
+            {engine === 'copilot' || engine === '' || engine === 'mock'
+              ? 'Signing in to Copilot'
+              : 'If you are staying on this engine'}
+          </h2>
+          {engine === 'lobstack' ? (
             <ol className="gate__steps">
               <li>
                 <strong>A Lobstack account with a payment method.</strong> This is the part that
@@ -84,13 +94,27 @@ export function NotSignedIn(): JSX.Element {
                 read your usage.
               </li>
               <li>
-                <strong>Give the daemon the key and restart it.</strong> There is no field in this
-                window for it yet — the key is read at startup, from the environment or a flag:
-                <code className="gate__cmd">LOBSTACK_API_KEY=lsk_live_… pnpm daemon --engine=lobstack</code>
-                Nothing is stored by this app; the daemon holds it in memory for as long as it runs.
+                <strong>Paste it above and save.</strong> The key is encrypted into this
+                install&rsquo;s vault, not written to the workspace database, and this window can
+                never read it back — only the last four characters, so you can tell which key is in
+                there.
+              </li>
+            </ol>
+          ) : engine === 'byok' ? (
+            <ol className="gate__steps">
+              <li>
+                <strong>An account with the vendor, with billing on.</strong> This is the part that
+                costs money, and it is not ours: OpenAI or Anthropic bills you directly, and
+                nothing about these turns reaches the Console.
               </li>
               <li>
-                <strong>Come back here and check again.</strong>
+                <strong>A key, and a base URL if you are not using the vendor&rsquo;s own host.</strong>{' '}
+                Azure, OpenRouter, Together, Groq and a local Ollama or LM Studio all speak the
+                OpenAI API — choose OpenAI above and give the endpoint.
+              </li>
+              <li>
+                <strong>Paste it above and save.</strong> The key is encrypted into this
+                install&rsquo;s vault and never comes back out of it.
               </li>
             </ol>
           ) : (
@@ -108,7 +132,8 @@ export function NotSignedIn(): JSX.Element {
                 second login, and this window never sees your password or your token.
               </li>
               <li>
-                <strong>Come back here and check again.</strong>
+                <strong>Come back here and check again.</strong> Or pick one of the other two
+                engines above, which take a key in this window and need no CLI at all.
               </li>
             </ol>
           )}
@@ -117,7 +142,7 @@ export function NotSignedIn(): JSX.Element {
         <div className="gate__actions">
           <button
             type="button"
-            className="btn btn--primary btn--tall"
+            className="btn btn--tall"
             disabled={checking}
             onClick={() => {
               setChecking(true);

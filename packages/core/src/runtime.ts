@@ -19,9 +19,11 @@ import type { ApprovalKind, BaselineReason, Id } from './domain.js';
 /**
  * `lobstack` routes inference through the Lobstack Gateway, so every call is
  * priced and metered by the platform this product belongs to. `copilot` is
- * unchanged and remains the default.
+ * unchanged and remains the default. `byok` talks to a model vendor directly
+ * with the user's own key: nothing is metered by us and nothing can be, which
+ * is the whole point of it and the reason its costs are only ever `estimated`.
  */
-export type RuntimeEngine = 'copilot' | 'lobstack' | 'mock';
+export type RuntimeEngine = 'copilot' | 'lobstack' | 'byok' | 'mock';
 
 export interface McpServerSpec {
   /** Stable name; becomes the `server` field on a tool call. */

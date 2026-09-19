@@ -119,7 +119,10 @@ Worth knowing before you judge it:
 - **No code signing**, so SmartScreen complains.
 - **Single user.** The token is the entire authentication story.
 - **Scheduled routines only fire while the app is running.** Closing the window
-  stops the clock. The container deployment is what fixes that — see the README.
+  no longer stops the clock — it hides to a tray icon and the workspace keeps
+  running. Quitting from that tray menu does stop it, and so does a reboot:
+  there is no launch-at-login yet. The container deployment is what fixes it
+  properly — see the README.
 - **A browser profile is a signed-in browser.** Chromium binds its cookie
   encryption to your OS account — DPAPI on Windows, the Keychain on macOS — so
   a copied profile does not open elsewhere on those platforms; on Linux there is

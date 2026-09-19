@@ -1,0 +1,243 @@
+/**
+ * The machinery every HTTP-and-a-loop adapter needs, and none of it vendor-specific.
+ *
+ * `lobstack.ts` was written as the first engine that is an inference endpoint
+ * rather than an agent runtime, so it had to grow its own SSE reader, its own
+ * approval plumbing and its own crash-survivable transcript. `byok.ts` is the
+ * second, and copying those into it would have created the worst kind of
+ * duplicate: two files whose bugs are identical on the day they are written and
+ * divergent the first time one of them is fixed. The SSE reader in particular
+ * has a subtle correctness requirement (see `sseEvents`) that was already got
+ * wrong once; it must exist exactly once.
+ *
+ * So the rule for this file is narrow: something belongs here when it is true
+ * of any OpenAI-compatible-or-adjacent engine. The Gateway's metering
+ * extension, its redirect handling and its rate card are NOT here, because they
+ * are facts about one seller. What is here is the wire grammar, the approval
+ * vocabulary, and the session record that lets an approval outlive its process.
+ *
+ * `SessionState` is generic over its message type on purpose. Every engine
+ * needs the same envelope -- ids, model, approvals granted for the session,
+ * asks that were open when the process died -- but the transcript inside it is
+ * shaped by whoever has to be handed it back, and Anthropic's Messages API
+ * wants a genuinely different shape from Chat Completions. Generic here, so the
+ * envelope stays one implementation and no adapter has to re-derive "a file on
+ * disk is untrusted input, even one we wrote".
+ */
+
+import type { ApprovalKind, LocalToolSpec, PermissionAsk, StartSessionSpec } from '@harness/core';
+
+import type { McpTool } from './mcp.js';
+
+/* ------------------------------------------------------------------ */
+/* Wire types                                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * One tool call, in the shape Chat Completions puts it on the wire.
+ *
+ * Also used as the internal, engine-neutral record of "the model asked for a
+ * tool": `byok.ts` translates Anthropic's `tool_use` blocks into this on the
+ * way in and back out on the way out, so the approval gate, the persisted
+ * pending-ask record and the re-offer path are written once rather than twice.
+ * `arguments` is a JSON *string* for the same reason the wire uses one -- it
+ * arrives in fragments and is only parseable when the last one has landed.
+ */
+export interface WireToolCall {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+}
+
+/** The delta on one streamed Chat Completions choice. */
+export interface StreamChoiceDelta {
+  content?: string | null;
+  tool_calls?: {
+    index: number;
+    id?: string;
+    function?: { name?: string; arguments?: string };
+  }[];
+}
+
+/* ------------------------------------------------------------------ */
+/* SSE                                                                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Yield `data:` payloads from an SSE body.
+ *
+ * Buffered across chunk boundaries on purpose: a network chunk lands wherever
+ * TCP decides, and a boundary inside a JSON object silently drops tokens if you
+ * parse per chunk. That is the bug the Gateway's own check script was written
+ * for; the same one applies to whoever reads it.
+ *
+ * Named SSE events (`event: content_block_delta`) are deliberately ignored
+ * rather than surfaced. Anthropic sends them, but it also repeats the same name
+ * in the payload's own `type` field, so a reader that used the event line would
+ * be relying on the one part of the frame that a buffering proxy is free to
+ * drop. One line shape in, one string out.
+ */
+export async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  const reader = body.getReader();
+  let buffer = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let nl = buffer.indexOf('\n');
+      while (nl !== -1) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (line.startsWith('data:')) yield line.slice(5).trim();
+        nl = buffer.indexOf('\n');
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Tools and approvals                                                 */
+/* ------------------------------------------------------------------ */
+
+/** Local tools and connector tools, in the `tools` array Chat Completions wants. */
+export function toWireTools(local: LocalToolSpec[], mcp: McpTool[]): unknown[] {
+  return [
+    ...local.map((t) => ({
+      type: 'function',
+      function: {
+        name: t.name,
+        description: t.description,
+        parameters: t.parameters ?? { type: 'object', properties: {} },
+      },
+    })),
+    ...mcp.map((t) => ({
+      type: 'function',
+      function: {
+        // Namespaced: two connectors may both expose `search`, and a collision
+        // would silently route one server's call to the other.
+        name: t.wireName,
+        description: t.description,
+        parameters: t.parameters,
+      },
+    })),
+  ];
+}
+
+/**
+ * Which approval a call needs.
+ *
+ * Taken from the tool's own `readOnly` flag, never inferred from its name — a
+ * tool called `list_files` can still delete one, and that rule is the whole
+ * reason this product exists. An unknown tool is treated as dangerous.
+ */
+export function kindFor(tool: LocalToolSpec | undefined): ApprovalKind {
+  if (!tool) return 'other';
+  return tool.readOnly ? 'read' : 'custom_tool';
+}
+
+/**
+ * The call's arguments twice over: as data for the approval card, as text for a
+ * human. Unparseable JSON is shown verbatim rather than swallowed, because a
+ * model that emitted malformed arguments is exactly when someone wants to see
+ * what it actually said.
+ */
+export function prettyArgs(raw: string): { parsed: unknown; detail: string } {
+  try {
+    const parsed: unknown = JSON.parse(raw || '{}');
+    return { parsed, detail: JSON.stringify(parsed, null, 2) };
+  } catch {
+    return { parsed: null, detail: raw };
+  }
+}
+
+/** Appended when a connector this session wanted could not be reached. */
+export function unavailableNote(failed: { name: string; error?: string }[]): string {
+  const list = failed.map((f) => `${f.name} (${f.error ?? 'unavailable'})`).join('; ');
+  return (
+    `Note: these connectors did not start and their tools cannot be called: ${list}. ` +
+    'Say so plainly if a request needs one of them rather than guessing at the answer.'
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Persisted state                                                     */
+/* ------------------------------------------------------------------ */
+
+export interface PendingAskState {
+  ask: PermissionAsk;
+  call: WireToolCall;
+}
+
+/**
+ * One session on disk.
+ *
+ * `M` is the transcript's message type, which is the only part an engine owns:
+ * Chat Completions wants a flat `role`/`content` list and Anthropic's Messages
+ * API wants content blocks, and neither can be handed the other's.
+ */
+export interface SessionState<M = unknown> {
+  sessionId: string;
+  threadId: string;
+  botId: string;
+  model: string;
+  /** The full transcript, in the shape this engine wants it back. */
+  messages: M[];
+  sessionApprovals: ApprovalKind[];
+  pending: PendingAskState[];
+  turns: number;
+  updatedAt: string;
+}
+
+export function freshState<M>(sessionId: string, spec: StartSessionSpec): SessionState<M> {
+  return {
+    sessionId,
+    threadId: spec.threadId,
+    botId: spec.botId,
+    model: spec.model,
+    messages: [],
+    sessionApprovals: [],
+    pending: [],
+    turns: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/** A file on disk is untrusted input, even one we wrote. */
+export function parseState<M>(raw: string, sessionId: string): SessionState<M> | null {
+  try {
+    const v = JSON.parse(raw) as Partial<SessionState<M>>;
+    if (!v || typeof v !== 'object') return null;
+    return {
+      sessionId,
+      threadId: typeof v.threadId === 'string' ? v.threadId : '',
+      botId: typeof v.botId === 'string' ? v.botId : '',
+      model: typeof v.model === 'string' ? v.model : 'auto',
+      messages: Array.isArray(v.messages) ? (v.messages as M[]) : [],
+      sessionApprovals: Array.isArray(v.sessionApprovals)
+        ? (v.sessionApprovals.filter((k) => typeof k === 'string') as ApprovalKind[])
+        : [],
+      pending: Array.isArray(v.pending) ? (v.pending as PendingAskState[]) : [],
+      turns: typeof v.turns === 'number' ? v.turns : 0,
+      updatedAt: typeof v.updatedAt === 'string' ? v.updatedAt : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function safeFileName(sessionId: string): string {
+  return `${sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Errors                                                              */
+/* ------------------------------------------------------------------ */
+
+export function describeError(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  return typeof err === 'string' ? err : JSON.stringify(err);
+}

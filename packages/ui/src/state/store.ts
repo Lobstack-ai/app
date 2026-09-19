@@ -10,6 +10,7 @@ import type {
   EventPayloads,
   Id,
   Message,
+  ProviderView,
   Routine,
   Run,
   RunDetail,
@@ -70,6 +71,16 @@ export interface AppState {
   auth: Bootstrap['auth'] | null;
   models: Bootstrap['models'];
   engine: string;
+  /**
+   * The engine choice, as the daemon has it stored.
+   *
+   * Separate from `engine` because the two disagree, and the disagreement is
+   * the interesting case: a launch flag pins the running engine while the
+   * stored choice says something else, and a picker that showed only one of
+   * them would either lie about what is running or lie about what was chosen.
+   * Null until `provider.get` answers.
+   */
+  provider: ProviderView | null;
   /** Where the daemon keeps the workspace, and whether it is on a network. */
   storage: Bootstrap['storage'] | null;
 
@@ -116,6 +127,7 @@ const EMPTY: AppState = {
   auth: null,
   models: [],
   engine: '',
+  provider: null,
   storage: null,
   view: { kind: 'first_bot' },
   drawer: null,
@@ -313,6 +325,10 @@ export class Store {
     this.set({ auth });
   }
 
+  setProvider(provider: ProviderView): void {
+    this.set({ provider });
+  }
+
   setConnectors(connectors: Connector[]): void {
     this.set({ connectors });
   }
@@ -424,6 +440,21 @@ export class Store {
       }
       case 'artifact.created':
         return;
+      /*
+       * Another window changed the engine.
+       *
+       * Both fields have to move together. `engine` alone would leave the
+       * sign-in gate showing the old engine's instructions, and `auth` alone
+       * would leave Settings naming an engine that is no longer running. The
+       * stored view is re-read separately -- this event does not carry it,
+       * because the key hints in it are not something to broadcast on every
+       * switch.
+       */
+      case 'provider.changed': {
+        const d = data as EventPayloads['provider.changed'];
+        this.set({ engine: d.engine, auth: d.auth });
+        return;
+      }
       case 'notice': {
         const n = data as EventPayloads['notice'];
         this.toast(n.level, n.message);

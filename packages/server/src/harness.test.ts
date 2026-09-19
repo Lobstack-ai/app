@@ -10,6 +10,7 @@ import { ConnectorManager } from './connectors/manager.js';
 import { Orchestrator } from './orchestrator.js';
 import { Scheduler, distilRoutine } from './routines.js';
 import { dispatch, type RpcDeps } from './rpc.js';
+import { RuntimeHost } from './runtimeHost.js';
 import { memoryVault, redact, redactValue } from './vault.js';
 import { seedIfEmpty } from './seed.js';
 import { loadConfig } from './config.js';
@@ -53,7 +54,7 @@ async function makeHarness(): Promise<Harness> {
 
   const deps: RpcDeps = {
     store,
-    runtime,
+    runtime: new RuntimeHost(runtime),
     bus,
     orchestrator,
     connectors,

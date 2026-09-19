@@ -13,6 +13,7 @@ import type {
   Id,
   Message,
   MethodParams,
+  ProviderResult,
   Routine,
   Skill,
   Workspace,
@@ -39,6 +40,7 @@ const EVENTS: EventName[] = [
   'bot.updated',
   'thread.updated',
   'artifact.created',
+  'provider.changed',
   'notice',
 ];
 
@@ -130,7 +132,7 @@ export class Actions {
       const b = await this.transport.request('system.bootstrap', {});
       applyProduct(b.product);
       this.store.applyBootstrap(b);
-      await Promise.all([this.refreshApprovals(), this.refreshSpend()]);
+      await Promise.all([this.refreshApprovals(), this.refreshSpend(), this.refreshProvider()]);
 
       const state = this.store.getSnapshot();
       if (state.bots.length === 0) {
@@ -203,6 +205,63 @@ export class Actions {
       this.store.setAuth(await this.transport.request('system.auth', {}));
     } catch (err) {
       this.#fail(err);
+    }
+  }
+
+  /** Which engine is stored, and which keys are on file. Never the keys. */
+  async refreshProvider(): Promise<void> {
+    try {
+      this.store.setProvider(await this.transport.request('provider.get', {}));
+    } catch (err) {
+      this.#fail(err);
+    }
+  }
+
+  /**
+   * Everything a provider answer changes, applied in one place.
+   *
+   * `provider.set` and `provider.test` both return the new stored view, the
+   * engine's own verdict on its credential, and that engine's models -- and all
+   * three have to land together. Applying the view without the auth leaves the
+   * sign-in gate up after a switch that fixed it; applying the auth without the
+   * models leaves the bot editor offering models the new engine will refuse.
+   */
+  #applyProvider(result: ProviderResult): void {
+    this.store.setProvider(result.provider);
+    this.store.setAuth(result.auth);
+    this.store.set({ engine: result.provider.engine, models: result.models });
+  }
+
+  /**
+   * Switch engines, or write a key for the one already chosen.
+   *
+   * The failure is returned rather than toasted: the two refusals that matter
+   * -- a bot mid-turn, and a launch flag holding the engine -- are sentences
+   * about the button that was just pressed, and they belong beside it rather
+   * than in a corner of the screen that will fade.
+   */
+  async setProvider(
+    params: MethodParams['provider.set'],
+  ): Promise<{ ok: true; result: ProviderResult } | { ok: false; message: string }> {
+    try {
+      const result = await this.transport.request('provider.set', params);
+      this.#applyProvider(result);
+      return { ok: true, result };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** Ask the engine in force whether its credential works. Changes nothing. */
+  async testProvider(): Promise<
+    { ok: true; result: ProviderResult } | { ok: false; message: string }
+  > {
+    try {
+      const result = await this.transport.request('provider.test', {});
+      this.#applyProvider(result);
+      return { ok: true, result };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
   }
 
@@ -660,6 +719,13 @@ export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
   for (const event of EVENTS) {
     transport.on(event, (data) => store.handle(event, data as EventPayloads[EventName]));
   }
+
+  // The event says which engine won and what it thinks of its credential; it
+  // does not carry the stored view, so the window that did not make the change
+  // re-reads it. Otherwise its picker keeps offering the old choice as current.
+  transport.on('provider.changed', () => {
+    void actions.refreshProvider();
+  });
 
   // One path fills the app with data, and it runs again on every reconnect.
   transport.onOpen(() => {

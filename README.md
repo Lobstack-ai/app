@@ -263,9 +263,15 @@ where you denied something cannot hand that call back to a bot running
 unattended at 6am. The allowlist restricts the MCP servers too, not just the
 local tools.
 
-**Routines only fire while the app is running.** This is a desktop application,
-not a server. A closed laptop runs nothing. If you want them to fire regardless,
-run the daemon as a container — see below.
+**Routines fire for as long as the app is running — the window does not have to
+be open.** Closing the window hides it to a tray icon; the workspace keeps
+running behind it, and `Open` in that menu brings it back. `Quit` in the same
+menu is what actually stops it.
+
+Which still leaves this a desktop application, not a server. Quitting stops the
+clock, and so does a reboot: there is no launch-at-login, so nothing is
+scheduled again until you open the app. A closed laptop runs nothing. If you
+want routines to fire regardless, run the daemon as a container — see below.
 
 ---
 

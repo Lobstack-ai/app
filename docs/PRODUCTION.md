@@ -307,15 +307,34 @@ one.
 
 ## Tier 3 — it behaves like a real application
 
-### 11. Routines only fire while the window is open
+### 11. Routines only fire while the window is open — **closed**
 
-**Effort: 2–3 days.**
+**Effort: was 2–3 days.**
 
-Closing the window stops the clock. Someone who sets up a 7am sweep and closes
-their laptop lid gets nothing, with no indication that is how it works. Either
-a tray icon and background mode, or say it in the UI at the moment they set a
-schedule. The container deployment solves it for people who run servers, which
-is not the audience for a signed desktop app.
+Closing the window used to stop the clock: the daemon is a child of the shell,
+and the shell exited with its last window. Someone who set up a 7am sweep and
+closed their laptop lid got nothing, with no indication that is how it worked.
+
+The window now closes to a tray icon instead. The shell intercepts
+`CloseRequested` and hides the window, refuses `ExitRequested` while the tray is
+alive, and only `Quit` in the tray menu actually ends the process. The daemon
+outlives the window, so routines and bots keep running with nothing on screen —
+and the tray icon is the visible statement that they are, which is what
+separates this from a background process people find in Activity Monitor a week
+later. The daemon is also stopped with SIGTERM rather than SIGKILL now, so its
+own shutdown path runs and engine sessions and the SQLite handle close cleanly.
+
+What this does **not** do, and should be said plainly:
+
+- **Quitting still stops everything.** The tray menu's `Quit` is a real quit.
+- **A reboot stops everything.** There is no launch-at-login. The app has to be
+  opened again by hand before anything is scheduled. `tauri-plugin-autostart`
+  would close that, and it should be a setting the user turns on rather than
+  something an installer does to them.
+- **A sleeping machine still runs nothing.** A closed lid is a closed lid.
+
+The container deployment remains the answer for schedules that have to fire
+regardless of whether anyone is logged in.
 
 ### 12. The remaining known gaps — **two closed**
 

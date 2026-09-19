@@ -13,8 +13,17 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# `tray-icon` is what turns the config's `app.trayIcon` block into a real icon
+# and lets the shell keep running with no window open. The `tray-icon` crate was
+# already in the lock file as an optional transitive dependency of tauri, so this
+# is a feature flip rather than a new resolution. The tray PNG is decoded to raw
+# RGBA by `tauri-codegen` at build time, so `image-png` is not needed at runtime.
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-shell = "2"
+# Without this, a second launch opens a second window attached to the first
+# instance's daemon -- and quitting either one takes the daemon with it. Now a
+# second launch raises the window that already exists. See `run` in src/lib.rs.
+tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-updater = "2"
@@ -25,6 +34,12 @@ getrandom = "0.3.4"
 # Already in the lock file via tauri; see `resource_dir` in src/lib.rs for what
 # leaving the prefix in place cost.
 dunce = "1"
+
+# SIGTERM, so the daemon's own shutdown handler gets to run before we resort to
+# SIGKILL. `std::process::Child` has no way to send anything but SIGKILL. libc
+# 0.2 was already in the lock file via tauri.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 # Only for the "it could not start" message box. A GUI binary that fails
 # before its window exists has no console to print to, and an exit code is
