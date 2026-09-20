@@ -1,0 +1,41 @@
+import type { Bot, MethodParams } from '@harness/core';
+
+/**
+ * Turn an edited bot back into a `bot.update` patch.
+ *
+ * WHY THIS IS A FUNCTION AND NOT SIX LINES INSIDE THE SAVE HANDLER
+ *
+ * It was six lines inside the save handler, listing the fields one at a time,
+ * and `skillIds` was not among them -- so the Skills checkboxes in the profile
+ * wrote to the draft, showed as ticked, and were discarded on every save. The
+ * identical mistake had already been made on the other side of the wire, where
+ * `bot.create` declared `skillIds`, accepted it in the repo, and dropped it in
+ * the handler. A hand-maintained field list is the shape of the bug, so this
+ * one is pulled out where a test can hold it against the domain type.
+ *
+ * What is NOT here is the whole content of the decision: identity and
+ * bookkeeping. `id` and `workspaceId` are not the user's to change, `archived`
+ * belongs to `bot.archive`, and the timestamps are the daemon's.
+ */
+export function botPatch(draft: Bot): MethodParams['bot.update']['patch'] {
+  return {
+    name: draft.name,
+    role: draft.role,
+    systemPrompt: draft.systemPrompt,
+    profileMd: draft.profileMd,
+    modelPolicy: draft.modelPolicy,
+    connectorIds: draft.connectorIds,
+    skillIds: draft.skillIds,
+    approvalPolicy: draft.approvalPolicy,
+    budgetUsd: draft.budgetUsd,
+  };
+}
+
+/** What the profile editor deliberately does not send. See `botPatch`. */
+export const UNEDITABLE_BOT_FIELDS = [
+  'id',
+  'workspaceId',
+  'archived',
+  'createdAt',
+  'updatedAt',
+] as const;

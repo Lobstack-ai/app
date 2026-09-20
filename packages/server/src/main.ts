@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { createRuntime } from '@harness/runtime';
 import { loadConfig, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
@@ -166,13 +167,44 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * that can lose anything, so it happens before a socket is open and before
    * anything else has the database in its hands. See `registry.ts`.
    */
-  const registry = config.dbPinned
-    ? WorkspaceRegistry.pinned(config.dbFile, config.product.displayName)
-    : WorkspaceRegistry.open({
-        dataDir: config.dataDir,
-        legacyDbFile: config.dbFile,
-        defaultName: config.product.displayName,
-      });
+  /*
+   * ...and a workspace problem must not be able to stop the daemon either.
+   *
+   * The same argument as the engine above, arrived at from a different bug.
+   * This block runs BEFORE `http.listen`, so anything it threw killed the
+   * process before a port was bound -- and a window with nothing to connect to
+   * has exactly one thing it can say, which is "can't reach the daemon". Every
+   * cause looked identical from the outside: a database mid-migration, a file
+   * an antivirus scanner still held open, a directory name Windows refuses, a
+   * disk that filled during the copy.
+   *
+   * `WorkspaceRegistry.open` and the `WorkspaceManager` constructor now each
+   * survive their own failures and record them; this catch is the backstop for
+   * anything neither of them anticipated. Worst case the daemon serves with no
+   * workspace open and every call says why, which a person can read, send and
+   * act on. That is strictly better than not being there.
+   */
+  let registry: WorkspaceRegistry;
+  try {
+    registry = config.dbPinned
+      ? WorkspaceRegistry.pinned(config.dbFile, config.product.displayName)
+      : WorkspaceRegistry.open({
+          dataDir: config.dataDir,
+          legacyDbFile: config.dbFile,
+          defaultName: config.product.displayName,
+        });
+  } catch (err) {
+    log().error('daemon', 'the workspace registry did not open; the daemon is up and will report it', {
+      dataDir: config.dataDir,
+      err,
+    });
+    registry = WorkspaceRegistry.empty(join(config.dataDir, 'workspaces'), {
+      scope: 'index',
+      message: `The workspaces in ${config.dataDir} could not be read: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    });
+  }
 
   const workspaces = new WorkspaceManager({
     registry,
@@ -192,6 +224,12 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   });
 
   workspaces.startSchedulers();
+
+  // Said once, loudly, where a support thread will find it. The same list goes
+  // to the client in `bootstrap` so Settings can show it without a log file.
+  for (const problem of workspaces.problems) {
+    log().error('workspaces', problem.message, { id: problem.id, scope: problem.scope });
+  }
 
   /*
    * The handlers are written against one workspace and stay that way.
@@ -258,13 +296,29 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     config,
     runtime.engine,
     auth?.detail,
-    workspaces.active().store.bots.list().length,
+    // Guarded, because by this point "there is no active workspace" is a state
+    // the daemon deliberately serves in rather than a state it dies in.
+    (() => {
+      try {
+        return workspaces.active().store.bots.list().length;
+      } catch {
+        return 0;
+      }
+    })(),
     notifier.kind,
     workspaces.list().length,
   );
 
   let shuttingDown = false;
-  const shutdown = async (signal: string): Promise<void> => {
+  /**
+   * `code` is how the shell tells a crash from a quit, and it used to be told
+   * neither: every path through here exited 0, including the one reached from
+   * `uncaughtException`. So a daemon that died mid-provider-swap looked, from
+   * the Tauri side, exactly like a daemon that had been asked to stop — which
+   * is why the window could only say "Reconnecting…" and never "it crashed, and
+   * here is what it said on the way out".
+   */
+  const shutdown = async (signal: string, code = 0): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
     ready = false;
@@ -274,7 +328,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     // Every workspace, not the active one: they have all been running.
     await workspaces.shutdown();
     await runtime.stop().catch(() => undefined);
-    process.exit(0);
+    process.exit(code);
   };
 
   process.on('SIGINT', () => void shutdown('SIGINT'));
@@ -289,7 +343,11 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    */
   process.on('uncaughtException', (err) => {
     log().error('daemon', 'uncaught exception', { err });
-    void shutdown('uncaughtException');
+    // Non-zero, deliberately. A Node process that has thrown past every handler
+    // is not one to keep serving from, but the shell must be able to say so
+    // rather than reporting a clean stop -- the log tail it shows is only
+    // reached when it knows the exit was a crash.
+    void shutdown('uncaughtException', 1);
   });
   process.on('unhandledRejection', (reason) => {
     log().error('daemon', 'unhandled rejection', { reason });

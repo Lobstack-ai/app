@@ -45,7 +45,7 @@ import { Scheduler } from '../routines.js';
 import { seedIfEmpty } from '../seed.js';
 import type { SecretVault } from '../vault.js';
 import type { AgentRuntime } from '@harness/core';
-import { WorkspaceRegistry } from './registry.js';
+import { WorkspaceRegistry, type WorkspaceProblem } from './registry.js';
 
 /** One live workspace and everything that belongs to it. */
 export interface WorkspaceHandle {
@@ -87,12 +87,46 @@ export class WorkspaceManager {
   private activeIdValue: string;
   /** True once the daemon is serving, so workspaces opened later start too. */
   private schedulersRunning = false;
+  /** Workspaces that would not open, and why. Never a reason to exit. */
+  private readonly failures: WorkspaceProblem[] = [];
 
+  /**
+   * Open every workspace, and let none of them stop the others.
+   *
+   * This loop used to be `for (...) this.openOne(...)` with nothing around it,
+   * and it runs before the daemon binds its port. So one unreadable database
+   * -- a disk that filled mid-write, a file a backup agent still has open, a
+   * migration that will not apply -- did not cost that workspace, it cost the
+   * whole daemon: the process exited and the window could only report that
+   * nothing was listening. A workspace that will not open is now a workspace
+   * that is listed with its error beside it, in an app that otherwise works.
+   */
   constructor(private readonly opts: WorkspaceManagerOptions) {
     const registry = opts.registry;
-    for (const entry of registry.list()) this.openOne(entry.id, entry.name);
-    this.activeIdValue = registry.activeId;
+    for (const entry of registry.list()) {
+      try {
+        this.openOne(entry.id, entry.name);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        this.failures.push({ id: entry.id, scope: 'open', message });
+        log().error('workspaces', 'a workspace would not open; the others are unaffected', {
+          id: entry.id,
+          file: registry.dbFile(entry.id),
+          err,
+        });
+      }
+    }
+    // Land somewhere real. Being pointed at a workspace that did not open is
+    // the one state in which every handler throws.
+    this.activeIdValue = this.handles.has(registry.activeId)
+      ? registry.activeId
+      : ([...this.handles.keys()][0] ?? registry.activeId);
     this.attachActive();
+  }
+
+  /** Everything wrong with this install's workspaces, registry and manager. */
+  get problems(): WorkspaceProblem[] {
+    return [...this.opts.registry.problems, ...this.failures];
   }
 
   get registry(): WorkspaceRegistry {
@@ -103,10 +137,25 @@ export class WorkspaceManager {
     return this.activeIdValue;
   }
 
+  /**
+   * The workspace this socket is looking at.
+   *
+   * Throwing here reaches the client as an error frame, which is why the
+   * message is the recorded reason rather than the symptom. "The active
+   * workspace is not open" tells the user nothing they had not worked out; the
+   * sentence from the failure that caused it is the whole point of surviving
+   * that failure in the first place.
+   */
   active(): WorkspaceHandle {
     const handle = this.handles.get(this.activeIdValue);
-    if (!handle) throw new Error(`the active workspace is not open: ${this.activeIdValue}`);
-    return handle;
+    if (handle) return handle;
+    const problems = this.problems;
+    const mine = problems.find((p) => p.id === this.activeIdValue) ?? problems[0];
+    throw new Error(
+      mine
+        ? `This workspace could not be opened. ${mine.message}`
+        : `the active workspace is not open: ${this.activeIdValue}`,
+    );
   }
 
   get(id: string): WorkspaceHandle | undefined {
@@ -123,6 +172,7 @@ export class WorkspaceManager {
     return this.opts.registry.list().map((entry) => {
       const handle = this.handles.get(entry.id);
       if (!handle) {
+        const problem = this.failures.find((p) => p.id === entry.id);
         return {
           id: entry.id,
           name: entry.name,
@@ -131,6 +181,10 @@ export class WorkspaceManager {
           pendingApprovals: 0,
           activeRuns: 0,
           createdAt: entry.createdAt,
+          // A workspace in the list that cannot be entered has to say so here.
+          // Without it the switcher offers a row that fails on click, which is
+          // the one behaviour worse than not offering it at all.
+          ...(problem ? { problem: problem.message } : {}),
         };
       }
       return {
@@ -159,9 +213,28 @@ export class WorkspaceManager {
     return () => this.listeners.delete(handler);
   }
 
+  /**
+   * Make a workspace, or leave nothing behind.
+   *
+   * The directory is written before the database is opened, so a create that
+   * fails halfway used to leave an entry in the index whose store had never
+   * been constructed -- a row in the switcher that threw on click, and one the
+   * next boot would faithfully try to open again. Undoing it means the failure
+   * is a message in the form and nothing else.
+   */
   create(name: string): WorkspaceSummary {
     const entry = this.opts.registry.create(name);
-    this.openOne(entry.id, entry.name);
+    try {
+      this.openOne(entry.id, entry.name);
+    } catch (err) {
+      log().error('workspaces', 'a new workspace could not be opened; undoing it', {
+        id: entry.id,
+        err,
+      });
+      this.opts.registry.discard(entry.id);
+      this.handles.delete(entry.id);
+      throw err;
+    }
     const summary = this.list().find((w) => w.id === entry.id);
     /* c8 ignore next */
     if (!summary) throw new Error('the workspace was created but is not listed');
@@ -311,6 +384,25 @@ export class WorkspaceManager {
     const registry = this.opts.registry;
     const dbFile = registry.dbFile(id);
     const store = openStore({ file: dbFile, workspaceName: name });
+    try {
+      return this.buildOne(id, name, dbFile, store);
+    } catch (err) {
+      /*
+       * A handle nobody holds is a file nobody can delete.
+       *
+       * Everything below `openStore` can throw -- a migration, the seed, the
+       * orchestrator's boot reconciliation -- and on Windows an open SQLite
+       * handle is why the directory the failed workspace lives in then cannot
+       * be removed. Close it on the way out so the failure costs one message
+       * and not a locked directory that survives until the app is quit.
+       */
+      store.close();
+      throw err;
+    }
+  }
+
+  private buildOne(id: string, name: string, dbFile: string, store: Store): WorkspaceHandle {
+    const registry = this.opts.registry;
     const bus = new EventBus();
     const connectors = new ConnectorManager(store, this.opts.vault);
     const orchestrator = new Orchestrator(store, this.opts.runtime, bus, connectors, {

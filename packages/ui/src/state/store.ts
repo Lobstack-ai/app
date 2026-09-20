@@ -67,6 +67,15 @@ export interface Toast {
 export interface AppState {
   status: ConnectionStatus;
   ready: boolean;
+  /**
+   * Why there is still nothing on screen, when the socket itself is fine.
+   *
+   * A daemon that is up and cannot open a workspace answers `system.bootstrap`
+   * with an error. The connection is open, so the boot screen has nothing to
+   * complain about and used to sit on "Connecting…" indefinitely with the real
+   * message spending six seconds in a toast. This is that message, kept.
+   */
+  bootError: string | null;
 
   product: Bootstrap['product'] | null;
   workspace: Workspace | null;
@@ -136,6 +145,7 @@ export interface AppState {
 const EMPTY: AppState = {
   status: 'connecting',
   ready: false,
+  bootError: null,
   product: null,
   workspace: null,
   workspaces: [],
@@ -283,6 +293,7 @@ export class Store {
     for (const p of b.presence) presence[p.botId] = p;
     this.set({
       ready: true,
+      bootError: null,
       product: b.product,
       workspace: b.workspace,
       workspaces: b.workspaces,

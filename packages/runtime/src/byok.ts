@@ -45,6 +45,7 @@ import { join } from 'node:path';
 
 import { McpPool, type McpTool } from './mcp.js';
 import {
+  controlSignal,
   describeError,
   freshState,
   kindFor,
@@ -1096,8 +1097,13 @@ export function createByokRuntime(opts: ByokRuntimeOptions = {}): AgentRuntime {
     }
   }
 
+
   async function listModels(): Promise<Response> {
-    return f(modelsUrl(endpoint), { method: 'GET', headers: headersFor(endpoint, false) });
+    return f(modelsUrl(endpoint), {
+      method: 'GET',
+      signal: controlSignal(),
+      headers: headersFor(endpoint, false),
+    });
   }
 
   return {

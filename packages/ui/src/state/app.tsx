@@ -6,7 +6,6 @@ import {
   type ReactNode,
 } from 'react';
 import type {
-  ApprovalPolicy,
   Bootstrap,
   Bot,
   Channel,
@@ -168,6 +167,16 @@ export class Actions {
         state.bots[0];
       if (needy) await this.openBot(needy.id);
     } catch (err) {
+      /*
+       * Keep it, do not only toast it.
+       *
+       * The daemon answering `system.bootstrap` with an error is the state
+       * that exists precisely because it no longer exits when a workspace
+       * will not open. The socket is up, so nothing else on the boot screen
+       * has anything to say, and a toast that disappears after six seconds is
+       * not where you put the only explanation there is.
+       */
+      this.store.set({ bootError: err instanceof Error ? err.message : String(err) });
       this.#fail(err);
     }
   }
@@ -521,12 +530,15 @@ export class Actions {
     }
   }
 
-  async createBot(spec: {
-    name: string;
-    role: string;
-    systemPrompt: string;
-    approvalPolicy?: ApprovalPolicy;
-  }): Promise<Bot | null> {
+  /**
+   * `MethodParams` rather than a hand-written shape.
+   *
+   * The local shape omitted `skillIds` and `connectorIds`, so the create screen
+   * could not have offered them even once the daemon started honouring them --
+   * two type declarations of the same call is how a field goes missing in the
+   * first place.
+   */
+  async createBot(spec: MethodParams['bot.create']): Promise<Bot | null> {
     try {
       const bot = await this.transport.request('bot.create', spec);
       const b = await this.transport.request('system.bootstrap', {});

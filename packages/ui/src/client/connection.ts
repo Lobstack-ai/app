@@ -156,6 +156,16 @@ export class Connection implements Transport {
     if (this.#closed) {
       return Promise.reject(new RequestError('closed', 'The connection has been closed.'));
     }
+    // Already given up. Nothing reconnects on its own from here -- only
+    // `retry()` does -- so queueing this would be queueing it forever.
+    if (this.#status === 'failed') {
+      return Promise.reject(
+        new RequestError(
+          'unreachable',
+          'The daemon is not reachable, so this did not happen. Retry once it is back.',
+        ),
+      );
+    }
     this.#seq += 1;
     const id = `c${this.#seq}`;
     const frame: ClientFrame = { t: 'req', id, method, params };
@@ -265,11 +275,41 @@ export class Connection implements Transport {
     };
   }
 
+  /**
+   * Give up, and settle everything that was waiting on us.
+   *
+   * Queueing a request through a short restart is deliberate -- an approval
+   * pressed during a two-second bounce should land -- but the promise handed
+   * to the caller had no other way out. `close()` rejected the pending map and
+   * nothing else did, so once the daemon was gone for good every in-flight
+   * call simply never settled: `workspace.create` sat on "Creating…" with no
+   * error, no timeout and no way back, for as long as the window was open.
+   *
+   * This is the other end of that. When the connection stops trying, every
+   * caller is told, and the queue of frames that will never be sent goes with
+   * it -- a request that fires minutes later, when the daemon happens to come
+   * back, is not the user's intent any more.
+   */
+  #abandon(): void {
+    this.#queue.length = 0;
+    const waiting = [...this.#pending.values()];
+    this.#pending.clear();
+    for (const p of waiting) {
+      p.reject(
+        new RequestError(
+          'unreachable',
+          'The daemon stopped answering, so this did not happen. Retry once it is back.',
+        ),
+      );
+    }
+  }
+
   #scheduleReconnect(): void {
     if (this.#closed || this.#timer !== null) return;
     this.#attempts += 1;
     if (this.#attempts > MAX_ATTEMPTS) {
       this.#setStatus('failed');
+      this.#abandon();
       return;
     }
     this.#setStatus('reconnecting');

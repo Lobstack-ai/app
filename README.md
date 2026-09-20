@@ -119,6 +119,14 @@ You get three starter bots and a `#general` channel. In order:
 
 Then save that thread as a routine, and open **Spend**.
 
+The three are a starting point, not the product's set of roles. **New bot** in
+the rail opens on two equal choices: describe your own from nothing, or start
+from one of the written-up jobs — a repo watcher, a PR reviewer, a changelog
+keeper, a librarian over your own documents, a weekly report, a chaser. Either
+way you get the same editable fields, and a bot's **Training** panel keeps its
+instructions, its skills and the notes it has written about working with you in
+one place afterwards.
+
 ---
 
 ## The approval model

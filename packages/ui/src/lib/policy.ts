@@ -1,0 +1,36 @@
+import type { ApprovalPolicy } from '@harness/core';
+
+/**
+ * The three approval policies, in words.
+ *
+ * Here rather than in the drawer because two screens now offer the choice --
+ * the create screen, where "how much rope you give it" is promised in the
+ * opening sentence, and the bot's own profile. Two copies of this list is how
+ * the same control ends up described two different ways, which is exactly the
+ * drift that made the create screen and the seeded bots look like two products.
+ *
+ * Order is loosest-last on purpose: the list reads as a slider from careful to
+ * trusting, and the option that can spend money unattended is the one you have
+ * to travel furthest to reach.
+ */
+export const APPROVAL_POLICIES: Array<{
+  value: ApprovalPolicy;
+  label: string;
+  blurb: string;
+}> = [
+  {
+    value: 'ask_always',
+    label: 'Ask about everything',
+    blurb: 'Every tool call waits, including reads. Slow, and sometimes right.',
+  },
+  {
+    value: 'ask_on_write',
+    label: 'Ask before it changes anything',
+    blurb: 'Reads run free; writes, shell commands and spending wait for you.',
+  },
+  {
+    value: 'auto',
+    label: 'Never ask',
+    blurb: 'Nothing waits. Only for a narrow bot you already trust on a schedule.',
+  },
+];
