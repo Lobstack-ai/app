@@ -178,3 +178,136 @@
     height: 36px;
   }
 }
+
+/* ---------------------------------------------------------------- */
+/* Attachments                                                       */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Above the box rather than inside it.
+ *
+ * Inside, a row of chips competes with the text for the same line and pushes
+ * the caret around as files are added and removed. Above, the composer keeps
+ * its shape and the attachments read as a list of what is about to be sent.
+ */
+.attach-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-2);
+  padding: 0;
+  list-style: none;
+}
+
+.attach {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  max-width: 260px;
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-quiet);
+  font-size: var(--t-sm);
+}
+
+.attach__thumb {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: var(--r-sm);
+  object-fit: cover;
+  background: var(--surface-sunken);
+}
+
+.attach__thumb--file {
+  display: grid;
+  place-items: center;
+  color: var(--text-faint);
+}
+
+/* The middle of a long filename goes, not the end: `report-2026-final.csv`
+   truncated to `report-2026-f…` loses the extension, which is the half that
+   says what the file is. */
+.attach__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.attach__size {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.attach__remove {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: var(--r-full);
+  color: var(--text-faint);
+}
+
+.attach__remove:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* Visually hidden rather than display:none — a hidden input that is not in the
+   layout cannot be clicked programmatically in every browser. */
+.attach__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.attach-refusals {
+  margin: 0 0 var(--s-2);
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  color: var(--warn);
+}
+
+.composer__attach {
+  position: absolute;
+  left: var(--s-2);
+  bottom: var(--s-2);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-full);
+  color: var(--text-faint);
+}
+
+.composer__attach:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.composer__attach:disabled {
+  opacity: 0.4;
+}
+
+/* Room for the clip, so the caret does not start underneath it. */
+.composer__input {
+  padding-left: 40px;
+}
+
+/* A drop target has to say it is one while something is over it. Without this
+   the only feedback is the file vanishing, or not. */
+.composer__box.is-dragging {
+  border-color: var(--accent-key);
+  background: var(--accent-quiet);
+}

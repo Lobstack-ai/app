@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
-import type { Bot, DispatchRefusal, Id, Message } from '@harness/core';
-import { useAppState, useMessage } from '../state/app.js';
+import type { Attachment, Bot, DispatchRefusal, Id, Message } from '@harness/core';
+import { useAppState, useAttachments, useMessage } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { formatClock } from '../lib/format.js';
 import { renderMarkdown } from '../lib/markdown.js';
+import { Paperclip } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 
 /**
@@ -40,6 +41,13 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   const bot: Bot | undefined = human ? undefined : botById(state, message.authorId);
   const handoff = botById(state, message.handoffFromBotId);
   const asked = botById(state, message.askedBotId);
+  const attachments = useAttachments(message.id);
+  /*
+   * An empty body means "still working" only when nothing else arrived with
+   * it. A message that is one screenshot and no words has an empty body
+   * forever, and the dots would spin under it for the life of the thread.
+   */
+  const hasAttachments = attachments.length > 0;
 
   return (
     <article className={`msg ${human ? 'msg--human' : 'msg--bot'}`}>
@@ -65,10 +73,11 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
           {formatClock(message.createdAt)}
         </time>
       </header>
+      {hasAttachments ? <AttachmentStrip attachments={attachments} /> : null}
       <div className="msg__body">
         {message.bodyMd ? (
           <div className="prose" dangerouslySetInnerHTML={{ __html: html }} />
-        ) : (
+        ) : hasAttachments ? null : (
           <p className="msg__thinking">
             <span className="dots">
               <i />
@@ -138,4 +147,78 @@ function RefusedRow({ message }: { message: Message }): JSX.Element | null {
       <p className="msg--refused__why">{message.bodyMd}</p>
     </article>
   );
+}
+
+/**
+ * What was attached, under the message it was attached to.
+ *
+ * Images are shown; a text file is a chip with its name and size. That
+ * asymmetry is the point: the reason to attach an image is that somebody needs
+ * to look at it, and the reason to attach a CSV is that a bot needs to read it.
+ * Rendering the CSV would fill the thread with a thing nobody wants to see.
+ *
+ * WHY A URL AND NOT THE BYTES
+ *
+ * The content is served by the daemon at `/attachments/<sha256>` rather than
+ * carried inline. A 5MB screenshot as a `data:` URL is 6.7MB of base64 inside
+ * the thread payload, re-sent on every reload and held in memory for as long as
+ * the thread is open. A URL under the app's own origin is one cached request,
+ * and needs no CSP change because `img-src 'self'` already allows it.
+ */
+function AttachmentStrip({ attachments }: { attachments: Attachment[] }): JSX.Element {
+  const images = attachments.filter((a) => a.kind === 'image');
+  const files = attachments.filter((a) => a.kind !== 'image');
+
+  /*
+   * Images and files get a row each, rather than sharing one wrapping row.
+   *
+   * They are wildly different heights -- a capped screenshot is 260px and a
+   * chip is 32px -- and side by side the short one has to pick a baseline to
+   * sit on, none of which looks deliberate. Stacked, each row is made of one
+   * kind of thing and every item in it is the same height.
+   */
+  return (
+    <div className="msg__attachments">
+      {images.length > 0 ? (
+        <div className="msg__att-row">
+          {images.map((a) => (
+            <a
+              key={a.id}
+              className="msg-att-image"
+              href={`/attachments/${a.sha256}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {/* The name is the alt text. It is what the person called the file,
+                  and for a screen reader it is the only thing there is. */}
+              <img src={`/attachments/${a.sha256}`} alt={a.name} loading="lazy" />
+            </a>
+          ))}
+        </div>
+      ) : null}
+      {files.length > 0 ? (
+        <div className="msg__att-row">
+          {files.map((a) => (
+            <a
+              key={a.id}
+              className="msg-att-file"
+              href={`/attachments/${a.sha256}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <Paperclip size={14} />
+              <span className="msg-att-file__name">{a.name}</span>
+              <span className="msg-att-file__size">{formatBytes(a.bytes)}</span>
+            </a>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
 }

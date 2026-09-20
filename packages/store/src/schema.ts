@@ -370,6 +370,51 @@ ALTER TABLE message ADD COLUMN refusal_bot_id TEXT REFERENCES bot(id) ON DELETE 
 CREATE INDEX message_refusal_idx ON message(refusal_reason) WHERE refusal_reason IS NOT NULL;
 `;
 
+/**
+ * ATTACHMENTS: THE ROW IS HERE, THE BYTES ARE NOT
+ *
+ * A message may now carry images and text files. The table records what was
+ * attached; the content lives on disk at `<workspace>/attachments/<sha256>`,
+ * and this deliberately has no BLOB column.
+ *
+ * Three reasons, in order of how much they would hurt.
+ *
+ * A workspace database is copied, backed up and `VACUUM INTO`d. Putting a 5MB
+ * screenshot in it makes every one of those operations carry the screenshot
+ * forever, including the ones that exist to be cheap.
+ *
+ * Content addressing means the same image pasted into four threads is stored
+ * once, and it means the filename is derived from the bytes rather than from
+ * what a person called the file — so a name like `../../harness.db` never
+ * reaches the filesystem, because the name never reaches the filesystem at all.
+ *
+ * And the row survives the bytes going missing. A file deleted out from under
+ * us leaves a row that still says what was attached and when, which is what a
+ * person reading the thread six months later needs; the alternative is a
+ * message that silently loses the fact anything was attached to it.
+ *
+ * One CREATE TABLE and two indexes. Nothing is rebuilt — see the V6 warning
+ * about `PRAGMA foreign_keys` inside a transaction.
+ */
+const V8 = `
+CREATE TABLE attachment (
+  id         TEXT PRIMARY KEY,
+  message_id TEXT NOT NULL REFERENCES message(id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  media_type TEXT NOT NULL,
+  bytes      INTEGER NOT NULL DEFAULT 0,
+  sha256     TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX attachment_message_idx ON attachment(message_id);
+
+-- Content addressing is only worth having if you can ask "is anything still
+-- pointing at these bytes?" cheaply. That question is what any future sweep of
+-- orphaned files has to answer before it deletes one.
+CREATE INDEX attachment_sha_idx ON attachment(sha256);
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -435,6 +480,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'dispatch_on_the_record',
     up: (db) => {
       db.exec(V7);
+    },
+  },
+  {
+    version: 8,
+    name: 'attachments',
+    up: (db) => {
+      db.exec(V8);
     },
   },
 ];

@@ -407,6 +407,9 @@ export class WorkspaceManager {
     const connectors = new ConnectorManager(store, this.opts.vault);
     const orchestrator = new Orchestrator(store, this.opts.runtime, bus, connectors, {
       workDir: this.opts.workDir,
+      // Beside this workspace's database, so a switch takes the attachments
+      // with it rather than reading the previous workspace's folder.
+      attachmentDir: registry.dir(id),
     });
     orchestrator.reconcileOnBoot();
     const dispatcher = new Dispatcher(store, bus, orchestrator);

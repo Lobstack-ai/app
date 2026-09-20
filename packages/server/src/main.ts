@@ -4,6 +4,7 @@ import { loadConfig, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
 import { createHttpServer } from './httpServer.js';
 import { attachNotifier, buildNotifier } from './notify.js';
+import { read as readAttachment } from './attachments.js';
 import type { RpcDeps } from './rpc.js';
 import { startWsServer } from './wsServer.js';
 import { openFileVault } from './vault.js';
@@ -256,6 +257,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     get connectors() {
       return workspaces.active().connectors;
     },
+    get workspaceDir() {
+      return workspaces.active().dir;
+    },
     get scheduler() {
       return workspaces.active().scheduler;
     },
@@ -268,6 +272,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     ...(config.uiDir ? { uiDir: config.uiDir } : {}),
     version: DAEMON_VERSION,
     isReady: () => ready,
+    // Resolved per request against the ACTIVE workspace, like every other
+    // getter on `deps`: this server outlives a workspace switch.
+    readAttachment: (sha256) => readAttachment(workspaces.active().dir, sha256),
   });
 
   const server = await startWsServer({

@@ -93,6 +93,9 @@ async function rig(dir = tempDir()): Promise<Rig> {
     get connectors() {
       return manager.active().connectors;
     },
+    get workspaceDir() {
+      return manager.active().dir;
+    },
     get scheduler() {
       return manager.active().scheduler;
     },

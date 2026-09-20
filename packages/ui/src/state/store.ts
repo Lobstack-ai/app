@@ -1,4 +1,5 @@
 import type {
+  Attachment,
   Approval,
   Bootstrap,
   ConnectorCatalogEntry,
@@ -142,6 +143,14 @@ export interface AppState {
   toasts: Toast[];
 }
 
+/**
+ * One shared empty array, so a message with no attachments returns the SAME
+ * reference every time. A fresh `[]` per call would make every
+ * `useSyncExternalStore` snapshot compare unequal and re-render the thread on
+ * every event.
+ */
+const NO_ATTACHMENTS: Attachment[] = [];
+
 const EMPTY: AppState = {
   status: 'connecting',
   ready: false,
@@ -212,6 +221,16 @@ export class Store {
   readonly #listeners = new Set<() => void>();
 
   readonly #messages = new Map<Id, Message>();
+  /**
+   * Attachments by the message they belong to.
+   *
+   * Keyed by message rather than held on the message, because `Message` is what
+   * the daemon sends and a client-side field on it would be a second source of
+   * truth that `#onMessageCreated` would have to merge. A map keeps the two
+   * apart: the message is replaced wholesale on every event, the attachments
+   * are not.
+   */
+  readonly #attachments = new Map<Id, Attachment[]>();
   readonly #messageListeners = new Map<Id, Set<() => void>>();
 
   #toastSeq = 0;
@@ -227,6 +246,8 @@ export class Store {
   };
 
   getMessage = (id: Id): Message | undefined => this.#messages.get(id);
+  getAttachments = (messageId: Id): Attachment[] =>
+    this.#attachments.get(messageId) ?? NO_ATTACHMENTS;
 
   subscribeMessage = (id: Id, listener: () => void): (() => void) => {
     let set = this.#messageListeners.get(id);
@@ -273,6 +294,7 @@ export class Store {
    */
   forgetWorkspaceContents(): void {
     this.#messages.clear();
+    this.#attachments.clear();
     this.set({
       thread: null,
       threadLoading: false,
@@ -321,6 +343,12 @@ export class Store {
    */
   openThreadView(view: ThreadView): void {
     for (const m of view.messages) this.#messages.set(m.id, m);
+    this.#attachments.clear();
+    for (const a of view.attachments) {
+      const list = this.#attachments.get(a.messageId);
+      if (list) list.push(a);
+      else this.#attachments.set(a.messageId, [a]);
+    }
 
     const runDetails: Record<Id, RunDetail> = {};
     for (const run of view.runs) runDetails[run.id] = { run, steps: [], toolCalls: [] };
@@ -453,9 +481,11 @@ export class Store {
       case 'message.delta':
         this.#onDelta(data as EventPayloads['message.delta']);
         return;
-      case 'message.created':
-        this.#onMessageCreated((data as EventPayloads['message.created']).message);
+      case 'message.created': {
+        const payload = data as EventPayloads['message.created'];
+        this.#onMessageCreated(payload.message, payload.attachments);
         return;
+      }
       case 'message.updated':
         this.#onMessageUpdated((data as EventPayloads['message.updated']).message);
         return;
@@ -564,7 +594,12 @@ export class Store {
    * appended once, and a body already being streamed is never replaced by the
    * empty body the bubble was created with.
    */
-  #onMessageCreated(message: Message): void {
+  #onMessageCreated(message: Message, attachments?: Attachment[]): void {
+    if (attachments && attachments.length > 0) {
+      // Set before the message, so a component that re-renders on the message
+      // finds the attachments already there rather than one frame later.
+      this.#attachments.set(message.id, attachments);
+    }
     const existing = this.#messages.get(message.id);
     const next =
       existing && existing.bodyMd.length > message.bodyMd.length

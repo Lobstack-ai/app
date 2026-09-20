@@ -17,6 +17,7 @@
 import type {
   Approval,
   Artifact,
+  Attachment,
   Bot,
   BotPresence,
   Channel,
@@ -214,6 +215,20 @@ export interface ProviderResult {
   models: ModelDescriptor[];
 }
 
+/**
+ * One file on its way in, before the daemon has decided whether to keep it.
+ *
+ * A separate type from `Attachment` on purpose. This is what a client claims;
+ * `Attachment` is what the daemon stored, and the two differ by everything the
+ * daemon checks — the kind, the hash, the size limit and the id.
+ */
+export interface InboundAttachment {
+  name: string;
+  mediaType: string;
+  /** Standard base64, no data-URL prefix. */
+  dataBase64: string;
+}
+
 /** A thread with everything needed to render it. */
 export interface ThreadView {
   thread: Thread;
@@ -228,6 +243,12 @@ export interface ThreadView {
   toolCalls: ToolCall[];
   approvals: Approval[];
   artifacts: Artifact[];
+  /**
+   * Every attachment in the thread, fetched with it for the same reason the
+   * steps are: one round trip, and no window where a message has rendered but
+   * the image on it has not.
+   */
+  attachments: Attachment[];
 }
 
 /** One bot that a message actually got moving, and the bubble it will fill. */
@@ -272,7 +293,22 @@ export interface MethodParams {
    * Post a human message and start a run.
    * `botId` is optional in a channel -- omitted means "route by @mention".
    */
-  'message.send': { threadId: Id; body: string; botId?: Id };
+  'message.send': {
+    threadId: Id;
+    body: string;
+    botId?: Id;
+    /**
+     * Files the person attached, base64 over this socket.
+     *
+     * Base64 rather than a separate upload route because the daemon is local
+     * and this socket already exists: a POST endpoint would mean a second
+     * surface to authorise, and the only thing it would buy is avoiding the
+     * 33% that base64 costs on a payload already capped at a few megabytes.
+     * `wsServer` sets `maxPayload` so the cap is enforced by the transport as
+     * well as by the handler.
+     */
+    attachments?: InboundAttachment[];
+  };
 
   'run.get': { runId: Id };
   'run.interrupt': { runId: Id };
@@ -517,7 +553,17 @@ export interface ConnectorCatalogEntry {
 /* ------------------------------------------------------------------ */
 
 export interface EventPayloads {
-  'message.created': { message: Message };
+  'message.created': {
+    message: Message;
+    /**
+     * Sent with the message rather than fetched after it.
+     *
+     * A client that had to ask for them would render the message first and the
+     * image a round trip later, which is a visible jump in a thread somebody is
+     * watching. Absent means none, not "ask later".
+     */
+    attachments?: Attachment[];
+  };
   /** Streaming assistant text. Append to the message body in place. */
   'message.delta': { messageId: Id; threadId: Id; text: string };
   'message.updated': { message: Message };

@@ -475,6 +475,106 @@ export interface Artifact {
 }
 
 /* ------------------------------------------------------------------ */
+/* Attachments                                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * How an attachment reaches the model, which is the only distinction that
+ * changes behaviour.
+ *
+ * `text` is read and folded into the prompt, so it works on every engine
+ * including the ones with no multimodal support at all. `image` is handed to
+ * the adapter as a content block, so it works only where the engine takes one —
+ * and where it does not, the person is told before the run rather than after.
+ *
+ * There is deliberately no `binary`. A PDF or a .docx that reaches a model as
+ * base64 is tokens spent on a container format, and one that reaches it as
+ * nothing at all is worse: the bot answers as if the file were empty and
+ * nobody can tell. Refusing with a sentence is the honest third option.
+ */
+export type AttachmentKind = 'image' | 'text';
+
+export interface Attachment {
+  id: Id;
+  /** Attachments belong to the message they were sent with. */
+  messageId: Id;
+  kind: AttachmentKind;
+  /** What the person called it. Shown, never used as a path. */
+  name: string;
+  mediaType: string;
+  bytes: number;
+  /**
+   * Content hash, and the file's name on disk.
+   *
+   * Content-addressed for two reasons. The same screenshot pasted into four
+   * threads is stored once. And a filename derived from content cannot be
+   * steered by a person naming a file `../../harness.db`, because the name
+   * never reaches the filesystem.
+   */
+  sha256: string;
+  createdAt: IsoDate;
+}
+
+/**
+ * The most one message may carry.
+ *
+ * Small on purpose. Every one of these is either bytes on the wire to a model
+ * that charges by the token, or text spent from a context window — so the cap
+ * is about somebody's bill, not about disk.
+ */
+export const MAX_ATTACHMENTS_PER_MESSAGE = 4;
+
+/** Per image. Roughly a phone screenshot; well past a diagram or a chart. */
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Per text file, matching `MAX_SKILL_CHARS` in the daemon.
+ *
+ * The same reasoning applies for the same reason: this lands in a prompt, and
+ * 64,000 characters is already a large fraction of a context window before the
+ * person has said anything.
+ */
+export const MAX_TEXT_BYTES = 64_000;
+
+/**
+ * What counts as text, by media type.
+ *
+ * Extension-led detection was the other option and it is worse: a file called
+ * `notes.txt` that is actually a zip would be inlined as mojibake, and a code
+ * file with no extension would be refused. The browser fills the media type in
+ * from its own sniffing, and where it gives up (`application/octet-stream`) the
+ * honest answer is to refuse rather than to guess.
+ */
+export function attachmentKindFor(mediaType: string): AttachmentKind | null {
+  const type = mediaType.split(';')[0]!.trim().toLowerCase();
+  if (type.startsWith('image/')) {
+    // SVG is an image that is also a document: it can carry script, and it is
+    // rendered by the same engine that renders the app. No engine needs it.
+    return type === 'image/svg+xml' ? null : 'image';
+  }
+  if (type.startsWith('text/')) return 'text';
+  // The application/* types that are text wearing a different label. Listed
+  // rather than pattern-matched on `+json`/`+xml`, because the list is short
+  // and a pattern would quietly admit the next thing that happens to match.
+  return TEXTUAL_APPLICATION_TYPES.has(type) ? 'text' : null;
+}
+
+const TEXTUAL_APPLICATION_TYPES = new Set([
+  'application/json',
+  'application/x-ndjson',
+  'application/xml',
+  'application/yaml',
+  'application/x-yaml',
+  'application/toml',
+  'application/sql',
+  'application/javascript',
+  'application/typescript',
+  'application/x-sh',
+  'application/x-httpd-php',
+  'application/csv',
+]);
+
+/* ------------------------------------------------------------------ */
 /* Derived views                                                       */
 /* ------------------------------------------------------------------ */
 

@@ -8,6 +8,7 @@
  */
 
 import type {
+  Attachment,
   Approval,
   ApprovalState,
   Artifact,
@@ -101,6 +102,21 @@ export interface MessageRepo {
   }): Message;
   setBody(id: Id, bodyMd: string): Message;
   appendBody(id: Id, chunk: string): Message;
+}
+
+export interface AttachmentRepo {
+  listByMessage(messageId: Id): Attachment[];
+  listByThread(threadId: Id): Attachment[];
+  create(input: {
+    messageId: Id;
+    kind: Attachment['kind'];
+    name: string;
+    mediaType: string;
+    bytes: number;
+    sha256: string;
+  }): Attachment;
+  /** How many rows still point at these bytes. */
+  referenceCount(sha256: string): number;
 }
 
 export interface RunRepo {
@@ -288,6 +304,7 @@ export interface Store {
   readonly channels: ChannelRepo;
   readonly threads: ThreadRepo;
   readonly messages: MessageRepo;
+  readonly attachments: AttachmentRepo;
   readonly runs: RunRepo;
   readonly steps: StepRepo;
   readonly toolCalls: ToolCallRepo;

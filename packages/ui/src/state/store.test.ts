@@ -95,6 +95,7 @@ function view(overrides: Partial<ThreadView> = {}): ThreadView {
     toolCalls: [],
     approvals: [],
     artifacts: [],
+    attachments: [],
     ...overrides,
   };
 }

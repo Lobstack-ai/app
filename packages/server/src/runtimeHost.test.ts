@@ -32,6 +32,7 @@ import { RuntimeHost } from './runtimeHost.js';
 function recorder(engine: RuntimeEngine, log: string[], opts: { failStop?: boolean } = {}): AgentRuntime {
   return {
     engine,
+    capabilities: { images: false, imageMediaTypes: [] },
     async start() {
       log.push(`${engine}.start`);
     },

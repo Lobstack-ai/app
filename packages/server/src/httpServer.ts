@@ -24,6 +24,24 @@ export interface HttpServerOptions {
   version: string;
   /** Called for /readyz. Return false while the engine is still starting. */
   isReady: () => boolean;
+  /**
+   * Read attachment content by hash, for `GET /attachments/<sha256>`.
+   *
+   * A function rather than a directory, because the directory follows the
+   * active workspace and this server outlives a workspace switch. Returning
+   * null is "no such content", which is the only answer this route is allowed
+   * to give about a file it cannot find.
+   *
+   * WHY SERVE THESE AT ALL, RATHER THAN INLINE THEM
+   *
+   * The alternative is a `data:` URL in the message payload. A 5MB screenshot
+   * becomes 6.7MB of base64 inside the JSON for the thread, re-sent on every
+   * reload, held in memory by the client for as long as the thread is open, and
+   * repeated for every message that carries it. A URL under the origin the app
+   * is already served from costs one request, is cached by the browser, and
+   * needs no CSP change — `img-src 'self'` already covers it.
+   */
+  readAttachment?: (sha256: string) => Buffer | null;
 }
 
 const MIME: Record<string, string> = {
@@ -67,6 +85,49 @@ export function createHttpServer(opts: HttpServerOptions): Server {
       // until this passes.
       const ready = opts.isReady();
       json(res, ready ? 200 : 503, { ready });
+      return;
+    }
+
+    /*
+     * Attachment content, addressed by hash.
+     *
+     * Before the `uiRoot` check, because an API-only daemon still has threads
+     * with images in them. GET and HEAD only, like everything else here.
+     */
+    const attachment = /^\/attachments\/([0-9a-f]{64})$/.exec(url.pathname);
+    if (attachment) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        json(res, 405, { error: 'Method not allowed.' });
+        return;
+      }
+      const data = opts.readAttachment?.(attachment[1]!) ?? null;
+      if (!data) {
+        json(res, 404, { error: 'No such attachment.' });
+        return;
+      }
+      /*
+       * `application/octet-stream` and an explicit `nosniff`, deliberately.
+       *
+       * The stored media type is whatever a browser guessed when the person
+       * picked the file, and echoing it back would let an attachment choose how
+       * this origin renders it — an HTML file served as text/html from the same
+       * origin as the app is a stored XSS. The client knows the real type from
+       * the message row and sets it on the element it builds; nothing here has
+       * to trust the file about itself.
+       */
+      res.writeHead(200, {
+        'content-type': 'application/octet-stream',
+        'content-length': String(data.byteLength),
+        'x-content-type-options': 'nosniff',
+        'content-disposition': 'inline',
+        // Content-addressed, so the bytes behind this URL can never change.
+        'cache-control': 'private, max-age=31536000, immutable',
+      });
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      res.end(data);
       return;
     }
 
