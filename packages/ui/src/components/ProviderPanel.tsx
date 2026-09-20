@@ -260,7 +260,10 @@ export function ProviderPanel({ title = 'Engine' }: { title?: string }): JSX.Ele
               disabled={frozen}
               placeholder={
                 choice === 'lobstack'
-                  ? 'https://api.lobstack.ai'
+                  /* The real host, not the invented `api.` subdomain that was
+                     here before — which does not resolve, and suggested a
+                     shape for this field that is not the shape it wants. */
+                  ? 'https://www.lobstack.ai'
                   : draft.byok.vendor === 'anthropic'
                     ? 'https://api.anthropic.com'
                     : 'https://api.openai.com/v1'
@@ -271,7 +274,8 @@ export function ProviderPanel({ title = 'Engine' }: { title?: string }): JSX.Ele
           </label>
           <p className="hint">
             {choice === 'lobstack'
-              ? 'Empty means the Gateway’s own host. Set this only for a self-hosted or regional Gateway.'
+              ? 'Empty means the Gateway’s own host. The HOST only — if you paste the ' +
+                'https://www.lobstack.ai/api/gateway/v1 the docs give you for an SDK, the path is dropped.'
               : 'Empty means the vendor’s own host. This is where an OpenAI-compatible endpoint goes — Azure, OpenRouter, Together, Groq, or a local Ollama or LM Studio.'}
           </p>
         </>
