@@ -66,8 +66,18 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "  release $TAG already exists — reusing it"
           else
-            gh release create "$TAG" --draft --generate-notes --title "$TAG"
-            echo "  opened draft release $TAG"
+            # Hand-written notes when the tag has them, generated ones when it
+            # does not. `--generate-notes` lists merged pull requests, which
+            # describes the work to whoever did it and describes nothing at all
+            # to somebody deciding whether to install this.
+            NOTES="RELEASE_NOTES_${TAG}.md"
+            if [ -f "$NOTES" ]; then
+              gh release create "$TAG" --draft --notes-file "$NOTES" --title "Lob Bot ${TAG#v}"
+              echo "  opened draft release $TAG with $NOTES"
+            else
+              gh release create "$TAG" --draft --generate-notes --title "$TAG"
+              echo "  opened draft release $TAG with generated notes"
+            fi
           fi
 
   build:
@@ -357,18 +367,38 @@ jobs:
           fi
           sigs=$(gh release view "$TAG" --json assets --jq '[.assets[] | select(.name | endswith(".sig"))] | length')
           echo ""
-          echo "  $TAG is a DRAFT with $count asset(s), $sigs of them signatures."
+          echo "  $TAG carries $count asset(s), $sigs of them signatures."
           if [ "$sigs" -eq 0 ]; then
             echo "::warning title=Not an updatable release::$TAG carries no .sig files, so no installed copy can ever be offered it as an update. Installers still work."
           fi
-          echo "  Install one, then publish it by hand — that gate is deliberate."
-          echo ""
-          # The draft gate and the update endpoint have to agree about what
-          # "released" means. A draft's assets are reachable with a token --
-          # which the endpoint holds -- so an endpoint that walks every release
-          # will hand a half-tested build to everybody the moment this job ends,
-          # hours before anybody decided to publish it. The endpoint must read
-          # only PUBLISHED releases (`draft == false`); GitHub's
-          # /releases/latest already does. Until the draft is published, a user
-          # who checks is correctly told they are up to date.
-          echo "  Until it is published, the update endpoint must not offer it."
+
+          # A TAG IS THE DECISION TO RELEASE. IT DID NOT USE TO BE.
+          #
+          # This job used to stop here and print "publish it by hand — that gate
+          # is deliberate". The gate was deliberate and it was also wrong, twice:
+          # v0.2.0 built cleanly, attached its installers, and then sat as an
+          # unpublished draft while the website's download button stayed dark,
+          # because nothing about a finished build tells anyone it is waiting.
+          # A gate whose failure mode is silence is not a gate, it is a leak.
+          #
+          # So the tag decides. Everything above this line has already proved
+          # the release is real — three platforms built, `verify-release` ran
+          # against each bundle, and the asset count is non-zero or this job has
+          # already failed. Publishing is the last statement of a run that has
+          # earned it.
+          #
+          # The rehearsal is a PRERELEASE TAG. `v0.3.0-rc.1` stays a prerelease:
+          # installable by anyone who wants it, invisible to
+          # `/releases/latest`, and therefore never offered to an installed copy
+          # as an update. That is the same gate as before, moved to where the
+          # person cutting it can see it — in the tag they type.
+          case "$TAG" in
+            *-*)
+              gh release edit "$TAG" --draft=false --prerelease
+              echo "  published $TAG as a PRERELEASE — installable, never offered as an update"
+              ;;
+            *)
+              gh release edit "$TAG" --draft=false --latest
+              echo "  published $TAG — the download button reads this within the minute"
+              ;;
+          esac
