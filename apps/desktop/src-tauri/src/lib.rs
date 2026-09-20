@@ -301,6 +301,7 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
                 None => println!("[shell] no packaged daemon and no workspace recorded; trying the current directory"),
             }
             let mut c = Command::new(if cfg!(windows) { "pnpm.cmd" } else { "pnpm" });
+            hide_console(&mut c);
             c.args(["--filter", "@harness/server", "start"]);
             if let Some(dir) = root {
                 c.current_dir(dir);
@@ -386,6 +387,7 @@ fn packaged_daemon(app: &tauri::AppHandle) -> Option<Command> {
      * fewer path spelling to get wrong.
      */
     let mut c = Command::new(&node);
+    hide_console(&mut c);
     c.current_dir(&resources);
     c.arg("daemon.mjs");
     c.env("HARNESS_RESOURCES", &resources);
@@ -397,6 +399,33 @@ fn packaged_daemon(app: &tauri::AppHandle) -> Option<Command> {
     // across two path spellings and this costs nothing to be sure of.
     c.env("HARNESS_AUTOSTART", "1");
     Some(c)
+}
+
+/// Spawn without handing the child a console window.
+///
+/// `main.rs` sets `windows_subsystem = "windows"`, which stops the SHELL from
+/// getting a console. It says nothing about what the shell spawns. `node.exe`
+/// and `pnpm.cmd` are console-subsystem programs, so Windows allocates a fresh
+/// console for each one — and because the parent has none to inherit, that
+/// console is a black window that appears beside the app and sits there for as
+/// long as the daemon runs. Every installed copy has done this.
+///
+/// `CREATE_NO_WINDOW` (0x08000000) is the flag that suppresses it. The child
+/// keeps its stdout and stderr, which are already redirected to the log file,
+/// so nothing is lost but the window.
+///
+/// A no-op everywhere else: Unix has no such concept and needs none.
+fn hide_console(c: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = c;
+    }
 }
 
 /// The key that encrypts the connector vault, from the OS credential store.

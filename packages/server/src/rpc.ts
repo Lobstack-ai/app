@@ -202,6 +202,7 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
         : config.dbFile,
       logFile: log().file,
       remote: config.remote,
+      problems: (workspaces?.problems ?? []).map((p) => p.message),
     },
   };
 }
@@ -690,8 +691,29 @@ export const handlers: HandlerMap = {
    * old name in the switcher until the next restart.
    */
   'workspace.update': (p, deps) => {
-    const workspace = deps.store.workspace.update(p.patch);
-    if (p.patch.name !== undefined && deps.workspaces) {
+    /*
+     * A workspace has to have a name, and this is where that is enforced.
+     *
+     * Settings saves this field on blur, so clearing it and tabbing away used
+     * to write an empty string straight through. Nothing complained, and two
+     * things then went wrong at once: the switcher rendered a chevron with no
+     * label beside it, and -- since workspaces -- the name is what the
+     * directory is derived from, so `workspaceSlug('')` fell back to the
+     * literal "workspace" and the database ended up at
+     * `workspaces/workspace/harness.db` with nothing on screen explaining it.
+     * `workspace.create` and `workspace.rename` already refused a blank name;
+     * this one was the hole.
+     */
+    const patch = { ...p.patch };
+    if (patch.name !== undefined) {
+      patch.name = patch.name.trim();
+      if (!patch.name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A workspace needs a name.');
+      if (patch.name.length > 60) {
+        throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That name is too long for a workspace.');
+      }
+    }
+    const workspace = deps.store.workspace.update(patch);
+    if (patch.name !== undefined && deps.workspaces) {
       deps.workspaces.registry.rename(deps.workspaces.activeId, workspace.name);
       deps.bus.emit('workspace.updated', {
         workspaces: deps.workspaces.list(),
@@ -743,6 +765,19 @@ export const handlers: HandlerMap = {
   'workspace.switch': async (p, deps) => {
     const workspaces = requireWorkspaces(deps);
     if (!workspaces.get(p.workspaceId)) {
+      /*
+       * "No longer exists" is one of two reasons now, and the other one is
+       * the interesting one: a workspace the daemon knows about and could not
+       * open. It is in the index, it is in the switcher, and it has a reason
+       * attached -- so say the reason rather than claiming it is gone.
+       */
+      const problem = workspaces.problems.find((q) => q.id === p.workspaceId);
+      if (problem) {
+        throw new ProtocolError(
+          ErrorCodes.INTERNAL,
+          `That workspace could not be opened. ${problem.message}`,
+        );
+      }
       throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That workspace no longer exists.');
     }
     workspaces.switchTo(p.workspaceId);

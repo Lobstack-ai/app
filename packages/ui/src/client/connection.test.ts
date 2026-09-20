@@ -208,6 +208,66 @@ describe('Connection', () => {
     expect(conn.status()).toBe('connecting');
     conn.close();
   });
+
+  /*
+   * The "Creating…" that never stopped.
+   *
+   * A request made while the socket is down is queued rather than rejected,
+   * deliberately: an approval pressed during a two-second daemon restart
+   * should land. But the promise handed back had exactly one way to settle
+   * besides a response -- `close()` -- and nothing called that while the
+   * window was open. So when the daemon went away for good, every in-flight
+   * call simply never finished: the New workspace button said "Creating…"
+   * with no error, no timeout and no way back, which is what the reported
+   * install looked like once its daemon had gone.
+   */
+  it('settles every waiting request when it gives up', async () => {
+    const { conn, timers } = harness();
+    last().open();
+
+    const inFlight = conn.request('workspace.create', { name: 'Marketing' });
+    // Watched, not awaited: an unsettled promise is the bug, so the test has
+    // to be able to finish while it is still pending.
+    let settled: 'pending' | 'rejected' = 'pending';
+    const watched = inFlight.catch((err: unknown) => {
+      settled = 'rejected';
+      return err as Error;
+    });
+
+    last().drop();
+    // Queued through the backoff, exactly as designed, and still waiting.
+    await Promise.resolve();
+    expect(settled).toBe('pending');
+
+    for (let i = 0; i < 12; i += 1) {
+      timers[timers.length - 1]?.fn();
+      last().drop();
+    }
+    expect(conn.status()).toBe('failed');
+
+    const err = await watched;
+    expect(settled).toBe('rejected');
+    expect(String((err as Error).message)).toMatch(/not|stopped/i);
+    expect(conn.queuedRequests).toBe(0);
+    conn.close();
+  });
+
+  it('refuses a new request outright once it has given up', async () => {
+    const { conn, timers } = harness();
+    for (let i = 0; i < 12; i += 1) {
+      last().drop();
+      timers[timers.length - 1]?.fn();
+    }
+    last().drop();
+    expect(conn.status()).toBe('failed');
+
+    // Nothing reconnects on its own from here, so queueing this would be
+    // queueing it forever -- the same spinner, one press later.
+    await expect(conn.request('workspace.create', { name: 'Marketing' })).rejects.toThrow(
+      /not reachable/i,
+    );
+    conn.close();
+  });
 });
 
 describe('resolveDaemonUrl inside a desktop shell', () => {

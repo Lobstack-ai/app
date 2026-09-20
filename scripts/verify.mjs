@@ -384,6 +384,8 @@ async function phaseShell() {
    * the failure screen renders, so it shows it.
    */
   const app = readFileSync(join(ROOT, 'packages/ui/src/App.tsx'), 'utf8');
+  const why = readFileSync(join(ROOT, 'packages/ui/src/components/DaemonWhy.tsx'), 'utf8');
+  const rail = readFileSync(join(ROOT, 'packages/ui/src/components/Rail.tsx'), 'utf8');
   record(
     'the shell reads back what the daemon printed',
     /fn last_daemon_output/.test(rust) && /last_output/.test(rust),
@@ -391,11 +393,33 @@ async function phaseShell() {
   record('that tail is bounded in lines and characters', /take\(40\)/.test(rust) && /4000/.test(rust));
   record(
     'the "did not start" screen shows the error, not a path to it',
-    /boot__output/.test(app) && /lastOutput/.test(app),
+    /boot__output/.test(why) && /lastOutput/.test(why) && /DaemonWhy/.test(app),
   );
   record(
     'it still says something when the daemon said nothing',
-    /never got far enough/.test(app),
+    /never got far enough/.test(why),
+  );
+  /*
+   * And the same explanation after the app has booted once.
+   *
+   * This is the gap the Windows report fell through. The boot screen is the
+   * only thing that ever read the daemon's output, and it is unreachable once
+   * a bootstrap has succeeded -- so a daemon that came up, served the window
+   * and then died left the rail saying "Can't reach the daemon" and nothing
+   * else, while the shell held the whole explanation the entire time.
+   */
+  record(
+    'the rail can show it too, once the window has already booted',
+    /DaemonWhy/.test(rail) && /status === 'failed'/.test(rail),
+  );
+  /*
+   * A daemon that is up and cannot open a workspace is now a real state, so
+   * the boot screen has to tell those two apart rather than reporting a
+   * perfectly good socket as unreachable.
+   */
+  record(
+    'a daemon that is up but has no workspace is not reported as unreachable',
+    /bootError/.test(app) && /could not open your workspace/.test(app),
   );
 
   /*

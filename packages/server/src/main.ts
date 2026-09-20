@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { createRuntime } from '@harness/runtime';
 import { loadConfig, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
@@ -166,13 +167,44 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * that can lose anything, so it happens before a socket is open and before
    * anything else has the database in its hands. See `registry.ts`.
    */
-  const registry = config.dbPinned
-    ? WorkspaceRegistry.pinned(config.dbFile, config.product.displayName)
-    : WorkspaceRegistry.open({
-        dataDir: config.dataDir,
-        legacyDbFile: config.dbFile,
-        defaultName: config.product.displayName,
-      });
+  /*
+   * ...and a workspace problem must not be able to stop the daemon either.
+   *
+   * The same argument as the engine above, arrived at from a different bug.
+   * This block runs BEFORE `http.listen`, so anything it threw killed the
+   * process before a port was bound -- and a window with nothing to connect to
+   * has exactly one thing it can say, which is "can't reach the daemon". Every
+   * cause looked identical from the outside: a database mid-migration, a file
+   * an antivirus scanner still held open, a directory name Windows refuses, a
+   * disk that filled during the copy.
+   *
+   * `WorkspaceRegistry.open` and the `WorkspaceManager` constructor now each
+   * survive their own failures and record them; this catch is the backstop for
+   * anything neither of them anticipated. Worst case the daemon serves with no
+   * workspace open and every call says why, which a person can read, send and
+   * act on. That is strictly better than not being there.
+   */
+  let registry: WorkspaceRegistry;
+  try {
+    registry = config.dbPinned
+      ? WorkspaceRegistry.pinned(config.dbFile, config.product.displayName)
+      : WorkspaceRegistry.open({
+          dataDir: config.dataDir,
+          legacyDbFile: config.dbFile,
+          defaultName: config.product.displayName,
+        });
+  } catch (err) {
+    log().error('daemon', 'the workspace registry did not open; the daemon is up and will report it', {
+      dataDir: config.dataDir,
+      err,
+    });
+    registry = WorkspaceRegistry.empty(join(config.dataDir, 'workspaces'), {
+      scope: 'index',
+      message: `The workspaces in ${config.dataDir} could not be read: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    });
+  }
 
   const workspaces = new WorkspaceManager({
     registry,
@@ -192,6 +224,12 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   });
 
   workspaces.startSchedulers();
+
+  // Said once, loudly, where a support thread will find it. The same list goes
+  // to the client in `bootstrap` so Settings can show it without a log file.
+  for (const problem of workspaces.problems) {
+    log().error('workspaces', problem.message, { id: problem.id, scope: problem.scope });
+  }
 
   /*
    * The handlers are written against one workspace and stay that way.
@@ -258,7 +296,15 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     config,
     runtime.engine,
     auth?.detail,
-    workspaces.active().store.bots.list().length,
+    // Guarded, because by this point "there is no active workspace" is a state
+    // the daemon deliberately serves in rather than a state it dies in.
+    (() => {
+      try {
+        return workspaces.active().store.bots.list().length;
+      } catch {
+        return 0;
+      }
+    })(),
     notifier.kind,
     workspaces.list().length,
   );

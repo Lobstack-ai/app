@@ -18,7 +18,7 @@ import { NewChannel } from './views/NewChannel.js';
 import { NewWorkspace } from './views/NewWorkspace.js';
 import { ChannelPage } from './views/ChannelPage.js';
 import { NotSignedIn } from './views/NotSignedIn.js';
-import { shellDaemonInfo } from './lib/platform.js';
+import { DaemonWhy, useInShell } from './components/DaemonWhy.js';
 import { displayChannelName } from './lib/channel.js';
 import './App.css';
 
@@ -33,32 +33,54 @@ import './App.css';
  */
 function Booting({
   failed,
+  bootError,
   url,
   onRetry,
 }: {
   failed: boolean;
+  /** The daemon answered, and said it could not do it. */
+  bootError: string | null;
   url: string;
   onRetry: () => void;
 }): JSX.Element {
-  const [logDir, setLogDir] = useState<string | null>(null);
-  const [output, setOutput] = useState<string | null>(null);
-  const [inShell, setInShell] = useState(false);
   const [slow, setSlow] = useState(false);
+  const inShell = useInShell();
 
   useEffect(() => {
-    if (failed) return undefined;
+    if (failed || bootError) return undefined;
     const handle = globalThis.setTimeout(() => setSlow(true), 4000);
     return () => globalThis.clearTimeout(handle);
-  }, [failed]);
+  }, [failed, bootError]);
 
-  useEffect(() => {
-    if (!failed) return;
-    void shellDaemonInfo().then((info) => {
-      setInShell(Boolean(info));
-      setLogDir(info?.logDir ?? null);
-      setOutput(info?.lastOutput ?? null);
-    });
-  }, [failed]);
+  /*
+   * Two different failures, and only one of them is "nothing is listening".
+   *
+   * `bootError` means the daemon IS there and told us why it cannot serve a
+   * workspace -- which is now a reachable state, because a workspace that
+   * will not open no longer takes the daemon down with it. Showing "can't
+   * reach the workspace" over the top of a perfectly good socket would be the
+   * same lie this whole change is about, one layer up.
+   */
+  if (bootError && !failed) {
+    return (
+      <div className="app app--booting">
+        <div className="boot">
+          <span className="boot__mark" />
+          <p className="boot__text">The daemon is running, but it could not open your workspace.</p>
+          <pre className="boot__output">{bootError}</pre>
+          <p className="boot__detail">
+            Nothing has been deleted. Settings &rarr; Data in an earlier version, or the log file
+            below, names the files involved.
+          </p>
+          <DaemonWhy />
+          <button type="button" className="btn" onClick={onRetry}>
+            Retry
+          </button>
+        </div>
+        <Toasts />
+      </div>
+    );
+  }
 
   return (
     <div className="app app--booting">
@@ -80,18 +102,7 @@ function Booting({
               * most needs to send us this text. The shell has already read the
               * daemon's output by the time this renders, so show it.
               */}
-            {output ? (
-              <>
-                <p className="boot__detail">This is what it said on the way out.</p>
-                <pre className="boot__output">{output}</pre>
-              </>
-            ) : (
-              <p className="boot__detail">
-                It stopped without saying anything, which usually means it never got far enough to
-                try.
-              </p>
-            )}
-            {logDir ? <code className="boot__path">{logDir}</code> : null}
+            <DaemonWhy />
             <button type="button" className="btn" onClick={onRetry}>
               Retry
             </button>
@@ -235,8 +246,12 @@ export function App(): JSX.Element {
     return (
       <Booting
         failed={state.status === 'failed'}
+        bootError={state.bootError}
         url={actions.transport.url}
-        onRetry={() => actions.transport.retry()}
+        onRetry={() => {
+          actions.transport.retry();
+          void actions.boot();
+        }}
       />
     );
   }

@@ -1493,6 +1493,9 @@ export class FixtureTransport implements Transport {
         dataDir: '/Users/you/Library/Application Support/harness',
         dbFile: '/Users/you/Library/Application Support/harness/workspace.db',
         remote: false,
+        // A healthy install. The fixture daemon never fails to open storage,
+        // so the settings screen renders its happy path here.
+        problems: [],
       },
     };
   }
