@@ -78,11 +78,17 @@ RUN apt-get update \
       tini \
  && rm -rf /var/lib/apt/lists/*
 
+# HARNESS_BROWSER_EXECUTABLE below, not PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH.
+# That name sat here and was read by nothing: Playwright has no such variable,
+# and packages/browser/src/config.ts consults only HARNESS_BROWSER_EXECUTABLE and
+# PLAYWRIGHT_BROWSERS_PATH. Together with PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 the
+# effect was a container that had Chromium installed, refused to download one,
+# and could not be told where the one it had lived.
 ENV NODE_ENV=production \
     PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
-    PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium \
+    HARNESS_BROWSER_EXECUTABLE=/usr/bin/chromium \
     HARNESS_DATA_DIR=/data \
     HARNESS_HOST=0.0.0.0 \
     HARNESS_PORT=8787 \

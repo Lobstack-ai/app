@@ -81,12 +81,32 @@ export function Composer(): JSX.Element {
   const submit = (): void => {
     const body = text.trim();
     if (!body) return;
-    // In a channel the leading @mention decides who answers; elsewhere the
-    // thread's own bot does. Routing itself is the daemon's business.
+    /*
+     * In a channel a leading @mention names who answers; elsewhere the thread's
+     * own bot does. Routing itself is the daemon's business — the server
+     * re-resolves every mention in the text against channel membership
+     * (`rpc.ts` message.send), so this is a hint, never the decision, and a
+     * message naming two bots still reaches both.
+     *
+     * THE NAME IS LOOKED UP AMONG THE CHANNEL'S MEMBERS, NOT AMONG ALL BOTS.
+     *
+     * It used to search `state.bots`, which is every bot in the workspace. So
+     * "@Ana take a look" in a channel Ana is not in resolved to Ana's id and
+     * sent it as the explicit target — and the server, which checks membership
+     * on that field, rejected the whole message with BAD_REQUEST. Typing a
+     * real teammate's name lost what you had written. Resolving against
+     * members leaves the mention as ordinary text, which is what it is.
+     */
     let targetBotId: string | undefined;
-    if (isChannel) {
+    if (isChannel && channel) {
       const m = /^@([\w-]+(?: [\w-]+)*)/.exec(body);
-      const named = m ? state.bots.find((b) => b.name.toLowerCase() === (m[1] ?? '').toLowerCase()) : null;
+      const wanted = (m?.[1] ?? '').toLowerCase();
+      const named = wanted
+        ? channel.memberBotIds
+            .map((id) => state.bots.find((b) => b.id === id))
+            .filter((b): b is Bot => Boolean(b))
+            .find((b) => b.name.toLowerCase() === wanted)
+        : undefined;
       if (named) targetBotId = named.id;
     }
     void actions.send(body, targetBotId);

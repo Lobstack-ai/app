@@ -143,7 +143,10 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
       state.models.map((m) => ({
         value: m.id,
         label: m.name,
-        note: `${m.tier} · $${m.inputUsdPerMTok.toFixed(2)} per M in`,
+        // A router has no price of its own; its cost is wherever it lands.
+        // `$0.00 per M in` is what the shared shape would print, and free is
+        // the one thing it is not.
+        note: m.router ? 'routes to the best model per message' : `${m.tier} · $${m.inputUsdPerMTok.toFixed(2)} per M in`,
       })),
     [state.models],
   );

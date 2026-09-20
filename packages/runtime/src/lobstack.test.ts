@@ -113,6 +113,9 @@ function modelsResponse(): Response {
     JSON.stringify({
       object: 'list',
       data: [
+        // The Gateway lists its own router first, with no price: its cost is
+        // whichever model it lands on. See api/gateway/v1/models on the site.
+        { id: 'auto', label: 'Nex 1', tier: 'router', price_per_mtok: null },
         { id: 'claude-sonnet-5', label: 'Claude Sonnet 5', tier: 'standard', price_per_mtok: { input: 9, output: 10 } },
         { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', tier: 'standard', price_per_mtok: { input: 0.75, output: 3.75 } },
         { id: 'claude-opus-5', label: 'Claude Opus 5', tier: 'flagship', price_per_mtok: { input: 5, output: 25 } },
@@ -287,6 +290,38 @@ describe('the Lobstack Gateway adapter', () => {
     // Five Gateway tiers collapse into the picker's three.
     expect(gemini?.tier).toBe('balanced');
     expect(models.find((m) => m.id === 'claude-opus-5')?.tier).toBe('heavy');
+  });
+
+  /*
+   * THE ROUTER HAS TO REACH THE PICKER, OR IT IS NOT A PRODUCT.
+   *
+   * `models()` is the only thing that fills the model dropdown, and the
+   * dropdown is the only way a bot's `modelPolicy.primary` is ever set — which
+   * is the exact string the orchestrator puts on the wire. Until the Gateway
+   * listed `auto`, no user could select it, so the routing this Gateway exists
+   * to do never ran for a single desktop user. This asserts the whole path
+   * from the listing to the descriptor the UI reads.
+   */
+  it("offers the Gateway's router, priced as the unknown it is", async () => {
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: async () => modelsResponse(),
+    });
+    const models = await rt.models();
+
+    const nex = models.find((m) => m.id === 'auto');
+    expect(nex).toBeDefined();
+    expect(nex?.name).toBe('Nex 1');
+    // The flag, not the price, is what the UI branches on.
+    expect(nex?.router).toBe(true);
+    // 'router' is not one of the three picker tiers; it sorts as the middle.
+    expect(nex?.tier).toBe('balanced');
+
+    // Every real model stays exactly as it was, and none of them claims to be
+    // a router — a flag that leaked onto ordinary entries would suppress the
+    // price on all of them.
+    expect(models.find((m) => m.id === 'claude-opus-5')?.router).toBeUndefined();
+    expect(models.find((m) => m.id === 'gemini-3.8-flash')?.inputUsdPerMTok).toBe(0.75);
   });
 
   it('runs a tool, feeds the result back, and answers', async () => {

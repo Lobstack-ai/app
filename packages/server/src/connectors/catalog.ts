@@ -190,6 +190,104 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     ],
     sampleTools: ['list_customers', 'get_customer', 'list_subscriptions', 'list_invoices'],
   },
+  /*
+   * The three below were added together, and each one was checked by running
+   * its server rather than by reading a README. Every field here is a flag or
+   * an environment variable the package actually parses — a connector that
+   * asks for a credential it then does not pass is worse than no connector,
+   * because the failure lands on the person who filled the form in.
+   *
+   * All three take their credential through the environment rather than as an
+   * argument. A failing stdio server echoes its own command line, and
+   * `manager.probe` redacts what it can, but the safest secret is the one that
+   * was never on an argv in the first place.
+   */
+  {
+    kind: 'supabase',
+    label: 'Supabase',
+    blurb: 'Tables, rows, migrations and logs for one project.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'accessToken',
+        label: 'Personal access token',
+        placeholder: 'sbp_...',
+        secret: true,
+        required: true,
+        help:
+          'A personal access token reaches every project in your account. The project field ' +
+          'below narrows it to one, which is the setting worth getting right.',
+        link: { url: 'https://supabase.com/dashboard/account/tokens', label: 'Supabase access tokens' },
+      },
+      {
+        key: 'projectRef',
+        label: 'Project ref',
+        placeholder: 'abcdefghijklmnop',
+        secret: false,
+        required: true,
+        help:
+          'The twenty-character id in your project URL. Required here even though the server ' +
+          'will run without it: unscoped, one bot reaches every database you own.',
+      },
+      {
+        key: 'writes',
+        label: 'Allow writes',
+        placeholder: 'no',
+        secret: false,
+        required: false,
+        help:
+          'Left empty this connects read-only, which is what almost every use of it wants. ' +
+          'Type yes to allow inserts, updates and migrations.',
+      },
+    ],
+    sampleTools: ['list_tables', 'execute_sql', 'get_logs', 'list_projects'],
+  },
+  {
+    kind: 'sentry',
+    label: 'Sentry',
+    blurb: 'Issues, events and stack traces from your own projects.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'accessToken',
+        label: 'User auth token',
+        placeholder: 'sntryu_...',
+        secret: true,
+        required: true,
+        help: 'A user auth token with API access. It acts as you, across the organisations you can see.',
+        link: { url: 'https://sentry.io/settings/account/api/auth-tokens/', label: 'Sentry auth tokens' },
+      },
+      {
+        key: 'host',
+        label: 'Host',
+        placeholder: 'sentry.io',
+        secret: false,
+        required: false,
+        help: 'Only for self-hosted Sentry. Leave empty for sentry.io.',
+      },
+    ],
+    sampleTools: ['find_issues', 'get_issue_details', 'search_events', 'find_organizations'],
+  },
+  {
+    kind: 'airtable',
+    label: 'Airtable',
+    blurb: 'Bases, tables and records.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'Personal access token',
+        placeholder: 'pat...',
+        secret: true,
+        required: true,
+        help:
+          'Create a token with schema.bases:read and data.records:read, and grant it only the ' +
+          'bases a bot should reach. Add the write scopes only if you want one changing records.',
+        link: { url: 'https://airtable.com/create/tokens/new', label: 'Create an Airtable token' },
+      },
+    ],
+    sampleTools: ['list_bases', 'list_tables', 'list_records', 'search_records'],
+  },
   {
     kind: 'browser',
     label: 'Browser',

@@ -1,65 +1,264 @@
-import * as si from 'simple-icons';
-import { writeFileSync } from 'node:fs';
+/**
+ * Generate packages/ui/src/components/brandMarks.ts.
+ *
+ *   node scripts/gen-brand-icons.mjs
+ *
+ * WHY THIS SWITCHED FROM `simple-icons` TO `developer-icons`
+ *
+ * simple-icons ships one monochrome path per brand, which made for a tidy icon
+ * system and a connector list where Notion, Stripe and Postgres were three
+ * identical grey silhouettes. People do not recognise a brand by its outline;
+ * they recognise it by its colour. Slack in particular is four colours and
+ * nothing else — a monochrome Slack mark is just a shape.
+ *
+ * simple-icons also removes any mark whose owner asks to be removed, and Slack
+ * is one of those, so the connector everybody looks for first was the one we
+ * could not draw at all.
+ *
+ * `developer-icons` (MIT, xandemon) ships each vendor's mark in full colour as
+ * published. The marks are used nominatively — to say which service a
+ * connector reaches — which is the ordinary use for a list like this. The
+ * trademarks remain their owners'; the MIT licence covers the collection, not
+ * the marks in it, and nothing here is redrawn or restyled.
+ *
+ * HOW THE ICONS ARE READ
+ *
+ * The package is a React component bundle, and pulling React components into
+ * this app for eight logos would ship 333 of them. So the paths are extracted
+ * from the bundle at generation time and emitted as data. Each icon's paths
+ * are keyed `<name>__N` in the bundle, which is what the parser below keys on.
+ */
 
-// Connector kind -> Simple Icons slug. Only marks the project actually ships.
-const MAP = {
-  github: 'github',
-  google: 'googledrive',
-  linear: 'linear',
-  notion: 'notion',
-  stripe: 'stripe',
-  postgres: 'postgresql',
+import { createRequire } from 'node:module';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+/*
+ * TWO SOURCES, BECAUSE NEITHER ONE HAS EVERY BRAND.
+ *
+ * developer-icons is a developer-tooling set: it has Slack, Postgres, GitHub,
+ * Supabase, Figma, Jira, Discord and the rest in their real, multi-colour
+ * form, and it has never heard of Google Drive, Linear, Stripe or Sentry.
+ *
+ * simple-icons has all four of those, monochrome, WITH the brand's own hex —
+ * and for a brand whose mark is a single colour (Stripe is #635BFF and nothing
+ * else; so are Linear and Notion), a simple-icons path filled with that hex is
+ * not an approximation of the logo, it IS the logo.
+ *
+ * So the rule is: multi-colour marks come from developer-icons, single-colour
+ * marks come from simple-icons filled with the vendor's own hex, and the
+ * output is one shape either way. What must never happen is a grey silhouette
+ * beside a full-colour mark, which is what shipping one source alone gives.
+ */
+
+/** Connector kind -> the icon's key in the developer-icons bundle. */
+const DEV_ICONS = {
+  github: 'gitHubDark',
+  postgres: 'postgreSQL',
+  slack: 'slack',
+  supabase: 'supabase',
+  figma: 'figma',
+  jira: 'jira',
+  discord: 'discord',
+  cloudflare: 'cloudflare',
+  vercel: 'vercelDark',
+  mongodb: 'mongoDB',
+  gitlab: 'gitLab',
 };
 
-const entries = [];
-for (const [kind, slug] of Object.entries(MAP)) {
-  const icon = si['si' + slug[0].toUpperCase() + slug.slice(1)];
-  if (!icon) { console.error('MISSING', slug); process.exit(1); }
-  entries.push({ kind, title: icon.title, hex: icon.hex, path: icon.path });
+/** Connector kind -> simple-icons export, for brands developer-icons lacks. */
+const SIMPLE_ICONS = {
+  google: 'siGoogledrive',
+  notion: 'siNotion',
+  linear: 'siLinear',
+  stripe: 'siStripe',
+  sentry: 'siSentry',
+  asana: 'siAsana',
+  airtable: 'siAirtable',
+};
+
+const BUNDLE = require.resolve('developer-icons/dist/main.js');
+const src = readFileSync(BUNDLE, 'utf8');
+
+/** Every string literal that looks like `"<name>__<n>"`, with its offset. */
+function iconSpan(name) {
+  const first = src.indexOf(`"${name}__0"`);
+  if (first === -1) return null;
+  // The component runs from the `viewBox` just before its key to the last
+  // `<name>__N` string. Both ends are anchored on the key rather than on
+  // brace matching, because the bundle is minified and braces are unreliable.
+  const startsAt = src.lastIndexOf('viewBox:', first);
+  let end = first;
+  for (let n = 1; ; n += 1) {
+    const at = src.indexOf(`"${name}__${n}"`, end);
+    if (at === -1) break;
+    end = at + `"${name}__${n}"`.length;
+  }
+  return src.slice(startsAt, end);
 }
 
+const PATH_RE = /c\("path",\s*\{([^}]*?)\}/g;
+const ATTR = (chunk, key) => {
+  const m = new RegExp(`${key}:\\s*"((?:[^"\\\\]|\\\\.)*)"`).exec(chunk);
+  return m ? m[1] : null;
+};
+
+function readIcon(name) {
+  const span = iconSpan(name);
+  if (!span) throw new Error(`developer-icons has no "${name}"`);
+
+  const viewBox = ATTR(span, 'viewBox') ?? '0 0 100 100';
+  const paths = [];
+  for (const m of span.matchAll(PATH_RE)) {
+    const chunk = m[1];
+    const d = ATTR(chunk, 'd');
+    if (!d) continue;
+    const fill = ATTR(chunk, 'fill');
+    const fillRule = ATTR(chunk, 'fillRule');
+    const clipRule = ATTR(chunk, 'clipRule');
+    paths.push({ d, fill, fillRule, clipRule });
+  }
+  if (paths.length === 0) throw new Error(`no paths extracted for "${name}"`);
+
+  /*
+   * A gradient fill cannot come along, because its <defs> do not.
+   *
+   * Some marks in the set fill with `url(#supabase__a)` and define the
+   * gradient in a <defs> block this extractor does not read. Emitted as-is the
+   * path resolves to nothing and renders black, or vanishes — so Supabase
+   * would have arrived as half a logo.
+   *
+   * Substituting the mark's own first solid colour gives a flat version of the
+   * same shape in the same brand colour. That is a real simplification and it
+   * is worth saying out loud: it is the logo, flattened, not a redraw.
+   */
+  const firstSolid = paths.find((p) => p.fill && !p.fill.startsWith('url('))?.fill ?? null;
+  for (const p of paths) {
+    if (p.fill?.startsWith('url(')) p.fill = firstSolid;
+  }
+  return { viewBox, paths };
+}
+
+const si = await import('simple-icons');
+
+const entries = [];
+for (const [kind, name] of Object.entries(DEV_ICONS)) {
+  const icon = inheritIfMonoDark(readIcon(name));
+  entries.push({ kind, ...icon });
+  console.log(`  ${kind.padEnd(12)} developer-icons  ${name.padEnd(14)} ${icon.paths.length} path(s)`);
+}
+for (const [kind, exportName] of Object.entries(SIMPLE_ICONS)) {
+  const icon = si[exportName];
+  if (!icon) throw new Error(`simple-icons has no "${exportName}"`);
+  entries.push({
+    kind,
+    // Filled with the vendor's own hex rather than left to inherit. These are
+    // one-colour marks and their one colour is part of the mark — unless that
+    // colour is near-black, in which case `inheritIfMonoDark` takes it off
+    // again so the mark survives a dark tile.
+    ...inheritIfMonoDark({
+      viewBox: '0 0 24 24',
+      paths: [{ d: icon.path, fill: `#${icon.hex}`, fillRule: null, clipRule: null }],
+    }),
+  });
+  console.log(`  ${kind.padEnd(12)} simple-icons     ${icon.title.padEnd(14)} #${icon.hex}`);
+}
+entries.sort((a, b) => a.kind.localeCompare(b.kind));
+
+/*
+ * A MARK THAT IS ONLY EVER NEAR-BLACK MUST INHERIT, NOT SPECIFY.
+ *
+ * GitHub, Notion, Sentry and Vercel are single-ink marks. Pinned to their own
+ * hex they are correct on a white tile and invisible on a dark one — which is
+ * exactly what the dark theme showed: a black GitHub cat on a #1b1b1f square.
+ *
+ * Every one of those brands publishes a monochrome treatment for precisely
+ * this reason, and "monochrome" in a UI means `currentColor`. So a mark whose
+ * every fill is dark loses its fills and takes the tile's ink: white on dark,
+ * black on light, the brand's own shape either way.
+ *
+ * The test is on ALL fills, not any. Slack is four colours one of which is
+ * darkish, and Slack must keep every one of them.
+ */
+function luminance(hex) {
+  const h = hex.replace('#', '');
+  const full = h.length === 3 ? [...h].map((c) => c + c).join('') : h;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function inheritIfMonoDark(icon) {
+  const fills = icon.paths.map((p) => p.fill).filter(Boolean);
+  if (fills.length === 0) return icon;
+  if (!fills.every((f) => f.startsWith('#') && luminance(f) < 0.25)) return icon;
+  return { ...icon, paths: icon.paths.map((p) => ({ ...p, fill: null })) };
+}
+
+const lit = (v) => (v === null ? 'null' : JSON.stringify(v));
 const body = entries
-  .map((e) => `  ${e.kind}: {\n    title: ${JSON.stringify(e.title)},\n    hex: '#${e.hex}',\n    path: '${e.path}',\n  },`)
+  .map((e) => {
+    const paths = e.paths
+      .map(
+        (p) =>
+          `      { d: ${JSON.stringify(p.d)}` +
+          (p.fill ? `, fill: ${lit(p.fill)}` : '') +
+          (p.fillRule ? `, fillRule: ${lit(p.fillRule)}` : '') +
+          (p.clipRule ? `, clipRule: ${lit(p.clipRule)}` : '') +
+          ` },`,
+      )
+      .join('\n');
+    return `  ${e.kind}: {\n    viewBox: ${JSON.stringify(e.viewBox)},\n    paths: [\n${paths}\n    ],\n  },`;
+  })
   .join('\n');
 
 const out = `/**
  * Official brand marks for the connectors that have one.
  *
- * GENERATED by scripts/gen-brand-icons.mjs from \`simple-icons\`. Do not edit by
- * hand; re-run it to pick up a rebrand.
+ * GENERATED by scripts/gen-brand-icons.mjs from \`developer-icons\` (MIT) and
+ * \`simple-icons\` (CC0). Do not edit by hand; re-run it to pick up a rebrand
+ * or a new connector.
  *
- * These are each vendor's own mark, used to identify the service a connector
- * connects to. They are not redrawn: a freehand approximation of a trademark is
- * both worse-looking and a licensing question nobody wants to answer.
+ * Each mark is the vendor's own, in the vendor's own colours, used
+ * nominatively to say which service a connector reaches. Nothing is redrawn —
+ * a freehand approximation of a trademark is both worse-looking and a
+ * licensing question nobody wants to answer — and nothing is recoloured, so a
+ * reader recognises Slack by the four colours that ARE Slack rather than by a
+ * grey silhouette that could be anything.
  *
- * NOT EVERY CONNECTOR IS HERE, AND THAT IS THE POINT.
- *
- * Slack is absent because Slack asked to be removed from the upstream set. A
- * mark whose owner has actively objected to redistribution is exactly the one
- * not to ship, so Slack keeps the drawn glyph — as do filesystem, browser and
- * the two custom-MCP kinds, which have no brand to borrow.
- *
- * Every mark is a single monochrome path on a 24x24 grid, so it drops into the
- * same icon system as the glyphs rather than arriving as flat vendor colour in
- * three house styles. \`hex\` is the vendor's own brand colour, used as a tint
- * where a tint helps and ignored where \`currentColor\` reads better.
+ * NOT EVERY CONNECTOR IS HERE. Filesystem, browser and the two custom-MCP
+ * kinds have no brand to borrow, and keep the drawn glyphs in
+ * \`ConnectorIcon.tsx\`: a folder, a globe, a plug. A glyph says what the
+ * connector DOES, which is the right thing to say when there is no vendor.
  */
 
+export interface BrandPath {
+  d: string;
+  /** The vendor's own fill. Absent means inherit. */
+  fill?: string;
+  fillRule?: string;
+  clipRule?: string;
+}
+
 export interface BrandMark {
-  title: string;
-  /** The vendor's brand colour. */
-  hex: string;
-  /** A single path on a 24x24 viewBox. */
-  path: string;
+  /** The grid the paths are drawn on. Not always 24. */
+  viewBox: string;
+  paths: BrandPath[];
 }
 
 export const BRAND_MARKS: Record<string, BrandMark> = {
 ${body}
 };
 
+/** The mark for a connector kind, or undefined when it has none. */
 export function brandMark(kind: string): BrandMark | undefined {
   return BRAND_MARKS[kind];
 }
 `;
-writeFileSync('packages/ui/src/components/brandMarks.ts', out);
-console.log('wrote', entries.length, 'marks:', entries.map((e) => e.kind).join(', '));
+
+const dest = join(ROOT, 'packages/ui/src/components/brandMarks.ts');
+writeFileSync(dest, out);
+console.log(`\n${entries.length} marks -> ${dest}`);

@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Connector, Id, McpServerSpec } from '@harness/core';
@@ -46,6 +46,65 @@ function browserServerCommand(): { command: string; args: string[] } {
   const built = join(packageDir, 'dist', 'server.js');
   if (existsSync(built)) return { command: process.execPath, args: [built] };
   return { command: process.execPath, args: ['--import', 'tsx', join(packageDir, 'src', 'server.ts')] };
+}
+
+/**
+ * Would this connector's configuration be accepted, without building a spec?
+ *
+ * The same `validate` that `buildSpec` runs, reachable on its own. The UI has
+ * always needed this — it is the difference between showing a problem beside
+ * the field and discovering it when a run fails — and a test needs it too,
+ * because the alternative is asserting against an error string that has
+ * travelled through spec building, a process spawn and redaction.
+ */
+export function validateConnectorConfig(
+  kind: string,
+  config: Record<string, unknown>,
+  secrets: Record<string, string> = {},
+): string | null {
+  const recipe = RECIPES[kind];
+  if (!recipe) return `No recipe for "${kind}".`;
+  return recipe.validate?.(config, secrets) ?? null;
+}
+
+/**
+ * Did this build ship Playwright?
+ *
+ * WHY THIS HAS TO BE ASKED BEFORE SPAWNING ANYTHING
+ *
+ * `browser-server.mjs` is bundled into every packaged build, and Playwright is
+ * NOT: it is opt-in behind `--with-browser` in `scripts/package-daemon.mjs`,
+ * because it and its Chromium together are larger than the rest of the app.
+ * The bundler marks `playwright` external, so the file that ships is 800KB of
+ * code whose first statement imports a package that may not be beside it.
+ *
+ * `browserServerCommand()` below tests only that the FILE exists, which it
+ * always does. So on a build without Playwright the daemon spawned a process
+ * that died on module resolution before it could speak MCP, and the connector
+ * reported `Could not start it: …` — a message that sends the reader to check
+ * their allowed-domains list, where nothing is wrong.
+ *
+ * The manifest was written to prevent exactly this. `package-daemon.mjs`
+ * records which way the build went so that, in its own words, "the connector
+ * can tell the user the truth rather than failing to launch a binary that was
+ * never there". Nothing read it until now.
+ *
+ * Returns null when there is no manifest to consult — a source checkout, where
+ * Playwright is a workspace dependency and the question does not arise. Null is
+ * "do not know", and an unknown must not become a refusal: a developer running
+ * from source has a working browser and would be told they do not.
+ */
+function packagedPlaywright(): boolean | null {
+  const dir = resourceDir();
+  if (!dir) return null;
+  try {
+    const raw = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as {
+      playwright?: unknown;
+    };
+    return typeof raw.playwright === 'boolean' ? raw.playwright : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -154,11 +213,90 @@ const RECIPES: Record<string, Recipe> = {
       env: { STRIPE_SECRET_KEY: s.apiKey ?? '' },
     }),
   },
+  supabase: {
+    validate: (c, sec) => {
+      if (!sec.accessToken) return 'A personal access token is required.';
+      /*
+       * The project ref is required HERE and not by the server.
+       *
+       * `@supabase/mcp-server-supabase` runs happily without `--project-ref`,
+       * and what it gives you then is a bot with reach over every project the
+       * token owns. That is a blast radius somebody discovers after the fact,
+       * so the narrowing is made a condition of adding the connector at all.
+       */
+      const ref = str(c.projectRef).trim();
+      if (!ref) return 'A project ref is required, so this connector reaches one project and not every project you own.';
+      if (!/^[a-z0-9]{16,24}$/i.test(ref)) return 'That does not look like a project ref — it is the id in your project URL.';
+      return null;
+    },
+    toSpec: (name, c, sec) => {
+      /*
+       * Read-only unless the person typed yes.
+       *
+       * The flag is spelled out rather than inferred from a checkbox that does
+       * not exist in this form. Defaulting the other way would mean a bot that
+       * can run a migration because somebody left a field blank.
+       */
+      const writes = /^(y|yes|true|1)$/i.test(str(c.writes).trim());
+      const args = ['-y', '@supabase/mcp-server-supabase', `--project-ref=${str(c.projectRef).trim()}`];
+      if (!writes) args.push('--read-only');
+      return {
+        name,
+        transport: 'stdio',
+        command: npxCommand(),
+        args,
+        env: { SUPABASE_ACCESS_TOKEN: sec.accessToken ?? '' },
+      };
+    },
+  },
+  sentry: {
+    validate: (_c, sec) => (sec.accessToken ? null : 'A user auth token is required.'),
+    toSpec: (name, c, sec) => {
+      const host = str(c.host).trim();
+      return {
+        name,
+        transport: 'stdio',
+        command: npxCommand(),
+        args: ['-y', '@sentry/mcp-server'],
+        env: {
+          SENTRY_ACCESS_TOKEN: sec.accessToken ?? '',
+          // Only when self-hosted. Sent empty it would override the default.
+          ...(host ? { SENTRY_HOST: host } : {}),
+        },
+      };
+    },
+  },
+  airtable: {
+    validate: (_c, sec) => (sec.apiKey ? null : 'A personal access token is required.'),
+    toSpec: (name, _c, sec) => ({
+      name,
+      transport: 'stdio',
+      command: npxCommand(),
+      args: ['-y', 'airtable-mcp-server'],
+      env: { AIRTABLE_API_KEY: sec.apiKey ?? '' },
+    }),
+  },
   browser: {
-    validate: (c) =>
-      str(c.allow).trim()
+    validate: (c) => {
+      /*
+       * The build check comes FIRST, and deliberately before the field check.
+       *
+       * Telling somebody their domain list is empty, and only then failing to
+       * start for an unrelated reason, is two errors for one problem and the
+       * second one arrives minutes later. If this build cannot run a browser
+       * at all, that is the only thing worth saying.
+       */
+      if (packagedPlaywright() === false) {
+        return (
+          'This build does not include the browser engine, so the Browser connector ' +
+          'cannot start. It is left out by default because it is larger than the rest ' +
+          'of the app put together. Ask for a build with the browser included.'
+        );
+      }
+      return str(c.allow).trim()
         ? null
-        : 'List the domains this browser may visit, or "*" to allow any.',
+        : 'List the domains this browser may visit, or "*" to allow any.';
+    },
     toSpec: (name, c) => {
       const { command, args } = browserServerCommand();
       const profile = str(c.profile).trim() || 'default';

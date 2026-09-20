@@ -231,6 +231,17 @@ export interface ModelDescriptor {
   inputUsdPerMTok: number;
   outputUsdPerMTok: number;
   cachedInputUsdPerMTok: number;
+  /**
+   * This "model" chooses a model. Optional, and false everywhere it is absent.
+   *
+   * It exists so the UI does not quote a price for something that has none.
+   * A router's cost is whichever engine it lands on, which is not knowable
+   * until the request is scored — and the price fields above are plain
+   * numbers with no way to express that. They are 0 on a router, and every
+   * surface renders 0 as free, which is the single most misleading thing that
+   * could be said about it. A flag lets the reader be told the truth instead.
+   */
+  router?: boolean;
 }
 
 export interface AuthStatus {
