@@ -34,6 +34,7 @@ import { join } from 'node:path';
 import {
   MODEL_CATALOG,
   estimateCostUsd,
+  COMMON_IMAGE_MEDIA_TYPES,
   newId,
   type AgentRuntime,
   type ApprovalKind,
@@ -44,6 +45,7 @@ import {
   type PermissionDecision,
   type RuntimeEvent,
   type RuntimeEventHandler,
+  type RuntimeImage,
   type RuntimeSession,
   type StartSessionSpec,
 } from '@harness/core';
@@ -419,6 +421,17 @@ function safeFileName(sessionId: string): string {
 /* The session                                                         */
 /* ------------------------------------------------------------------ */
 
+/**
+ * What the last turn actually carried, shared by every session a runtime makes.
+ *
+ * Exists for one reason: a test cannot otherwise tell an engine that received
+ * images and ignored them from one that was never given any. Both answer the
+ * same. Nothing in the product reads this.
+ */
+export interface MockTurnRecord {
+  last: { prompt: string; images: RuntimeImage[] } | null;
+}
+
 class MockSession implements RuntimeSession {
   readonly sessionId: string;
 
@@ -436,6 +449,7 @@ class MockSession implements RuntimeSession {
     private readonly spec: StartSessionSpec,
     private readonly opts: MockRuntimeOptions,
     private readonly persist: (s: MockSessionState) => void,
+    private readonly record: MockTurnRecord,
   ) {
     this.sessionId = state.sessionId;
     // A resumed session may carry a different model or prompt than it was
@@ -481,8 +495,18 @@ class MockSession implements RuntimeSession {
     };
   }
 
-  send(prompt: string): Promise<void> {
-    const run = this.queue.then(() => this.runTurn(prompt));
+  send(prompt: string, images: readonly RuntimeImage[] = []): Promise<void> {
+    /*
+     * What arrived is recorded, not just acted on.
+     *
+     * A test cannot otherwise tell an engine that received images and ignored
+     * them from one that was never given any — both produce the same answer.
+     * `lastTurn` is the mock's whole value here: it is the only honest way to
+     * assert that the orchestrator's text/image split actually did what it
+     * says.
+     */
+    this.record.last = { prompt, images: images.map((i) => ({ ...i })) };
+    const run = this.queue.then(() => this.runTurn(prompt, images));
     // Keep the chain alive even when a turn rejects, so the next send still runs.
     this.queue = run.then(
       () => undefined,
@@ -548,7 +572,7 @@ class MockSession implements RuntimeSession {
     });
   }
 
-  private async runTurn(prompt: string): Promise<void> {
+  private async runTurn(prompt: string, images: readonly RuntimeImage[] = []): Promise<void> {
     // A closed session drops the turn rather than throwing: hosts fire sends
     // without awaiting them, and an unhandled rejection at shutdown helps no one.
     if (this.closed) return;
@@ -569,6 +593,13 @@ class MockSession implements RuntimeSession {
     }
 
     const notes: string[] = [];
+    if (images.length > 0) {
+      notes.push(
+        `${images.length} image(s) attached: ${images
+          .map((i) => `${i.name} ${i.mediaType} ${i.data.byteLength}B`)
+          .join(', ')}.`,
+      );
+    }
 
     const gates = classifyGates(prompt);
     if (gates.length === 1) {
@@ -806,9 +837,14 @@ class MockSession implements RuntimeSession {
 /* The runtime                                                         */
 /* ------------------------------------------------------------------ */
 
-export function createMockRuntime(opts: MockRuntimeOptions = {}): AgentRuntime {
+export function createMockRuntime(
+  opts: MockRuntimeOptions = {},
+): AgentRuntime & { lastTurn: MockTurnRecord } {
   /** Session state, keyed by sessionId. Survives close(); not a restart. */
   const states = new Map<string, MockSessionState>();
+  /* Shared by every session, so a test can read the last turn without having
+     to reach inside the session the orchestrator happens to be holding. */
+  const turnRecord: MockTurnRecord = { last: null };
   let started = false;
 
   /**
@@ -846,6 +882,14 @@ export function createMockRuntime(opts: MockRuntimeOptions = {}): AgentRuntime {
   return {
     engine: 'mock',
 
+    /** The last turn any session of this runtime was handed. Tests only. */
+    lastTurn: turnRecord,
+
+    // Accepts images so the attachment path can be exercised end to end
+    // without a vendor in the room. The mock does nothing with them beyond
+    // saying how many arrived, which is what makes it useful in a test.
+    capabilities: { images: true, imageMediaTypes: COMMON_IMAGE_MEDIA_TYPES },
+
     async start(): Promise<void> {
       started = true;
     },
@@ -872,7 +916,7 @@ export function createMockRuntime(opts: MockRuntimeOptions = {}): AgentRuntime {
       const sessionId = `mock_${newId('run').slice(4)}`;
       const state = freshState(sessionId, spec);
       persist(state);
-      return new MockSession(state, spec, opts, persist);
+      return new MockSession(state, spec, opts, persist, turnRecord);
     },
 
     async resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
@@ -880,7 +924,7 @@ export function createMockRuntime(opts: MockRuntimeOptions = {}): AgentRuntime {
       const state = (await load(sessionId)) ?? freshState(sessionId, spec);
       state.sessionId = sessionId;
       persist(state);
-      return new MockSession(state, spec, opts, persist);
+      return new MockSession(state, spec, opts, persist, turnRecord);
     },
   };
 }

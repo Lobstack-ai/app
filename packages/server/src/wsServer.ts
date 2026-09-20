@@ -90,6 +90,9 @@ export interface RunningServer {
   readonly port: number;
 }
 
+/** 30MB: four 5MB images, base64's third on top, and room for the message. */
+const MAX_FRAME_BYTES = 30 * 1024 * 1024;
+
 export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
   const allowedOrigins = new Set([...DEFAULT_ALLOWED_ORIGINS, ...(opts.allowedOrigins ?? [])]);
 
@@ -97,6 +100,20 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
     ...(opts.httpServer
       ? { server: opts.httpServer }
       : { host: opts.host, port: opts.port }),
+    /*
+     * A frame bigger than this is refused by the transport.
+     *
+     * `ws` defaults to 100MB, and every frame is `JSON.parse`d into memory
+     * before any handler sees it — so without this, one client sending a 100MB
+     * string is 100MB of daemon heap before a single size rule has run.
+     *
+     * Sized from the rules it backstops: four attachments at the 5MB image cap
+     * is 20MB, base64 adds a third, and the rest is the message around it. The
+     * per-attachment and per-message caps in `attachments.ts` are the real
+     * limits and give a person a sentence they can act on; this one exists so
+     * that a client ignoring them cannot exhaust the process first.
+     */
+    maxPayload: MAX_FRAME_BYTES,
     verifyClient: ({ origin, req }, done) => {
       // Two ways in, and a caller needs one of them.
       //

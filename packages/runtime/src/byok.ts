@@ -67,7 +67,9 @@ import {
   newId,
   type AgentRuntime,
   type ApprovalKind,
+  COMMON_IMAGE_MEDIA_TYPES,
   type AuthStatus,
+  type RuntimeImage,
   type CostBasis,
   type LocalToolSpec,
   type ModelDescriptor,
@@ -153,8 +155,19 @@ const ANTHROPIC_MAX_TOKENS = 8192;
  * top-level field, and a `role: 'system'` entry in the messages array is a 400.
  * It is rebuilt from the newest spec on every session instead.
  */
+/**
+ * Images ride on the internal message, not on either vendor's shape.
+ *
+ * This adapter speaks two wires with genuinely different image encodings —
+ * OpenAI takes a data URL in an `image_url` part, Anthropic takes base64 in a
+ * `source` object — so the neutral form is kept here and each projection does
+ * its own translation. Putting either vendor's shape in the shared type would
+ * make the other one a conversion of a conversion.
+ */
+type ByokImage = { mediaType: string; base64: string };
+
 type ByokMessage =
-  | { role: 'user'; content: string }
+  | { role: 'user'; content: string; images?: ByokImage[] }
   | { role: 'assistant'; content: string | null; toolCalls?: WireToolCall[] }
   | { role: 'tool'; toolCallId: string; content: string };
 
@@ -164,8 +177,13 @@ type SessionState = WireSessionState<ByokMessage>;
 /* OpenAI-compatible wire                                              */
 /* ------------------------------------------------------------------ */
 
+type OpenAiPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
 type OpenAiMessage =
-  | { role: 'system' | 'user'; content: string }
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string | OpenAiPart[] }
   | { role: 'assistant'; content: string | null; tool_calls?: WireToolCall[] }
   | { role: 'tool'; tool_call_id: string; content: string };
 
@@ -173,7 +191,21 @@ function toOpenAiMessages(system: string, messages: ByokMessage[]): OpenAiMessag
   return [
     { role: 'system', content: system },
     ...messages.map((m): OpenAiMessage => {
-      if (m.role === 'user') return { role: 'user', content: m.content };
+      if (m.role === 'user') {
+        // A string stays a string when there is nothing to attach, so an
+        // ordinary turn puts the same bytes on the wire it always did.
+        if (!m.images?.length) return { role: 'user', content: m.content };
+        return {
+          role: 'user',
+          content: [
+            { type: 'text', text: m.content },
+            ...m.images.map((img) => ({
+              type: 'image_url' as const,
+              image_url: { url: `data:${img.mediaType};base64,${img.base64}` },
+            })),
+          ],
+        };
+      }
       if (m.role === 'tool') return { role: 'tool', tool_call_id: m.toolCallId, content: m.content };
       return {
         role: 'assistant',
@@ -190,6 +222,10 @@ function toOpenAiMessages(system: string, messages: ByokMessage[]): OpenAiMessag
 
 type AnthropicBlock =
   | { type: 'text'; text: string }
+  | {
+      type: 'image';
+      source: { type: 'base64'; media_type: string; data: string };
+    }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; tool_use_id: string; content: string };
 
@@ -241,7 +277,18 @@ function toAnthropicMessages(messages: ByokMessage[]): AnthropicMessage[] {
     flushResults();
 
     if (m.role === 'user') {
-      out.push({ role: 'user', content: [{ type: 'text', text: m.content }] });
+      // Text first. Anthropic's own guidance is that an image placed before the
+      // question it is about is answered better, but a text-first order is what
+      // every other path here uses and consistency across the two vendors is
+      // worth more than a documented preference.
+      const blocks: AnthropicBlock[] = [{ type: 'text', text: m.content }];
+      for (const img of m.images ?? []) {
+        blocks.push({
+          type: 'image',
+          source: { type: 'base64', media_type: img.mediaType, data: img.base64 },
+        });
+      }
+      out.push({ role: 'user', content: blocks });
       continue;
     }
 
@@ -457,8 +504,8 @@ class ByokSession implements RuntimeSession {
     };
   }
 
-  send(prompt: string): Promise<void> {
-    const run = this.queue.then(() => this.runTurn(prompt));
+  send(prompt: string, images: readonly RuntimeImage[] = []): Promise<void> {
+    const run = this.queue.then(() => this.runTurn(prompt, images));
     this.queue = run.then(
       () => undefined,
       () => undefined,
@@ -527,11 +574,22 @@ class ByokSession implements RuntimeSession {
    * against a Gateway shows up in a Console someone reads; against a BYOK key it
    * shows up on a credit card statement at the end of the month.
    */
-  private async runTurn(prompt: string): Promise<void> {
+  private async runTurn(prompt: string, images: readonly RuntimeImage[] = []): Promise<void> {
     if (this.closed) return;
     this.cancelled = false;
     this.state.turns += 1;
-    this.state.messages.push({ role: 'user', content: prompt });
+    this.state.messages.push({
+      role: 'user',
+      content: prompt,
+      ...(images.length > 0
+        ? {
+            images: images.map((img) => ({
+              mediaType: img.mediaType,
+              base64: Buffer.from(img.data).toString('base64'),
+            })),
+          }
+        : {}),
+    });
     this.save();
 
     try {
@@ -1108,6 +1166,15 @@ export function createByokRuntime(opts: ByokRuntimeOptions = {}): AgentRuntime {
 
   return {
     engine: 'byok',
+
+    /*
+     * Both vendors here take images, and each takes them differently — OpenAI
+     * as a data URL in an `image_url` part, Anthropic as base64 in a `source`
+     * object. `toOpenAiMessages` and `toAnthropicMessages` each do their own
+     * translation from the neutral form, which is why this is one capability
+     * rather than two.
+     */
+    capabilities: { images: true, imageMediaTypes: COMMON_IMAGE_MEDIA_TYPES },
 
     // Nothing to connect to: the vendor is a request away and holds no session.
     // Deliberately does NOT verify the key — a bad one must reach the sign-in

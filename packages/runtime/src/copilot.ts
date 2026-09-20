@@ -793,6 +793,20 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
   return {
     engine: 'copilot',
 
+    /*
+     * No images, and this is a statement about what can be VERIFIED rather
+     * than about what the SDK might do.
+     *
+     * This adapter builds no request body: `send` forwards a string to
+     * `CopilotSession.send` and the SDK owns the wire. Nothing in the types it
+     * exports mentions an image or an attachment, so there is no shape to put
+     * one in. Declaring `true` on the hope that it works would mean a person
+     * attaches a screenshot, waits for a run, and gets an answer that quietly
+     * ignored it — the exact failure this whole capability field exists to
+     * prevent. `false` costs them one sentence before the run instead.
+     */
+    capabilities: { images: false, imageMediaTypes: [] },
+
     async start(): Promise<void> {
       await ensureClient();
     },

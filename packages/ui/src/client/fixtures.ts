@@ -1,5 +1,6 @@
 import type {
   Approval,
+  Attachment,
   BaselineReason,
   Bootstrap,
   Bot,
@@ -402,6 +403,19 @@ const messages: Message[] = [
    * person, and a cap stopping the third hop, are what makes this one
    * different, and neither had a frame anywhere in the demo.
    */
+  {
+    id: 'msg_eng_attach',
+    threadId: 'th_eng_flaky',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Here is the CI run and the timings I pulled off it.',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(10 * MIN),
+  },
   {
     id: 'msg_eng_3',
     threadId: 'th_eng_flaky',
@@ -1590,6 +1604,9 @@ export class FixtureTransport implements Transport {
       toolCalls: toolCalls.filter((t) => runIds.has(t.runId)),
       approvals: approvals.filter((a) => a.threadId === thread.id),
       artifacts: [],
+      attachments: DEMO_ATTACHMENTS.filter((a) =>
+        messages.some((m) => m.id === a.messageId && m.threadId === thread.id),
+      ),
     };
   }
 
@@ -2124,6 +2141,43 @@ function providerAuth(): Bootstrap['auth'] {
         : `${providerState.byok.vendor === 'anthropic' ? 'Anthropic' : 'OpenAI'}, key ${hint(side.key)}`,
   };
 }
+
+/**
+ * The demo's attachments.
+ *
+ * A screenshot and a CSV, because the two render differently on purpose: an
+ * image is shown because somebody needs to look at it, a text file is a chip
+ * because the reason to attach a CSV is that a bot needs to read it.
+ *
+ * The hashes are real. `sha256` doubles as the URL a thread requests, and the
+ * two files really do live at `public/attachments/<that hash>` -- named by
+ * their own content, exactly as the daemon names them on disk. So the demo
+ * exercises the same route the product does rather than a special case, and a
+ * made-up hash cannot quietly become a broken image icon in a screenshot.
+ * `bytes` is what those files measure, for the same reason.
+ */
+const DEMO_ATTACHMENTS: Attachment[] = [
+  {
+    id: 'att_1',
+    messageId: 'msg_eng_attach',
+    kind: 'image',
+    name: 'ci-run-4127.png',
+    mediaType: 'image/png',
+    bytes: 58_726,
+    sha256: '94581371e1bc27a7612c223156c433973bd9df775e841d3f67de22154acca397',
+    createdAt: iso(10 * MIN),
+  },
+  {
+    id: 'att_2',
+    messageId: 'msg_eng_attach',
+    kind: 'text',
+    name: 'auth-suite-timings.csv',
+    mediaType: 'text/csv',
+    bytes: 460,
+    sha256: '4387425c94b0f4187f4197f3c5132e77bff5fda5dbee20722b7ed348cf7b4de3',
+    createdAt: iso(10 * MIN),
+  },
+];
 
 /** True when the URL asks for the in-memory daemon. */
 export function fixturesRequested(search = globalThis.location?.search ?? ''): boolean {

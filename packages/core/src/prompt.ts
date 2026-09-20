@@ -309,3 +309,116 @@ export function ruleFor(ask: PermissionAsk): string {
   const server = ask.server ?? 'builtin';
   return `${ask.kind}:${server}:${ask.target}`;
 }
+
+/* ------------------------------------------------------------------ */
+/* Attachments                                                         */
+/* ------------------------------------------------------------------ */
+
+/** One text attachment, already read. */
+export interface TextAttachment {
+  name: string;
+  mediaType: string;
+  text: string;
+}
+
+/**
+ * How much of all text attachments together may enter one prompt.
+ *
+ * Per-file the daemon already caps at 64,000 bytes. This is the second cap,
+ * over the set, because four files each just under the per-file limit is a
+ * quarter of a million characters and the per-file rule has nothing to say
+ * about it.
+ */
+export const MAX_ATTACHED_TEXT_CHARS = 48_000;
+
+/**
+ * Fold text attachments into the prompt the model is given.
+ *
+ * WHY HERE AND NOT IN AN ADAPTER
+ *
+ * This is the whole reason text and image attachments are different types. A
+ * text file has an obvious, lossless representation inside a prompt — fenced,
+ * with its name — so folding it in one place makes it work on every engine,
+ * including the ones with no multimodal support at all. An image has no such
+ * representation, so it has to travel as itself and an engine is allowed to
+ * refuse it.
+ *
+ * The name is included because it is often the most informative part: a model
+ * told this is `docker-compose.yml` reads the same bytes differently from one
+ * told nothing.
+ *
+ * Truncation is announced in the text the model reads, not just logged. A model
+ * that is silently handed the first half of a file will answer about the first
+ * half as though it were the whole, and neither it nor the person can tell.
+ */
+export function withAttachedText(
+  prompt: string,
+  attachments: readonly TextAttachment[],
+  maxChars: number = MAX_ATTACHED_TEXT_CHARS,
+): string {
+  if (attachments.length === 0) return prompt;
+
+  // Shared evenly rather than first-come, so one long file cannot leave the
+  // others as a filename and nothing else.
+  const perFile = Math.max(1, Math.floor(maxChars / attachments.length));
+
+  const blocks = attachments.map((a) => {
+    const truncated = a.text.length > perFile;
+    const body = truncated ? a.text.slice(0, perFile) : a.text;
+    const note = truncated
+      ? `\n\n_(${a.name} is ${a.text.length.toLocaleString()} characters; the first ` +
+        `${perFile.toLocaleString()} are shown above and the rest was not sent.)_`
+      : '';
+    return `**${a.name}**\n\n${fence(a.name, body)}${note}`;
+  });
+
+  return `${prompt}\n\n---\n\nAttached:\n\n${blocks.join('\n\n')}`;
+}
+
+/**
+ * Fence a file so the model can tell content from instruction.
+ *
+ * The fence length is chosen to be longer than any run of backticks inside the
+ * content. A markdown file containing a fenced code block is the ordinary case,
+ * not an edge one, and a three-backtick fence around it ends early — which
+ * turns the rest of somebody's file into prose the model may read as
+ * instructions addressed to it.
+ */
+function fence(name: string, body: string): string {
+  const longest = Math.max(0, ...Array.from(body.matchAll(/`+/g), (m) => m[0].length));
+  const ticks = '`'.repeat(Math.max(3, longest + 1));
+  return `${ticks}${languageFor(name)}\n${body}\n${ticks}`;
+}
+
+/** A hint for the fence, from the extension. Cosmetic, and cheap to be right about. */
+function languageFor(name: string): string {
+  const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
+  return FENCE_LANGUAGES[ext] ?? '';
+}
+
+const FENCE_LANGUAGES: Record<string, string> = {
+  ts: 'ts',
+  tsx: 'tsx',
+  js: 'js',
+  jsx: 'jsx',
+  py: 'python',
+  rs: 'rust',
+  go: 'go',
+  rb: 'ruby',
+  java: 'java',
+  kt: 'kotlin',
+  swift: 'swift',
+  sh: 'bash',
+  bash: 'bash',
+  zsh: 'bash',
+  sql: 'sql',
+  json: 'json',
+  yaml: 'yaml',
+  yml: 'yaml',
+  toml: 'toml',
+  xml: 'xml',
+  html: 'html',
+  css: 'css',
+  md: 'markdown',
+  csv: 'csv',
+};

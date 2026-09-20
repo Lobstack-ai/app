@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Bot, Message, Thread } from '@harness/core';
+import type { Attachment, Bot, Message, Thread } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
@@ -72,7 +72,7 @@ const THREAD: Thread = {
   lastActiveAt: new Date().toISOString(),
 };
 
-function render(m: Message): string {
+function render(m: Message, attachments: Attachment[] = []): string {
   const store = new Store();
   const actions = new Actions(store, new FixtureTransport());
   store.set({
@@ -89,6 +89,7 @@ function render(m: Message): string {
     toolCalls: [],
     approvals: [],
     artifacts: [],
+    attachments,
   });
   return renderToStaticMarkup(
     <RuntimeProvider runtime={{ store, actions, transport: new FixtureTransport() }}>
@@ -160,5 +161,76 @@ describe('a dispatch the workspace refused', () => {
       bodyMd: '**Ben was not called in**',
     });
     expect(render(old)).not.toMatch(/msg--refused/);
+  });
+});
+
+/**
+ * What a message carrying files looks like.
+ *
+ * The rendering is deliberately asymmetric -- an image is shown, a text file is
+ * a chip -- and the two must not share a row. A capped screenshot is 260px tall
+ * and a chip is 32px, and a flex row's cross-axis default is `stretch`, so the
+ * first version of this grew the CSV chip to the full height of the screenshot
+ * beside it with its name floating in the middle. A row per kind means every
+ * item in a row is the same height and there is no cross-axis question to get
+ * wrong.
+ */
+function attachment(patch: Partial<Attachment>): Attachment {
+  return {
+    id: 'att_1',
+    messageId: 'msg_1',
+    kind: 'image',
+    name: 'shot.png',
+    mediaType: 'image/png',
+    bytes: 1024,
+    sha256: 'a'.repeat(64),
+    createdAt: new Date().toISOString(),
+    ...patch,
+  };
+}
+
+describe('a message with files on it', () => {
+  it('keeps images and text files in separate rows', () => {
+    const html = render(message({ bodyMd: 'here' }), [
+      attachment({ id: 'att_img' }),
+      attachment({
+        id: 'att_csv',
+        kind: 'text',
+        name: 'timings.csv',
+        mediaType: 'text/csv',
+        sha256: 'b'.repeat(64),
+      }),
+    ]);
+
+    const rows = html.split('msg__att-row').length - 1;
+    expect(rows, 'an image and a text file shared one row').toBe(2);
+    // And each row holds only its own kind.
+    const [, imageRow = '', fileRow = ''] = html.split('msg__att-row');
+    expect(imageRow).toMatch(/msg-att-image/);
+    expect(imageRow).not.toMatch(/msg-att-file/);
+    expect(fileRow).toMatch(/msg-att-file/);
+    expect(fileRow).not.toMatch(/msg-att-image/);
+  });
+
+  /* One kind on its own must not leave an empty row behind: an empty flex row
+     is still a gap, and a thread of screenshots would gain one under each. */
+  it('draws no row for a kind that is not there', () => {
+    const html = render(message({ bodyMd: 'here' }), [attachment({})]);
+    expect(html.split('msg__att-row').length - 1).toBe(1);
+  });
+
+  it('serves the content by hash and names the file for a screen reader', () => {
+    const html = render(message({ bodyMd: 'here' }), [attachment({ name: 'ci-run.png' })]);
+    expect(html).toContain(`/attachments/${'a'.repeat(64)}`);
+    expect(html).toMatch(/alt="ci-run\.png"/);
+  });
+
+  /*
+   * A message that is one screenshot and no words has an empty body forever.
+   * Without this the "Working" dots spin under it for the life of the thread.
+   */
+  it('does not claim to be still working when the words are the file', () => {
+    expect(render(message({ bodyMd: '' }), [attachment({})])).not.toMatch(/Working/);
+    expect(render(message({ bodyMd: '' }), [])).toMatch(/Working/);
   });
 });

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMockRuntime } from '@harness/runtime';
+import { read as readAttachment } from './attachments.js';
 import { openStore, type Store } from '@harness/store';
 import type { AgentRuntime, Approval, EventName, Id, Run } from '@harness/core';
 import { EventBus } from './bus.js';
@@ -27,7 +28,14 @@ import { loadConfig } from './config.js';
 interface Harness {
   store: Store;
   bus: EventBus;
-  runtime: AgentRuntime;
+  /**
+   * The mock, typed as the mock rather than as `AgentRuntime`.
+   *
+   * It carries `lastTurn`, which is how a test tells an engine that received
+   * an image and ignored it from one that was never handed any — both produce
+   * the same answer otherwise.
+   */
+  runtime: ReturnType<typeof createMockRuntime>;
   orchestrator: Orchestrator;
   dispatcher: Dispatcher;
   scheduler: Scheduler;
@@ -46,7 +54,14 @@ async function makeHarness(): Promise<Harness> {
   const runtime = createMockRuntime({ speed: 0, persistDir: join(dir, 'sessions') });
   await runtime.start();
 
-  const orchestrator = new Orchestrator(store, runtime, bus, connectors, { workDir: dir });
+  const orchestrator = new Orchestrator(store, runtime, bus, connectors, {
+    workDir: dir,
+    // The same directory `deps.workspaceDir` below points at. In the daemon
+    // both come from the active workspace; here they have to be set together,
+    // and a mismatch is silent — the run succeeds and every attachment reads
+    // as unreadable, which is exactly what these tests caught the first time.
+    attachmentDir: dir,
+  });
   const dispatcher = new Dispatcher(store, bus, orchestrator);
   orchestrator.attachDispatcher(dispatcher);
   const scheduler = new Scheduler(store, orchestrator, bus, { intervalMs: 10_000 });
@@ -66,6 +81,7 @@ async function makeHarness(): Promise<Harness> {
     scheduler,
     vault,
     config: loadConfig([`--data-dir=${dir}`, '--engine=mock']),
+    workspaceDir: dir,
   };
 
   return {
@@ -2598,5 +2614,214 @@ describe('the transcript does not grow quadratically', () => {
     await h.orchestrator.waitFor(second);
 
     expect(h.store.toolCalls.listByRun(second).map((c) => c.tool)).not.toContain('grep');
+  });
+});
+
+/* ================================================================== */
+
+/**
+ * Attachments: text into the prompt, images to the engine, refusals up front.
+ *
+ * The split is the design and it is worth restating where it is tested. A text
+ * file has a lossless representation inside a prompt, so it is folded in at the
+ * orchestrator and works on every engine. An image has no such representation,
+ * so it travels as itself and an engine is allowed to say it cannot take one.
+ *
+ * The failures these pin are all quiet ones. A dropped image produces an answer
+ * that ignored it. A refused file after the message is written leaves words in
+ * the thread with no file and no reason. An unreadable file produces an answer
+ * about an empty document.
+ */
+describe('attachments', () => {
+  type LastTurn = {
+    prompt: string;
+    images: Array<{ name: string; mediaType: string; data: Uint8Array }>;
+  };
+  const b64 = (s: string): string => Buffer.from(s).toString('base64');
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64');
+
+  async function sendWith(attachments: unknown[], body = 'have a look') {
+    const { threadId } = await openThread('Triage');
+    const sent = await h.call<{ runId: Id; message: { id: Id } }>('message.send', {
+      threadId,
+      body,
+      attachments,
+    });
+    await h.orchestrator.waitFor(sent.runId);
+    return { threadId, sent };
+  }
+
+  /**
+   * The mock records the turn it was handed, which is the only way to tell a
+   * dropped attachment from a delivered one: an engine that ignores an image
+   * and an engine that never got one produce the same answer.
+   */
+  const lastTurn = (): LastTurn | null => h.runtime.lastTurn.last;
+
+  it('puts a text file into the prompt the model is given, fenced and named', async () => {
+    await sendWith([
+      { name: 'notes.md', mediaType: 'text/markdown', dataBase64: b64('the deploy failed at 3am') },
+    ]);
+    const turn = lastTurn();
+    expect(turn?.prompt).toContain('the deploy failed at 3am');
+    // The name is half the information: a model told this is `notes.md` reads
+    // the same bytes differently from one told nothing.
+    expect(turn?.prompt).toContain('notes.md');
+    expect(turn?.prompt).toContain('```markdown');
+    // Text never travels as an image.
+    expect(turn?.images).toHaveLength(0);
+  });
+
+  it('hands an image to an engine that can take one, as bytes rather than text', async () => {
+    await sendWith([{ name: 'chart.png', mediaType: 'image/png', dataBase64: PNG }]);
+    const turn = lastTurn();
+    expect(turn?.images).toHaveLength(1);
+    expect(turn?.images[0]?.name).toBe('chart.png');
+    expect(turn?.images[0]?.mediaType).toBe('image/png');
+    expect(turn?.images[0]?.data.byteLength).toBe(8);
+    // And the image is not also smuggled into the prompt as base64.
+    expect(turn?.prompt).not.toContain(PNG);
+  });
+
+  it('records the row and stores the bytes under their hash', async () => {
+    const { sent } = await sendWith([
+      { name: 'chart.png', mediaType: 'image/png', dataBase64: PNG },
+    ]);
+    const [row] = h.store.attachments.listByMessage(sent.message.id);
+    expect(row).toBeDefined();
+    expect(row!.kind).toBe('image');
+    expect(row!.name).toBe('chart.png');
+    expect(row!.bytes).toBe(8);
+    expect(row!.sha256).toMatch(/^[0-9a-f]{64}$/);
+    // And the content is where the row says it is.
+    expect(readAttachment(h.dir, row!.sha256)).toEqual(Buffer.from(PNG, 'base64'));
+  });
+
+  /*
+   * Refused BEFORE the message row exists. A refusal afterwards leaves the
+   * person's words in the thread with no file and no explanation, which reads
+   * as the attachment having silently failed.
+   */
+  it('refuses the whole send rather than writing a message with a missing file', async () => {
+    const { threadId } = await openThread('Triage');
+    const before = h.store.messages.listByThread(threadId).length;
+    await expect(
+      h.call('message.send', {
+        threadId,
+        body: 'have a look',
+        attachments: [
+          { name: 'report.pdf', mediaType: 'application/pdf', dataBase64: b64('%PDF-1.4') },
+        ],
+      }),
+    ).rejects.toThrow(/cannot read/);
+    expect(h.store.messages.listByThread(threadId)).toHaveLength(before);
+  });
+
+  it('sends a message that is an attachment and no words', async () => {
+    const { threadId } = await openThread('Triage');
+    const sent = await h.call<{ runId: Id; message: { id: Id } }>('message.send', {
+      threadId,
+      body: '',
+      attachments: [{ name: 'chart.png', mediaType: 'image/png', dataBase64: PNG }],
+    });
+    await h.orchestrator.waitFor(sent.runId);
+    expect(h.store.attachments.listByMessage(sent.message.id)).toHaveLength(1);
+  });
+
+  it('still refuses a message that is nothing at all', async () => {
+    const { threadId } = await openThread('Triage');
+    await expect(h.call('message.send', { threadId, body: '  ' })).rejects.toThrow(
+      /Nothing to send/,
+    );
+  });
+
+  it('stores the same bytes once across two messages', async () => {
+    const { threadId } = await openThread('Triage');
+    for (const body of ['first', 'second']) {
+      const sent = await h.call<{ runId: Id }>('message.send', {
+        threadId,
+        body,
+        attachments: [{ name: 'chart.png', mediaType: 'image/png', dataBase64: PNG }],
+      });
+      await h.orchestrator.waitFor(sent.runId);
+    }
+    const all = h.store.attachments.listByThread(threadId);
+    expect(all).toHaveLength(2);
+    // Two rows, one hash, and the repo can say so — which is what any sweep of
+    // unreferenced files has to be able to ask.
+    expect(new Set(all.map((a) => a.sha256)).size).toBe(1);
+    expect(h.store.attachments.referenceCount(all[0]!.sha256)).toBe(2);
+  });
+
+  it('carries the attachments on the created event, not a round trip later', async () => {
+    const { sent } = await sendWith([
+      { name: 'chart.png', mediaType: 'image/png', dataBase64: PNG },
+    ]);
+    const created = eventsNamed('message.created') as Array<{
+      message: { id: Id };
+      attachments?: unknown[];
+    }>;
+    const mine = created.find((e) => e.message.id === sent.message.id);
+    expect(mine?.attachments).toHaveLength(1);
+  });
+
+  /*
+   * The failure this prevents is the quietest one in the whole feature: an
+   * answer that confidently ignored the screenshot somebody attached, which
+   * neither they nor the bot can tell apart from an answer about it.
+   */
+  describe('when the engine cannot see images', () => {
+    function blind(): void {
+      // The capability is read per turn, so this takes effect on the next run
+      // without restarting anything — which is the property that matters when
+      // a person swaps engines mid-conversation.
+      Object.defineProperty(h.runtime, 'capabilities', {
+        value: { images: false, imageMediaTypes: [] },
+        configurable: true,
+      });
+    }
+
+    it('says so in the thread, before the answer arrives', async () => {
+      blind();
+      const { threadId } = await sendWith([
+        { name: 'chart.png', mediaType: 'image/png', dataBase64: PNG },
+      ]);
+      const notice = h.store.messages
+        .listByThread(threadId)
+        .find((m) => m.authorKind === 'system' && m.bodyMd.includes('cannot look at images'));
+      expect(notice, 'the thread says the image was not sent').toBeDefined();
+      expect(notice!.bodyMd).toContain('chart.png');
+    });
+
+    it('does not hand the image over anyway', async () => {
+      blind();
+      await sendWith([{ name: 'chart.png', mediaType: 'image/png', dataBase64: PNG }]);
+      expect(lastTurn()?.images).toHaveLength(0);
+    });
+
+    /* Text still works, which is the whole reason the two are different types. */
+    it('still folds a text file into the prompt', async () => {
+      blind();
+      await sendWith([
+        { name: 'notes.md', mediaType: 'text/markdown', dataBase64: b64('still readable') },
+      ]);
+      expect(lastTurn()?.prompt).toContain('still readable');
+    });
+
+    it('keeps the attachment row either way, so the thread still shows it', async () => {
+      blind();
+      const { sent } = await sendWith([
+        { name: 'chart.png', mediaType: 'image/png', dataBase64: PNG },
+      ]);
+      expect(h.store.attachments.listByMessage(sent.message.id)).toHaveLength(1);
+    });
+  });
+
+  it('puts every attachment in the thread view in one read', async () => {
+    const { threadId } = await sendWith([
+      { name: 'notes.md', mediaType: 'text/markdown', dataBase64: b64('hi') },
+    ]);
+    const view = await h.call<{ attachments: unknown[] }>('thread.get', { threadId });
+    expect(view.attachments).toHaveLength(1);
   });
 });

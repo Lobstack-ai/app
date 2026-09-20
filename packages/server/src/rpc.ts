@@ -16,6 +16,11 @@ import {
   slugify,
 } from '@harness/core';
 import type { Store } from '@harness/store';
+import {
+  AttachmentRefused,
+  acceptAll,
+  store as storeAttachment,
+} from './attachments.js';
 import type { EventBus } from './bus.js';
 import type { ServerConfig } from './config.js';
 import { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';
@@ -84,6 +89,15 @@ export interface RpcDeps {
   vault: SecretVault;
   config: ServerConfig;
   /**
+   * The active workspace's directory, where attachment content is written.
+   *
+   * A getter from `main.ts` like `store` and `bus` above, for the same reason:
+   * the active workspace can change under a running daemon, and an attachment
+   * must land beside the database that holds its row. A value captured once
+   * would write the second workspace's screenshots into the first one's folder.
+   */
+  workspaceDir: string;
+  /**
    * Every workspace on this install.
    *
    * Optional, and absent means exactly one thing: this daemon is running a
@@ -131,6 +145,9 @@ function threadView(store: Store, threadId: Id): ThreadView {
   return {
     thread,
     messages: store.messages.listByThread(threadId),
+    // One statement joined through `message`, not one per message: a forty
+    // message thread would otherwise be forty round trips.
+    attachments: store.attachments.listByThread(threadId),
     runs: store.runs.listByThread(threadId),
     steps: store.steps.listByThread(threadId),
     toolCalls: store.toolCalls.listByThread(threadId),
@@ -330,7 +347,42 @@ export const handlers: HandlerMap = {
 
   'message.send': async (p, deps) => {
     const body = p.body.trim();
-    if (!body) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Nothing to send.');
+    /*
+     * An attachment with no words is a message.
+     *
+     * The old check was `if (!body) throw`. Dropping a screenshot in and
+     * pressing send, with nothing typed, is an ordinary thing to do and used to
+     * be refused with "Nothing to send." while the person was looking at the
+     * thing they had just attached.
+     */
+    const inbound = p.attachments ?? [];
+    if (!body && inbound.length === 0) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Nothing to send.');
+    }
+
+    /*
+     * Checked and hashed BEFORE the message row exists.
+     *
+     * A refusal after the message is written leaves the person's words in the
+     * thread with no file and no explanation, which reads as the attachment
+     * having silently failed. Doing it first means a refused attachment refuses
+     * the whole send, and the composer still has what they typed.
+     */
+    let accepted;
+    try {
+      accepted = acceptAll(
+        inbound.map((a) => ({
+          name: a.name,
+          mediaType: a.mediaType,
+          data: Buffer.from(a.dataBase64, 'base64'),
+        })),
+      );
+    } catch (err) {
+      if (err instanceof AttachmentRefused) {
+        throw new ProtocolError(ErrorCodes.BAD_REQUEST, err.message);
+      }
+      throw err;
+    }
 
     const thread = deps.store.threads.require(p.threadId);
     const channel = deps.store.channels.require(thread.channelId);
@@ -383,7 +435,28 @@ export const handlers: HandlerMap = {
       // defaulted, because this is the one place the depth counter starts.
       triggerDepth: 0,
     });
-    deps.bus.emit('message.created', { message });
+
+    /*
+     * Bytes to disk, then the row.
+     *
+     * This order, not the reverse: a row pointing at content that was never
+     * written is a broken image in somebody's thread, while content with no row
+     * yet is a file nobody has asked for. Both are recoverable; only one of
+     * them is visible.
+     */
+    const stored = accepted.map((a) => {
+      storeAttachment(deps.workspaceDir, a);
+      return deps.store.attachments.create({
+        messageId: message.id,
+        kind: a.kind,
+        name: a.name,
+        mediaType: a.mediaType,
+        bytes: a.data.byteLength,
+        sha256: a.sha256,
+      });
+    });
+
+    deps.bus.emit('message.created', { message, attachments: stored });
     deps.store.threads.touch(p.threadId);
 
     const dispatched = await deps.dispatcher.fromHuman(message, botIds);

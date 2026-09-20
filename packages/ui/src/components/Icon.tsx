@@ -237,3 +237,16 @@ export const Page = (p: Props): JSX.Element => (
     <path d="M5.75 9h5.5M5.75 11.5h3.5" />
   </Svg>
 );
+
+/**
+ * A paperclip, for attaching a file.
+ *
+ * Drawn at this weight rather than borrowed, like the rest of this set — a
+ * single glyph is not worth a dependency, and a borrowed one at a different
+ * stroke width sits visibly wrong beside the send arrow it shares a box with.
+ */
+export const Paperclip = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M11.5 7.5 7 12a2.5 2.5 0 0 1-3.5-3.5l5-5a1.75 1.75 0 0 1 2.5 2.5l-5 5" />
+  </Svg>
+);

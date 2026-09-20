@@ -61,7 +61,10 @@ async function makeHarness(argv: string[] = []): Promise<Harness> {
   const runtime = createMockRuntime({ speed: 0, persistDir: join(dir, 'sessions') });
   await runtime.start();
 
-  const orchestrator = new Orchestrator(store, runtime, bus, connectors, { workDir: dir });
+  const orchestrator = new Orchestrator(store, runtime, bus, connectors, {
+    workDir: dir,
+    attachmentDir: dir,
+  });
   const dispatcher = new Dispatcher(store, bus, orchestrator);
   orchestrator.attachDispatcher(dispatcher);
   const scheduler = new Scheduler(store, orchestrator, bus, { intervalMs: 10_000 });
@@ -80,6 +83,7 @@ async function makeHarness(argv: string[] = []): Promise<Harness> {
     scheduler,
     vault,
     config,
+    workspaceDir: dir,
   };
 
   return {

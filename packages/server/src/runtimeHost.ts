@@ -48,6 +48,7 @@ import type {
   AgentRuntime,
   AuthStatus,
   ModelDescriptor,
+  RuntimeCapabilities,
   RuntimeEngine,
   RuntimeSession,
   StartSessionSpec,
@@ -65,6 +66,18 @@ export class RuntimeHost implements AgentRuntime {
   /** The engine actually in force right now. Read per call, never cached. */
   get engine(): RuntimeEngine {
     return this.current.engine;
+  }
+
+  /**
+   * What the engine in force can be handed. Read per call, like `engine`.
+   *
+   * Never cached, for the reason this whole class exists: the engine can be
+   * swapped while the daemon runs, and a cached capability would let a turn
+   * hand images to an adapter that has since been replaced by one that cannot
+   * take them.
+   */
+  get capabilities(): RuntimeCapabilities {
+    return this.current.capabilities;
   }
 
   /** The live runtime, for the rare caller that needs the object itself. */

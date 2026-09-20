@@ -22,6 +22,7 @@ import { makeBotRepo } from './repos/bots.js';
 import { makeChannelRepo } from './repos/channels.js';
 import { makeConnectorRepo } from './repos/connectors.js';
 import { makeSkillRepo } from './repos/skills.js';
+import { makeAttachmentRepo } from './repos/attachments.js';
 import { makeMessageRepo } from './repos/messages.js';
 import { makeRoutineRepo } from './repos/routines.js';
 import { makeRunRepo } from './repos/runs.js';
@@ -68,6 +69,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const channels = makeChannelRepo(db, workspaceId);
   const threads = makeThreadRepo(db);
   const messages = makeMessageRepo(db);
+  const attachments = makeAttachmentRepo(db);
   const runs = makeRunRepo(db);
   const steps = makeStepRepo(db);
   const toolCalls = makeToolCallRepo(db);
@@ -139,6 +141,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     channels,
     threads,
     messages,
+    attachments,
     runs,
     steps,
     toolCalls,

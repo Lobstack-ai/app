@@ -1,0 +1,7 @@
+test,file,line,status,ms,retry_ms
+session/refresh rotates the cookie,auth/session.test.ts,54,pass,41,39
+session/refresh rejects a reused token,auth/session.test.ts,71,pass,38,40
+login/totp accepts a code at the window edge,auth/totp.test.ts,142,fail,5001,5003
+login/totp refuses a replayed code,auth/totp.test.ts,155,pass,29,31
+login/totp tolerates 30s of drift,auth/totp.test.ts,167,fail,5002,5001
+logout clears every device,auth/logout.test.ts,22,pass,33,35

@@ -27,6 +27,8 @@ import {
   type ChannelKind,
   type Connector,
   type ConnectorStatus,
+  type Attachment,
+  type AttachmentKind,
   type ConnectorTransport,
   type DispatchRefusal,
   type Message,
@@ -233,6 +235,17 @@ export interface MessageRow {
   refusal_bot_id: string | null;
   parent_id: string | null;
   trigger_depth: number;
+  created_at: string;
+}
+
+export interface AttachmentRow {
+  id: string;
+  message_id: string;
+  kind: string;
+  name: string;
+  media_type: string;
+  bytes: number;
+  sha256: string;
   created_at: string;
 }
 
@@ -525,6 +538,34 @@ export function fromMessage(m: Message): MessageRow {
     parent_id: m.parentId,
     trigger_depth: m.triggerDepth,
     created_at: m.createdAt,
+  };
+}
+
+const ATTACHMENT_KINDS = ['image', 'text'] as const;
+
+export function toAttachment(r: AttachmentRow): Attachment {
+  return {
+    id: str(r.id),
+    messageId: str(r.message_id),
+    kind: oneOf<AttachmentKind>(r.kind, ATTACHMENT_KINDS, 'text'),
+    name: str(r.name),
+    mediaType: str(r.media_type),
+    bytes: Number(r.bytes ?? 0),
+    sha256: str(r.sha256),
+    createdAt: str(r.created_at),
+  };
+}
+
+export function fromAttachment(a: Attachment): AttachmentRow {
+  return {
+    id: a.id,
+    message_id: a.messageId,
+    kind: a.kind,
+    name: a.name,
+    media_type: a.mediaType,
+    bytes: a.bytes,
+    sha256: a.sha256,
+    created_at: a.createdAt,
   };
 }
 

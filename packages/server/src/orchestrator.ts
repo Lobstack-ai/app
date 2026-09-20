@@ -6,6 +6,7 @@ import {
   ProtocolError,
   ErrorCodes,
   ruleFor,
+  withAttachedText,
   type AgentRuntime,
   type ApprovalKind,
   type Bot,
@@ -14,12 +15,15 @@ import {
   type Message,
   type PermissionAsk,
   type RuntimeEvent,
+  type RuntimeImage,
   type RuntimeSession,
   type Run,
   type RunStatus,
+  type TextAttachment,
   type Thread,
 } from '@harness/core';
 import type { Store } from '@harness/store';
+import { read as readAttachment } from './attachments.js';
 import type { EventBus } from './bus.js';
 import type { ConnectorManager } from './connectors/manager.js';
 import type { TeammateDispatcher } from './dispatch.js';
@@ -318,7 +322,17 @@ export class Orchestrator {
     private runtime: AgentRuntime,
     private bus: EventBus,
     private connectors: ConnectorManager,
-    private opts: { workDir: string },
+    private opts: {
+      workDir: string;
+      /**
+       * Where this workspace's attachment content lives.
+       *
+       * Optional so a test harness that never attaches anything does not have
+       * to supply one; absent simply means an image cannot be read, which is
+       * reported rather than crashed on.
+       */
+      attachmentDir?: string;
+    },
   ) {}
 
   /** Wire in the dispatcher. See the field. */
@@ -737,8 +751,9 @@ export class Orchestrator {
     }
 
     const prompt = this.promptFor(thread, bot, active, input);
+    const { images, prompt: withAttachments } = this.attachmentsFor(active, input, prompt);
     try {
-      await live.session.send(prompt);
+      await live.session.send(withAttachments, images);
       if (!active.cancelled) this.finishRun(active, 'done', null);
     } catch (err) {
       if (!active.cancelled) this.finishRun(active, 'failed', errorMessage(err));
@@ -793,6 +808,85 @@ export class Orchestrator {
    * That pins the boundary. The size claim itself is arithmetic on what is sent,
    * not something any test here observes.
    */
+  /**
+   * What this turn's attachments become: text in the prompt, images on the side.
+   *
+   * THE SPLIT, AND WHY IT IS HERE
+   *
+   * A text file has a lossless representation inside a prompt — fenced, named
+   * — so folding it in at this layer makes it work on every engine, including
+   * the ones with no multimodal support at all. An image has no such
+   * representation, so it travels as itself and an engine is allowed to refuse
+   * it. Doing the split anywhere else would mean each adapter reimplementing
+   * the text half, and getting the fencing wrong in four places.
+   *
+   * WHEN THE ENGINE CANNOT SEE THEM
+   *
+   * The person is told, in the thread, before the answer arrives. The
+   * alternative is an answer that confidently ignores the screenshot somebody
+   * attached, which neither they nor the bot can tell apart from an answer
+   * about it.
+   *
+   * Nothing here can fail the run. A file missing from disk costs its content,
+   * and that is said in the prompt rather than thrown: a turn that dies because
+   * one attachment was unreadable loses the whole question.
+   */
+  private attachmentsFor(
+    active: ActiveRun,
+    input: StartRunInput,
+    prompt: string,
+  ): { prompt: string; images: RuntimeImage[] } {
+    const messageId = input.trigger?.messageId;
+    if (!messageId) return { prompt, images: [] };
+
+    const attachments = this.store.attachments.listByMessage(messageId);
+    if (attachments.length === 0) return { prompt, images: [] };
+
+    const dir = this.opts.attachmentDir;
+    const texts: TextAttachment[] = [];
+    const images: RuntimeImage[] = [];
+    const unreadable: string[] = [];
+
+    for (const a of attachments) {
+      const data = dir ? readAttachment(dir, a.sha256) : null;
+      if (!data) {
+        unreadable.push(a.name);
+        continue;
+      }
+      if (a.kind === 'text') {
+        texts.push({ name: a.name, mediaType: a.mediaType, text: data.toString('utf8') });
+      } else {
+        images.push({ name: a.name, mediaType: a.mediaType, data });
+      }
+    }
+
+    const canSeeImages = this.runtime.capabilities.images;
+    if (images.length > 0 && !canSeeImages) {
+      // In the thread, not only in a log. The person is about to read an answer
+      // and needs to know it was written without looking at their picture.
+      const names = images.map((i) => i.name).join(', ');
+      const notice = this.store.messages.create({
+        threadId: active.threadId,
+        authorKind: 'system',
+        authorId: 'system',
+        bodyMd:
+          `This bot's engine cannot look at images, so ${names} ` +
+          `${images.length === 1 ? 'was' : 'were'} not sent with your message. ` +
+          `Its answer is written without ${images.length === 1 ? 'it' : 'them'}.`,
+        parentId: messageId,
+      });
+      this.bus.emit('message.created', { message: notice });
+    }
+
+    let text = withAttachedText(prompt, texts);
+    if (unreadable.length > 0) {
+      // Said to the MODEL as well as being a gap: a bot told a file could not
+      // be read can say so, where a bot told nothing answers as if it were empty.
+      text += `\n\n_(Could not read: ${unreadable.join(', ')}.)_`;
+    }
+    return { prompt: text, images: canSeeImages ? images : [] };
+  }
+
   private promptFor(
     thread: Thread,
     bot: Bot,

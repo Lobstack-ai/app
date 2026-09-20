@@ -426,3 +426,76 @@
   line-height: 1.5;
   color: var(--text-faint);
 }
+
+/* ---------------------------------------------------------------- */
+/* Attachments on a message                                          */
+/* ---------------------------------------------------------------- */
+
+.msg__attachments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin-bottom: var(--s-2);
+}
+
+/*
+ * One row per kind, and `flex-start` on both axes.
+ *
+ * The cross-axis default is `stretch`, which grew the file chip to the height
+ * of the tallest thing beside it: a 260px screenshot next to a CSV turned the
+ * chip into a 260px box with its name floating in the middle of it.
+ */
+.msg__att-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s-2);
+  max-width: 100%;
+}
+
+/*
+ * Capped, not scaled to fit.
+ *
+ * A screenshot is usually wider than the measure and a tall phone screenshot
+ * is the awkward case: constraining only the width makes it take over the
+ * thread, so both dimensions are bounded and the aspect ratio is kept.
+ */
+.msg-att-image img {
+  display: block;
+  max-width: min(320px, 100%);
+  max-height: 260px;
+  width: auto;
+  height: auto;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-quiet);
+}
+
+.msg-att-file {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  max-width: 100%;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-quiet);
+  font-size: var(--t-sm);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.msg-att-file:hover {
+  background: var(--surface-hover);
+}
+
+.msg-att-file__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-att-file__size {
+  flex: none;
+  color: var(--text-faint);
+}

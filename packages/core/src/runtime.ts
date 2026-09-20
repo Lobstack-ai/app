@@ -211,8 +211,20 @@ export type RuntimeEventHandler = (event: RuntimeEvent) => void;
 export interface RuntimeSession {
   /** The runtime's session id. Persist this to resume after a restart. */
   readonly sessionId: string;
-  /** Send a prompt. Resolves when the turn reaches idle, error, or is cancelled. */
-  send(prompt: string): Promise<void>;
+  /**
+   * Send a turn. Resolves when it reaches idle, error, or is cancelled.
+   *
+   * `images` is separate from the prompt because it is the one thing an engine
+   * can refuse. Text attachments never arrive here — the orchestrator folds
+   * them into `prompt` before this is called, so they work on every engine
+   * including the ones with no multimodal support at all. Images cannot be
+   * folded into anything, so they travel as themselves and an adapter that
+   * cannot carry them says so through `capabilities` rather than dropping them.
+   *
+   * Optional, and every existing caller still compiles: a turn with no images
+   * is exactly the turn this took before.
+   */
+  send(prompt: string, images?: readonly RuntimeImage[]): Promise<void>;
   /** Resolve a suspended permission request. */
   decide(requestId: string, decision: PermissionDecision): void;
   /** Ask the agent to stop the current turn. */
@@ -254,8 +266,55 @@ export interface AuthStatus {
 /**
  * The six methods everything above this line is allowed to know about.
  */
+/**
+ * One image on its way to a model, already read off disk.
+ *
+ * Bytes rather than a path, because the adapter that consumes this may be
+ * talking to a vendor over HTTP and has no business reading the data
+ * directory. `name` is carried for the error message when an engine refuses —
+ * "Repo Watcher cannot see chart.png" names the thing the person attached.
+ */
+export interface RuntimeImage {
+  name: string;
+  mediaType: string;
+  /** Raw content. The adapter base64s it if its wire format wants that. */
+  data: Uint8Array;
+}
+
+/**
+ * What an engine can be given, so a refusal happens before the run.
+ *
+ * Declared rather than discovered. The alternative is sending an image and
+ * finding out from a 400 — by which point the person has waited, the tokens
+ * are spent, and the error names a vendor's schema rather than the thing they
+ * attached.
+ */
+export interface RuntimeCapabilities {
+  /** Whether `send` may be given images at all. */
+  images: boolean;
+  /** Media types this engine accepts, when it accepts any. */
+  imageMediaTypes: readonly string[];
+}
+
+/** What every vendor in this repo supports, where it supports anything. */
+export const COMMON_IMAGE_MEDIA_TYPES: readonly string[] = [
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+];
+
 export interface AgentRuntime {
   readonly engine: RuntimeEngine;
+  /**
+   * What this engine can be handed, checked before a turn rather than after.
+   *
+   * A property rather than a method: it is a fact about the adapter, not about
+   * the connection, and making it async would mean the orchestrator has to
+   * await something before it can tell somebody their image will not be looked
+   * at.
+   */
+  readonly capabilities: RuntimeCapabilities;
   /** Connect to the engine. Idempotent. */
   start(): Promise<void>;
   /** Tear down. Sessions on disk survive. */

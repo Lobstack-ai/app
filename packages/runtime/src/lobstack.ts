@@ -61,11 +61,13 @@ import {
   type WireToolCall,
 } from './wire.js';
 import {
+  COMMON_IMAGE_MEDIA_TYPES,
   MODEL_CATALOG,
   newId,
   type AgentRuntime,
   type ApprovalKind,
   type BaselineReason,
+  type RuntimeImage,
   type CostBasis,
   type AuthStatus,
   type ModelDescriptor,
@@ -152,8 +154,25 @@ function hostsShareSite(a: string, b: string): boolean {
 /* Wire types                                                          */
 /* ------------------------------------------------------------------ */
 
+/**
+ * A user turn is a string, or a list of parts when it carries an image.
+ *
+ * Both shapes, not just the list: sending `[{type:'text',...}]` for every turn
+ * would be uniform and would also change the bytes on the wire for every
+ * existing conversation, including the ones already persisted to disk for
+ * resume. A string stays a string.
+ *
+ * The Gateway passes these through to the provider — `src/lib/gateway/types.ts`
+ * says so, and its `lastUserText` walks the parts to score complexity, so
+ * routing still sees the text when an image is alongside it.
+ */
+type WirePart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
 type WireMessage =
-  | { role: 'system' | 'user'; content: string }
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string | WirePart[] }
   | { role: 'assistant'; content: string | null; tool_calls?: WireToolCall[] }
   | { role: 'tool'; tool_call_id: string; content: string };
 
@@ -398,8 +417,8 @@ class LobstackSession implements RuntimeSession {
     };
   }
 
-  send(prompt: string): Promise<void> {
-    const run = this.queue.then(() => this.runTurn(prompt));
+  send(prompt: string, images: readonly RuntimeImage[] = []): Promise<void> {
+    const run = this.queue.then(() => this.runTurn(prompt, images));
     this.queue = run.then(
       () => undefined,
       () => undefined,
@@ -467,11 +486,11 @@ class LobstackSession implements RuntimeSession {
    * also why `maxToolRounds` exists. A model that loops on a failing tool would
    * otherwise spend until someone noticed.
    */
-  private async runTurn(prompt: string): Promise<void> {
+  private async runTurn(prompt: string, images: readonly RuntimeImage[] = []): Promise<void> {
     if (this.closed) return;
     this.cancelled = false;
     this.state.turns += 1;
-    this.state.messages.push({ role: 'user', content: prompt });
+    this.state.messages.push({ role: 'user', content: userContent(prompt, images) });
     this.save();
 
     try {
@@ -834,6 +853,70 @@ async function gatewayError(res: Response): Promise<string> {
 }
 
 /* ------------------------------------------------------------------ */
+/* Images                                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A user turn, as one string or as parts when an image rides along.
+ *
+ * The text part comes first. Providers differ on whether order matters and
+ * every one of them documents the text-then-image order, so it is the one that
+ * is never wrong.
+ */
+function userContent(prompt: string, images: readonly RuntimeImage[]): string | WirePart[] {
+  if (images.length === 0) return prompt;
+  return [
+    { type: 'text', text: prompt },
+    ...images.map((img) => ({
+      type: 'image_url' as const,
+      image_url: { url: `data:${img.mediaType};base64,${Buffer.from(img.data).toString('base64')}` },
+    })),
+  ];
+}
+
+/**
+ * The state as it is written to disk, with image data taken out.
+ *
+ * WHAT THIS PREVENTS
+ *
+ * `persist` writes the whole message array, pretty-printed, on every turn. An
+ * image left in it is ~6.7MB of base64 after encoding, rewritten on every turn
+ * of the conversation for as long as the session exists — so a thread with two
+ * screenshots in it would be writing thirteen megabytes per turn, forever, to
+ * resume a conversation nobody asked to resume.
+ *
+ * WHAT IT COSTS, SAID OUT LOUD
+ *
+ * A resumed session no longer has the image. That is a real loss and the
+ * alternative is worse, so the image is replaced by a sentence naming it rather
+ * than deleted: a model reading the resumed history can tell that a file was
+ * attached and that it can no longer see it, which is the difference between
+ * answering "I can't see that any more" and answering as though nothing was
+ * ever there.
+ */
+function forPersistence(state: SessionState): SessionState {
+  let stripped = false;
+  const messages = state.messages.map((m): WireMessage => {
+    if (m.role !== 'user' || typeof m.content === 'string') return m;
+    const parts = m.content;
+    if (!parts.some((part) => part.type === 'image_url')) return m;
+    stripped = true;
+    const text = parts
+      .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+      .map((part) => part.text)
+      .join('\n');
+    const count = parts.filter((part) => part.type === 'image_url').length;
+    return {
+      role: 'user',
+      content:
+        `${text}\n\n_(${count} image${count === 1 ? '' : 's'} were attached to this message. ` +
+        `They are not part of this session's saved history and cannot be seen now.)_`,
+    };
+  });
+  return stripped ? { ...state, messages } : state;
+}
+
+/* ------------------------------------------------------------------ */
 /* The runtime                                                         */
 /* ------------------------------------------------------------------ */
 
@@ -849,7 +932,10 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
     if (!dir) return;
     try {
       mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, safeFileName(state.sessionId)), JSON.stringify(state, null, 2));
+      writeFileSync(
+        join(dir, safeFileName(state.sessionId)),
+        JSON.stringify(forPersistence(state), null, 2),
+      );
     } catch {
       // Losing resume is bad; taking the turn down with it is worse.
     }
@@ -920,6 +1006,19 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
 
   return {
     engine: 'lobstack',
+
+    /*
+     * The Gateway forwards a content-part array to the provider verbatim — its
+     * own types say so, and its `lastUserText` walks the parts to score
+     * complexity, so routing still sees the text alongside an image.
+     *
+     * Whether the MODEL behind it can see the image is a different question
+     * this adapter cannot answer: the Gateway fronts 45 of them and the person
+     * picks one. An image sent to a text-only model is refused by that
+     * provider, which surfaces as a tool error naming the vendor's schema. The
+     * honest thing this layer can say is that the transport carries it.
+     */
+    capabilities: { images: true, imageMediaTypes: COMMON_IMAGE_MEDIA_TYPES },
 
     // Nothing to connect to: the Gateway is a request away and holds no
     // session. Deliberately does NOT verify the key — a bad one must reach the

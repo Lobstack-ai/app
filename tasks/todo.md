@@ -332,3 +332,103 @@ a stop.
 Verified: desktop and mobile recorded back to back with no cleanup between
 them, both green, no leftover processes; and with a foreign daemon on 8791 the
 run stops with the sentence naming the port.
+
+# Attachments: a person can hand a bot an image or a file
+
+Brandon asked for "Voice and File/Image attachment for Lob bot". This is the
+attachment half. Scope was settled up front: images go to the model as images,
+text files are folded into the prompt, and anything else is refused with a
+sentence rather than silently dropped.
+
+## Why a refusal is the feature
+
+The obvious implementation accepts everything and sends what it can. That is
+the worst of the three options for the one case that matters — a PDF.
+
+A PDF sent as base64 is a large number of tokens spent on a container format
+the model reads as noise. A PDF sent as nothing at all is worse, and it is
+what "accept everything" actually does: the bot answers about an empty
+document, confidently, and neither the person nor the bot can tell that is
+what happened. So `accept()` throws `AttachmentRefused` and the sentence says
+what would have happened:
+
+    report.pdf is application/pdf, which a bot cannot read. Images and text
+    files work — a PDF or a Word document does not, and sending one anyway
+    would mean the bot answered as though it were empty.
+
+SVG is refused for a different reason and deliberately, even though it is an
+`image/*` type: it is a document that can carry script, and the app renders in
+the same engine that would run it. No bot needs one.
+
+## Text on every engine, images only where they work
+
+The split is at the orchestrator, not in each runtime. Text attachments are
+folded into the prompt by `withAttachedText()`, so they work on every engine
+including the ones that cannot see an image. Images travel as themselves to
+`send(prompt, images)`, and an engine that cannot take them says so through
+`runtime.capabilities.images` — the orchestrator then posts a system line
+naming the engine rather than dropping the image quietly.
+
+Two things in the prompt folding are load-bearing and neither is obvious.
+
+**The fence has to be longer than any backtick run inside the file.** A
+markdown file containing a code block is the ordinary case, and a three-tick
+fence around it closes early — the rest of somebody's file then sits outside
+the fence, as prose, where a model may read it as instructions addressed to
+it. `fence()` counts the longest run and adds one.
+
+**Truncation is announced in the text the model reads**, not in the UI. A
+model silently handed the first half of a file summarises the first half as
+though it were the whole. And the budget is shared evenly between files rather
+than first-come: with a first-come budget one long file leaves the others as a
+filename and an empty fence, which reads to the model as "this file is empty".
+
+## Where the bytes go, and why the name never reaches the disk
+
+The row is in SQLite (V8 migration); the content is a file named by its own
+SHA-256 under `<workspace>/attachments/`. Path traversal is not sanitised
+against — it is impossible by construction. A file called `../../harness.db`
+is stored as `attachments/9f86d0818...` like everything else and the name it
+was given survives only as a column to display. The test attacks it with that
+exact name rather than trusting this paragraph.
+
+`GET /attachments/<sha256>` serves it back, and never with the stored media
+type. The stored type is whatever a browser guessed when somebody picked the
+file, so echoing it would let an attachment choose how this origin renders it
+— an HTML file served as `text/html` from the app's own origin is stored XSS.
+Everything is `application/octet-stream` with `nosniff`, and the route pattern
+rejects anything that is not 64 hex characters before the reader is called at
+all (asserted by recording that the reader was never asked, because a 404
+alone would also be produced by a reader that looked and found nothing).
+
+## Two defects found by looking at it rather than by reading it
+
+**The file chip grew to the height of the screenshot beside it.** Images and
+chips shared one wrapping flex row, and a flex row's cross-axis default is
+`stretch`: a 260px screenshot next to a 460-byte CSV turned the chip into a
+260px box with its name floating in the middle. Only visible in a screenshot;
+every test passed. Fixed by giving each kind its own row, which also removes
+the cross-axis question entirely rather than answering it.
+
+**The harness gave the orchestrator no attachment directory**, so every
+attachment read back as unreadable and the run still succeeded — a silent
+mismatch. Caught by a test that asserts what the engine actually received
+rather than that the call returned.
+
+## Verified
+
+- 651 tests green; `pnpm typecheck` clean; `pnpm verify` 57 passed, 1 skipped.
+- Five properties reverted and watched fail before being restored, including
+  the row split: with it reverted, "keeps images and text files in separate
+  rows" and "draws no row for a kind that is not there" both go red.
+- Built, served and photographed at 1280px and 390px in light and dark: the
+  thread strip and the composer holding two unsent files. No console errors in
+  any of the four.
+- The demo's two attachments are real files under `public/attachments/<hash>`,
+  named by their own content exactly as the daemon names them, so the demo
+  exercises the same route the product does and a made-up hash cannot quietly
+  become a broken image icon in a screenshot.
+
+## Not done, and stated as not done
+
+Voice is the other half of what Brandon asked for and is not in this change.

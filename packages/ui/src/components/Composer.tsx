@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Bot, Channel } from '@harness/core';
+import { MAX_ATTACHMENTS_PER_MESSAGE, type Bot, type Channel } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById, channelById, presenceFor } from '../state/store.js';
+import { filesFrom, human, readFiles, type PendingAttachment } from '../lib/attach.js';
 import { displayChannelName } from '../lib/channel.js';
 import { BotSigil } from './Sigil.js';
-import { ArrowUp } from './Icon.js';
+import { ArrowUp, Cross, Paperclip } from './Icon.js';
 import './composer.css';
 
 const LINE_HEIGHT = 25;
@@ -30,6 +31,10 @@ export function Composer(): JSX.Element {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState('');
   const [mention, setMention] = useState<{ query: string; index: number } | null>(null);
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [refusals, setRefusals] = useState<string[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const thread = state.thread;
   const channel: Channel | undefined = channelById(state, thread?.channelId);
@@ -78,9 +83,33 @@ export function Composer(): JSX.Element {
     });
   };
 
+  const take = async (files: readonly File[]): Promise<void> => {
+    if (files.length === 0) return;
+    const result = await readFiles(files, attachments.length);
+    if (result.attachments.length > 0) {
+      setAttachments((prev) => [...prev, ...result.attachments]);
+    }
+    // Replaced rather than appended: these describe the drop that just
+    // happened, and a list that grows would still be showing the reason the
+    // last one failed after a successful one.
+    setRefusals(result.refusals);
+  };
+
+  const drop = (key: string): void => {
+    setAttachments((prev) => {
+      const going = prev.find((a) => a.key === key);
+      // An object URL that is never revoked keeps the whole file in memory for
+      // the life of the document.
+      if (going?.previewUrl) URL.revokeObjectURL(going.previewUrl);
+      return prev.filter((a) => a.key !== key);
+    });
+  };
+
   const submit = (): void => {
     const body = text.trim();
-    if (!body) return;
+    // An attachment on its own is a message. Requiring text here is what made
+    // dropping in a screenshot and pressing send do nothing at all.
+    if (!body && attachments.length === 0) return;
     /*
      * In a channel a leading @mention names who answers; elsewhere the thread's
      * own bot does. Routing itself is the daemon's business — the server
@@ -109,8 +138,21 @@ export function Composer(): JSX.Element {
         : undefined;
       if (named) targetBotId = named.id;
     }
-    void actions.send(body, targetBotId);
+    void actions.send(
+      body,
+      targetBotId,
+      attachments.map((a) => ({
+        name: a.name,
+        mediaType: a.mediaType,
+        dataBase64: a.dataBase64,
+      })),
+    );
+    for (const a of attachments) {
+      if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
+    }
     setText('');
+    setAttachments([]);
+    setRefusals([]);
     setMention(null);
   };
 
@@ -173,7 +215,64 @@ export function Composer(): JSX.Element {
         </ul>
       ) : null}
 
-      <div className={`composer__box${blocked ? ' is-blocked' : ''}`}>
+      {attachments.length > 0 ? (
+        <ul className="attach-row">
+          {attachments.map((a) => (
+            <li key={a.key} className="attach">
+              {a.previewUrl ? (
+                // The image itself, not an icon: the person is about to send
+                // this and the only useful confirmation is seeing it.
+                <img className="attach__thumb" src={a.previewUrl} alt="" />
+              ) : (
+                <span className="attach__thumb attach__thumb--file" aria-hidden="true">
+                  <Paperclip size={14} />
+                </span>
+              )}
+              <span className="attach__name" title={a.name}>
+                {a.name}
+              </span>
+              <span className="attach__size">{human(a.bytes)}</span>
+              <button
+                type="button"
+                className="attach__remove"
+                aria-label={`Remove ${a.name}`}
+                onClick={() => drop(a.key)}
+              >
+                <Cross size={12} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {refusals.length > 0 ? (
+        <ul className="attach-refusals">
+          {refusals.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      ) : null}
+
+      <div
+        className={`composer__box${blocked ? ' is-blocked' : ''}${dragging ? ' is-dragging' : ''}`}
+        /*
+         * Drop is on the box rather than on the textarea, so the whole
+         * composer is the target. A drop zone the size of one line of text is
+         * a drop zone people miss.
+         */
+        onDragOver={(e) => {
+          if (blocked) return;
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          if (blocked) return;
+          e.preventDefault();
+          setDragging(false);
+          void take(filesFrom(e.dataTransfer));
+        }}
+      >
         <textarea
           ref={ref}
           className="composer__input"
@@ -183,15 +282,50 @@ export function Composer(): JSX.Element {
           placeholder={blocked ? 'Sending is paused' : placeholder}
           onChange={(e) => onChange(e.target.value, e.target.selectionStart ?? 0)}
           onKeyDown={onKeyDown}
+          /*
+           * A pasted file is taken; pasted text is left to the browser.
+           *
+           * `preventDefault` only when there is actually a file, because a
+           * paste carries the same content several ways — a screenshot copied
+           * from a browser arrives as a file AND as text/html — and swallowing
+           * every paste would break pasting ordinary text.
+           */
+          onPaste={(e) => {
+            const files = filesFrom(e.clipboardData);
+            if (files.length === 0) return;
+            e.preventDefault();
+            void take(files);
+          }}
           aria-label="Message"
         />
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          className="attach__input"
+          accept="image/*,text/*,.md,.json,.yaml,.yml,.toml,.csv,.sql,.ts,.tsx,.js,.jsx,.py,.rs,.go,.rb,.java,.sh"
+          onChange={(e) => {
+            void take(Array.from(e.target.files ?? []));
+            // Cleared so picking the same file twice in a row fires again.
+            e.target.value = '';
+          }}
+        />
+        <button
+          type="button"
+          className="composer__attach"
+          aria-label="Attach a file"
+          disabled={Boolean(blocked) || attachments.length >= MAX_ATTACHMENTS_PER_MESSAGE}
+          onClick={() => fileInput.current?.click()}
+        >
+          <Paperclip size={16} />
+        </button>
         {/* Quiet until there is something to send, and never in the way of
             the text: it sits inside the box, at the bottom right. */}
         <button
           type="button"
           className="composer__send"
           aria-label="Send message"
-          disabled={Boolean(blocked) || text.trim() === ''}
+          disabled={Boolean(blocked) || (text.trim() === '' && attachments.length === 0)}
           onClick={submit}
         >
           <ArrowUp size={16} />

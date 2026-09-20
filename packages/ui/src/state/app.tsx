@@ -22,7 +22,7 @@ import type {
 } from '@harness/core';
 import { Connection } from '../client/connection.js';
 import { FixtureTransport, fixturesRequested } from '../client/fixtures.js';
-import type { EventName, EventPayloads } from '@harness/core';
+import type { Attachment, EventName, EventPayloads, InboundAttachment } from '@harness/core';
 import type { Transport } from '../client/transport.js';
 import { readableOn } from '../lib/format.js';
 import { Store, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
@@ -443,12 +443,19 @@ export class Actions {
     }
   }
 
-  async send(body: string, botId?: Id): Promise<void> {
+  async send(
+    body: string,
+    botId?: Id,
+    attachments: InboundAttachment[] = [],
+  ): Promise<void> {
     const state = this.store.getSnapshot();
     const thread = state.thread;
-    if (!thread || !body.trim()) return;
+    // An attachment with no words is a message: dropping in a screenshot and
+    // pressing send without typing is an ordinary thing to do.
+    if (!thread || (!body.trim() && attachments.length === 0)) return;
     const params: MethodParams['message.send'] = { threadId: thread.id, body };
     if (botId) params.botId = botId;
+    if (attachments.length > 0) params.attachments = attachments;
     try {
       const { message, botMessage } = await this.transport.request('message.send', params);
       // Both bubbles come back in the response, so the pending bot bubble is on
@@ -975,6 +982,20 @@ export function useActions(): Actions {
  * This is what keeps streaming cheap: a `message.delta` notifies only the
  * subscribers for that id, so a thread of forty messages re-renders one row.
  */
+/**
+ * The attachments on one message.
+ *
+ * Reads the store without subscribing separately, because attachments arrive
+ * with the message and never change afterwards: `#onMessageCreated` sets them
+ * before it emits, so the re-render `useMessage` already causes is the one that
+ * picks them up. A second subscription here would fire at the same moment and
+ * render the row twice.
+ */
+export function useAttachments(messageId: Id): Attachment[] {
+  const { store } = useRuntime();
+  return store.getAttachments(messageId);
+}
+
 export function useMessage(id: Id): Message | undefined {
   const { store } = useRuntime();
   const { subscribe, snapshot } = useMemo(
