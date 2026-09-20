@@ -411,6 +411,21 @@ export class Dispatcher implements TeammateDispatcher {
    * why. The system message is the fix, and it is a real message rather than a
    * toast so it survives a reload and sits at the point in the conversation
    * where the stop happened.
+   *
+   * THE BODY NO LONGER CARRIES THE HEADING, AND THE ROW NO LONGER CARRIES ONLY
+   * ENGLISH
+   *
+   * This used to write `**<name> was not called in**\n\n<detail>` and leave it
+   * at that, which was wrong twice over. The thread renders a system message
+   * as plain text, so the person saw the asterisks and lost the paragraph
+   * break — the one surface built so that a brake is not silent was showing
+   * its own markup as noise. And the reason was English in a body: the
+   * `DispatchRefusal` union reached the client on an event nothing listened to
+   * and was then gone, so nobody could count how often a cap fires or tell
+   * this line from any other system line.
+   *
+   * Now the body is the sentence alone and the row carries `refusal`, so the
+   * heading is the client's to draw from the bot it names.
    */
   private refuse(
     message: Message,
@@ -422,7 +437,8 @@ export class Dispatcher implements TeammateDispatcher {
       threadId: message.threadId,
       authorKind: 'system',
       authorId: 'system',
-      bodyMd: redact(`**${this.nameOf(botId)} was not called in**\n\n${detail}`),
+      bodyMd: redact(detail),
+      refusal: { reason, botId },
       parentId: message.id,
       // Same depth as the message it refuses, never higher: a notice is a dead
       // end and must not read as another hop that something could chain off.

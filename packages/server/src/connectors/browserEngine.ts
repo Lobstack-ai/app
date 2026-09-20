@@ -97,7 +97,65 @@ export function engineState(): 'source' | 'bundled' | 'installed' | 'missing' {
   return 'missing';
 }
 
-/** Run one command to completion, streaming nothing but the last error line. */
+/**
+ * The line worth showing out of a failed command's output.
+ *
+ * WHAT THIS REPLACED, AND WHY IT MATTERED
+ *
+ * This used to be `tail.trim().split('\n').filter(Boolean).pop()`, under a
+ * comment saying the useful sentence is always at the end. It is not. When the
+ * failing tool throws, the end of its output is a STACK TRACE, and the last
+ * line is a frame.
+ *
+ * Watched, not guessed: running the install behind a proxy that blocks
+ * `cdn.playwright.dev` produced
+ *
+ *     Could not download Chromium:     at ChildProcess._handle.onexit
+ *     (node:internal/child_process:293:12)
+ *
+ * while four lines above it Playwright had printed exactly what happened —
+ * "Download failed: server returned code 403 body 'request blocked: no rule or
+ * allowlist entry allows host cdn.playwright.dev'". A person told the first
+ * sentence checks their network; a person told the second reads a Node
+ * internal and has nowhere to go. This is the one message the whole install
+ * path produces when it goes wrong, so it is the one that has to be right.
+ *
+ * Frames go, npm's own chatter goes, and of the lines that remain the FIRST
+ * one announcing an error wins — not the last. That order is the second thing
+ * this got wrong: taking the last error line turned the frame into
+ * "Error: Download failure, code=1", which is true, tidy and still says
+ * nothing, because Playwright prints its cause and then summarises it. The
+ * cause is the half worth keeping.
+ */
+export function failureLine(
+  output: string,
+  code: number | null,
+  /** True when `output` is the tail of something longer, so line one is a fragment. */
+  truncated = false,
+): string {
+  const all = output
+    // Progress bars and colour. `\u001b[2m…\u001b[22m` appears mid-sentence in
+    // Playwright's download lines, so this runs before anything is matched.
+    .replace(/\u001b\[[0-9;]*m/g, '')
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .filter(Boolean)
+    .filter((l) => !/^\s*at\s/.test(l))
+    .filter((l) => !/^npm (warn|notice|http)\b/i.test(l));
+
+  // Only when the buffer overflowed. On a short output the first line is whole
+  // and is often the only thing there is.
+  const lines = truncated && all.length > 1 ? all.slice(1) : all;
+
+  const errors = lines.filter((l) => /\berror\b|\bfailed\b|\bcannot\b/i.test(l));
+  const chosen = errors[0] ?? lines.at(-1) ?? `exit ${code ?? '?'}`;
+  return chosen.trim().slice(0, 300);
+}
+
+/** How much of a failing command's output is kept to explain it. */
+const TAIL_BYTES = 4000;
+
+/** Run one command to completion, keeping only enough output to explain a failure. */
 function run(
   command: string,
   args: string[],
@@ -110,10 +168,19 @@ function run(
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let tail = '';
+    let truncated = false;
     const keep = (chunk: Buffer) => {
-      // The last few lines only. npm and playwright both print a great deal,
-      // and the useful sentence is always at the end.
-      tail = (tail + chunk.toString()).slice(-2000);
+      /*
+       * The last few kilobytes. npm and Playwright both print a great deal.
+       *
+       * This was 2000 and is now twice that, because the reason and the stack
+       * trace that buries it arrive together: Playwright's download failure
+       * prints its cause and then four retries of the same trace, and 2000
+       * bytes held the traces and lost the sentence.
+       */
+      const next = tail + chunk.toString();
+      if (next.length > TAIL_BYTES) truncated = true;
+      tail = next.slice(-TAIL_BYTES);
     };
     child.stdout?.on('data', keep);
     child.stderr?.on('data', keep);
@@ -130,8 +197,7 @@ function run(
     child.on('close', (code) => {
       clearTimeout(timer);
       if (code === 0) return resolve({ ok: true, detail: '' });
-      const last = tail.trim().split('\n').filter(Boolean).pop() ?? `exit ${code}`;
-      resolve({ ok: false, detail: last });
+      resolve({ ok: false, detail: failureLine(tail, code, truncated) });
     });
   });
 }

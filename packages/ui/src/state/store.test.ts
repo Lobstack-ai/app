@@ -12,6 +12,8 @@ function message(id: string, body: string): Message {
     authorId: 'bot_1',
     bodyMd: body,
     handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
     parentId: null,
     triggerDepth: 0,
     createdAt: iso,

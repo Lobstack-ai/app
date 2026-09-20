@@ -222,3 +222,81 @@ Each of those ships a hosted, OAuth-authorised server rather than a
 credential-in-environment stdio one, so each belongs to the existing "Any MCP
 server (HTTP)" entry and to the same OAuth question as Drive. Adding a form
 that asks for a token they do not take would be the Notion bug again.
+
+---
+
+# 2026-09-20 — Bots talking, and the brakes (C2), and the browser install (C3)
+
+## C2: what was happening that nobody could see
+
+The dispatcher has worked for a while. Two things it did were invisible.
+
+**A bot asking a colleague was prose.** `ask_teammate` writes
+`**@Ben** could you check this` into the thread and dispatches. That reads
+correctly and it is *all* there was: a name inside a sentence, which a skim
+cannot tell from Ana merely mentioning Ben. Meanwhile a handoff — the rarer,
+quieter path — has carried a `via Ana` chip since the beginning.
+
+**A refused dispatch printed its own asterisks.** `refuse()` wrote
+`**<name> was not called in**\n\n<reason>` into a `system` message, and
+`MessageRow` renders a system message as TEXT. So the one surface built
+specifically so that a brake is not silent was showing `**` to the reader with
+the paragraph break collapsed to a space. The reason itself — one of six, a
+union the daemon has always known — reached the client on a `dispatch.refused`
+event that nothing in `packages/ui` subscribes to, and was then dropped. Nobody
+could count how often the fan-out cap fires, or tell a refusal from any other
+system line.
+
+### What changed
+
+- Migration 7 puts both on the record: `asked_bot_id` on a message, and
+  `refusal_reason` / `refusal_bot_id` on the notice. Three ADD COLUMN and one
+  partial index; no row is rewritten, and a notice written before this simply
+  has no reason on it, which is true.
+- `refuse()` writes the sentence alone. The heading is the client's to draw.
+- `MessageRow` gains `RefusedRow`: the refused bot's own sigil, "X was not
+  called in", and the reason named in the workspace's words — nobody watching
+  a thread knows what `fanout` means, and everybody knows "too many at once".
+- `ask_teammate` records `askedBotId`, and the thread shows `asked Ben`
+  beside the author.
+- The demo fixtures gain the exchange. Every fixture thread was one person and
+  one bot, which is the shape of every other chat app; the thing this product
+  is for had no frame in its own demo.
+
+### Still not done, and it is the useful half of "a view of the refusals"
+
+The reason is now countable — that was the blocker — but nothing counts it.
+A workspace-wide "the brakes fired 12 times this week, mostly fan-out" needs a
+home, and the honest answer is that Spend is the page about what bots cost and
+this belongs beside it. Not built.
+
+## C3: the install runs, and it explained itself badly
+
+Run for real against a scratch data directory with a fake resources directory.
+
+**Proven rather than reasoned about:** `npm install playwright` into the engine
+directory works, and — the claim the whole layout rests on — a bare
+`import 'playwright'` resolves from the INSTALLED server path and does not
+resolve from the bundled one. Asked of Node, not argued from the docs.
+
+**The defect it surfaced.** Chromium could not download here: this sandbox's
+proxy blocks `cdn.playwright.dev`, which is an environment constraint and not
+a lob-bot bug. What the person was told about it was:
+
+    Could not download Chromium:     at ChildProcess._handle.onexit
+    (node:internal/child_process:293:12)
+
+`run()` took the last non-empty line of the output, under a comment saying the
+useful sentence is always at the end. It is not: when the failing tool throws,
+the end is a stack trace. Four lines above that frame, Playwright had printed
+`Download failed: server returned code 403 body 'request blocked: no rule or
+allowlist entry allows host "cdn.playwright.dev"'`.
+
+`failureLine()` now drops frames and npm chatter, strips the ANSI that arrives
+mid-sentence, and takes the FIRST error line rather than the last — the second
+thing this got wrong, because Playwright prints its cause and then summarises
+it, and "Error: Download failure, code=1" is tidy and says nothing. The tail
+kept is 4000 bytes rather than 2000, because at 2000 the traces fit and the
+sentence did not.
+
+Re-run against the same real failure, it now reports the 403 and the host.

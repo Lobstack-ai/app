@@ -186,6 +186,30 @@ export interface Thread {
 
 export type AuthorKind = 'human' | 'bot' | 'system';
 
+/** Why a bot that was addressed did not run. */
+export type DispatchRefusal =
+  /** The exchange has been through too many bot hops with no person in it. */
+  | 'depth'
+  /** Too many bot-to-bot turns in this thread too quickly. */
+  | 'cooldown'
+  /** One run tried to set off too many others at once. */
+  | 'fanout'
+  /** A bot addressed itself. A loop with one participant. */
+  | 'self'
+  /** Nobody is watching, so nobody can read what was said or answer it. */
+  | 'unattended'
+  /** The bot could not be started: archived, budget-paused, already busy. */
+  | 'unavailable';
+
+export const DISPATCH_REFUSALS: readonly DispatchRefusal[] = [
+  'depth',
+  'cooldown',
+  'fanout',
+  'self',
+  'unattended',
+  'unavailable',
+];
+
 export interface Message {
   id: Id;
   threadId: Id;
@@ -195,6 +219,31 @@ export interface Message {
   bodyMd: string;
   /** Set when this message was produced by a handoff from another bot. */
   handoffFromBotId: Id | null;
+  /**
+   * Set on a bot's message when the bot addressed a colleague with it.
+   *
+   * `ask_teammate` writes the colleague's name into the body — "**@Ben** could
+   * you check this" — and for a long time that was the only record that one
+   * bot had spoken to another: a name inside a sentence, indistinguishable
+   * from a bot that merely mentioned somebody. A handoff has always had
+   * `handoffFromBotId` and a chip in the UI; the tool that is the point of the
+   * product had nothing.
+   *
+   * So the ask is recorded here as a fact rather than as prose. Nothing reads
+   * the body to find it, and "did a bot ask another bot" stops being a
+   * question about text.
+   */
+  askedBotId: Id | null;
+  /**
+   * Set on the `system` notice posted when a bot was addressed and not called.
+   *
+   * The dispatcher's caps are the only thing between "bots can address each
+   * other" and an exchange that runs until a budget stops it, and every one of
+   * them already wrote a sentence into the thread. A sentence cannot be
+   * counted, filtered or told apart from any other system line, so the
+   * machine-readable half lives here.
+   */
+  refusal: { reason: DispatchRefusal; botId: Id } | null;
   /** The message this one replies to, for a threaded conversation. */
   parentId: Id | null;
   /**

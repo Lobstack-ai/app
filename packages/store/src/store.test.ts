@@ -863,6 +863,38 @@ describe('migration v2 -- approval.detail_json', () => {
     expect(store.workspace.get().name).toBe('Legacy');
     expect(store.messages.listByThread('th_v1')).toHaveLength(1);
 
+    /*
+     * A message written before v7 has neither of the dispatch columns, and
+     * must read back as "nothing recorded" rather than as a half-filled
+     * refusal. The client renders a notice with a `refusal` as a refusal row,
+     * so a row that invented one would put an empty heading naming no bot into
+     * somebody's thread.
+     */
+    const legacy = store.messages.get('msg_v1')!;
+    expect(legacy.askedBotId).toBeNull();
+    expect(legacy.refusal).toBeNull();
+
+    // And both are writable on the upgraded database.
+    const asked = store.messages.create({
+      threadId: 'th_v1',
+      authorKind: 'bot',
+      authorId: 'bot_v1',
+      bodyMd: '**@Legacy** have a look',
+      askedBotId: 'bot_v1',
+    });
+    expect(store.messages.get(asked.id)!.askedBotId).toBe('bot_v1');
+    const refused = store.messages.create({
+      threadId: 'th_v1',
+      authorKind: 'system',
+      authorId: 'system',
+      bodyMd: 'Too many at once.',
+      refusal: { reason: 'fanout', botId: 'bot_v1' },
+    });
+    expect(store.messages.get(refused.id)!.refusal).toEqual({
+      reason: 'fanout',
+      botId: 'bot_v1',
+    });
+
     // The new column is writable on the upgraded database.
     const fresh = store.approvals.create({
       runId: 'run_v1',

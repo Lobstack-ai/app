@@ -91,6 +91,10 @@ export interface MessageRepo {
     authorId: string;
     bodyMd: string;
     handoffFromBotId?: Id | null;
+    /** The colleague this message addresses, when a bot used `ask_teammate`. */
+    askedBotId?: Id | null;
+    /** Set on a `system` notice that records a dispatch the workspace refused. */
+    refusal?: Message['refusal'];
     parentId?: Id | null;
     /** How many bot hops produced this. Omitted means 0 — a human's depth. */
     triggerDepth?: number;

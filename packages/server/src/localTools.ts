@@ -195,6 +195,10 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
           authorKind: 'bot',
           authorId: ctx.bot.id,
           bodyMd: redact(`**@${target.name}** ${text}`),
+          // The name stays in the body, because that is how it reads in a
+          // conversation. `askedBotId` is the same fact as data, so nothing
+          // downstream has to find it by parsing a sentence.
+          askedBotId: target.id,
           parentId: ctx.runMessageId,
           triggerDepth: ctx.messageDepth,
         });
