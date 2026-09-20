@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -48,10 +48,14 @@ afterEach(() => {
 });
 
 describe('browser connector, against the build it is running in', () => {
-  it('refuses a packaged build that left Playwright out', async () => {
+  it('sends a build without the engine to the Test button, not to a dead end', async () => {
     process.env.HARNESS_RESOURCES = resourcesWith('{"playwright":false}');
     const problem = await validateBrowser({ allow: '*' });
-    expect(problem).toMatch(/does not include the browser engine/i);
+    // The message has to name the ACTION. The previous version said the build
+    // could not run a browser and stopped there, which left the reader with
+    // nothing to do and a connector they had already added.
+    expect(problem).toMatch(/Press Test/i);
+    expect(problem).toMatch(/250 MB/);
   });
 
   it('accepts a packaged build that shipped it', async () => {
@@ -67,10 +71,30 @@ describe('browser connector, against the build it is running in', () => {
     expect(await validateBrowser({ allow: '*' })).toBeNull();
   });
 
-  it('does not refuse when the manifest is unreadable or says nothing', async () => {
-    process.env.HARNESS_RESOURCES = resourcesWith('not json at all');
-    expect(await validateBrowser({ allow: '*' })).toBeNull();
-    process.env.HARNESS_RESOURCES = resourcesWith('{}');
+  /*
+   * The manifest is a shortcut, not the authority.
+   *
+   * This used to assert that an unreadable manifest must NOT refuse, because
+   * back then the manifest was the only evidence and an unknown had to be
+   * treated as permission — refusing wrongly tells somebody their browser is
+   * missing while it sits in the app directory.
+   *
+   * `engineState` checks the directory now, so there is no unknown left to be
+   * generous about. A resources directory with no `node_modules/playwright`
+   * in it does not have Playwright, whatever its manifest says or fails to
+   * say, and the honest answer is the one that offers to fetch it.
+   */
+  it('falls back to the filesystem when the manifest says nothing', async () => {
+    for (const manifest of ['not json at all', '{}']) {
+      process.env.HARNESS_RESOURCES = resourcesWith(manifest);
+      expect(await validateBrowser({ allow: '*' })).toMatch(/Press Test/i);
+    }
+  });
+
+  it('accepts a build whose node_modules holds playwright, manifest or not', async () => {
+    const dir = resourcesWith('{}');
+    mkdirSync(join(dir, 'node_modules', 'playwright'), { recursive: true });
+    process.env.HARNESS_RESOURCES = dir;
     expect(await validateBrowser({ allow: '*' })).toBeNull();
   });
 
@@ -78,7 +102,7 @@ describe('browser connector, against the build it is running in', () => {
      that cannot start a browser is a second, irrelevant error. */
   it('reports the missing engine before the empty domain list', async () => {
     process.env.HARNESS_RESOURCES = resourcesWith('{"playwright":false}');
-    expect(await validateBrowser({})).toMatch(/does not include the browser engine/i);
+    expect(await validateBrowser({})).toMatch(/Press Test/i);
   });
 
   it('still asks for domains on a build that can run a browser', async () => {

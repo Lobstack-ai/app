@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Connector, Id, McpServerSpec } from '@harness/core';
@@ -7,6 +7,12 @@ import { McpPool } from '@harness/runtime';
 import { redact, type SecretVault } from '../vault.js';
 import { catalogEntry } from './catalog.js';
 import { loadProduct, resourceDir } from '../config.js';
+import {
+  browsersPath,
+  engineState,
+  installBrowserEngine,
+  installedServerPath,
+} from './browserEngine.js';
 
 /**
  * Turns a stored connector row plus its vaulted secrets into the MCP server
@@ -35,6 +41,20 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
  * same whether the daemon was started from the repo root or anywhere else.
  */
 function browserServerCommand(): { command: string; args: string[] } {
+  /*
+   * The INSTALLED copy wins, and it has to.
+   *
+   * When the engine was downloaded after the fact it lives in the data
+   * directory, and `browser-server.mjs` was copied in beside it — because Node
+   * resolves a bare `import 'playwright'` by walking up from the importing
+   * file, and the bundled copy inside the app has no node_modules above it to
+   * find. Spawning the bundled one here would import a package that is
+   * installed, just not anywhere it can see.
+   */
+  if (engineState() === 'installed') {
+    return { command: process.execPath, args: [installedServerPath()] };
+  }
+
   // Packaged: one bundled file beside the daemon, run by the same Node that is
   // running us. There is no workspace to walk up to and no tsx to fall back on.
   const packaged = resourceDir();
@@ -67,45 +87,6 @@ export function validateConnectorConfig(
   return recipe.validate?.(config, secrets) ?? null;
 }
 
-/**
- * Did this build ship Playwright?
- *
- * WHY THIS HAS TO BE ASKED BEFORE SPAWNING ANYTHING
- *
- * `browser-server.mjs` is bundled into every packaged build, and Playwright is
- * NOT: it is opt-in behind `--with-browser` in `scripts/package-daemon.mjs`,
- * because it and its Chromium together are larger than the rest of the app.
- * The bundler marks `playwright` external, so the file that ships is 800KB of
- * code whose first statement imports a package that may not be beside it.
- *
- * `browserServerCommand()` below tests only that the FILE exists, which it
- * always does. So on a build without Playwright the daemon spawned a process
- * that died on module resolution before it could speak MCP, and the connector
- * reported `Could not start it: …` — a message that sends the reader to check
- * their allowed-domains list, where nothing is wrong.
- *
- * The manifest was written to prevent exactly this. `package-daemon.mjs`
- * records which way the build went so that, in its own words, "the connector
- * can tell the user the truth rather than failing to launch a binary that was
- * never there". Nothing read it until now.
- *
- * Returns null when there is no manifest to consult — a source checkout, where
- * Playwright is a workspace dependency and the question does not arise. Null is
- * "do not know", and an unknown must not become a refusal: a developer running
- * from source has a working browser and would be told they do not.
- */
-function packagedPlaywright(): boolean | null {
-  const dir = resourceDir();
-  if (!dir) return null;
-  try {
-    const raw = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as {
-      playwright?: unknown;
-    };
-    return typeof raw.playwright === 'boolean' ? raw.playwright : null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * The `npx` that will actually exist on the user's machine.
@@ -286,11 +267,11 @@ const RECIPES: Record<string, Recipe> = {
        * second one arrives minutes later. If this build cannot run a browser
        * at all, that is the only thing worth saying.
        */
-      if (packagedPlaywright() === false) {
+      if (engineState() === 'missing') {
         return (
-          'This build does not include the browser engine, so the Browser connector ' +
-          'cannot start. It is left out by default because it is larger than the rest ' +
-          'of the app put together. Ask for a build with the browser included.'
+          'The browser engine is not installed yet. Press Test on this connector to ' +
+          'download it — it is about 250 MB, which is why it is not in the installer, ' +
+          'and it is a one-time download.'
         );
       }
       return str(c.allow).trim()
@@ -309,9 +290,23 @@ const RECIPES: Record<string, Recipe> = {
         // its own Chromium says so this way, and without it Playwright looks
         // for a browser it was never allowed to download.
         env: {
+          /*
+           * The SAME directory the download went to.
+           *
+           * Playwright looks a browser up the same way at launch as it does at
+           * install, so setting this for one and not the other is a 150MB
+           * download into a folder nothing ever reads — followed by "Executable
+           * doesn't exist", which is the error this whole path exists to stop.
+           *
+           * An inherited value still wins: a container that ships its own
+           * Chromium (see the Dockerfile) has said where it is, and we are not
+           * better informed than it is.
+           */
           ...(process.env.PLAYWRIGHT_BROWSERS_PATH
             ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH }
-            : {}),
+            : engineState() === 'installed'
+              ? { PLAYWRIGHT_BROWSERS_PATH: browsersPath() }
+              : {}),
           ...(process.env.HARNESS_BROWSER_EXECUTABLE
             ? { HARNESS_BROWSER_EXECUTABLE: process.env.HARNESS_BROWSER_EXECUTABLE }
             : {}),
@@ -465,6 +460,36 @@ export class ConnectorManager {
    */
   async probe(connectorId: Id): Promise<{ ok: boolean; message: string; tools: string[] }> {
     const connector = this.store.connectors.require(connectorId);
+
+    /*
+     * PRESSING TEST IS THE CONSENT TO DOWNLOAD.
+     *
+     * The browser engine is a quarter of a gigabyte and it is not in the
+     * installer, so something has to ask before fetching it. A dialog would be
+     * a new surface for one connector; this button already means "go and do
+     * the expensive thing" — it spawns a server and, for every other connector
+     * in the catalogue, triggers an npx download the first time.
+     *
+     * Status is written as it goes, because the two steps together can run for
+     * minutes and a silent pause is indistinguishable from a hang — especially
+     * to somebody who has already been told once that this connector does not
+     * work.
+     *
+     * Only on `probe`. `specsFor`, which runs when a bot actually starts, must
+     * never block a run on a download: it refuses with the sentence from
+     * `validate` instead, which says to press this button.
+     */
+    if (connector.kind === 'browser' && engineState() === 'missing') {
+      this.store.connectors.setStatus(connectorId, 'unconfigured', 'Preparing the browser engine…');
+      const installed = await installBrowserEngine((message) => {
+        this.store.connectors.setStatus(connectorId, 'unconfigured', message);
+      });
+      if (!installed.ok) {
+        this.store.connectors.setStatus(connectorId, 'error', installed.message);
+        return { ok: false, message: installed.message, tools: [] };
+      }
+    }
+
     const { spec, error } = this.buildSpec(connector);
 
     if (!spec) {
