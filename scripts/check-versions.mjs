@@ -20,63 +20,27 @@
  * The tag check runs in the release workflow, so that failure is impossible
  * rather than merely unlikely.
  */
-import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { AUTHORITY, SITES, currentVersion } from './version-sites.mjs';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-// Line endings normalised on read. Git checks these files out with CRLF on
-// Windows, and the Cargo.lock probe below spans two lines — matching on `\n`
-// made it find nothing there and only there, so the check failed on exactly one
-// of the three platforms it is meant to protect.
-const read = (p) => readFileSync(join(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
-const json = (p) => JSON.parse(read(p));
-
-const AUTHORITY = 'apps/desktop/src-tauri/tauri.conf.json';
-const expected = json(AUTHORITY).version;
-
-/** Each site: a label, and a function returning the version it declares. */
-const sites = [
-  [AUTHORITY, () => expected],
-  ['package.json', () => json('package.json').version],
-  ['apps/desktop/package.json', () => json('apps/desktop/package.json').version],
-  ...['browser', 'cli', 'core', 'runtime', 'server', 'store', 'ui'].map((p) => [
-    `packages/${p}/package.json`,
-    () => json(`packages/${p}/package.json`).version,
-  ]),
-  [
-    'apps/desktop/src-tauri/Cargo.toml',
-    () => read('apps/desktop/src-tauri/Cargo.toml').match(/^version = "([^"]+)"/m)?.[1],
-  ],
-  [
-    'apps/desktop/src-tauri/Cargo.lock',
-    () =>
-      read('apps/desktop/src-tauri/Cargo.lock').match(
-        /name = "harness-desktop"\nversion = "([^"]+)"/,
-      )?.[1],
-  ],
-  [
-    'packages/server/src/main.ts (DAEMON_VERSION)',
-    () => read('packages/server/src/main.ts').match(/const DAEMON_VERSION = '([^']+)'/)?.[1],
-  ],
-  [
-    'packages/browser/src/server.ts (McpServer)',
-    () => read('packages/browser/src/server.ts').match(/version: '([\d.]+)'/)?.[1],
-  ],
-];
+/*
+ * The list of sites used to live here. It now lives in `version-sites.mjs`,
+ * because `set-version.mjs` needs the same list to WRITE them and a checker
+ * whose list has drifted from the setter's is worse than no checker: it passes.
+ */
+const expected = currentVersion();
 
 let failures = 0;
 console.log(`version authority: ${AUTHORITY} -> ${expected}\n`);
-for (const [label, get] of sites) {
+for (const site of SITES) {
   let got;
   try {
-    got = get();
+    got = site.read();
   } catch (e) {
     got = `<unreadable: ${e.message}>`;
   }
   const ok = got === expected;
   if (!ok) failures++;
-  console.log(`${ok ? '✓' : '✗'} ${label.padEnd(48)} ${got ?? '<not found>'}`);
+  console.log(`${ok ? '✓' : '✗'} ${site.label.padEnd(48)} ${got ?? '<not found>'}`);
 }
 
 // --tag v0.2.0 : the git tag must match, or the installers are misnamed.
@@ -96,5 +60,9 @@ if (tagIdx > -1) {
   );
 }
 
-console.log(failures === 0 ? '\nall version sites agree.\n' : `\n${failures} disagreement(s).\n`);
+console.log(
+  failures === 0
+    ? '\nall version sites agree.\n'
+    : `\n${failures} disagreement(s). Run \`node scripts/set-version.mjs ${expected}\` to fix them all.\n`,
+);
 process.exit(failures === 0 ? 0 : 1);
