@@ -1,9 +1,24 @@
 name: CI
 
+# MANUAL ONLY, FOR NOW. See docs/CI.md.
+#
+# The org is on the free plan and its included Actions minutes ran out on
+# 2026-09-20. The symptom is not a failing build: jobs complete in four seconds
+# with no runner assigned and an empty `steps` array, because GitHub declines to
+# allocate a runner rather than billing past a $0 spending limit. Left on
+# `push` that paints a red cross on every commit and every PR, for a reason
+# that has nothing to do with the commit — and this repo has no branch
+# protection, so those crosses never blocked anything either. A check that
+# always fails and never blocks is a check people learn to ignore, which is
+# worse than no check.
+#
+# Everything below runs identically with `pnpm typecheck && pnpm test` and is
+# run before every push in the meantime.
+#
+# TO PUT IT BACK: add a payment method (or wait for the monthly reset), then
+# restore the two lines under `push` and the `pull_request` trigger.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 # A push that lands while an earlier run is still going supersedes it.
 concurrency:
@@ -79,7 +94,12 @@ jobs:
           load: true
           tags: agent-harness:ci
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # mode=min, not max. `max` caches every intermediate layer of a
+          # multi-stage build, and this image has a full pnpm install and a
+          # Node runtime in it — which is how Actions storage reached 3.8GB
+          # against a 500MB allowance. `min` caches only the layers of the
+          # final image, which is most of the speed for a fraction of the size.
+          cache-to: type=gha,mode=min
 
       # A container that builds and then dies on start is the failure this
       # step exists to catch -- it has happened once already, when a production

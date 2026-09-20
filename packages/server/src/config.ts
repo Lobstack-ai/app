@@ -100,6 +100,24 @@ function defaultDataDir(dirName: string): string {
   return join(process.env.XDG_DATA_HOME ?? join(home, '.local', 'share'), dirName);
 }
 
+/**
+ * Where an engine we download at runtime is allowed to live.
+ *
+ * NOT beside the daemon. `resourceDir()` is inside the installed application —
+ * Program Files on Windows, /Applications on macOS — and on both of those it
+ * is read-only to the user the app runs as, and on macOS writing into it
+ * breaks the code signature. Anything installed after the installer ran has to
+ * go somewhere the user owns, and that is the data directory.
+ *
+ * Resolved the same way `resolveConfig` resolves `dataDir`, including the
+ * HARNESS_DATA_DIR override, so a daemon told to keep its data somewhere else
+ * keeps its downloaded engine there too rather than scattering it.
+ */
+export function engineDir(): string {
+  const base = process.env.HARNESS_DATA_DIR?.trim() || defaultDataDir(loadProduct().dataDirName);
+  return join(base, 'engine');
+}
+
 export interface ServerConfig {
   product: ProductConfig;
   dataDir: string;
