@@ -1913,6 +1913,37 @@ describe('ask_teammate', () => {
     expect(h.store.threads.listByChannel(dm.id)).toHaveLength(0);
   });
 
+  /*
+   * WHO ASKED WHOM, AS A FACT RATHER THAN AS PROSE
+   *
+   * The body reads "**@Research** what do you make of it?", which is how it
+   * should read in a conversation -- and for a long time it was the ONLY
+   * record. A reader skimming the thread could not tell it from Triage merely
+   * mentioning Research in passing, and nothing downstream could answer "did a
+   * bot ask another bot" without parsing a sentence.
+   *
+   * The name stays in the body. `askedBotId` is the same thing as data, and the
+   * two must not be allowed to disagree: the test above finds the message by
+   * its body, this one asserts the row agrees with it.
+   */
+  it('records the colleague it addressed, not just its name in the text', async () => {
+    const { threadId } = await askResearch();
+    const research = named('Research');
+
+    const asked = h.store.messages
+      .listByThread(threadId)
+      .find((m) => m.bodyMd.startsWith('**@Research**'))!;
+    expect(asked.askedBotId).toBe(research.id);
+
+    // The human's message addressed nobody, and neither did the reply -- an
+    // `ask_teammate` call is the only thing that sets this.
+    const human = h.store.messages.listByThread(threadId).find((m) => m.authorKind === 'human')!;
+    expect(human.askedBotId).toBeNull();
+    const theirRun = h.store.runs.listByThread(threadId).find((r) => r.botId === research.id)!;
+    await h.orchestrator.waitFor(theirRun.id);
+    expect(h.store.messages.get(h.store.runs.require(theirRun.id).messageId)!.askedBotId).toBeNull();
+  });
+
   it('counts the depth up as the conversation passes from bot to bot', async () => {
     const { threadId, human } = await askResearch();
     const research = named('Research');
@@ -2048,8 +2079,20 @@ describe('the loop brake', () => {
       .listByThread(threadId)
       .find((m) => m.authorKind === 'system');
     expect(notice, 'the thread says the conversation was stopped').toBeDefined();
-    expect(notice!.bodyMd).toMatch(/Research/);
-    expect(notice!.bodyMd).toMatch(/not called in/i);
+    /*
+     * The bot and the reason are on the ROW, not in the sentence.
+     *
+     * This used to assert that the body contained "Research" and "not called
+     * in", because the dispatcher wrote `**Research was not called in**` into
+     * it as markdown -- which the thread then printed as literal asterisks,
+     * since a system message is rendered as text. The heading is the client's
+     * now, drawn from these two fields, and asserting them is asserting the
+     * thing that matters: which bot did not run, and under which cap.
+     */
+    expect(notice!.refusal).toEqual({ reason: 'depth', botId: research.id });
+    expect(notice!.bodyMd).not.toMatch(/\*\*/);
+    // The sentence a person reads still says what happened.
+    expect(notice!.bodyMd).toMatch(/bot replies/i);
     // And it never becomes another hop something could chain off.
     expect(notice!.triggerDepth).toBe(MAX_TRIGGER_DEPTH);
 
@@ -2300,7 +2343,9 @@ describe('handoff_to_bot is rated, metered and scoped', () => {
       .listByThread(threadId)
       .find((m) => m.authorKind === 'system');
     expect(notice, 'the originating thread says what was stopped').toBeDefined();
-    expect(notice!.bodyMd).toMatch(/Ops/);
+    // Which bot, on the row rather than inside the sentence. See the depth
+    // test above for why this moved off the body.
+    expect(notice!.refusal).toEqual({ reason: 'depth', botId: named('Ops').id });
 
     const refusals = eventsNamed('dispatch.refused') as Array<{ reason: string; botId: Id }>;
     expect(refusals.some((e) => e.reason === 'depth' && e.botId === named('Ops').id)).toBe(true);

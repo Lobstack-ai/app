@@ -87,8 +87,28 @@ function loadChromium() {
 
 const children = [];
 
+/*
+ * OWN THE WHOLE TREE, BECAUSE WE ONLY EVER HELD THE WRAPPER.
+ *
+ * The daemon is started as `npx tsx src/main.ts`, which is three processes: the
+ * npx shim, the tsx launcher, and the node that is actually the daemon. `start`
+ * returned the first of those and `stopAll` killed it, so every recording —
+ * including every successful one — left a live daemon behind on the port.
+ *
+ * What that did to the NEXT run is worth spelling out, because the symptom
+ * pointed at the product rather than at a stray process. `rmSync(DATA_DIR)`
+ * removed the directory from under the old daemon, which kept its open
+ * database handle. `waitFor(/healthz)` then answered immediately — from the
+ * OLD daemon — so the recording ran against the previous session's workspace,
+ * whose bot had already spent its monthly budget. Four messages in, the
+ * composer is disabled with "Sending is paused", and Playwright reports a
+ * thirty-second timeout clicking a `<textarea disabled>`.
+ *
+ * `detached` puts each child in its own process group and a negative pid kills
+ * that whole group, so the daemon goes when we do.
+ */
 function start(label, command, args, cwd) {
-  const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   child.stdout.on('data', (d) => process.env.VERBOSE && console.log(`[${label}] ${d}`));
   child.stderr.on('data', (d) => process.env.VERBOSE && console.error(`[${label}] ${d}`));
   children.push(child);
@@ -98,9 +118,15 @@ function start(label, command, args, cwd) {
 function stopAll() {
   for (const c of children) {
     try {
-      c.kill('SIGKILL');
+      // The group, not the leader. `kill` on the child alone leaves the tsx
+      // launcher and the daemon it spawned running.
+      process.kill(-c.pid, 'SIGKILL');
     } catch {
-      // already gone
+      try {
+        c.kill('SIGKILL');
+      } catch {
+        // already gone
+      }
     }
   }
 }
@@ -506,6 +532,22 @@ async function main() {
   const chromium = loadChromium();
 
   console.log(`\n  Recording UX flows — ${VIEWPORT.width}×${VIEWPORT.height}, ${THEME}\n`);
+
+  /*
+   * Refuse to record against a daemon we did not start.
+   *
+   * `waitFor` below cannot tell ours from somebody else's, so without this a
+   * leftover daemon — or a developer's own instance on this port — is silently
+   * adopted, and the recording is of whatever state that one is in. Better to
+   * stop and say which port, than to write twenty-three frames of the wrong
+   * workspace into docs/.
+   */
+  if (await waitFor(`http://127.0.0.1:${DAEMON_PORT}/healthz`, 1200)) {
+    throw new Error(
+      `something is already listening on ${DAEMON_PORT}. Stop it first — a recording ` +
+        `must own its daemon, or it captures that one's workspace instead of a fresh one.`,
+    );
+  }
 
   rmSync(DATA_DIR, { recursive: true, force: true });
   // Only this variant's frames -- never a sibling's.

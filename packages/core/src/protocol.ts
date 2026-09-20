@@ -21,6 +21,7 @@ import type {
   BotPresence,
   Channel,
   Connector,
+  DispatchRefusal,
   Id,
   IsoDate,
   Message,
@@ -236,21 +237,6 @@ export interface DispatchedRun {
   /** The empty bot message this run streams into. */
   messageId: Id;
 }
-
-/** Why a bot that was addressed did not run. */
-export type DispatchRefusal =
-  /** The exchange has been through too many bot hops with no person in it. */
-  | 'depth'
-  /** Too many bot-to-bot turns in this thread too quickly. */
-  | 'cooldown'
-  /** One run tried to set off too many others at once. */
-  | 'fanout'
-  /** A bot addressed itself. A loop with one participant. */
-  | 'self'
-  /** Nobody is watching, so nobody can read what was said or answer it. */
-  | 'unattended'
-  /** The bot could not be started: archived, budget-paused, already busy. */
-  | 'unavailable';
 
 /** The expanded step drawer for one run. */
 export interface RunDetail {

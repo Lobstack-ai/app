@@ -13,6 +13,7 @@
 
 import {
   DEFAULT_MODEL_POLICY,
+  DISPATCH_REFUSALS,
   type Approval,
   type ApprovalKind,
   type ApprovalState,
@@ -27,6 +28,7 @@ import {
   type Connector,
   type ConnectorStatus,
   type ConnectorTransport,
+  type DispatchRefusal,
   type Message,
   type ModelPolicy,
   type Routine,
@@ -226,6 +228,9 @@ export interface MessageRow {
   author_id: string;
   body_md: string;
   handoff_from_bot_id: string | null;
+  asked_bot_id: string | null;
+  refusal_reason: string | null;
+  refusal_bot_id: string | null;
   parent_id: string | null;
   trigger_depth: number;
   created_at: string;
@@ -486,6 +491,20 @@ export function toMessage(r: MessageRow): Message {
     authorId: str(r.author_id),
     bodyMd: str(r.body_md),
     handoffFromBotId: nullableStr(r.handoff_from_bot_id),
+    askedBotId: nullableStr(r.asked_bot_id),
+    /*
+     * Both halves or neither. A reason with no bot names nobody and a bot with
+     * no reason says nothing, and either on its own would make the client
+     * render a refusal row it cannot fill in — so a half-written pair reads as
+     * an ordinary system message, which is what it was before this column.
+     */
+    refusal:
+      r.refusal_reason == null || r.refusal_bot_id == null
+        ? null
+        : {
+            reason: oneOf<DispatchRefusal>(r.refusal_reason, DISPATCH_REFUSALS, 'unavailable'),
+            botId: str(r.refusal_bot_id),
+          },
     parentId: r.parent_id == null ? null : str(r.parent_id),
     triggerDepth: Number(r.trigger_depth ?? 0),
     createdAt: str(r.created_at),
@@ -500,6 +519,9 @@ export function fromMessage(m: Message): MessageRow {
     author_id: m.authorId,
     body_md: m.bodyMd,
     handoff_from_bot_id: m.handoffFromBotId,
+    asked_bot_id: m.askedBotId,
+    refusal_reason: m.refusal?.reason ?? null,
+    refusal_bot_id: m.refusal?.botId ?? null,
     parent_id: m.parentId,
     trigger_depth: m.triggerDepth,
     created_at: m.createdAt,

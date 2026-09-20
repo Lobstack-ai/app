@@ -148,8 +148,18 @@
   max-width: var(--measure);
 }
 
+/*
+ * Wraps, because a chip must never cost a name.
+ *
+ * There are two chips here now -- `via Ana` on a handoff and `asked Ben` on an
+ * ask -- and at phone width the row ran out of space and broke the AUTHOR
+ * instead, turning "Repo Watcher" into "Repo / Watcher" beside an intact chip.
+ * The name is the more important of the two, so it stays on one line and the
+ * chip takes the second.
+ */
 .msg__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s-2);
   min-height: 24px;
@@ -160,6 +170,7 @@
   font-size: var(--t-ui);
   font-weight: var(--w-medium);
   color: var(--text);
+  white-space: nowrap;
 }
 
 .msg--human .msg__author {
@@ -386,4 +397,32 @@
   .save-routine .field {
     width: 140px;
   }
+}
+
+/*
+ * A refused dispatch. Quieter than a bot's turn, louder than a system line.
+ *
+ * It is not a failure and must not read as one: the workspace did exactly what
+ * it was built to do. It is also not nothing, because somebody is waiting for
+ * an answer that is not coming. So it keeps the thread's left edge and the
+ * bot's own mark, and takes a muted ground and a rule rather than a colour.
+ */
+.msg--refused {
+  padding: var(--s-2) var(--s-3);
+  border-left: 2px solid var(--border);
+  background: var(--surface-quiet);
+  border-radius: var(--r-md);
+}
+
+.msg--refused .msg__author {
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
+}
+
+.msg--refused__why {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  color: var(--text-faint);
 }

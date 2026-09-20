@@ -32,6 +32,18 @@ interface Recipe {
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /**
+ * Did the person actually ask for writes?
+ *
+ * One reading for the `writes` field, shared by every connector that has it,
+ * so three services cannot drift into three ideas of what "no" means. Anything
+ * that is not an affirmative — empty, "no", a typo, a field that was never
+ * rendered — is read-only, which is the answer that cannot cost anybody a row.
+ */
+function allowsWrites(config: Record<string, unknown>): boolean {
+  return /^(y|yes|true|1)$/i.test(str(config.writes).trim());
+}
+
+/**
  * How to run the bundled browser server (`@harness/browser`).
  *
  * It is in this repository rather than on npm, so there is no `npx` recipe for
@@ -85,6 +97,39 @@ export function validateConnectorConfig(
   const recipe = RECIPES[kind];
   if (!recipe) return `No recipe for "${kind}".`;
   return recipe.validate?.(config, secrets) ?? null;
+}
+
+/**
+ * What would actually be spawned, without a store, a vault or a process.
+ *
+ * `buildSpec` is the real entry point and it needs a stored row: a workspace
+ * database to read the config out of and a vault to fetch the secrets from.
+ * That is the right shape for the daemon and the wrong shape for the question
+ * this answers — does the credential this connector collects reach the server
+ * under the name that server reads, and does it reach it through the
+ * environment rather than through argv.
+ *
+ * Nothing answered that question before, and that is exactly how the Notion
+ * connector shipped a token under a variable the server ignores while Test
+ * reported 24 tools and a green row.
+ *
+ * Returns null when `validate` refuses, so a caller cannot mistake a rejected
+ * configuration for a spec.
+ */
+export function connectorSpec(
+  kind: string,
+  config: Record<string, unknown>,
+  secrets: Record<string, string> = {},
+): McpServerSpec | null {
+  const recipe = RECIPES[kind];
+  if (!recipe) return null;
+  if (recipe.validate?.(config, secrets)) return null;
+  return recipe.toSpec(kind, config, secrets);
+}
+
+/** Every kind with a recipe, catalogued or retired. */
+export function recipeKinds(): string[] {
+  return Object.keys(RECIPES);
 }
 
 
@@ -154,15 +199,32 @@ const RECIPES: Record<string, Recipe> = {
       env: { SLACK_BOT_TOKEN: s.botToken ?? '', SLACK_TEAM_ID: str(c.teamId) },
     }),
   },
+  /*
+   * RETIRED. Kept so an existing row explains itself.
+   *
+   * This recipe handed the pasted OAuth JSON to the server as
+   * `GOOGLE_CREDENTIALS_JSON`, a variable @modelcontextprotocol/server-gdrive
+   * has never read. What it reads is `GDRIVE_OAUTH_PATH` and
+   * `GDRIVE_CREDENTIALS_PATH`, both paths, the second pointing at a token file
+   * that only its own interactive `auth` run can write — so the server exited
+   * before the handshake every time and the person who filled the form in was
+   * told "Could not start it", which points at their configuration.
+   *
+   * The catalogue entry is gone (see catalog.ts for why it cannot be repaired
+   * here). Deleting this recipe with it would answer an existing row with "No
+   * recipe for connector kind google", which is true and tells nobody
+   * anything. `validate` runs before `toSpec` in `buildSpec`, so the sentence
+   * below is what a stored Google connector now says, on its row and in its
+   * bot's skipped list.
+   */
   google: {
-    validate: (_c, s) => (s.credentialsJson ? null : 'OAuth client credentials are required.'),
-    toSpec: (name, _c, s) => ({
-      name,
-      transport: 'stdio',
-      command: npxCommand(),
-      args: ['-y', '@modelcontextprotocol/server-gdrive'],
-      env: { GOOGLE_CREDENTIALS_JSON: s.credentialsJson ?? '' },
-    }),
+    validate: () =>
+      'Google Drive has been withdrawn: the server behind it needs a browser sign-in this app ' +
+      'cannot do, so this connector never worked. Remove it. Files still reaches a synced ' +
+      'Drive folder on this machine.',
+    toSpec: () => {
+      throw new Error('The Google Drive connector has been withdrawn.');
+    },
   },
   linear: {
     validate: (_c, s) => (s.apiKey ? null : 'An API key is required.'),
@@ -181,7 +243,26 @@ const RECIPES: Record<string, Recipe> = {
       transport: 'stdio',
       command: npxCommand(),
       args: ['-y', '@notionhq/notion-mcp-server'],
-      env: { NOTION_API_KEY: s.apiKey ?? '' },
+      /*
+       * NOTION_TOKEN, not NOTION_API_KEY.
+       *
+       * This said NOTION_API_KEY, which the server does not read. Its
+       * `parseHeadersFromEnv` takes OPENAPI_MCP_HEADERS if set and otherwise
+       * `process.env.NOTION_TOKEN`, and with neither it returns `{}` — so the
+       * token was collected, vaulted, passed to the process and dropped, and
+       * every request went to Notion unauthenticated.
+       *
+       * The reason this survived is the shape of the failure, not its
+       * obscurity. The server does not need a credential to start: it builds
+       * its tools from a bundled OpenAPI document, so it starts perfectly,
+       * answers `tools/list` with all 24 of them, and Test says "Connected. 24
+       * tools." The 401 arrives later, in a bot's run, as a tool error.
+       *
+       * Watched rather than reasoned about: pointed at a local sink through
+       * BASE_URL, the request carries `authorization: null` under
+       * NOTION_API_KEY and `Bearer <token>` under NOTION_TOKEN.
+       */
+      env: { NOTION_TOKEN: s.apiKey ?? '' },
     }),
   },
   stripe: {
@@ -218,9 +299,8 @@ const RECIPES: Record<string, Recipe> = {
        * not exist in this form. Defaulting the other way would mean a bot that
        * can run a migration because somebody left a field blank.
        */
-      const writes = /^(y|yes|true|1)$/i.test(str(c.writes).trim());
       const args = ['-y', '@supabase/mcp-server-supabase', `--project-ref=${str(c.projectRef).trim()}`];
-      if (!writes) args.push('--read-only');
+      if (!allowsWrites(c)) args.push('--read-only');
       return {
         name,
         transport: 'stdio',
@@ -246,6 +326,76 @@ const RECIPES: Record<string, Recipe> = {
         },
       };
     },
+  },
+  /*
+   * The read-only default, spelled the way each server spells it.
+   *
+   * Both of these take the same `writes` field the Supabase entry introduced:
+   * empty means read-only, and only the literal yes opens it. The value is
+   * turned into the server's own switch here rather than in the form, because
+   * the form should not have to know that one of them wants an environment
+   * variable and the other a flag — and because a connector added by somebody
+   * who left a box blank must never be the one that can drop a collection.
+   */
+  gitlab: {
+    validate: (_c, sec) => (sec.token ? null : 'A personal access token is required.'),
+    toSpec: (name, c, sec) => {
+      const apiUrl = str(c.apiUrl).trim();
+      /*
+       * The project allowlist is passed through as typed, and it is worth
+       * being precise about what is known: the server's `getEffectiveProjectId`
+       * throws "Access denied" for a project outside the list, which was read
+       * in its source. It was NOT observed against a live GitLab, because the
+       * allowlist changes nothing in `tools/list` — it bites at call time. The
+       * field's help text therefore claims scoping and not a tool count.
+       */
+      const projects = str(c.projects)
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      return {
+        name,
+        transport: 'stdio',
+        command: npxCommand(),
+        args: ['-y', '@zereight/mcp-gitlab'],
+        env: {
+          GITLAB_PERSONAL_ACCESS_TOKEN: sec.token ?? '',
+          GITLAB_READ_ONLY_MODE: allowsWrites(c) ? 'false' : 'true',
+          ...(apiUrl ? { GITLAB_API_URL: apiUrl } : {}),
+          ...(projects.length ? { GITLAB_ALLOWED_PROJECT_IDS: projects.join(',') } : {}),
+        },
+      };
+    },
+  },
+  mongodb: {
+    validate: (_c, sec) =>
+      sec.connectionString?.startsWith('mongodb')
+        ? null
+        : 'A mongodb:// or mongodb+srv:// connection string is required.',
+    toSpec: (name, c, sec) => ({
+      name,
+      transport: 'stdio',
+      command: npxCommand(),
+      args: ['-y', 'mongodb-mcp-server'],
+      /*
+       * The connection string goes in the ENVIRONMENT, and that is the reason
+       * this connector exists in this shape.
+       *
+       * The Postgres recipe above passes its connection string as a positional
+       * argument, which is why `probe` redacts a failing server's command line
+       * and why `maskArg` exists at all — a password in argv is readable from
+       * the process table by anything running as this user. Mongo's server
+       * accepts MDB_MCP_CONNECTION_STRING, so there is nothing to mask.
+       *
+       * Telemetry is off because this is somebody else's database and a
+       * connector should not phone home about it by default.
+       */
+      env: {
+        MDB_MCP_CONNECTION_STRING: sec.connectionString ?? '',
+        MDB_MCP_READ_ONLY: allowsWrites(c) ? 'false' : 'true',
+        MDB_MCP_TELEMETRY: 'disabled',
+      },
+    }),
   },
   airtable: {
     validate: (_c, sec) => (sec.apiKey ? null : 'A personal access token is required.'),
@@ -407,10 +557,14 @@ export class ConnectorManager {
     const problem = recipe.validate?.(config, secrets) ?? null;
     if (problem) return { spec: null, error: problem };
 
-    // The MCP server name the model sees. Stable and human-readable, because it
-    // shows up in every approval card as the thing being asked for.
-    const name = connector.kind;
-    return { spec: recipe.toSpec(name, config, secrets), error: null };
+    // Built through the exported helper rather than by calling `toSpec` here,
+    // so the spec a test inspects is the spec the daemon spawns and the two
+    // cannot drift. The kind is also the MCP server name the model sees:
+    // stable and human-readable, because it shows up in every approval card as
+    // the thing being asked for.
+    const spec = connectorSpec(connector.kind, config, secrets);
+    if (!spec) return { spec: null, error: 'Not configured.' };
+    return { spec, error: null };
   }
 
   /**

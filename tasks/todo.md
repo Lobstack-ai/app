@@ -130,3 +130,205 @@ be.
 The shell has held the daemon's stdout tail all along, and only the boot screen
 read it — a screen that is unreachable once a bootstrap has succeeded. The rail
 can now show it too (`components/DaemonWhy.tsx`).
+
+---
+
+# 2026-09-20 — Connectors (work stream C1)
+
+Every claim below was produced by running the package, not by reading its
+README. The harness is in the session scratchpad: it `npm pack`s the published
+tarball, greps the real dist for the environment variables it reads, then
+spawns the server over stdio and speaks MCP at it.
+
+## The audit
+
+| Connector | Recipe sets | Package reads | Verdict |
+|---|---|---|---|
+| filesystem | (argv path) | — | ok |
+| github | `GITHUB_PERSONAL_ACCESS_TOKEN` | same | ok (package deprecated) |
+| postgres | (argv conn string) | — | ok, see note |
+| slack | `SLACK_BOT_TOKEN`, `SLACK_TEAM_ID` | same | ok (package deprecated) |
+| google | `GOOGLE_CREDENTIALS_JSON` | `GDRIVE_CREDENTIALS_PATH`, `GDRIVE_OAUTH_PATH` | **BROKEN** |
+| linear | `LINEAR_API_KEY` | same | ok |
+| notion | `NOTION_API_KEY` | `NOTION_TOKEN` | **BROKEN** |
+| stripe | `STRIPE_SECRET_KEY` | same | ok |
+| supabase | `SUPABASE_ACCESS_TOKEN` | same | ok |
+| sentry | `SENTRY_ACCESS_TOKEN`, `SENTRY_HOST` | same | ok |
+| airtable | `AIRTABLE_API_KEY` | same | ok |
+
+## Plan
+
+- [x] Notion: pass `NOTION_TOKEN`. Proven on the wire: with `NOTION_API_KEY`
+      the outbound request carries no `Authorization` header at all; with
+      `NOTION_TOKEN` it carries `Bearer …`.
+- [x] Google Drive: retire the catalogue entry. It cannot be fixed by renaming
+      a variable — the archived server needs a credentials file its own
+      interactive `auth` run writes, and refuses to start without one.
+- [x] Add GitLab (`@zereight/mcp-gitlab`): token through the environment,
+      read-only by default, optional self-hosted URL and project allowlist.
+- [x] Add MongoDB (`mongodb-mcp-server`): connection string through the
+      ENVIRONMENT, read-only by default.
+- [x] Test the thing that rotted: assert every recipe's credential lands in
+      `env` under a name its package reads, and never in `args`.
+
+## Review
+
+**Notion has never been authenticated.** The recipe passed the integration
+token as `NOTION_API_KEY`; `@notionhq/notion-mcp-server` reads `NOTION_TOKEN`.
+Watched rather than inferred: pointed at a local sink through `BASE_URL`, the
+request carries `authorization: null` under the old name and
+`Bearer <token>` under the new one.
+
+It survived because of the shape of the failure. The server builds its tools
+from a bundled OpenAPI document, so it needs no credential to start: Test
+spawned it, got 24 tools back, and wrote "Connected. 24 tools." against a green
+row. The comment on `probe` says "a connector that passes here is a connector
+that will work", and for this one it was not true.
+
+**Google Drive never worked at all.** `GOOGLE_CREDENTIALS_JSON` is read by
+nothing; the package wants `GDRIVE_OAUTH_PATH` and `GDRIVE_CREDENTIALS_PATH`,
+the second pointing at a token file only its own interactive sign-in writes. It
+exits before the handshake — "Credentials not found. Please run with 'auth'
+argument first." — so Test has never once succeeded. A working Drive connector
+needs an OAuth sign-in flow this app does not have, against a package npm marks
+deprecated, so the entry is withdrawn rather than patched. The recipe stays so
+an existing row is answered with a sentence instead of "No recipe for connector
+kind google".
+
+**Two added, both run first.** GitLab and MongoDB take their credential through
+the environment and are read-only until somebody types yes — and that default
+removes the tools rather than trusting the server to refuse: GitLab offers 65
+instead of 118, MongoDB 18 instead of 27. MongoDB also takes its connection
+string through the environment, which is the thing the Postgres entry cannot
+do and the reason `maskArg` exists.
+
+**The gap that let it rot is now covered.** `connectorSpec` builds a spec
+without a store or a vault, and the tests assert, for every stdio recipe, that
+the credential lands in `env` under the name that package parses and never in
+`args`. Each fix was reverted and watched fail before being restored.
+
+### For Brandon
+
+A Drive connector is a decision, not a fix: it needs a Google OAuth client
+under the Lobstack brand and Google's verification for the Drive scopes, plus a
+sign-in flow in the app. The browser connector's "pressing Test is the consent
+to do the expensive thing" is the pattern it would follow. Nothing has been
+started on it.
+
+### Not done, and why
+
+Atlassian, Cloudflare, Vercel, Figma and Discord were on the candidate list.
+Each of those ships a hosted, OAuth-authorised server rather than a
+credential-in-environment stdio one, so each belongs to the existing "Any MCP
+server (HTTP)" entry and to the same OAuth question as Drive. Adding a form
+that asks for a token they do not take would be the Notion bug again.
+
+---
+
+# 2026-09-20 — Bots talking, and the brakes (C2), and the browser install (C3)
+
+## C2: what was happening that nobody could see
+
+The dispatcher has worked for a while. Two things it did were invisible.
+
+**A bot asking a colleague was prose.** `ask_teammate` writes
+`**@Ben** could you check this` into the thread and dispatches. That reads
+correctly and it is *all* there was: a name inside a sentence, which a skim
+cannot tell from Ana merely mentioning Ben. Meanwhile a handoff — the rarer,
+quieter path — has carried a `via Ana` chip since the beginning.
+
+**A refused dispatch printed its own asterisks.** `refuse()` wrote
+`**<name> was not called in**\n\n<reason>` into a `system` message, and
+`MessageRow` renders a system message as TEXT. So the one surface built
+specifically so that a brake is not silent was showing `**` to the reader with
+the paragraph break collapsed to a space. The reason itself — one of six, a
+union the daemon has always known — reached the client on a `dispatch.refused`
+event that nothing in `packages/ui` subscribes to, and was then dropped. Nobody
+could count how often the fan-out cap fires, or tell a refusal from any other
+system line.
+
+### What changed
+
+- Migration 7 puts both on the record: `asked_bot_id` on a message, and
+  `refusal_reason` / `refusal_bot_id` on the notice. Three ADD COLUMN and one
+  partial index; no row is rewritten, and a notice written before this simply
+  has no reason on it, which is true.
+- `refuse()` writes the sentence alone. The heading is the client's to draw.
+- `MessageRow` gains `RefusedRow`: the refused bot's own sigil, "X was not
+  called in", and the reason named in the workspace's words — nobody watching
+  a thread knows what `fanout` means, and everybody knows "too many at once".
+- `ask_teammate` records `askedBotId`, and the thread shows `asked Ben`
+  beside the author.
+- The demo fixtures gain the exchange. Every fixture thread was one person and
+  one bot, which is the shape of every other chat app; the thing this product
+  is for had no frame in its own demo.
+
+### Still not done, and it is the useful half of "a view of the refusals"
+
+The reason is now countable — that was the blocker — but nothing counts it.
+A workspace-wide "the brakes fired 12 times this week, mostly fan-out" needs a
+home, and the honest answer is that Spend is the page about what bots cost and
+this belongs beside it. Not built.
+
+## C3: the install runs, and it explained itself badly
+
+Run for real against a scratch data directory with a fake resources directory.
+
+**Proven rather than reasoned about:** `npm install playwright` into the engine
+directory works, and — the claim the whole layout rests on — a bare
+`import 'playwright'` resolves from the INSTALLED server path and does not
+resolve from the bundled one. Asked of Node, not argued from the docs.
+
+**The defect it surfaced.** Chromium could not download here: this sandbox's
+proxy blocks `cdn.playwright.dev`, which is an environment constraint and not
+a lob-bot bug. What the person was told about it was:
+
+    Could not download Chromium:     at ChildProcess._handle.onexit
+    (node:internal/child_process:293:12)
+
+`run()` took the last non-empty line of the output, under a comment saying the
+useful sentence is always at the end. It is not: when the failing tool throws,
+the end is a stack trace. Four lines above that frame, Playwright had printed
+`Download failed: server returned code 403 body 'request blocked: no rule or
+allowlist entry allows host "cdn.playwright.dev"'`.
+
+`failureLine()` now drops frames and npm chatter, strips the ANSI that arrives
+mid-sentence, and takes the FIRST error line rather than the last — the second
+thing this got wrong, because Playwright prints its cause and then summarises
+it, and "Error: Download failure, code=1" is tidy and says nothing. The tail
+kept is 4000 bytes rather than 2000, because at 2000 the traces fit and the
+sentence did not.
+
+Re-run against the same real failure, it now reports the 403 and the host.
+
+## The flow recorder left its daemon running, and the next run paid for it
+
+Found by running `node scripts/record-flows.mjs` for the PR template's own
+checkbox. It failed three times with a thirty-second Playwright timeout on
+
+    <textarea disabled aria-label="Message" placeholder="Sending is paused">
+
+which reads as a product bug and is not one.
+
+`start()` spawns the daemon as `npx tsx src/main.ts` — three processes — and
+returned the npx shim. `stopAll()` SIGKILLed that shim, which does not take the
+tsx launcher or the node that is actually the daemon with it. So EVERY
+recording, successful ones included, left a live daemon on port 8791.
+
+What that did to the next run: `rmSync(DATA_DIR)` removed the directory from
+under the old daemon, which kept its open database handle; `waitFor(/healthz)`
+then answered immediately from that old daemon; and the recording ran against
+the previous session's workspace, whose bot had already spent its monthly
+budget. Four messages in, `blockedReason` disables the composer and the click
+times out.
+
+Two changes, both in the script. `detached: true` puts each child in its own
+process group and `process.kill(-pid)` takes the group. And the run now refuses
+to start when something is already answering on the daemon port, rather than
+silently adopting it — `waitFor` cannot tell ours from anybody else's, and
+twenty-three frames of the wrong workspace committed into docs/ is worse than
+a stop.
+
+Verified: desktop and mobile recorded back to back with no cleanup between
+them, both green, no leftover processes; and with a foreign daemon on 8791 the
+run stops with the sentence naming the port.

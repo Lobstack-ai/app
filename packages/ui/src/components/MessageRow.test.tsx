@@ -1,0 +1,164 @@
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { Bot, Message, Thread } from '@harness/core';
+import { Actions, RuntimeProvider } from '../state/app.js';
+import { Store } from '../state/store.js';
+import { FixtureTransport } from '../client/fixtures.js';
+import { MessageRow } from './MessageRow.js';
+
+/**
+ * Bot-to-bot, where a person can see it.
+ *
+ * TWO THINGS THAT WERE HAPPENING AND WERE NOT VISIBLE
+ *
+ * A bot asking a colleague wrote "**@Ben** could you check this" into the
+ * thread and nothing else. It reads correctly and it is still only prose: a
+ * skim could not tell it from Ana mentioning Ben in a sentence, while a
+ * handoff -- the rarer, quieter path -- had carried a "via Ana" chip from the
+ * beginning.
+ *
+ * And a refused dispatch wrote `**Ben was not called in**\n\n<reason>` into a
+ * `system` message, which this component prints as TEXT. So the one surface
+ * built to stop a brake being silent was showing its own asterisks, with the
+ * paragraph break collapsed to a space. The reason itself -- one of six, a
+ * union the daemon has always known -- reached the client on an event nothing
+ * listened to and was then dropped.
+ */
+
+function bot(id: string, name: string): Bot {
+  return {
+    id,
+    workspaceId: 'ws',
+    name,
+    role: '',
+    systemPrompt: '',
+    profileMd: '',
+    modelPolicy: { primary: 'claude-sonnet-5', light: 'gpt-5.6-luna' },
+    connectorIds: [],
+    skillIds: [],
+    approvalPolicy: 'ask_on_write',
+    budgetUsd: 20,
+    archived: false,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function message(patch: Partial<Message>): Message {
+  return {
+    id: 'msg_1',
+    threadId: 'th_1',
+    authorKind: 'bot',
+    authorId: 'bot_ana',
+    bodyMd: 'hello',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: new Date().toISOString(),
+    ...patch,
+  };
+}
+
+const THREAD: Thread = {
+  id: 'th_1',
+  channelId: 'ch_1',
+  title: 'A thread',
+  runtimeSessionId: null,
+  botId: 'bot_ana',
+  status: 'open',
+  createdAt: new Date().toISOString(),
+  lastActiveAt: new Date().toISOString(),
+};
+
+function render(m: Message): string {
+  const store = new Store();
+  const actions = new Actions(store, new FixtureTransport());
+  store.set({
+    ready: true,
+    status: 'open',
+    bots: [bot('bot_ana', 'Ana'), bot('bot_ben', 'Ben')],
+    view: { kind: 'thread', threadId: THREAD.id },
+  });
+  store.openThreadView({
+    thread: THREAD,
+    messages: [m],
+    runs: [],
+    steps: [],
+    toolCalls: [],
+    approvals: [],
+    artifacts: [],
+  });
+  return renderToStaticMarkup(
+    <RuntimeProvider runtime={{ store, actions, transport: new FixtureTransport() }}>
+      <MessageRow id={m.id} />
+    </RuntimeProvider>,
+  );
+}
+
+describe('one bot addressing another', () => {
+  it('says so beside the author, not only inside the sentence', () => {
+    const html = render(message({ bodyMd: '**@Ben** could you check this', askedBotId: 'bot_ben' }));
+    expect(html).toMatch(/asked Ben/);
+  });
+
+  /* An ordinary message must not grow a chip. The body is not consulted: a bot
+     writing "@Ben" in prose addressed nobody, and that is the whole point of
+     recording the ask as a field. */
+  it('is silent when no colleague was addressed', () => {
+    expect(render(message({ bodyMd: 'I will ask @Ben later' }))).not.toMatch(/asked Ben/);
+  });
+
+  it('keeps naming a handoff separately, because it is a different thing', () => {
+    const html = render(message({ handoffFromBotId: 'bot_ana' }));
+    expect(html).toMatch(/via Ana/);
+  });
+});
+
+describe('a dispatch the workspace refused', () => {
+  const refused = message({
+    id: 'msg_notice',
+    authorKind: 'system',
+    authorId: 'system',
+    bodyMd: 'The bots in this conversation have taken 6 turns between themselves in the last minute.',
+    refusal: { reason: 'cooldown', botId: 'bot_ben' },
+  });
+
+  it('names the bot that did not run, and what kind of stop it was', () => {
+    const html = render(refused);
+    expect(html).toMatch(/Ben was not called in/);
+    // In the workspace's words. Nobody watching a thread knows what `cooldown`
+    // means; everybody knows what "too fast" means.
+    expect(html).toMatch(/too fast/);
+    expect(html).not.toMatch(/cooldown/);
+  });
+
+  it('shows the reason as a sentence, with no markup left in it', () => {
+    const html = render(refused);
+    expect(html).toMatch(/taken 6 turns/);
+    // The asterisks that used to reach the screen.
+    expect(html).not.toMatch(/\*\*/);
+  });
+
+  it('is told apart from any other system line', () => {
+    expect(render(refused)).toMatch(/msg--refused/);
+    const plain = render(
+      message({ authorKind: 'system', authorId: 'system', bodyMd: 'Run cancelled.' }),
+    );
+    expect(plain).toMatch(/msg--system/);
+    expect(plain).not.toMatch(/msg--refused/);
+  });
+
+  /* An older notice, written before the reason was a column, has no refusal on
+     it. It must still render as the system line it was rather than as a
+     half-filled refusal row naming nobody. */
+  it('leaves a notice from before this change as a plain system line', () => {
+    const old = message({
+      authorKind: 'system',
+      authorId: 'system',
+      bodyMd: '**Ben was not called in**',
+    });
+    expect(render(old)).not.toMatch(/msg--refused/);
+  });
+});

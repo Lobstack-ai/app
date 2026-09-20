@@ -336,6 +336,40 @@ CREATE INDEX message_parent_idx ON message(parent_id);
 CREATE INDEX run_thread_bot_idx ON run(thread_id, bot_id);
 `;
 
+/**
+ * WHAT A BOT DID TO ANOTHER BOT, AS A FACT RATHER THAN AS A SENTENCE
+ *
+ * Both of these already happened; neither was written down anywhere a query or
+ * a component could reach.
+ *
+ * `asked_bot_id` — `ask_teammate` posts "**@Ben** could you check this" and
+ * dispatches. The only record that Ana spoke to Ben was Ben's name inside
+ * Ana's prose, which is indistinguishable from Ana merely mentioning him. A
+ * handoff has had `handoff_from_bot_id` and a chip in the thread since the
+ * beginning; the tool the product is named for had nothing.
+ *
+ * `refusal_reason` / `refusal_bot_id` — every dispatcher cap already wrote a
+ * system message into the thread, deliberately, so that a brake engaging does
+ * not look like a broken bot. But the reason existed only as English in a
+ * message body: `self | unattended | depth | fanout | cooldown | unavailable`
+ * was a TypeScript union that reached the client as an event nothing listened
+ * to and was then thrown away. Nobody could count how often the fan-out cap
+ * fires, or tell a refusal from any other system line.
+ *
+ * Three ALTER TABLE ADD COLUMN and one partial index. Nothing is rebuilt,
+ * nothing is dropped, and no existing row is rewritten — an old notice simply
+ * has no reason on it, which is true.
+ */
+const V7 = `
+ALTER TABLE message ADD COLUMN asked_bot_id TEXT REFERENCES bot(id) ON DELETE SET NULL;
+ALTER TABLE message ADD COLUMN refusal_reason TEXT;
+ALTER TABLE message ADD COLUMN refusal_bot_id TEXT REFERENCES bot(id) ON DELETE SET NULL;
+
+-- Partial, because refusals are rare by design: the index is for counting them
+-- across a workspace, and there is no reason for it to carry every message.
+CREATE INDEX message_refusal_idx ON message(refusal_reason) WHERE refusal_reason IS NOT NULL;
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -394,6 +428,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'channel_conversations',
     up: (db) => {
       db.exec(V6);
+    },
+  },
+  {
+    version: 7,
+    name: 'dispatch_on_the_record',
+    up: (db) => {
+      db.exec(V7);
     },
   },
 ];
