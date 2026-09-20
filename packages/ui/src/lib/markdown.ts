@@ -64,12 +64,35 @@ export function renderInline(escaped: string): string {
 interface ListState {
   ordered: boolean;
   items: string[];
+  /**
+   * The number the first item carried, so a list that starts at 3 renders as
+   * 3. Without it every `<ol>` restarts at 1, which is how a list split across
+   * a page break silently renumbers itself.
+   */
+  start: number;
 }
 
 const H = /^(#{1,6})\s+(.*)$/;
 const UL = /^\s*[-*+]\s+(.*)$/;
 const OL = /^\s*(\d+)[.)]\s+(.*)$/;
 const FENCE = /^\s*```(\S*)\s*$/;
+
+/**
+ * Does the list carry on after this run of blank lines?
+ *
+ * Looks past any number of blank lines for the next line with content, and
+ * answers whether it is a marker of the same kind. Same kind matters: a
+ * bulleted list under a numbered one is a new list, not a continuation, and
+ * merging them would renumber somebody's content.
+ */
+function continuesList(lines: string[], from: number, ordered: boolean): boolean {
+  for (let i = from; i < lines.length; i += 1) {
+    const line = lines[i] ?? '';
+    if (line.trim() === '') continue;
+    return ordered ? OL.test(line) : UL.test(line);
+  }
+  return false;
+}
 
 /** Markdown -> HTML string. The caller may set the result as innerHTML. */
 export function renderMarkdown(source: string): string {
@@ -86,8 +109,9 @@ export function renderMarkdown(source: string): string {
   const flushList = (): void => {
     if (!list) return;
     const tag = list.ordered ? 'ol' : 'ul';
+    const attr = list.ordered && list.start !== 1 ? ` start="${list.start}"` : '';
     out.push(
-      `<${tag}>${list.items.map((i) => `<li>${renderInline(i)}</li>`).join('')}</${tag}>`,
+      `<${tag}${attr}>${list.items.map((i) => `<li>${renderInline(i)}</li>`).join('')}</${tag}>`,
     );
     list = null;
   };
@@ -115,7 +139,24 @@ export function renderMarkdown(source: string): string {
     }
 
     if (line.trim() === '') {
-      flushAll();
+      /*
+       * A BLANK LINE DOES NOT NECESSARILY END A LIST.
+       *
+       * This used to call `flushAll()`, and models write spaced lists — a
+       * blank line between every item. So a four-item numbered list closed and
+       * reopened four times, producing four separate <ol> elements of one item
+       * each, and every one of them rendered "1.".
+       *
+       * That is what a bot's answer looked like in the transcript: four
+       * findings, all numbered 1. It reads as the model being unable to count.
+       *
+       * Markdown calls this a loose list and keeps it open. The test is what
+       * comes NEXT: if the following non-blank line continues the same kind of
+       * list, the blank line was spacing; otherwise it was a separator and the
+       * list really is over.
+       */
+      flushPara();
+      if (list && !continuesList(lines, i + 1, list.ordered)) flushList();
       continue;
     }
 
@@ -131,7 +172,7 @@ export function renderMarkdown(source: string): string {
     if (ul) {
       flushPara();
       if (list && list.ordered) flushList();
-      if (!list) list = { ordered: false, items: [] };
+      if (!list) list = { ordered: false, items: [], start: 1 };
       list.items.push(ul[1] ?? '');
       continue;
     }
@@ -140,7 +181,7 @@ export function renderMarkdown(source: string): string {
     if (ol) {
       flushPara();
       if (list && !list.ordered) flushList();
-      if (!list) list = { ordered: true, items: [] };
+      if (!list) list = { ordered: true, items: [], start: Number(ol[1] ?? 1) || 1 };
       list.items.push(ol[2] ?? '');
       continue;
     }

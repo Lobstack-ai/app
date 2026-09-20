@@ -3,7 +3,7 @@ import type { Approval, Run } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById, channelById } from '../state/store.js';
 import { displayChannelName } from '../lib/channel.js';
-import { ApprovalCard } from './ApprovalCard.js';
+import { ApprovalTrail } from './ApprovalTrail.js';
 import { Composer } from './Composer.js';
 import { MessageRow } from './MessageRow.js';
 import { RunCard } from './RunCard.js';
@@ -192,11 +192,7 @@ export function ThreadView(): JSX.Element {
               <div className="thread-block" key={id}>
                 <MessageRow id={id} />
                 {run ? <RunCard run={run} /> : null}
-                {run
-                  ? approvalsForRun(run.id).map((approval) => (
-                      <ApprovalCard key={approval.id} approval={approval} />
-                    ))
-                  : null}
+                {run ? <ApprovalTrail approvals={approvalsForRun(run.id)} /> : null}
               </div>
             );
           })}
