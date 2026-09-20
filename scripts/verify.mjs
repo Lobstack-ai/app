@@ -455,6 +455,43 @@ async function phaseShell() {
     }
     record(`${file} asks for the mock explicitly`, ok, ok ? '' : `missing ${needle}`);
   }
+
+  /*
+   * The microphone usage description, and why it is checked rather than
+   * trusted.
+   *
+   * On macOS a process that calls getUserMedia without
+   * NSMicrophoneUsageDescription is not prompted and is not denied -- TCC
+   * KILLS it, with no error the app can catch and nothing on screen. The
+   * symptom is the whole application vanishing the first time somebody holds
+   * the microphone button, which looks like a crash in the recorder and is
+   * not one.
+   *
+   * There is no Info.plist in the Tauri template, so this file exists only
+   * because voice needs it. Nothing else in the build references it, which
+   * makes it exactly the kind of file that gets tidied away by someone who
+   * cannot see what it is for -- and the cost of that is invisible until it
+   * ships. Hence a check that names the consequence.
+   */
+  let plist = '';
+  try {
+    plist = readFileSync(join(ROOT, 'apps/desktop/src-tauri/Info.plist'), 'utf8');
+  } catch {
+    plist = '';
+  }
+  const asksForMic = /<key>NSMicrophoneUsageDescription<\/key>\s*<string>[^<]{20,}<\/string>/.test(
+    plist,
+  );
+  record(
+    'the microphone is declared, so macOS prompts instead of killing the app',
+    asksForMic,
+    asksForMic ? '' : 'Info.plist is missing NSMicrophoneUsageDescription',
+  );
+  // Tauri merges a plist of this name only when it sits beside the config.
+  record(
+    'and it sits where Tauri will merge it',
+    plist !== '' && existsSync(join(ROOT, 'apps/desktop/src-tauri/tauri.conf.json')),
+  );
 }
 
 async function phasePackaged() {
