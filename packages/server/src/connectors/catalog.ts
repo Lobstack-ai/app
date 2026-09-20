@@ -103,35 +103,32 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     ],
     sampleTools: ['list_channels', 'post_message', 'get_thread_replies', 'search_messages'],
   },
-  {
-    // Labelled "Gmail and Calendar" until someone read the recipe: it runs
-    // @modelcontextprotocol/server-gdrive, which is Drive. Nothing here could
-    // ever have sent an email or made a calendar event, and the four sample
-    // tools named below were invented to match the wrong label. A catalogue
-    // that promises a capability the server does not have is worse than one
-    // that omits it — the user finds out after handing over OAuth credentials.
-    kind: 'google',
-    label: 'Google Drive',
-    blurb: 'Search Drive and read the contents of files.',
-    transport: 'stdio',
-    fields: [
-      {
-        key: 'credentialsJson',
-        label: 'OAuth client credentials (JSON)',
-        placeholder: '{"installed":{"client_id":"..."}}',
-        secret: true,
-        required: true,
-        help:
-          'From a Google Cloud project with the Google Drive API enabled: create an OAuth ' +
-          'client ID of type Desktop app and paste the JSON it hands you.',
-        link: {
-          url: 'https://console.cloud.google.com/apis/credentials',
-          label: 'Google Cloud credentials',
-        },
-      },
-    ],
-    sampleTools: ['search', 'read_file'],
-  },
+  /*
+   * GOOGLE DRIVE IS NOT HERE ANY MORE, AND THAT IS THE FIX.
+   *
+   * It was labelled "Gmail and Calendar" until someone read the recipe and
+   * found it running @modelcontextprotocol/server-gdrive, which is Drive; the
+   * label was corrected then. Running the server shows the entry was wrong in
+   * a second, worse way that a label cannot fix.
+   *
+   * The form asked for OAuth client JSON and the recipe handed it over as
+   * `GOOGLE_CREDENTIALS_JSON`. That variable is read by nothing. The package
+   * reads `GDRIVE_OAUTH_PATH` (a path to that JSON on disk) and
+   * `GDRIVE_CREDENTIALS_PATH` (a path to the TOKEN file its own
+   * `npx ... gdrive auth` run writes after an interactive browser sign-in),
+   * and with no token file it prints "Credentials not found. Please run with
+   * 'auth' argument first." and exits before the MCP handshake. Pressing Test
+   * on this connector has never once succeeded.
+   *
+   * So it cannot be repaired by renaming a variable or writing the JSON to a
+   * file: a working Drive connector needs an OAuth sign-in flow the app does
+   * not have, against a package npm marks deprecated. Both halves of that are
+   * decisions rather than fixes — whose OAuth client, and which Drive scopes
+   * Google will verify it for — so the honest move is to stop offering it.
+   *
+   * The RECIPE stays (see manager.ts) so anyone who already added one is told
+   * what happened instead of "No recipe for connector kind google".
+   */
   {
     kind: 'linear',
     label: 'Linear',
@@ -267,6 +264,108 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['find_issues', 'get_issue_details', 'search_events', 'find_organizations'],
+  },
+  /*
+   * GitLab and MongoDB were added together, and both were run before they were
+   * written down. What was watched, rather than read:
+   *
+   *   - the credential arrives through the environment and the server accepts
+   *     it there (both start and answer `tools/list`);
+   *   - the read-only setting is not decoration. GitLab offers 65 tools with
+   *     GITLAB_READ_ONLY_MODE=true and 118 without — `merge_merge_request`,
+   *     `create_or_update_file`, `push_files` and `create_group` among the
+   *     difference. MongoDB offers 18 with MDB_MCP_READ_ONLY=true and 27
+   *     without, the nine being `insert-many`, `update-many`, `delete-many`,
+   *     `create-collection`, `create-index`, `drop-collection`, `drop-index`,
+   *     `drop-database` and `rename-collection`.
+   *
+   * A read-only default is worth having only when it removes the tools, and
+   * this is how we know it does: a bot cannot be talked into calling a tool it
+   * was never offered.
+   */
+  {
+    kind: 'gitlab',
+    label: 'GitLab',
+    blurb: 'Issues, merge requests, pipelines and repository files.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'token',
+        label: 'Personal access token',
+        placeholder: 'glpat-...',
+        secret: true,
+        required: true,
+        help:
+          'Needs the read_api scope, or api if you allow writes below. It acts as you, across ' +
+          'every project you can see, until you narrow it with the field at the bottom.',
+        link: {
+          url: 'https://gitlab.com/-/user_settings/personal_access_tokens',
+          label: 'Create a GitLab token',
+        },
+      },
+      {
+        key: 'apiUrl',
+        label: 'API URL',
+        placeholder: 'https://gitlab.example.com/api/v4',
+        secret: false,
+        required: false,
+        help: 'Only for self-hosted GitLab. Leave empty for gitlab.com.',
+      },
+      {
+        key: 'projects',
+        label: 'Only these projects',
+        placeholder: '42, my-group/my-repo',
+        secret: false,
+        required: false,
+        help:
+          'Comma separated ids or paths. Left empty the bot reaches every project the token ' +
+          'can, which for a personal token is usually all of them.',
+      },
+      {
+        key: 'writes',
+        label: 'Allow writes',
+        placeholder: 'no',
+        secret: false,
+        required: false,
+        help:
+          'Left empty this connects read-only and the server offers 65 tools instead of 118 — ' +
+          'no merging, no pushing, no creating projects. Type yes to allow those.',
+      },
+    ],
+    sampleTools: ['search_repositories', 'get_merge_request', 'list_issues', 'get_file_contents'],
+  },
+  {
+    kind: 'mongodb',
+    label: 'MongoDB',
+    blurb: 'Query collections, read schemas and explain queries on one cluster.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'connectionString',
+        label: 'Connection string',
+        placeholder: 'mongodb+srv://user:password@cluster.example.mongodb.net/',
+        secret: true,
+        required: true,
+        help:
+          'Give it a database user with only the roles a bot needs — the connection string is ' +
+          'the whole of the permission, and this app cannot narrow it for you.',
+        link: {
+          url: 'https://www.mongodb.com/docs/manual/reference/connection-string/',
+          label: 'Connection string format',
+        },
+      },
+      {
+        key: 'writes',
+        label: 'Allow writes',
+        placeholder: 'no',
+        secret: false,
+        required: false,
+        help:
+          'Left empty this connects read-only and the server offers no insert, update, delete ' +
+          'or drop tool at all. Type yes to allow those.',
+      },
+    ],
+    sampleTools: ['find', 'aggregate', 'list-collections', 'collection-schema'],
   },
   {
     kind: 'airtable',

@@ -244,7 +244,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     role: 'answers from your own documents, and quotes them',
     blurb: 'Searches what you have written and answers only from it.',
     approvalPolicy: 'ask_on_write',
-    connectorKinds: ['notion', 'google', 'filesystem'],
+    connectorKinds: ['notion', 'filesystem'],
     systemPrompt: [
       'You answer questions from the documents you have been given, and only from those.',
       '',
@@ -321,7 +321,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     role: 'turns a transcript into decisions, owners and dates',
     blurb: 'Reads a recording or a transcript and writes down only what was settled.',
     approvalPolicy: 'ask_on_write',
-    connectorKinds: ['filesystem', 'notion', 'google'],
+    connectorKinds: ['filesystem', 'notion'],
     systemPrompt: [
       'You turn a recording or a transcript into something still useful a week later.',
       '',

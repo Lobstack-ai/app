@@ -130,3 +130,95 @@ be.
 The shell has held the daemon's stdout tail all along, and only the boot screen
 read it — a screen that is unreachable once a bootstrap has succeeded. The rail
 can now show it too (`components/DaemonWhy.tsx`).
+
+---
+
+# 2026-09-20 — Connectors (work stream C1)
+
+Every claim below was produced by running the package, not by reading its
+README. The harness is in the session scratchpad: it `npm pack`s the published
+tarball, greps the real dist for the environment variables it reads, then
+spawns the server over stdio and speaks MCP at it.
+
+## The audit
+
+| Connector | Recipe sets | Package reads | Verdict |
+|---|---|---|---|
+| filesystem | (argv path) | — | ok |
+| github | `GITHUB_PERSONAL_ACCESS_TOKEN` | same | ok (package deprecated) |
+| postgres | (argv conn string) | — | ok, see note |
+| slack | `SLACK_BOT_TOKEN`, `SLACK_TEAM_ID` | same | ok (package deprecated) |
+| google | `GOOGLE_CREDENTIALS_JSON` | `GDRIVE_CREDENTIALS_PATH`, `GDRIVE_OAUTH_PATH` | **BROKEN** |
+| linear | `LINEAR_API_KEY` | same | ok |
+| notion | `NOTION_API_KEY` | `NOTION_TOKEN` | **BROKEN** |
+| stripe | `STRIPE_SECRET_KEY` | same | ok |
+| supabase | `SUPABASE_ACCESS_TOKEN` | same | ok |
+| sentry | `SENTRY_ACCESS_TOKEN`, `SENTRY_HOST` | same | ok |
+| airtable | `AIRTABLE_API_KEY` | same | ok |
+
+## Plan
+
+- [x] Notion: pass `NOTION_TOKEN`. Proven on the wire: with `NOTION_API_KEY`
+      the outbound request carries no `Authorization` header at all; with
+      `NOTION_TOKEN` it carries `Bearer …`.
+- [x] Google Drive: retire the catalogue entry. It cannot be fixed by renaming
+      a variable — the archived server needs a credentials file its own
+      interactive `auth` run writes, and refuses to start without one.
+- [x] Add GitLab (`@zereight/mcp-gitlab`): token through the environment,
+      read-only by default, optional self-hosted URL and project allowlist.
+- [x] Add MongoDB (`mongodb-mcp-server`): connection string through the
+      ENVIRONMENT, read-only by default.
+- [x] Test the thing that rotted: assert every recipe's credential lands in
+      `env` under a name its package reads, and never in `args`.
+
+## Review
+
+**Notion has never been authenticated.** The recipe passed the integration
+token as `NOTION_API_KEY`; `@notionhq/notion-mcp-server` reads `NOTION_TOKEN`.
+Watched rather than inferred: pointed at a local sink through `BASE_URL`, the
+request carries `authorization: null` under the old name and
+`Bearer <token>` under the new one.
+
+It survived because of the shape of the failure. The server builds its tools
+from a bundled OpenAPI document, so it needs no credential to start: Test
+spawned it, got 24 tools back, and wrote "Connected. 24 tools." against a green
+row. The comment on `probe` says "a connector that passes here is a connector
+that will work", and for this one it was not true.
+
+**Google Drive never worked at all.** `GOOGLE_CREDENTIALS_JSON` is read by
+nothing; the package wants `GDRIVE_OAUTH_PATH` and `GDRIVE_CREDENTIALS_PATH`,
+the second pointing at a token file only its own interactive sign-in writes. It
+exits before the handshake — "Credentials not found. Please run with 'auth'
+argument first." — so Test has never once succeeded. A working Drive connector
+needs an OAuth sign-in flow this app does not have, against a package npm marks
+deprecated, so the entry is withdrawn rather than patched. The recipe stays so
+an existing row is answered with a sentence instead of "No recipe for connector
+kind google".
+
+**Two added, both run first.** GitLab and MongoDB take their credential through
+the environment and are read-only until somebody types yes — and that default
+removes the tools rather than trusting the server to refuse: GitLab offers 65
+instead of 118, MongoDB 18 instead of 27. MongoDB also takes its connection
+string through the environment, which is the thing the Postgres entry cannot
+do and the reason `maskArg` exists.
+
+**The gap that let it rot is now covered.** `connectorSpec` builds a spec
+without a store or a vault, and the tests assert, for every stdio recipe, that
+the credential lands in `env` under the name that package parses and never in
+`args`. Each fix was reverted and watched fail before being restored.
+
+### For Brandon
+
+A Drive connector is a decision, not a fix: it needs a Google OAuth client
+under the Lobstack brand and Google's verification for the Drive scopes, plus a
+sign-in flow in the app. The browser connector's "pressing Test is the consent
+to do the expensive thing" is the pattern it would follow. Nothing has been
+started on it.
+
+### Not done, and why
+
+Atlassian, Cloudflare, Vercel, Figma and Discord were on the candidate list.
+Each of those ships a hosted, OAuth-authorised server rather than a
+credential-in-environment stdio one, so each belongs to the existing "Any MCP
+server (HTTP)" entry and to the same OAuth question as Drive. Adding a form
+that asks for a token they do not take would be the Notion bug again.

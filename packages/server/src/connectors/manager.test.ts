@@ -146,3 +146,176 @@ describe('the connectors added alongside the brand marks', () => {
     expect(validateConnectorConfig('airtable', {}, { apiKey: 'pat123' })).toBeNull();
   });
 });
+
+/**
+ * Does the credential reach the server, under the name the server reads?
+ *
+ * WHAT WENT WRONG, AND WHY THESE ARE WORTH IT
+ *
+ * The Notion connector passed the integration token as `NOTION_API_KEY` for
+ * as long as it has existed. The server reads `NOTION_TOKEN`. Every request it
+ * made to Notion went out with no Authorization header at all.
+ *
+ * Nothing caught it, and the reason is worth stating because it decides what
+ * these tests assert. The server builds its tool list from a bundled OpenAPI
+ * document, so it needs no credential to start: it started, answered
+ * `tools/list` with 24 tools, and `probe` wrote "Connected. 24 tools." against
+ * a green row. The comment on `probe` says "a connector that passes here is a
+ * connector that will work", and for this one it was not true. The 401 arrived
+ * later, inside somebody's bot run, as a tool error.
+ *
+ * A deep probe cannot close that hole — it would have to call a tool, with a
+ * real credential, against somebody's real account. What can be pinned down
+ * offline is the SPEC: the exact variable name each server parses, checked
+ * against the published package when it was added, and the rule that a secret
+ * travels in the environment and never in argv.
+ *
+ * Every constant below was read out of the package's own dist, and each
+ * server was run to confirm it accepted it.
+ */
+describe('the credential a connector collects reaches the server it runs', () => {
+  /** Recipe -> the environment variable that package's own source reads. */
+  const CREDENTIAL_ENV: Record<string, { secrets: Record<string, string>; env: string }> = {
+    github: { secrets: { token: 'ghp_x' }, env: 'GITHUB_PERSONAL_ACCESS_TOKEN' },
+    slack: { secrets: { botToken: 'xoxb-x' }, env: 'SLACK_BOT_TOKEN' },
+    linear: { secrets: { apiKey: 'lin_api_x' }, env: 'LINEAR_API_KEY' },
+    notion: { secrets: { apiKey: 'ntn_x' }, env: 'NOTION_TOKEN' },
+    stripe: { secrets: { apiKey: 'rk_live_x' }, env: 'STRIPE_SECRET_KEY' },
+    sentry: { secrets: { accessToken: 'sntryu_x' }, env: 'SENTRY_ACCESS_TOKEN' },
+    airtable: { secrets: { apiKey: 'pat_x' }, env: 'AIRTABLE_API_KEY' },
+    gitlab: { secrets: { token: 'glpat_x' }, env: 'GITLAB_PERSONAL_ACCESS_TOKEN' },
+    mongodb: { secrets: { connectionString: 'mongodb://u:p@h/db' }, env: 'MDB_MCP_CONNECTION_STRING' },
+  };
+
+  /** Configuration each of the above needs before `validate` will pass. */
+  const CONFIG: Record<string, Record<string, unknown>> = {
+    slack: { teamId: 'T01234567' },
+  };
+
+  it('puts the secret in the environment under the name the package parses', async () => {
+    vi.resetModules();
+    const { connectorSpec } = await import('./manager.js');
+    for (const [kind, { secrets, env }] of Object.entries(CREDENTIAL_ENV)) {
+      const spec = connectorSpec(kind, CONFIG[kind] ?? {}, secrets);
+      expect(spec, `${kind} produced no spec`).not.toBeNull();
+      const value = Object.values(secrets)[0];
+      expect(spec?.env?.[env], `${kind} does not pass its credential as ${env}`).toBe(value);
+    }
+  });
+
+  /*
+   * A failing stdio server echoes its own command line, and anything running
+   * as this user can read the process table. `probe` redacts for that reason
+   * and `maskArg` exists for the one recipe that cannot avoid it — Postgres,
+   * whose server takes the connection string positionally and is excluded
+   * here for that reason rather than forgotten.
+   */
+  it('never puts a secret in argv', async () => {
+    vi.resetModules();
+    const { connectorSpec } = await import('./manager.js');
+    for (const [kind, { secrets }] of Object.entries(CREDENTIAL_ENV)) {
+      const spec = connectorSpec(kind, CONFIG[kind] ?? {}, secrets);
+      const argv = (spec?.args ?? []).join(' ');
+      for (const value of Object.values(secrets)) {
+        expect(argv, `${kind} leaks its credential into argv`).not.toContain(value);
+      }
+    }
+  });
+
+  /*
+   * Read-only is the default, and it is only worth having because it removes
+   * the tools. Observed when these were added: GitLab offers 65 tools under
+   * GITLAB_READ_ONLY_MODE=true and 118 without; MongoDB offers 18 under
+   * MDB_MCP_READ_ONLY=true and 27 without.
+   */
+  it('connects read-only until somebody types yes', async () => {
+    vi.resetModules();
+    const { connectorSpec } = await import('./manager.js');
+
+    const gitlabRO = connectorSpec('gitlab', {}, { token: 'glpat_x' });
+    expect(gitlabRO?.env?.GITLAB_READ_ONLY_MODE).toBe('true');
+    const mongoRO = connectorSpec('mongodb', {}, { connectionString: 'mongodb://h/db' });
+    expect(mongoRO?.env?.MDB_MCP_READ_ONLY).toBe('true');
+    const supabaseRO = connectorSpec('supabase', { projectRef: 'abcdefghijklmnop' }, { accessToken: 'sbp_x' });
+    expect(supabaseRO?.args).toContain('--read-only');
+
+    // Anything that is not an affirmative stays read-only: a blank box, a "no",
+    // and the answer somebody types when they mean no.
+    for (const writes of ['', 'no', 'nope', 'false', '0']) {
+      expect(connectorSpec('gitlab', { writes }, { token: 'glpat_x' })?.env?.GITLAB_READ_ONLY_MODE).toBe('true');
+      expect(
+        connectorSpec('mongodb', { writes }, { connectionString: 'mongodb://h/db' })?.env?.MDB_MCP_READ_ONLY,
+      ).toBe('true');
+    }
+
+    for (const writes of ['yes', 'YES', 'y', 'true', '1']) {
+      expect(connectorSpec('gitlab', { writes }, { token: 'glpat_x' })?.env?.GITLAB_READ_ONLY_MODE).toBe('false');
+      expect(
+        connectorSpec('mongodb', { writes }, { connectionString: 'mongodb://h/db' })?.env?.MDB_MCP_READ_ONLY,
+      ).toBe('false');
+      expect(
+        connectorSpec('supabase', { projectRef: 'abcdefghijklmnop', writes }, { accessToken: 'sbp_x' })?.args,
+      ).not.toContain('--read-only');
+    }
+  });
+
+  /*
+   * Optional narrowing must stay optional, and must not be sent empty: an
+   * empty GITLAB_API_URL would override the default with nothing, which is the
+   * bug the Sentry recipe's `host` comment already warns about.
+   */
+  it('omits the optional fields rather than sending them empty', async () => {
+    vi.resetModules();
+    const { connectorSpec } = await import('./manager.js');
+    const bare = connectorSpec('gitlab', { apiUrl: '  ', projects: ' , ' }, { token: 'glpat_x' });
+    expect(bare?.env).not.toHaveProperty('GITLAB_API_URL');
+    expect(bare?.env).not.toHaveProperty('GITLAB_ALLOWED_PROJECT_IDS');
+
+    const scoped = connectorSpec(
+      'gitlab',
+      { apiUrl: 'https://gitlab.example.com/api/v4 ', projects: '42, my-group/my-repo ,' },
+      { token: 'glpat_x' },
+    );
+    expect(scoped?.env?.GITLAB_API_URL).toBe('https://gitlab.example.com/api/v4');
+    expect(scoped?.env?.GITLAB_ALLOWED_PROJECT_IDS).toBe('42,my-group/my-repo');
+  });
+});
+
+/**
+ * A withdrawn connector has to say so itself.
+ *
+ * Google Drive is gone from the catalogue because it never worked: the recipe
+ * handed the pasted OAuth JSON over as `GOOGLE_CREDENTIALS_JSON`, which the
+ * server does not read, and the server will not start at all without a token
+ * file that only its own interactive sign-in writes.
+ *
+ * Deleting the recipe along with the entry would have answered an existing row
+ * with "No recipe for connector kind google" — true, and no use to the person
+ * looking at it. So the recipe survives its catalogue entry, and this pins the
+ * two halves of that: it is not offered, and it explains itself.
+ */
+describe('Google Drive, withdrawn', () => {
+  it('is not in the catalogue', async () => {
+    vi.resetModules();
+    const { catalogEntry } = await import('./catalog.js');
+    expect(catalogEntry('google')).toBeUndefined();
+  });
+
+  it('still answers a stored row with a sentence, not a shrug', async () => {
+    vi.resetModules();
+    const { validateConnectorConfig } = await import('./manager.js');
+    const problem = validateConnectorConfig('google', {}, { credentialsJson: '{}' });
+    expect(problem).toMatch(/withdrawn/i);
+    // It has to say what to do. "This does not work" leaves the reader holding
+    // a connector they already added.
+    expect(problem).toMatch(/Remove it/i);
+  });
+
+  it('is not suggested by any bot template', async () => {
+    vi.resetModules();
+    const { BOT_TEMPLATES } = await import('@harness/core');
+    for (const template of BOT_TEMPLATES) {
+      expect(template.connectorKinds, `${template.id} still suggests Google Drive`).not.toContain('google');
+    }
+  });
+});
