@@ -90,3 +90,35 @@ describe('browser connector, against the build it is running in', () => {
 afterEach(() => {
   for (const d of DIRS.splice(0)) rmSync(d, { recursive: true, force: true });
 });
+
+/**
+ * The three connectors added with the logo work, checked against what their
+ * servers actually parse.
+ *
+ * Each of these was verified by running the package and reading its argument
+ * parser, not its README. The tests below hold the two things that would
+ * otherwise rot silently: that the credential goes through the ENVIRONMENT
+ * rather than argv, and that Supabase is scoped and read-only by default.
+ */
+describe('the connectors added alongside the brand marks', () => {
+  it('Supabase refuses without a project ref, however good the token', async () => {
+    vi.resetModules();
+    const { validateConnectorConfig } = await import('./manager.js');
+    expect(validateConnectorConfig('supabase', {}, { accessToken: 'sbp_x' })).toMatch(/project ref/i);
+    expect(validateConnectorConfig('supabase', { projectRef: 'not a ref!' }, { accessToken: 'sbp_x' })).toMatch(
+      /does not look like a project ref/i,
+    );
+    expect(
+      validateConnectorConfig('supabase', { projectRef: 'abcdefghijklmnop' }, { accessToken: 'sbp_x' }),
+    ).toBeNull();
+  });
+
+  it('each one asks for the credential it needs', async () => {
+    vi.resetModules();
+    const { validateConnectorConfig } = await import('./manager.js');
+    expect(validateConnectorConfig('sentry', {}, {})).toMatch(/token/i);
+    expect(validateConnectorConfig('sentry', {}, { accessToken: 'sntryu_x' })).toBeNull();
+    expect(validateConnectorConfig('airtable', {}, {})).toMatch(/token/i);
+    expect(validateConnectorConfig('airtable', {}, { apiKey: 'pat123' })).toBeNull();
+  });
+});

@@ -576,6 +576,22 @@
   color: var(--hue);
 }
 
+/*
+ * A tile holding a real logo is neutral.
+ *
+ * The hue above exists so eleven grey line icons can be told apart. A vendor
+ * mark arrives already told apart — that is what a logo is for — and putting
+ * a tinted panel behind it puts two colour systems in one 32px square: a
+ * green wash under a four-colour Slack mark, with the wash winning.
+ *
+ * So: the surface, a hairline, and nothing else. The logo is the colour.
+ */
+.conn-tile--brand {
+  background: var(--surface-raised, var(--surface-hover));
+  box-shadow: inset 0 0 0 1px var(--border-quiet);
+  color: var(--text);
+}
+
 /* In a tall catalogue row the tile belongs beside the title, not floating in
    the middle of a paragraph it does not describe. */
 .cat > .conn-tile {
@@ -697,8 +713,24 @@
   transition: background var(--dur-fast) var(--ease);
 }
 
-.cat__hit:hover {
-  background: var(--surface-hover);
+/*
+ * NO BACKGROUND ON HOVER.
+ *
+ * The row is the hit target, so the row got a tinted panel behind it — and at
+ * this size that reads as a selected card rather than as a pointer resting on
+ * something. Half the catalogue is tall enough that the tint covers a
+ * paragraph of blurb and a row of tool chips, which is a lot of the screen
+ * changing colour to say "your mouse is here".
+ *
+ * The affordance stays, it is just carried by the title: the one word you are
+ * aiming at goes to full ink. Keyboard focus is unaffected — it still draws a
+ * ring, because a ring is the only thing a keyboard user has.
+ */
+.cat__hit:hover .cat__title {
+  color: var(--text);
+}
+.cat__title {
+  transition: color var(--dur-fast) var(--ease);
 }
 
 .cat__head {
@@ -711,7 +743,9 @@
 .cat__title {
   font-size: var(--t-ui);
   font-weight: var(--w-medium);
-  color: var(--text);
+  /* One step back from full ink, so the hover above has somewhere to go.
+     Still comfortably readable — this is the row's heading, not a hint. */
+  color: var(--text-muted);
 }
 
 .cat__blurb {

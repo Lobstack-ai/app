@@ -213,6 +213,69 @@ const RECIPES: Record<string, Recipe> = {
       env: { STRIPE_SECRET_KEY: s.apiKey ?? '' },
     }),
   },
+  supabase: {
+    validate: (c, sec) => {
+      if (!sec.accessToken) return 'A personal access token is required.';
+      /*
+       * The project ref is required HERE and not by the server.
+       *
+       * `@supabase/mcp-server-supabase` runs happily without `--project-ref`,
+       * and what it gives you then is a bot with reach over every project the
+       * token owns. That is a blast radius somebody discovers after the fact,
+       * so the narrowing is made a condition of adding the connector at all.
+       */
+      const ref = str(c.projectRef).trim();
+      if (!ref) return 'A project ref is required, so this connector reaches one project and not every project you own.';
+      if (!/^[a-z0-9]{16,24}$/i.test(ref)) return 'That does not look like a project ref — it is the id in your project URL.';
+      return null;
+    },
+    toSpec: (name, c, sec) => {
+      /*
+       * Read-only unless the person typed yes.
+       *
+       * The flag is spelled out rather than inferred from a checkbox that does
+       * not exist in this form. Defaulting the other way would mean a bot that
+       * can run a migration because somebody left a field blank.
+       */
+      const writes = /^(y|yes|true|1)$/i.test(str(c.writes).trim());
+      const args = ['-y', '@supabase/mcp-server-supabase', `--project-ref=${str(c.projectRef).trim()}`];
+      if (!writes) args.push('--read-only');
+      return {
+        name,
+        transport: 'stdio',
+        command: npxCommand(),
+        args,
+        env: { SUPABASE_ACCESS_TOKEN: sec.accessToken ?? '' },
+      };
+    },
+  },
+  sentry: {
+    validate: (_c, sec) => (sec.accessToken ? null : 'A user auth token is required.'),
+    toSpec: (name, c, sec) => {
+      const host = str(c.host).trim();
+      return {
+        name,
+        transport: 'stdio',
+        command: npxCommand(),
+        args: ['-y', '@sentry/mcp-server'],
+        env: {
+          SENTRY_ACCESS_TOKEN: sec.accessToken ?? '',
+          // Only when self-hosted. Sent empty it would override the default.
+          ...(host ? { SENTRY_HOST: host } : {}),
+        },
+      };
+    },
+  },
+  airtable: {
+    validate: (_c, sec) => (sec.apiKey ? null : 'A personal access token is required.'),
+    toSpec: (name, _c, sec) => ({
+      name,
+      transport: 'stdio',
+      command: npxCommand(),
+      args: ['-y', 'airtable-mcp-server'],
+      env: { AIRTABLE_API_KEY: sec.apiKey ?? '' },
+    }),
+  },
   browser: {
     validate: (c) => {
       /*

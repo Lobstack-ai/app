@@ -3,29 +3,36 @@ import { Plug } from './Icon.js';
 import { brandMark } from './brandMarks.js';
 
 /**
- * Real vendor marks where we have the right to one, drawn glyphs everywhere else.
+ * Real vendor marks where there is a vendor, drawn glyphs where there is not.
  *
- * This file used to argue against vendor logos entirely, on two grounds. Both
- * were right, and both turned out to be answerable rather than fatal:
+ * THIS FILE USED TO SHIP GREY SILHOUETTES, AND THAT WAS THE BUG.
  *
- *   1. "A trademark is not ours to redraw." Correct -- so nothing here is
- *      redrawn. `brandMarks.ts` is generated from each vendor's own published
- *      mark, used nominatively to say which service a connector reaches.
- *   2. "A row of real logos would look pasted in -- flat colour, several house
- *      styles, several optical weights." Also correct of logos as shipped.
- *      Every mark here is a single monochrome path on a 24x24 grid, rendered
- *      at the same size as the glyphs and inheriting the tile's colour, so the
- *      grid stays one icon system rather than a directory screenshot.
+ * Every mark was flattened to `currentColor` on the argument that a vendor's
+ * own colour "fights the tile and loses legibility at 16px". It reads well as
+ * a rule and it is wrong about how people find things in a list: nobody
+ * recognises Notion by its outline. They recognise Slack because Slack is four
+ * colours, Stripe because Stripe is that purple, Postgres because Postgres is
+ * that blue elephant. Strip the colour and a catalogue of eight services
+ * becomes eight grey shapes you have to read the label to tell apart — which
+ * is the label doing the icon's job.
  *
- * The exception proves the rule: **Slack keeps its glyph**, because Slack asked
- * to be removed from the upstream mark set. A vendor that has actively objected
- * to redistribution is the one whose mark we do not ship, whatever it would
- * look like. Filesystem, browser and the two custom-MCP kinds keep glyphs for
- * the simpler reason that they have no brand to borrow.
+ * Slack was worse than grey: it was absent. The previous source removes any
+ * mark whose owner asks to be removed, Slack is one of those, so the connector
+ * people look for first had a hand-drawn speech bubble standing in for it.
+ * `brandMarks.ts` is generated from `developer-icons` now, which carries it.
  *
- * A glyph, where one is used, says what the connector *does* -- a folder, a
- * cylinder, a card -- in the shared language: 16x16, 1.5px stroke, round caps,
- * `currentColor`.
+ * NOTHING HERE IS REDRAWN OR RECOLOURED. Each mark is the vendor's own,
+ * generated from a published set and used nominatively to say which service a
+ * connector reaches. A freehand approximation of a trademark is both
+ * worse-looking and a licensing question nobody wants to answer.
+ *
+ * WHAT KEEPS A GLYPH, AND WHY THAT IS NOT AN INCONSISTENCY
+ *
+ * Filesystem, browser and the two custom-MCP kinds. None of them is a service
+ * and none of them has a brand to borrow, so a glyph says what the connector
+ * DOES — a folder, a globe, a plug — which is the only true thing available.
+ * Those stay in the shared language: 16x16, 1.5px stroke, round caps,
+ * `currentColor`, so they take the tile's colour the way an icon should.
  */
 
 type Props = SVGProps<SVGSVGElement> & { size?: number };
@@ -57,69 +64,12 @@ const Folder = (p: Props): JSX.Element => (
   </Svg>
 );
 
-/** GitHub: a branch. Not the mark -- the thing the connector is for. */
-const Branch = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <circle cx="4.4" cy="3.6" r="1.7" />
-    <circle cx="4.4" cy="12.4" r="1.7" />
-    <circle cx="11.6" cy="5.4" r="1.7" />
-    <path d="M4.4 5.3v5.4" />
-    <path d="M11.6 7.1c0 2.4-1.9 3.4-4 3.7" />
-  </Svg>
-);
 
-/** Postgres: a database cylinder. */
-const Database = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <ellipse cx="8" cy="3.9" rx="5.2" ry="2.1" />
-    <path d="M2.8 3.9v8.2c0 1.2 2.3 2.1 5.2 2.1s5.2-.9 5.2-2.1V3.9" />
-    <path d="M2.8 8c0 1.2 2.3 2.1 5.2 2.1s5.2-.9 5.2-2.1" />
-  </Svg>
-);
 
-/** Slack: a thread -- a conversation with a reply hanging off it. */
-const Thread = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <path d="M2.2 3.6a1.4 1.4 0 0 1 1.4-1.4h6.4a1.4 1.4 0 0 1 1.4 1.4v3.2a1.4 1.4 0 0 1-1.4 1.4H5.4L2.2 10.6z" />
-    <path d="M8.2 10.6h4.2a1.4 1.4 0 0 1 1.4 1.4v2.2l-2-1.2H9.6" />
-  </Svg>
-);
 
-/** Google Workspace: a document with lines and an envelope corner. */
-const Docs = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <path d="M3.4 2.4h5.4l3.8 3.8v7.4a1 1 0 0 1-1 1H3.4a1 1 0 0 1-1-1V3.4a1 1 0 0 1 1-1z" />
-    <path d="M8.6 2.5v3.6h3.7" />
-    <path d="M5.2 9.4h5.4M5.2 11.7h3.4" />
-  </Svg>
-);
 
-/** Linear: issues in a stack, one of them ticked. */
-const Tracker = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <rect x="2.2" y="2.6" width="11.6" height="10.8" rx="2" />
-    <path d="M5 6.4h6M5 9.6h3.4" />
-    <path d="m9.6 9.7 1.1 1.1 2-2.1" />
-  </Svg>
-);
 
-/** Notion: a page with a nested page inside it. */
-const Pages = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <path d="M5.4 1.9h4.2l3.4 3.4v7.3a1.4 1.4 0 0 1-1.4 1.4H5.4A1.4 1.4 0 0 1 4 12.6V3.3a1.4 1.4 0 0 1 1.4-1.4z" />
-    <path d="M9.4 2v3.4h3.5" />
-    <path d="M1.6 5v7.4a2.2 2.2 0 0 0 2.2 2.2h5.6" opacity="0.55" />
-  </Svg>
-);
 
-/** Stripe: a card with a stripe across it. */
-const Card = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <rect x="1.6" y="3.4" width="12.8" height="9.2" rx="1.8" />
-    <path d="M1.6 6.6h12.8" />
-    <path d="M4.2 10h2.6" />
-  </Svg>
-);
 
 /** Browser: a globe with a viewport around it. */
 const Globe = (p: Props): JSX.Element => (
@@ -148,7 +98,11 @@ const Terminal = (p: Props): JSX.Element => (
 );
 
 /**
- * Kind to glyph.
+ * Kind to glyph, for the four kinds that are not a service.
+ *
+ * The vendor kinds are gone from this table — they have real marks now, and a
+ * drawn stand-in kept beside a real logo is a stand-in somebody will
+ * eventually ship by accident.
  *
  * An unknown kind gets the plug: a connector added by a future build of the
  * daemon, or one from a catalogue we do not ship, still renders as something
@@ -156,13 +110,6 @@ const Terminal = (p: Props): JSX.Element => (
  */
 const BY_KIND: Record<string, (p: Props) => JSX.Element> = {
   filesystem: Folder,
-  github: Branch,
-  postgres: Database,
-  slack: Thread,
-  google: Docs,
-  linear: Tracker,
-  notion: Pages,
-  stripe: Card,
   browser: Globe,
   'http-mcp': Link,
   'stdio-mcp': Terminal,
@@ -175,22 +122,36 @@ export function ConnectorIcon({
 }: Props & { kind: string }): JSX.Element {
   const mark = brandMark(kind);
   if (mark) {
-    // `fill="currentColor"` and not the brand hex: inside a tinted tile the
-    // vendor's own colour fights the tile and loses legibility at 16px. The
-    // shape is what does the recognising; the tile supplies the colour, the
-    // same way it does for a glyph.
+    /*
+     * Each path carries the vendor's own fill, and the ones without a fill
+     * inherit — Vercel's triangle is a single unfilled path and is meant to
+     * take the surrounding ink.
+     *
+     * `fill` on the <svg> is the fallback for those, and `stroke="none"`
+     * matters: this component is used in places that set a stroke for the
+     * glyphs above, and a stroked logo is a logo with a halo round it.
+     */
     return (
       <svg
         width={size}
         height={size}
-        viewBox="0 0 24 24"
+        viewBox={mark.viewBox}
         fill="currentColor"
+        stroke="none"
         role="img"
-        aria-label={mark.title}
+        aria-label={`${kind} logo`}
         focusable="false"
         {...rest}
       >
-        <path d={mark.path} />
+        {mark.paths.map((p, i) => (
+          <path
+            key={i}
+            d={p.d}
+            {...(p.fill ? { fill: p.fill } : {})}
+            {...(p.fillRule ? { fillRule: p.fillRule as 'evenodd' | 'nonzero' } : {})}
+            {...(p.clipRule ? { clipRule: p.clipRule as 'evenodd' | 'nonzero' } : {})}
+          />
+        ))}
       </svg>
     );
   }
@@ -199,12 +160,19 @@ export function ConnectorIcon({
 }
 
 /**
- * The tinted tile a connector wears in the catalogue and in lists.
+ * The icon in its tile, as the catalogue and the drawer show it.
  *
- * The hue is picked from the same ten-colour palette the bots use, keyed by
- * the connector kind rather than by an id -- so Postgres is the same colour in
- * the catalogue, in the installed list and in a bot's connector checklist, and
- * it is that colour in every workspace.
+ * THE TINT IS FOR GLYPHS, NOT FOR LOGOS.
+ *
+ * Every tile used to carry a hand-assigned hue, which was right when every
+ * icon was a monochrome glyph: the colour was the only thing distinguishing
+ * one row from the next. Now that the vendor marks arrive in the vendor's own
+ * colours, a tinted panel behind them is two colour systems in one 32px
+ * square — a green Slack tile with a four-colour Slack mark on it, fighting.
+ *
+ * So a branded kind gets a neutral tile and lets the mark supply the colour,
+ * and a glyph kind keeps its hue, because a plug and a folder still need
+ * telling apart at a glance.
  */
 export function ConnectorTile({
   kind,
@@ -213,37 +181,31 @@ export function ConnectorTile({
   kind: string;
   size?: number;
 }): JSX.Element {
+  const branded = Boolean(brandMark(kind));
   return (
     <span
-      className="conn-tile"
+      className={`conn-tile${branded ? ' conn-tile--brand' : ''}`}
       style={{
         width: size,
         height: size,
-        ['--hue' as string]: `var(--bot-${tintFor(kind)})`,
+        ...(branded ? {} : { ['--hue' as string]: `var(--bot-${tintFor(kind)})` }),
       }}
       aria-hidden="true"
     >
-      <ConnectorIcon kind={kind} size={Math.round(size * 0.52)} />
+      <ConnectorIcon kind={kind} size={Math.round(size * 0.56)} />
     </span>
   );
 }
 
 /**
- * A stable tint per kind.
+ * A stable tint per kind, for the kinds that still use a glyph.
  *
- * Hand-assigned rather than hashed, because these are the eleven kinds we
- * ship and hashing produced two adjacent blues in the catalogue grid. Anything
- * not listed falls back to the hash so a new kind still gets a colour.
+ * Hand-assigned rather than hashed, because hashing produced two adjacent
+ * blues in the catalogue grid. Anything not listed falls back to the hash so a
+ * new kind still gets a colour.
  */
 const TINT: Record<string, number> = {
   filesystem: 3,
-  github: 2,
-  postgres: 6,
-  slack: 7,
-  google: 10,
-  linear: 5,
-  notion: 1,
-  stripe: 9,
   browser: 8,
   'http-mcp': 4,
   'stdio-mcp': 1,
