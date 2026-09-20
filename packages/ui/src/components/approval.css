@@ -323,3 +323,60 @@
     max-height: 240px;
   }
 }
+
+/* ── The decided trail ──────────────────────────────────────────────
+   A run's already-answered approvals, folded into one line.
+
+   Deliberately the quietest thing in the transcript: it is a receipt, not an
+   event. The type matches `.apr--resolved` rows it hides, and the caret and
+   spacing match `.run__line` directly above it so the two disclosures on a
+   block read as one mechanism rather than two inventions. */
+.aprtrail {
+  margin-top: var(--s-2);
+  max-width: var(--measure);
+}
+
+.aprtrail__line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  width: 100%;
+  padding: 2px 0;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  text-align: left;
+  border-radius: var(--r-sm);
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.aprtrail__line:hover {
+  color: var(--text-muted);
+}
+
+.aprtrail__caret {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  color: var(--text-faint);
+}
+
+.aprtrail__summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Indented under the line that opened it, so an opened trail is visibly a
+   child of its summary rather than a second flat stack. */
+.aprtrail__body {
+  padding-left: calc(12px + var(--s-1));
+}
+
+/* The first resolved row inside an open trail sits directly under the line;
+   its own top margin would double the gap. */
+.aprtrail__body > .apr--resolved:first-child {
+  margin-top: var(--s-1);
+}
