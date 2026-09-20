@@ -247,7 +247,16 @@ const TIER_MAP: Record<string, ModelDescriptor['tier']> = {
   standard: 'balanced',
   premium: 'balanced',
   flagship: 'heavy',
+  /*
+   * The Gateway's own router reports `tier: 'router'`, which is not a tier —
+   * it reaches all of them. `balanced` is the honest middle to sort it under,
+   * and `router: true` below is what the UI actually reads.
+   */
+  router: 'balanced',
 };
+
+/** The Gateway marks its router with this tier, and nothing else uses it. */
+const ROUTER_TIER = 'router';
 
 /**
  * The Gateway's published rates, fetched once per runtime.
@@ -967,10 +976,18 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
             const known = MODEL_CATALOG.find((c) => c.id === m.id);
             const input = m.price_per_mtok?.input;
             const output = m.price_per_mtok?.output;
+            /*
+             * The router comes through this merge like any other entry, which
+             * is the point: the Gateway decides what it serves, and until it
+             * started listing its router the product could not offer one. The
+             * local catalogue has no entry for it and must not invent a price.
+             */
+            const isRouter = m.tier === ROUTER_TIER;
             return {
               id: m.id,
               name: m.label ?? known?.name ?? m.id,
               tier: TIER_MAP[m.tier ?? ''] ?? known?.tier ?? 'balanced',
+              ...(isRouter ? { router: true as const } : {}),
               // The Gateway's price wins over ours for the same model. When
               // the two disagree it is our copy that is stale, and ours is the
               // one the user is reading.

@@ -948,6 +948,25 @@ export class BrowserSession {
       );
     }
 
+    /*
+     * No browser on disk.
+     *
+     * Playwright's own message is `Executable doesn't exist at <path>` followed
+     * by an ASCII box telling the reader to run `npx playwright install`. That
+     * is advice for a developer at a terminal, and this string is read by a
+     * language model inside a desktop app where there is no terminal and the
+     * install would go to the wrong place anyway. Left unhandled it fell
+     * through to `Failed while ${what}: …` and the model would retry, because
+     * nothing in the sentence says retrying cannot work.
+     */
+    if (/Executable doesn't exist|playwright install|Please run the following command/i.test(message)) {
+      return (
+        `No browser is installed for this app to drive, so ${what} could not start. This is ` +
+        `not something retrying will fix and it is not a problem with the page or the ` +
+        `address -- the browser engine itself is missing from this installation.`
+      );
+    }
+
     return `Failed while ${what}: ${firstLine}`;
   }
 }
