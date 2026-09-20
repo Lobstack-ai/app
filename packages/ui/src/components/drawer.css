@@ -496,3 +496,82 @@
   flex-direction: column;
   gap: var(--s-4);
 }
+
+/* ---------------------------------------------------------------- */
+/* Training: a sub-heading, and the notes list                       */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Training holds three blocks under one heading, so it needs a second level.
+ * Quieter than .sect-title and not uppercase: the section heading is the one
+ * that has to be found while scrolling, and two competing small-caps labels in
+ * a 400px column read as two sections rather than one with parts.
+ */
+.sub-title {
+  margin: var(--s-6) 0 var(--s-3);
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
+  line-height: var(--lh-tight);
+  color: var(--text);
+}
+
+.drawer__section > .drawer__prose + .sub-title,
+.drawer__section > .sect-title + .sub-title {
+  margin-top: 0;
+}
+
+/* Each line is one standing instruction, so it gets a row of its own and a way
+   to be struck out. */
+.notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.note {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  font-size: var(--t-ui);
+  line-height: var(--lh-body);
+}
+
+.note:hover {
+  background: var(--surface-hover);
+}
+
+.note__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Hidden until the row is hovered or the button is focused: a column of close
+   crosses beside a list of facts reads as a list of errors. Keyboard users
+   never lose it, because :focus-visible brings it back. */
+.note__drop {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.note:hover .note__drop,
+.note__drop:focus-visible {
+  opacity: 1;
+}
+
+.note__drop:hover {
+  background: var(--danger-quiet);
+  color: var(--danger);
+}

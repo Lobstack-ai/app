@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL_POLICY } from '@harness/core';
+import { botTemplate, DEFAULT_MODEL_POLICY, SEED_TEMPLATE_IDS } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import { log } from './logger.js';
@@ -6,71 +6,34 @@ import { log } from './logger.js';
 /**
  * First-run content.
  *
- * A workspace with no bots is a dead end, so a fresh database gets three that
+ * A workspace with no bots is a dead end, so a fresh database gets a few that
  * demonstrate the shape of the product without pretending to be configured.
  * Each one is deliberately generic: the user renames them, and none of them
  * carries a brand.
+ *
+ * WHY THERE IS NO LIST OF BOTS IN THIS FILE
+ *
+ * There used to be, and the create screen had a different one. The two drifted
+ * -- the daemon seeded "Triage" while the client offered "Inbox triage" with a
+ * different prompt -- and a user who created a bot ended up looking at four
+ * bots that read as one list of fixed roles with two entries duplicated. Both
+ * now read `BOT_TEMPLATES` in `@harness/core`, and `SEED_TEMPLATE_IDS` says
+ * which of them a new workspace starts with and argues for that choice.
  *
  * They start with no connectors, so nothing here can reach outside the machine
  * until the user attaches one.
  */
 
-interface SeedBot {
-  name: string;
-  role: string;
-  systemPrompt: string;
-  approvalPolicy: 'ask_always' | 'ask_on_write' | 'auto';
-}
-
-const SEED_BOTS: SeedBot[] = [
-  {
-    name: 'Triage',
-    role: 'reads what came in and tells you what needs you',
-    approvalPolicy: 'ask_on_write',
-    systemPrompt: [
-      'You sort incoming work. Given a mailbox, a channel, an issue tracker or a pile of',
-      'notes, you separate what genuinely needs a person from what does not, and you say',
-      'which is which in one short list.',
-      '',
-      'Lead with what is urgent. For each item give one line of why it matters and one',
-      'line of what you would do about it. Say plainly when something can be ignored --',
-      'that is the most useful thing you produce.',
-    ].join('\n'),
-  },
-  {
-    name: 'Research',
-    role: 'looks things up and comes back with an answer, not a reading list',
-    approvalPolicy: 'ask_on_write',
-    systemPrompt: [
-      'You answer questions that need looking up. Go and find out rather than reasoning',
-      'from what you already believe, and say where each fact came from.',
-      '',
-      'Answer the question first, then show the evidence. Where sources disagree, say so',
-      'and say which you find more credible and why. Where you could not find out, say',
-      'that too instead of filling the gap.',
-    ].join('\n'),
-  },
-  {
-    name: 'Ops',
-    role: 'runs the recurring work you would rather not remember',
-    approvalPolicy: 'ask_always',
-    systemPrompt: [
-      'You handle repeated operational work: checks, reports, cleanups, the small jobs',
-      'that happen on a schedule.',
-      '',
-      'Be conservative. You are often running while nobody is watching, so prefer',
-      'stopping and reporting over guessing. When a run differs from the last one, say',
-      'what changed. When something looks wrong, do not fix it silently -- say what you',
-      'found and what you would do.',
-    ].join('\n'),
-  },
-];
-
 export function seedIfEmpty(store: Store, bus: EventBus): boolean {
   if (store.bots.list({ includeArchived: true }).length > 0) return false;
 
   store.tx(() => {
-    for (const seed of SEED_BOTS) {
+    for (const id of SEED_TEMPLATE_IDS) {
+      // Throw rather than skip: a seed id with no template is a mistake in
+      // core, and a workspace quietly starting with two bots instead of three
+      // is the kind of thing nobody notices for a release.
+      const seed = botTemplate(id);
+      if (!seed) throw new Error(`seed template not found: ${id}`);
       const bot = store.bots.create({
         name: seed.name,
         role: seed.role,
@@ -105,7 +68,7 @@ export function seedIfEmpty(store: Store, bus: EventBus): boolean {
 
   for (const bot of store.bots.list()) bus.emit('bot.updated', { bot });
   bus.emit('presence.updated', { presence: store.presence() });
-  log().info('seed', 'created starter bots and #general', { bots: SEED_BOTS.length });
+  log().info('seed', 'created starter bots and #general', { bots: SEED_TEMPLATE_IDS.length });
   return true;
 }
 

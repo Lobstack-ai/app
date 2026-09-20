@@ -902,6 +902,38 @@ describe('protocol errors', () => {
     const channels = h.store.channels.list().filter((ch) => ch.memberBotIds.includes(bot.id));
     expect(channels.some((ch) => ch.kind === 'dm')).toBe(true);
   });
+
+  /*
+   * `skillIds` was declared on the method, accepted by the repo, and dropped
+   * by the handler, so a bot created with skills ticked came back with none.
+   * It failed silently in the one direction nobody checks: creation succeeded,
+   * the bot existed, and the skill was simply not there.
+   */
+  it('keeps the skills a bot was created with', async () => {
+    const { skill } = await h.call<{ skill: { id: Id } }>('skill.add', {
+      text: [
+        '---',
+        'name: close-the-books',
+        'description: Use at month end when the ledger needs reconciling.',
+        '---',
+        '',
+        '# Closing the books',
+        '',
+        'Reconcile before you report.',
+      ].join('\n'),
+    });
+
+    const bot = await h.call<{ id: Id; skillIds: Id[] }>('bot.create', {
+      name: 'Ledger',
+      role: 'closes the books',
+      systemPrompt: 'You close the books.',
+      skillIds: [skill.id],
+    });
+
+    expect(bot.skillIds).toEqual([skill.id]);
+    // And in the database, not just in the value that came back.
+    expect(h.store.bots.require(bot.id).skillIds).toEqual([skill.id]);
+  });
 });
 
 describe('spend', () => {

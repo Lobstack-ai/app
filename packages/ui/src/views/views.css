@@ -1120,6 +1120,74 @@
 /* First bot: the calmest screen in the product                      */
 /* ---------------------------------------------------------------- */
 
+/*
+ * The two ways in, side by side and the same size.
+ *
+ * Equal weight is the whole point: the blank path was previously reachable
+ * only by opening a template and deleting its contents, and users concluded
+ * the product had four fixed roles. A card of the same size, listed first,
+ * with a border rather than a fill, says the two are alternatives rather than
+ * a default and an escape hatch. Neither is styled as primary -- a filled
+ * button beside an outlined one would just move the problem.
+ */
+.paths {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-3);
+  margin-bottom: var(--s-8);
+}
+
+.path {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: var(--s-5);
+  border-radius: var(--r-lg);
+  box-shadow: inset 0 0 0 1px var(--border);
+  text-align: left;
+  transition:
+    background var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.path:hover {
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.path__name {
+  font-size: var(--t-lg);
+  font-weight: var(--w-medium);
+  letter-spacing: -0.012em;
+}
+
+.path__blurb {
+  flex: 1;
+  font-size: var(--t-ui);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+}
+
+.path__go {
+  margin-top: var(--s-2);
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--accent-key);
+}
+
+/* The row that gets you back out of the catalogue or the form. Above the
+   content, because it is the undo for the choice that produced it. */
+.first__back {
+  align-items: center;
+  margin-bottom: var(--s-6);
+}
+
+.first__back .hint {
+  margin-top: 0;
+}
+
+
 .suggests {
   display: flex;
   flex-direction: column;
@@ -1444,6 +1512,12 @@
   .first__body .suggests {
     margin-left: 0;
     margin-right: 0;
+  }
+
+  /* Two cards in a 320px column leave no room for the sentence that makes
+     each one a real choice, which is the one thing they cannot lose. */
+  .paths {
+    grid-template-columns: 1fr;
   }
 }
 

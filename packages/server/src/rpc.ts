@@ -230,6 +230,10 @@ export const handlers: HandlerMap = {
       systemPrompt: p.systemPrompt ?? '',
       ...(p.approvalPolicy ? { approvalPolicy: p.approvalPolicy } : {}),
       ...(p.connectorIds ? { connectorIds: p.connectorIds } : {}),
+      // `skillIds` was declared on the method and accepted by the repo but
+      // dropped here, so a bot created with skills ticked came back with none
+      // and the user had to re-tick them in the drawer to find out.
+      ...(p.skillIds ? { skillIds: p.skillIds } : {}),
     });
     // Every bot gets a DM immediately, so the rail is never a dead end.
     deps.store.channels.dmFor(bot.id, bot.name);
