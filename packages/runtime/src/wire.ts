@@ -241,3 +241,44 @@ export function describeError(err: unknown): string {
   if (err instanceof Error) return err.message;
   return typeof err === 'string' ? err : JSON.stringify(err);
 }
+
+/**
+ * How long a control-plane call may take before we call the engine unreachable.
+ *
+ * WHY THIS EXISTS AT ALL
+ *
+ * `auth()` and `models()` sit on the critical path of a provider switch: the
+ * Settings button stays on "Switching…" until both have answered. Neither had a
+ * deadline, so both inherited whatever the OS decided — which on a host that
+ * accepts the connection and then says nothing (a corporate proxy, a captive
+ * network, a firewall that blackholes rather than resets) is minutes, or never.
+ * Switching to the Gateway on such a network was a spinner with no error, no
+ * timeout and nothing to click.
+ *
+ * Twelve seconds is chosen against the failure, not the success: these are two
+ * small JSON GETs, and an engine healthy enough to run a model answers them in
+ * well under a second. Anything past twelve is not slow, it is not coming.
+ *
+ * DELIBERATELY NOT ON THE COMPLETIONS CALL. A model legitimately takes minutes
+ * to stream a long answer, and a deadline there would sever real work midway.
+ * The rule is: bounded when a human is waiting on a yes/no, unbounded when the
+ * thing being waited on is the product doing its job.
+ *
+ * Here rather than in either adapter because it is true of any engine reached
+ * over HTTP, which is this file's whole admission test.
+ */
+export const CONTROL_TIMEOUT_MS = 12_000;
+
+/**
+ * An abort signal for one control-plane call, or `undefined` where the runtime
+ * has no `AbortSignal.timeout`.
+ *
+ * Node has had it since 17.3 and the app ships its own Node, so the fallback is
+ * for anyone embedding this package somewhere older. Losing the deadline is a
+ * regression to the old behaviour, which is bad but survivable; throwing on a
+ * missing global would take the adapter out entirely, which is not.
+ */
+export function controlSignal(): AbortSignal | undefined {
+  const timeout = (AbortSignal as { timeout?: (ms: number) => AbortSignal }).timeout;
+  return typeof timeout === 'function' ? timeout(CONTROL_TIMEOUT_MS) : undefined;
+}

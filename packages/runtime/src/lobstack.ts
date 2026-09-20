@@ -45,6 +45,7 @@ import { join } from 'node:path';
 
 import { McpPool } from './mcp.js';
 import {
+  controlSignal,
   describeError,
   freshState,
   kindFor,
@@ -139,6 +140,7 @@ async function fetchKeepingAuth(
   }
   throw new Error(`too many redirects from ${url}`);
 }
+
 
 /** `lobstack.ai` and `www.lobstack.ai` are the same site; anything else is not. */
 function hostsShareSite(a: string, b: string): boolean {
@@ -861,6 +863,7 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
   async function listModels(): Promise<Response> {
     return fetchKeepingAuth(f, `${baseUrl}/api/gateway/v1/models`, {
       method: 'GET',
+      signal: controlSignal(),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'x-lobstack-client': opts.clientName ?? DEFAULT_CLIENT_NAME,
@@ -898,6 +901,7 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
   async function probeCredential(): Promise<Response> {
     return fetchKeepingAuth(f, `${baseUrl}/api/v1/usage?range=7d`, {
       method: 'GET',
+      signal: controlSignal(),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'x-lobstack-client': opts.clientName ?? DEFAULT_CLIENT_NAME,

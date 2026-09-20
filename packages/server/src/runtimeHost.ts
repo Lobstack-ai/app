@@ -100,9 +100,29 @@ export class RuntimeHost implements AgentRuntime {
    * Replace the engine.
    *
    * `beforeSwap` is where the caller closes live sessions and clears persisted
-   * session ids — it runs after the old engine has been told to stop and before
-   * the new one is started, which is the only window in which neither can hand
-   * out a session id that will shortly be meaningless.
+   * session ids, and it runs FIRST — before the outgoing engine is stopped.
+   *
+   * IT USED TO RUN SECOND, AND THAT IS WHAT BROKE SWITCHING TO THE GATEWAY.
+   *
+   * The original order stopped the old engine and then closed its sessions,
+   * justified by wanting a window in which neither engine could mint a session
+   * id. The window was real; the price was that every `session.close()` in
+   * `beforeSwap` was then talking to an engine that had already been torn down.
+   * For Copilot that is not an abstraction — `stop()` kills the CLI child
+   * process, so each close went out over a dead pipe. A rejection there is
+   * caught and shrugged off, but an EventEmitter that errors asynchronously
+   * after its process is gone is not a rejection: it is an `uncaughtException`,
+   * and this daemon's handler for that calls `shutdown()`. The user clicked
+   * "Lobstack Gateway", the daemon exited, the window's socket dropped to
+   * "Reconnecting…", and the request behind the button was never answered — so
+   * the button said "Switching…" until the window was closed.
+   *
+   * Releasing first costs nothing. `provider.set` has already refused the swap
+   * if any run was in flight, and `this.current` still points at the outgoing
+   * engine, so there is nothing running that could ask it for a new session
+   * between the release and the stop. The ids are cleared in the same callback,
+   * so the thing the old order was protecting — no thread left holding an id
+   * the next engine cannot honour — still holds.
    *
    * Returns the new engine's `AuthStatus` so the caller can answer the RPC with
    * the truth rather than with optimism: a swap that succeeded mechanically and
@@ -110,6 +130,23 @@ export class RuntimeHost implements AgentRuntime {
    */
   async swap(next: AgentRuntime, beforeSwap?: () => Promise<void>): Promise<AuthStatus> {
     const previous = this.current;
+
+    /*
+     * Let go of the sessions while the engine that owns them is still alive.
+     *
+     * A throw here must not strand the user on the old engine either: the
+     * sessions are being abandoned whichever way this goes, and the caller has
+     * already established that nothing is running. Log it and carry on to the
+     * stop, which is what actually reclaims the resources.
+     */
+    if (beforeSwap) {
+      await beforeSwap().catch((err) => {
+        log().warn('runtime', 'releasing the previous engine\'s sessions did not finish cleanly', {
+          engine: previous.engine,
+          err,
+        });
+      });
+    }
 
     // A stop that throws must not prevent the swap. The old engine is being
     // discarded either way, and refusing to move because a dying runtime
@@ -120,8 +157,6 @@ export class RuntimeHost implements AgentRuntime {
         err,
       });
     });
-
-    if (beforeSwap) await beforeSwap();
 
     this.current = next;
 

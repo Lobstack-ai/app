@@ -310,7 +310,15 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   );
 
   let shuttingDown = false;
-  const shutdown = async (signal: string): Promise<void> => {
+  /**
+   * `code` is how the shell tells a crash from a quit, and it used to be told
+   * neither: every path through here exited 0, including the one reached from
+   * `uncaughtException`. So a daemon that died mid-provider-swap looked, from
+   * the Tauri side, exactly like a daemon that had been asked to stop — which
+   * is why the window could only say "Reconnecting…" and never "it crashed, and
+   * here is what it said on the way out".
+   */
+  const shutdown = async (signal: string, code = 0): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
     ready = false;
@@ -320,7 +328,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     // Every workspace, not the active one: they have all been running.
     await workspaces.shutdown();
     await runtime.stop().catch(() => undefined);
-    process.exit(0);
+    process.exit(code);
   };
 
   process.on('SIGINT', () => void shutdown('SIGINT'));
@@ -335,7 +343,11 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    */
   process.on('uncaughtException', (err) => {
     log().error('daemon', 'uncaught exception', { err });
-    void shutdown('uncaughtException');
+    // Non-zero, deliberately. A Node process that has thrown past every handler
+    // is not one to keep serving from, but the shell must be able to say so
+    // rather than reporting a clean stop -- the log tail it shows is only
+    // reached when it knows the exit was a crash.
+    void shutdown('uncaughtException', 1);
   });
   process.on('unhandledRejection', (reason) => {
     log().error('daemon', 'unhandled rejection', { reason });
