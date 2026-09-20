@@ -432,3 +432,64 @@ rather than that the call returned.
 ## Not done, and stated as not done
 
 Voice is the other half of what Brandon asked for and is not in this change.
+
+# Voice: speak to a bot, transcribed on this machine
+
+Brandon's scope, settled up front: push-to-talk that transcribes to text in the
+composer, on-device, with the model downloaded on demand. Not text-to-speech,
+not a live duplex call. The transcript lands in the textarea to be read and
+edited — it is never sent automatically.
+
+## What is actually in the way (checked, not assumed)
+
+- **No `Info.plist` exists in this repo at all.** Tauri 2's `bundle.macOS.infoPlist`
+  is a *path* to a plist to merge, and Tauri also picks up an `Info.plist` beside
+  `tauri.conf.json`. Microphone capture on macOS needs
+  `NSMicrophoneUsageDescription` or the app is killed on first `getUserMedia`,
+  so the file has to be created.
+- **The CSP is not the blocker for capture.** `media-src` governs `<audio src>`,
+  not `getUserMedia`; I had this wrong earlier. The CSP line that matters is
+  `connect-src 'self' ws://127.0.0.1:8787 ws://localhost:8787`, which is why a
+  model download cannot happen in the webview and must happen in the daemon.
+- **Every model host is blocked from this environment.** Measured:
+  `huggingface.co` 000, `cdn.jsdelivr.net` 000, `alphacephei.com` 000;
+  `registry.npmjs.org` 200. So no engine choice makes the download succeed here.
+  That is a property of this sandbox, not of the design, and it means the
+  happy path cannot be exercised from here by any route.
+
+## The engine, chosen on product merits rather than sandbox convenience
+
+Since nothing downloads here whatever I pick, the choice is made on what is
+right for a packaged desktop app:
+
+- `@huggingface/transformers` + `onnxruntime-node` — pure JS with prebuilt
+  native ORT binaries from npm, no C++ toolchain on the user's machine, and the
+  same runtime nex already measured. **Chosen.**
+- `nodejs-whisper` — builds whisper.cpp on the user's machine; needs cmake and
+  a compiler. Unacceptable for a shipped installer.
+- `smart-whisper` — prebuilt, but narrower platform coverage.
+- `vosk` — own model format, weaker than Whisper, and its host is blocked too.
+
+## Shape
+
+Same bargain as the browser connector, and for the same reason: most people
+will never turn this on, and trebling the installer for a feature most people
+skip is a bad trade. So the model is fetched the first time it is needed, into
+the data directory rather than the resource directory — `resourceDir()` is
+read-only on Windows and writing into it breaks the code signature on macOS.
+
+`voiceState()` returns a tri-state the way `engineState()` does, the install
+reports progress, and a failure says what failed rather than "could not
+transcribe".
+
+## What can and cannot be proven from here
+
+Provable, and therefore tested: capture and the push-to-talk states, the audio
+reaching the daemon, the installer's directory layout, atomic rename, checksum
+rejection, refusal to run two installs at once, the not-installed sentence, the
+transcript landing in the textarea, and that nothing is ever auto-sent.
+
+Not provable from here: a real model downloading and transcribing real speech.
+The network blocks it. This is the same position the browser connector was in —
+where the blocked download is exactly what exposed the failure-reporting bug —
+and it will be stated as unverified rather than claimed.
