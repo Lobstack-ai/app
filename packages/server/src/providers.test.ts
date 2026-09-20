@@ -15,7 +15,7 @@ import { RuntimeHost } from './runtimeHost.js';
 import { openFileVault } from './vault.js';
 import { seedIfEmpty } from './seed.js';
 import { loadConfig } from './config.js';
-import { readProviderSettings } from './providers.js';
+import { DEFAULT_LOBSTACK_BASE_URL, readProviderSettings } from './providers.js';
 
 /**
  * Choosing an engine, driven through the protocol.
@@ -256,5 +256,76 @@ describe('a launch flag outranks the stored setting', () => {
     // --engine=mock, and one of them quietly switching to a paid engine is the
     // failure that costs money rather than time.
     await expect(h.call('provider.set', { engine: 'lobstack' })).rejects.toThrow(/launch flag/i);
+  });
+});
+
+describe('the Gateway base URL accepts what people actually paste', () => {
+  beforeEach(async () => {
+    h = await makeHarness();
+  });
+
+  /*
+   * The real bug, from a real install. `provider.json` on the author's own
+   * machine held "https://www.lobstack.ai/api/gateway/v1" — the string our
+   * docs hand you for an OpenAI SDK's `baseURL` — and the adapter appends its
+   * own path to it, so every credential check went to
+   * .../api/gateway/v1/api/v1/usage and came back 404. The UI reported "Could
+   * not reach the Lobstack Gateway", which points anywhere but at the field.
+   */
+  it('strips the API path the docs hand out for an SDK', async () => {
+    const res = await h.call<{ provider: { lobstack: { baseUrl: string } } }>('provider.set', {
+      engine: 'lobstack',
+      apiKey: 'lsk_live_x',
+      baseUrl: 'https://www.lobstack.ai/api/gateway/v1',
+    });
+    expect(res.provider.lobstack.baseUrl).toBe('https://www.lobstack.ai');
+  });
+
+  it.each([
+    ['https://www.lobstack.ai/api/gateway/v1/', 'https://www.lobstack.ai'],
+    ['https://www.lobstack.ai/api/gateway', 'https://www.lobstack.ai'],
+    ['https://www.lobstack.ai/api/v1', 'https://www.lobstack.ai'],
+    ['https://www.lobstack.ai/v1', 'https://www.lobstack.ai'],
+    ['https://www.lobstack.ai', 'https://www.lobstack.ai'],
+    ['  https://www.lobstack.ai//  ', 'https://www.lobstack.ai'],
+  ])('%s -> %s', async (input, expected) => {
+    const res = await h.call<{ provider: { lobstack: { baseUrl: string } } }>('provider.set', {
+      engine: 'lobstack',
+      apiKey: 'lsk_live_x',
+      baseUrl: input,
+    });
+    expect(res.provider.lobstack.baseUrl).toBe(expected);
+  });
+
+  /*
+   * A self-hosted Gateway behind a path prefix is a real deployment, not a
+   * mistake. Only the suffixes this product itself publishes are treated as
+   * noise; everything else in the path survives.
+   */
+  it('keeps a genuine path prefix on a self-hosted Gateway', async () => {
+    const res = await h.call<{ provider: { lobstack: { baseUrl: string } } }>('provider.set', {
+      engine: 'lobstack',
+      apiKey: 'lsk_live_x',
+      baseUrl: 'https://gw.example.com/lobstack',
+    });
+    expect(res.provider.lobstack.baseUrl).toBe('https://gw.example.com/lobstack');
+  });
+
+  it('strips our suffix from a self-hosted host too', async () => {
+    const res = await h.call<{ provider: { lobstack: { baseUrl: string } } }>('provider.set', {
+      engine: 'lobstack',
+      apiKey: 'lsk_live_x',
+      baseUrl: 'https://gw.example.com/lobstack/api/gateway/v1',
+    });
+    expect(res.provider.lobstack.baseUrl).toBe('https://gw.example.com/lobstack');
+  });
+
+  it('falls back to the shipped default rather than storing something unusable', async () => {
+    const res = await h.call<{ provider: { lobstack: { baseUrl: string } } }>('provider.set', {
+      engine: 'lobstack',
+      apiKey: 'lsk_live_x',
+      baseUrl: 'not a url',
+    });
+    expect(res.provider.lobstack.baseUrl).toBe(DEFAULT_LOBSTACK_BASE_URL);
   });
 });

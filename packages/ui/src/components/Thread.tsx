@@ -111,8 +111,27 @@ export function ThreadView(): JSX.Element {
     );
   }
 
-  const bot = botById(state, thread.botId);
   const channel = channelById(state, thread.channelId);
+  /*
+   * WHOSE NAME BELONGS AT THE TOP OF A CHANNEL THREAD.
+   *
+   * `thread.botId` is the bot a thread was OPENED for, which in a DM is the
+   * whole point and in a channel is close to meaningless — a channel thread is
+   * opened against whichever bot happened to be first, and any of them can
+   * answer once somebody @s one. So a brand new thread in #source-leads showed
+   * "Triage" in the header beside a composer reading "@ to pick a bot", which
+   * is the header contradicting the field directly below it. It looked stuck,
+   * and it was reported as stuck.
+   *
+   * A DM keeps its bot always: there is exactly one, and it is who you are
+   * talking to before you have said anything. A channel thread earns the chip
+   * once the thread has actually started, and until then the channel's own name
+   * carries the header on its own.
+   */
+  const started = state.messageIds.length > 0;
+  const bot = channel && channel.kind !== 'dm' && !started
+    ? undefined
+    : botById(state, thread.botId);
   // The daemon titles a thread from its first exchange, so a fresh one has no
   // title at all until then. An empty <h1> reads as a broken header.
   const title = thread.title.trim();

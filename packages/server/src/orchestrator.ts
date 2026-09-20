@@ -16,6 +16,7 @@ import {
   type RuntimeEvent,
   type RuntimeSession,
   type Run,
+  type RunStatus,
   type Thread,
 } from '@harness/core';
 import type { Store } from '@harness/store';
@@ -111,6 +112,18 @@ interface ActiveRun {
   settle: (err?: Error) => void;
   /** Steps opened but not yet completed, keyed by the runtime's tool call id. */
   openToolSteps: Map<string, { stepId: Id; toolCallId: Id; startedAt: number }>;
+  /**
+   * The question this run put to a person, if it put one.
+   *
+   * A run that ends on `ask_human` produces no assistant text — the tool's own
+   * description tells the model to end its turn — so the run's message arrives
+   * empty and the completion path stamped it `_No reply._`. Read in a thread
+   * that has a question sitting in it, that sentence says the opposite of what
+   * happened: the bot did reply, with a question, and the reader took it to
+   * mean their own answer had been missed. The question is kept here so the
+   * completion path can say what actually occurred.
+   */
+  askedHuman: string | null;
   /** Whether a human is expected to be watching. Drives unattended denial. */
   unattended: boolean;
   /** How many bots this task has already been through. See `handoff`. */
@@ -236,6 +249,37 @@ export const MAX_TRIGGER_DEPTH = 3;
  * so in words a model can act on.
  */
 export const MAX_DISPATCHES_PER_RUN = 3;
+
+
+/**
+ * What a run's own message says when the model produced no text.
+ *
+ * Exported and pure because it is policy, not plumbing, and because the case
+ * it exists for cannot be reached through the mock engine: the mock always
+ * emits a sentence, so the empty-body branch never runs in the harness. A test
+ * driven through the mock passed identically with this logic and without it,
+ * which is worse than no test. This is the decision itself, tested directly.
+ *
+ * THE CASE THAT WAS WRONG
+ *
+ * `ask_human` tells the model to end its turn, so a run that asks a question
+ * produces no assistant text and its message arrives empty. Every empty
+ * message was stamped `_No reply._` — printed, in a thread that now contains a
+ * question the bot has just asked, directly above that question. Read back it
+ * says the PERSON did not answer, which is both untrue and impossible: they
+ * had not been given the chance yet. It was reported exactly that way: "Bot
+ * asked me a question and immediately said I didn't reply so stopped task."
+ */
+export function completionBody(
+  status: RunStatus,
+  error: string | null | undefined,
+  askedHuman: string | null,
+): string {
+  if (status === 'cancelled') return '_Stopped._';
+  if (status === 'failed') return `_Could not finish: ${error ?? 'unknown error'}_`;
+  if (askedHuman) return '_Waiting on your answer — reply in this thread to carry on._';
+  return '_No reply._';
+}
 
 export class Orchestrator {
   /**
@@ -370,6 +414,7 @@ export class Orchestrator {
       done,
       settle,
       openToolSteps: new Map(),
+      askedHuman: null,
       unattended: input.unattended ?? false,
       handoffDepth: input.handoffDepth ?? 0,
       messageDepth,
@@ -877,6 +922,9 @@ export class Orchestrator {
       runId: active.runId,
       runMessageId: active.messageId,
       messageDepth: active.messageDepth,
+      noteAskedHuman: (question: string) => {
+        active.askedHuman = question;
+      },
       startHandoffRun: (h) =>
         this.handoff({
           ...h,
@@ -1494,12 +1542,16 @@ export class Orchestrator {
 
     const message = this.store.messages.get(active.messageId);
     if (message && !message.bodyMd.trim()) {
-      const body =
-        status === 'cancelled'
-          ? '_Stopped._'
-          : status === 'failed'
-            ? `_Could not finish: ${error ?? 'unknown error'}_`
-            : '_No reply._';
+      /*
+       * A run that asked a person something is not a run with nothing to say.
+       *
+       * `ask_human` tells the model to end its turn, so there is no assistant
+       * text and this message arrives empty. Stamping it `_No reply._` told
+       * the reader their answer had been missed — directly above the question
+       * they had not been given a chance to answer yet. The run carries the
+       * question now, so the turn reads as what it was.
+       */
+      const body = completionBody(status, error, active.askedHuman);
       const updated = this.store.messages.setBody(active.messageId, body);
       this.bus.emit('message.updated', { message: updated });
     }

@@ -107,6 +107,59 @@ export const DEFAULT_LOBSTACK_BASE_URL = 'https://www.lobstack.ai';
  * the workaround is a safety net rather than the load path.
  */
 
+/**
+ * The Gateway's HOST, from whatever a person actually pasted.
+ *
+ * THE 404 THIS EXISTS TO PREVENT
+ *
+ * The adapter builds its calls as `${baseUrl}/api/v1/usage` and
+ * `${baseUrl}/api/gateway/v1/models`, so this field has to hold an origin. But
+ * "the Lobstack Gateway base URL" already means something else everywhere
+ * else: it is `https://www.lobstack.ai/api/gateway/v1`, because that is the
+ * string our own docs tell you to put in an OpenAI SDK's `baseURL`. Somebody
+ * who has just wired up the SDK pastes exactly that, and gets
+ *
+ *     https://www.lobstack.ai/api/gateway/v1/api/v1/usage  ->  404
+ *
+ * which surfaces as "Could not reach the Lobstack Gateway to check the key:
+ * HTTP 404" — a message that points at the network or at us being down, and
+ * not at the one field that is wrong. It happened to the person who wrote the
+ * docs, which is about as clear a signal as a design gets.
+ *
+ * So the field accepts either. A trailing API path that this product publishes
+ * is stripped; anything else in the path is kept, because a self-hosted
+ * Gateway behind a prefix (`https://gw.example.com/lobstack`) is a real
+ * deployment and not a mistake. Only the suffixes we ourselves hand out are
+ * treated as noise — this does not go guessing at arbitrary paths.
+ */
+const GATEWAY_PATH_SUFFIXES = ['/api/gateway/v1', '/api/gateway', '/api/v1', '/v1'];
+
+export function normaliseGatewayBaseUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    // Not a URL at all. Returning '' hands the caller the shipped default,
+    // which is a working Gateway — better than a stored string that cannot
+    // produce a request.
+    return '';
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
+
+  let path = url.pathname.replace(/\/+$/, '');
+  for (const suffix of GATEWAY_PATH_SUFFIXES) {
+    if (path.toLowerCase().endsWith(suffix)) {
+      path = path.slice(0, -suffix.length);
+      break;
+    }
+  }
+
+  return `${url.origin}${path}`.replace(/\/+$/, '');
+}
+
 export function defaultProviderSettings(): ProviderSettings {
   return {
     engine: 'copilot',
@@ -198,7 +251,11 @@ function sanitise(raw: unknown): ProviderSettings {
 
   const lob = r.lobstack as Record<string, unknown> | undefined;
   if (lob && typeof lob.baseUrl === 'string' && lob.baseUrl.trim()) {
-    base.lobstack.baseUrl = lob.baseUrl.trim().replace(/\/+$/, '');
+    // Normalised on the way IN as well as on the way out, so a settings file
+    // written by an older build — or by hand — is repaired the first time it
+    // is read rather than continuing to 404 until somebody edits the field.
+    const cleaned = normaliseGatewayBaseUrl(lob.baseUrl);
+    if (cleaned) base.lobstack.baseUrl = cleaned;
   }
 
   const byok = r.byok as Record<string, unknown> | undefined;

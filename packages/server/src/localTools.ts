@@ -46,6 +46,16 @@ export interface LocalToolContext {
    * See `MAX_TRIGGER_DEPTH` in the orchestrator for what counts it.
    */
   messageDepth: number;
+  /**
+   * Tell the run it has put a question to a person.
+   *
+   * Without this the run ends with an empty message — `ask_human` tells the
+   * model to end its turn, so no assistant text is produced — and the
+   * completion path labels that `_No reply._`, which reads as an accusation
+   * that the PERSON did not answer, sitting directly above a question they
+   * have not been given the chance to answer yet.
+   */
+  noteAskedHuman?: (question: string) => void;
   /** Start a run on another bot. Injected to avoid a cycle with the orchestrator. */
   startHandoffRun: (input: {
     toBotId: Id;
@@ -448,9 +458,11 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         triggerDepth: ctx.messageDepth,
       });
       ctx.bus.emit('message.created', { message });
+      // So the run does not end up labelled "No reply".
+      ctx.noteAskedHuman?.(question);
       ctx.bus.emit('notice', {
         level: 'info',
-        message: `${ctx.bot.name} asked a question in this thread.`,
+        message: `${ctx.bot.name} needs an answer in this thread.`,
       });
       return {
         ok: true,
