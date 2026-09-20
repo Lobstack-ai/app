@@ -300,3 +300,35 @@ kept is 4000 bytes rather than 2000, because at 2000 the traces fit and the
 sentence did not.
 
 Re-run against the same real failure, it now reports the 403 and the host.
+
+## The flow recorder left its daemon running, and the next run paid for it
+
+Found by running `node scripts/record-flows.mjs` for the PR template's own
+checkbox. It failed three times with a thirty-second Playwright timeout on
+
+    <textarea disabled aria-label="Message" placeholder="Sending is paused">
+
+which reads as a product bug and is not one.
+
+`start()` spawns the daemon as `npx tsx src/main.ts` — three processes — and
+returned the npx shim. `stopAll()` SIGKILLed that shim, which does not take the
+tsx launcher or the node that is actually the daemon with it. So EVERY
+recording, successful ones included, left a live daemon on port 8791.
+
+What that did to the next run: `rmSync(DATA_DIR)` removed the directory from
+under the old daemon, which kept its open database handle; `waitFor(/healthz)`
+then answered immediately from that old daemon; and the recording ran against
+the previous session's workspace, whose bot had already spent its monthly
+budget. Four messages in, `blockedReason` disables the composer and the click
+times out.
+
+Two changes, both in the script. `detached: true` puts each child in its own
+process group and `process.kill(-pid)` takes the group. And the run now refuses
+to start when something is already answering on the daemon port, rather than
+silently adopting it — `waitFor` cannot tell ours from anybody else's, and
+twenty-three frames of the wrong workspace committed into docs/ is worse than
+a stop.
+
+Verified: desktop and mobile recorded back to back with no cleanup between
+them, both green, no leftover processes; and with a foreign daemon on 8791 the
+run stops with the sentence naming the port.
