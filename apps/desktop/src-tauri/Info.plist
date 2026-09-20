@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  macOS Info.plist additions, merged into the one Tauri generates.
+
+  WHY THIS FILE EXISTS AT ALL
+
+  There was no Info.plist in this repository. Tauri v2 generates one, and it
+  also merges anything in a file of this name sitting beside tauri.conf.json —
+  which is the documented hook, and the reason `bundle.macOS.infoPlist` (a PATH
+  to a plist, not a dictionary) is not set in the config.
+
+  WHY IT IS NEEDED NOW
+
+  Holding the microphone button calls getUserMedia. On macOS, a process that
+  asks for the microphone without NSMicrophoneUsageDescription is not shown a
+  permission dialog and is not denied: it is KILLED by TCC, immediately, with
+  no message the app can catch and nothing in the window to explain it. The
+  first symptom is the whole application vanishing the first time somebody
+  tries to speak to a bot.
+
+  The string is shown to the person verbatim inside the system dialog, so it
+  says what actually happens to the recording rather than "for voice
+  features". The honest part is the second sentence, and it is the reason
+  somebody would say yes.
+-->
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Lob Bot uses the microphone only while you hold the microphone button, to turn what you say into text you can edit before sending. The recording is transcribed on this Mac and is never uploaded.</string>
+</dict>
+</plist>
