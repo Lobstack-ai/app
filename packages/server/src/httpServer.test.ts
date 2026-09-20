@@ -127,3 +127,94 @@ describe('serving attachment content', () => {
     expect((await fetch(`${base}/attachments/${HASH}`)).status).toBe(404);
   });
 });
+
+/**
+ * Serving the speech model over HTTP.
+ *
+ * The model is fetched by the daemon and read by the WEBVIEW, which is where
+ * transcription runs — the audio is already there, and the browser build of
+ * transformers.js needs no native module. The webview cannot reach
+ * huggingface.co (`connect-src 'self' ws://127.0.0.1:8787`), so the daemon
+ * serves what it fetched from the origin the client is already on.
+ *
+ * This route differs from `/attachments/<sha256>` in the one way that matters
+ * to its security: an attachment is named by a hash, so the pattern IS the
+ * guard, while a model file is named by its own relative path and no pattern
+ * both admits `onnx/…` and excludes `../../harness.db`. The guard is an
+ * allow-list, and these tests check that the route reaches it un-decoded
+ * tricks and all.
+ */
+describe('serving the speech model', () => {
+  async function serveVoice(read: (path: string) => Buffer | null): Promise<string> {
+    const server = createHttpServer({ version: 'test', isReady: () => true, readVoiceFile: read });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    servers.push({ close: () => server.close() });
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  }
+
+  it('serves a file the reader allows', async () => {
+    const base = await serveVoice((p) =>
+      p === 'config.json' ? Buffer.from('{"ok":true}') : null,
+    );
+    const res = await fetch(`${base}/voice/config.json`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('{"ok":true}');
+  });
+
+  /*
+   * The one content type that has to be exactly right. Chrome's
+   * `WebAssembly.instantiateStreaming` rejects anything that is not
+   * `application/wasm` outright — served as octet-stream the model loads by a
+   * slower path or not at all, and the symptom is far from the cause.
+   */
+  it('serves wasm as application/wasm, because streaming compilation demands it', async () => {
+    const base = await serveVoice(() => Buffer.from([0x00, 0x61, 0x73, 0x6d]));
+    const res = await fetch(`${base}/voice/onnx/runtime.wasm`);
+    expect(res.headers.get('content-type')).toBe('application/wasm');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
+  it('serves a nested model path, which is the ordinary case', async () => {
+    const base = await serveVoice((p) =>
+      p === 'onnx/encoder_model_quantized.onnx' ? Buffer.from('onnx') : null,
+    );
+    expect((await fetch(`${base}/voice/onnx/encoder_model_quantized.onnx`)).status).toBe(200);
+  });
+
+  /*
+   * Percent-encoded traversal. The route decodes BEFORE it consults the
+   * reader: an allow-list compared against a raw path would let `%2e%2e%2f`
+   * through untouched, because the string it compares would not contain `..`
+   * at all and the filesystem would decode it later.
+   */
+  it('decodes the path before the allow-list sees it', async () => {
+    const asked: string[] = [];
+    const base = await serveVoice((p) => {
+      asked.push(p);
+      return null;
+    });
+
+    await fetch(`${base}/voice/%2e%2e%2fharness.db`);
+    expect(asked).toContain('../harness.db');
+  });
+
+  it('404s anything the reader refuses', async () => {
+    const base = await serveVoice(() => null);
+    for (const bad of ['../harness.db', 'harness.db', '%2e%2e%2f%2e%2e%2fharness.db']) {
+      expect((await fetch(`${base}/voice/${bad}`)).status, `${bad} was served`).toBe(404);
+    }
+  });
+
+  it('refuses a method that is not a read', async () => {
+    const base = await serveVoice(() => Buffer.from('x'));
+    expect((await fetch(`${base}/voice/config.json`, { method: 'POST' })).status).toBe(405);
+  });
+
+  it('is absent rather than broken when no model has been fetched', async () => {
+    const server = createHttpServer({ version: 'test', isReady: () => true });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    servers.push({ close: () => server.close() });
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    expect((await fetch(`${base}/voice/config.json`)).status).toBe(404);
+  });
+});

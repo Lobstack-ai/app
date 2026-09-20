@@ -8,6 +8,8 @@ import {
   VoiceInstallFailed,
   downloadBytes,
   installVoiceModel,
+  isModelFile,
+  readModelFile,
   voiceState,
 } from './model.js';
 
@@ -218,5 +220,82 @@ describe('fetching it', () => {
     for (const f of MODEL_FILES) {
       expect(() => statSync(join(dir, `${f.path}.${process.pid}.part`))).toThrow();
     }
+  });
+});
+
+/**
+ * What may be read back out, and what may not.
+ *
+ * This is the half that differs from attachments and the half worth attacking.
+ * An attachment is addressed by a hash, so a well-formed request cannot name
+ * anything but content we stored — the guard is a character class and that is
+ * genuinely enough. A model file is addressed by its own relative path,
+ * `onnx/encoder_model_quantized.onnx`, and no character class both admits a
+ * slash and excludes `../../harness.db`.
+ *
+ * So the guard is an allow-list compared whole. These tests exist to prove it
+ * is the allow-list doing the work and not the filesystem happening not to
+ * have the file: each hostile path below is checked against a directory where
+ * the thing it is reaching for really exists.
+ */
+describe('reading a model file back', () => {
+  it('returns a file that is on the list', () => {
+    const dir = workspace();
+    const [first] = MODEL_FILES;
+    place(dir, first!.path, 8);
+    expect(readModelFile(first!.path, dir)?.byteLength).toBe(8);
+  });
+
+  it('refuses a path that is not on the list, even when the file is really there', () => {
+    const dir = workspace();
+    // The thing an escape would be reaching for, genuinely present.
+    writeFileSync(join(dir, 'harness.db'), 'the workspace database');
+    mkdirSync(join(dir, 'onnx'), { recursive: true });
+    writeFileSync(join(dir, 'onnx', 'notes.txt'), 'not part of the model');
+
+    for (const bad of [
+      '../harness.db',
+      '../../harness.db',
+      'onnx/../../harness.db',
+      './harness.db',
+      'harness.db',
+      'onnx/notes.txt',
+      '',
+      '/etc/passwd',
+      'onnx/encoder_model_quantized.onnx/../../harness.db',
+    ]) {
+      expect(readModelFile(bad, dir), `${bad} was served`).toBeNull();
+    }
+  });
+
+  /*
+   * A path that only DIFFERS from an allowed one by case or a trailing dot is
+   * still not that path. Windows would resolve several of these to the same
+   * file; the allow-list does not care, which is the point of comparing whole
+   * strings rather than normalising and hoping.
+   */
+  it('is exact, not approximate', () => {
+    const dir = workspace();
+    const [first] = MODEL_FILES;
+    place(dir, first!.path, 8);
+    for (const near of [
+      first!.path.toUpperCase(),
+      `${first!.path} `,
+      `./${first!.path}`,
+      `/${first!.path}`,
+      first!.path.replace('/', '//'),
+    ]) {
+      expect(readModelFile(near, dir), `${near} was served`).toBeNull();
+    }
+  });
+
+  it('says nothing is there when the model has not been fetched', () => {
+    const [first] = MODEL_FILES;
+    expect(readModelFile(first!.path, workspace())).toBeNull();
+  });
+
+  it('agrees with the list it was built from', () => {
+    for (const f of MODEL_FILES) expect(isModelFile(f.path)).toBe(true);
+    expect(isModelFile('onnx/decoder_model.onnx')).toBe(false);
   });
 });

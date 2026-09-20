@@ -42,7 +42,47 @@ export interface HttpServerOptions {
    * needs no CSP change — `img-src 'self'` already covers it.
    */
   readAttachment?: (sha256: string) => Buffer | null;
+  /**
+   * Read a speech-model file by its repository-relative path, for
+   * `GET /voice/<path>`.
+   *
+   * WHY THE MODEL IS SERVED RATHER THAN FETCHED BY THE CLIENT DIRECTLY
+   *
+   * Transcription runs in the webview, because that is where the audio already
+   * is and because the browser build of transformers.js needs no native module
+   * — `onnxruntime-web` is one 13.6 MiB `.wasm`, against 288 MiB for
+   * `onnxruntime-node` plus a postinstall that fetches a CUDA provider useless
+   * on a CPU-only machine.
+   *
+   * But the webview cannot reach huggingface.co: the app's CSP is
+   * `connect-src 'self' ws://127.0.0.1:8787`, and widening it to a third-party
+   * host to download forty megabytes of model would be a poor trade for a
+   * desktop app that is otherwise entirely local. The daemon has the network
+   * access and the disk; it fetches the model once and serves it from the
+   * origin the client is already on. No CSP change, and the bytes never leave
+   * the machine.
+   */
+  readVoiceFile?: (path: string) => Buffer | null;
 }
+
+/**
+ * Content types for the speech model, by extension.
+ *
+ * Unlike an attachment — which is served as `application/octet-stream` because
+ * its type is whatever a browser guessed when somebody picked the file — these
+ * are ours. The set of servable paths is a fixed allow-list in
+ * `voice/model.ts`, so nothing a caller supplies chooses a type here.
+ *
+ * `.wasm` has to be right and is the reason this table exists at all:
+ * `WebAssembly.instantiateStreaming` refuses anything that is not
+ * `application/wasm`, and falls back to a slower path or fails outright.
+ */
+const VOICE_MIME: Record<string, string> = {
+  '.wasm': 'application/wasm',
+  '.onnx': 'application/octet-stream',
+  '.json': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+};
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -121,6 +161,55 @@ export function createHttpServer(opts: HttpServerOptions): Server {
         'x-content-type-options': 'nosniff',
         'content-disposition': 'inline',
         // Content-addressed, so the bytes behind this URL can never change.
+        'cache-control': 'private, max-age=31536000, immutable',
+      });
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      res.end(data);
+      return;
+    }
+
+    /*
+     * Speech-model files, addressed by their own path.
+     *
+     * Before the `uiRoot` check for the same reason attachments are: this is
+     * the daemon's content, not the client's, and an API-only daemon that has
+     * fetched a model should still hand it over.
+     *
+     * The guard is the allow-list in `voice/model.ts` rather than a pattern.
+     * A model file is named by a relative path — `onnx/encoder_model_…` — so
+     * there is no character class that both admits a slash and excludes
+     * `../../harness.db`, and a prefix check has to stay correct as the code
+     * around it moves. Ten string equalities do not.
+     */
+    if (url.pathname.startsWith('/voice/')) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        json(res, 405, { error: 'Method not allowed.' });
+        return;
+      }
+      // Decoded before it is matched: an allow-list compared against a raw
+      // path would be walked straight past by `%2e%2e%2f`.
+      let path: string;
+      try {
+        path = decodeURIComponent(url.pathname.slice('/voice/'.length));
+      } catch {
+        json(res, 404, { error: 'No such model file.' });
+        return;
+      }
+      const data = opts.readVoiceFile?.(path) ?? null;
+      if (!data) {
+        json(res, 404, { error: 'No such model file.' });
+        return;
+      }
+      const dot = path.lastIndexOf('.');
+      res.writeHead(200, {
+        'content-type': VOICE_MIME[path.slice(dot)] ?? 'application/octet-stream',
+        'content-length': String(data.byteLength),
+        'x-content-type-options': 'nosniff',
+        // Pinned by size to a named revision, and re-fetched under a new name
+        // if that ever changes, so the bytes behind this URL do not move.
         'cache-control': 'private, max-age=31536000, immutable',
       });
       if (req.method === 'HEAD') {

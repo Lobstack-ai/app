@@ -5,6 +5,7 @@ import { createLogger, log, setLogger } from './logger.js';
 import { createHttpServer } from './httpServer.js';
 import { attachNotifier, buildNotifier } from './notify.js';
 import { read as readAttachment } from './attachments.js';
+import { readModelFile } from './voice/model.js';
 import type { RpcDeps } from './rpc.js';
 import { startWsServer } from './wsServer.js';
 import { openFileVault } from './vault.js';
@@ -275,6 +276,13 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     // Resolved per request against the ACTIVE workspace, like every other
     // getter on `deps`: this server outlives a workspace switch.
     readAttachment: (sha256) => readAttachment(workspaces.active().dir, sha256),
+    /*
+     * NOT per workspace. The speech model is a property of this machine, like
+     * the browser engine beside it — it is tens of megabytes, it says nothing
+     * about any conversation, and re-fetching it for each workspace would be
+     * forty megabytes to learn the same English.
+     */
+    readVoiceFile: (path) => readModelFile(path),
   });
 
   const server = await startWsServer({

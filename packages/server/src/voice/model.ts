@@ -1,4 +1,12 @@
-import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import {
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { join } from 'node:path';
@@ -83,6 +91,25 @@ export const MODEL_FILES: readonly ModelFile[] = [
 /** Total bytes to fetch, so a person can be told before rather than after. */
 export function downloadBytes(files: readonly ModelFile[] = MODEL_FILES): number {
   return files.reduce((n, f) => n + f.bytes, 0);
+}
+
+/**
+ * Is this one of the files we fetched, exactly?
+ *
+ * The route that serves these takes its path from a URL, and unlike an
+ * attachment — which is addressed by a hash, so a well-formed request cannot
+ * name anything else — a model file is addressed by its own relative path.
+ * `onnx/encoder_model_quantized.onnx` has to work, which means the guard
+ * cannot be a character class.
+ *
+ * So it is an allow-list, compared whole, against the same list the download
+ * used. Not a sanitiser, not a prefix check, not `resolve()` followed by a
+ * `startsWith` on the directory — those are all one mistake away from serving
+ * the workspace database, and all of them have to be re-argued every time the
+ * code around them moves. An equality test against ten known strings does not.
+ */
+export function isModelFile(path: string): boolean {
+  return MODEL_FILES.some((f) => f.path === path);
 }
 
 /**
@@ -217,6 +244,20 @@ async function run(opts: {
     done += f.bytes;
     opts.onProgress?.({ done, total, file: f.path });
   }
+}
+
+/**
+ * Read a model file for the route that serves it.
+ *
+ * The allow-list is applied here rather than only at the route, so the guard
+ * travels with the thing it guards. A future second caller cannot reach the
+ * filesystem through this without passing the same check.
+ */
+export function readModelFile(path: string, dir = voiceDir()): Buffer | null {
+  if (!isModelFile(path)) return null;
+  const full = join(dir, path);
+  if (!existsSync(full) || !statSync(full).isFile()) return null;
+  return readFileSync(full);
 }
 
 function describe(err: unknown): string {
