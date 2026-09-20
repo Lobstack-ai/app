@@ -86,6 +86,15 @@ export interface WorkspaceSummary {
   pendingApprovals: number;
   activeRuns: number;
   createdAt: IsoDate;
+  /**
+   * Why this workspace cannot be entered, when it cannot be.
+   *
+   * Present only for a workspace the daemon knows about and could not open.
+   * The daemon no longer exits when one of them fails -- see
+   * `workspaces/manager.ts` -- so the list can contain a row that is real, is
+   * the user's, and is unreachable, and that row has to carry its own reason.
+   */
+  problem?: string;
 }
 
 /**
@@ -158,6 +167,17 @@ export interface Bootstrap {
     logFile: string | null;
     /** True when the daemon is reachable over a network, not just loopback. */
     remote: boolean;
+    /**
+     * What went wrong with this install's storage that the daemon survived.
+     *
+     * Empty on every healthy install. It is here because the alternative was
+     * what actually shipped: anything that failed while the workspaces were
+     * being opened happened before the socket existed, so it reached the user
+     * as "can't reach the daemon" and nothing else. The daemon now comes up
+     * and says what happened, in the one screen that is already about where
+     * the data lives.
+     */
+    problems: string[];
   };
 }
 

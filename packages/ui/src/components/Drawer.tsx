@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
-  ApprovalPolicy,
   Bot,
   Channel,
   Connector,
@@ -22,7 +21,10 @@ import {
   type ScheduleDraft,
 } from '../lib/cron.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
+import { botPatch } from '../lib/botPatch.js';
+import { dropNote, readNotes } from '../lib/notes.js';
 import { readConnector } from '../lib/connector.js';
+import { APPROVAL_POLICIES } from '../lib/policy.js';
 import { Confirm } from './Menu.js';
 import { ScheduleBuilder } from './ScheduleBuilder.js';
 import { ArrowOut, Cross, Play, Refresh, Spinner } from './Icon.js';
@@ -31,24 +33,6 @@ import { NumberField } from './NumberField.js';
 import { BotSigil } from './Sigil.js';
 import { ConnectorTile } from './ConnectorIcon.js';
 import './drawer.css';
-
-const POLICIES: Array<{ value: ApprovalPolicy; label: string; blurb: string }> = [
-  {
-    value: 'ask_always',
-    label: 'Ask about everything',
-    blurb: 'Every tool call waits, including reads. Slow, and sometimes right.',
-  },
-  {
-    value: 'ask_on_write',
-    label: 'Ask before it changes anything',
-    blurb: 'Reads run free; writes, shell commands and spending wait for you.',
-  },
-  {
-    value: 'auto',
-    label: 'Never ask',
-    blurb: 'Nothing waits. Only for a narrow bot you already trust on a schedule.',
-  },
-];
 
 function Section({
   title,
@@ -68,6 +52,76 @@ function Section({
 /* ------------------------------------------------------------------ */
 /* Bot profile                                                         */
 /* ------------------------------------------------------------------ */
+
+/**
+ * What the bot has written down about working with you.
+ *
+ * A list by default and a textarea on request, rather than a textarea only.
+ * The list is the honest view of the thing: each line here is a standing
+ * instruction the model is handed on every turn, and most of them were written
+ * by the bot itself with `remember` rather than by the person reading them. Out
+ * of a single blob you cannot see how many there are, and you cannot strike one
+ * out without selecting exactly the right run of characters.
+ *
+ * The textarea stays, because nothing else can add a line or fix a typo, and
+ * because the underlying field really is Markdown and pretending otherwise
+ * would lose a heading somebody wrote.
+ */
+function Notes({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+}): JSX.Element {
+  const [asText, setAsText] = useState(false);
+  const notes = useMemo(() => readNotes(value), [value]);
+
+  return (
+    <>
+      {asText ? (
+        <textarea
+          className="field"
+          rows={8}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      ) : notes.length === 0 ? (
+        <p className="hint">
+          Nothing yet. The bot writes a line here whenever it uses its <code>remember</code> tool —
+          when you correct it, or tell it how you want something done.
+        </p>
+      ) : (
+        <ul className="notes">
+          {notes.map((n) => (
+            <li key={n.line} className="note">
+              <span className="note__text">{n.text}</span>
+              <button
+                type="button"
+                className="note__drop"
+                title="Forget this"
+                aria-label={`Forget: ${n.text}`}
+                onClick={() => onChange(dropNote(value, n.line))}
+              >
+                <Cross size={11} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="row-gap">
+        <button type="button" className="btn" onClick={() => setAsText(!asText)}>
+          {asText ? 'Done' : notes.length === 0 ? 'Write one' : 'Edit as text'}
+        </button>
+      </div>
+      <p className="hint">
+        {notes.length === 0
+          ? 'You can write here too. Anything on this list is treated as a standing instruction.'
+          : `${notes.length} ${notes.length === 1 ? 'line' : 'lines'}, read as standing instructions on every turn. Removing one takes effect when you save, and the bot is not told that it forgot.`}
+      </p>
+    </>
+  );
+}
 
 function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element {
   const state = useAppState();
@@ -115,16 +169,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
   const patch = (p: Partial<Bot>): void => setDraft((d) => ({ ...d, ...p }));
 
   const save = (): void => {
-    void actions.updateBot(bot.id, {
-      name: draft.name,
-      role: draft.role,
-      systemPrompt: draft.systemPrompt,
-      profileMd: draft.profileMd,
-      modelPolicy: draft.modelPolicy,
-      connectorIds: draft.connectorIds,
-      approvalPolicy: draft.approvalPolicy,
-      budgetUsd: draft.budgetUsd,
-    });
+    void actions.updateBot(bot.id, botPatch(draft));
   };
 
   return (
@@ -156,7 +201,26 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
         </label>
       </Section>
 
-      <Section title="Instructions">
+      {/*
+        Training: the three things that persist between conversations.
+
+        They were three unrelated form sections -- "Instructions", "Memory" and
+        "Skills", the last of them below Connectors -- and nothing on the screen
+        said they were the same activity or that they are concatenated into one
+        prompt in a fixed order. A user who wanted to teach a bot how they like
+        the job done had no surface to do it at; they had a settings form. The
+        heading, the lede and the order of the blocks below all match
+        `composeSystemPrompt`, so what is on screen is what the bot is sent.
+      */}
+      <Section title="Training">
+        <p className="drawer__prose">
+          Everything here is read at the start of every conversation, in this order: your
+          instructions, its skills, then what it has learned. It shapes how this bot works — it
+          does not train a model. Nothing here changes what the model knows in general, and none
+          of it leaves your machine except as part of a request.
+        </p>
+
+        <h4 className="sub-title">Standing instructions</h4>
         <textarea
           className="field"
           rows={8}
@@ -164,26 +228,52 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
           onChange={(e) => patch({ systemPrompt: e.target.value })}
         />
         <p className="hint">
-          Composed with the workspace knowledge and the memory below, in that order, every turn.
+          The brief. What this bot does, what it does not do, and when it should come back to you
+          rather than decide alone.
         </p>
-      </Section>
 
-      <Section title="Memory">
-        <textarea
-          className="field"
-          rows={7}
-          value={draft.profileMd}
-          onChange={(e) => patch({ profileMd: e.target.value })}
-        />
-        <p className="hint">
-          What this bot has learned here, as plain Markdown. Corrections land here, and you can
-          edit or delete any of it.
-        </p>
+        <h4 className="sub-title">Skills</h4>
+        {state.skills.length === 0 ? (
+          <p className="hint">
+            No skills yet. Add one under Skills in the sidebar — a skill is a SKILL.md, and pasting
+            it is the whole install.
+          </p>
+        ) : (
+          <>
+            <div className="checks">
+              {state.skills.map((sk) => (
+                <label key={sk.id} className="check">
+                  <input
+                    type="checkbox"
+                    checked={draft.skillIds.includes(sk.id)}
+                    onChange={(e) =>
+                      patch({
+                        skillIds: e.target.checked
+                          ? [...draft.skillIds, sk.id]
+                          : draft.skillIds.filter((id) => id !== sk.id),
+                      })
+                    }
+                  />
+                  <span className="check__label" title={sk.description || undefined}>
+                    {sk.title}
+                  </span>
+                </label>
+              ))}
+            </div>
+            <p className="hint">
+              A procedure for one kind of work. Each carries its own “when to use this”, so the bot
+              follows the matching one and ignores the rest.
+            </p>
+          </>
+        )}
+
+        <h4 className="sub-title">What it has learned</h4>
+        <Notes value={draft.profileMd} onChange={(profileMd) => patch({ profileMd })} />
       </Section>
 
       <Section title="Approvals">
         <div className="radios" role="radiogroup" aria-label="Approval policy">
-          {POLICIES.map((p) => (
+          {APPROVAL_POLICIES.map((p) => (
             <label key={p.value} className={`radio${draft.approvalPolicy === p.value ? ' is-on' : ''}`}>
               <input
                 type="radio"
@@ -288,46 +378,10 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
               })}
             </div>
             <p className="hint">
-              Only the ones ticked here reach this bot. Everything else on the Connectors screen
-              stays out of its hands.
+              What this bot can reach. Only the ones ticked here are offered to it; everything else
+              on the Connectors screen stays out of its hands, whatever its instructions say.
             </p>
           </>
-        )}
-      </Section>
-
-      {/*
-        Skills sit beside Connectors, and bind the same way, because both are
-        capabilities of this bot rather than of the workspace. The verbs differ
-        on purpose — a connector is added and authorised, a skill is pasted —
-        but once either exists, giving it to a bot is the same checkbox.
-      */}
-      <Section title="Skills">
-        {state.skills.length === 0 ? (
-          <p className="hint">
-            No skills yet. Add one under Skills in the sidebar — a skill is a SKILL.md, and pasting
-            it is the whole install.
-          </p>
-        ) : (
-          <div className="checks">
-            {state.skills.map((sk) => (
-              <label key={sk.id} className="check">
-                <input
-                  type="checkbox"
-                  checked={draft.skillIds.includes(sk.id)}
-                  onChange={(e) =>
-                    patch({
-                      skillIds: e.target.checked
-                        ? [...draft.skillIds, sk.id]
-                        : draft.skillIds.filter((id) => id !== sk.id),
-                    })
-                  }
-                />
-                <span className="check__label" title={sk.description || undefined}>
-                  {sk.title}
-                </span>
-              </label>
-            ))}
-          </div>
         )}
       </Section>
 

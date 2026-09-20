@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { dropNote, readNotes } from './notes.js';
+
+describe('reading a bot’s notes as lines', () => {
+  it('takes the bullet off what remember wrote', () => {
+    // `remember` appends "- <fact>"; the reader should see the fact.
+    const notes = readNotes('- prefers metric units\n- ships on Thursdays');
+    expect(notes.map((n) => n.text)).toEqual(['prefers metric units', 'ships on Thursdays']);
+  });
+
+  it('keeps a hand-written heading, because a person put it there', () => {
+    const notes = readNotes('## House rules\n\n- never email the CEO directly');
+    expect(notes.map((n) => n.text)).toEqual(['## House rules', 'never email the CEO directly']);
+  });
+
+  it('is empty for a bot that has learned nothing', () => {
+    expect(readNotes('')).toEqual([]);
+    expect(readNotes('\n\n  \n')).toEqual([]);
+  });
+
+  /*
+   * The index is into the raw lines, not into the visible list. A blank line
+   * between two notes would otherwise make "forget the second one" delete the
+   * first.
+   */
+  it('points at the raw line, so blanks do not shift the target', () => {
+    const md = '- one\n\n- two';
+    const notes = readNotes(md);
+    expect(notes[1]?.line).toBe(2);
+    expect(dropNote(md, notes[1]!.line)).toBe('- one');
+  });
+});
+
+describe('forgetting one note', () => {
+  it('removes the line it was given', () => {
+    expect(dropNote('- a\n- b\n- c', 1)).toBe('- a\n- c');
+  });
+
+  it('does not leave a growing gap behind', () => {
+    // Every removal used to leave its blank line, so a profile that had been
+    // edited a few times went to the model as mostly newlines.
+    expect(dropNote('- a\n\n\n- b', 3)).toBe('- a');
+  });
+
+  it('ignores an index that is no longer there', () => {
+    expect(dropNote('- a', 9)).toBe('- a');
+    expect(dropNote('- a', -1)).toBe('- a');
+  });
+});

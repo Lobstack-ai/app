@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Bot, Channel } from '@harness/core';
+import type { Bot, Channel, Skill } from '@harness/core';
+import { MODEL_CATALOG } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
@@ -77,5 +78,104 @@ describe('the channel drawer', () => {
     const html = render(['bot_a']);
     expect(html).toContain('The last member stays.');
     expect(html).toContain('disabled="" checked=""');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+
+function skill(id: string, title: string): Skill {
+  return {
+    id,
+    workspaceId: 'ws',
+    slug: title.toLowerCase(),
+    title,
+    description: 'Use at month end.',
+    body: '# Do the thing',
+    version: '1.0.0',
+    author: '',
+    license: '',
+    category: '',
+    tags: [],
+    source: 'paste',
+    sourcePath: null,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function renderBot(patch: Partial<Bot> = {}, skills: Skill[] = []): string {
+  const subject: Bot = { ...bot('bot_a', 'Ada'), ...patch };
+  const store = new Store();
+  const transport = new FixtureTransport();
+  const actions = new Actions(store, transport);
+  store.set({
+    ready: true,
+    status: 'open',
+    bots: [subject],
+    skills,
+    // The real catalogue: the model pickers read tier and price off it, and a
+    // hand-rolled descriptor is one field behind the domain type by lunchtime.
+    models: MODEL_CATALOG,
+    drawer: { kind: 'bot', botId: subject.id },
+  });
+  return renderToStaticMarkup(
+    <RuntimeProvider runtime={{ store, actions, transport }}>
+      <Drawer />
+    </RuntimeProvider>,
+  );
+}
+
+/**
+ * The profile used to be a settings form: "Instructions", "Memory" and, four
+ * sections further down, "Skills". Nothing said the three were one activity,
+ * or that they are concatenated into one prompt in a fixed order, so there was
+ * nowhere on screen to do the thing a user calls teaching the bot their job.
+ */
+describe('training a bot from its profile', () => {
+  it('gathers the three things that persist under one heading', () => {
+    const html = renderBot({}, [skill('sk_1', 'Closing the books')]);
+    const training = html.indexOf('Training');
+    expect(training).toBeGreaterThan(-1);
+    for (const block of ['Standing instructions', 'Skills', 'What it has learned']) {
+      expect(html.indexOf(block), block).toBeGreaterThan(training);
+    }
+  });
+
+  /* The order on screen is the order in the prompt, and it says so. */
+  it('says when the text is read, and in what order', () => {
+    const html = renderBot();
+    expect(html).toContain('read at the start of every conversation');
+    expect(html.indexOf('Standing instructions')).toBeLessThan(
+      html.indexOf('What it has learned'),
+    );
+  });
+
+  /*
+   * The honest claim. "Train your agent" invites the reading that this is
+   * fine-tuning, and it is not: it changes what the model is told, every turn.
+   */
+  it('does not let the word training imply a model is being trained', () => {
+    expect(renderBot()).toContain('does not train a model');
+  });
+
+  it('shows what the bot wrote down about you, one line at a time', () => {
+    const html = renderBot({ profileMd: '- prefers metric units\n- ships on Thursdays' });
+    expect(html).toContain('prefers metric units');
+    expect(html).toContain('ships on Thursdays');
+    expect(html).toContain('2 lines');
+    // Each is removable on its own, which a single textarea cannot offer.
+    expect(html).toContain('Forget: prefers metric units');
+  });
+
+  it('explains where the lines come from when there are none yet', () => {
+    const html = renderBot({ profileMd: '' });
+    expect(html).toContain('remember');
+    expect(html).toContain('Write one');
+  });
+
+  it('offers the workspace skills to tick, inside training', () => {
+    const html = renderBot({}, [skill('sk_1', 'Closing the books')]);
+    expect(html).toContain('Closing the books');
+    expect(html).toContain('when to use');
   });
 });

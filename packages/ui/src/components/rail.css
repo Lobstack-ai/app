@@ -490,3 +490,28 @@
   background: var(--surface-hover);
   color: var(--text-faint);
 }
+
+/*
+ * The daemon's own account of why it is not answering.
+ *
+ * Folded shut. It sits under the connection line, in a rail whose width is
+ * fixed, so the output has to be allowed to scroll in both directions rather
+ * than widen its container.
+ */
+.rail-why {
+  margin: 0 var(--s-3) var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.rail-why__summary {
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.rail-why .boot__output,
+.rail-why .boot__path {
+  max-width: 100%;
+  margin-top: var(--s-2);
+}

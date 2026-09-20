@@ -82,3 +82,51 @@ into `<dataDir>/pre-workspaces-backup/`. Nothing is deleted, ever.
   that branch was reasoned about, not executed.
 - Concurrent daemons over one data directory. That was already unsupported and
   still is.
+
+---
+
+# The daemon that would not start on Windows (branch `claude/daemon-start-fix`)
+
+A Windows 11 install on `3030cd4` reported "Can't reach the daemon", a database
+at `workspaces\workspace\harness.db`, "Creating…" forever on a new workspace,
+and no workspace name anywhere.
+
+## What was actually wrong
+
+Three separate bugs, and the report made them look like one:
+
+1. **A hang, not a crash, in the client.** `Connection.request` queues a frame
+   while the socket is down and only `close()` ever rejected the pending map.
+   Once the connection gave up, every in-flight call never settled — so
+   "Creating…" had no error, no timeout and no way back. Fixed in
+   `connection.ts`: giving up rejects everything waiting and drops the queue,
+   and a request made after that is refused outright.
+2. **A blank workspace name.** Settings saves the name field on blur and
+   `workspace.update` had no empty check, so clearing it wrote `''`. Since
+   workspaces the name is also what the DIRECTORY is derived from —
+   `workspaceSlug('')` falls back to the literal `workspace` — which is exactly
+   the reported path. Fixed at the daemon (`workspace.update` refuses a blank
+   name), at the field (it snaps back), and in the switcher (it never renders
+   an empty label).
+3. **The boot path could not report anything.** The registry and manager run
+   before `http.listen`, so any throw exited the process and the only thing the
+   window could say was "can't reach the daemon". That is now structurally
+   impossible: `WorkspaceRegistry.open` records problems instead of throwing,
+   the manager opens each workspace in a try/catch, `main.ts` has the same
+   backstop it already had for the engine, and the problems reach the client in
+   `bootstrap().storage.problems`.
+
+## Windows hazards, all made safe
+
+`rename` over an open file (retry), a `VACUUM INTO` temp that will not delete
+(numbered fallback), a database left with a hot `-wal` that cannot be opened
+read-only (read-write fallback), device names (`con`, `aux`, `com1`…) in the
+slug, trailing dots and spaces, a case-insensitive filesystem producing two
+index entries for one directory, and a directory where a `harness.db` should
+be.
+
+## Also
+
+The shell has held the daemon's stdout tail all along, and only the boot screen
+read it — a screen that is unreachable once a bootstrap has succeeded. The rail
+can now show it too (`components/DaemonWhy.tsx`).

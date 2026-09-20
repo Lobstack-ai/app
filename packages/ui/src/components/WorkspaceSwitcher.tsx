@@ -73,7 +73,7 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }): 
         aria-expanded={open}
         aria-haspopup="true"
       >
-        <span className="wss__name">{active.name}</span>
+        <span className="wss__name">{active.name.trim() || 'Untitled workspace'}</span>
         {!open && waitingElsewhere > 0 ? (
           <span
             className="badge badge--quiet"
@@ -98,8 +98,21 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }): 
                 disabled={busy !== null}
                 onClick={() => void go(w.id)}
               >
-                <span className="wss__item-name">{w.name}</span>
-                {w.pendingApprovals > 0 ? (
+                {/*
+                  * A name, always -- even when the database says otherwise.
+                  *
+                  * An empty workspace name used to render as nothing at all,
+                  * leaving a chevron floating above "Bots" with no label
+                  * beside it and no way to tell what you were looking at.
+                  * `workspace.update` now refuses a blank name, but a database
+                  * that already holds one is still out there.
+                  */}
+                <span className="wss__item-name">{w.name.trim() || 'Untitled workspace'}</span>
+                {w.problem ? (
+                  <span className="wss__note" title={w.problem}>
+                    unavailable
+                  </span>
+                ) : w.pendingApprovals > 0 ? (
                   <span className="badge" title={`${w.pendingApprovals} waiting on you`}>
                     {w.pendingApprovals}
                   </span>

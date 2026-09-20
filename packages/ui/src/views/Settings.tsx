@@ -183,8 +183,19 @@ export function Settings(): JSX.Element {
   const workspace = state.workspace;
   const [theme, setTheme] = useState<ThemeChoice>(readTheme());
 
+  /*
+   * A workspace has to have a name, and this is the field that let it not.
+   *
+   * There is no Save button here -- a field saves when you leave it -- so
+   * clearing this one and tabbing away wrote an empty string straight to the
+   * daemon. Nothing complained. Since workspaces the name is also what the
+   * directory is derived from, so the reported install ended up with its
+   * database at `workspaces/workspace/harness.db` and a switcher showing a
+   * chevron with no label beside it. The daemon refuses a blank name now; this
+   * puts the old one back rather than leaving an empty box and an error toast.
+   */
   const name = useSaveOnBlur(workspace?.name ?? '', (next) =>
-    actions.updateWorkspace({ name: next }),
+    actions.updateWorkspace({ name: next.trim() }),
   );
   const knowledge = useSaveOnBlur(workspace?.knowledgeMd ?? '', (next) =>
     actions.updateWorkspace({ knowledgeMd: next }),
@@ -215,7 +226,13 @@ export function Settings(): JSX.Element {
               className="field field--short"
               value={name.draft}
               onChange={(e) => name.setDraft(e.target.value)}
-              onBlur={name.commit}
+              onBlur={() => {
+                if (!name.draft.trim()) {
+                  name.setDraft(workspace?.name ?? '');
+                  return;
+                }
+                name.commit();
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
               }}
@@ -364,6 +381,22 @@ export function Settings(): JSX.Element {
               </tr>
             </tbody>
           </table>
+          {/*
+            * Anything the daemon survived on its way up, said where the paths
+            * it is about are already listed.
+            *
+            * This is empty on every healthy install. It exists because the
+            * alternative shipped: the workspaces open before the socket does,
+            * so anything that failed there took the daemon with it and the
+            * user's entire account of the problem was "can't reach the
+            * daemon". The daemon now comes up and tells them instead.
+            */}
+          {storage?.problems.map((problem) => (
+            <p key={problem} className="hint err">
+              {problem}
+            </p>
+          ))}
+
           {storage?.remote ? (
             <p className="hint err">
               This daemon accepts connections from the network, not only from this machine. Anyone

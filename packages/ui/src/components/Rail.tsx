@@ -12,6 +12,7 @@ import { bareChannelName } from '../lib/channel.js';
 import { Coins, Gear, Hash, Inbox, Clock, Page, Plug, Plus } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
+import { DaemonWhy } from './DaemonWhy.js';
 import './rail.css';
 
 const PRESENCE_LABEL: Record<PresenceState, string> = {
@@ -118,6 +119,17 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           <span className="rail-conn__cta">retry</span>
         </button>
       ) : null}
+
+      {/*
+        * The reason, not just the symptom.
+        *
+        * A daemon that came up, served this window, and then died left the
+        * user with this line and nothing else -- while the shell was holding
+        * the daemon's own output the whole time, read by exactly one screen
+        * the app can never return to once it has booted. This is the way back
+        * to it, folded shut so it costs nothing when nobody opens it.
+        */}
+      {state.status === 'failed' ? <DaemonWhy compact /> : null}
 
       <div className="rail-scroll">
         {/* Above Bots, because every list below it belongs to the workspace
