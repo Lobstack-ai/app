@@ -38,6 +38,7 @@ function bot(id: string, name: string): Bot {
     skillIds: [],
     approvalPolicy: 'ask_on_write',
     budgetUsd: 20,
+    repoId: null,
     archived: false,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),

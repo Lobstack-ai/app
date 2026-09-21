@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_CONTEXT_CHARS,
   MAX_CONTEXT_MESSAGE_CHARS,
+  applyApprovalPolicy,
   composeConversationContext,
+  ruleFor,
   type ContextMessage,
 } from './prompt.js';
+import type { PermissionAsk } from './runtime.js';
 
 /**
  * The transcript a bot in a channel is shown.
@@ -83,5 +86,71 @@ describe('composeConversationContext', () => {
     // The other voice survived, which is the entire reason for the cap.
     expect(out).toContain('and here is my point');
     expect(out.length).toBeLessThan(MAX_CONTEXT_CHARS);
+  });
+});
+
+/*
+ * SHELL IS THE ONE APPROVAL A PER-BOT SETTING CANNOT WAIVE.
+ *
+ * `auto` is checked before the unattended rule, deliberately — a user who turns
+ * approvals off meant it, and a scheduled run still honours that. Shell is the
+ * exception, and these pin it: the blast radius is whatever the model decides
+ * to type, on this machine, at 6am, with nobody reading it, and a bot put on
+ * `auto` before this tool existed was given authority over a smaller product.
+ */
+describe('applyApprovalPolicy — shell', () => {
+  const ask = (over: Partial<PermissionAsk> = {}): PermissionAsk => ({
+    requestId: 'apr_1',
+    kind: 'shell',
+    intention: 'Run npm test',
+    target: 'npm test',
+    detail: 'npm test',
+    readOnly: false,
+    canRememberForSession: true,
+    server: null,
+    args: null,
+    ...over,
+  });
+
+  it('refuses a command in an unattended run, even on auto', () => {
+    const out = applyApprovalPolicy('auto', ask(), new Set(), { unattended: true });
+    expect(out.action).toBe('auto_deny');
+  });
+
+  it('still lets a routine use every other tool on auto', () => {
+    const out = applyApprovalPolicy('auto', ask({ kind: 'mcp', target: 'create_issue' }), new Set(), {
+      unattended: true,
+    });
+    expect(out.action).toBe('auto_approve');
+  });
+
+  it('runs a command on auto when a person is there', () => {
+    const out = applyApprovalPolicy('auto', ask(), new Set(), { unattended: false });
+    expect(out.action).toBe('auto_approve');
+  });
+
+  it('asks on the default policy', () => {
+    expect(applyApprovalPolicy('ask_on_write', ask(), new Set(), { unattended: false }).action).toBe(
+      'ask',
+    );
+  });
+
+  /*
+   * The reason `targetFor` exists. One "always allow" has to mean the command
+   * on the card, not the tool that ran it — otherwise approving `npm test`
+   * once authorises `rm -rf /` for the rest of the session.
+   */
+  it('scopes "always allow" to the exact command', () => {
+    const remembered = new Set([ruleFor(ask({ target: 'npm test' }))]);
+    expect(
+      applyApprovalPolicy('ask_on_write', ask({ target: 'npm test' }), remembered, {
+        unattended: false,
+      }).action,
+    ).toBe('auto_approve');
+    expect(
+      applyApprovalPolicy('ask_on_write', ask({ target: 'rm -rf /' }), remembered, {
+        unattended: false,
+      }).action,
+    ).toBe('ask');
   });
 });

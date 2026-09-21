@@ -19,6 +19,8 @@ import type {
   Connector,
   Id,
   Message,
+  Repo,
+  RepoState,
   Routine,
   Run,
   RunStatus,
@@ -219,6 +221,22 @@ export interface ApprovalRepo {
   countPendingByBot(): Map<Id, number>;
 }
 
+export interface RepoRepo {
+  list(): Repo[];
+  get(id: Id): Repo | undefined;
+  findByName(name: string): Repo | undefined;
+  create(input: {
+    name: string;
+    remoteUrl: string;
+    defaultBranch?: string;
+    credentialKey?: string | null;
+  }): Repo;
+  update(id: Id, patch: Partial<Omit<Repo, 'id' | 'workspaceId' | 'createdAt'>>): Repo;
+  /** Convenience for the clone path, which only ever moves the state. */
+  setState(id: Id, state: RepoState, error?: string | null): Repo;
+  remove(id: Id): void;
+}
+
 export interface SkillRepo {
   list(): Skill[];
   get(id: Id): Skill | undefined;
@@ -310,6 +328,7 @@ export interface Store {
   readonly toolCalls: ToolCallRepo;
   readonly approvals: ApprovalRepo;
   readonly connectors: ConnectorRepo;
+  readonly repos: RepoRepo;
   readonly skills: SkillRepo;
   readonly routines: RoutineRepo;
   readonly artifacts: ArtifactRepo;

@@ -78,6 +78,7 @@ export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
         skillIds: input.skillIds ?? [],
         approvalPolicy: input.approvalPolicy ?? 'ask_on_write',
         budgetUsd: 0,
+        repoId: null,
         archived: false,
         createdAt: now,
         updatedAt: now,

@@ -52,6 +52,32 @@ export interface LocalToolSpec {
   parameters: Record<string, unknown>;
   /** True when the tool cannot change anything, so it never needs approval. */
   readOnly: boolean;
+  /**
+   * What the approval card should call this, when "a tool ran" is not specific
+   * enough to decide on.
+   *
+   * Local tools were all `custom_tool`, which was true of the first five --
+   * `remember`, `ask_teammate` and the rest act on this workspace and a card
+   * saying so is enough. `shell` is not like them: it runs a command, the UI
+   * has a `shell` card for exactly that, and `applyApprovalPolicy` has a rule
+   * that turns on this value. A tool that can execute has to be able to say so.
+   *
+   * Omitted means the old behaviour, which stays correct for those five.
+   */
+  kind?: ApprovalKind;
+  /**
+   * The specific thing this call acts on, derived from its arguments.
+   *
+   * `ruleFor` keys "always allow for this session" on the target, and its own
+   * comment is the reason this exists: *"An adapter that reports a coarser
+   * target silently widens every rule minted from it, so that field is
+   * load-bearing."* A local tool's target defaults to its NAME, so one "always
+   * allow" on a tool like `shell` would grant every future command in the
+   * session rather than the one on screen.
+   *
+   * Returning the command text keeps one click meaning one thing.
+   */
+  targetFor?: (args: unknown) => string;
   handler: (args: unknown) => Promise<unknown>;
 }
 

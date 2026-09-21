@@ -1,0 +1,327 @@
+import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { openStore, type Store } from '@harness/store';
+import { RepoManager, git, cleanEnv, authedRemote } from './git.js';
+import { buildShellTool } from './shellTool.js';
+
+/**
+ * The execution layer, against a real repository.
+ *
+ * Nothing here is mocked. A fake git would prove that this code calls the
+ * functions this code calls; the questions worth answering — does a worktree
+ * actually isolate two threads, does a command actually run in it, does the
+ * daemon's vault key actually stay out of the child's environment — are only
+ * answerable against the real thing.
+ */
+
+let dir: string;
+let store: Store;
+let repos: RepoManager;
+let originDir: string;
+
+/** A real repository with one commit, to clone from. */
+async function initOrigin(at: string): Promise<void> {
+  await git(['init', '-q', '-b', 'main', at], { timeoutMs: 30_000 });
+  writeFileSync(join(at, 'README.md'), '# origin\n');
+  writeFileSync(join(at, 'value.txt'), 'one\n');
+  const env = {
+    GIT_AUTHOR_NAME: 'T',
+    GIT_AUTHOR_EMAIL: 't@example.com',
+    GIT_COMMITTER_NAME: 'T',
+    GIT_COMMITTER_EMAIL: 't@example.com',
+  };
+  await git(['add', '-A'], { cwd: at, env });
+  await git(['commit', '-qm', 'first'], { cwd: at, env });
+}
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'lobbot-shell-'));
+  originDir = join(dir, 'origin');
+  await initOrigin(originDir);
+  store = openStore({ file: join(dir, 'harness.db') });
+  repos = new RepoManager(store, join(dir, 'repos'), () => null);
+});
+
+afterEach(() => {
+  store.close?.();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function addRepo() {
+  return store.repos.create({ name: 'app', remoteUrl: originDir, defaultBranch: 'main' });
+}
+
+describe('RepoManager', () => {
+  it('clones, and says so on the row', async () => {
+    const repo = await repos.clone(addRepo().id);
+    expect(repo.state).toBe('ready');
+    expect(repo.error).toBeNull();
+    expect(existsSync(join(repos.gitDirFor(repo.id), 'README.md'))).toBe(true);
+  });
+
+  it('records the reason when a clone fails, and does not claim ready', async () => {
+    const repo = store.repos.create({
+      name: 'gone',
+      remoteUrl: join(dir, 'no-such-repo'),
+      defaultBranch: 'main',
+    });
+    const out = await repos.clone(repo.id);
+    expect(out.state).toBe('error');
+    expect(out.error).toBeTruthy();
+  });
+
+  it('is idempotent: a second call fetches rather than failing', async () => {
+    const id = addRepo().id;
+    await repos.clone(id);
+    const again = await repos.clone(id);
+    expect(again.state).toBe('ready');
+  });
+
+  /*
+   * THE POINT OF A WORKTREE PER THREAD.
+   *
+   * Two threads working at once must not be able to see each other's edits or
+   * fight over a branch. This is the test that would fail if someone
+   * "simplified" this to one shared checkout.
+   */
+  it('gives each thread its own checkout and its own branch', async () => {
+    const id = addRepo().id;
+    await repos.clone(id);
+
+    const a = await repos.ensureWorktree(id, 'th_a');
+    const b = await repos.ensureWorktree(id, 'th_b');
+
+    expect(a.path).not.toBe(b.path);
+    expect(a.branch).toBe('lob/th_a');
+    expect(b.branch).toBe('lob/th_b');
+
+    writeFileSync(join(a.path, 'value.txt'), 'changed by A\n');
+    expect(readFileSync(join(b.path, 'value.txt'), 'utf8')).toBe('one\n');
+  });
+
+  it('returns the same worktree for the same thread', async () => {
+    const id = addRepo().id;
+    await repos.clone(id);
+    const first = await repos.ensureWorktree(id, 'th_a');
+    const second = await repos.ensureWorktree(id, 'th_a');
+    expect(second.path).toBe(first.path);
+  });
+
+  it('refuses a worktree before the clone exists, rather than making an empty one', async () => {
+    const id = addRepo().id;
+    await expect(repos.ensureWorktree(id, 'th_a')).rejects.toThrow(/cloning/i);
+  });
+
+  it('removes a worktree', async () => {
+    const id = addRepo().id;
+    await repos.clone(id);
+    const wt = await repos.ensureWorktree(id, 'th_a');
+    await repos.removeWorktree(id, 'th_a');
+    expect(existsSync(wt.path)).toBe(false);
+  });
+
+  /* A folder deleted by hand must not wedge the thread forever. */
+  it('recovers when a worktree directory was removed behind git’s back', async () => {
+    const id = addRepo().id;
+    await repos.clone(id);
+    const wt = await repos.ensureWorktree(id, 'th_a');
+    rmSync(wt.path, { recursive: true, force: true });
+    const again = await repos.ensureWorktree(id, 'th_a');
+    expect(existsSync(again.path)).toBe(true);
+  });
+});
+
+describe('authedRemote', () => {
+  it('puts the token in an https url', () => {
+    expect(authedRemote('https://github.com/o/r.git', 'ghp_x')).toContain('x-access-token:ghp_x@');
+  });
+  it('leaves a url alone when there is no token', () => {
+    expect(authedRemote('https://github.com/o/r.git', null)).toBe('https://github.com/o/r.git');
+  });
+  /* ssh has no place to put one, and silently returning a broken url would hang a clone. */
+  it('leaves a non-https url alone', () => {
+    expect(authedRemote('git@github.com:o/r.git', 'ghp_x')).toBe('git@github.com:o/r.git');
+  });
+});
+
+describe('cleanEnv', () => {
+  it('drops the daemon’s own secrets', () => {
+    process.env.HARNESS_VAULT_KEY = 'super-secret';
+    process.env.SOME_API_KEY = 'also-secret';
+    process.env.GITHUB_PERSONAL_ACCESS_TOKEN = 'tok';
+    try {
+      const env = cleanEnv();
+      expect(env.HARNESS_VAULT_KEY).toBeUndefined();
+      expect(env.SOME_API_KEY).toBeUndefined();
+      expect(env.GITHUB_PERSONAL_ACCESS_TOKEN).toBeUndefined();
+      // PATH has to survive or nothing runs.
+      expect(env.PATH).toBeTruthy();
+    } finally {
+      delete process.env.HARNESS_VAULT_KEY;
+      delete process.env.SOME_API_KEY;
+      delete process.env.GITHUB_PERSONAL_ACCESS_TOKEN;
+    }
+  });
+});
+
+describe('the shell tool', () => {
+  async function tool() {
+    const repo = await repos.clone(addRepo().id);
+    const wt = await repos.ensureWorktree(repo.id, 'th_a');
+    return { spec: buildShellTool({ repo, cwd: wt.path, branch: wt.branch }), wt };
+  }
+
+  type ShellResult = {
+    ok: boolean;
+    exitCode: number | null;
+    stdout: string;
+    stderr: string;
+    timedOut: boolean;
+    truncated: boolean;
+    cwd: string;
+  };
+
+  it('declares itself as shell, and as a write', async () => {
+    const { spec } = await tool();
+    expect(spec.kind).toBe('shell');
+    expect(spec.readOnly).toBe(false);
+  });
+
+  /* Without this, one "always allow" authorises every future command. */
+  it('targets the command, not the tool name', async () => {
+    const { spec } = await tool();
+    expect(spec.targetFor?.({ command: '  npm test  ' })).toBe('npm test');
+  });
+
+  it('runs a command and returns its output', async () => {
+    const { spec } = await tool();
+    const out = (await spec.handler({ command: 'echo hello' })) as ShellResult;
+    expect(out.ok).toBe(true);
+    expect(out.exitCode).toBe(0);
+    expect(out.stdout.trim()).toBe('hello');
+  });
+
+  /*
+   * A failing test suite is a SUCCESSFUL tool call reporting a failure. The
+   * model has to be able to tell those apart, or it treats a red build as a
+   * broken tool and tries something else.
+   */
+  it('reports a non-zero exit as ok:false with the code and stderr intact', async () => {
+    const { spec } = await tool();
+    const out = (await spec.handler({ command: 'echo boom >&2; exit 3' })) as ShellResult;
+    expect(out.ok).toBe(false);
+    expect(out.exitCode).toBe(3);
+    expect(out.stderr).toContain('boom');
+  });
+
+  it('starts in the thread’s worktree', async () => {
+    const { spec, wt } = await tool();
+    const out = (await spec.handler({ command: 'pwd' })) as ShellResult;
+    // macOS resolves /var through /private; compare the tail.
+    expect(out.stdout.trim().endsWith(wt.path.replace(/^\/private/, ''))).toBe(true);
+    expect(out.cwd).toBe(wt.path);
+  });
+
+  it('can see the repository it is checked out from', async () => {
+    const { spec } = await tool();
+    const out = (await spec.handler({ command: 'cat README.md' })) as ShellResult;
+    expect(out.stdout).toContain('# origin');
+  });
+
+  it('supports pipes and && — the reason it uses a shell at all', async () => {
+    const { spec } = await tool();
+    const out = (await spec.handler({
+      command: 'echo one && echo two | tr a-z A-Z',
+    })) as ShellResult;
+    expect(out.stdout).toContain('one');
+    expect(out.stdout).toContain('TWO');
+  });
+
+  /*
+   * A TIMEOUT HAS TO STOP THE COMMAND, NOT JUST GIVE UP ON IT.
+   *
+   * `child.kill()` signals the shell and not what the shell started. The orphan
+   * holds the inherited pipe open, so `close` never fires and the call waits
+   * for it anyway — measured at 5.0s for a 1s timeout before this was fixed.
+   * The elapsed assertion is the test: without the process-group kill the
+   * flags below are still correct and the call still takes five seconds.
+   */
+  it('kills the whole process tree when a command runs past its timeout', async () => {
+    const { spec } = await tool();
+    const t0 = Date.now();
+    const out = (await spec.handler({ command: 'sleep 20', timeoutSeconds: 1 })) as ShellResult;
+    const elapsed = Date.now() - t0;
+
+    expect(out.timedOut).toBe(true);
+    expect(out.ok).toBe(false);
+    expect(elapsed).toBeLessThan(5_000);
+  });
+
+  /* The case that actually bites: a command whose CHILD is the thing hanging. */
+  it('kills a hung grandchild, not just the shell', async () => {
+    const { spec } = await tool();
+    const t0 = Date.now();
+    const out = (await spec.handler({
+      command: 'sh -c "sleep 20" & wait',
+      timeoutSeconds: 1,
+    })) as ShellResult;
+
+    expect(out.timedOut).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(5_000);
+  });
+
+  /*
+   * The failure a model needs is at BOTH ends of a long log: the first error
+   * near the top, the summary at the bottom. A plain head-truncation throws
+   * away the half that says what happened.
+   */
+  it('keeps the head and the tail of a very long output', async () => {
+    const { spec } = await tool();
+    const out = (await spec.handler({
+      command: 'i=0; while [ $i -lt 4000 ]; do echo "line $i ----------"; i=$((i+1)); done; echo FINAL',
+    })) as ShellResult;
+    expect(out.truncated).toBe(true);
+    expect(out.stdout).toContain('line 0 ');
+    expect(out.stdout).toContain('FINAL');
+    expect(out.stdout).toContain('cut from the middle');
+  });
+
+  it('does not hand the daemon’s secrets to the command', async () => {
+    process.env.HARNESS_VAULT_KEY = 'super-secret-value';
+    try {
+      const { spec } = await tool();
+      const out = (await spec.handler({ command: 'echo "[$HARNESS_VAULT_KEY]"' })) as ShellResult;
+      expect(out.stdout).not.toContain('super-secret-value');
+      expect(out.stdout).toContain('[]');
+    } finally {
+      delete process.env.HARNESS_VAULT_KEY;
+    }
+  });
+
+  it('refuses an empty command rather than running a shell with nothing in it', async () => {
+    const { spec } = await tool();
+    const out = (await spec.handler({ command: '   ' })) as { ok: boolean };
+    expect(out.ok).toBe(false);
+  });
+
+  /* git is the point: a bot has to be able to commit what it changed. */
+  it('can commit in its own worktree without touching another thread’s', async () => {
+    const repo = await repos.clone(addRepo().id);
+    const a = await repos.ensureWorktree(repo.id, 'th_a');
+    const b = await repos.ensureWorktree(repo.id, 'th_b');
+    const spec = buildShellTool({ repo, cwd: a.path, branch: a.branch });
+
+    const out = (await spec.handler({
+      command:
+        'echo changed > value.txt && ' +
+        'git -c user.email=t@e.com -c user.name=T commit -qam "change" && ' +
+        'git rev-parse --abbrev-ref HEAD',
+    })) as ShellResult;
+
+    expect(out.ok).toBe(true);
+    expect(out.stdout.trim()).toBe('lob/th_a');
+    expect(readFileSync(join(b.path, 'value.txt'), 'utf8')).toBe('one\n');
+  });
+});

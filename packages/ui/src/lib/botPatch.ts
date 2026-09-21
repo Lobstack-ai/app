@@ -28,6 +28,10 @@ export function botPatch(draft: Bot): MethodParams['bot.update']['patch'] {
     skillIds: draft.skillIds,
     approvalPolicy: draft.approvalPolicy,
     budgetUsd: draft.budgetUsd,
+    // The repository this bot works in, and therefore whether it is offered
+    // `shell` at all. Editable for the same reason connectors are: it is a
+    // capability the user grants, not something the daemon decides.
+    repoId: draft.repoId,
   };
 }
 

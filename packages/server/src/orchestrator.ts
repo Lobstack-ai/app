@@ -12,6 +12,7 @@ import {
   type Bot,
   type Id,
   type ContextMessage,
+  type LocalToolSpec,
   type Message,
   type PermissionAsk,
   type RuntimeEvent,
@@ -28,6 +29,8 @@ import type { EventBus } from './bus.js';
 import type { ConnectorManager } from './connectors/manager.js';
 import type { TeammateDispatcher } from './dispatch.js';
 import { buildLocalTools } from './localTools.js';
+import type { RepoManager } from './git.js';
+import { buildShellTool } from './shellTool.js';
 import { redact, redactValue } from './vault.js';
 import { log } from './logger.js';
 
@@ -324,6 +327,14 @@ export class Orchestrator {
     private connectors: ConnectorManager,
     private opts: {
       workDir: string;
+      /**
+       * Repositories and their worktrees.
+       *
+       * Optional: a daemon without one simply never offers `shell`, which is
+       * the correct behaviour for every bot that is not bound to a repo and
+       * the only behaviour available to a test harness that has no git.
+       */
+      repos?: RepoManager;
       /**
        * Where this workspace's attachment content lives.
        *
@@ -1008,6 +1019,47 @@ export class Orchestrator {
       return true;
     };
 
+    /*
+     * A bound bot works in a checkout of its own.
+     *
+     * Resolved before the tools are built, because both halves depend on it:
+     * `shell` needs a cwd, and `workingDirectory` -- which is what the Copilot
+     * engine runs its own commands in -- has to be the same directory, or the
+     * two engines would disagree about where "here" is.
+     *
+     * A failure here is reported into the thread and the run carries on
+     * without the tool. A bot that cannot reach its repository can still read,
+     * answer and say what is wrong; killing the run would turn a clone that is
+     * still downloading into an outage.
+     */
+    let workspaceDir = this.opts.workDir;
+    let shellTool: LocalToolSpec | null = null;
+    if (bot.repoId && this.opts.repos) {
+      const repo = this.store.repos.get(bot.repoId);
+      if (repo && repo.state === 'ready') {
+        try {
+          const wt = await this.opts.repos.ensureWorktree(repo.id, thread.id);
+          workspaceDir = wt.path;
+          shellTool = buildShellTool({ repo, cwd: wt.path, branch: wt.branch });
+        } catch (err) {
+          this.bus.emit('notice', {
+            level: 'warn',
+            message:
+              `${bot.name} could not open a working copy of ${repo.name}: ` +
+              `${err instanceof Error ? err.message : String(err)}`,
+          });
+        }
+      } else if (repo) {
+        this.bus.emit('notice', {
+          level: 'warn',
+          message:
+            repo.state === 'error'
+              ? `${repo.name} failed to clone: ${repo.error ?? 'no reason recorded'}`
+              : `${repo.name} is still cloning, so ${bot.name} cannot run commands yet.`,
+        });
+      }
+    }
+
     const localTools = buildLocalTools({
       store: this.store,
       bus: this.bus,
@@ -1062,6 +1114,8 @@ export class Orchestrator {
     // prefix. A mismatch here silently strips every local tool from every
     // routine, including `ask_human`, the only way an unattended run can
     // report that it is stuck.
+    if (shellTool) localTools.push(shellTool);
+
     const allowed = toolAllowlist?.length
       ? localTools.filter((t) => toolAllowlist.includes(`${LOCAL_TOOL_SERVER}/${t.name}`))
       : localTools;
@@ -1073,7 +1127,7 @@ export class Orchestrator {
       model: bot.modelPolicy.primary,
       mcpServers: specs,
       localTools: allowed,
-      workingDirectory: this.opts.workDir,
+      workingDirectory: workspaceDir,
     };
 
     /*

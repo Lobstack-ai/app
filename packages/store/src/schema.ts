@@ -415,6 +415,39 @@ CREATE INDEX attachment_message_idx ON attachment(message_id);
 CREATE INDEX attachment_sha_idx ON attachment(sha256);
 `;
 
+/*
+ * A bot can be given a repository to work in.
+ *
+ * `repo.id` is the directory name under `<dataDir>/repos/`, so it is opaque on
+ * purpose -- a user-chosen name would put user text on a filesystem path.
+ *
+ * No `worktree` table. Git already tracks worktrees, `git worktree list` is the
+ * authority, and a second record of the same fact here could only ever drift
+ * out of agreement with the thing actually on disk.
+ *
+ * `bot.repo_id` is nullable and stays null for every bot that is not a coding
+ * bot. ON DELETE SET NULL rather than CASCADE: removing a repository should
+ * unbind the bot, never delete it.
+ */
+const V9 = `
+CREATE TABLE repo (
+  id              TEXT PRIMARY KEY,
+  workspace_id    TEXT NOT NULL,
+  name            TEXT NOT NULL,
+  remote_url      TEXT NOT NULL,
+  default_branch  TEXT NOT NULL DEFAULT 'main',
+  credential_key  TEXT,
+  state           TEXT NOT NULL DEFAULT 'pending',
+  error           TEXT,
+  last_fetched_at TEXT,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL
+);
+CREATE UNIQUE INDEX repo_name_idx ON repo(workspace_id, name);
+
+ALTER TABLE bot ADD COLUMN repo_id TEXT REFERENCES repo(id) ON DELETE SET NULL;
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -487,6 +520,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'attachments',
     up: (db) => {
       db.exec(V8);
+    },
+  },
+  {
+    version: 9,
+    name: 'repos',
+    up: (db) => {
+      db.exec(V9);
     },
   },
 ];

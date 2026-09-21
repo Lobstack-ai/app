@@ -544,6 +544,7 @@ describe('patch updates round-trip every field the type admits', () => {
       systemPrompt: 'Be terse.',
       profileMd: 'Remembers the refund policy.',
       modelPolicy: { primary: 'claude-opus-5', light: 'gpt-5.6-luna', heavy: 'gpt-5.5' },
+      repoId: null,
       connectorIds: [connector.id],
       skillIds: [],
       approvalPolicy: 'ask_always',
@@ -1094,6 +1095,7 @@ describe('corrupt JSON columns', () => {
       toBot({
         id: 'bot_y',
         workspace_id: 'ws_x',
+        repo_id: null,
         name: 'Y',
         role: '',
         system_prompt: '',

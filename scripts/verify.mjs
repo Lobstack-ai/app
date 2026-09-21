@@ -573,6 +573,51 @@ async function phaseShell() {
     'the command has to be registered, not just written',
   );
   /*
+   * THE EXECUTION LAYER, AND THE FOUR THINGS THAT HOLD IT IN PLACE.
+   *
+   * `shell` is the tool that turns this from a chat app into something that
+   * can build software, and it is the one tool whose blast radius is whatever
+   * the model decides to type. Each of these is one edit away from being lost,
+   * and none of them fails loudly when it is.
+   */
+  const policy = readFileSync(join(ROOT, 'packages/core/src/prompt.ts'), 'utf8');
+  const shellTool = readFileSync(join(ROOT, 'packages/server/src/shellTool.ts'), 'utf8');
+  const gitFile = readFileSync(join(ROOT, 'packages/server/src/git.ts'), 'utf8');
+
+  record(
+    'a command is never run in an unattended run',
+    /opts\.unattended && ask\.kind === 'shell'/.test(policy) &&
+      policy.indexOf("ask.kind === 'shell'") < policy.indexOf("if (policy === 'auto')"),
+    'and the check sits BEFORE the auto branch, or `auto` waives it',
+  );
+  record(
+    'shell declares its own approval kind',
+    /kind: 'shell'/.test(shellTool),
+    'without it the policy rule above never fires and the UI shows a generic card',
+  );
+  record(
+    'shell is never read-only',
+    /readOnly: false/.test(shellTool) && !/readOnly: true/.test(shellTool),
+    'a read-only call skips approval entirely',
+  );
+  record(
+    '"always allow" is scoped to the command, not to the tool',
+    /targetFor: \(args\)/.test(shellTool) &&
+      /targetForCall/.test(readFileSync(join(ROOT, 'packages/runtime/src/wire.ts'), 'utf8')),
+    'one click on `npm test` would otherwise authorise every later command',
+  );
+  record(
+    'a timeout kills the process tree, not just the shell',
+    /detached: process\.platform !== 'win32'/.test(gitFile) && /process\.kill\(-pid/.test(gitFile),
+    'child.kill() leaves the grandchild holding the pipe: measured 5.0s on a 1s timeout',
+  );
+  record(
+    'the daemon’s own secrets are kept out of a command’s environment',
+    /function cleanEnv/.test(gitFile) && /\^HARNESS_/.test(gitFile),
+    'a build log can print anything it can read',
+  );
+
+  /*
    * A VERSION NUMBER NOBODY READS IS NOT A SAFEGUARD.
    *
    * `protocolVersion` shipped in the bootstrap from the first release, sent on

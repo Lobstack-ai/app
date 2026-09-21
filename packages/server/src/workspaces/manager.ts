@@ -36,10 +36,12 @@
 
 import type { EventName, EventPayloads, WorkspaceSummary } from '@harness/core';
 import { openStore, type Store } from '@harness/store';
+import { join } from 'node:path';
 import { EventBus } from '../bus.js';
 import { ConnectorManager } from '../connectors/manager.js';
 import { Dispatcher } from '../dispatch.js';
 import { log } from '../logger.js';
+import { RepoManager } from '../git.js';
 import { Orchestrator } from '../orchestrator.js';
 import { Scheduler } from '../routines.js';
 import { seedIfEmpty } from '../seed.js';
@@ -56,6 +58,7 @@ export interface WorkspaceHandle {
   readonly store: Store;
   readonly bus: EventBus;
   readonly connectors: ConnectorManager;
+  readonly repos: RepoManager;
   readonly orchestrator: Orchestrator;
   readonly dispatcher: Dispatcher;
   readonly scheduler: Scheduler;
@@ -405,8 +408,19 @@ export class WorkspaceManager {
     const registry = this.opts.registry;
     const bus = new EventBus();
     const connectors = new ConnectorManager(store, this.opts.vault);
+    /*
+     * Repositories live beside this workspace's database, not under a shared
+     * folder, so switching workspace switches checkouts too. A clone from one
+     * workspace appearing in another's file tree would be the same class of
+     * mistake the one-file-per-workspace design exists to prevent.
+     */
+    const repos = new RepoManager(store, join(registry.dir(id), 'repos'), (key) => {
+      const secrets = this.opts.vault.get(key);
+      return secrets.token ?? null;
+    });
     const orchestrator = new Orchestrator(store, this.opts.runtime, bus, connectors, {
       workDir: this.opts.workDir,
+      repos,
       // Beside this workspace's database, so a switch takes the attachments
       // with it rather than reading the previous workspace's folder.
       attachmentDir: registry.dir(id),
@@ -436,6 +450,7 @@ export class WorkspaceManager {
       store,
       bus,
       connectors,
+      repos,
       orchestrator,
       dispatcher,
       scheduler,

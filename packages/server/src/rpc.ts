@@ -25,6 +25,7 @@ import type { EventBus } from './bus.js';
 import type { ServerConfig } from './config.js';
 import { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';
 import type { ConnectorManager } from './connectors/manager.js';
+import type { RepoManager } from './git.js';
 import type { Dispatcher } from './dispatch.js';
 import { resolveMentions } from './dispatch.js';
 import type { Orchestrator } from './orchestrator.js';
@@ -93,6 +94,8 @@ export interface RpcDeps {
    */
   dispatcher: Dispatcher;
   connectors: ConnectorManager;
+  /** Clones and worktrees for this workspace. */
+  repos: RepoManager;
   scheduler: Scheduler;
   vault: SecretVault;
   config: ServerConfig;
@@ -590,6 +593,106 @@ export const handlers: HandlerMap = {
   },
 
   /* ---------------- skills ---------------- */
+
+  /* ---------------------------------------------------------------- */
+  /* Repositories                                                      */
+  /* ---------------------------------------------------------------- */
+
+  'repo.list': (_p, deps) => deps.store.repos.list(),
+
+  /**
+   * Add a repository, then clone it in the background.
+   *
+   * The clone is not awaited. A cold clone of anything real takes longer than
+   * a client is willing to wait on one RPC, and the row already carries the
+   * state -- `pending` then `cloning` then `ready` or `error` -- so the UI has
+   * something true to render the whole way through. Awaiting it here would
+   * time the call out and leave the caller with no idea whether it worked.
+   */
+  'repo.add': (p, deps) => {
+    const name = p.name.trim();
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A repository needs a name.');
+    if (deps.store.repos.findByName(name)) {
+      throw new ProtocolError(ErrorCodes.CONFLICT, `There is already a repository called "${name}".`);
+    }
+
+    // https only, and checked here rather than at the clone: an ssh url fails
+    // by hanging on a passphrase prompt, which is the worst way to find out.
+    let url: URL;
+    try {
+      url = new URL(p.remoteUrl.trim());
+    } catch {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, `"${p.remoteUrl}" is not a URL.`);
+    }
+    if (url.protocol !== 'https:') {
+      throw new ProtocolError(
+        ErrorCodes.BAD_REQUEST,
+        'Only https remotes are supported. An ssh remote needs a key and an agent, and there ' +
+          'is neither here — it would hang waiting for a passphrase.',
+      );
+    }
+    if (url.username || url.password) {
+      throw new ProtocolError(
+        ErrorCodes.BAD_REQUEST,
+        'Leave the credential out of the URL and paste the token separately, so it goes to the ' +
+          'vault rather than onto the repository record.',
+      );
+    }
+
+    const token = p.token?.trim();
+    const credentialKey = token ? `repo:${name}` : null;
+    if (token && credentialKey) deps.vault.put(credentialKey, { token });
+
+    const repo = deps.store.repos.create({
+      name,
+      remoteUrl: url.toString(),
+      defaultBranch: p.defaultBranch?.trim() || 'main',
+      credentialKey,
+    });
+
+    void deps.repos
+      .clone(repo.id)
+      .then((done) => deps.bus.emit('repo.updated', { repo: done }))
+      .catch((err: unknown) => {
+        const failed = deps.store.repos.setState(
+          repo.id,
+          'error',
+          err instanceof Error ? err.message : String(err),
+        );
+        deps.bus.emit('repo.updated', { repo: failed });
+      });
+
+    return repo;
+  },
+
+  'repo.refresh': async (p, deps) => {
+    if (!deps.store.repos.get(p.repoId)) {
+      throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such repository.');
+    }
+    const repo = await deps.repos.clone(p.repoId);
+    deps.bus.emit('repo.updated', { repo });
+    return repo;
+  },
+
+  'repo.remove': (p, deps) => {
+    const repo = deps.store.repos.get(p.repoId);
+    if (!repo) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such repository.');
+
+    // Unbind every bot first, exactly as `skill.remove` and `connector.remove`
+    // do. A bot left pointing at a repository that is gone loses `shell` with
+    // nothing on screen to say why.
+    for (const bot of deps.store.bots.list({ includeArchived: true })) {
+      if (bot.repoId !== p.repoId) continue;
+      const updated = deps.store.bots.update(bot.id, { repoId: null });
+      deps.bus.emit('bot.updated', { bot: updated });
+    }
+
+    deps.store.repos.remove(p.repoId);
+    // The checkout on disk is left where it is, deliberately: it may hold work
+    // that was never pushed, and deleting a person's uncommitted changes to
+    // tidy up a database row is not a trade this should make on its own.
+    return { ok: true } as const;
+  },
 
   'skill.list': (_p, deps) => deps.store.skills.list(),
 

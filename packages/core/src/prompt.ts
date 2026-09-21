@@ -266,8 +266,37 @@ export function applyApprovalPolicy(
     return { action: 'auto_approve', reason: 'Read-only call.' };
   }
 
+  /*
+   * SHELL NEVER RUNS UNWATCHED. NOT EVEN ON `auto`.
+   *
+   * This is the one place a per-bot setting is overruled, and it is deliberate.
+   *
+   * Every other approval has a bounded blast radius that the user could weigh
+   * when they chose `auto`: a connector can do what that connector does, a
+   * write touches the folder it was pointed at. A shell call is different in
+   * kind -- it is whatever the model decides to type, in a worktree with the
+   * user's own credentials on the machine, at 6am, with nobody reading it.
+   *
+   * It is also newer than the setting. A bot put on `auto` before this tool
+   * existed was given authority over a smaller product, and treating that click
+   * as consent to unattended code execution would be inventing permission
+   * nobody granted.
+   *
+   * So a routine can still call every other tool it was taught; it cannot
+   * shell. Narrowing this correctly means per-command allowlists in the routine
+   * itself -- `toolAllowlist` names tools, so one grant of `harness/shell`
+   * would otherwise authorise every command there is -- which is real work and
+   * is not this change.
+   */
+  if (opts.unattended && ask.kind === 'shell') {
+    return {
+      action: 'auto_deny',
+      reason: 'Commands are never run during a scheduled run, with nobody watching.',
+    };
+  }
+
   // `auto` is an explicit, per-bot choice by the user, so it survives an
-  // unattended run. Nothing below it does.
+  // unattended run. Nothing below it does -- except shell, above.
   if (policy === 'auto') {
     return { action: 'auto_approve', reason: 'This bot runs without approvals.' };
   }

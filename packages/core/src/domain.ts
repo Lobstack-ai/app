@@ -92,7 +92,57 @@ export interface Bot {
   approvalPolicy: ApprovalPolicy;
   /** Pause the bot when its month-to-date spend exceeds this, in USD. 0 = no cap. */
   budgetUsd: number;
+  /**
+   * The repository this bot works in, if any.
+   *
+   * One repo, not many, and on the bot rather than the channel: "the bot that
+   * looks after this codebase" is how people describe the thing they want, and
+   * a bot with two checkouts has to be told which one every turn. A second repo
+   * is a second bot, which is also how a team does it.
+   *
+   * Null for every bot that is not a coding bot, which is most of them. The
+   * `shell` tool is offered only when this is set, so a support-triage bot
+   * cannot run a command by accident or by persuasion.
+   */
+  repoId: Id | null;
   archived: boolean;
+  createdAt: IsoDate;
+  updatedAt: IsoDate;
+}
+
+/* ------------------------------------------------------------------ */
+/* Repositories                                                        */
+/* ------------------------------------------------------------------ */
+
+/** Where a clone is in its life. `error` keeps the reason; nothing retries silently. */
+export type RepoState = 'pending' | 'cloning' | 'ready' | 'error';
+
+/**
+ * A git repository a bot can work in.
+ *
+ * The clone lives at `<dataDir>/repos/<id>/git`, and each thread that touches
+ * it gets its own `git worktree` beneath it. There is no `worktree` table:
+ * git already tracks worktrees and `git worktree list` is the authority, so a
+ * second copy of that fact here could only ever disagree with it.
+ *
+ * `credentialKey` names an entry in the vault rather than holding a token, for
+ * the same reason connector secrets do — this row is read into memory, logged
+ * around, and sent to the client.
+ */
+export interface Repo {
+  id: Id;
+  workspaceId: Id;
+  /** Short name, unique per workspace. What a person calls it. */
+  name: string;
+  /** The https remote. ssh is not supported: there is no agent to hold a key. */
+  remoteUrl: string;
+  defaultBranch: string;
+  /** Vault key holding the access token, or null for a public repo. */
+  credentialKey: string | null;
+  state: RepoState;
+  /** Why the clone failed, verbatim. Null unless `state` is `error`. */
+  error: string | null;
+  lastFetchedAt: IsoDate | null;
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }

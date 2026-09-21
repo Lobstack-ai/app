@@ -33,6 +33,8 @@ import {
   type DispatchRefusal,
   type Message,
   type ModelPolicy,
+  type Repo,
+  type RepoState,
   type Routine,
   type Run,
   type RunStatus,
@@ -198,6 +200,7 @@ export interface BotRow {
   skill_ids: string;
   approval_policy: string;
   budget_usd: number;
+  repo_id: string | null;
   archived: number;
   created_at: string;
   updated_at: string;
@@ -411,6 +414,7 @@ export function toBot(r: BotRow): Bot {
     skillIds: parseStringArray(r.skill_ids),
     approvalPolicy: oneOf<ApprovalPolicy>(r.approval_policy, APPROVAL_POLICIES, 'ask_on_write'),
     budgetUsd: num(r.budget_usd),
+    repoId: r.repo_id ? str(r.repo_id) : null,
     archived: intToBool(r.archived),
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
@@ -430,6 +434,7 @@ export function fromBot(b: Bot): BotRow {
     skill_ids: toJsonText(b.skillIds, '[]'),
     approval_policy: b.approvalPolicy,
     budget_usd: b.budgetUsd,
+    repo_id: b.repoId,
     archived: boolToInt(b.archived),
     created_at: b.createdAt,
     updated_at: b.updatedAt,
@@ -738,6 +743,54 @@ export function fromApproval(a: Approval): ApprovalRow {
 /* ------------------------------------------------------------------ */
 
 const SKILL_SOURCES: readonly SkillSource[] = ['paste', 'folder'];
+
+export interface RepoRow {
+  id: string;
+  workspace_id: string;
+  name: string;
+  remote_url: string;
+  default_branch: string;
+  credential_key: string | null;
+  state: string;
+  error: string | null;
+  last_fetched_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function toRepo(r: RepoRow): Repo {
+  return {
+    id: str(r.id),
+    workspaceId: str(r.workspace_id),
+    name: str(r.name),
+    remoteUrl: str(r.remote_url),
+    defaultBranch: str(r.default_branch) || 'main',
+    credentialKey: r.credential_key ? str(r.credential_key) : null,
+    state: oneOf<RepoState>(r.state, REPO_STATES, 'pending'),
+    error: r.error ? str(r.error) : null,
+    lastFetchedAt: r.last_fetched_at ? str(r.last_fetched_at) : null,
+    createdAt: str(r.created_at),
+    updatedAt: str(r.updated_at),
+  };
+}
+
+export function fromRepo(r: Repo): RepoRow {
+  return {
+    id: r.id,
+    workspace_id: r.workspaceId,
+    name: r.name,
+    remote_url: r.remoteUrl,
+    default_branch: r.defaultBranch,
+    credential_key: r.credentialKey,
+    state: r.state,
+    error: r.error,
+    last_fetched_at: r.lastFetchedAt,
+    created_at: r.createdAt,
+    updated_at: r.updatedAt,
+  };
+}
+
+const REPO_STATES = ['pending', 'cloning', 'ready', 'error'] as const;
 
 export function toSkill(r: SkillRow): Skill {
   return {

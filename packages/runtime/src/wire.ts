@@ -136,7 +136,29 @@ export function toWireTools(local: LocalToolSpec[], mcp: McpTool[]): unknown[] {
  */
 export function kindFor(tool: LocalToolSpec | undefined): ApprovalKind {
   if (!tool) return 'other';
+  // A tool that knows what it is outranks the guess. `shell` needs this: the
+  // UI has a card for it and `applyApprovalPolicy` has a rule keyed on it.
+  if (tool.kind) return tool.kind;
   return tool.readOnly ? 'read' : 'custom_tool';
+}
+
+/**
+ * What the approval card, and any "always allow" minted from it, act on.
+ *
+ * Defaults to the tool's name, which is right for a tool whose every call is
+ * the same act (`remember`, `ask_human`). It is wrong for `shell`, where the
+ * command IS the thing being approved -- see `targetFor` on `LocalToolSpec`
+ * and the comment on `ruleFor`. A throwing or empty derivation falls back to
+ * the name rather than producing a blank card.
+ */
+export function targetForCall(tool: LocalToolSpec | undefined, name: string, args: unknown): string {
+  if (!tool?.targetFor) return name;
+  try {
+    const t = tool.targetFor(args);
+    return typeof t === 'string' && t.trim() ? t.trim() : name;
+  } catch {
+    return name;
+  }
 }
 
 /**

@@ -21,6 +21,7 @@ import { makeArtifactRepo } from './repos/artifacts.js';
 import { makeBotRepo } from './repos/bots.js';
 import { makeChannelRepo } from './repos/channels.js';
 import { makeConnectorRepo } from './repos/connectors.js';
+import { makeRepoRepo } from './repos/gitRepos.js';
 import { makeSkillRepo } from './repos/skills.js';
 import { makeAttachmentRepo } from './repos/attachments.js';
 import { makeMessageRepo } from './repos/messages.js';
@@ -75,6 +76,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const toolCalls = makeToolCallRepo(db);
   const approvals = makeApprovalRepo(db);
   const connectors = makeConnectorRepo(db, workspaceId);
+  const repos = makeRepoRepo(db, workspaceId);
   const skills = makeSkillRepo(db, workspaceId);
   const routines = makeRoutineRepo(db);
   const artifacts = makeArtifactRepo(db);
@@ -147,6 +149,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     toolCalls,
     approvals,
     connectors,
+    repos,
     skills,
     routines,
     artifacts,

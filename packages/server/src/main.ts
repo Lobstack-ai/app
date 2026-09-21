@@ -259,6 +259,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     get connectors() {
       return workspaces.active().connectors;
     },
+    get repos() {
+      return workspaces.active().repos;
+    },
     get workspaceDir() {
       return workspaces.active().dir;
     },

@@ -84,6 +84,9 @@ async function makeHarness(argv: string[] = []): Promise<Harness> {
     vault,
     config,
     daemonVersion: '0.0.0-test',
+    // The shell tool is never reached in these tests; a repo manager that is
+    // never called is the honest stand-in for one.
+    repos: {} as unknown as RpcDeps['repos'],
     workspaceDir: dir,
   };
 

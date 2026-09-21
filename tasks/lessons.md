@@ -94,3 +94,46 @@ thread's messages with `threadLoading` false — a window showing the wrong
 conversation with no sign of failure. **Build the new state entirely, then swap
 it in.** A function that mutates shared state before the part that can throw has
 no failure mode that leaves things consistent.
+
+---
+
+## `child.kill()` does not kill what the child started
+
+**2026-09-21 — the timeout that did nothing, caught by a test that nearly wasn't written.**
+
+The `shell` tool's timeout looked right and was measured wrong. `child.kill('SIGKILL')`
+signals the process we spawned — for `sh -c "npm test"` that is the shell, not the
+test runner it forked. The orphan inherits the stdout pipe and keeps it open, so
+`close` never fires and the call waits for the orphan to finish on its own.
+
+Measured: a `sleep 5` with a **one-second** timeout was killed at 1.0s and returned
+at **5.0s**. The `timedOut` flag was true, the exit code was right, and every
+assertion about the *result* passed. Only elapsed time revealed it.
+
+**The rule.** A timeout is a claim about wall-clock. Assert wall-clock. A test that
+checks the flags a timeout sets will pass against a timeout that does not stop
+anything, and the commands most likely to hang — watch modes, dev servers, test
+runners waiting on a port — are precisely the ones that fork.
+
+**The fix.** `spawn(..., { detached: true })` puts the child in its own process
+group; `process.kill(-pid, 'SIGKILL')` takes the group. Windows has no process
+group to signal, so `taskkill /T /F` takes the tree.
+
+**Why it nearly got missed.** The first version of the test asserted `timedOut` and
+`ok` and would have passed. It only failed because vitest's own 5s limit tripped —
+an accident, not a design. The test now asserts `elapsed < 5000`, and there is a
+second case whose hang is in a *grandchild*, which is the shape that actually bites.
+
+---
+
+## A field added to a domain type is a field somewhere else forgets
+
+Adding `Bot.repoId` compiled everywhere. It was `packages/ui/src/lib/botPatch.test.ts`
+— *"carries every field that is not identity or bookkeeping"* — that failed, because
+the profile editor's patch is a hand-maintained field list and the new field was not
+in it. Without that test the repository picker would have written to the draft, shown
+as set, and been discarded on every save. That file's own comment says this already
+happened once with `skillIds`.
+
+**The rule.** Where a hand-maintained list mirrors a type, hold the list against the
+type in a test. The compiler will not: a `Partial<T>` accepts a subset happily.

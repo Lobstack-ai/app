@@ -28,6 +28,7 @@ import type {
   Message,
   Routine,
   Run,
+  Repo,
   Skill,
   SpendSummary,
   Step,
@@ -381,6 +382,24 @@ export interface MethodParams {
    */
   'connector.test': { connectorId: Id; deep?: boolean };
 
+  'repo.list': Record<string, never>;
+  /**
+   * Add a repository and start cloning it.
+   *
+   * `token` rather than a vault ref, because the person is pasting one: it goes
+   * into the vault here and is never stored on the repo row, returned, or put
+   * in the remote url that lands in `.git/config`.
+   */
+  'repo.add': {
+    name: string;
+    remoteUrl: string;
+    defaultBranch?: string;
+    token?: string;
+  };
+  /** Re-run the clone or fetch. The way out of `error` without deleting anything. */
+  'repo.refresh': { repoId: Id };
+  'repo.remove': { repoId: Id };
+
   'skill.list': Record<string, never>;
   /**
    * Add a skill from the text of a SKILL.md.
@@ -512,6 +531,11 @@ export interface MethodResults {
    * nobody asked, which is not the same as "none".
    */
   'connector.test': { ok: boolean; message: string; tools?: string[] };
+
+  'repo.list': Repo[];
+  'repo.add': Repo;
+  'repo.refresh': Repo;
+  'repo.remove': { ok: true };
 
   'skill.list': Skill[];
   /** `replaced` distinguishes updating a skill you had from adding a new one. */
@@ -645,6 +669,8 @@ export interface EventPayloads {
    */
   'workspace.updated': { workspaces: WorkspaceSummary[]; activeId: string };
   'connector.updated': { connector: Connector };
+  /** A clone finished, failed, or was re-fetched. Carries the whole row. */
+  'repo.updated': { repo: Repo };
   'skill.updated': { skill: Skill };
   'skill.removed': { skillId: Id };
   'routine.updated': { routine: Routine };
