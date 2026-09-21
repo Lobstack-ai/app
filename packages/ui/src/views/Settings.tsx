@@ -122,7 +122,8 @@ function UpdateSection(): JSX.Element | null {
   if (channel === null || channel === 'browser') return null;
 
   const configured = channel === 'ready';
-  const busy = state.kind === 'checking' || state.kind === 'installing';
+  const busy =
+    state.kind === 'checking' || state.kind === 'downloading' || state.kind === 'installing';
 
   return (
     <section className="sect">
@@ -137,9 +138,11 @@ function UpdateSection(): JSX.Element | null {
           {busy ? <Spinner /> : <Refresh />}
           {state.kind === 'checking'
             ? 'Checking…'
-            : state.kind === 'installing'
-              ? 'Installing…'
-              : 'Check for updates'}
+            : state.kind === 'downloading'
+              ? 'Downloading…'
+              : state.kind === 'installing'
+                ? 'Installing…'
+                : 'Check for updates'}
         </button>
       </div>
       {/*
@@ -169,7 +172,9 @@ function UpdateSection(): JSX.Element | null {
         <p className="hint err">
           {state.phase === 'installing'
             ? 'Could not install the update: '
-            : 'Could not check for updates: '}
+            : state.phase === 'downloading'
+              ? 'Could not download the update: '
+              : 'Could not check for updates: '}
           {state.message}
         </p>
       ) : null}

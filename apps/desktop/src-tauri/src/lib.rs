@@ -331,6 +331,7 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
 
     match command.stdout(out).stderr(err).spawn() {
         Ok(child) => {
+            tie_to_this_process(&child);
             if !wait_for_daemon(Duration::from_secs(20)) {
                 eprintln!("[shell] the daemon did not start listening within 20s");
             }
@@ -400,6 +401,102 @@ fn packaged_daemon(app: &tauri::AppHandle) -> Option<Command> {
     c.env("HARNESS_AUTOSTART", "1");
     Some(c)
 }
+
+/// Make the operating system kill the daemon whenever this process ends.
+///
+/// `stop_daemon` handles the ordinary quit, and until now it was the only thing
+/// that did. That is a promise the shell cannot keep on its own, because it is
+/// not always the shell that decides to exit:
+///
+///   * `tauri-plugin-updater` calls `std::process::exit(0)` after handing the
+///     NSIS installer to `ShellExecuteW` (plugins/updater/src/updater.rs:882).
+///     `std::process::exit` does not unwind and does not reach
+///     `RunEvent::Exit`, so `stop_daemon` never ran on an update -- not once,
+///     on any platform.
+///   * Task Manager's "End task", a crash, and the installer's own
+///     `CheckIfAppIsRunning` all terminate the shell without asking it anything.
+///
+/// In every one of those the daemon survived its parent, holding an open handle
+/// on `daemon\runtime\node.exe`'s working set -- including the mapped section
+/// for `better_sqlite3.node`. That is what stopped an update: NSIS got as far as
+///
+///     Error opening file for writing:
+///     ...\daemon\node_modules\better-sqlite3\build\Release\better_sqlite3.node
+///
+/// and offered Abort / Retry / Ignore, where Ignore silently produces an install
+/// with no SQLite binding in it.
+///
+/// A job object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` makes it the kernel's
+/// problem instead. The handle is held for the life of this process and never
+/// closed explicitly; when the process ends -- cleanly, abruptly, or killed --
+/// its handles are closed by the kernel, the job's last reference goes, and
+/// every process in it is terminated. The daemon cannot outlive the shell by
+/// construction, so no later code has to remember to stop it.
+///
+/// It covers the daemon's own children too: engine sessions and connector MCP
+/// servers are spawned by the daemon and inherit its job, so an orphaned daemon
+/// no longer leaves a tail of orphaned node processes behind it.
+///
+/// Best-effort. A failure here loses nothing that worked before -- the clean
+/// path is still `stop_daemon` -- so it is logged and not propagated.
+///
+/// Nothing to do off Windows: `stop_daemon` sends SIGTERM and the process group
+/// dies with the session.
+#[cfg(windows)]
+fn tie_to_this_process(child: &Child) {
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::OnceLock;
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, SetInformationJobObject,
+        JobObjectExtendedLimitInformation, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    /// Created once and deliberately never closed. See above: the handle's
+    /// lifetime IS the guarantee, so there is nothing to drop it into.
+    static JOB: OnceLock<Option<isize>> = OnceLock::new();
+
+    let job = *JOB.get_or_init(|| unsafe {
+        // SAFETY: an unnamed job object with default security. A null return is
+        // the documented failure and is checked before the handle is used.
+        let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if handle.is_null() {
+            return None;
+        }
+
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+
+        // SAFETY: `limits` is a correctly sized, fully initialised struct of the
+        // class named, and outlives the call.
+        let ok = SetInformationJobObject(
+            handle,
+            JobObjectExtendedLimitInformation,
+            &limits as *const _ as *const core::ffi::c_void,
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        );
+        if ok == 0 {
+            // A job without the limit set would silently do nothing at all,
+            // which is worse than not having one: it reads as protection.
+            eprintln!("[shell] could not set the job object limit; the daemon is not tied to this process");
+            return None;
+        }
+        Some(handle as isize)
+    });
+
+    let Some(job) = job else { return };
+
+    // SAFETY: `child` has not been reaped, so the handle `Command::spawn` gave
+    // us is live and carries PROCESS_SET_QUOTA | PROCESS_TERMINATE.
+    let assigned = unsafe { AssignProcessToJobObject(job as HANDLE, child.as_raw_handle() as HANDLE) };
+    if assigned == 0 {
+        eprintln!("[shell] could not assign the daemon to the job object; it may outlive this process");
+    }
+}
+
+#[cfg(not(windows))]
+fn tie_to_this_process(_child: &Child) {}
 
 /// Spawn without handing the child a console window.
 ///
@@ -640,6 +737,80 @@ fn setup_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> 
     Ok(())
 }
 
+/// Stop the daemon because an update is about to overwrite the files it holds
+/// open. Called by the window between downloading an update and installing it.
+///
+/// THE BUG THIS EXISTS FOR
+///
+/// `tauri-plugin-updater` installs on Windows by handing the NSIS installer to
+/// `ShellExecuteW` and then calling `std::process::exit(0)`
+/// (plugins/updater/src/updater.rs:882). `std::process::exit` does not unwind:
+/// no destructor runs, and `RunEvent::Exit` -- the one place that stopped the
+/// daemon -- is never reached. So the daemon was still running when NSIS began
+/// overwriting the install directory, with `better_sqlite3.node` mapped into
+/// its address space, and the installer stopped on
+///
+///     Error opening file for writing:
+///     ...\daemon\node_modules\better-sqlite3\build\Release\better_sqlite3.node
+///
+/// offering Abort, Retry and Ignore -- where Abort loses the update and Ignore
+/// installs an app with no SQLite binding in it. No Windows update had ever
+/// succeeded.
+///
+/// WHY A COMMAND AND NOT A HOOK
+///
+/// Tauri grew a hook for exactly this -- `Builder::on_cleanup_before_exit`,
+/// documented as the place to "release OS resources such as child processes" --
+/// and `AppHandle::cleanup_before_exit`, which the updater calls before
+/// exiting, runs every plugin's copy of it. Neither exists here: on 2.11.5 that
+/// method clears tray icons and resource tables and nothing else
+/// (tauri-2.11.5/src/app.rs:1108), and the plugin builder offers only
+/// `on_drop`, which is a destructor and so is skipped by `exit` along with
+/// everything else. The hook landed after this release.
+///
+/// So the window does it, in the gap the JS API already has: `download()` and
+/// `install()` are separate calls, and between them the update is on disk and
+/// nothing has exited yet. That is the only moment where stopping the daemon
+/// costs nothing -- before the download it would sit dead for the length of a
+/// transfer that might still fail.
+///
+/// `tie_to_this_process` is the backstop underneath this and covers the paths
+/// no window can reach: a crash, Task Manager, the installer's own kill. This
+/// is the graceful half, and it is worth having both -- the kernel terminates
+/// the daemon at some point during process teardown, and NSIS waits only for
+/// `Lob Bot.exe`.
+#[tauri::command]
+fn stop_daemon_for_update(app: tauri::AppHandle) {
+    eprintln!("[shell] update downloaded; stopping the daemon before the installer runs");
+    stop_daemon_now(&app);
+}
+
+/// Take the daemon out of state and stop it, wherever the quit came from.
+///
+/// Two callers, and the second is the reason this is a function rather than a
+/// block inside `RunEvent::Exit`:
+///
+///   * `RunEvent::Exit` -- the ordinary quit.
+///   * `tauri-plugin-updater`'s `on_before_exit` -- which runs after the
+///     installer has been extracted and BEFORE `ShellExecuteW` launches it, so
+///     the daemon is already gone by the time NSIS starts writing files.
+///
+/// `take()` is what makes calling it twice safe: whichever path runs first
+/// leaves `None` behind, and the second finds nothing to do. On an update only
+/// the first runs, because `std::process::exit(0)` never reaches
+/// `RunEvent::Exit` -- which is precisely the bug.
+fn stop_daemon_now(app: &tauri::AppHandle) {
+    let Some(state) = app.try_state::<DaemonProcess>() else {
+        return;
+    };
+    let Ok(mut guard) = state.0.lock() else {
+        return;
+    };
+    if let Some(child) = guard.take() {
+        stop_daemon(child);
+    }
+}
+
 /// Stop the daemon the way the daemon expects to be stopped.
 ///
 /// `Child::kill` is SIGKILL on Unix and TerminateProcess on Windows, so the
@@ -821,7 +992,11 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_shell::init())
         .manage(DaemonProcess(Mutex::new(None)))
-        .invoke_handler(tauri::generate_handler![daemon_info, update_channel])
+        .invoke_handler(tauri::generate_handler![
+            daemon_info,
+            update_channel,
+            stop_daemon_for_update
+        ])
         .setup(|app| {
             let child = spawn_daemon(app.handle());
             if let Some(state) = app.try_state::<DaemonProcess>() {
@@ -896,15 +1071,7 @@ pub fn run() {
          * would take down a process this app does not own, so `take()` on a
          * `None` does nothing, which is exactly right.
          */
-        RunEvent::Exit => {
-            if let Some(state) = app.try_state::<DaemonProcess>() {
-                if let Ok(mut guard) = state.0.lock() {
-                    if let Some(child) = guard.take() {
-                        stop_daemon(child);
-                    }
-                }
-            }
-        }
+        RunEvent::Exit => stop_daemon_now(app),
 
         /*
          * Clicking the dock icon on macOS, with the window hidden.

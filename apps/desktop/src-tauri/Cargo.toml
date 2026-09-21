@@ -1,6 +1,6 @@
 [package]
 name = "harness-desktop"
-version = "0.4.0"
+version = "0.4.1"
 description = "Desktop shell"
 edition = "2021"
 rust-version = "1.77"
@@ -41,11 +41,25 @@ dunce = "1"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# Only for the "it could not start" message box. A GUI binary that fails
-# before its window exists has no console to print to, and an exit code is
-# not an error message.
+# Two things, neither optional on Windows.
+#
+# `Win32_UI_WindowsAndMessaging` is the "it could not start" message box: a GUI
+# binary that fails before its window exists has no console to print to, and an
+# exit code is not an error message.
+#
+# `Win32_System_JobObjects` is how the daemon is made to die with the shell --
+# see `tie_to_this_process` in src/lib.rs. `Win32_System_Threading` comes with
+# it rather than by choice: `JOBOBJECT_EXTENDED_LIMIT_INFORMATION` embeds an
+# `IO_COUNTERS`, which lives behind that feature, so the struct is not compiled
+# at all without it.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
 
 [profile.release]
 codegen-units = 1

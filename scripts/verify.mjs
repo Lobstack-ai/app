@@ -524,6 +524,59 @@ async function phaseShell() {
     !tagCheck('v99.0.0') && !tagCheck('v99.0.0-rc.1'),
     'the part before the hyphen still has to agree',
   );
+
+  /*
+   * AN UPDATE HAS TO BE ABLE TO OVERWRITE THE FILES THE APP IS HOLDING OPEN.
+   *
+   * Lob Bot is two processes, and the installer only ever knew about one. The
+   * shell is `Lob Bot.exe`; the daemon is `daemon\runtime\node.exe` with the
+   * SQLite native module mapped into it. Three separate things left that daemon
+   * running while NSIS was overwriting the directory it lives in, and the user
+   * got a dialog offering to Abort the update or Ignore the file:
+   *
+   *     Error opening file for writing:
+   *     ...\better-sqlite3\build\Release\better_sqlite3.node
+   *
+   * Each of the three is checked here, because none of them can be checked by
+   * running anything on this machine and all three are one careless edit from
+   * coming back.
+   */
+  const shell = readFileSync(join(ROOT, 'apps/desktop/src-tauri/src/lib.rs'), 'utf8');
+  const bundleConf = JSON.parse(
+    readFileSync(join(ROOT, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'),
+  );
+  const hookRel = bundleConf.bundle?.windows?.nsis?.installerHooks;
+  const hook = hookRel ? join(ROOT, 'apps/desktop/src-tauri', hookRel) : '';
+
+  record(
+    'the installer runs a pre-install hook',
+    Boolean(hookRel) && existsSync(hook),
+    hookRel ? '' : 'bundle.windows.nsis.installerHooks is not set',
+  );
+  record(
+    'and that hook looks for the daemon, not just the main binary',
+    hook !== '' && existsSync(hook) && /daemon\\runtime\\node\.exe/.test(readFileSync(hook, 'utf8')),
+    'the template only registers Lob Bot.exe with the Restart Manager',
+  );
+  record(
+    'the window stops the daemon between downloading and installing',
+    /await stopDaemonForUpdate\(\);\s*\n\s*await update\.install\(\)/.test(
+      readFileSync(join(ROOT, 'packages/ui/src/lib/platform.ts'), 'utf8'),
+    ),
+    'downloadAndInstall() leaves no gap to stop it in',
+  );
+  record(
+    'and the shell has a command for it to call',
+    /fn stop_daemon_for_update/.test(shell) && /stop_daemon_for_update/.test(
+      shell.slice(shell.indexOf('generate_handler!')),
+    ),
+    'the command has to be registered, not just written',
+  );
+  record(
+    'the daemon is in a job object, so it cannot outlive the shell',
+    /JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE/.test(shell) && /tie_to_this_process\(&child\)/.test(shell),
+    'std::process::exit(0) in the updater never reaches RunEvent::Exit',
+  );
 }
 
 async function phasePackaged() {

@@ -91,13 +91,82 @@ describe('runUpdate', () => {
     });
   });
 
-  it('blames the install, not the check, when the download fails', async () => {
+  it('blames the download, not the check, when the payload fails to verify', async () => {
     asShell(async () => true);
     vi.doMock('@tauri-apps/plugin-updater', () => ({
       check: async () => ({
         version: '0.3.0',
-        downloadAndInstall: async () => {
+        download: async () => {
           throw new Error('signature verification failed');
+        },
+        install: async () => undefined,
+      }),
+    }));
+    const { runUpdate: fresh } = await import('./platform.js');
+
+    const seen: UpdateState[] = [];
+    await fresh((s) => seen.push(s));
+    expect(seen.map((s) => s.kind)).toEqual(['checking', 'available', 'downloading', 'failed']);
+    const last = seen.at(-1);
+    expect(last).toMatchObject({ kind: 'failed', phase: 'downloading' });
+    // The original text survives translation -- a message nobody can paste
+    // into an issue is only half a message.
+    expect((last as { message: string }).message).toContain('signature verification failed');
+  });
+
+  /*
+   * THE ORDER IS THE FIX.
+   *
+   * `install()` hands the NSIS installer to `ShellExecuteW` and then calls
+   * `std::process::exit(0)`, which runs no destructor and never reaches the
+   * shell's `RunEvent::Exit` -- the only place the daemon was ever stopped. So
+   * the daemon was still running, with `better_sqlite3.node` mapped into it,
+   * when the installer started overwriting the install directory, and NSIS
+   * stopped on "Error opening file for writing". No Windows update had ever
+   * succeeded.
+   *
+   * Nothing about that is visible in a state sequence, which is why the two
+   * tests below assert on the call order instead. `downloadAndInstall` would
+   * pass every other test in this file and reintroduce the bug.
+   */
+  it('stops the daemon after downloading and before installing', async () => {
+    const calls: string[] = [];
+    asShell(async (cmd) => {
+      calls.push(`invoke:${cmd}`);
+      return true;
+    });
+    vi.doMock('@tauri-apps/plugin-updater', () => ({
+      check: async () => ({
+        version: '0.5.0',
+        download: async () => {
+          calls.push('download');
+        },
+        install: async () => {
+          calls.push('install');
+        },
+      }),
+    }));
+    const { runUpdate: fresh } = await import('./platform.js');
+
+    await fresh(() => {});
+    expect(calls).toEqual(['download', 'invoke:stop_daemon_for_update', 'install']);
+  });
+
+  it('installs anyway when the shell is too old to stop its daemon', async () => {
+    const calls: string[] = [];
+    asShell(async (cmd) => {
+      if (cmd === 'stop_daemon_for_update') throw new Error('unknown command');
+      calls.push(`invoke:${cmd}`);
+      return true;
+    });
+    vi.doMock('@tauri-apps/plugin-updater', () => ({
+      check: async () => ({
+        version: '0.5.0',
+        download: async () => {
+          calls.push('download');
+        },
+        install: async () => {
+          calls.push('install');
         },
       }),
     }));
@@ -105,11 +174,10 @@ describe('runUpdate', () => {
 
     const seen: UpdateState[] = [];
     await fresh((s) => seen.push(s));
-    expect(seen.map((s) => s.kind)).toEqual(['checking', 'available', 'installing', 'failed']);
-    const last = seen.at(-1);
-    expect(last).toMatchObject({ kind: 'failed', phase: 'installing' });
-    // The original text survives translation -- a message nobody can paste
-    // into an issue is only half a message.
-    expect((last as { message: string }).message).toContain('signature verification failed');
+    // The job object still kills the daemon when the shell exits, and the
+    // installer still has its own check. Refusing to install because the tidy
+    // path was unavailable would be strictly worse than what this replaced.
+    expect(calls).toEqual(['download', 'install']);
+    expect(seen.at(-1)).toEqual({ kind: 'restart' });
   });
 });

@@ -162,10 +162,11 @@ export type UpdateState =
   | { kind: 'checking' }
   | { kind: 'current' }
   | { kind: 'available'; version: string }
+  | { kind: 'downloading' }
   | { kind: 'installing' }
   | { kind: 'restart' }
   /** `phase` is what was being attempted, so the copy can say which failed. */
-  | { kind: 'failed'; phase: 'checking' | 'installing'; message: string };
+  | { kind: 'failed'; phase: 'checking' | 'downloading' | 'installing'; message: string };
 
 /**
  * Turn whatever the plugin threw into something a person can act on.
@@ -211,9 +212,9 @@ export async function runUpdate(
     return;
   }
 
-  // Carried so a failure can say which half of the job it was doing. The same
-  // catch covers both, and "could not check" on a failed install is a lie.
-  let phase: 'checking' | 'installing' = 'checking';
+  // Carried so a failure can say which part of the job it was doing. The same
+  // catch covers all three, and "could not check" on a failed install is a lie.
+  let phase: 'checking' | 'downloading' | 'installing' = 'checking';
   try {
     onState({ kind: 'checking' });
     // Imported lazily: the binding only works inside the shell, and a browser
@@ -225,11 +226,59 @@ export async function runUpdate(
       return;
     }
     onState({ kind: 'available', version: update.version });
+
+    /*
+     * Download and install are two calls, not `downloadAndInstall`, because
+     * something has to happen in between them.
+     *
+     * `install()` on Windows hands the NSIS installer to `ShellExecuteW` and
+     * then calls `std::process::exit(0)`, which runs no destructor and never
+     * reaches the shell's `RunEvent::Exit`. That is the only place the daemon
+     * was ever stopped -- so the daemon was still running, with
+     * `better_sqlite3.node` mapped into it, when NSIS started overwriting the
+     * install directory. The installer stopped on "Error opening file for
+     * writing", where Abort loses the update and Ignore installs an app with
+     * no SQLite binding. No Windows update had ever succeeded.
+     *
+     * The gap between these two calls is the one moment where stopping the
+     * daemon costs nothing: the update is already on disk, and nothing has
+     * exited yet. Before the download it would sit dead for the length of a
+     * transfer that might still fail.
+     *
+     * The window loses its connection to the daemon here and does not get it
+     * back -- which is correct, because the next thing that happens is the
+     * process exiting. `installing` is already on screen.
+     */
+    phase = 'downloading';
+    onState({ kind: 'downloading' });
+    await update.download();
+
     phase = 'installing';
     onState({ kind: 'installing' });
-    await update.downloadAndInstall();
+    await stopDaemonForUpdate();
+    await update.install();
+
     onState({ kind: 'restart' });
   } catch (err) {
     onState({ kind: 'failed', phase, message: describeUpdateError(err) });
+  }
+}
+
+/**
+ * Ask the shell to stop the daemon before the installer runs.
+ *
+ * Best-effort on purpose. A shell too old to know the command, or one that
+ * fails to stop the daemon, must not turn a working update into a failed one:
+ * the job object in `tie_to_this_process` still makes the operating system kill
+ * the daemon when this process exits, and the installer's own retry is still
+ * there. Refusing to install because the tidy path was unavailable would be
+ * strictly worse than what this replaced.
+ */
+async function stopDaemonForUpdate(): Promise<void> {
+  try {
+    const invoke = (await waitForBridge())?.invoke;
+    if (typeof invoke === 'function') await invoke('stop_daemon_for_update');
+  } catch {
+    // Reported by the installer if it turns out to matter.
   }
 }
