@@ -18,18 +18,23 @@ Lob Bot account, no sync, and nothing phones home.
 
 ---
 
-## Status: buildable, not yet downloadable
+## Status: v0.4.0, downloadable, not yet signed
 
 Read this before anything else.
 
-- **There is no installer to download.** No published release exists. You build
-  it from source; the instructions below are the only way in today.
-- **It is not code-signed and not notarised.** If you build the desktop app
-  yourself, Windows shows a SmartScreen warning and macOS refuses to open it
-  without a right-click → Open. That is not a bug in the build, and no
-  certificate has been bought yet.
-- **The desktop shell has been compiled and run on Linux.** It has not been
-  launched on Windows or macOS. Treat the first run on each as the real test.
+- **There are installers.** Windows `.exe`, macOS `.dmg` and Linux
+  `.AppImage`/`.deb`, built on their own runners and attached to every tagged
+  release. Get them from
+  [lobstack.ai/lob-bot](https://www.lobstack.ai/lob-bot), which streams the
+  asset for whichever platform you are on.
+- **It updates itself.** Windows, Linux and Apple Silicon Macs check
+  `lobstack.ai` on launch and install in place; there is no reinstall. Intel
+  Macs are told there is no update, because there is no Intel build — which is
+  the honest answer rather than a download that will not launch.
+- **It is not code-signed and not notarised.** Windows shows a SmartScreen
+  warning and macOS needs a right-click → Open the first time. That is not a
+  bug in the build; no certificate has been bought. The release workflow already
+  has the signing step and skips it while the certificate is absent.
 - **One person, one machine.** No accounts, no multi-user, no sharing.
 
 Everything below this line is implemented and covered by `pnpm verify`.
@@ -66,6 +71,12 @@ test for exactly this — see `pnpm spike`.
 ---
 
 ## Install
+
+**If you just want to run it**, take an installer from
+[lobstack.ai/lob-bot](https://www.lobstack.ai/lob-bot) — Windows `.exe`, macOS
+`.dmg`, Linux `.AppImage` or `.deb`. It updates itself after that.
+
+The rest of this section is for building from source.
 
 You need **Node 20.11+**, **pnpm 10**, and — for the desktop app only — the
 **Rust toolchain** plus your platform's WebView dependencies (on Ubuntu:
@@ -145,10 +156,12 @@ deny with feedback the bot has to work around.
 
 ---
 
-## The two engines
+## The three engines
 
-Lob Bot speaks to models through one interface with six methods. Two real
-engines implement it, and no vendor type crosses the seam.
+Lob Bot speaks to models through one interface with six methods. Three real
+engines implement it, and no vendor type crosses the seam: **GitHub Copilot**,
+the **Lobstack Gateway**, and **BYOK** — your own OpenAI or Anthropic key,
+called directly.
 
 ### GitHub Copilot — the default
 
@@ -197,20 +210,22 @@ expensive way to be wrong here.
 
 ### Choosing one
 
-**The engine is a startup decision, and there is no picker in the UI.** This is
-the honest difference between this and a finished product. You choose with a
-flag or an environment variable before the daemon starts:
+**Settings → Provider.** Pick the engine, paste the key, press Test. The key
+field is write-only: once saved you see four characters of it and never the
+rest, because a field that renders a secret back is a secret on a screenshot.
+The same panel is what the sign-in gate shows a new workspace, so the first run
+and the tenth change it the same way.
+
+A flag still wins, for a container or a scripted start:
 
 | | Flag | Environment |
 | --- | --- | --- |
-| Engine | `--engine=copilot\|lobstack\|mock` | `HARNESS_ENGINE` |
+| Engine | `--engine=copilot\|lobstack\|byok\|mock` | `HARNESS_ENGINE` |
 | Gateway key | `--lobstack-key=…` | `LOBSTACK_API_KEY` |
 | Gateway URL | `--lobstack-url=…` | `LOBSTACK_BASE_URL` |
 
-Settings shows you which engine is running. It cannot change it, and there is
-nowhere in the app to paste a key. Switching engines means restarting the
-daemon. The sign-in gate knows which engine it is talking about and gives you
-that engine's instructions, but it cannot do the sign-in for you.
+When a flag or environment variable names the engine, the picker says so and
+goes inert rather than pretending to offer a choice the daemon will ignore.
 
 ---
 
@@ -219,10 +234,16 @@ that engine's instructions, but it cannot do the sign-in for you.
 A new workspace can think and write text. It cannot read a file, run a command
 or open a page until you connect something.
 
-Eleven kinds ship: **Files** (one folder you choose), **GitHub**, **Postgres**,
-**Slack**, **Google Drive**, **Linear**, **Notion**, **Stripe**, a **Browser**,
-and two escape hatches — any **MCP server over HTTP**, and any **MCP server you
-launch as a command**.
+Fifteen kinds ship. Thirteen name a service — **Files** (one folder you
+choose), **GitHub**, **GitLab**, **Postgres**, **MongoDB**, **Slack**,
+**Linear**, **Notion**, **Stripe**, **Supabase**, **Sentry**, **Airtable**, and
+a **Browser** — and two name none: any **MCP server over HTTP**, and any **MCP
+server you launch as a command**.
+
+Google Drive is deliberately not among them. The entry was labelled "Gmail" and
+ran a server that reaches Drive, Calendar and Contacts, which is not a mistake
+worth keeping behind a corrected label — see the note in
+`packages/server/src/connectors/catalog.ts`.
 
 Every one of them is an MCP server. You choose the scope; a bot sees only what
 you gave it. A connector that fails to start does not fail the session — the bot
@@ -232,8 +253,17 @@ missing half its abilities is worse than one that says so.
 ### The browser
 
 A real Chromium with its own profile, addressed through the page's accessibility
-tree rather than selectors that break when someone renames a class. Fourteen
-tools, split by whether they change anything: `navigate`, `read`, `find`,
+tree rather than selectors that break when someone renames a class.
+
+**It downloads its own engine, once.** Playwright and a Chromium together are
+larger than the rest of the app, so the installer does not carry them. The
+first time you press Test on this connector it fetches them — about 250 MB,
+with progress — into your data directory, not into the app bundle, which is
+read-only on macOS and Windows. Same bargain as every other connector in the
+catalogue, all of which fetch their MCP server on first use; this one is just
+big enough to say so.
+
+Fourteen tools, split by whether they change anything: `navigate`, `read`, `find`,
 `screenshot`, `tabs` and `current` run free; `click`, `type`, `select`, `back`,
 `reload` and the tab operations go through the same approval card as everything
 else.
@@ -260,6 +290,47 @@ Know the limits before you trust it:
   file permissions only — not by the vault. Use one profile per account.
 - **The sign-in window deliberately ignores the allowlist**, because SSO bounces
   through identity providers nobody lists in a connector config.
+
+---
+
+## Bots talking to each other
+
+A channel with several bots in it is the point, so the header does not pin one:
+until a thread has a message in it, no bot owns it, and `@name` reaches whoever
+you name — several at once if you name several.
+
+Bots reach each other through two tools, and the difference between them is who
+can see it:
+
+- **`ask_teammate`** speaks *here*. The question and the answer land in the
+  thread everyone is reading, attributed.
+- **`handoff_to_bot`** sends the work *away*, into a thread of its own, and the
+  channel sees the result rather than the working.
+
+Prose never dispatches. A bot writing "@Ana could you look at this" does
+nothing at all; it has to call the tool. That is deliberate — a model that can
+summon colleagues by mentioning them in a sentence is a model that summons them
+by accident.
+
+Five gates stop a loop before it starts: a bot cannot address itself, cannot
+dispatch while nobody is watching, cannot nest beyond a depth, cannot fan out
+past a width, and cannot exceed a rate. Every refusal posts a visible system
+line naming which gate fired, because a cap that silently drops work is a bug
+report nobody can write.
+
+---
+
+## Talking, and handing over files
+
+**Push to talk.** Hold the microphone button, speak, and the transcript appears
+in the composer for you to read and edit. You send it; it is never sent for
+you — a transcription you did not check is a message you did not write.
+Transcription runs in the webview against a model served from the daemon's own
+origin, with remote models switched off, so audio does not leave the machine.
+
+**Attachments.** Hand a bot a screenshot, a PDF or a file from the composer. A
+bot that cannot accept one is told so in a sentence instead of receiving
+something it will silently ignore.
 
 ---
 
@@ -301,7 +372,10 @@ prints one number is not a total.
 
 One folder on your disk — `%APPDATA%`, `~/Library/Application Support`, or
 `$XDG_DATA_HOME` depending on the platform. The workspace database, sessions,
-browser profiles and logs all live there. Delete it and nothing else is touched.
+browser profiles and logs all live there, and so does the browser engine if you
+turned that connector on — which is why it goes there and not into the app
+bundle, where macOS would break the signature and Windows would refuse the
+write. Delete the folder and nothing else is touched.
 
 **Secrets never enter the database.** A connector row holds a reference; the
 secret lives in a vault encrypted with AES-256-GCM. In the packaged desktop app
@@ -454,13 +528,11 @@ installer follow.
 Honestly, and in roughly the order you will hit it:
 
 - **No signed installer.** Code signing and notarisation are not set up. Until
-  they are, every build warns the person who runs it.
-- **No engine picker and no key field in the UI.** Both are startup flags. This
-  is the largest gap between what the app does and what it looks like it should
-  do.
+  they are, every install warns the person who runs it. The release workflow
+  already has the step and skips it while the certificate is absent.
+- **No Intel Mac build.** Apple Silicon only, and the updater tells an Intel Mac
+  there is nothing for it rather than handing it a binary that will not launch.
 - **Routines need the app open**, unless you run the daemon as a container.
-- **`@mentioning` a second bot in an existing channel thread fails**, because a
-  thread's engine session belongs to one bot.
 - **No `browser_switch_tab`.** A bot can open and close tabs but cannot return
   to the first except by closing the second.
 - **Sessions are evicted on archive and shutdown, but not on idle.** A long-lived
@@ -484,5 +556,5 @@ accounts, sync, and a hosted runner.
 Apache-2.0. See [LICENSE](./LICENSE).
 
 That covers *this* code. `@github/copilot-sdk` is MIT, but its **service** terms
-are separate and unresolved — read "The two engines" above before shipping
+are separate and unresolved — read "The three engines" above before shipping
 anything commercially on other people's Copilot subscriptions.
