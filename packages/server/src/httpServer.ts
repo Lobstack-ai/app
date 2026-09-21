@@ -78,7 +78,22 @@ export interface HttpServerOptions {
  * `application/wasm`, and falls back to a slower path or fails outright.
  */
 const VOICE_MIME: Record<string, string> = {
+  /*
+   * Two of these have to be exactly right or the feature does not start, and
+   * both fail far from their cause.
+   *
+   * `.wasm`: `WebAssembly.instantiateStreaming` rejects anything that is not
+   * `application/wasm` outright.
+   *
+   * `.js` / `.mjs`: the webview reaches the runtime through a dynamic
+   * `import()`, and a module served as `application/octet-stream` is refused
+   * by the module loader on MIME grounds alone — with `nosniff` set, which it
+   * is below, there is no fallback. The error names the strict MIME check and
+   * not the server that caused it.
+   */
   '.wasm': 'application/wasm',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.onnx': 'application/octet-stream',
   '.json': 'application/json; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
