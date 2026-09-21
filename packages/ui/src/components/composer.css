@@ -303,6 +303,124 @@
 /* Room for the clip, so the caret does not start underneath it. */
 .composer__input {
   padding-left: 40px;
+  /* And for the send button plus the microphone beside it on the right. */
+  padding-right: 76px;
+}
+
+/* ---------------------------------------------------------------- */
+/* Push to talk                                                      */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Beside Send, not beside the clip.
+ *
+ * It began on the left next to the paperclip, which pushed the text's left
+ * padding from 40px to 72px -- and at 390px wide that was enough to wrap
+ * "Message #eng — @ to pick a bot" onto a second line, growing the box and
+ * pushing the status line off the bottom of the screen. Only a phone-width
+ * screenshot showed it.
+ *
+ * The right is also where a microphone belongs: it is a way of composing,
+ * like Send, rather than a thing to attach.
+ */
+.composer__mic {
+  position: absolute;
+  right: calc(var(--s-2) + 36px);
+  bottom: var(--s-2);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-full);
+  color: var(--text-faint);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.composer__mic:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.composer__mic:disabled {
+  opacity: 0.4;
+}
+
+/*
+ * Live.
+ *
+ * The one place in this product that takes a saturated fill. Everything else
+ * earns attention by contrast, but an open microphone is the single state
+ * where NOT noticing has a cost the person cares about, so it reads from
+ * across the room and it pulses -- a still red dot is a recording light on a
+ * device, and a pulsing one is unmistakably now.
+ */
+.composer__mic.is-listening {
+  background: var(--danger);
+  color: #fff;
+  animation: mic-live 1.6s ease-in-out infinite;
+}
+
+.composer__mic.is-listening:hover {
+  background: var(--danger);
+  color: #fff;
+}
+
+/* Both stops derive from the token, so the halo can never drift away from the
+   fill it surrounds when the palette moves. */
+@keyframes mic-live {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 45%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--danger) 0%, transparent);
+  }
+}
+
+/* Somebody who has asked not to see motion still needs to see the state, so
+   the fill stays and only the pulse goes. */
+@media (prefers-reduced-motion: reduce) {
+  .composer__mic.is-listening {
+    animation: none;
+  }
+}
+
+/* Working: not live, and not idle either. */
+.composer__mic.is-preparing,
+.composer__mic.is-thinking {
+  color: var(--accent-key);
+}
+
+/*
+ * The status line takes the hint's place but NOT its class, and that is the
+ * whole point of it being separate.
+ *
+ * `.composer__hint` is `opacity: 0` until the composer has focus, and
+ * `display: none` below 760px. Borrowing it meant the one line telling
+ * somebody their microphone is open was invisible unless the text box
+ * happened to be focused, and invisible on a phone always -- while the
+ * recording still ran. Two states this must always be able to report are
+ * "listening" and "that did not work".
+ *
+ * It replaces the hint rather than sitting beside it so the composer does not
+ * change height while somebody is mid-sentence.
+ */
+.composer__speech {
+  max-width: var(--measure);
+  margin: var(--s-2) auto 0;
+  font-size: var(--t-xs);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.composer__speech.is-listening {
+  color: var(--danger);
+}
+
+/* A failure is read, not glanced at, so it gets the body size. */
+.composer__speech.is-problem {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
 }
 
 /* A drop target has to say it is one while something is over it. Without this

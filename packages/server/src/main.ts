@@ -6,6 +6,7 @@ import { createHttpServer } from './httpServer.js';
 import { attachNotifier, buildNotifier } from './notify.js';
 import { read as readAttachment } from './attachments.js';
 import { readModelFile } from './voice/model.js';
+import { readRuntimeFile } from './voice/runtime.js';
 import type { RpcDeps } from './rpc.js';
 import { startWsServer } from './wsServer.js';
 import { openFileVault } from './vault.js';
@@ -282,7 +283,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
      * about any conversation, and re-fetching it for each workspace would be
      * forty megabytes to learn the same English.
      */
-    readVoiceFile: (path) => readModelFile(path),
+    // The model and the runtime share one route and one directory, and each
+    // keeps its own allow-list beside its own file list — so neither can be
+    // widened by a change to the other.
+    readVoiceFile: (path) => readModelFile(path) ?? readRuntimeFile(path),
   });
 
   const server = await startWsServer({

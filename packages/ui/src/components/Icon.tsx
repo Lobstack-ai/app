@@ -250,3 +250,11 @@ export const Paperclip = (p: Props): JSX.Element => (
     <path d="M11.5 7.5 7 12a2.5 2.5 0 0 1-3.5-3.5l5-5a1.75 1.75 0 0 1 2.5 2.5l-5 5" />
   </Svg>
 );
+
+/* A capsule on a stand. The stand is what tells it from a pill at 14px. */
+export const Mic = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="6" y="1.75" width="4" height="7.5" rx="2" />
+    <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.25" />
+  </Svg>
+);

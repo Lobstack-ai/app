@@ -493,3 +493,84 @@ Not provable from here: a real model downloading and transcribing real speech.
 The network blocks it. This is the same position the browser connector was in —
 where the blocked download is exactly what exposed the failure-reporting bug —
 and it will be stated as unverified rather than claimed.
+
+## Voice, finished: push to talk
+
+The composer has a microphone. Held, not toggled — a toggle has an off state
+somebody can forget they are in, and the thing they would forget is an open
+microphone. The transcript lands in the textarea and is never sent: speech
+recognition is wrong often enough about a name or a number that sending on
+release would mean a bot acting on a sentence nobody checked.
+
+### Nothing was added to the repo to make this work
+
+The measurement that settled it: depending on `@huggingface/transformers`
+costs ~490 MB in every `node_modules` and CI run, 288 MB of which is
+`onnxruntime-node` that the browser build never touches, to ship none of it.
+Bundling instead costs 27 MiB on every installer. So the daemon fetches the
+runtime from the npm registry on first use, the same way it fetches the model,
+and serves both from the app's own origin. Zero dependencies, zero installer
+growth, and the `/voice/` route was already there.
+
+The npm registry is reachable from this environment even though every model
+host is not, so that half is verified against the real tarballs rather than a
+fixture — 31.6 MiB transferred, each pinned file found at its pinned size, the
+wasm confirmed by its magic bytes.
+
+### Two conventions read out of the library rather than guessed
+
+Neither can be run here, so both came from reading the shipped
+`transformers.web.js`:
+
+The model id is `/voice` and the leading slash is load-bearing.
+`buildResourcePaths` prepends `env.localModelPath` only for ids matching
+`REPO_ID_REGEX`, which a leading slash fails — so `/voice` is used verbatim and
+lands exactly where the daemon serves it. `voice` would have been valid and
+would have asked for `/models/voice/config.json`.
+
+And `wasmPaths` is an object of two complete URLs, not a directory. Unset, the
+library derives a `.jsep`/`.asyncify` suffix from what it believes the
+environment supports and asks for a pair that was never downloaded.
+
+### The line that makes the promise true
+
+`Info.plist` tells a person the recording "is transcribed on this Mac and is
+never uploaded". transformers.js fetches anything it cannot find locally from
+huggingface.co, so at its default a file the daemon failed to serve would come
+from the internet instead: the feature would appear to work and that sentence
+would be quietly false. `allowRemoteModels = false` is what makes it true, and
+a test asserts it.
+
+### Two defects found by looking, not by testing
+
+The microphone started next to the paperclip, which pushed the text's left
+padding from 40px to 72px. At 390px wide that wrapped "Message #eng — @ to
+pick a bot" onto a second line, grew the box, and pushed the status line off
+the bottom of the screen. Moved beside Send, which is also where it belongs:
+it is a way of composing, like Send, not a thing to attach.
+
+And the status line borrowed `.composer__hint` for its styling, which is
+`opacity: 0` until the composer has focus and `display: none` below 760px. So
+the sentence saying the microphone was OPEN showed only when the text box
+happened to be focused, and never on a phone — while the recording ran
+regardless. It has its own rule now, pinned by a test that reads the
+stylesheet, because the screenshot run that caught it is not in the suite.
+
+### Verified
+
+- 745 tests, typecheck clean across seven packages, `pnpm verify` 59 passed
+  1 skipped, flows re-recorded for both variants.
+- Reverted and watched fail: the download size check, the URL decode on the
+  `/voice/` route, both dictation generation checks separately, the recorder's
+  release ordering, `allowRemoteModels`, `wasmPaths`, and the plist.
+- Photographed idle, listening and after at 1280px and 390px in light and
+  dark, driving a stubbed microphone so the live state is real rather than
+  mocked up. The screenshot run asserts the status line is visible and on
+  screen, and catches the hint-class regression when it is reintroduced.
+
+### Stated as unverified
+
+No audio has been transcribed end to end. Every model host is unreachable from
+this environment, so the one path that needs real weights has never run. The
+capture, the runtime fetch, the routing, the state machine and every failure
+sentence are tested; the model's own arrival is not.

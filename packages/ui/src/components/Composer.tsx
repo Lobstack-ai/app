@@ -5,11 +5,38 @@ import { botById, channelById, presenceFor } from '../state/store.js';
 import { filesFrom, human, readFiles, type PendingAttachment } from '../lib/attach.js';
 import { displayChannelName } from '../lib/channel.js';
 import { BotSigil } from './Sigil.js';
-import { ArrowUp, Cross, Paperclip } from './Icon.js';
+import { ArrowUp, Cross, Mic, Paperclip } from './Icon.js';
+import { createDictation, withTranscript, type DictationState } from '../lib/dictation.js';
+import { startRecording } from '../lib/record.js';
+import { transcribe } from '../lib/transcribe.js';
 import './composer.css';
 
 const LINE_HEIGHT = 25;
 const MAX_LINES = 6;
+
+/**
+ * What the microphone is doing, in one line a person can read.
+ *
+ * The first press downloads tens of megabytes, so `preparing` says so with a
+ * number rather than spinning -- and says it is not yet listening, because
+ * somebody who starts talking into a download loses what they said.
+ */
+function speechLine(s: DictationState): string {
+  switch (s.kind) {
+    case 'preparing':
+      return s.total > 0
+        ? `Getting speech recognition ready — ${Math.round((s.done / s.total) * 100)}%. Not listening yet.`
+        : 'Getting speech recognition ready. Not listening yet.';
+    case 'listening':
+      return 'Listening — let go when you are done.';
+    case 'thinking':
+      return 'Turning that into text…';
+    case 'problem':
+      return s.message;
+    default:
+      return '';
+  }
+}
 
 /** Why the composer is off, in the user's terms, or null when it is on. */
 function blockedReason(
@@ -35,6 +62,47 @@ export function Composer(): JSX.Element {
   const [refusals, setRefusals] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [speech, setSpeech] = useState<DictationState>({ kind: 'idle' });
+
+  /*
+   * One controller for the life of the composer.
+   *
+   * Rebuilt per render it would lose the press in progress, and the generation
+   * counter that stops an abandoned press overwriting a later one lives inside
+   * it -- a fresh one every render is a counter that always reads zero.
+   */
+  const dictation = useMemo(
+    () => createDictation({ record: startRecording, toText: transcribe }, setSpeech),
+    [],
+  );
+
+  /*
+   * Let go of the button ANYWHERE, not just over it.
+   *
+   * Push-to-talk means the pointer wanders while somebody talks with their
+   * hands. Listening only for pointerup on the button leaves the microphone
+   * open when the release lands two pixels outside it, which is the worst
+   * failure this feature has: a recording indicator that stays lit.
+   */
+  useEffect(() => {
+    if (speech.kind !== 'listening') return undefined;
+    const up = (): void => {
+      void dictation.release().then((said) => {
+        if (said === null) return;
+        setText((prev) => withTranscript(prev, said));
+        ref.current?.focus();
+      });
+    };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => {
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+  }, [speech.kind, dictation]);
+
+  /* Leaving the thread mid-press must not leave a microphone open. */
+  useEffect(() => () => dictation.abandon(), [dictation]);
 
   const thread = state.thread;
   const channel: Channel | undefined = channelById(state, thread?.channelId);
@@ -319,6 +387,33 @@ export function Composer(): JSX.Element {
         >
           <Paperclip size={16} />
         </button>
+        {/*
+          Push to talk: held, not toggled.
+          
+          A toggle has an off state somebody can forget they are in, and the
+          thing they would forget is an open microphone. Held, the microphone
+          cannot outlive the finger. `onPointerDown` rather than `onClick`
+          because a click is only delivered on release.
+        */}
+        <button
+          type="button"
+          className={`composer__mic is-${speech.kind}`}
+          aria-label={speech.kind === 'listening' ? 'Listening — let go to stop' : 'Hold to speak'}
+          aria-pressed={speech.kind === 'listening'}
+          disabled={Boolean(blocked) || speech.kind === 'thinking' || speech.kind === 'preparing'}
+          onPointerDown={(e) => {
+            // Left button only; and the text box must not lose focus, so the
+            // caret stays where the transcript is about to land.
+            if (e.button !== 0) return;
+            e.preventDefault();
+            void dictation.press();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') dictation.abandon();
+          }}
+        >
+          <Mic size={16} />
+        </button>
         {/* Quiet until there is something to send, and never in the way of
             the text: it sits inside the box, at the bottom right. */}
         <button
@@ -332,9 +427,22 @@ export function Composer(): JSX.Element {
         </button>
       </div>
 
-      <p className="composer__hint">
-        <kbd>Enter</kbd> to send, <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
-      </p>
+      {/*
+        What the microphone is doing, where the keyboard hint normally sits.
+        
+        One line, replacing the hint rather than appearing beside it: a
+        composer that grows a row while somebody is mid-sentence moves the
+        text they are watching.
+      */}
+      {speech.kind === 'idle' ? (
+        <p className="composer__hint">
+          <kbd>Enter</kbd> to send, <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
+        </p>
+      ) : (
+        <p className={`composer__speech is-${speech.kind}`} role="status">
+          {speechLine(speech)}
+        </p>
+      )}
 
       {blocked ? <p className="composer__blocked">{blocked}</p> : null}
     </div>
