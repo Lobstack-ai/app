@@ -78,6 +78,25 @@ try {
 
 conf.plugins = { ...(conf.plugins ?? {}), updater: { endpoints: [endpoint], pubkey } };
 conf.bundle = { ...(conf.bundle ?? {}), createUpdaterArtifacts: true };
+
+/*
+ * macOS updates from a `.app.tar.gz`, and Tauri only emits one for a target it
+ * was asked to bundle.
+ *
+ * `createUpdaterArtifacts` alone is not enough. The bundle targets are
+ * nsis/dmg/appimage/deb; `dmg` builds the `.app` on the way past but does not
+ * list it, so no updater payload was produced for macOS — and none ever has
+ * been. v0.3.0 and v0.3.1 both shipped a `.dmg` with no `.sig` beside it while
+ * Windows and Linux each got theirs, which means every Mac that has ever
+ * installed this app can check for updates, be told there are none, and be
+ * right in a way nobody intended.
+ *
+ * Adding `app` here rather than to tauri.conf.json keeps it tied to the thing
+ * that needs it: a build with no update channel has no use for the payload.
+ */
+if (Array.isArray(conf.bundle.targets) && !conf.bundle.targets.includes('app')) {
+  conf.bundle.targets = [...conf.bundle.targets, 'app'];
+}
 writeFileSync(CONF, `${JSON.stringify(conf, null, 2)}\n`);
 
 console.log(`  updater: configured  ${endpoint}`);
