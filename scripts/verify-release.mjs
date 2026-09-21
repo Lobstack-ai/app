@@ -139,6 +139,46 @@ console.log(
         `    ${c.dim('Set TAURI_UPDATER_PUBKEY and HARNESS_UPDATE_ENDPOINT; see docs/RELEASING.md.')}`,
 );
 
+/*
+ * THE PAYLOAD THIS PLATFORM NEEDS, WHICH IS NOT THE SAME ON EACH.
+ *
+ * "N payloads signed" was true on every release so far and still hid the
+ * defect it exists to catch. macOS updates from a `.app.tar.gz` and from
+ * nothing else; Windows from the `-setup.exe`, Linux from the `.AppImage`.
+ * A macOS leg that produces a `.dmg` and no tarball is a leg that built
+ * installers, signed nothing, reported success, and left every Mac unable to
+ * be offered an update — which is exactly what v0.3.0 and v0.3.1 did.
+ *
+ * A count cannot see that, because on the macOS runner the count is simply
+ * zero and zero was an allowed answer. So the shape is checked per platform,
+ * against the payload that platform actually installs.
+ */
+const NEEDS = {
+  darwin: { ext: '.app.tar.gz', why: 'macOS updates from a .app.tar.gz and nothing else' },
+  win32: { ext: '-setup.exe', why: 'Windows updates from the NSIS installer' },
+  linux: { ext: '.AppImage', why: 'Linux updates from the AppImage' },
+};
+const need = NEEDS[process.platform];
+if (endpoint && need) {
+  const payload = files.find((f) => f.endsWith(need.ext));
+  const signed = payload && files.includes(`${payload}.sig`);
+  if (!payload) {
+    console.log(
+      `  ${c.red('✗')} no ${need.ext} — ${need.why}, so no installed copy on this\n` +
+        `    platform can ever be offered this version. ${c.dim('Check bundle.targets.')}`,
+    );
+    if (REQUIRE_SIGNED) process.exit(1);
+  } else if (!signed) {
+    console.log(
+      `  ${c.red('✗')} ${need.ext} has no .sig beside it — the updater refuses an\n` +
+        `    unsigned payload, so this version can be offered and never installed.`,
+    );
+    if (REQUIRE_SIGNED) process.exit(1);
+  } else {
+    console.log(`  ${c.green('✓')} ${need.ext} + .sig — this platform can be offered this version`);
+  }
+}
+
 if (unsigned > 0) {
   console.log(
     `\n  ${c.amber(`${unsigned} unsigned installer${unsigned === 1 ? '' : 's'}.`)} ` +
