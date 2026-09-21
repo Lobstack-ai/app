@@ -18,7 +18,7 @@ Lob Bot account, no sync, and nothing phones home.
 
 ---
 
-## Status: v0.4.1, downloadable, not yet signed
+## Status: v0.4.2, downloadable, not yet signed
 
 Read this before anything else.
 
