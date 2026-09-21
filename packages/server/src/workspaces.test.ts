@@ -77,6 +77,7 @@ async function rig(dir = tempDir()): Promise<Rig> {
   manager.onAny((event, data) => events.push({ event, data }));
 
   const deps: RpcDeps = {
+    daemonVersion: '0.0.0-test',
     get store() {
       return manager.active().store;
     },

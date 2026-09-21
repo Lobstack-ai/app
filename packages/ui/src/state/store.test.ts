@@ -354,3 +354,79 @@ describe('provider.changed', () => {
     expect(store.getSnapshot().provider).toBeNull();
   });
 });
+
+/*
+ * A DAEMON OLDER THAN THIS WINDOW.
+ *
+ * `ThreadView` says every list is there, and on a real machine one was not.
+ * The shell attaches to whatever is already listening on the daemon port, a
+ * 0.3.1 install was, and that daemon's `threadView` returns six lists where
+ * this one expects seven -- it predates attachments entirely:
+ *
+ *     function threadView(store, threadId) {
+ *       return { thread, messages, runs, steps, toolCalls, approvals, artifacts };
+ *     }
+ *
+ * `for (const a of view.attachments)` threw `attachments is not iterable`, and
+ * because it threw between `#attachments.clear()` and the `set()` at the end,
+ * the window kept rendering the PREVIOUS conversation with `threadLoading`
+ * false. Four toasts naming a minified variable, and a window showing the
+ * wrong thread.
+ *
+ * `checkProtocol` in `app.tsx` is what tells the person why. This is what
+ * keeps the window usable while they read it.
+ */
+describe('a thread view from an older daemon', () => {
+  /** Exactly what a 0.3.1 daemon sends: every list but `attachments`. */
+  function v031(): ThreadView {
+    const { attachments: _drop, ...rest } = view();
+    return rest as ThreadView;
+  }
+
+  it('renders the thread instead of throwing', () => {
+    const store = new Store();
+    expect(() => store.openThreadView(v031())).not.toThrow();
+
+    const state = store.getSnapshot();
+    expect(state.messageIds).toEqual(['msg_1', 'msg_2']);
+    expect(state.thread).toEqual(thread);
+    expect(state.threadLoading).toBe(false);
+    expect(state.view).toEqual({ kind: 'thread', threadId: thread.id });
+  });
+
+  it('reports no attachments rather than undefined', () => {
+    const store = new Store();
+    store.openThreadView(v031());
+    expect(store.getAttachments('msg_1')).toEqual([]);
+  });
+
+  it('survives every list being missing, not just attachments', () => {
+    const store = new Store();
+    // The shape a much older daemon, or a truncated payload, could produce.
+    const bare = { thread, messages: [message('msg_1', 'hi')] } as unknown as ThreadView;
+    expect(() => store.openThreadView(bare)).not.toThrow();
+    const state = store.getSnapshot();
+    expect(state.messageIds).toEqual(['msg_1']);
+    expect(state.runs).toEqual([]);
+    expect(state.threadApprovals).toEqual([]);
+  });
+
+  /*
+   * The half-mutation is the part that made this look like a different bug.
+   * A throw must leave the open thread exactly as it was, so the window is
+   * showing a stale conversation OR a new one and never a splice of both.
+   */
+  it('leaves the previous thread untouched when the payload is unusable', () => {
+    const store = new Store();
+    store.openThreadView(view({ attachments: [] }));
+    const before = store.getSnapshot();
+
+    // No `thread` at all: nothing can render this, and it must not be applied.
+    expect(() => store.openThreadView({} as unknown as ThreadView)).toThrow();
+
+    const after = store.getSnapshot();
+    expect(after.messageIds).toEqual(before.messageIds);
+    expect(after.thread).toEqual(before.thread);
+    expect(after.view).toEqual(before.view);
+  });
+});

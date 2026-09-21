@@ -37,7 +37,32 @@ import type {
 } from './domain.js';
 import type { AuthStatus, ModelDescriptor } from './runtime.js';
 
-export const PROTOCOL_VERSION = 1;
+/**
+ * The shape of this wire protocol. Bump it when a client and a daemon of
+ * different ages would misunderstand each other.
+ *
+ * It sat at 1 from the first release to 0.4.1, sent on every bootstrap and read
+ * by nobody, which is the worst of both worlds: it looks like a safeguard and
+ * is a decoration. What that cost, on a real machine:
+ *
+ *   0.4.0 added `attachments` to `ThreadView` as a required field. A 0.4.x
+ *   window then reached a 0.3.1 daemon -- easily, because the shell attaches to
+ *   whatever is already listening on the daemon port -- whose `threadView`
+ *   returns six lists where the window expects seven. The window threw
+ *   `attachments is not iterable`, showed that sentence in a toast four times,
+ *   and rendered the previous conversation with no sign anything was wrong.
+ *
+ * That was a protocol mismatch from the first byte, and the number whose whole
+ * job was to say so said 1 on both sides. So: 2 for everything from 0.4.0,
+ * where the `ThreadView` contract changed, and `checkProtocol` in the window
+ * now refuses a daemon that does not match instead of discovering it one
+ * missing field at a time.
+ *
+ * Bumping this is a breaking change on purpose. A window and a daemon that
+ * disagree here refuse to run together and say why, which is always cheaper
+ * than the alternative above.
+ */
+export const PROTOCOL_VERSION = 2;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -117,6 +142,15 @@ export interface WorkspaceSwitch {
 /** Everything the client needs on connect, in one round trip. */
 export interface Bootstrap {
   protocolVersion: number;
+  /**
+   * The daemon's own release, for the message a client shows when
+   * `protocolVersion` does not match its own.
+   *
+   * Optional because the daemon that most needs naming is by definition an old
+   * one that never sent it. "an older version" is a usable sentence; "0.3.1" is
+   * a better one, and it costs a string.
+   */
+  daemonVersion?: string;
   product: {
     id: string;
     displayName: string;

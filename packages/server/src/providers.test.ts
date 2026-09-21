@@ -83,6 +83,7 @@ async function makeHarness(argv: string[] = []): Promise<Harness> {
     scheduler,
     vault,
     config,
+    daemonVersion: '0.0.0-test',
     workspaceDir: dir,
   };
 

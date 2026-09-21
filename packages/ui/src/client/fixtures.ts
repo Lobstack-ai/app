@@ -24,6 +24,7 @@ import type {
   ToolCall,
   Workspace,
 } from '@harness/core';
+import { PROTOCOL_VERSION } from '@harness/core';
 import { MODEL_CATALOG } from '@harness/core';
 import productConfig from '../../../../product.config.json';
 import {
@@ -1538,7 +1539,10 @@ export class FixtureTransport implements Transport {
 
   #bootstrap(): Bootstrap {
     return {
-      protocolVersion: 1,
+      // Not a literal. A hardcoded 1 here would have made every fixture-driven
+      // window fail its own protocol check the moment PROTOCOL_VERSION moved.
+      protocolVersion: PROTOCOL_VERSION,
+      daemonVersion: 'fixtures',
       product: {
         id: productConfig.id,
         displayName: productConfig.displayName,

@@ -25,7 +25,7 @@ import { WorkspaceManager } from './workspaces/manager.js';
  * `scripts/check-versions.mjs` now fails CI when it disagrees with the
  * workspace version.
  */
-const DAEMON_VERSION = '0.4.1';
+const DAEMON_VERSION = '0.4.2';
 
 /**
  * The daemon.
@@ -268,6 +268,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     vault,
     config,
     workspaces,
+    daemonVersion: DAEMON_VERSION,
   };
 
   const http = createHttpServer({

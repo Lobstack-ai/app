@@ -20,6 +20,7 @@ import type {
   Workspace,
   WorkspaceSwitch,
 } from '@harness/core';
+import { PROTOCOL_VERSION } from '@harness/core';
 import { Connection } from '../client/connection.js';
 import { FixtureTransport, fixturesRequested } from '../client/fixtures.js';
 import type { Attachment, EventName, EventPayloads, InboundAttachment } from '@harness/core';
@@ -119,6 +120,27 @@ export function applyProduct(product: Bootstrap['product']): void {
  * Components never touch the transport. That keeps the "the client may not
  * reach past the protocol" rule enforceable by reading one file.
  */
+
+/**
+ * The one sentence worth showing when the window and the daemon disagree.
+ *
+ * Exact match, not ">=". A daemon newer than the window is exactly as likely
+ * to hand it a shape it does not know as an older one is to omit a field, and
+ * "refuse and say why" is the same right answer in both directions. The
+ * message names the daemon's release when it sent one -- an old daemon, which
+ * is the case that matters most, predates the field and did not.
+ */
+function protocolMismatch(b: Bootstrap): string | null {
+  if (b.protocolVersion === PROTOCOL_VERSION) return null;
+  const theirs = b.daemonVersion ? `version ${b.daemonVersion}` : 'an older version';
+  return (
+    `This window speaks workspace protocol ${PROTOCOL_VERSION}, and the workspace ` +
+    `it reached speaks ${b.protocolVersion} (${theirs}). They are different ` +
+    `versions of Lob Bot, so nothing here would be trustworthy. Quit Lob Bot ` +
+    `completely — check that no leftover copy is still running — and open it again.`
+  );
+}
+
 export class Actions {
   constructor(
     readonly store: Store,
@@ -134,6 +156,27 @@ export class Actions {
     try {
       const was = this.store.getSnapshot().activeWorkspaceId;
       const b = await this.transport.request('system.bootstrap', {});
+
+      /*
+       * Is this window talking to a daemon it understands?
+       *
+       * Asked before anything is applied, because the alternative is finding
+       * out one missing field at a time. A 0.4.x window reached a 0.3.1 daemon
+       * on a real machine -- the shell attaches to whatever is already
+       * listening on the daemon port, and a stale install was -- and the first
+       * symptom was `attachments is not iterable` in a toast, four times, over
+       * a window still showing the previous conversation. Nothing said the two
+       * halves were different versions, which was the only fact that mattered.
+       *
+       * `bootError` rather than a toast: this is the boot screen's one
+       * explanation and it must not vanish after six seconds.
+       */
+      const mismatch = protocolMismatch(b);
+      if (mismatch) {
+        this.store.set({ bootError: mismatch });
+        return;
+      }
+
       /*
        * A reconnect can land in a different workspace.
        *

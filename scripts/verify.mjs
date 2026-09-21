@@ -572,6 +572,34 @@ async function phaseShell() {
     ),
     'the command has to be registered, not just written',
   );
+  /*
+   * A VERSION NUMBER NOBODY READS IS NOT A SAFEGUARD.
+   *
+   * `protocolVersion` shipped in the bootstrap from the first release, sent on
+   * every boot and read by nothing, and it stayed at 1 while `ThreadView`
+   * gained a required field. A 0.4.x window met a 0.3.1 daemon -- the shell
+   * attaches to whatever is already listening on the daemon port -- and the
+   * only thing anybody saw was `attachments is not iterable`, four times.
+   */
+  const bootstrapUi = readFileSync(join(ROOT, 'packages/ui/src/state/app.tsx'), 'utf8');
+  record(
+    'the window checks the daemon speaks its protocol',
+    /protocolMismatch\(/.test(bootstrapUi) && /PROTOCOL_VERSION/.test(bootstrapUi),
+    'a version the client never reads is decoration',
+  );
+  record(
+    'and refuses to apply a bootstrap it does not trust',
+    /if \(mismatch\) \{[\s\S]{0,120}bootError[\s\S]{0,80}return;/.test(bootstrapUi),
+    'half-applying it is how you get a window that looks like it works',
+  );
+  record(
+    'the fixtures report the real protocol version, not a literal',
+    /protocolVersion: PROTOCOL_VERSION/.test(
+      readFileSync(join(ROOT, 'packages/ui/src/client/fixtures.ts'), 'utf8'),
+    ),
+    'a hardcoded 1 makes every fixture window fail its own check on the next bump',
+  );
+
   record(
     'the daemon is in a job object, so it cannot outlive the shell',
     /JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE/.test(shell) && /tie_to_this_process\(&child\)/.test(shell),

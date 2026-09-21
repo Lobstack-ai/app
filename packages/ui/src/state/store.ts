@@ -342,28 +342,64 @@ export class Store {
    * to land in -- no race between the thread load and the first event.
    */
   openThreadView(view: ThreadView): void {
-    for (const m of view.messages) this.#messages.set(m.id, m);
-    this.#attachments.clear();
-    for (const a of view.attachments) {
-      const list = this.#attachments.get(a.messageId);
-      if (list) list.push(a);
-      else this.#attachments.set(a.messageId, [a]);
+    /*
+     * Every list is read through `list()`, and that is not defensive
+     * programming for its own sake.
+     *
+     * `for (const a of view.attachments)` threw `attachments is not iterable`
+     * on a real machine. The cause was a 0.4.x window talking to a daemon from
+     * 0.3.1, whose `threadView` predates attachments and returns six lists
+     * where this expects seven. The type says the field is there; the process
+     * on the other end of the socket had never heard of it.
+     *
+     * Two things made that much worse than a missing image strip. The throw
+     * happened after `#attachments.clear()` and before the `set()` below, so
+     * the store was left holding the PREVIOUS thread's messages with
+     * `threadLoading` false -- a window showing the wrong conversation and no
+     * sign anything had failed. And the only thing the person saw was a toast
+     * reading "r.attachments is not iterable", four times, which names a
+     * minified variable and no cause at all.
+     *
+     * A thread with no attachment rows renders fine. A thread that does not
+     * render is a broken app. Where those two are the options, take the first
+     * and let `checkProtocol` be the thing that explains why.
+     */
+    const list = <T>(rows: readonly T[] | undefined | null): readonly T[] =>
+      Array.isArray(rows) ? rows : [];
+
+    const messages = list(view.messages);
+    const runs = list(view.runs);
+    const approvals = list(view.approvals);
+
+    for (const m of messages) this.#messages.set(m.id, m);
+
+    const byMessage = new Map<Id, Attachment[]>();
+    for (const a of list(view.attachments)) {
+      const held = byMessage.get(a.messageId);
+      if (held) held.push(a);
+      else byMessage.set(a.messageId, [a]);
     }
 
     const runDetails: Record<Id, RunDetail> = {};
-    for (const run of view.runs) runDetails[run.id] = { run, steps: [], toolCalls: [] };
-    for (const step of view.steps) runDetails[step.runId]?.steps.push(step);
-    for (const call of view.toolCalls) runDetails[call.runId]?.toolCalls.push(call);
+    for (const run of runs) runDetails[run.id] = { run, steps: [], toolCalls: [] };
+    for (const step of list(view.steps)) runDetails[step.runId]?.steps.push(step);
+    for (const call of list(view.toolCalls)) runDetails[call.runId]?.toolCalls.push(call);
     for (const detail of Object.values(runDetails)) {
       detail.steps.sort((a, b) => a.ordinal - b.ordinal);
     }
 
+    // Built first, swapped last: nothing above this line touches the store, so
+    // a throw anywhere in it leaves the open thread exactly as it was rather
+    // than half-replaced.
+    this.#attachments.clear();
+    for (const [messageId, rows] of byMessage) this.#attachments.set(messageId, rows);
+
     this.set({
       thread: view.thread,
       threadLoading: false,
-      messageIds: view.messages.map((m) => m.id),
-      runs: view.runs,
-      threadApprovals: view.approvals,
+      messageIds: messages.map((m) => m.id),
+      runs: [...runs],
+      threadApprovals: [...approvals],
       runDetails,
       view: { kind: 'thread', threadId: view.thread.id },
     });

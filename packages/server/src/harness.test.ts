@@ -81,6 +81,7 @@ async function makeHarness(): Promise<Harness> {
     scheduler,
     vault,
     config: loadConfig([`--data-dir=${dir}`, '--engine=mock']),
+    daemonVersion: '0.0.0-test',
     workspaceDir: dir,
   };
 
@@ -139,9 +140,22 @@ describe('bootstrap', () => {
       product: { displayName: string };
       engine: string;
       protocolVersion: number;
+      daemonVersion?: string;
     }>('system.bootstrap');
 
-    expect(boot.protocolVersion).toBe(1);
+    /*
+     * A literal, deliberately: changing it must be a decision, not a
+     * consequence. A window refuses to run against a daemon whose number
+     * differs, so this is a breaking change to the pairing every time it
+     * moves -- which is the point. It went from 1 to 2 for 0.4.0, where
+     * `ThreadView` gained `attachments` as a required field and the number
+     * should have moved and did not. A 0.4.x window then met a 0.3.1 daemon
+     * and threw `attachments is not iterable` instead of saying which two
+     * versions were in the room.
+     */
+    expect(boot.protocolVersion).toBe(2);
+    // Sent so the client can name what it reached, not just its protocol.
+    expect(boot.daemonVersion).toBeTruthy();
     expect(boot.engine).toBe('mock');
     expect(boot.bots).toHaveLength(3);
     // A DM per bot plus #general — the rail is never a dead end on first run.

@@ -59,3 +59,38 @@ against `dev`. This app pins tauri 2.11.5, where the hook does not exist and
 Reading `dev` on GitHub is reading the future. Read the version in `Cargo.lock`,
 from `~/.cargo/registry/src`, and prefer a seam the app owns over a framework
 hook whose behaviour changes between point releases.
+
+
+---
+
+## A version field nobody reads is worse than no version field
+
+**2026-09-21 — `r.attachments is not iterable`, four times, over the wrong thread.**
+
+A 0.4.x window was talking to a **0.3.1 daemon**. Confirmed by reading the
+installed `daemon.mjs` off the machine, not inferred: its `threadView` returns
+six lists where the window expects seven, because attachments landed in 0.4.0.
+
+`protocolVersion` had been in the bootstrap since the first release. The daemon
+sent it on every boot. **Nothing ever read it** — and it still said `1`, because
+it was never bumped when `ThreadView` gained a required field. So the one number
+whose entire job was to catch this said "compatible" on both sides.
+
+**The rule.** A compatibility field is not done when it is sent. It is done when
+something refuses to proceed on a mismatch, and when the value actually moves on
+a breaking change. If neither is true, delete it — it is worse than nothing,
+because it makes the check look like it already exists. `verify.mjs` now checks
+that the window reads it.
+
+**How it got in reach.** `spawn_daemon` attaches to whatever is already
+listening on port 8787. That is a development affordance (`pnpm daemon`) and a
+packaged build inherited it, so a stale install's daemon silently became the
+backend for a new window. Same family as the orphaned-daemon bug above: a
+process outliving the thing that owns it.
+
+**Second rule, from the same bug.** `openThreadView` threw between
+`#attachments.clear()` and its final `set()`, so the store kept the previous
+thread's messages with `threadLoading` false — a window showing the wrong
+conversation with no sign of failure. **Build the new state entirely, then swap
+it in.** A function that mutates shared state before the part that can throw has
+no failure mode that leaves things consistent.

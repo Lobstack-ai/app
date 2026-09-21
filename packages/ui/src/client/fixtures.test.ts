@@ -148,3 +148,69 @@ describe('threads in a channel', () => {
     expect([...times].sort((a, b) => b - a)).toEqual(times);
   });
 });
+
+/*
+ * THE WINDOW AND THE DAEMON HAVE TO AGREE ABOUT THE WIRE.
+ *
+ * On a real machine a 0.4.x window reached a 0.3.1 daemon -- the shell attaches
+ * to whatever is already listening on the daemon port, and a stale install was.
+ * The only symptom was `attachments is not iterable` in a toast, four times,
+ * over a window still rendering the previous conversation. Nothing anywhere
+ * said the two halves were different versions, which was the one fact that
+ * explained everything.
+ *
+ * `protocolVersion` had been in the bootstrap since the first release, sent
+ * faithfully and read by nobody, and it said 1 on both sides because it was
+ * never bumped when `ThreadView` gained a required field in 0.4.0. It is 2 now,
+ * and this is what reads it.
+ */
+describe('a daemon that does not speak this window’s protocol', () => {
+  /** The bootstrap a 0.3.1 daemon sends: protocol 1, and it names itself. */
+  function oldDaemon(transport: FixtureTransport): void {
+    const real = transport.request.bind(transport);
+    transport.request = (async (method: string, params: unknown) => {
+      const result = await real(method as never, params as never);
+      if (method === 'system.bootstrap') {
+        return { ...(result as object), protocolVersion: 1, daemonVersion: '0.3.1' };
+      }
+      return result;
+    }) as typeof transport.request;
+  }
+
+  it('refuses to boot, and says which versions disagree', async () => {
+    const { store, actions, transport } = runtime();
+    oldDaemon(transport);
+
+    await actions.boot();
+
+    const state = store.getSnapshot();
+    expect(state.bootError).toBeTruthy();
+    // The daemon's own release, not "an older version": it is the thing the
+    // person has to go and quit.
+    expect(state.bootError).toContain('0.3.1');
+    expect(state.bootError).toContain('protocol');
+  });
+
+  it('applies nothing from a bootstrap it does not trust', async () => {
+    const { store, actions, transport } = runtime();
+    oldDaemon(transport);
+
+    await actions.boot();
+
+    // Half-applying a payload from a daemon we have just declared incompatible
+    // is how you get a window that looks like it works.
+    const state = store.getSnapshot();
+    expect(state.bots).toEqual([]);
+    expect(state.channels).toEqual([]);
+    expect(state.workspace).toBeNull();
+  });
+
+  it('boots normally when the versions agree', async () => {
+    const { store, actions } = runtime();
+    await actions.boot();
+
+    const state = store.getSnapshot();
+    expect(state.bootError).toBeNull();
+    expect(state.bots.length).toBeGreaterThan(0);
+  });
+});

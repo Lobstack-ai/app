@@ -65,6 +65,14 @@ const MAX_SKILL_CHARS = 64_000;
 export interface RpcDeps {
   store: Store;
   /**
+   * This daemon's release, reported in the bootstrap so a client whose
+   * `protocolVersion` does not match can name what it reached rather than say
+   * "an older version". `main.ts` owns the constant; it is passed rather than
+   * imported because `main.ts` is the entry point and importing back into it
+   * from here would be a cycle.
+   */
+  daemonVersion: string;
+  /**
    * The engine, behind a host that can be replaced while the daemon runs.
    *
    * Typed as the concrete `RuntimeHost` rather than `AgentRuntime` because the
@@ -189,6 +197,7 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
 
   return {
     protocolVersion: PROTOCOL_VERSION,
+    daemonVersion: deps.daemonVersion,
     product: {
       id: config.product.id,
       displayName: config.product.displayName,
