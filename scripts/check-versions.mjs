@@ -49,7 +49,27 @@ if (tagIdx > -1) {
   const raw = process.argv[tagIdx + 1] ?? '';
   const tag = raw.replace(/^refs\/tags\//, '');
   const stripped = tag.replace(/^v/, '');
-  const ok = stripped === expected;
+  /*
+   * A PRERELEASE TAG IS THE SAME BUILD, REHEARSED.
+   *
+   * `release.yml` treats any tag containing a hyphen as a prerelease —
+   * installable, invisible to /releases/latest, never offered to an installed
+   * copy as an update — and both it and docs/RELEASING.md name `v0.3.0-rc.1`
+   * as THE way to rehearse a release before committing to it.
+   *
+   * That rehearsal could never run. This compared the whole tag, so
+   * `0.4.0-rc.1 !== 0.4.0` failed "Versions agree" on all three platforms
+   * about ninety seconds in, producing nothing — the same step, and the same
+   * shape of failure, that stopped the first v0.3.1 attempt for a real reason.
+   * A rehearsal that cannot be rehearsed is worse than none: it is documented,
+   * so somebody reaches for it exactly when they are being careful.
+   *
+   * So the suffix is dropped before comparing. `v0.4.0-rc.1` builds 0.4.0 and
+   * is published as a prerelease; `v0.5.0-rc.1` against 0.4.0 still fails,
+   * because the part before the hyphen is what has to agree.
+   */
+  const core = stripped.replace(/[-+].*$/, '');
+  const ok = core === expected;
   if (!ok) failures++;
   console.log(
     `\n${ok ? '✓' : '✗'} git tag ${tag} matches ${AUTHORITY} (${expected})` +

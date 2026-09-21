@@ -492,6 +492,38 @@ async function phaseShell() {
     'and it sits where Tauri will merge it',
     plist !== '' && existsSync(join(ROOT, 'apps/desktop/src-tauri/tauri.conf.json')),
   );
+
+  /*
+   * THE REHEARSAL HAS TO BE REHEARSABLE.
+   *
+   * `release.yml` publishes any tag containing a hyphen as a prerelease, and
+   * both it and docs/RELEASING.md name `vX.Y.Z-rc.N` as the way to try a
+   * release before committing to it. The version guard compared the whole tag,
+   * so the rehearsal died at "Versions agree" on all three platforms before a
+   * single thing was built -- the one path somebody reaches for precisely
+   * because they are being careful.
+   *
+   * Checked by running the guard, not by reading it: exit codes are the whole
+   * behaviour here, and the tag shapes that must fail matter as much as the
+   * ones that must pass.
+   */
+  const version = JSON.parse(
+    readFileSync(join(ROOT, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'),
+  ).version;
+  const tagCheck = (tag) =>
+    run('node', ['scripts/check-versions.mjs', '--tag', `refs/tags/${tag}`]).ok;
+
+  record(`the release tag v${version} is accepted`, tagCheck(`v${version}`));
+  record(
+    `the rehearsal tag v${version}-rc.1 is accepted`,
+    tagCheck(`v${version}-rc.1`),
+    'release.yml publishes a hyphenated tag as a prerelease',
+  );
+  record(
+    'a tag for a different version is still refused',
+    !tagCheck('v99.0.0') && !tagCheck('v99.0.0-rc.1'),
+    'the part before the hyphen still has to agree',
+  );
 }
 
 async function phasePackaged() {
