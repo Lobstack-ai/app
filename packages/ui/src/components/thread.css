@@ -347,6 +347,115 @@
   color: var(--text-muted);
 }
 
+.prose hr {
+  margin: var(--s-5) 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+.prose table {
+  margin: 0 0 var(--s-4);
+  border-collapse: collapse;
+  font-size: var(--t-sm);
+  max-width: 100%;
+  display: block;
+  overflow-x: auto;
+}
+
+.prose th,
+.prose td {
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.prose thead th {
+  background: var(--surface-quiet);
+  font-weight: var(--w-semi);
+}
+
+.prose del {
+  color: var(--text-faint);
+}
+
+/*
+ * A code block is a card, not a paragraph: it gets a header naming the
+ * language and offering the one thing a reader of code actually wants to do
+ * with it, which is take a copy -- not read it inline, not run it. `<pre>` and
+ * its bar share a border so the block reads as one object with a lid.
+ */
+.code-block {
+  margin: 0 0 var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--surface-sunken);
+}
+
+.code-block__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3);
+  background: var(--surface-quiet);
+  border-bottom: 1px solid var(--border);
+}
+
+.code-block__lang {
+  font-size: var(--t-xs);
+  font-family: var(--font-mono);
+  color: var(--text-faint);
+  text-transform: lowercase;
+  letter-spacing: 0.02em;
+}
+
+.code-block__copy {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-sm);
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.code-block__copy:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.code-block__copy.is-copied {
+  color: var(--accent-key);
+}
+
+.code-block pre {
+  margin: 0;
+  border-radius: 0;
+}
+
+/* Syntax colouring inside a fenced block. Muted on purpose: this sits inside a
+   chat transcript, not an editor, and a rainbow of saturated tokens would
+   outshout the sentence the code is illustrating. */
+.tok-keyword {
+  color: var(--accent-key);
+}
+
+.tok-string {
+  color: var(--diff-add-ink);
+}
+
+.tok-comment {
+  color: var(--text-faint);
+  font-style: italic;
+}
+
+.tok-number {
+  color: var(--warn);
+}
+
 /* A shared code block for panes outside prose. */
 .code {
   margin: 0;
