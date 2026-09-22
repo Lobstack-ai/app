@@ -44,11 +44,21 @@
   box-shadow: none;
 }
 
+/*
+ * Grows with what is typed, and never shows a scrollbar doing it.
+ *
+ * `max-height` matches MAX_LINES in Composer.tsx -- the JS sets the height
+ * from the content's own scrollHeight and this is the ceiling it stops at.
+ * Past that the box does still scroll, because text has to stay reachable,
+ * but the bar itself is hidden: a scrollbar appearing inside a rounded input
+ * is the single scruffiest thing a composer can do, and at six lines it was
+ * appearing while somebody was still mid-paragraph.
+ */
 .composer__input {
   display: block;
   width: 100%;
   min-height: 52px;
-  max-height: 168px;
+  max-height: 418px;
   padding: var(--s-4) var(--s-12) var(--s-4) var(--s-4);
   border: none;
   background: none;
@@ -57,6 +67,13 @@
   line-height: 25px;
   resize: none;
   outline: none;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.composer__input::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 
 .composer__input::placeholder {
@@ -75,7 +92,7 @@
   background: transparent;
   color: var(--text-faint);
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
-    opacity var(--dur-fast) var(--ease);
+    opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 
 .composer__send:not(:disabled) {
@@ -85,6 +102,14 @@
 
 .composer__send:not(:disabled):hover {
   background: var(--accent-hover);
+}
+
+/*
+ * A small press. The composer is the one control in the app that is used
+ * hundreds of times a day, and it is worth it knowing it was hit.
+ */
+.composer__send:not(:disabled):active {
+  transform: scale(0.94);
 }
 
 .composer__send:disabled {
@@ -392,6 +417,10 @@
 @media (prefers-reduced-motion: reduce) {
   .composer__mic.is-listening {
     animation: none;
+  }
+
+  .composer__send:not(:disabled):active {
+    transform: none;
   }
 }
 

@@ -12,7 +12,17 @@ import { transcribe } from '../lib/transcribe.js';
 import './composer.css';
 
 const LINE_HEIGHT = 25;
-const MAX_LINES = 6;
+/*
+ * How far the box may grow before it stops.
+ *
+ * Generous rather than unlimited. "Let it expand" is right up to the point
+ * where a pasted essay pushes the conversation it refers to off the top of
+ * the window -- past that the box is no longer a composer, it is a page with
+ * a send button. Sixteen lines is roughly a screenshot's worth of prose and
+ * well past anything typed by hand; beyond it the box scrolls, silently,
+ * with the bar hidden (see composer.css).
+ */
+const MAX_LINES = 16;
 
 /*
  * An unsent draft, kept alive across navigation.

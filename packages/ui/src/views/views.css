@@ -726,14 +726,97 @@
   color: var(--danger);
 }
 
-/* The two ways into "Add a repository": a native folder picker where one
-   exists, and pasting a URL everywhere else — side by side, not stacked, so
-   neither reads as the fallback for the other. */
-.repo-add-choices {
+/* Adding a repository: two ways in, then one form. */
+.repo-add {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.repo-add__choices {
   display: flex;
   align-items: center;
   gap: var(--s-2);
   flex-wrap: wrap;
+}
+
+/*
+ * One line of explanation under the buttons, and under the form's own heading.
+ *
+ * Constrained to the measure because the sentence that matters here -- that
+ * Lob Bot clones its own checkout and does not touch your working copy -- is
+ * the one people need to read before they trust the folder picker, and a
+ * sentence running the full width of a desktop window does not get read.
+ */
+.repo-add__lede {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+  max-width: var(--measure);
+}
+
+.repo-add__error {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  color: var(--danger);
+  max-width: var(--measure);
+}
+
+/*
+ * The form had no container of its own and borrowed the skills view's footer
+ * class, so its fields ran edge to edge and its buttons sat at a different
+ * rhythm to every other form in the app. It gets both back here.
+ */
+.repo-add__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  padding: var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-quiet);
+  max-width: 34rem;
+}
+
+.repo-add__form .field {
+  margin: 0;
+}
+
+.repo-add__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
+/* "optional" beside a label, so nobody hunts for a token they do not need. */
+.field__optional {
+  margin-left: var(--s-2);
+  font-size: var(--t-xs);
+  font-weight: 400;
+  color: var(--text-faint);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* The host mark sits on the address line, so it reads as "this is on GitHub". */
+.repo__url {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.repo__host {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.repo__url-text {
+  overflow-wrap: anywhere;
 }
 
 /* Adding a connector gives it to nobody. This is the line that says so. */
