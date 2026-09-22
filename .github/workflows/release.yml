@@ -72,7 +72,7 @@ jobs:
             # to somebody deciding whether to install this.
             NOTES="RELEASE_NOTES_${TAG}.md"
             if [ -f "$NOTES" ]; then
-              gh release create "$TAG" --draft --notes-file "$NOTES" --title "Lob Bot ${TAG#v}"
+              gh release create "$TAG" --draft --notes-file "$NOTES" --title "LOB ${TAG#v}"
               echo "  opened draft release $TAG with $NOTES"
             else
               gh release create "$TAG" --draft --generate-notes --title "$TAG"
@@ -285,7 +285,7 @@ jobs:
           # `find`, not a `**` glob. macOS runners ship bash 3.2, which has no
           # `globstar` — `**` would silently collapse to a single level there
           # and quietly ship a subset. -print0 because every filename contains a
-          # space ("Lob Bot_0.2.0_amd64.AppImage").
+          # space ("LOB_0.2.0_amd64.AppImage").
           BUNDLE=apps/desktop/src-tauri/target/release/bundle
           files=()
           while IFS= read -r -d "" f; do files+=("$f"); done < <(

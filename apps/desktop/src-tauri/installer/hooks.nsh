@@ -118,7 +118,7 @@
       ; fail, this line is directly above the file error in the same log and
       ; names the thing to close.
       DetailPrint "Could not confirm everything stopped (result: $1)."
-      DetailPrint "If a file cannot be written below, quit Lob Bot -- including from the tray -- and run this installer again."
+      DetailPrint "If a file cannot be written below, quit LOB -- including from the tray -- and run this installer again."
     ${EndIf}
   ${EndIf}
 !macroend

@@ -138,7 +138,7 @@ function protocolMismatch(b: Bootstrap): string | null {
   return (
     `This window speaks workspace protocol ${PROTOCOL_VERSION}, and the workspace ` +
     `it reached speaks ${b.protocolVersion} (${theirs}). They are different ` +
-    `versions of Lob Bot, so nothing here would be trustworthy. Quit Lob Bot ` +
+    `versions of LOB, so nothing here would be trustworthy. Quit LOB ` +
     `completely — check that no leftover copy is still running — and open it again.`
   );
 }

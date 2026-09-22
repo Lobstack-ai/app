@@ -677,7 +677,7 @@ describe('adoption, when the disk is not cooperating', () => {
     const registry = WorkspaceRegistry.open({
       dataDir: dir,
       legacyDbFile: join(dir, 'harness.db'),
-      defaultName: 'Lob Bot',
+      defaultName: 'LOB',
     });
 
     // Up, usable, and honest.
