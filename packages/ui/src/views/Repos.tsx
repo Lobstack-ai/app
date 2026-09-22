@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Repo } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { isDesktopShell, pickFolder } from '../lib/platform.js';
-import { Plus, Refresh, Spinner, Trash } from '../components/Icon.js';
+import { Plus, Refresh, Spinner, Trash, GitHubMark } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import './views.css';
 
@@ -102,7 +102,12 @@ function RepoRow({ repo }: { repo: Repo }): JSX.Element {
         />
       </span>
 
-      <p className="conn__detail">{repo.remoteUrl}</p>
+      <p className="conn__detail repo__url">
+        {/^https:\/\/(www\.)?github\.com\//i.test(repo.remoteUrl) ? (
+          <GitHubMark className="repo__host" />
+        ) : null}
+        <span className="repo__url-text">{repo.remoteUrl}</span>
+      </p>
 
       {/*
         The reason, verbatim, when a clone failed.
@@ -192,31 +197,44 @@ function AddRepo(): JSX.Element {
 
   if (!open) {
     return (
-      <div className="repo-add-choices">
-        {isDesktopShell() ? (
+      <div className="repo-add">
+        <div className="repo-add__choices">
+          {isDesktopShell() ? (
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => void chooseFolder()}
+              disabled={detecting}
+            >
+              {detecting ? <Spinner /> : <Plus />} Choose a folder…
+            </button>
+          ) : null}
           <button
             type="button"
-            className="btn btn--primary"
-            onClick={() => void chooseFolder()}
-            disabled={detecting}
+            className={isDesktopShell() ? 'btn' : 'btn btn--primary'}
+            onClick={() => setOpen(true)}
           >
-            {detecting ? <Spinner /> : <Plus />} Choose a folder…
+            <GitHubMark /> Paste a URL
           </button>
-        ) : null}
-        <button
-          type="button"
-          className={isDesktopShell() ? 'btn' : 'btn btn--primary'}
-          onClick={() => setOpen(true)}
-        >
-          {isDesktopShell() ? null : <Plus />} Paste a URL instead
-        </button>
-        {detectError ? <p className="field__hint is-bad">{detectError}</p> : null}
+        </div>
+        <p className="repo-add__lede">
+          {isDesktopShell()
+            ? 'Pick a folder you have already cloned and its address is read from the folder itself. Lob Bot keeps its own checkout either way, so your working copy is never touched.'
+            : 'Paste the HTTPS address of a repository. Lob Bot clones a checkout of its own, so nothing you already have on disk is touched.'}
+        </p>
+        {detectError ? <p className="repo-add__error">{detectError}</p> : null}
       </div>
     );
   }
 
   return (
-    <form onSubmit={submit}>
+    <form className="repo-add__form" onSubmit={submit}>
+      <p className="repo-add__lede">
+        {fromFolder
+          ? 'Read from the folder you picked. Check it over, then add it.'
+          : 'Lob Bot clones its own checkout of this repository.'}
+      </p>
+
       <label className="field" htmlFor="repo-name">
         <span className="field__label">Name</span>
         <input
@@ -231,7 +249,7 @@ function AddRepo(): JSX.Element {
       </label>
 
       <label className="field" htmlFor="repo-url">
-        <span className="field__label">HTTPS URL</span>
+        <span className="field__label">HTTPS address</span>
         <input
           id="repo-url"
           className="input"
@@ -241,14 +259,15 @@ function AddRepo(): JSX.Element {
         />
         <span className="field__hint">
           {fromFolder
-            ? 'Read from the folder’s own "origin" remote — change it if this is the wrong one.'
-            : 'https only. An ssh remote needs a key and an agent and there is neither here, so ' +
-              'it would hang waiting for a passphrase rather than fail.'}
+            ? 'Read from the folder’s own origin remote. Change it if that is the wrong one.'
+            : 'Must be https. An ssh address would sit waiting for a passphrase nobody can type.'}
         </span>
       </label>
 
       <label className="field" htmlFor="repo-token">
-        <span className="field__label">Access token</span>
+        <span className="field__label">
+          Access token <span className="field__optional">optional</span>
+        </span>
         <input
           id="repo-token"
           className="input"
@@ -265,13 +284,13 @@ function AddRepo(): JSX.Element {
           encryption it did not have.
         */}
         <span className="field__hint">
-          Kept in this machine’s credential store — never on the repository record, and taken back
-          out of the clone’s own config once it is cloned. It is used to fetch and to push, so give
-          it whatever access you want a bot to have.
+          Kept in this machine’s credential store, never on the repository record, and taken back
+          out of the clone’s config once cloning is done. It fetches and pushes, so give it the
+          access you want a bot to have.
         </span>
       </label>
 
-      <div className="skill-add__foot">
+      <div className="repo-add__foot">
         <button type="button" className="btn" onClick={reset}>
           Cancel
         </button>
@@ -310,7 +329,7 @@ export function Repos(): JSX.Element {
         </section>
 
         <section className="block">
-          <h2 className="sect-title block__title">Repositories</h2>
+          <h2 className="sect-title block__title">Your repositories</h2>
           {state.repos.length === 0 ? (
             <p className="empty empty--tight">
               <span className="empty__lead">Nothing here yet.</span>
