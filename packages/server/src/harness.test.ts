@@ -839,6 +839,34 @@ describe('skills distilled from a thread', () => {
     expect(skill.source).toBe('thread');
     expect(skill.sourceThreadId).toBe(threadId);
   });
+
+  /*
+   * The offer to save is only tolerable because declining it sticks. The rule
+   * that decides whether to show it lives in core (`shouldSuggestSkill`) and
+   * is tested there; what has to be true here is that the answer is written
+   * down, and announced, so every open window stops showing the card.
+   */
+  it('remembers that the offer to save was declined', async () => {
+    const { threadId } = await openThread('Ops');
+    expect(h.store.threads.require(threadId).skillHintDismissedAt).toBeNull();
+
+    const seen: Id[] = [];
+    const off = h.bus.onAny((event, data) => {
+      if (event === 'thread.updated') {
+        seen.push((data as { thread: { id: Id } }).thread.id);
+      }
+    });
+
+    const thread = await h.call<{ skillHintDismissedAt: string | null }>(
+      'thread.dismissSkillHint',
+      { threadId },
+    );
+    off();
+
+    expect(thread.skillHintDismissedAt).toBeTruthy();
+    expect(h.store.threads.require(threadId).skillHintDismissedAt).toBeTruthy();
+    expect(seen).toContain(threadId);
+  });
 });
 
 describe('connectors', () => {

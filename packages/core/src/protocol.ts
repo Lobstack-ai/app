@@ -325,6 +325,7 @@ export interface MethodParams {
   'thread.get': { threadId: Id };
   'thread.create': { channelId: Id; botId: Id; title?: string };
   'thread.archive': { threadId: Id };
+  'thread.dismissSkillHint': { threadId: Id };
 
   /**
    * Post a human message and start a run.
@@ -512,6 +513,7 @@ export interface MethodResults {
   'thread.get': ThreadView;
   'thread.create': Thread;
   'thread.archive': { ok: true };
+  'thread.dismissSkillHint': Thread;
 
   /**
    * `botMessage` is the empty message the run will stream into. Returned here

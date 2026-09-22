@@ -71,6 +71,7 @@ const THREAD: Thread = {
   status: 'open',
   createdAt: new Date().toISOString(),
   lastActiveAt: new Date().toISOString(),
+  skillHintDismissedAt: null,
 };
 
 function render(m: Message, attachments: Attachment[] = []): string {

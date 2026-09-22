@@ -84,6 +84,8 @@ export interface ThreadRepo {
   setTitle(id: Id, title: string): Thread;
   touch(id: Id): Thread;
   archive(id: Id): void;
+  /** Record that the person declined to save this thread as a skill. */
+  dismissSkillHint(id: Id): Thread;
   /** Threads that have a live runtime session, for rehydration on boot. */
   withRuntimeSessions(): Thread[];
 }

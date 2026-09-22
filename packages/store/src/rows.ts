@@ -226,6 +226,7 @@ export interface ThreadRow {
   status: string;
   created_at: string;
   last_active_at: string;
+  skill_hint_dismissed_at: string | null;
 }
 
 export interface MessageRow {
@@ -489,6 +490,7 @@ export function toThread(r: ThreadRow): Thread {
     status: oneOf<ThreadStatus>(r.status, THREAD_STATUSES, 'open'),
     createdAt: str(r.created_at),
     lastActiveAt: str(r.last_active_at),
+    skillHintDismissedAt: nullableStr(r.skill_hint_dismissed_at),
   };
 }
 
@@ -502,6 +504,7 @@ export function fromThread(t: Thread): ThreadRow {
     status: t.status,
     created_at: t.createdAt,
     last_active_at: t.lastActiveAt,
+    skill_hint_dismissed_at: t.skillHintDismissedAt,
   };
 }
 

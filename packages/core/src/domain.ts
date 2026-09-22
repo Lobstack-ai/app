@@ -283,6 +283,16 @@ export interface Thread {
   status: ThreadStatus;
   createdAt: IsoDate;
   lastActiveAt: IsoDate;
+  /**
+   * When the person declined to save this thread as a skill, or null if they
+   * have not been asked or have not answered.
+   *
+   * Persisted rather than held in the client because the whole value of the
+   * offer is that it is made once. A dismissal that lived in memory would
+   * return on the next launch, which is the difference between a suggestion
+   * and a nag. See `shouldSuggestSkill` in core for the rest of the rule.
+   */
+  skillHintDismissedAt: IsoDate | null;
 }
 
 export type AuthorKind = 'human' | 'bot' | 'system';

@@ -227,6 +227,7 @@ const threads: Thread[] = [
     status: 'open',
     createdAt: iso(52 * MIN),
     lastActiveAt: iso(40 * 1000),
+    skillHintDismissedAt: null,
   },
   {
     id: 'th_eng_flaky',
@@ -237,6 +238,7 @@ const threads: Thread[] = [
     status: 'open',
     createdAt: iso(3 * HOUR),
     lastActiveAt: iso(11 * MIN),
+    skillHintDismissedAt: null,
   },
   {
     id: 'th_triage_morning',
@@ -247,6 +249,7 @@ const threads: Thread[] = [
     status: 'open',
     createdAt: iso(6 * HOUR),
     lastActiveAt: iso(4 * MIN),
+    skillHintDismissedAt: null,
   },
   {
     id: 'th_ledger_payout',
@@ -257,6 +260,7 @@ const threads: Thread[] = [
     status: 'open',
     createdAt: iso(26 * HOUR),
     lastActiveAt: iso(25 * HOUR),
+    skillHintDismissedAt: null,
   },
   {
     id: 'th_ops_deploy',
@@ -267,6 +271,7 @@ const threads: Thread[] = [
     status: 'open',
     createdAt: iso(2 * DAY),
     lastActiveAt: iso(2 * DAY),
+    skillHintDismissedAt: null,
   },
 ];
 
@@ -1481,6 +1486,14 @@ export class FixtureTransport implements Transport {
           return this.#createThread(String(p['channelId']), String(p['botId']));
         case 'thread.archive':
           return { ok: true };
+        case 'thread.dismissSkillHint': {
+          const id = String(p['threadId']);
+          const thread = threads.find((t) => t.id === id) ?? (threads[0] as Thread);
+          const dismissed: Thread = { ...thread, skillHintDismissedAt: new Date().toISOString() };
+          const at = threads.indexOf(thread);
+          if (at >= 0) threads[at] = dismissed;
+          return dismissed;
+        }
         case 'message.send':
           return this.#send(String(p['threadId']), String(p['body']), p['botId'] as string | undefined);
         case 'run.get':
@@ -1678,6 +1691,7 @@ export class FixtureTransport implements Transport {
       status: 'open',
       createdAt: new Date().toISOString(),
       lastActiveAt: new Date().toISOString(),
+      skillHintDismissedAt: null,
     };
     threads.push(thread);
     return thread;

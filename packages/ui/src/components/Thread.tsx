@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Approval, Run } from '@harness/core';
-import { useActions, useAppState } from '../state/app.js';
+import { useActions, useAppState, useSkillHint } from '../state/app.js';
 import { botById, channelById } from '../state/store.js';
 import { displayChannelName } from '../lib/channel.js';
 import { ApprovalTrail } from './ApprovalTrail.js';
@@ -125,6 +125,93 @@ function SaveAsSkill({ threadId, title }: { threadId: string; title: string }): 
   );
 }
 
+/**
+ * The offer to keep what this thread worked out.
+ *
+ * Drawn at the foot of the thread rather than as a toast, because a toast
+ * that expires is a bad place to ask a question whose answer is "yes, and now
+ * I have to name it". This waits, and it is the last thing in the list, so it
+ * never moves the reply anyone is still reading.
+ *
+ * It asks only once per thread: `shouldSuggestSkill` in core holds the whole
+ * rule, including the two vetoes that matter — already saved, and already
+ * declined. Declining is recorded on the thread rather than in this component,
+ * so it survives a restart. Nothing is lost by saying no: "Save as skill" is
+ * still in the header, which is also why there is no "are you sure".
+ */
+function SkillHint({ threadId, title }: { threadId: string; title: string }): JSX.Element {
+  const actions = useActions();
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState(title);
+
+  if (!naming) {
+    return (
+      <div className="skill-hint">
+        <span className="skill-hint__mark" aria-hidden="true">
+          <Spark />
+        </span>
+        <div className="skill-hint__say">
+          <p className="skill-hint__lede">Keep how this was done?</p>
+          <p className="skill-hint__blurb">
+            Lob Bot can save the steps from this thread as a skill, and read them the next
+            time work like it comes up.
+          </p>
+        </div>
+        <div className="skill-hint__acts">
+          <button type="button" className="btn btn--primary" onClick={() => setNaming(true)}>
+            Save as skill
+          </button>
+          <button
+            type="button"
+            className="btn btn--quiet"
+            onClick={() => void actions.dismissSkillHint(threadId)}
+          >
+            Not now
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const save = (): void => {
+    if (!name.trim()) return;
+    void actions.saveSkillFromThread(threadId, name.trim());
+    setNaming(false);
+  };
+
+  return (
+    <div className="skill-hint is-naming">
+      <span className="skill-hint__mark" aria-hidden="true">
+        <Spark />
+      </span>
+      <div className="skill-hint__say">
+        <label className="skill-hint__lede" htmlFor="skill-hint-name">
+          What should this skill be called?
+        </label>
+        <input
+          id="skill-hint-name"
+          className="field"
+          value={name}
+          autoFocus
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setNaming(false);
+            if (e.key === 'Enter') save();
+          }}
+        />
+      </div>
+      <div className="skill-hint__acts">
+        <button type="button" className="btn btn--primary" disabled={!name.trim()} onClick={save}>
+          Save
+        </button>
+        <button type="button" className="btn btn--quiet" onClick={() => setNaming(false)}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ThreadView(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -132,6 +219,9 @@ export function ThreadView(): JSX.Element {
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const thread = state.thread;
+  // Before the early return below: this is a hook, and a thread that is still
+  // opening must not change how many of them run.
+  const offerSkill = useSkillHint();
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' });
@@ -303,6 +393,9 @@ export function ThreadView(): JSX.Element {
               </div>
             );
           })}
+          {offerSkill ? (
+            <SkillHint key={`${thread.id}:hint`} threadId={thread.id} title={title} />
+          ) : null}
           <div ref={bottom} />
         </div>
       </div>
