@@ -318,6 +318,8 @@ export interface MethodParams {
 
   'channel.create': { name: string; memberBotIds: Id[] };
   'channel.update': { channelId: Id; memberBotIds: Id[] };
+  /** Delete a channel that stopped being useful -- not a DM, which goes with its bot. */
+  'channel.archive': { channelId: Id };
 
   'thread.list': { channelId: Id };
   'thread.get': { threadId: Id };
@@ -495,6 +497,7 @@ export interface MethodResults {
 
   'channel.create': Channel;
   'channel.update': Channel;
+  'channel.archive': { ok: true };
 
   'thread.list': Thread[];
   'thread.get': ThreadView;

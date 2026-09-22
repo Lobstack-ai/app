@@ -123,6 +123,90 @@ export function OverflowMenu({
 }
 
 /* ------------------------------------------------------------------ */
+/* Context menu (right click)                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The same menu as `OverflowMenu`, opened at a point instead of anchored to a
+ * button.
+ *
+ * Rail rows have no room for a visible "⋯" next to every bot and channel
+ * without the rail turning into a column of buttons, so right-click is the
+ * way in instead — the same items, the same keyboard handling, just summoned
+ * at the cursor rather than under a trigger.
+ */
+export function ContextMenu({
+  x,
+  y,
+  items,
+  onClose,
+}: {
+  x: number;
+  y: number;
+  items: MenuItem[];
+  onClose: () => void;
+}): JSX.Element {
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onDown = (e: MouseEvent): void => {
+      if (!box.current?.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose();
+    };
+    // The right-click that opens this menu also fires a `contextmenu` event on
+    // whatever is under the cursor; without a tick's delay the same gesture's
+    // `mousedown` would close the menu it had not finished opening.
+    const t = globalThis.setTimeout(() => {
+      globalThis.addEventListener('mousedown', onDown);
+      globalThis.addEventListener('contextmenu', onDown);
+    }, 0);
+    globalThis.addEventListener('keydown', onKey);
+    return () => {
+      globalThis.clearTimeout(t);
+      globalThis.removeEventListener('mousedown', onDown);
+      globalThis.removeEventListener('contextmenu', onDown);
+      globalThis.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+
+  useEffect(() => {
+    box.current?.querySelector<HTMLButtonElement>('.menu__item')?.focus();
+  }, []);
+
+  // Clamped so a right-click near the right or bottom edge of the window
+  // still opens a menu the window can actually show.
+  const left = Math.min(x, globalThis.innerWidth - 200);
+  const top = Math.min(y, globalThis.innerHeight - items.length * 36 - 16);
+
+  return (
+    <div
+      className="menu__pop menu__pop--context"
+      style={{ left: Math.max(8, left), top: Math.max(8, top) }}
+      role="menu"
+      ref={box}
+    >
+      {items.map((item) => (
+        <button
+          key={item.label}
+          type="button"
+          role="menuitem"
+          className={`menu__item${item.danger ? ' menu__item--danger' : ''}`}
+          onClick={() => {
+            onClose();
+            item.onSelect();
+          }}
+        >
+          {item.glyph ? <span className="menu__glyph">{item.glyph}</span> : null}
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Confirmation                                                        */
 /* ------------------------------------------------------------------ */
 
@@ -139,19 +223,32 @@ export function Confirm({
   onConfirm,
   onCancel,
   working = false,
+  place,
 }: {
   text: ReactNode;
   confirmLabel: string;
   onConfirm: () => void;
   onCancel: () => void;
   working?: boolean;
+  /** Pin the strip at a point instead of letting it flow in the layout — for
+      a delete confirmed from a right-click menu, where there is no row left
+      wide enough to hold it in place. */
+  place?: { x: number; y: number };
 }): JSX.Element {
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus(), []);
 
+  const style = place
+    ? {
+        left: Math.max(8, Math.min(place.x, globalThis.innerWidth - 320)),
+        top: Math.max(8, Math.min(place.y, globalThis.innerHeight - 100)),
+      }
+    : undefined;
+
   return (
     <div
-      className="confirm"
+      className={`confirm${place ? ' confirm--floating' : ''}`}
+      style={style}
       role="alertdialog"
       aria-label={confirmLabel}
       onKeyDown={(e) => {

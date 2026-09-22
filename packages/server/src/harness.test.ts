@@ -2993,3 +2993,69 @@ describe('who was watching', () => {
     expect(approval.initiator).toBe('person');
   });
 });
+
+describe('channel.archive', () => {
+  /*
+   * Flagged, not dropped -- the same shape as `bot.archive` -- so a channel
+   * deleted from the rail's right-click menu still has readable threads for
+   * anyone who had one open, and `store.channels.list()`'s default excludes
+   * it the same way an archived bot is already excluded there.
+   */
+  it('flags the channel and drops it from the default list', async () => {
+    const [a] = h.store.bots.list();
+    const channel = h.store.channels.create({
+      kind: 'channel',
+      name: 'scratch',
+      memberBotIds: [a!.id],
+    });
+
+    await h.call('channel.archive', { channelId: channel.id });
+
+    expect(h.store.channels.list().some((c) => c.id === channel.id)).toBe(false);
+    const archived = h.store.channels.require(channel.id);
+    expect(archived.archived).toBe(true);
+    expect(h.store.channels.list({ includeArchived: true }).some((c) => c.id === channel.id)).toBe(
+      true,
+    );
+  });
+
+  /*
+   * A live session on one of its threads has to go with it -- the same
+   * reason `channel.update` closes sessions for a bot it removes -- or a bot
+   * keeps reading a channel it can no longer see until the daemon restarts.
+   */
+  it('closes member sessions on every thread in the channel before archiving it', async () => {
+    const [a] = h.store.bots.list();
+    const channel = h.store.channels.create({
+      kind: 'channel',
+      name: 'scratch',
+      memberBotIds: [a!.id],
+    });
+    const thread = await h.call<{ id: Id }>('thread.create', {
+      channelId: channel.id,
+      botId: a!.id,
+    });
+    const { runId } = await h.call<{ runId: Id }>('message.send', {
+      threadId: thread.id,
+      body: 'hello',
+    });
+    await h.orchestrator.waitFor(runId);
+
+    let closed = false;
+    const original = h.orchestrator.closeSessionFor.bind(h.orchestrator);
+    h.orchestrator.closeSessionFor = async (threadId, botId) => {
+      if (threadId === thread.id && botId === a!.id) closed = true;
+      return original(threadId, botId);
+    };
+
+    await h.call('channel.archive', { channelId: channel.id });
+    expect(closed).toBe(true);
+  });
+
+  /* A DM disappears with its bot; it has no delete of its own. */
+  it('refuses to archive a DM', async () => {
+    const { threadId } = await openThread('Research');
+    const thread = h.store.threads.require(threadId);
+    await expect(h.call('channel.archive', { channelId: thread.channelId })).rejects.toThrow();
+  });
+});

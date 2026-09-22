@@ -172,6 +172,7 @@ const channels: Channel[] = [
     kind: 'dm',
     name: 'Repo Watcher',
     memberBotIds: ['bot_repo'],
+    archived: false,
     createdAt: iso(96 * DAY),
   },
   {
@@ -180,6 +181,7 @@ const channels: Channel[] = [
     kind: 'dm',
     name: 'Inbox Triage',
     memberBotIds: ['bot_triage'],
+    archived: false,
     createdAt: iso(88 * DAY),
   },
   {
@@ -188,6 +190,7 @@ const channels: Channel[] = [
     kind: 'dm',
     name: 'Ledger',
     memberBotIds: ['bot_ledger'],
+    archived: false,
     createdAt: iso(40 * DAY),
   },
   {
@@ -196,6 +199,7 @@ const channels: Channel[] = [
     kind: 'channel',
     name: '#eng',
     memberBotIds: ['bot_repo', 'bot_triage'],
+    archived: false,
     createdAt: iso(80 * DAY),
   },
   {
@@ -204,6 +208,7 @@ const channels: Channel[] = [
     kind: 'channel',
     name: '#ops',
     memberBotIds: ['bot_repo', 'bot_triage', 'bot_ledger'],
+    archived: false,
     createdAt: iso(80 * DAY),
   },
 ];
@@ -1539,6 +1544,8 @@ export class FixtureTransport implements Transport {
             String(p['channelId']),
             (p['memberBotIds'] as string[] | undefined) ?? [],
           );
+        case 'channel.archive':
+          return { ok: true };
         case 'workspace.update':
           return this.#updateWorkspace(p['patch'] as Partial<Workspace>);
         case 'workspace.list':
@@ -2011,6 +2018,7 @@ export class FixtureTransport implements Transport {
       name: bot.name,
       memberBotIds: [bot.id],
       createdAt: new Date().toISOString(),
+      archived: false,
     });
     presence.push({
       botId: bot.id,
@@ -2046,6 +2054,7 @@ export class FixtureTransport implements Transport {
       kind: 'channel',
       name: clean,
       memberBotIds: [...memberBotIds],
+      archived: false,
       createdAt: new Date().toISOString(),
     };
     channels.push(channel);

@@ -1081,6 +1081,7 @@ describe('corrupt JSON columns', () => {
         name: 'x',
         member_bot_ids: '[1, "bot_ok", null]',
         created_at: now,
+        archived: 0,
       }).memberBotIds,
     ).toEqual(['bot_ok']);
     expect(

@@ -487,6 +487,19 @@ const V11 = `
 ALTER TABLE skill ADD COLUMN source_thread_id TEXT REFERENCES thread(id) ON DELETE SET NULL;
 `;
 
+/*
+ * A channel can be deleted, the way a bot can be archived.
+ *
+ * There was no way to remove a channel that had stopped being useful short of
+ * editing the database by hand. `archived` follows the exact shape `bot`
+ * already has -- a flag, not a row deletion, so the threads and messages in
+ * it are not orphaned -- and the list query below excludes it the same way
+ * `bots.list` already excludes an archived bot.
+ */
+const V12 = `
+ALTER TABLE channel ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -580,6 +593,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'skill_source_thread',
     up: (db) => {
       db.exec(V11);
+    },
+  },
+  {
+    version: 12,
+    name: 'channel_archived',
+    up: (db) => {
+      db.exec(V12);
     },
   },
 ];

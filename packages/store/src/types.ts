@@ -64,13 +64,15 @@ export interface BotRepo {
 }
 
 export interface ChannelRepo {
-  list(): Channel[];
+  /** Excludes archived channels by default, the same as `bots.list`. */
+  list(opts?: { includeArchived?: boolean }): Channel[];
   get(id: Id): Channel | undefined;
   require(id: Id): Channel;
   create(input: { kind: Channel['kind']; name: string; memberBotIds: Id[] }): Channel;
   setMembers(id: Id, memberBotIds: Id[]): Channel;
   /** The DM channel for a bot, created on demand. */
   dmFor(botId: Id, botName: string): Channel;
+  archive(id: Id): void;
 }
 
 export interface ThreadRepo {

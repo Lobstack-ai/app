@@ -34,6 +34,7 @@ function render(memberBotIds: string[]): string {
     kind: 'channel',
     name: 'incidents',
     memberBotIds,
+    archived: false,
     createdAt: new Date().toISOString(),
   };
   const store = new Store();
