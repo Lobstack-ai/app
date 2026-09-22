@@ -15,9 +15,9 @@ export function makeThreadRepo(db: Database): ThreadRepo {
   );
   const insert = db.prepare(
     `INSERT INTO thread (id, channel_id, title, runtime_session_id, bot_id, status,
-                         created_at, last_active_at)
+                         created_at, last_active_at, skill_hint_dismissed_at)
      VALUES (@id, @channel_id, @title, @runtime_session_id, @bot_id, @status,
-             @created_at, @last_active_at)`,
+             @created_at, @last_active_at, @skill_hint_dismissed_at)`,
   );
   const setSession = db.prepare(
     'UPDATE thread SET runtime_session_id = ?, last_active_at = ? WHERE id = ? RETURNING *',
@@ -25,6 +25,9 @@ export function makeThreadRepo(db: Database): ThreadRepo {
   const setTitleStmt = db.prepare('UPDATE thread SET title = ? WHERE id = ? RETURNING *');
   const touchStmt = db.prepare('UPDATE thread SET last_active_at = ? WHERE id = ? RETURNING *');
   const archiveStmt = db.prepare("UPDATE thread SET status = 'archived' WHERE id = ?");
+  const dismissStmt = db.prepare(
+    'UPDATE thread SET skill_hint_dismissed_at = ? WHERE id = ? RETURNING *',
+  );
 
   function get(id: Id): Thread | undefined {
     const row = selectOne.get(id) as ThreadRow | undefined;
@@ -59,6 +62,7 @@ export function makeThreadRepo(db: Database): ThreadRepo {
         status: 'open',
         createdAt: now,
         lastActiveAt: now,
+        skillHintDismissedAt: null,
       };
       insert.run(fromThread(thread));
       return thread;
@@ -77,6 +81,9 @@ export function makeThreadRepo(db: Database): ThreadRepo {
     },
     archive(id) {
       archiveStmt.run(id);
+    },
+    dismissSkillHint(id) {
+      return updated(dismissStmt.get(nowIso(), id) as ThreadRow | undefined, id);
     },
     withRuntimeSessions() {
       return (selectLive.all() as ThreadRow[]).map(toThread);

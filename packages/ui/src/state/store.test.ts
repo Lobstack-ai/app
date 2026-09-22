@@ -49,6 +49,7 @@ const thread: Thread = {
   status: 'open',
   createdAt: iso,
   lastActiveAt: iso,
+  skillHintDismissedAt: null,
 };
 
 function step(id: string, ordinal: number, runId = 'run_1'): Step {

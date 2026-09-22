@@ -1367,3 +1367,65 @@ describe('migration v5 -- skills', () => {
     raw.close();
   });
 });
+
+describe('migration v13 -- the skill offer a thread can decline', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-store-v13-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('upgrades a v12 database and leaves existing threads unasked', () => {
+    /*
+     * Every thread in the field predates the column. Nullable with no default
+     * is deliberate: null reads as "not asked, or asked and not answered",
+     * which is exactly right for a thread that existed before the question
+     * did. A NOT NULL DEFAULT would have had to invent an answer for it.
+     */
+    const file = join(dir, 'v12-upgrade.sqlite');
+    const now = nowIso();
+
+    const v12Only = MIGRATIONS.filter((m) => m.version <= 12);
+    const old = new Database(file);
+    applyPragmas(old);
+    migrate(old, v12Only);
+
+    old
+      .prepare(
+        `INSERT INTO workspace (id, name, knowledge_md, created_at, updated_at)
+         VALUES ('ws_v12', 'Legacy', '', ?, ?)`,
+      )
+      .run(now, now);
+    old
+      .prepare(
+        `INSERT INTO bot (id, workspace_id, name, role, system_prompt, profile_md,
+                          model_policy, connector_ids, approval_policy, budget_usd, archived,
+                          created_at, updated_at)
+         VALUES ('bot_v12', 'ws_v12', 'Legacy', '', '', '', '{}', '[]', 'auto', 0, 0, ?, ?)`,
+      )
+      .run(now, now);
+    old
+      .prepare(
+        `INSERT INTO channel (id, workspace_id, kind, name, member_bot_ids, created_at)
+         VALUES ('ch_v12', 'ws_v12', 'dm', 'Legacy', '["bot_v12"]', ?)`,
+      )
+      .run(now);
+    old
+      .prepare(
+        `INSERT INTO thread (id, channel_id, title, runtime_session_id, bot_id, status,
+                             created_at, last_active_at)
+         VALUES ('th_v12', 'ch_v12', 'Old work', NULL, 'bot_v12', 'open', ?, ?)`,
+      )
+      .run(now, now);
+    old.close();
+
+    const store = openStore({ file });
+    expect(store.threads.require('th_v12').skillHintDismissedAt).toBeNull();
+
+    const dismissed = store.threads.dismissSkillHint('th_v12');
+    expect(dismissed.skillHintDismissedAt).toBeTruthy();
+    store.close();
+
+    // The whole point of the column is that saying no survives a restart.
+    const reopened = openStore({ file });
+    expect(reopened.threads.require('th_v12').skillHintDismissedAt).toBeTruthy();
+    reopened.close();
+  });
+});

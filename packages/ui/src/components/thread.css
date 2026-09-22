@@ -636,3 +636,101 @@
   flex: none;
   color: var(--text-faint);
 }
+
+/* ---------------------------------------------------------------- */
+/* The offer to save a thread as a skill                             */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Sits at the foot of the thread, and is the one thing in the list that is
+ * not something anybody said.
+ *
+ * So it does not borrow the message column's shape: it is inset, washed with
+ * the accent at the lowest strength the palette has, and separated by the
+ * same space that divides two turns. A person scanning back through the
+ * conversation should be able to tell it is the app talking without reading
+ * it first.
+ */
+.skill-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  margin-top: var(--s-8);
+  padding: var(--s-4);
+  max-width: var(--measure);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-lg);
+  background: var(--accent-wash);
+}
+
+.skill-hint__mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-full);
+  background: var(--accent-quiet);
+  color: var(--text);
+}
+
+.skill-hint__say {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.skill-hint__lede {
+  margin: 0;
+  display: block;
+  font-size: var(--t-ui);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  color: var(--text);
+}
+
+.skill-hint__blurb {
+  margin: var(--s-1) 0 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.skill-hint__acts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+/* Naming needs the width, so the buttons drop below the field rather than
+   squeezing it to nothing. */
+.skill-hint.is-naming {
+  flex-wrap: wrap;
+}
+
+.skill-hint.is-naming .skill-hint__say {
+  flex-basis: 100%;
+  order: 1;
+}
+
+.skill-hint.is-naming .skill-hint__acts {
+  order: 2;
+  margin-left: auto;
+}
+
+.skill-hint.is-naming .field {
+  width: 100%;
+  margin-top: var(--s-2);
+}
+
+/* At phone width the two buttons belong under the words, full width apart,
+   rather than wrapped into a column beside them. */
+@media (max-width: 560px) {
+  .skill-hint {
+    flex-wrap: wrap;
+  }
+
+  .skill-hint__acts {
+    margin-left: auto;
+  }
+}

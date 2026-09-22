@@ -22,6 +22,7 @@ import type {
   WorkspaceSwitch,
 } from '@harness/core';
 import { PROTOCOL_VERSION } from '@harness/core';
+import { shouldSuggestSkill } from '@harness/core';
 import { Connection } from '../client/connection.js';
 import { FixtureTransport, fixturesRequested } from '../client/fixtures.js';
 import type { Attachment, EventName, EventPayloads, InboundAttachment } from '@harness/core';
@@ -893,6 +894,22 @@ export class Actions {
   }
 
   /**
+   * Decline the offer to save this thread as a skill.
+   *
+   * Nothing is shown in acknowledgement. A toast here would be a second
+   * interruption to confirm the person had dismissed the first, and the card
+   * vanishing is already the whole answer.
+   */
+  async dismissSkillHint(threadId: Id): Promise<void> {
+    try {
+      const thread = await this.transport.request('thread.dismissSkillHint', { threadId });
+      this.store.handle('thread.updated', { thread });
+    } catch (err) {
+      this.#fail(err);
+    }
+  }
+
+  /**
    * Add a skill from the text of a SKILL.md.
    *
    * Returns the warnings the parser produced rather than swallowing them: a
@@ -1166,6 +1183,55 @@ export function useAppState(): AppState {
 
 export function useActions(): Actions {
   return useRuntime().actions;
+}
+
+/**
+ * Whether to offer to save the open thread as a skill.
+ *
+ * The rule itself is `shouldSuggestSkill` in core; this is only the wiring
+ * that counts what the rule asks about. It lives here rather than in the card
+ * because gathering the counts needs the store, and a component that reaches
+ * for the store to decide whether to render itself is one nobody can test.
+ *
+ * Everything it reads is already in the thread view — the steps arrive with
+ * `thread.get` and stay current through `step.created` — so no request is
+ * made and the card appears the moment the last run settles.
+ */
+export function useSkillHint(): boolean {
+  const { store } = useRuntime();
+  const state = useAppState();
+  const thread = state.thread;
+  if (!thread) return false;
+
+  let doneRuns = 0;
+  let activeRuns = 0;
+  const toolSummaries = new Set<string>();
+  for (const run of state.runs) {
+    if (run.status === 'done') {
+      doneRuns += 1;
+      // Matching `distilSkill`: unique summaries, and only from the runs that
+      // actually worked. A failed run's steps are not a lesson worth keeping.
+      for (const step of store.getSnapshot().runDetails[run.id]?.steps ?? []) {
+        if (step.kind === 'tool' && step.summary.trim()) toolSummaries.add(step.summary);
+      }
+    } else if (run.status !== 'failed' && run.status !== 'cancelled') {
+      activeRuns += 1;
+    }
+  }
+
+  let humanTurns = 0;
+  for (const id of state.messageIds) {
+    if (store.getMessage(id)?.authorKind === 'human') humanTurns += 1;
+  }
+
+  return shouldSuggestSkill({
+    doneRuns,
+    activeRuns,
+    uniqueToolSteps: toolSummaries.size,
+    humanTurns,
+    alreadySaved: state.skills.some((s) => s.sourceThreadId === thread.id),
+    dismissed: Boolean(thread.skillHintDismissedAt),
+  });
 }
 
 /**

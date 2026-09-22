@@ -371,6 +371,22 @@ export const handlers: HandlerMap = {
     return { ok: true };
   },
 
+  /**
+   * "Not now" on the offer to save this thread as a skill.
+   *
+   * Emits `thread.updated` like every other change to a thread, so the card
+   * disappears from the rule that drew it rather than from a second piece of
+   * client state that has to be kept in step with it. There is no undo and no
+   * inverse method on purpose: the header still carries "Save as skill", so
+   * nothing is actually lost by declining, and an offer you can un-decline is
+   * one we would have to ask about twice.
+   */
+  'thread.dismissSkillHint': (p, deps) => {
+    const thread = deps.store.threads.dismissSkillHint(p.threadId);
+    deps.bus.emit('thread.updated', { thread });
+    return thread;
+  },
+
   /* ---------------- messages ---------------- */
 
   'message.send': async (p, deps) => {

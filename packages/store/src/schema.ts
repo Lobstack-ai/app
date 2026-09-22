@@ -500,6 +500,22 @@ const V12 = `
 ALTER TABLE channel ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
 `;
 
+/*
+ * A thread can be asked once whether it should become a skill.
+ *
+ * Phase 2.2 offers to save a thread that did real work, instead of waiting
+ * for someone to notice the button in the header. The offer is only tolerable
+ * if declining it is permanent, and "permanent" means surviving a restart --
+ * so the answer is a column, not client state.
+ *
+ * Nullable with no default: null is "not asked, or asked and not answered",
+ * which is the correct state for every thread that already exists. Nothing
+ * needs backfilling.
+ */
+const V13 = `
+ALTER TABLE thread ADD COLUMN skill_hint_dismissed_at TEXT;
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -600,6 +616,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'channel_archived',
     up: (db) => {
       db.exec(V12);
+    },
+  },
+  {
+    version: 13,
+    name: 'thread_skill_hint',
+    up: (db) => {
+      db.exec(V13);
     },
   },
 ];
