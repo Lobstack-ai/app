@@ -1,9 +1,10 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Attachment, Bot, DispatchRefusal, Id, Message } from '@harness/core';
 import { useAppState, useAttachments, useMessage } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { formatClock } from '../lib/format.js';
 import { renderMarkdown } from '../lib/markdown.js';
+import { attachmentHref, loadAttachmentUrl } from '../lib/attachmentUrl.js';
 import { Paperclip } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 
@@ -162,8 +163,13 @@ function RefusedRow({ message }: { message: Message }): JSX.Element | null {
  * The content is served by the daemon at `/attachments/<sha256>` rather than
  * carried inline. A 5MB screenshot as a `data:` URL is 6.7MB of base64 inside
  * the thread payload, re-sent on every reload and held in memory for as long as
- * the thread is open. A URL under the app's own origin is one cached request,
- * and needs no CSP change because `img-src 'self'` already allows it.
+ * the thread is open.
+ *
+ * The URL is the daemon's, not the page's. In the desktop shell those are
+ * different origins, and assuming otherwise is what made every attachment in
+ * every thread render broken -- see `lib/attachmentUrl.ts` for the whole of
+ * that story, including why an image has to be fetched and re-typed rather
+ * than pointed at.
  */
 function AttachmentStrip({ attachments }: { attachments: Attachment[] }): JSX.Element {
   const images = attachments.filter((a) => a.kind === 'image');
@@ -182,17 +188,7 @@ function AttachmentStrip({ attachments }: { attachments: Attachment[] }): JSX.El
       {images.length > 0 ? (
         <div className="msg__att-row">
           {images.map((a) => (
-            <a
-              key={a.id}
-              className="msg-att-image"
-              href={`/attachments/${a.sha256}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {/* The name is the alt text. It is what the person called the file,
-                  and for a screen reader it is the only thing there is. */}
-              <img src={`/attachments/${a.sha256}`} alt={a.name} loading="lazy" />
-            </a>
+            <AttachmentImage key={a.id} attachment={a} />
           ))}
         </div>
       ) : null}
@@ -202,7 +198,7 @@ function AttachmentStrip({ attachments }: { attachments: Attachment[] }): JSX.El
             <a
               key={a.id}
               className="msg-att-file"
-              href={`/attachments/${a.sha256}`}
+              href={attachmentHref(a.sha256)}
               target="_blank"
               rel="noreferrer"
             >
@@ -214,6 +210,65 @@ function AttachmentStrip({ attachments }: { attachments: Attachment[] }): JSX.El
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * One attached image, fetched and re-typed before it is shown.
+ *
+ * Renders a placeholder rather than a broken-image glyph while the bytes are
+ * in flight or if they never arrive: somebody who attached a screenshot and
+ * sees a torn-page icon has no way to tell whether their file was lost or the
+ * daemon is simply not up, and those want different reactions.
+ */
+function AttachmentImage({ attachment }: { attachment: Attachment }): JSX.Element {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const { sha256, mediaType, name } = attachment;
+
+  useEffect(() => {
+    let live = true;
+    let made: string | null = null;
+    setFailed(false);
+    setUrl(null);
+    void loadAttachmentUrl(sha256, mediaType).then(
+      (next) => {
+        // Unmounted while the fetch was in flight: revoke immediately rather
+        // than leak the blob, since the cleanup below has already run.
+        if (!live) {
+          URL.revokeObjectURL(next);
+          return;
+        }
+        made = next;
+        setUrl(next);
+      },
+      () => {
+        if (live) setFailed(true);
+      },
+    );
+    return () => {
+      live = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [sha256, mediaType]);
+
+  if (failed) {
+    return (
+      <span className="msg-att-image is-missing" title={name}>
+        <Paperclip size={14} />
+        <span>{name}</span>
+      </span>
+    );
+  }
+
+  if (!url) return <span className="msg-att-image is-loading" aria-hidden="true" />;
+
+  return (
+    <a className="msg-att-image" href={url} target="_blank" rel="noreferrer">
+      {/* The name is the alt text. It is what the person called the file,
+          and for a screen reader it is the only thing there is. */}
+      <img src={url} alt={name} />
+    </a>
   );
 }
 

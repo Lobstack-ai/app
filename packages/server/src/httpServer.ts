@@ -116,8 +116,28 @@ const MIME: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-export function createHttpServer(opts: HttpServerOptions): Server {
-  const uiRoot = opts.uiDir && existsSync(opts.uiDir) ? resolve(opts.uiDir) : null;
+/**
+ * Origins the desktop shell serves the packaged UI from.
+ *
+ * A shell window is not served by this daemon -- it loads the UI from its own
+ * scheme and then talks to 127.0.0.1 over the network. So every request it
+ * makes for attachment content is cross-origin, and without a matching
+ * `Access-Control-Allow-Origin` the webview blocks the response before the app
+ * ever sees it. That is one of the three separate reasons attached images
+ * rendered broken in the desktop build.
+ *
+ * An allow-list of exactly these three rather than `*`: attachment URLs are
+ * unguessable (a 64-hex content hash), but "unguessable" is not an access
+ * control, and a wildcard would let any page a browser happens to load read
+ * anything it learned the hash of.
+ */
+const SHELL_ORIGINS = new Set([
+  'tauri://localhost',
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+]);
+
+export function createHttpServer(opts: HttpServerOptions): Server {  const uiRoot = opts.uiDir && existsSync(opts.uiDir) ? resolve(opts.uiDir) : null;
   const startedAt = Date.now();
 
   return createServer((req, res) => {
@@ -170,6 +190,7 @@ export function createHttpServer(opts: HttpServerOptions): Server {
        * the message row and sets it on the element it builds; nothing here has
        * to trust the file about itself.
        */
+      const origin = req.headers.origin;
       res.writeHead(200, {
         'content-type': 'application/octet-stream',
         'content-length': String(data.byteLength),
@@ -177,6 +198,11 @@ export function createHttpServer(opts: HttpServerOptions): Server {
         'content-disposition': 'inline',
         // Content-addressed, so the bytes behind this URL can never change.
         'cache-control': 'private, max-age=31536000, immutable',
+        // The desktop shell is a different origin to this daemon; without
+        // this the webview drops the response and every image renders broken.
+        ...(typeof origin === 'string' && SHELL_ORIGINS.has(origin)
+          ? { 'access-control-allow-origin': origin, vary: 'Origin' }
+          : {}),
       });
       if (req.method === 'HEAD') {
         res.end();

@@ -57,6 +57,34 @@ export function resolveDaemonUrl(
 }
 
 /**
+ * Where the daemon's HTTP routes are — attachment content, chiefly.
+ *
+ * Derived from the socket address rather than from `location`, because those
+ * two are not the same place and assuming they were is exactly the bug this
+ * exists to fix. In a desktop shell the page is served from
+ * `tauri://localhost`, so a relative `/attachments/<sha>` resolves against the
+ * webview's own scheme interceptor: no daemon ever sees the request, and every
+ * image in every thread renders broken. The socket already knew to dial
+ * 127.0.0.1:8787 instead; this teaches the rest of the client the same thing.
+ *
+ * Returns '' when the page really is served by the daemon, so callers build a
+ * same-origin relative URL and keep the cheap cached request they had.
+ */
+export function resolveDaemonHttpUrl(
+  search = globalThis.location?.search ?? '',
+  origin = globalThis.location?.origin ?? '',
+): string {
+  if (servedByDaemon(origin)) return '';
+  const ws = resolveDaemonUrl(search, origin);
+  const url = new URL(ws);
+  url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
+  // The token belongs on the socket, not on an <img> src, where it would land
+  // in any log that records URLs. Attachment routes take it as a header.
+  url.searchParams.delete('token');
+  return url.toString().replace(/\/$/, '');
+}
+
+/**
  * Origins a desktop shell serves the packaged UI from.
  *
  * These are pages, not daemons. Deriving a socket address from one produces

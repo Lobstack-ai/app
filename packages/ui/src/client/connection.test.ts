@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ClientFrame } from '@harness/core';
-import { Connection, resolveDaemonUrl } from './connection.js';
+import { Connection, resolveDaemonUrl, resolveDaemonHttpUrl } from './connection.js';
 import type { ConnectionStatus } from './transport.js';
 
 /** A WebSocket that does nothing until the test tells it to. */
@@ -295,5 +295,45 @@ describe('resolveDaemonUrl inside a desktop shell', () => {
   it('still ignores the dev servers', () => {
     expect(resolveDaemonUrl('', 'http://localhost:5173')).toBe('ws://127.0.0.1:8787');
     expect(resolveDaemonUrl('', 'http://localhost:4173')).toBe('ws://127.0.0.1:8787');
+  });
+});
+
+describe('resolveDaemonHttpUrl', () => {
+  /*
+   * The same lesson as the socket above, learned again by the image URLs.
+   *
+   * Attachments were requested with a root-relative `/attachments/<sha>`,
+   * which in a shell resolves against `tauri://localhost` -- the webview's own
+   * scheme interceptor, not the daemon. No request reached 127.0.0.1, so every
+   * attached image in every thread rendered broken in the desktop app while
+   * being perfectly fine in a browser, which is why it survived so long.
+   */
+  for (const origin of ['http://tauri.localhost', 'https://tauri.localhost', 'tauri://localhost']) {
+    it(`points at the daemon, not the shell (${origin})`, () => {
+      expect(resolveDaemonHttpUrl('', origin)).toBe('http://127.0.0.1:8787');
+    });
+  }
+
+  /* Served by the daemon: stay relative, and keep the cached same-origin GET. */
+  it('stays relative when the daemon served the page', () => {
+    expect(resolveDaemonHttpUrl('', 'http://192.168.1.40:8787')).toBe('');
+  });
+
+  it('follows an explicitly pointed daemon', () => {
+    expect(resolveDaemonHttpUrl('?daemon=ws://elsewhere:9000', 'tauri://localhost')).toBe(
+      'http://elsewhere:9000',
+    );
+  });
+
+  it('upgrades to https when the socket is secure', () => {
+    expect(resolveDaemonHttpUrl('?daemon=wss://remote.example', 'tauri://localhost')).toBe(
+      'https://remote.example',
+    );
+  });
+
+  /* A token on an <img> src lands in every log that records URLs. */
+  it('does not carry the token into a content URL', () => {
+    const url = resolveDaemonHttpUrl('?daemon=ws://remote:9000&token=secret', 'tauri://localhost');
+    expect(url).not.toContain('secret');
   });
 });

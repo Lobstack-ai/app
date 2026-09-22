@@ -71,6 +71,36 @@ describe('serving attachment content', () => {
   });
 
   /*
+   * The desktop shell is a different origin to this daemon.
+   *
+   * It loads the UI from its own scheme and then reaches 127.0.0.1 over the
+   * network, so every attachment request it makes is cross-origin. Without a
+   * matching allow-origin the webview drops the response before the app sees
+   * it, and every attached image renders broken -- in the desktop build only,
+   * which is what kept this hidden.
+   */
+  for (const origin of ['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost']) {
+    it(`lets the desktop shell read the bytes (${origin})`, async () => {
+      const base = await serve(() => Buffer.from('x'));
+      const res = await fetch(`${base}/attachments/${HASH}`, { headers: { origin } });
+      expect(res.headers.get('access-control-allow-origin')).toBe(origin);
+      expect(res.headers.get('vary')).toBe('Origin');
+    });
+  }
+
+  /*
+   * An unguessable URL is not an access control. Any other origin gets the
+   * bytes only if the browser already considered it same-origin.
+   */
+  it('does not hand the bytes to any origin that asks', async () => {
+    const base = await serve(() => Buffer.from('x'));
+    const res = await fetch(`${base}/attachments/${HASH}`, {
+      headers: { origin: 'https://evil.example' },
+    });
+    expect(res.headers.get('access-control-allow-origin')).toBeNull();
+  });
+
+  /*
    * The route pattern is the guard, so a traversal never reaches the reader at
    * all. Asserted by recording whether it was called: a 404 alone would also
    * be produced by a reader that looked, found nothing, and could have found

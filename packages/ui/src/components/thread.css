@@ -580,9 +580,37 @@
   background: var(--surface-quiet);
 }
 
-.msg-att-file {
+/*
+ * While the bytes are in flight, and when they never arrive.
+ *
+ * A held space rather than a spinner: these load from localhost in a few
+ * milliseconds, and a spinner that flashes for one frame reads as a glitch.
+ * The failed state is a chip, not a torn-page glyph, because it has to say
+ * which file it was.
+ */
+.msg-att-image.is-loading {
+  display: block;
+  width: 160px;
+  height: 104px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-quiet);
+}
+
+.msg-att-image.is-missing {
   display: inline-flex;
   align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-quiet);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.msg-att-file {
+  display: inline-flex;  align-items: center;
   gap: var(--s-2);
   max-width: 100%;
   padding: var(--s-2) var(--s-3);
