@@ -16,6 +16,7 @@ import type {
   MethodResults,
   ProviderResult,
   ProviderView,
+  Repo,
   Routine,
   Run,
   Step,
@@ -1359,6 +1360,27 @@ const spend: MethodResults['spend.summary'] = {
 
 type AnyHandler = (data: never) => void;
 
+/*
+ * One repository, ready, so the Repositories screen and the repo picker on a
+ * bot's profile both have something real to render in a fixtures window. It
+ * matches the repository the seeded bot's role already mentions.
+ */
+const repos: Repo[] = [
+  {
+    id: 'repo_gateway',
+    workspaceId: 'ws_demo',
+    name: 'api-gateway',
+    remoteUrl: 'https://github.com/northwind/api-gateway.git',
+    defaultBranch: 'main',
+    credentialKey: null,
+    state: 'ready',
+    error: null,
+    lastFetchedAt: '2026-09-21T09:00:00.000Z',
+    createdAt: '2026-09-20T09:00:00.000Z',
+    updatedAt: '2026-09-21T09:00:00.000Z',
+  },
+];
+
 export class FixtureTransport implements Transport {
   readonly url = 'fixtures://';
 
@@ -1467,6 +1489,8 @@ export class FixtureTransport implements Transport {
             String(p['approvalId']),
             String(p['decision']) as 'approve_once' | 'approve_for_session' | 'deny',
           );
+        case 'repo.list':
+          return repos;
         case 'connector.list':
           return connectors;
         case 'connector.catalog':

@@ -251,6 +251,15 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           <span className="rail-row__name">Connectors</span>
         </RailRow>
         <RailRow
+          active={state.view.kind === 'repos'}
+          onClick={go(() => actions.setView({ kind: 'repos' }))}
+        >
+          <span className="rail-row__glyph">
+            <Page />
+          </span>
+          <span className="rail-row__name">Repositories</span>
+        </RailRow>
+        <RailRow
           active={state.view.kind === 'skills'}
           onClick={go(() => actions.setView({ kind: 'skills' }))}
         >

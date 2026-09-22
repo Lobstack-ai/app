@@ -1,0 +1,130 @@
+/*
+ * A command and what it printed.
+ *
+ * This is the one place in the product that deliberately looks like a terminal,
+ * and it does because the content IS terminal output: a test runner's failure,
+ * a compiler's error, a stack trace. Rendering it as prose or as JSON destroys
+ * the alignment those tools spent effort producing.
+ *
+ * It is still quiet. No window chrome, no traffic lights, no fake caret --
+ * sunken surface, monospace, and one coloured word for the exit code, which is
+ * the only thing here the eye should be drawn to first.
+ */
+
+.cmdout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.cmdout__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+}
+
+.cmdout__cmd {
+  display: flex;
+  gap: var(--s-2);
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  /* The command is one logical line however long it is; wrapping beats a
+     scrollbar on the thing a person is trying to read at a glance. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cmdout__prompt {
+  color: var(--accent-key);
+  user-select: none;
+}
+
+.cmdout__status {
+  flex: none;
+  margin-top: var(--s-2);
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.cmdout__status--ok {
+  color: var(--diff-add-ink);
+}
+
+.cmdout__status--bad {
+  color: var(--danger);
+}
+
+.cmdout__where {
+  margin: 0;
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+/*
+ * The output block.
+ *
+ * `pre` with its newlines intact, and a horizontal scrollbar rather than
+ * wrapping: a test runner aligns columns and a wrapped line breaks the
+ * alignment that makes a diff or a table readable. Vertical scroll is capped so
+ * a four-thousand-line log does not push the rest of the conversation off the
+ * screen -- the block scrolls, the thread does not.
+ */
+.cmdout__stream {
+  margin: 0;
+  padding: var(--s-3);
+  max-height: 22rem;
+  overflow: auto;
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  line-height: 1.55;
+  white-space: pre;
+  tab-size: 2;
+}
+
+/*
+ * stderr, marked rather than merged.
+ *
+ * A warning on a green build and a stack trace on a red one arrive on the same
+ * stream, so the colour says which stream it was and the exit code above says
+ * what it meant. The rule is on the left because that is where the eye scans a
+ * log for structure.
+ */
+.cmdout__stream--err {
+  border-left: 2px solid var(--danger-line);
+  background: var(--danger-quiet);
+}
+
+.cmdout__empty,
+.cmdout__note {
+  margin: 0;
+  font-size: var(--t-xs);
+  color: var(--text-muted);
+}
+
+.cmdout--failed .cmdout__cmd {
+  border-left: 2px solid var(--danger-line);
+}
+
+@media (max-width: 560px) {
+  .cmdout__head {
+    flex-direction: column;
+    gap: var(--s-1);
+  }
+
+  .cmdout__status {
+    margin-top: 0;
+  }
+}

@@ -14,6 +14,7 @@ import type {
   Message,
   MethodParams,
   ProviderResult,
+  Repo,
   Routine,
   Skill,
   Thread,
@@ -351,10 +352,12 @@ export class Actions {
     if (view.kind === 'approvals') void this.refreshApprovals();
     if (view.kind === 'connectors') {
       void this.refreshConnectors();
+      void this.refreshRepos();
       void this.refreshCatalog();
     }
     if (view.kind === 'routines') void this.refreshRoutines();
     if (view.kind === 'skills') void this.refreshSkills();
+    if (view.kind === 'repos') void this.refreshRepos();
   }
 
   setDrawer(drawer: Drawer): void {
@@ -724,6 +727,61 @@ export class Actions {
       }
       // A removed connector is detached from every bot that named it, so the
       // bots on screen are now stale.
+      const b = await this.transport.request('system.bootstrap', {});
+      this.store.set({ bots: b.bots });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  /* ---------------- repositories ---------------- */
+
+  async refreshRepos(): Promise<void> {
+    try {
+      this.store.setRepos(await this.transport.request('repo.list', {}));
+    } catch (err) {
+      this.#fail(err);
+    }
+  }
+
+  /**
+   * Add a repository. The clone runs on after this returns.
+   *
+   * The daemon answers as soon as the row exists — a cold clone takes longer
+   * than anyone will hold a screen for — and pushes `repo.updated` when it
+   * finishes or fails. So the caller gets a `pending` row to render, not a
+   * spinner that might never end.
+   */
+  async addRepo(input: MethodParams['repo.add']): Promise<Repo | null> {
+    try {
+      const repo = await this.transport.request('repo.add', input);
+      this.store.handle('repo.updated', { repo });
+      return repo;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  async refreshRepo(repoId: Id): Promise<boolean> {
+    try {
+      const repo = await this.transport.request('repo.refresh', { repoId });
+      this.store.handle('repo.updated', { repo });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  async removeRepo(repoId: Id): Promise<boolean> {
+    try {
+      await this.transport.request('repo.remove', { repoId });
+      await this.refreshRepos();
+      // Removing a repository unbinds every bot that used it, so the bots on
+      // screen are stale in exactly the way a removed skill leaves them.
       const b = await this.transport.request('system.bootstrap', {});
       this.store.set({ bots: b.bots });
       return true;

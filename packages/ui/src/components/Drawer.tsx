@@ -333,6 +333,57 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
         </p>
       </Section>
 
+      {/*
+        A repository is the one binding that decides whether this bot can run a
+        command at all, so it sits above Connectors rather than among them: a
+        connector widens what a bot can reach, this one changes what it can do.
+      */}
+      <Section title="Repository">
+        {state.repos.length === 0 ? (
+          <>
+            <p className="hint hint--strong">
+              No repository yet. A bot bound to one gets a checkout of its own in every
+              conversation and can build, test and commit in it.
+            </p>
+            <div className="row-gap">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  actions.setDrawer(null);
+                  actions.setView({ kind: 'repos' });
+                }}
+              >
+                Add a repository
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <label className="stack">
+              <span className="label">Works in</span>
+              <Select<string>
+                value={draft.repoId ?? ''}
+                onChange={(repoId) => patch({ repoId: repoId === '' ? null : repoId })}
+                options={[
+                  { value: '', label: 'No repository — cannot run commands' },
+                  ...state.repos.map((r) => ({
+                    value: r.id,
+                    label: r.state === 'ready' ? r.name : `${r.name} (${r.state})`,
+                  })),
+                ]}
+              />
+            </label>
+            <p className="hint">
+              {draft.repoId
+                ? 'Every command waits for you to approve it, and shows you the exact command ' +
+                  'first. None run on a schedule with nobody watching.'
+                : 'Without a repository this bot is never offered a way to run commands.'}
+            </p>
+          </>
+        )}
+      </Section>
+
       <Section title="Connectors">
         {state.connectors.length === 0 ? (
           <>

@@ -15,6 +15,7 @@ import type {
   Routine,
   Run,
   RunDetail,
+  Repo,
   Skill,
   SpendSummary,
   Step,
@@ -40,6 +41,7 @@ export type View =
   | { kind: 'approvals' }
   | { kind: 'routines' }
   | { kind: 'connectors' }
+  | { kind: 'repos' }
   | { kind: 'skills' }
   | { kind: 'spend' }
   | { kind: 'settings' }
@@ -97,6 +99,7 @@ export interface AppState {
   connectors: Connector[];
   /** The connector registry. Fetched once, when the connectors view opens. */
   catalog: ConnectorCatalogEntry[];
+  repos: Repo[];
   skills: Skill[];
   routines: Routine[];
   auth: Bootstrap['auth'] | null;
@@ -164,6 +167,7 @@ const EMPTY: AppState = {
   presence: {},
   connectors: [],
   catalog: [],
+  repos: [],
   skills: [],
   routines: [],
   auth: null,
@@ -475,6 +479,10 @@ export class Store {
     this.set({ catalog });
   }
 
+  setRepos(repos: Repo[]): void {
+    this.set({ repos });
+  }
+
   setSkills(skills: Skill[]): void {
     this.set({ skills });
   }
@@ -561,6 +569,11 @@ export class Store {
       case 'connector.updated': {
         const { connector } = data as EventPayloads['connector.updated'];
         this.set({ connectors: upsert(this.#state.connectors, connector) });
+        return;
+      }
+      case 'repo.updated': {
+        const { repo } = data as EventPayloads['repo.updated'];
+        this.set({ repos: upsert(this.#state.repos, repo) });
         return;
       }
       case 'skill.updated': {

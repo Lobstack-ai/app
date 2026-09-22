@@ -5,6 +5,7 @@ import { useActions, useAppState } from '../state/app.js';
 import { formatDuration, formatTokens, prettyJson } from '../lib/format.js';
 import { ChevronDown, ChevronRight, Refresh } from './Icon.js';
 import './runcard.css';
+import { CommandOutput, shellResultOf } from './CommandOutput.js';
 
 /**
  * What a run is called, in words a person would use.
@@ -60,6 +61,7 @@ function StepRow({
   const actions = useActions();
   const [open, setOpen] = useState(false);
   const expandable = Boolean(toolCall);
+  const shell = shellResultOf(toolCall);
   const failed = step.kind === 'error' || toolCall?.ok === false;
   // One function decides the word, here and in the run's footer and in Spend.
   // "saved" is only ever earned by a baseline the caller named.
@@ -95,24 +97,41 @@ function StepRow({
 
       {/* Mono is legitimate here and only here: this is the call, as sent. */}
       {open && toolCall ? (
-        <div className="step__detail">
-          <div className="step__pane">
-            <span className="label">Arguments</span>
-            <pre className="code">{prettyJson(toolCall.argsJson)}</pre>
+        shell ? (
+          /*
+           * A command gets a terminal, not a JSON dump.
+           *
+           * The generic renderer below is right for every tool whose result is
+           * data. A shell result is not data, it is a transcript: pretty-
+           * printing it turns a stack trace into one 4,000-character line with
+           * `\n` written out between the frames, which is the single thing a
+           * person most needs to read and the one this used to make unreadable.
+           * `shellResultOf` checks the shape as well as the name, so a tool
+           * called `shell` on somebody's MCP server still falls through.
+           */
+          <div className="step__detail">
+            <CommandOutput result={shell} />
           </div>
-          <div className="step__pane">
-            <span className="label">
-              {toolCall.ok === false
-                ? 'Result — failed'
-                : toolCall.ok === null
-                  ? 'Result — pending'
-                  : 'Result'}
-            </span>
-            <pre className="code">
-              {toolCall.resultJson ? prettyJson(toolCall.resultJson) : 'No result yet.'}
-            </pre>
+        ) : (
+          <div className="step__detail">
+            <div className="step__pane">
+              <span className="label">Arguments</span>
+              <pre className="code">{prettyJson(toolCall.argsJson)}</pre>
+            </div>
+            <div className="step__pane">
+              <span className="label">
+                {toolCall.ok === false
+                  ? 'Result — failed'
+                  : toolCall.ok === null
+                    ? 'Result — pending'
+                    : 'Result'}
+              </span>
+              <pre className="code">
+                {toolCall.resultJson ? prettyJson(toolCall.resultJson) : 'No result yet.'}
+              </pre>
+            </div>
           </div>
-        </div>
+        )
       ) : null}
 
       {saving ? (
