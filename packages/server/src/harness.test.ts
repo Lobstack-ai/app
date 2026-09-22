@@ -13,6 +13,7 @@ import { MAX_DISPATCHES_PER_RUN, MAX_TRIGGER_DEPTH, Orchestrator } from './orche
 import { Scheduler, distilRoutine } from './routines.js';
 import { distilSkill } from './skills-distill.js';
 import { dispatch, type RpcDeps } from './rpc.js';
+import { git } from './git.js';
 import { RuntimeHost } from './runtimeHost.js';
 import { memoryVault, redact, redactValue } from './vault.js';
 import { seedIfEmpty } from './seed.js';
@@ -3057,5 +3058,56 @@ describe('channel.archive', () => {
     const { threadId } = await openThread('Research');
     const thread = h.store.threads.require(threadId);
     await expect(h.call('channel.archive', { channelId: thread.channelId })).rejects.toThrow();
+  });
+});
+
+describe('repo.detectLocal', () => {
+  let localDir: string;
+
+  async function makeLocalClone(remoteUrl: string): Promise<string> {
+    const origin = mkdtempSync(join(tmpdir(), 'lobbot-origin-'));
+    await git(['init', '-q', '-b', 'main', origin], { timeoutMs: 30_000 });
+    const env = {
+      GIT_AUTHOR_NAME: 'T',
+      GIT_AUTHOR_EMAIL: 't@example.com',
+      GIT_COMMITTER_NAME: 'T',
+      GIT_COMMITTER_EMAIL: 't@example.com',
+    };
+    await git(['commit', '-qm', 'first', '--allow-empty'], { cwd: origin, env });
+
+    localDir = mkdtempSync(join(tmpdir(), 'lobbot-local-'));
+    await git(['clone', '-q', origin, localDir], { timeoutMs: 30_000 });
+    // The clone's own origin points at a temp path, not the https remote a
+    // real GitHub checkout would carry — this is the line that fakes it.
+    await git(['remote', 'set-url', 'origin', remoteUrl], { cwd: localDir });
+    rmSync(origin, { recursive: true, force: true });
+    return localDir;
+  }
+
+  afterEach(() => {
+    if (localDir) rmSync(localDir, { recursive: true, force: true });
+  });
+
+  it('reads the folder’s own origin and branch, and derives a name from the path', async () => {
+    const path = await makeLocalClone('https://github.com/octo/widgets.git');
+    const detected = await h.call<{ name: string; remoteUrl: string; defaultBranch: string }>(
+      'repo.detectLocal',
+      { path },
+    );
+    expect(detected.remoteUrl).toBe('https://github.com/octo/widgets.git');
+    expect(detected.defaultBranch).toBe('main');
+    expect(detected.name).toBe(path.split(/[\\/]/).pop());
+  });
+
+  it('refuses a folder whose origin is not https', async () => {
+    const path = await makeLocalClone('git@github.com:octo/widgets.git');
+    await expect(h.call('repo.detectLocal', { path })).rejects.toThrow(/https/);
+  });
+
+  it('refuses a folder with no origin at all', async () => {
+    const path = mkdtempSync(join(tmpdir(), 'lobbot-bare-'));
+    localDir = path;
+    await git(['init', '-q', '-b', 'main', path], { timeoutMs: 30_000 });
+    await expect(h.call('repo.detectLocal', { path })).rejects.toThrow(/origin/);
   });
 });

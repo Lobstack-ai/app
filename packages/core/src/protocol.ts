@@ -401,6 +401,15 @@ export interface MethodParams {
   /** Re-run the clone or fetch. The way out of `error` without deleting anything. */
   'repo.refresh': { repoId: Id };
   'repo.remove': { repoId: Id };
+  /**
+   * Read a local checkout's own git config so a folder picked on disk can be
+   * added without anyone typing the URL or the branch by hand.
+   *
+   * The daemon still clones its own copy under its data directory the same
+   * way `repo.add` always has -- this only saves the trip to a terminal to
+   * find out what `git remote get-url origin` would have said.
+   */
+  'repo.detectLocal': { path: string };
 
   'skill.list': Record<string, never>;
   /**
@@ -545,6 +554,7 @@ export interface MethodResults {
   'repo.add': Repo;
   'repo.refresh': Repo;
   'repo.remove': { ok: true };
+  'repo.detectLocal': { name: string; remoteUrl: string; defaultBranch: string };
 
   'skill.list': Skill[];
   /** `replaced` distinguishes updating a skill you had from adding a new one. */
