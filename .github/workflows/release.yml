@@ -75,7 +75,7 @@ jobs:
               gh release create "$TAG" --draft --notes-file "$NOTES" --title "LOB ${TAG#v}"
               echo "  opened draft release $TAG with $NOTES"
             else
-              gh release create "$TAG" --draft --generate-notes --title "$TAG"
+              gh release create "$TAG" --draft --generate-notes --title "LOB ${TAG#v}"
               echo "  opened draft release $TAG with generated notes"
             fi
           fi
