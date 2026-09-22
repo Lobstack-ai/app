@@ -722,6 +722,20 @@
   color: var(--danger);
 }
 
+.field__hint.is-bad {
+  color: var(--danger);
+}
+
+/* The two ways into "Add a repository": a native folder picker where one
+   exists, and pasting a URL everywhere else — side by side, not stacked, so
+   neither reads as the fallback for the other. */
+.repo-add-choices {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
 /* Adding a connector gives it to nobody. This is the line that says so. */
 .conn__bots {
   grid-column: 2 / -1;

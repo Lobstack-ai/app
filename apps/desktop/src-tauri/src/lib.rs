@@ -991,6 +991,7 @@ pub fn run() {
             show_main_window(app);
         }))
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(DaemonProcess(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             daemon_info,

@@ -282,3 +282,26 @@ async function stopDaemonForUpdate(): Promise<void> {
     // Reported by the installer if it turns out to matter.
   }
 }
+
+/**
+ * Ask the shell for a native "choose a folder" dialog.
+ *
+ * Returns null both when the person cancels and when there is no shell to ask
+ * — the caller in `Repos.tsx` only ever offers the button that leads here once
+ * `isDesktopShell()` is true, so the second case is defensive rather than a
+ * path anyone should hit.
+ *
+ * Imported lazily for the same reason `runUpdate` imports the updater lazily:
+ * the binding only works inside the shell, and a plain browser tab (which is
+ * how this package is developed and tested) should not pay to load it.
+ */
+export async function pickFolder(): Promise<string | null> {
+  if (!isDesktopShell()) return null;
+  try {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const picked = await open({ directory: true, multiple: false });
+    return typeof picked === 'string' ? picked : null;
+  } catch {
+    return null;
+  }
+}

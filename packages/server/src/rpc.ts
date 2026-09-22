@@ -25,7 +25,7 @@ import type { EventBus } from './bus.js';
 import type { ServerConfig } from './config.js';
 import { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';
 import type { ConnectorManager } from './connectors/manager.js';
-import type { RepoManager } from './git.js';
+import { git, type RepoManager } from './git.js';
 import type { Dispatcher } from './dispatch.js';
 import { resolveMentions } from './dispatch.js';
 import type { Orchestrator } from './orchestrator.js';
@@ -708,6 +708,47 @@ export const handlers: HandlerMap = {
     // that was never pushed, and deleting a person's uncommitted changes to
     // tidy up a database row is not a trade this should make on its own.
     return { ok: true } as const;
+  },
+
+  /**
+   * Read a folder's own git config, so the one-click "choose a folder" add
+   * flow never asks anyone to go find a URL and paste it in.
+   *
+   * This never runs a clone and never touches the folder itself beyond
+   * reading its config -- `repo.add` still does the actual clone, into its
+   * own checkout under the data directory, exactly as if the URL had been
+   * typed by hand. The two are separate calls on purpose: a person gets to
+   * see and correct what was detected (or cancel) before anything is cloned.
+   */
+  'repo.detectLocal': async (p, deps) => {
+    const path = p.path.trim();
+    if (!path) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'No folder was chosen.');
+
+    const remote = await git(['remote', 'get-url', 'origin'], { cwd: path });
+    if (!remote.ok) {
+      throw new ProtocolError(
+        ErrorCodes.BAD_REQUEST,
+        `"${path}" has no "origin" remote git can read. It needs to be a clone of a repository ` +
+          'that has one, not a fresh or bare working tree.',
+      );
+    }
+    const remoteUrl = remote.stdout.trim();
+    if (!/^https:\/\//.test(remoteUrl)) {
+      throw new ProtocolError(
+        ErrorCodes.BAD_REQUEST,
+        `"${remoteUrl}" is not an https remote. Only https remotes can be cloned here — see ` +
+          '"Add a repository" for why.',
+      );
+    }
+
+    const branch = await git(['symbolic-ref', '--short', 'HEAD'], { cwd: path });
+    const name = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || 'repo';
+
+    return {
+      name,
+      remoteUrl,
+      defaultBranch: branch.ok ? branch.stdout.trim() : 'main',
+    };
   },
 
   'skill.list': (_p, deps) => deps.store.skills.list(),

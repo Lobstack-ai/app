@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Repo } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
+import { isDesktopShell, pickFolder } from '../lib/platform.js';
 import { Plus, Refresh, Spinner, Trash } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import './views.css';
@@ -134,6 +135,21 @@ function AddRepo(): JSX.Element {
   const [url, setUrl] = useState('');
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
+  const [detecting, setDetecting] = useState(false);
+  const [detectError, setDetectError] = useState<string | null>(null);
+  // Set once a folder has been read successfully, so the form can say what it
+  // found instead of asking for a token nobody needs for a repo already
+  // cloned with its credential already configured.
+  const [fromFolder, setFromFolder] = useState(false);
+
+  function reset(): void {
+    setOpen(false);
+    setName('');
+    setUrl('');
+    setToken('');
+    setFromFolder(false);
+    setDetectError(null);
+  }
 
   function submit(e: React.FormEvent): void {
     e.preventDefault();
@@ -146,18 +162,56 @@ function AddRepo(): JSX.Element {
       .then((repo) => {
         setBusy(false);
         if (!repo) return;
-        setOpen(false);
-        setName('');
-        setUrl('');
-        setToken('');
+        reset();
       });
+  }
+
+  /*
+   * The one-click path: pick a folder that is already a clone of something,
+   * read its own `origin` and current branch, and land in the same form
+   * pre-filled — reviewed and confirmed with one more click, never cloned
+   * sight unseen. `pickFolder` resolves to null both on cancel and outside
+   * the desktop shell, and either way there is nothing more to do here.
+   */
+  async function chooseFolder(): Promise<void> {
+    const path = await pickFolder();
+    if (!path) return;
+    setDetecting(true);
+    setDetectError(null);
+    const detected = await actions.detectLocalRepo(path);
+    setDetecting(false);
+    if (!detected.ok) {
+      setDetectError(detected.message);
+      return;
+    }
+    setName(detected.name);
+    setUrl(detected.remoteUrl);
+    setFromFolder(true);
+    setOpen(true);
   }
 
   if (!open) {
     return (
-      <button type="button" className="btn btn--primary" onClick={() => setOpen(true)}>
-        <Plus /> Add a repository
-      </button>
+      <div className="repo-add-choices">
+        {isDesktopShell() ? (
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={() => void chooseFolder()}
+            disabled={detecting}
+          >
+            {detecting ? <Spinner /> : <Plus />} Choose a folder…
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className={isDesktopShell() ? 'btn' : 'btn btn--primary'}
+          onClick={() => setOpen(true)}
+        >
+          {isDesktopShell() ? null : <Plus />} Paste a URL instead
+        </button>
+        {detectError ? <p className="field__hint is-bad">{detectError}</p> : null}
+      </div>
     );
   }
 
@@ -171,7 +225,7 @@ function AddRepo(): JSX.Element {
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="checkout"
-          autoFocus
+          autoFocus={!fromFolder}
         />
         <span className="field__hint">What you will call it. Bots see this name.</span>
       </label>
@@ -186,8 +240,10 @@ function AddRepo(): JSX.Element {
           placeholder="https://github.com/you/your-repo.git"
         />
         <span className="field__hint">
-          https only. An ssh remote needs a key and an agent and there is neither here, so it would
-          hang waiting for a passphrase rather than fail.
+          {fromFolder
+            ? 'Read from the folder’s own "origin" remote — change it if this is the wrong one.'
+            : 'https only. An ssh remote needs a key and an agent and there is neither here, so ' +
+              'it would hang waiting for a passphrase rather than fail.'}
         </span>
       </label>
 
@@ -201,6 +257,7 @@ function AddRepo(): JSX.Element {
           onChange={(e) => setToken(e.target.value)}
           placeholder="Leave empty for a public repository"
           autoComplete="off"
+          autoFocus={fromFolder}
         />
         {/*
           Said plainly, because it is a credential with write access to
@@ -215,7 +272,7 @@ function AddRepo(): JSX.Element {
       </label>
 
       <div className="skill-add__foot">
-        <button type="button" className="btn" onClick={() => setOpen(false)}>
+        <button type="button" className="btn" onClick={reset}>
           Cancel
         </button>
         <button

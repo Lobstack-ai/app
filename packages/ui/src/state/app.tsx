@@ -814,6 +814,25 @@ export class Actions {
     }
   }
 
+  /**
+   * Read a folder's own git config, so a one-click "choose a folder" flow
+   * never asks anyone to go find and paste in the URL and branch by hand.
+   *
+   * The failure comes back rather than being toasted: it names exactly what
+   * was wrong with the folder that was picked (no origin, or not https), and
+   * that sentence belongs next to the picker button, not in a corner toast.
+   */
+  async detectLocalRepo(
+    path: string,
+  ): Promise<{ ok: true; name: string; remoteUrl: string; defaultBranch: string } | { ok: false; message: string }> {
+    try {
+      const detected = await this.transport.request('repo.detectLocal', { path });
+      return { ok: true, ...detected };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
   async refreshRepo(repoId: Id): Promise<boolean> {
     try {
       const repo = await this.transport.request('repo.refresh', { repoId });
