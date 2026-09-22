@@ -278,6 +278,7 @@ export interface SkillRepo {
     tags: string[];
     source: Skill['source'];
     sourcePath?: string | null;
+    sourceThreadId?: Id | null;
   }): { skill: Skill; replaced: boolean };
   rename(id: Id, slug: string, title: string): Skill;
   remove(id: Id): void;

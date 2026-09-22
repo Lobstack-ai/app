@@ -336,6 +336,7 @@ export interface SkillRow {
   tags_json: string;
   source: string;
   source_path: string | null;
+  source_thread_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -752,7 +753,7 @@ export function fromApproval(a: Approval): ApprovalRow {
 /* Connector                                                           */
 /* ------------------------------------------------------------------ */
 
-const SKILL_SOURCES: readonly SkillSource[] = ['paste', 'folder'];
+const SKILL_SOURCES: readonly SkillSource[] = ['paste', 'folder', 'thread'];
 
 export interface RepoRow {
   id: string;
@@ -817,6 +818,7 @@ export function toSkill(r: SkillRow): Skill {
     tags: parseStringArray(r.tags_json),
     source: oneOf<SkillSource>(r.source, SKILL_SOURCES, 'paste'),
     sourcePath: nullableStr(r.source_path),
+    sourceThreadId: nullableStr(r.source_thread_id),
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
   };
@@ -837,6 +839,7 @@ export function fromSkill(s: Skill): SkillRow {
     tags_json: toJsonText(s.tags, '[]'),
     source: s.source,
     source_path: s.sourcePath,
+    source_thread_id: s.sourceThreadId,
     created_at: s.createdAt,
     updated_at: s.updatedAt,
   };

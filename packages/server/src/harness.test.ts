@@ -11,6 +11,7 @@ import { ConnectorManager } from './connectors/manager.js';
 import { Dispatcher, resolveMentions } from './dispatch.js';
 import { MAX_DISPATCHES_PER_RUN, MAX_TRIGGER_DEPTH, Orchestrator } from './orchestrator.js';
 import { Scheduler, distilRoutine } from './routines.js';
+import { distilSkill } from './skills-distill.js';
 import { dispatch, type RpcDeps } from './rpc.js';
 import { RuntimeHost } from './runtimeHost.js';
 import { memoryVault, redact, redactValue } from './vault.js';
@@ -771,6 +772,71 @@ describe('routines', () => {
     // A scheduled run is unattended, so it must not sit waiting for a human.
     await h.orchestrator.waitFor(fired[0]!);
     expect(h.store.approvals.listPending()).toHaveLength(0);
+  });
+});
+
+describe('skills distilled from a thread', () => {
+  it('distils a skill from a thread that worked, leaving the description blank', async () => {
+    const { threadId } = await openThread('Ops');
+    const { runId } = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'read the overnight logs and list anything unusual',
+    });
+    await h.orchestrator.waitFor(runId);
+
+    const skill = await h.call<{
+      id: Id;
+      slug: string;
+      title: string;
+      description: string;
+      body: string;
+      source: string;
+      sourceThreadId: Id | null;
+    }>('skill.saveFromThread', { threadId, name: 'Overnight log check' });
+
+    expect(skill.title).toBe('Overnight log check');
+    expect(skill.slug).toBe('overnight-log-check');
+    expect(skill.description).toBe('');
+    expect(skill.source).toBe('thread');
+    expect(skill.sourceThreadId).toBe(threadId);
+    expect(skill.body).toMatch(/overnight logs/i);
+    expect(skill.body).toMatch(/example of the shape of the work/i);
+
+    // And it is really in the database, not just in the value that came back.
+    expect(h.store.skills.require(skill.id).sourceThreadId).toBe(threadId);
+  });
+
+  it('refuses to save a skill from a thread where nothing succeeded', async () => {
+    const { threadId } = await openThread('Ops');
+    await expect(
+      h.call('skill.saveFromThread', { threadId, name: 'Nothing' }),
+    ).rejects.toThrow(/nothing in this thread finished/i);
+  });
+
+  it('refuses an empty name', async () => {
+    const { threadId } = await openThread('Ops');
+    const { runId } = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'read the logs',
+    });
+    await h.orchestrator.waitFor(runId);
+
+    await expect(h.call('skill.saveFromThread', { threadId, name: '   ' })).rejects.toThrow(
+      /needs a name/i,
+    );
+  });
+
+  it('can be called directly, mirroring distilRoutine', async () => {
+    const { threadId } = await openThread('Ops');
+    const { runId } = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'read the logs',
+    });
+    await h.orchestrator.waitFor(runId);
+
+    const skill = distilSkill(h.store, threadId, 'Daily check');
+    expect(skill.source).toBe('thread');
+    expect(skill.sourceThreadId).toBe(threadId);
   });
 });
 

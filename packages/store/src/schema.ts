@@ -474,6 +474,19 @@ CREATE INDEX approval_initiator_idx ON approval(initiator, created_at DESC);
 CREATE INDEX run_initiator_idx ON run(initiator, started_at DESC);
 `;
 
+/*
+ * A skill can be distilled, not only pasted.
+ *
+ * `source` already distinguished a paste from a folder; `distilSkill` (Phase
+ * 2.1) adds a third origin, and the thread it came from is worth keeping --
+ * the same reason `routine.source_thread_id` exists. ON DELETE SET NULL, not
+ * CASCADE: a thread getting archived should not delete a skill bots are still
+ * using, only forget where it came from.
+ */
+const V11 = `
+ALTER TABLE skill ADD COLUMN source_thread_id TEXT REFERENCES thread(id) ON DELETE SET NULL;
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -560,6 +573,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'who_was_watching',
     up: (db) => {
       db.exec(V10);
+    },
+  },
+  {
+    version: 11,
+    name: 'skill_source_thread',
+    up: (db) => {
+      db.exec(V11);
     },
   },
 ];

@@ -21,15 +21,18 @@ export function makeSkillRepo(db: Database, workspaceId: string): SkillRepo {
   const selectBySlug = db.prepare('SELECT * FROM skill WHERE workspace_id = ? AND slug = ?');
   const insert = db.prepare(
     `INSERT INTO skill (id, workspace_id, slug, title, description, body, version, author,
-                        license, category, tags_json, source, source_path, created_at, updated_at)
+                        license, category, tags_json, source, source_path, source_thread_id,
+                        created_at, updated_at)
      VALUES (@id, @workspace_id, @slug, @title, @description, @body, @version, @author,
-             @license, @category, @tags_json, @source, @source_path, @created_at, @updated_at)`,
+             @license, @category, @tags_json, @source, @source_path, @source_thread_id,
+             @created_at, @updated_at)`,
   );
   const update = db.prepare(
     `UPDATE skill SET title = @title, description = @description, body = @body,
                       version = @version, author = @author, license = @license,
                       category = @category, tags_json = @tags_json, source = @source,
-                      source_path = @source_path, updated_at = @updated_at
+                      source_path = @source_path, source_thread_id = @source_thread_id,
+                      updated_at = @updated_at
      WHERE id = @id RETURNING *`,
   );
   const renameStmt = db.prepare(
@@ -73,6 +76,7 @@ export function makeSkillRepo(db: Database, workspaceId: string): SkillRepo {
           tags: input.tags,
           source: input.source,
           sourcePath: input.sourcePath ?? null,
+          sourceThreadId: input.sourceThreadId ?? null,
           updatedAt: now,
         };
         const row = update.get(fromSkill(next)) as SkillRow;
@@ -93,6 +97,7 @@ export function makeSkillRepo(db: Database, workspaceId: string): SkillRepo {
         tags: input.tags,
         source: input.source,
         sourcePath: input.sourcePath ?? null,
+        sourceThreadId: input.sourceThreadId ?? null,
         createdAt: now,
         updatedAt: now,
       };
