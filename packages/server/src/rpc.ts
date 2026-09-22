@@ -318,6 +318,30 @@ export const handlers: HandlerMap = {
     return channel;
   },
 
+  /**
+   * Delete a channel -- the same shape as `bot.archive`: every member's live
+   * session on every thread in it is closed first, so nothing goes on reading
+   * a channel it can no longer see, and the channel itself is flagged rather
+   * than dropped, so its threads and messages are not orphaned.
+   *
+   * A DM cannot be reached here: it has no row of its own in the rail's
+   * Channels section for a right-click to land on, and it goes away with the
+   * bot it belongs to.
+   */
+  'channel.archive': async (p, deps) => {
+    const channel = deps.store.channels.require(p.channelId);
+    if (channel.kind !== 'channel') {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A direct message is not a channel to delete.');
+    }
+    for (const thread of deps.store.threads.listByChannel(p.channelId)) {
+      for (const botId of channel.memberBotIds) {
+        await deps.orchestrator.closeSessionFor(thread.id, botId);
+      }
+    }
+    deps.store.channels.archive(p.channelId);
+    return { ok: true };
+  },
+
   /* ---------------- threads ---------------- */
 
   'thread.list': (p, deps) => deps.store.threads.listByChannel(p.channelId),

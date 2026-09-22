@@ -1,4 +1,5 @@
 import type { PresenceState } from '@harness/core';
+import { useState } from 'react';
 import { useActions, useAppState } from '../state/app.js';
 import {
   activeBotId,
@@ -9,8 +10,9 @@ import {
   type AppState,
 } from '../state/store.js';
 import { bareChannelName } from '../lib/channel.js';
-import { Coins, Gear, Hash, Inbox, Clock, Page, Plug, Plus } from './Icon.js';
+import { Coins, Gear, Hash, Inbox, Clock, Page, Plug, Plus, Trash } from './Icon.js';
 import { BotSigil } from './Sigil.js';
+import { ContextMenu, Confirm, type MenuItem } from './Menu.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
 import { DaemonWhy } from './DaemonWhy.js';
 import './rail.css';
@@ -42,10 +44,12 @@ export function PresencePip({
 function RailRow({
   active,
   onClick,
+  onContextMenu,
   children,
 }: {
   active: boolean;
   onClick: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
   children: React.ReactNode;
 }): JSX.Element {
   return (
@@ -53,6 +57,7 @@ function RailRow({
       type="button"
       className={`rail-row${active ? ' is-active' : ''}`}
       onClick={onClick}
+      onContextMenu={onContextMenu}
       aria-current={active ? 'true' : undefined}
     >
       {children}
@@ -115,6 +120,12 @@ function SectionHead({
   );
 }
 
+/** What a right-click in the rail landed on. */
+type RailTarget =
+  | { kind: 'bot'; id: string; name: string }
+  | { kind: 'channel'; id: string; name: string };
+
+
 export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -122,9 +133,35 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const pending = totalPending(state);
   const conn = statusLine(state);
   const channels = realChannels(state);
+  const bots = state.bots.filter((b) => !b.archived);
   const go = (fn: () => void) => (): void => {
     fn();
     onNavigate?.();
+  };
+
+  /*
+   * Right-click delete for both lists.
+   *
+   * `menu` and `confirm` are separate: the confirm strip has to outlive the
+   * menu it was opened from (the menu closes itself on any click, including
+   * the one that opens the confirm), so each carries its own copy of the
+   * point it should appear at.
+   */
+  const [menu, setMenu] = useState<{ x: number; y: number; target: RailTarget } | null>(null);
+  const [confirm, setConfirm] = useState<{ x: number; y: number; target: RailTarget } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const openMenu = (e: React.MouseEvent, target: RailTarget): void => {
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, target });
+  };
+
+  const runDelete = async (target: RailTarget): Promise<void> => {
+    setBusy(true);
+    if (target.kind === 'bot') await actions.archiveBot(target.id);
+    else await actions.deleteChannel(target.id);
+    setBusy(false);
+    setConfirm(null);
   };
 
   return (
@@ -176,7 +213,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
             addLabel="New bot"
             onAdd={go(() => actions.setView({ kind: 'first_bot' }))}
           />
-          {state.bots.length === 0 ? (
+          {bots.length === 0 ? (
             <button
               type="button"
               className="rail-empty rail-empty--btn"
@@ -185,7 +222,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               No bots yet — add one.
             </button>
           ) : (
-            state.bots.map((bot) => {
+            bots.map((bot) => {
               const p = presenceFor(state, bot.id);
               const waiting = waitingCount(state, bot.id);
               return (
@@ -193,6 +230,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                   key={bot.id}
                   active={active === bot.id && state.view.kind === 'thread'}
                   onClick={go(() => void actions.openBot(bot.id))}
+                  onContextMenu={(e) => openMenu(e, { kind: 'bot', id: bot.id, name: bot.name })}
                 >
                   <BotSigil id={bot.id} name={bot.name} size={22} />
                   <span className="rail-row__name">{bot.name}</span>
@@ -244,6 +282,9 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                   (state.view.kind === 'channel' && state.view.channelId === channel.id)
                 }
                 onClick={go(() => void actions.openChannel(channel.id))}
+                onContextMenu={(e) =>
+                  openMenu(e, { kind: 'channel', id: channel.id, name: channel.name })
+                }
               >
                 <span className="rail-row__glyph">
                   <Hash />
@@ -325,6 +366,53 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           <span className="rail-row__name">Settings</span>
         </RailRow>
       </footer>
+
+      {menu ? (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              label: 'Open',
+              onSelect: go(() =>
+                menu.target.kind === 'bot'
+                  ? void actions.openBot(menu.target.id)
+                  : void actions.openChannel(menu.target.id),
+              ),
+            },
+            {
+              label: menu.target.kind === 'bot' ? 'Delete bot' : 'Delete channel',
+              danger: true,
+              glyph: <Trash />,
+              onSelect: () => setConfirm({ x: menu.x, y: menu.y, target: menu.target }),
+            },
+          ]}
+        />
+      ) : null}
+
+      {confirm ? (
+        <Confirm
+          place={{ x: confirm.x, y: confirm.y }}
+          confirmLabel={confirm.target.kind === 'bot' ? 'Delete bot' : 'Delete channel'}
+          working={busy}
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => void runDelete(confirm.target)}
+          text={
+            confirm.target.kind === 'bot' ? (
+              <>
+                Delete <strong>{confirm.target.name}</strong>? Its past threads stay, but it stops
+                running and answering.
+              </>
+            ) : (
+              <>
+                Delete <strong>#{bareChannelName(confirm.target.name)}</strong>? Its past threads
+                stay, but nobody can post there again.
+              </>
+            )
+          }
+        />
+      ) : null}
     </nav>
   );
 }

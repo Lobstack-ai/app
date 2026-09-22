@@ -253,6 +253,8 @@ export interface Channel {
   name: string;
   /** Bots that can see and be mentioned in this channel. */
   memberBotIds: Id[];
+  /** A DM can't be archived -- it disappears with its bot instead. */
+  archived: boolean;
   createdAt: IsoDate;
 }
 

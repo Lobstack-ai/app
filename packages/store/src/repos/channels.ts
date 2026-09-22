@@ -7,17 +7,21 @@ export function makeChannelRepo(db: Database, workspaceId: string): ChannelRepo 
   const selectAll = db.prepare(
     'SELECT * FROM channel WHERE workspace_id = ? ORDER BY created_at ASC',
   );
+  const selectActive = db.prepare(
+    'SELECT * FROM channel WHERE workspace_id = ? AND archived = 0 ORDER BY created_at ASC',
+  );
   const selectOne = db.prepare('SELECT * FROM channel WHERE id = ?');
   const selectDms = db.prepare(
     "SELECT * FROM channel WHERE workspace_id = ? AND kind = 'dm' ORDER BY created_at ASC",
   );
   const insert = db.prepare(
-    `INSERT INTO channel (id, workspace_id, kind, name, member_bot_ids, created_at)
-     VALUES (@id, @workspace_id, @kind, @name, @member_bot_ids, @created_at)`,
+    `INSERT INTO channel (id, workspace_id, kind, name, member_bot_ids, archived, created_at)
+     VALUES (@id, @workspace_id, @kind, @name, @member_bot_ids, @archived, @created_at)`,
   );
   const setMembersStmt = db.prepare(
     'UPDATE channel SET member_bot_ids = ? WHERE id = ? RETURNING *',
   );
+  const archiveStmt = db.prepare('UPDATE channel SET archived = 1 WHERE id = ?');
 
   function get(id: Id): Channel | undefined {
     const row = selectOne.get(id) as ChannelRow | undefined;
@@ -37,6 +41,7 @@ export function makeChannelRepo(db: Database, workspaceId: string): ChannelRepo 
       kind: input.kind,
       name: input.name,
       memberBotIds: input.memberBotIds,
+      archived: false,
       createdAt: nowIso(),
     };
     insert.run(fromChannel(channel));
@@ -44,8 +49,9 @@ export function makeChannelRepo(db: Database, workspaceId: string): ChannelRepo 
   }
 
   return {
-    list() {
-      return (selectAll.all(workspaceId) as ChannelRow[]).map(toChannel);
+    list(opts) {
+      const stmt = opts?.includeArchived ? selectAll : selectActive;
+      return (stmt.all(workspaceId) as ChannelRow[]).map(toChannel);
     },
     get,
     require,
@@ -67,6 +73,9 @@ export function makeChannelRepo(db: Database, workspaceId: string): ChannelRepo 
       );
       if (existing) return existing;
       return create({ kind: 'dm', name: botName, memberBotIds: [botId] });
+    },
+    archive(id) {
+      archiveStmt.run(id);
     },
   };
 }

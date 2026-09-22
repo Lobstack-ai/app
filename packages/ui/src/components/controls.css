@@ -69,6 +69,13 @@
   animation: menu-in var(--dur-fast) var(--ease);
 }
 
+.menu__pop--context {
+  position: fixed;
+  top: auto;
+  right: auto;
+  min-width: 180px;
+}
+
 @keyframes menu-in {
   from {
     opacity: 0;
@@ -134,6 +141,14 @@
   background: var(--danger-quiet);
   font-size: var(--t-ui);
   color: var(--text);
+}
+
+.confirm--floating {
+  position: fixed;
+  z-index: 50;
+  width: 280px;
+  box-shadow: var(--shadow-pop);
+  animation: menu-in var(--dur-fast) var(--ease);
 }
 
 .confirm__text {

@@ -27,7 +27,7 @@ import { FixtureTransport, fixturesRequested } from '../client/fixtures.js';
 import type { Attachment, EventName, EventPayloads, InboundAttachment } from '@harness/core';
 import type { Transport } from '../client/transport.js';
 import { readableOn } from '../lib/format.js';
-import { Store, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
+import { Store, activeBotId, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
 
 const EVENTS: EventName[] = [
   'message.created',
@@ -601,6 +601,55 @@ export class Actions {
     } catch (err) {
       this.#fail(err);
       return null;
+    }
+  }
+
+  /**
+   * Delete a bot.
+   *
+   * `bot.archive` releases the bot's live engine sessions server-side before
+   * flagging it archived, so a bot removed from the rail stops mid-thought
+   * rather than continuing to run somewhere nobody can see it. The row is
+   * flagged rather than dropped -- same as a thread that gets archived -- so
+   * its history stays readable if anyone ever needs to look.
+   *
+   * If its own DM was the thread on screen, this backs the view out to the
+   * first-bot screen rather than leaving the page attached to a bot that no
+   * longer answers.
+   */
+  async archiveBot(botId: Id): Promise<void> {
+    try {
+      await this.transport.request('bot.archive', { botId });
+      const state = this.store.getSnapshot();
+      const bot = state.bots.find((b) => b.id === botId);
+      if (bot) this.store.handle('bot.updated', { bot: { ...bot, archived: true } });
+      if (activeBotId(state) === botId) this.store.setView({ kind: 'first_bot' });
+    } catch (err) {
+      this.#fail(err);
+    }
+  }
+
+  /**
+   * Delete a channel.
+   *
+   * Mirrors `archiveBot`: the daemon closes every member's live session on
+   * every thread in the channel before flagging it, and there is no
+   * `channel.archived` event (channels have never had one — see
+   * `createChannel`'s note above), so this client patches its own copy the
+   * same way `createChannel`/`setChannelMembers` already do.
+   */
+  async deleteChannel(channelId: Id): Promise<void> {
+    try {
+      await this.transport.request('channel.archive', { channelId });
+      const state = this.store.getSnapshot();
+      const channel = state.channels.find((c) => c.id === channelId);
+      if (channel) this.store.putChannel({ ...channel, archived: true });
+      const onIt =
+        (state.view.kind === 'channel' && state.view.channelId === channelId) ||
+        (state.view.kind === 'thread' && state.thread?.channelId === channelId);
+      if (onIt) this.store.setView({ kind: 'first_bot' });
+    } catch (err) {
+      this.#fail(err);
     }
   }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Channel } from '@harness/core';
+import type { Bot, Channel } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
@@ -11,11 +11,11 @@ import { Rail } from './Rail.js';
  * the same reason: this package has no DOM, and the properties worth asserting
  * here are all in the markup.
  */
-function render(channels: Channel[]): string {
+function render(channels: Channel[], bots: Bot[] = []): string {
   const store = new Store();
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
-  store.set({ ready: true, status: 'open', channels });
+  store.set({ ready: true, status: 'open', channels, bots });
   return renderToStaticMarkup(
     <RuntimeProvider runtime={{ store, actions, transport }}>
       <Rail />
@@ -30,10 +30,33 @@ function channel(patch: Partial<Channel> = {}): Channel {
     kind: 'channel',
     name: '#eng',
     memberBotIds: ['bot_repo'],
+    archived: false,
     createdAt: new Date().toISOString(),
     ...patch,
   };
 }
+
+function bot(patch: Partial<Bot> = {}): Bot {
+  return {
+    id: 'bot_repo',
+    workspaceId: 'ws',
+    name: 'Repo Watcher',
+    role: 'Watches the repo',
+    systemPrompt: '',
+    profileMd: '',
+    modelPolicy: { primary: 'claude-sonnet-5', light: 'gpt-5.6-luna' },
+    connectorIds: [],
+    skillIds: [],
+    approvalPolicy: 'ask_on_write',
+    budgetUsd: 20,
+    repoId: null,
+    archived: false,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    ...patch,
+  };
+}
+
 
 describe('the rail, channels', () => {
   /*
@@ -78,5 +101,34 @@ describe('the rail, channels', () => {
   it('leaves DMs out of the channel list', () => {
     const html = render([channel({ id: 'ch_dm', kind: 'dm', name: 'Repo Watcher' })]);
     expect(html).toContain('No channels yet');
+  });
+
+  /*
+   * A deleted channel is flagged, not dropped -- its threads and messages
+   * stay in the store for anyone who still has them open -- so the rail has
+   * to filter it out itself rather than trusting an empty list back.
+   */
+  it('leaves an archived channel out of the rail', () => {
+    const html = render([channel({ archived: true })]);
+    expect(html).toContain('No channels yet');
+    expect(html).not.toContain('>eng<');
+  });
+});
+
+describe('the rail, bots', () => {
+  /*
+   * Same story as channels: `bot.archive` flags the row so its threads stay
+   * readable, so the rail is what has to know an archived bot no longer
+   * belongs in the list a right-click "Delete" was chosen from.
+   */
+  it('leaves an archived bot out of the rail', () => {
+    const html = render([], [bot({ archived: true })]);
+    expect(html).not.toContain('Repo Watcher');
+    expect(html).toContain('No bots yet');
+  });
+
+  it('lists an active bot', () => {
+    const html = render([], [bot()]);
+    expect(html).toContain('Repo Watcher');
   });
 });

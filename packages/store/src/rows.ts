@@ -213,6 +213,7 @@ export interface ChannelRow {
   kind: string;
   name: string;
   member_bot_ids: string;
+  archived: number;
   created_at: string;
 }
 
@@ -457,6 +458,7 @@ export function toChannel(r: ChannelRow): Channel {
     kind: oneOf<ChannelKind>(r.kind, CHANNEL_KINDS, 'channel'),
     name: str(r.name),
     memberBotIds: parseStringArray(r.member_bot_ids),
+    archived: intToBool(r.archived),
     createdAt: str(r.created_at),
   };
 }
@@ -468,6 +470,7 @@ export function fromChannel(c: Channel): ChannelRow {
     kind: c.kind,
     name: c.name,
     member_bot_ids: toJsonText(c.memberBotIds, '[]'),
+    archived: boolToInt(c.archived),
     created_at: c.createdAt,
   };
 }

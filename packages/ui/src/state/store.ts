@@ -771,7 +771,7 @@ export function totalPending(state: AppState): number {
 
 /** The channels proper, in creation order. DMs are the rail's bot rows. */
 export function realChannels(state: AppState): Channel[] {
-  return state.channels.filter((c) => c.kind === 'channel');
+  return state.channels.filter((c) => c.kind === 'channel' && !c.archived);
 }
 
 /** The bots in a channel, in the order the workspace lists them. */
