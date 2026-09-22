@@ -1,10 +1,10 @@
 {
   "_comment": "Product identity. id and dataDirName are deliberately still agent-harness: they name the on-disk data directory and the OS credential-store entry, so changing them relocates the workspace database and orphans the vault key. Rename those only alongside a migration that adopts the old paths.",
   "id": "agent-harness",
-  "displayName": "LOB",
-  "shortName": "LOB",
+  "displayName": "Lob Bot",
+  "shortName": "Lob Bot",
   "tagline": "Bots you can give real work to.",
-  "windowTitle": "LOB",
+  "windowTitle": "Lob Bot",
   "bundleIdentifier": "ai.lobstack.lobbot",
   "_accent": "Unset on purpose. Lobstack's accent is ink on the light ground and paper on the dark one, which tokens.css defines per theme; a product that wants its own may add accentColor (and accentColorDark) here and it wins.",
   "supportUrl": "https://lobstack.ai/docs/lob-bot",

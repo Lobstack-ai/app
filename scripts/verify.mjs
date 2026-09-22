@@ -613,11 +613,23 @@ async function phaseShell() {
    * Checked here rather than left to a release, because the symptom is silence.
    */
   record(
-    'the installer retires an install left under the previous name',
-    /LOBBOT_LEGACY_UNINSTKEY/.test(hookSrc) &&
+    'the installer retires an install left under a previous name',
+    /LOBBOT_LEGACY_UNINST_ROOT/.test(hookSrc) &&
       /ExecWait '\$R5 \/S _\?=\$R4'/.test(hookSrc) &&
-      /NSIS_HOOK_PREINSTALL[\s\S]*LobBotRetireLegacyInstall/.test(hookSrc),
+      /NSIS_HOOK_PREINSTALL[\s\S]*LobBotRetireEveryPreviousName/.test(hookSrc),
     'a renamed product installs beside itself instead of over itself',
+  );
+  record(
+    'and the list of previous names is not empty',
+    /!macro LobBotRetireEveryPreviousName\s*\n\s*!insertmacro LobBotRetireInstallNamed "/.test(
+      hookSrc,
+    ),
+    'names are added to that list and never removed — "LOB" is in it for a reason',
+  );
+  record(
+    'the retirement macro refuses to act on the directory being installed into',
+    /\$\{If\} \$R4 != "\$INSTDIR"/.test(hookSrc),
+    'without it, renaming back would uninstall the thing being installed',
   );
   record(
     'and stops the old one before removing it, which is what frees the port',

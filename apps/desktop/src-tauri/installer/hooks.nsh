@@ -79,22 +79,22 @@
 !define LOBBOT_SWEEP_DST "$PLUGINSDIR\lobbot-stop-processes.ps1"
 
 ;
-; ── THE NAME THIS PRODUCT USED TO HAVE ────────────────────────────────────────
+; ── EVERY NAME THIS PRODUCT HAS EVER HAD ──────────────────────────────────────
 ;
-; `productName` changed from "Lob Bot" to "LOB", and in the bundler's template
-; that is not a cosmetic change. Both registry keys are keyed on it:
+; Renaming a Tauri app is not a cosmetic change, because the bundler's template
+; keys BOTH registry entries on the product name:
 ;
 ;     !define UNINSTKEY      "...\CurrentVersion\Uninstall\${PRODUCTNAME}"
 ;     !define MANUPRODUCTKEY "${MANUKEY}\${PRODUCTNAME}"
 ;
-; so `RestorePreviousInstallLocation` looks under `...\Uninstall\LOB`, finds
-; nothing on a machine that has this product installed under its old name, and
-; falls back to the default directory. The result is not an upgrade. It is a
-; SECOND, PARALLEL INSTALL: `%LOCALAPPDATA%\LOB` next to `%LOCALAPPDATA%\Lob
-; Bot`, two entries in Add/Remove Programs, two Start Menu shortcuts, and two
-; daemons.
+; So after a rename `RestorePreviousInstallLocation` looks under the NEW name,
+; finds nothing on every machine that already has the product, and falls back to
+; the default directory. The result is not an upgrade. It is a SECOND, PARALLEL
+; INSTALL: two directories, two entries in Add/Remove Programs, two Start Menu
+; shortcuts, two daemons.
 ;
-; Three things go wrong, in increasing order of how long they take to notice:
+; Three things then go wrong, in increasing order of how long they take to
+; notice:
 ;
 ;   1. Add/Remove Programs lists the product twice.
 ;   2. The old daemon still holds ws://127.0.0.1:8787. The new one cannot bind,
@@ -110,19 +110,34 @@
 ; failed; an update that silently no-ops does not, and the user's reasonable
 ; conclusion is that the product does not ship fixes.
 ;
-; None of this touches data. `dataDirName` is still `agent-harness` -- kept
-; deliberately, with a comment in product.config.json saying why -- so the
-; workspace database, the vault and the credential-store entry are found by
-; both names and by every future one.
+; ── WHY THIS IS A LIST AND NOT A CONSTANT ─────────────────────────────────────
 ;
-!define LOBBOT_LEGACY_NAME "Lob Bot"
-!define LOBBOT_LEGACY_UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${LOBBOT_LEGACY_NAME}"
+; Because it has already happened once and been undone. The app was renamed to
+; "LOB" and shipped no release under that name before the rename was reverted
+; pending a trademark search -- so the only machines carrying it are the ones
+; that built from main during that window, which is to say the people who work
+; on this.
+;
+; That is exactly the shape of thing a constant loses. A name gets added, the
+; rename gets reverted, somebody deletes the now-pointless line, and the next
+; rename rediscovers all three failures above from scratch. So: a list, one
+; insert per name this product has ever had, and the rule is that names are
+; ADDED to it and never removed. An install under a name nobody uses any more is
+; precisely what this exists to clean up, whether that name lasted three years
+; or three hours.
+;
+; Nothing here touches data. `dataDirName` is `agent-harness` under every name,
+; kept deliberately with a comment in product.config.json saying why, so the
+; workspace database, the vault and the credential-store entry are found by all
+; of them.
+;
+!define LOBBOT_LEGACY_UNINST_ROOT "Software\Microsoft\Windows\CurrentVersion\Uninstall"
 
 /*
  * Stop everything running out of one directory. $9 is the directory.
  *
- * Factored out because it is now called twice -- once for where we are about to
- * write, and once for where a previous name left an install running.
+ * Factored out because it is called once for where we are about to write, and
+ * once per name a previous install may be sitting under.
  */
 !macro LobBotSweepDir
   ${If} ${FileExists} "$9\*.*"
@@ -166,42 +181,45 @@
 !macroend
 
 /*
- * Retire the install that is here under the old name.
+ * Retire an install sitting under one previous name.
  *
  * Its processes are stopped first -- that is what frees port 8787 and unlocks
  * `better_sqlite3.node` -- and only then is its uninstaller run, silently, with
- * `_?=` so that it runs in place and returns rather than copying itself to TEMP
+ * `_?=` so that it runs in place and RETURNS rather than copying itself to TEMP
  * and detaching. Without `_?=` the uninstaller returns immediately and we would
  * race it, which is how you get half a directory deleted underneath a fresh
  * install.
  *
- * Every step is conditional and nothing here can fail the install:
- * no legacy key, no legacy directory, or an uninstaller that refuses, and we
- * carry on and install anyway. A second copy is a bad outcome; a failed install
- * because we could not tidy up the first one is a worse one.
+ * Every step is conditional and nothing here can fail the install: no key, no
+ * directory, or an uninstaller that refuses, and we carry on and install
+ * anyway. A second copy is a bad outcome; a failed install because we could not
+ * tidy up the first one is a worse one.
  */
-!macro LobBotRetireLegacyInstall
-  ReadRegStr $R4 SHCTX "${LOBBOT_LEGACY_UNINSTKEY}" "InstallLocation"
-  ReadRegStr $R5 SHCTX "${LOBBOT_LEGACY_UNINSTKEY}" "UninstallString"
+!macro LobBotRetireInstallNamed OldName
+  ReadRegStr $R4 SHCTX "${LOBBOT_LEGACY_UNINST_ROOT}\${OldName}" "InstallLocation"
+  ReadRegStr $R5 SHCTX "${LOBBOT_LEGACY_UNINST_ROOT}\${OldName}" "UninstallString"
 
   ; The template writes InstallLocation quoted -- `"$\"$INSTDIR$\""` -- so the
   ; value read back begins and ends with a quote character. Used as a path
-  ; unchanged it matches nothing, and the whole macro below would silently do
-  ; nothing on exactly the machines it exists for.
+  ; unchanged it matches nothing, and this whole macro would silently do nothing
+  ; on exactly the machines it exists for.
   StrCpy $R7 $R4 1
   ${If} $R7 == '"'
     StrCpy $R4 $R4 -1 1
   ${EndIf}
 
-  ; The directory, even when the registry has lost it: this is where the old
-  ; name installed by default and where the daemon will be if anything is.
+  ; The directory, even when the registry has lost it: this is where that name
+  ; installed by default, and where its daemon will be if anything is.
   ${If} $R4 == ""
-    StrCpy $R4 "$LOCALAPPDATA\${LOBBOT_LEGACY_NAME}"
+    StrCpy $R4 "$LOCALAPPDATA\${OldName}"
   ${EndIf}
 
+  ; Never act on ourselves. When the current name is also in the list -- which
+  ; it will be the moment somebody renames back -- this is the guard that makes
+  ; the insert a no-op instead of an uninstall of the thing being installed.
   ${If} $R4 != "$INSTDIR"
   ${AndIf} ${FileExists} "$R4\*.*"
-    DetailPrint "Found an older install under the name ${LOBBOT_LEGACY_NAME}."
+    DetailPrint "Found an older install under the name ${OldName}."
 
     ; Stop it before removing it. This is the step that frees the port.
     StrCpy $9 "$R4"
@@ -220,10 +238,18 @@
 
     ; The shortcut is the part that makes a silent no-op update possible, so it
     ; goes whether or not the uninstaller ran.
-    Delete "$SMPROGRAMS\${LOBBOT_LEGACY_NAME}.lnk"
-    Delete "$DESKTOP\${LOBBOT_LEGACY_NAME}.lnk"
-    DeleteRegKey SHCTX "${LOBBOT_LEGACY_UNINSTKEY}"
+    Delete "$SMPROGRAMS\${OldName}.lnk"
+    Delete "$DESKTOP\${OldName}.lnk"
+    DeleteRegKey SHCTX "${LOBBOT_LEGACY_UNINST_ROOT}\${OldName}"
   ${EndIf}
+!macroend
+
+/*
+ * Every name this product has ever shipped or built under, newest first.
+ * Names are added here and never removed. See the reasoning above.
+ */
+!macro LobBotRetireEveryPreviousName
+  !insertmacro LobBotRetireInstallNamed "LOB"
 !macroend
 
 !macro LobBotStopOurProcesses
@@ -236,7 +262,7 @@
 
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro LobBotStopOurProcesses
-  !insertmacro LobBotRetireLegacyInstall
+  !insertmacro LobBotRetireEveryPreviousName
 !macroend
 
 ; The uninstaller has the identical gap: it removes $INSTDIR after checking only

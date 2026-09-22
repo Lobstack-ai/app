@@ -26,72 +26,35 @@
   padding: 0 var(--s-4) 0 var(--s-5);
 }
 
-/* The Lobstack mark.
+/* The mark, carrying the brand on its own.
  *
- * This used to be the product's initial reversed out of an accent-coloured
- * tile, which was a placeholder waiting for a logo. It also stopped working the
- * moment the accent became ink: a tile the colour of the text is not a mark.
+ * The wordmark that used to sit beside this is gone. The product's name is
+ * already in the title bar directly above, and printing it a second time spent
+ * the widest row in the rail on the one fact nobody in the window is unsure
+ * about.
  *
- * The asset is a rendered form with a gradient across its fold, so light and
- * dark are two files rather than one plus `invert()`, which turns that gradient
- * inside out. Both are in the DOM and CSS shows one -- no flash, no script. The
- * mark is portrait (872:1061), so it is sized by height and the width follows;
- * forcing it square squashes the fold.
+ * One file, not two. The previous mark was a rendered form with a gradient
+ * across a fold, so it needed a light and a dark cut -- `invert()` turned the
+ * gradient inside out. This one is a silver head with a dark faceplate: the
+ * bright parts read on the dark ground and the dark faceplate reads on the
+ * light one, so the same PNG is correct on both and there is nothing for CSS
+ * to choose between.
+ *
+ * Square, and sized a little larger than the old mark, because it is now the
+ * only thing in the header saying which application this is.
  */
 .mark {
   display: block;
-  width: 18px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   flex: none;
 }
 
-.mark img {
-  display: block;
-  width: 18px;
-  height: 22px;
-}
-
-/* Dark is this product's default ground, so the light mark is the default. */
-.mark .mark__dark {
-  display: none;
-}
-
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme='dark']) .mark .mark__dark {
-    display: block;
-  }
-  :root:not([data-theme='dark']) .mark .mark__light {
-    display: none;
-  }
-}
-
-:root[data-theme='light'] .mark .mark__dark {
-  display: block;
-}
-:root[data-theme='light'] .mark .mark__light {
-  display: none;
-}
-:root[data-theme='dark'] .mark .mark__dark {
-  display: none;
-}
-:root[data-theme='dark'] .mark .mark__light {
-  display: block;
-}
-
-.rail-head__name {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--t-ui);
-  font-weight: var(--w-semi);
-  letter-spacing: -0.01em;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
+/* The key was pushed right by the wordmark's `flex: 1`. With the wordmark gone
+   it has to push itself, or it sits against the mark. */
 .rail-head__key {
   flex: none;
+  margin-left: auto;
   opacity: 0.8;
 }
 

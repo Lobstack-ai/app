@@ -287,7 +287,7 @@ export function Connectors(): JSX.Element {
           ) : nothingFound ? (
             <p className="empty__note">
               Nothing in the catalogue matches “{query.trim()}”. If the service you want is not
-              listed, LOB can still run its MCP server — see below.
+              listed, Lob Bot can still run its MCP server — see below.
             </p>
           ) : (
             <ul className="cat-list">
@@ -307,7 +307,7 @@ export function Connectors(): JSX.Element {
             <h2 className="sect-title block__title">Not in the list?</h2>
             <p className="empty__note block__lede">
               Anything with an MCP server can be a connector here, whether or not we have written a
-              recipe for it. Point LOB at a server you already run, or give it the command to
+              recipe for it. Point Lob Bot at a server you already run, or give it the command to
               run one on this machine.
             </p>
             <ul className="cat-list">

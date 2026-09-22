@@ -166,14 +166,29 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
 
   return (
     <nav className="rail" aria-label="Workspace">
+      {/*
+        The mark alone, with no wordmark beside it.
+
+        The name was there twice over: in this line and in the title bar three
+        pixels above it, which is the one place an OS guarantees to put it. A
+        product that says its own name twice in the top-left corner is using the
+        widest row of the rail to tell you something you cannot have failed to
+        notice.
+
+        It is not aria-hidden any more, and that matters more than it looks.
+        While the wordmark was rendered the mark was decoration and hiding it
+        was right; with the wordmark gone, hiding it too would leave the header
+        with no accessible name at all. So the alt text carries what the removed
+        text used to say.
+      */}
       <header className="rail-head">
-        {/* Both marks ship and CSS picks, so the right one is there on the
-            first paint and no JavaScript is in the path. See rail.css. */}
-        <span className="mark" aria-hidden="true">
-          <img className="mark__dark" src="/brand/lobstack-mark-128.png" alt="" width={18} height={22} />
-          <img className="mark__light" src="/brand/lobstack-mark-light-128.png" alt="" width={18} height={22} />
-        </span>
-        <span className="rail-head__name">{state.product?.displayName ?? ' '}</span>
+        <img
+          className="mark"
+          src="/brand/lobbot-mark-128.png"
+          alt={state.product?.displayName ?? ''}
+          width={24}
+          height={24}
+        />
         <kbd className="rail-head__key" title="Command palette">
           ⌘K
         </kbd>

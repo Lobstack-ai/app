@@ -700,9 +700,9 @@ fn close_to_tray(app: &tauri::AppHandle) {
 /// HTTP -- recurring noise in the daemon's own logs to render a line that
 /// `Open` answers properly in one click.
 fn setup_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let open = MenuItem::with_id(app, "open", "Open LOB", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open Lob Bot", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit LOB", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Lob Bot", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &separator, &quit])?;
 
     // No tray means `app.trayIcon` went missing from tauri.conf.json, or this
@@ -778,7 +778,7 @@ fn setup_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> 
 /// no window can reach: a crash, Task Manager, the installer's own kill. This
 /// is the graceful half, and it is worth having both -- the kernel terminates
 /// the daemon at some point during process teardown, and NSIS waits only for
-/// `LOB.exe`.
+/// `Lob Bot.exe`.
 #[tauri::command]
 fn stop_daemon_for_update(app: tauri::AppHandle) {
     eprintln!("[shell] update downloaded; stopping the daemon before the installer runs");

@@ -1,4 +1,4 @@
-# LOB
+# Lob Bot
 
 **Bots you can give real work to.**
 
@@ -14,7 +14,7 @@ Reads run. Writes gate. That asymmetry is what makes an agent something you can
 leave running instead of something you have to watch.
 
 It runs on your machine, against your files and your credentials. There is no
-LOB account, no sync, and nothing phones home.
+Lob Bot account, no sync, and nothing phones home.
 
 ---
 
@@ -44,7 +44,7 @@ Everything below this line is implemented and covered by `pnpm verify`.
 ## What it does that other agent tools do not
 
 **The approval is the product, not a setting.** Most agent tools ask you to
-choose between watching every step and trusting the whole run. LOB splits
+choose between watching every step and trusting the whole run. Lob Bot splits
 the difference at the only place it can be split honestly: whether the call
 changes anything. Reading a file, searching a repo, querying a database
 read-only — those never interrupt you. Writing, executing, spending, posting —
@@ -158,7 +158,7 @@ deny with feedback the bot has to work around.
 
 ## The three engines
 
-LOB speaks to models through one interface with six methods. Three real
+Lob Bot speaks to models through one interface with six methods. Three real
 engines implement it, and no vendor type crosses the seam: **GitHub Copilot**,
 the **Lobstack Gateway**, and **BYOK** — your own OpenAI or Anthropic key,
 called directly.
@@ -193,7 +193,7 @@ returns what the request actually cost alongside the answer, so the number in
 the Spend view is the seller's own figure rather than a local guess against a
 rate card that drifts. When the router served something cheaper than what was
 asked for, the receipt also says what the comparison was measured against — and
-LOB renders those two cases differently on purpose:
+Lob Bot renders those two cases differently on purpose:
 
 - You named a model and got a cheaper one. Like for like. That is **"saved"**.
 - You sent `auto`, which names no model, and the Gateway measured against the

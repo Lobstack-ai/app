@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "LOB",
+  "productName": "Lob Bot",
   "version": "0.4.10",
   "identifier": "ai.lobstack.lobbot",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "LOB",
+        "title": "Lob Bot",
         "width": 1280,
         "height": 820,
         "minWidth": 900,
@@ -27,7 +27,7 @@
       "id": "main",
       "iconPath": "icons/32x32.png",
       "iconAsTemplate": true,
-      "tooltip": "LOB"
+      "tooltip": "Lob Bot"
     },
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ws://127.0.0.1:8787 ws://localhost:8787 http://127.0.0.1:8787 http://localhost:8787; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:"
