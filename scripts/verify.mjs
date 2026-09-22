@@ -528,18 +528,28 @@ async function phaseShell() {
   /*
    * AN UPDATE HAS TO BE ABLE TO OVERWRITE THE FILES THE APP IS HOLDING OPEN.
    *
-   * Lob Bot is two processes, and the installer only ever knew about one. The
-   * shell is `Lob Bot.exe`; the daemon is `daemon\runtime\node.exe` with the
-   * SQLite native module mapped into it. Three separate things left that daemon
-   * running while NSIS was overwriting the directory it lives in, and the user
-   * got a dialog offering to Abort the update or Ignore the file:
+   * Lob Bot is three kinds of process and the installer only ever knew about
+   * one. The shell is `Lob Bot.exe`; the daemon is `daemon\runtime\node.exe`
+   * with the SQLite native module mapped into it; the connector MCP servers are
+   * launched from that same runtime. Anything still running left NSIS unable to
+   * overwrite the directory, and the user got a dialog offering to Abort the
+   * update or Ignore the file:
    *
    *     Error opening file for writing:
    *     ...\better-sqlite3\build\Release\better_sqlite3.node
    *
-   * Each of the three is checked here, because none of them can be checked by
-   * running anything on this machine and all three are one careless edit from
-   * coming back.
+   * Four separate things had to be true to close it, and none of them can be
+   * checked by running anything on this machine -- so they are checked here,
+   * because every one is a careless edit away from coming back.
+   *
+   * The fourth is the one that took two attempts. 0.4.2 shipped a hook that
+   * registered the daemon's runtime with the Restart Manager, and it did not
+   * work: RmGetList only discovers processes that registered with it, own a
+   * window, or run as a service, and the daemon is none of those, so it
+   * answered "nothing is using this file". The check below is written against
+   * the mechanism that replaced it -- a sweep of everything whose image lies
+   * inside $INSTDIR -- and deliberately asserts the ABSENCE of the Restart
+   * Manager as the daemon's mechanism, so nobody reaches for it again.
    */
   const shell = readFileSync(join(ROOT, 'apps/desktop/src-tauri/src/lib.rs'), 'utf8');
   const bundleConf = JSON.parse(
@@ -547,6 +557,9 @@ async function phaseShell() {
   );
   const hookRel = bundleConf.bundle?.windows?.nsis?.installerHooks;
   const hook = hookRel ? join(ROOT, 'apps/desktop/src-tauri', hookRel) : '';
+  const hookSrc = hook !== '' && existsSync(hook) ? readFileSync(hook, 'utf8') : '';
+  const sweep = join(ROOT, 'apps/desktop/src-tauri/installer/stop-processes.ps1');
+  const sweepSrc = existsSync(sweep) ? readFileSync(sweep, 'utf8') : '';
 
   record(
     'the installer runs a pre-install hook',
@@ -554,9 +567,38 @@ async function phaseShell() {
     hookRel ? '' : 'bundle.windows.nsis.installerHooks is not set',
   );
   record(
-    'and that hook looks for the daemon, not just the main binary',
-    hook !== '' && existsSync(hook) && /daemon\\runtime\\node\.exe/.test(readFileSync(hook, 'utf8')),
-    'the template only registers Lob Bot.exe with the Restart Manager',
+    'and it runs on uninstall too, so a removal cannot leave the directory behind',
+    /!macro NSIS_HOOK_PREUNINSTALL/.test(hookSrc),
+    'the uninstaller checks only Lob Bot.exe as well',
+  );
+  record(
+    'the hook ships the sweep next to itself and extracts it by __FILEDIR__',
+    sweepSrc !== '' &&
+      /\$\{__FILEDIR__\}\\stop-processes\.ps1/.test(hookSrc) &&
+      /File "\/oname=\$\{LOBBOT_SWEEP_DST\}"/.test(hookSrc),
+    'a relative path resolves against makensis’s working directory, not this file’s',
+  );
+  record(
+    'the sweep stops processes by image path, not by process name',
+    /ExecutablePath\.StartsWith\(\$root, \[System\.StringComparison\]::OrdinalIgnoreCase\)/.test(
+      sweepSrc,
+    ) && !/KillProcess/.test(hookSrc),
+    'killing every node.exe on the machine is not a trade anyone would accept',
+  );
+  record(
+    'and the path it compares against ends in a separator',
+    /EndsWith\(\[System\.IO\.Path\]::DirectorySeparatorChar\)/.test(sweepSrc),
+    '"Lob Bot" would otherwise prefix-match "Lob Bot Nightly"',
+  );
+  record(
+    'the sweep waits for the kernel to release the mapped section',
+    /Start-Sleep -Milliseconds/.test(sweepSrc) && /Get-OurProcesses/.test(sweepSrc),
+    'Stop-Process returns before the address space is torn down',
+  );
+  record(
+    'the daemon is not left to the Restart Manager, which cannot see it',
+    !/CheckIfAppIsRunning\s+"\$INSTDIR\\daemon/.test(hookSrc),
+    'RmGetList returns ERROR_SUCCESS for a windowless process — that was the 0.4.2 bug',
   );
   record(
     'the window stops the daemon between downloading and installing',
@@ -571,6 +613,24 @@ async function phaseShell() {
       shell.slice(shell.indexOf('generate_handler!')),
     ),
     'the command has to be registered, not just written',
+  );
+  /*
+   * AND THE LOG HAS TO SAY WHICH BUILD IT IS.
+   *
+   * The daemon's startup line read `version: "dev"` in every shipped build,
+   * because it used `npm_package_version` -- which npm sets only for a process
+   * npm launched, and the shell launches the daemon directly. The real version
+   * was a checked constant thirty lines above it.
+   *
+   * This is checked with the update integrity rules rather than with the
+   * version rules, because it is the same failure: a build-time fact that was
+   * never stamped, discovered only when somebody needed it to diagnose an
+   * install that would not complete.
+   */
+  record(
+    'the daemon logs the version it was built as',
+    /version: DAEMON_VERSION,/.test(readFileSync(join(ROOT, 'packages/server/src/main.ts'), 'utf8')),
+    'npm_package_version is unset when the shell spawns it — it logged "dev" for three releases',
   );
   /*
    * WHO WAS WATCHING.

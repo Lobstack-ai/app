@@ -1,6 +1,6 @@
 [package]
 name = "harness-desktop"
-version = "0.4.2"
+version = "0.4.3"
 description = "Desktop shell"
 edition = "2021"
 rust-version = "1.77"

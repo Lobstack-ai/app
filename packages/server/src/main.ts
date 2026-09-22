@@ -25,7 +25,7 @@ import { WorkspaceManager } from './workspaces/manager.js';
  * `scripts/check-versions.mjs` now fails CI when it disagrees with the
  * workspace version.
  */
-const DAEMON_VERSION = '0.4.2';
+const DAEMON_VERSION = '0.4.3';
 
 /**
  * The daemon.
@@ -55,8 +55,23 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       console: process.env.HARNESS_PACKAGED !== '1',
     }),
   );
+  /*
+   * DAEMON_VERSION, not `npm_package_version`.
+   *
+   * npm sets `npm_package_version` only for a process it launched as a script.
+   * The packaged daemon is launched by the shell with `Command::new(node)`, so
+   * the variable is absent and this line read `version: "dev"` in every build
+   * that has ever shipped -- while the constant with the real version sat
+   * thirty lines above it, checked by CI.
+   *
+   * The first line of the daemon's own log is what anybody reads when an
+   * install goes wrong, and for three releases it has been saying it does not
+   * know which version it is. It cost real time during the better_sqlite3
+   * lock: a log that says "dev" invites you to doubt whether the build under
+   * investigation is the build you shipped.
+   */
   log().info('daemon', 'starting', {
-    version: process.env.npm_package_version ?? 'dev',
+    version: DAEMON_VERSION,
     node: process.version,
     platform: `${process.platform}-${process.arch}`,
     packaged: process.env.HARNESS_PACKAGED === '1',
