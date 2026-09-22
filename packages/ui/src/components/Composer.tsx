@@ -14,6 +14,23 @@ import './composer.css';
 const LINE_HEIGHT = 25;
 const MAX_LINES = 6;
 
+/*
+ * An unsent draft, kept alive across navigation.
+ *
+ * The composer is one React component reused for every thread it is pointed
+ * at, so switching threads never remounts it -- without this, whatever was
+ * typed for thread A would still be sitting in the box when thread B opens,
+ * and leaving the screen entirely (a real unmount, e.g. to Settings or a
+ * channel's own page) would erase it outright. A plain module-level map
+ * survives both: it outlives any one component instance for as long as the
+ * tab does, which is exactly as long as an unsent draft should.
+ *
+ * Deliberately not routed through the central store: this is never sent to
+ * the daemon, never shared with anyone else, and disappearing on a full page
+ * reload is the same bargain every browser text field makes.
+ */
+const drafts = new Map<string, string>();
+
 /**
  * What the microphone is doing, in one line a person can read.
  *
@@ -105,6 +122,48 @@ export function Composer(): JSX.Element {
   useEffect(() => () => dictation.abandon(), [dictation]);
 
   const thread = state.thread;
+  const threadId = thread?.id;
+
+  /*
+   * Always the latest keystroke, read at a moment a closure could not
+   * otherwise reach.
+   *
+   * The effect below saves a draft from its *cleanup*, which fires with
+   * whatever was captured when the effect last ran -- the box's contents
+   * right after the previous thread finished loading, not whatever was typed
+   * since. A ref sidesteps that: it is mutated on every render, so reading
+   * `.current` at cleanup time always gets what is actually on screen.
+   */
+  const textRef = useRef(text);
+  textRef.current = text;
+
+  /*
+   * Restore a draft when this thread (re)opens; save it back when it closes.
+   *
+   * The composer is one component reused across every thread, so switching
+   * threads is a prop change, not a remount -- without this, thread B would
+   * open showing thread A's half-written message. Keying the save on this
+   * effect's own `threadId` closure, rather than on whatever thread is
+   * current when cleanup runs, is what saves the *outgoing* thread's text
+   * under the *outgoing* thread's id.
+   */
+  useEffect(() => {
+    setText(threadId ? drafts.get(threadId) ?? '' : '');
+    setMention(null);
+    setRefusals([]);
+    setAttachments((prev) => {
+      for (const a of prev) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
+      return [];
+    });
+    return () => {
+      if (!threadId) return;
+      const value = textRef.current.trim();
+      if (value) drafts.set(threadId, textRef.current);
+      else drafts.delete(threadId);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threadId]);
+
   const channel: Channel | undefined = channelById(state, thread?.channelId);
   const bot = botById(state, thread?.botId);
   const paused = bot ? presenceFor(state, bot.id).budgetPaused : false;
@@ -218,6 +277,7 @@ export function Composer(): JSX.Element {
     for (const a of attachments) {
       if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
     }
+    if (threadId) drafts.delete(threadId);
     setText('');
     setAttachments([]);
     setRefusals([]);
