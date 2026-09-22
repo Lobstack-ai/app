@@ -44,6 +44,34 @@ function allowsWrites(config: Record<string, unknown>): boolean {
 }
 
 /**
+ * The read half of `@modelcontextprotocol/server-github`'s fixed tool list,
+ * by hand, because the server does not offer a read-only mode to ask for one.
+ * Search, get and list; nothing that creates, updates, merges or pushes.
+ *
+ * Kept in sync with the server's tool list is a real risk of a hand-copied
+ * list like this one -- see `tasks/lessons.md` on exactly that failure mode.
+ * `manager.test.ts` pins the exact write-tool names this excludes, so a
+ * package upgrade that adds a new write tool fails the test rather than
+ * silently reaching the wire.
+ */
+const GITHUB_READ_ONLY_TOOLS = [
+  'get_file_contents',
+  'search_repositories',
+  'search_code',
+  'search_issues',
+  'search_users',
+  'get_issue',
+  'list_issues',
+  'get_pull_request',
+  'list_pull_requests',
+  'get_pull_request_files',
+  'get_pull_request_status',
+  'get_pull_request_comments',
+  'get_pull_request_reviews',
+  'list_commits',
+];
+
+/**
  * How to run the bundled browser server (`@harness/browser`).
  *
  * It is in this repository rather than on npm, so there is no `npx` recipe for
@@ -165,14 +193,28 @@ const RECIPES: Record<string, Recipe> = {
       args: ['-y', '@modelcontextprotocol/server-filesystem', str(c.root)],
     }),
   },
+  /*
+   * M1.5 asked whether GitHub should stay write-enabled by default now that a
+   * bot can also push from a worktree via the `shell` tool -- two write paths
+   * to the same repo being one more than needed. This keeps both, but makes
+   * GitHub read-only by default like GitLab and MongoDB below.
+   *
+   * `@modelcontextprotocol/server-github` has no read-only switch of its own
+   * -- unlike the GitLab and Mongo servers, it always registers every tool --
+   * so the restriction happens here, on `spec.tools`, using the same allowlist
+   * mechanism `resolveConnectors` already applies for a routine's tool grants.
+   * Read-only means: search, get and list. Write means: create, update,
+   * merge, push, fork -- anything that changes something on GitHub.
+   */
   github: {
     validate: (_c, s) => (s.token ? null : 'A personal access token is required.'),
-    toSpec: (name, _c, s) => ({
+    toSpec: (name, c, s) => ({
       name,
       transport: 'stdio',
       command: npxCommand(),
       args: ['-y', '@modelcontextprotocol/server-github'],
       env: { GITHUB_PERSONAL_ACCESS_TOKEN: s.token ?? '' },
+      ...(allowsWrites(c) ? {} : { tools: GITHUB_READ_ONLY_TOOLS }),
     }),
   },
   postgres: {

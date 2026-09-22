@@ -76,6 +76,50 @@ export function ThreadView(): JSX.Element {
   }, [state.messageIds.length, thread?.id]);
 
   /*
+   * One listener for every "Copy" button in the thread, rather than one per
+   * code block.
+   *
+   * Delegated at the list rather than attached in `renderMarkdown`'s output,
+   * because that output is inert HTML set via `dangerouslySetInnerHTML` --
+   * it can carry a `data-copy` attribute but never an event handler. The
+   * button carries no text of its own to copy; it reads its sibling
+   * `<code>`'s `textContent`, which is what the browser decoded the escaped
+   * markup back down to, not a second copy of untrusted content stashed
+   * anywhere a script could read it first.
+   */
+  useEffect(() => {
+    const box = list.current;
+    if (!box) return undefined;
+    const onClick = (e: MouseEvent): void => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      const button = target.closest<HTMLButtonElement>('[data-copy]');
+      if (!button || !box.contains(button)) return;
+      const code = button.closest('.code-block')?.querySelector('code');
+      const text = code?.textContent ?? '';
+      void navigator.clipboard.writeText(text).then(
+        () => {
+          const prev = button.textContent;
+          button.textContent = 'Copied';
+          button.classList.add('is-copied');
+          window.setTimeout(() => {
+            button.textContent = prev;
+            button.classList.remove('is-copied');
+          }, 1400);
+        },
+        () => {
+          button.textContent = 'Could not copy';
+          window.setTimeout(() => {
+            button.textContent = 'Copy';
+          }, 1400);
+        },
+      );
+    };
+    box.addEventListener('click', onClick);
+    return () => box.removeEventListener('click', onClick);
+  }, [thread?.id]);
+
+  /*
    * Follow the bottom while anything is still growing.
    *
    * Counting messages is not enough: a run's trace and its approval card land

@@ -22,11 +22,21 @@
   border-radius: var(--r-lg);
   background: var(--surface-raised);
   box-shadow: var(--shadow-sm);
-  transition: border-color var(--dur-fast) var(--ease);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 
+/*
+ * A quiet accent ring, not just a darker border.
+ *
+ * The composer is the one place every message starts, and a colour-only
+ * change on focus is easy to miss out of the corner of an eye while looking
+ * at the thread above it. A soft ring around the whole box is the same cue a
+ * keyboard-focus outline gives, sized to read as "this is where typing goes"
+ * rather than as an accessibility outline bolted on afterwards.
+ */
 .composer__box:focus-within {
   border-color: var(--accent-line);
+  box-shadow: var(--shadow-sm), 0 0 0 3px var(--accent-quiet);
 }
 
 .composer__box.is-blocked {
