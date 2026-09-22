@@ -219,8 +219,8 @@ function AddRepo(): JSX.Element {
         </div>
         <p className="repo-add__lede">
           {isDesktopShell()
-            ? 'Pick a folder you have already cloned and its address is read from the folder itself. Lob Bot keeps its own checkout either way, so your working copy is never touched.'
-            : 'Paste the HTTPS address of a repository. Lob Bot clones a checkout of its own, so nothing you already have on disk is touched.'}
+            ? 'Pick a folder you have already cloned and its address is read from the folder itself. LOB keeps its own checkout either way, so your working copy is never touched.'
+            : 'Paste the HTTPS address of a repository. LOB clones a checkout of its own, so nothing you already have on disk is touched.'}
         </p>
         {detectError ? <p className="repo-add__error">{detectError}</p> : null}
       </div>
@@ -232,7 +232,7 @@ function AddRepo(): JSX.Element {
       <p className="repo-add__lede">
         {fromFolder
           ? 'Read from the folder you picked. Check it over, then add it.'
-          : 'Lob Bot clones its own checkout of this repository.'}
+          : 'LOB clones its own checkout of this repository.'}
       </p>
 
       <label className="field" htmlFor="repo-name">

@@ -27,6 +27,6 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Lob Bot uses the microphone only while you hold the microphone button, to turn what you say into text you can edit before sending. The recording is transcribed on this Mac and is never uploaded.</string>
+	<string>LOB uses the microphone only while you hold the microphone button, to turn what you say into text you can edit before sending. The recording is transcribed on this Mac and is never uploaded.</string>
 </dict>
 </plist>
