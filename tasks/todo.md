@@ -160,7 +160,7 @@ skill document. **Lob Bot already has two thirds of that mechanism.**
 model call, taking the human turns as the instruction and the succeeded calls as
 the allowlist.
 
-- [ ] **M2.1 — `distilSkill`.** Same mechanism, different output: a thread
+- [x] **M2.1 — `distilSkill`.** Same mechanism, different output: a thread
       becomes a `SKILL.md` the bot loads on future turns. Skills parsing and
       prompt-folding already exist (`composeSystemPrompt`).
 - [ ] **M2.2 — Suggest it.** After a run that took many steps and succeeded,

@@ -224,11 +224,20 @@ export interface Skill {
   source: SkillSource;
   /** For `folder`, the path it was read from, so it can be re-read. Else null. */
   sourcePath: string | null;
+  /**
+   * For `source: 'thread'`, the conversation it was distilled from. Else null.
+   *
+   * Mirrors `Routine.sourceThreadId` for the same reason: a skill somebody
+   * pasted from the internet and a skill the product itself wrote down after
+   * watching a run are different kinds of evidence, and only one of them
+   * points back at a transcript a person can go re-read.
+   */
+  sourceThreadId: Id | null;
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }
 
-export type SkillSource = 'paste' | 'folder';
+export type SkillSource = 'paste' | 'folder' | 'thread';
 
 /* ------------------------------------------------------------------ */
 /* Channels, threads, messages                                         */

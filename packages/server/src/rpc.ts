@@ -30,6 +30,7 @@ import type { Dispatcher } from './dispatch.js';
 import { resolveMentions } from './dispatch.js';
 import type { Orchestrator } from './orchestrator.js';
 import { assertValidCron, distilRoutine, nextRunAt, type Scheduler } from './routines.js';
+import { distilSkill, MAX_SKILL_CHARS } from './skills-distill.js';
 import type { SecretVault } from './vault.js';
 import { log } from './logger.js';
 import { createRuntime } from '@harness/runtime';
@@ -44,15 +45,6 @@ import {
 } from './providers.js';
 import type { RuntimeHost } from './runtimeHost.js';
 import type { WorkspaceManager } from './workspaces/manager.js';
-
-/**
- * The largest SKILL.md we will store, in characters.
- *
- * Roughly 16k tokens. Not a storage limit — SQLite would not notice — but a
- * prompt limit: a skill is re-sent on every turn of every bot bound to it, so
- * an enormous one is a recurring bill rather than a one-off import.
- */
-const MAX_SKILL_CHARS = 64_000;
 
 /**
  * Method dispatch.
@@ -788,6 +780,21 @@ export const handlers: HandlerMap = {
         tags: s.tags,
       }),
     };
+  },
+
+  /**
+   * `distilSkill`'s endpoint: `skill.saveFromThread`, next to
+   * `routine.saveFromThread` in the same way the two functions sit next to
+   * each other in `skills-distill.ts`/`routines.ts`. Same mechanical
+   * distillation, different destination — a schedule versus a document a bot
+   * reads on every turn.
+   */
+  'skill.saveFromThread': (p, deps) => {
+    const name = p.name.trim();
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A skill needs a name.');
+    const skill = distilSkill(deps.store, p.threadId, name);
+    deps.bus.emit('skill.updated', { skill });
+    return skill;
   },
 
   /* ---------------- routines ---------------- */

@@ -81,7 +81,11 @@ function SkillRow({ skill }: { skill: Skill }): JSX.Element {
         </button>
         <span className="skill__slug">{skill.slug}</span>
         <span className="skill__meta">
-          {skill.source === 'folder' ? 'from a folder' : 'pasted'}
+          {skill.source === 'folder'
+            ? 'from a folder'
+            : skill.source === 'thread'
+              ? 'distilled from a thread'
+              : 'pasted'}
           {skill.version ? ` · v${skill.version}` : ''}
           {users.length > 0
             ? ` · ${users.length === 1 ? '1 bot' : `${users.length} bots`}`

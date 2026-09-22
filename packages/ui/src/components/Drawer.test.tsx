@@ -99,6 +99,7 @@ function skill(id: string, title: string): Skill {
     tags: [],
     source: 'paste',
     sourcePath: null,
+    sourceThreadId: null,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };

@@ -8,7 +8,7 @@ import { Composer } from './Composer.js';
 import { MessageRow } from './MessageRow.js';
 import { RunCard } from './RunCard.js';
 import { BotSigil } from './Sigil.js';
-import { Bookmark } from './Icon.js';
+import { Bookmark, Spark } from './Icon.js';
 import './thread.css';
 
 function SaveAsRoutine({ threadId, title }: { threadId: string; title: string }): JSX.Element {
@@ -51,6 +51,68 @@ function SaveAsRoutine({ threadId, title }: { threadId: string; title: string })
         disabled={!name.trim()}
         onClick={() => {
           void actions.saveRoutineFromThread(threadId, name.trim());
+          setOpen(false);
+        }}
+      >
+        Save
+      </button>
+      <button type="button" className="btn btn--quiet" onClick={() => setOpen(false)}>
+        Cancel
+      </button>
+    </div>
+  );
+}
+
+/**
+ * `distilSkill`'s button, beside `SaveAsRoutine` rather than folded into one
+ * menu with it.
+ *
+ * A routine and a skill answer different questions about the same thread —
+ * "run this again on a schedule" against "remember how to do this" — and a
+ * person deciding between them benefits from seeing both named on the header
+ * rather than picking a generic "Save" and being asked to disambiguate one
+ * level down.
+ */
+function SaveAsSkill({ threadId, title }: { threadId: string; title: string }): JSX.Element {
+  const actions = useActions();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(title);
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="btn btn--quiet thread-head__save"
+        onClick={() => setOpen(true)}
+        title="Save as skill"
+      >
+        <Spark />
+        <span className="thread-head__save-text">Save as skill</span>
+      </button>
+    );
+  }
+  return (
+    <div className="save-routine">
+      <input
+        className="field"
+        value={name}
+        autoFocus
+        aria-label="Skill name"
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setOpen(false);
+          if (e.key === 'Enter' && name.trim()) {
+            void actions.saveSkillFromThread(threadId, name.trim());
+            setOpen(false);
+          }
+        }}
+      />
+      <button
+        type="button"
+        className="btn btn--primary"
+        disabled={!name.trim()}
+        onClick={() => {
+          void actions.saveSkillFromThread(threadId, name.trim());
           setOpen(false);
         }}
       >
@@ -224,6 +286,7 @@ export function ThreadView(): JSX.Element {
           <span className="thread-head__spacer" />
           {/* Keyed: the name field seeds from the thread's title, and a title
               that arrives later (or a switch to another thread) must reseed it. */}
+          <SaveAsSkill key={`${thread.id}:${title}:skill`} threadId={thread.id} title={title} />
           <SaveAsRoutine key={`${thread.id}:${title}`} threadId={thread.id} title={title} />
         </div>
       </header>

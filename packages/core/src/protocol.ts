@@ -417,6 +417,12 @@ export interface MethodParams {
   'skill.rename': { skillId: Id; slug: string; title: string };
   /** The SKILL.md as it would be written back out, for copying it onward. */
   'skill.export': { skillId: Id };
+  /**
+   * Distil a skill from a thread that already worked — `distilSkill`'s
+   * counterpart to `routine.saveFromThread`. The description is left for the
+   * user to write afterwards; see the note on `distilSkill` for why.
+   */
+  'skill.saveFromThread': { threadId: Id; name: string };
 
   'routine.list': Record<string, never>;
   /** Write a routine from scratch, without a source thread to distil. */
@@ -543,6 +549,7 @@ export interface MethodResults {
   'skill.remove': { ok: true };
   'skill.rename': Skill;
   'skill.export': { filename: string; text: string };
+  'skill.saveFromThread': Skill;
 
   'routine.list': Routine[];
   'routine.create': Routine;
