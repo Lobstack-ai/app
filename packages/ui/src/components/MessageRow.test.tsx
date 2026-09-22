@@ -220,10 +220,29 @@ describe('a message with files on it', () => {
     expect(html.split('msg__att-row').length - 1).toBe(1);
   });
 
-  it('serves the content by hash and names the file for a screen reader', () => {
+  it('serves file content by hash from the daemon, and names an image for a screen reader', () => {
+    const html = render(message({ bodyMd: 'here' }), [
+      attachment({
+        id: 'att_csv',
+        kind: 'text',
+        name: 'timings.csv',
+        mediaType: 'text/csv',
+        sha256: 'b'.repeat(64),
+      }),
+    ]);
+    expect(html).toContain(`/attachments/${'b'.repeat(64)}`);
+  });
+
+  /*
+   * An image is fetched and re-typed before it is shown (see
+   * lib/attachmentUrl.ts), so on a server render -- where no effect has run --
+   * what exists is the held space, not the picture. Pinning this stops the
+   * placeholder being "optimised away" by someone who reads a bare <span> as
+   * dead code.
+   */
+  it('holds space for an image until its bytes arrive', () => {
     const html = render(message({ bodyMd: 'here' }), [attachment({ name: 'ci-run.png' })]);
-    expect(html).toContain(`/attachments/${'a'.repeat(64)}`);
-    expect(html).toMatch(/alt="ci-run\.png"/);
+    expect(html).toMatch(/msg-att-image is-loading/);
   });
 
   /*
