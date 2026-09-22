@@ -18,6 +18,7 @@ import type {
   Channel,
   Connector,
   Id,
+  Initiator,
   Message,
   Repo,
   RepoState,
@@ -131,6 +132,8 @@ export interface RunRepo {
     botId: Id;
     prompt: string;
     routineId?: Id | null;
+    /** Who set this going. Required: a default here is how the column becomes a lie. */
+    initiator: Initiator;
   }): Run;
   setStatus(id: Id, status: RunStatus, error?: string | null): Run;
   addUsage(id: Id, u: { tokensIn: number; tokensOut: number; tokensCached: number; costUsd: number }): Run;
@@ -214,8 +217,22 @@ export interface ApprovalRepo {
   listDecided(limit?: number): Approval[];
   listByRun(runId: Id): Approval[];
   listByThread(threadId: Id): Approval[];
-  create(input: Omit<Approval, 'id' | 'state' | 'decidedAt' | 'createdAt' | 'rememberRule'>): Approval;
-  decide(id: Id, state: Exclude<ApprovalState, 'pending'>, rememberRule?: string | null): Approval;
+  create(
+    input: Omit<Approval, 'id' | 'state' | 'decidedAt' | 'createdAt' | 'rememberRule' | 'decidedBy'>,
+  ): Approval;
+  /**
+   * Settle an approval, recording WHO settled it.
+   *
+   * `decidedBy` is required rather than defaulted, because the whole reason the
+   * column exists is that the decisions nobody saw were the ones with no trail.
+   * A default would quietly label every policy decision as a person's.
+   */
+  decide(
+    id: Id,
+    state: Exclude<ApprovalState, 'pending'>,
+    decidedBy: 'person' | 'policy',
+    rememberRule?: string | null,
+  ): Approval;
   /** Rules the user granted with "always allow", scoped to a bot. */
   rememberedRules(botId: Id): Set<string>;
   countPendingByBot(): Map<Id, number>;

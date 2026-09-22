@@ -565,6 +565,7 @@ const runs: Run[] = [
     startedAt: iso(52 * MIN),
     endedAt: iso(48 * MIN),
     routineId: null,
+    initiator: 'person',
   },
   {
     id: 'run_2',
@@ -581,6 +582,7 @@ const runs: Run[] = [
     startedAt: iso(3 * MIN),
     endedAt: null,
     routineId: null,
+    initiator: 'person',
   },
   {
     id: 'run_eng',
@@ -597,6 +599,7 @@ const runs: Run[] = [
     startedAt: iso(19 * MIN),
     endedAt: null,
     routineId: null,
+    initiator: 'person',
   },
   {
     id: 'run_triage',
@@ -613,6 +616,7 @@ const runs: Run[] = [
     startedAt: iso(9 * MIN),
     endedAt: null,
     routineId: 'rtn_sweep',
+    initiator: 'routine',
   },
   {
     id: 'run_ledger',
@@ -629,6 +633,7 @@ const runs: Run[] = [
     startedAt: iso(25 * HOUR + 4 * MIN),
     endedAt: iso(25 * HOUR),
     routineId: null,
+    initiator: 'person',
   },
 ];
 
@@ -1038,7 +1043,8 @@ const approvals: Approval[] = [
       readOnly: false,
       canRememberForSession: false,
     }),
-    state: 'pending',
+    state: 'pending',    initiator: 'person',
+    decidedBy: null,
     rememberRule: null,
     decidedAt: null,
     createdAt: iso(70 * 1000),
@@ -1060,7 +1066,8 @@ const approvals: Approval[] = [
       readOnly: false,
       canRememberForSession: true,
     }),
-    state: 'pending',
+    state: 'pending',    initiator: 'person',
+    decidedBy: null,
     rememberRule: null,
     decidedAt: null,
     createdAt: iso(11 * MIN),
@@ -1086,7 +1093,8 @@ const approvals: Approval[] = [
       readOnly: false,
       canRememberForSession: true,
     }),
-    state: 'granted',
+    state: 'granted',    initiator: 'person',
+    decidedBy: null,
     rememberRule: 'github/create_branch where repo=api-gateway',
     decidedAt: iso(3 * MIN),
     createdAt: iso(3 * MIN + 20_000),
@@ -1108,7 +1116,8 @@ const approvals: Approval[] = [
       readOnly: false,
       canRememberForSession: false,
     }),
-    state: 'denied',
+    state: 'denied',    initiator: 'person',
+    decidedBy: null,
     rememberRule: null,
     decidedAt: iso(2 * HOUR),
     createdAt: iso(2 * HOUR + 90_000),
@@ -1131,7 +1140,8 @@ const approvals: Approval[] = [
       readOnly: false,
       canRememberForSession: true,
     }),
-    state: 'expired',
+    state: 'expired',    initiator: 'person',
+    decidedBy: null,
     rememberRule: null,
     decidedAt: iso(DAY),
     createdAt: iso(DAY + 5 * MIN),
@@ -1718,6 +1728,7 @@ export class FixtureTransport implements Transport {
       startedAt: new Date().toISOString(),
       endedAt: null,
       routineId: null,
+      initiator: 'person',
     };
     runs.push(run);
 

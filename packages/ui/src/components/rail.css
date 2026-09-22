@@ -142,12 +142,62 @@
   padding: var(--s-4) var(--s-3) var(--s-2);
 }
 
-.rail-section__title {
+/*
+ * Heading on the left, the way to add on the right.
+ *
+ * The add button used to sit under the list, so its position depended on how
+ * many bots you had and, past about eight, it was below the fold -- the way to
+ * make the ninth was the one control you had to scroll to find.
+ */
+.rail-section__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
   margin: 0 0 var(--s-2);
   padding: 0 var(--s-3);
+}
+
+.rail-section__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   font-size: var(--t-sm);
   font-weight: var(--w-normal);
   color: var(--text-faint);
+}
+
+/*
+ * Quiet until the section is under the cursor, then plain.
+ *
+ * It is never hidden, because a control that appears on hover cannot be found
+ * by anyone who has not already found it -- and it keeps a visible focus ring,
+ * because that is the only way to reach it from the keyboard.
+ */
+.rail-section__add {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: -4px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  opacity: 0.55;
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    opacity var(--dur-fast) var(--ease);
+}
+
+.rail-section:hover .rail-section__add,
+.rail-section__add:focus-visible {
+  opacity: 1;
+}
+
+.rail-section__add:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+  opacity: 1;
 }
 
 .rail-empty {
@@ -155,6 +205,25 @@
   padding: 0 var(--s-3);
   font-size: var(--t-sm);
   color: var(--text-faint);
+}
+
+/*
+ * The empty state is the affordance when there is nothing else in the section.
+ * A heading with a `+` is enough once a list exists; with an empty list under
+ * it, the sentence saying so may as well be the way out of it.
+ */
+.rail-empty--btn {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-radius: var(--r-md);
+  padding: var(--s-2) var(--s-3);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.rail-empty--btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
 }
 
 /*
@@ -207,25 +276,6 @@
 .rail-row:hover .rail-row__glyph,
 .rail-row.is-active .rail-row__glyph {
   color: var(--text-muted);
-}
-
-.rail-add {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  width: 100%;
-  height: 34px;
-  padding: 0 var(--s-3);
-  border-radius: var(--r-md);
-  color: var(--text-faint);
-  font-size: var(--t-ui);
-  text-align: left;
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-
-.rail-add:hover {
-  background: var(--surface-hover);
-  color: var(--text);
 }
 
 .rail-foot {

@@ -36,6 +36,7 @@ function run(id: string, messageId: string, status: Run['status'] = 'running'): 
     startedAt: iso,
     endedAt: null,
     routineId: null,
+    initiator: 'person',
   };
 }
 
@@ -248,7 +249,8 @@ describe('approvals', () => {
       readOnly: false,
       canRememberForSession: false,
     }),
-    state: 'pending',
+    state: 'pending',    initiator: 'person',
+    decidedBy: null,
     rememberRule: null,
     decidedAt: null,
     createdAt: iso,

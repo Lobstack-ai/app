@@ -23,12 +23,15 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
   );
   const insert = db.prepare(
     `INSERT INTO approval (id, run_id, thread_id, bot_id, request_id, kind, intention, target,
-                           detail, detail_json, state, remember_rule, decided_at, created_at)
+                           detail, detail_json, state, initiator, decided_by,
+                           remember_rule, decided_at, created_at)
      VALUES (@id, @run_id, @thread_id, @bot_id, @request_id, @kind, @intention, @target,
-             @detail, @detail_json, @state, @remember_rule, @decided_at, @created_at)`,
+             @detail, @detail_json, @state, @initiator, @decided_by,
+             @remember_rule, @decided_at, @created_at)`,
   );
   const decideStmt = db.prepare(
-    'UPDATE approval SET state = ?, remember_rule = ?, decided_at = ? WHERE id = ? RETURNING *',
+    `UPDATE approval SET state = ?, decided_by = ?, remember_rule = ?, decided_at = ?
+      WHERE id = ? RETURNING *`,
   );
   const rulesStmt = db.prepare(
     `SELECT DISTINCT remember_rule AS rule
@@ -92,7 +95,9 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
         // Structured detail is optional: `null` when there is nothing to say
         // beyond the pretty-printed string.
         detailJson: input.detailJson ?? null,
+        initiator: input.initiator,
         state: 'pending',
+        decidedBy: null,
         rememberRule: null,
         decidedAt: null,
         createdAt: nowIso(),
@@ -100,10 +105,10 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
       insert.run(fromApproval(approval));
       return approval;
     },
-    decide(id, state, rememberRule) {
+    decide(id, state, decidedBy, rememberRule) {
       const current = require(id);
       const rule = rememberRule === undefined ? current.rememberRule : rememberRule;
-      const row = decideStmt.get(state, rule, nowIso(), id) as ApprovalRow | undefined;
+      const row = decideStmt.get(state, decidedBy, rule, nowIso(), id) as ApprovalRow | undefined;
       if (!row) throw new Error(`approval not found: ${id}`);
       return toApproval(row);
     },

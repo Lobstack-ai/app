@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { Approval, Bot } from '@harness/core';
+import { wasWatched, type Approval, type Bot } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
@@ -48,6 +48,27 @@ const VERB: Record<Approval['state'], string> = {
   expired: 'Expired',
 };
 
+
+/** What started a run, for the marker on a trail row. */
+const INITIATOR_LABEL: Record<Approval['initiator'], string> = {
+  person: 'you',
+  routine: 'on a schedule',
+  handoff: 'handed over',
+  dispatch: 'a bot asked',
+};
+
+/** The long version, for the title attribute. Says which half of it applied. */
+function whyAlone(a: Approval): string {
+  if (a.decidedBy === 'policy') {
+    return a.initiator === 'routine'
+      ? 'A schedule fired and the policy answered. Nobody saw this.'
+      : 'The policy answered this without asking anyone.';
+  }
+  if (a.initiator === 'routine') return 'Started by a schedule, not by a person.';
+  if (a.initiator === 'handoff') return 'A bot handed this work into a thread nobody has open.';
+  return 'A bot asked for this, not a person.';
+}
+
 /**
  * The audit trail.
  *
@@ -64,6 +85,18 @@ function Resolved({ decided }: { decided: Approval[] }): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
   const [open, setOpen] = useState(false);
+  /*
+   * "Show me what happened while nobody was looking."
+   *
+   * The most useful question this screen can answer, and until now it could
+   * not answer it at all: the decisions made with nobody present were the only
+   * decisions that left no row. A schedule firing at 6am, a bot handing work
+   * into a private thread, a bot on `auto` deciding for itself — all of that
+   * is here now, and this is the filter that finds it.
+   */
+  const [unwatchedOnly, setUnwatchedOnly] = useState(false);
+  const unwatched = decided.filter((a) => !wasWatched(a));
+  const rows = unwatchedOnly ? unwatched : decided;
   if (decided.length === 0) return null;
 
   return (
@@ -80,8 +113,23 @@ function Resolved({ decided }: { decided: Approval[] }): JSX.Element | null {
       </button>
       {open ? (
         <>
+          {unwatched.length > 0 ? (
+            <div className="decided__filter">
+              <label className="decided__check">
+                <input
+                  type="checkbox"
+                  checked={unwatchedOnly}
+                  onChange={(e) => setUnwatchedOnly(e.target.checked)}
+                />
+                <span>
+                  Only what nobody watched
+                  <span className="decided__count">{unwatched.length}</span>
+                </span>
+              </label>
+            </div>
+          ) : null}
           <ul className="decided__list">
-            {decided.map((a) => {
+            {rows.map((a) => {
               const bot = botById(state, a.botId);
               return (
                 <li key={a.id} className="decided__row">
@@ -95,6 +143,16 @@ function Resolved({ decided }: { decided: Approval[] }): JSX.Element | null {
                   <span className="decided__when">
                     {formatRelative(a.decidedAt ?? a.createdAt)}
                   </span>
+                  {/*
+                    Said on the row, not only in the filter. Reading the trail
+                    top to bottom, the thing you need to know about a line is
+                    whether a person was there for it.
+                  */}
+                  {wasWatched(a) ? null : (
+                    <span className="decided__alone" title={whyAlone(a)}>
+                      {a.decidedBy === 'policy' ? 'no one asked' : INITIATOR_LABEL[a.initiator]}
+                    </span>
+                  )}
                   {/* A record you cannot follow back to its context is a log,
                       not an audit trail. */}
                   <button
@@ -110,8 +168,16 @@ function Resolved({ decided }: { decided: Approval[] }): JSX.Element | null {
             })}
           </ul>
           <p className="hint">
-            The last {decided.length} decision{decided.length === 1 ? '' : 's'}, newest first.
-            “Expired” means the run ended before anyone answered.
+            {unwatchedOnly ? (
+              <>
+                {rows.length} of the last {decided.length} were decided with nobody present.
+              </>
+            ) : (
+              <>
+                The last {decided.length} decision{decided.length === 1 ? '' : 's'}, newest first.
+                “Expired” means the run ended before anyone answered.
+              </>
+            )}
           </p>
         </>
       ) : null}

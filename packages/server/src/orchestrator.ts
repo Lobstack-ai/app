@@ -11,6 +11,7 @@ import {
   type ApprovalKind,
   type Bot,
   type Id,
+  type Initiator,
   type ContextMessage,
   type LocalToolSpec,
   type Message,
@@ -133,6 +134,8 @@ interface ActiveRun {
   askedHuman: string | null;
   /** Whether a human is expected to be watching. Drives unattended denial. */
   unattended: boolean;
+  /** Who set this going, copied onto every approval this run asks for. */
+  initiator: Initiator;
   /** How many bots this task has already been through. See `handoff`. */
   handoffDepth: number;
   /**
@@ -160,6 +163,16 @@ export interface StartRunInput {
   /** What the model is told. Defaults to `prompt`. */
   promptForModel?: string;
   routineId?: Id | null;
+  /**
+   * Who set this going. Defaults to `person`, which is what a message in a
+   * thread somebody has open is.
+   *
+   * Narrower than `unattended`, which is true only for a schedule. A handoff
+   * runs "attended" — a person is reachable — in a private thread nobody has
+   * open, and that distinction is the whole reason this is four values rather
+   * than a second boolean.
+   */
+  initiator?: Initiator;
   /** No human is watching: a scheduled routine, or a handoff at 3am. */
   unattended?: boolean;
   /** Restrict this run to a subset of tools (routines carry an allowlist). */
@@ -422,6 +435,7 @@ export class Orchestrator {
       botId: bot.id,
       prompt: input.prompt,
       routineId: input.routineId ?? null,
+      initiator: input.initiator ?? 'person',
     });
     this.bus.emit('run.updated', { run });
     this.emitPresence();
@@ -441,6 +455,7 @@ export class Orchestrator {
       openToolSteps: new Map(),
       askedHuman: null,
       unattended: input.unattended ?? false,
+      initiator: input.initiator ?? 'person',
       handoffDepth: input.handoffDepth ?? 0,
       messageDepth,
       dispatchesStarted: 0,
@@ -505,6 +520,7 @@ export class Orchestrator {
     const updated = this.store.approvals.decide(
       approvalId,
       decision === 'approve_once' || decision === 'approve_for_session' ? 'granted' : 'denied',
+      'person',
       rule,
     );
     this.pendingAsks.delete(approval.requestId);
@@ -727,7 +743,7 @@ export class Orchestrator {
       }
     }
     for (const approval of this.store.approvals.listPending()) {
-      this.store.approvals.decide(approval.id, 'expired');
+      this.store.approvals.decide(approval.id, 'expired', 'policy');
     }
     if (orphans.length > 0) {
       log().info('orchestrator', 'recovered interrupted runs from last boot', { count: orphans.length });
@@ -1416,12 +1432,44 @@ export class Orchestrator {
       unattended: active.unattended,
     });
 
+    /*
+     * EVERY DECISION IS WRITTEN DOWN, INCLUDING THE ONES NOBODY SAW.
+     *
+     * This used to be the reverse. An auto-approved call recorded nothing at
+     * all and an auto-denied one wrote an error step with no approval row --
+     * so the calls decided with a person watching had a trail and the calls
+     * decided without one did not. The trail was missing exactly where it
+     * mattered, and "what did the bots do while nobody was looking" had no
+     * answer in the database.
+     *
+     * So the row is written first, in all three branches, and `decidedBy`
+     * says whether a person or the policy settled it.
+     */
+    const record = (state: 'granted' | 'denied', reason: string): void => {
+      const row = this.store.approvals.create({
+        runId: active.runId,
+        threadId,
+        botId: bot.id,
+        requestId: ask.requestId,
+        kind: ask.kind,
+        intention: redact(ask.intention),
+        target: redact(ask.target),
+        detail: redact(ask.detail),
+        detailJson: JSON.stringify({ kind: ask.kind, server: ask.server ?? null, reason }),
+        initiator: active.initiator,
+      });
+      const decided = this.store.approvals.decide(row.id, state, 'policy');
+      this.bus.emit('approval.resolved', { approval: decided });
+    };
+
     if (outcome.action === 'auto_approve') {
+      record('granted', outcome.reason);
       live.session.decide(ask.requestId, { decision: 'approve_once' });
       return;
     }
 
     if (outcome.action === 'auto_deny') {
+      record('denied', outcome.reason);
       live.session.decide(ask.requestId, { decision: 'deny', feedback: outcome.reason });
       const step = this.store.steps.create({
         runId: active.runId,
@@ -1459,6 +1507,7 @@ export class Orchestrator {
       threadId,
       botId: bot.id,
       requestId: ask.requestId,
+      initiator: active.initiator,
       kind: ask.kind,
       // A url-kind ask carries the full URL, query string included, as its
       // target; an intention is model text. Both are persisted, so both are
@@ -1624,6 +1673,10 @@ export class Orchestrator {
       // around the safeguard scheduled runs exist to provide. The same is true
       // of the depth: it is a property of the task, not of the run.
       unattended: input.unattended,
+      // A person began this chain and is not reading this thread. `unattended`
+      // stays as the parent had it -- a handoff from a 3am routine is still
+      // 3am -- and this says the separate thing: nobody has this open.
+      initiator: 'handoff',
       handoffDepth: input.depth,
     });
 
@@ -1664,7 +1717,7 @@ export class Orchestrator {
       if (ask.runId !== active.runId) continue;
       const approval = this.store.approvals.get(ask.approvalId);
       if (approval && approval.state === 'pending') {
-        const expired = this.store.approvals.decide(ask.approvalId, 'expired');
+        const expired = this.store.approvals.decide(ask.approvalId, 'expired', 'policy');
         this.bus.emit('approval.resolved', { approval: expired });
       }
       live?.session.decide(requestId, {

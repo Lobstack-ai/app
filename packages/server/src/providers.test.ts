@@ -233,7 +233,7 @@ describe('provider selection', () => {
       threadId: thread.id,
       botId: bot.id,
       messageId: message.id,
-      prompt: 'still going',
+      prompt: 'still going', initiator: 'person'
     });
     // A new run is born `queued`, which `runs.active()` deliberately does not
     // count — it counts the two states that survive a restart. `awaiting_approval`

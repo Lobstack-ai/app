@@ -336,6 +336,52 @@
   white-space: nowrap;
 }
 
+/*
+ * The mark on a decision nobody saw.
+ *
+ * Amber rather than red: it is not a failure, and most of these are a routine
+ * doing exactly what it was told at 6am. It is the thing you scan for, which
+ * is a different job from the thing you worry about.
+ */
+.decided__alone {
+  flex: none;
+  padding: 1px var(--s-2);
+  border-radius: var(--r-sm);
+  background: var(--warn-quiet);
+  color: var(--warn);
+  font-size: var(--t-xs);
+  white-space: nowrap;
+}
+
+.decided__filter {
+  margin-top: var(--s-3);
+  padding-bottom: var(--s-1);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.decided__filter .decided__count {
+  margin-left: var(--s-2);
+}
+
+/* Local rather than the drawer's `.check`: that stylesheet is only loaded when
+   the drawer is, and a checkbox that loses its layout on a screen someone
+   opens at six in the morning is not a trade worth making for one rule. */
+.decided__check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  cursor: pointer;
+}
+
+.decided__check input {
+  accent-color: var(--accent-key);
+}
+
+.decided__check:hover {
+  color: var(--text);
+}
+
 /* ---------------------------------------------------------------- */
 /* Tables: rows with air, quiet sentence-case headings               */
 /* ---------------------------------------------------------------- */

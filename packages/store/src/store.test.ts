@@ -42,7 +42,7 @@ function startRun(store: Store, botId: string, botName = 'Ada') {
     messageId: reply.id,
     threadId: thread.id,
     botId,
-    prompt: 'Please refund order 42.',
+    prompt: 'Please refund order 42.', initiator: 'person'
   });
   return { channel, thread, reply, run };
 }
@@ -181,6 +181,7 @@ describe('thread lifecycle', () => {
     // An approval interrupts the run, then the human grants it.
     store.runs.setStatus(run.id, 'awaiting_approval');
     const approval = store.approvals.create({
+      initiator: 'person',
       runId: run.id,
       threadId: thread.id,
       botId: bot.id,
@@ -196,7 +197,7 @@ describe('thread lifecycle', () => {
     expect(store.approvals.findByRequestId('req-1')?.id).toBe(approval.id);
     expect(store.approvals.listByThread(thread.id)).toHaveLength(1);
 
-    const decided = store.approvals.decide(approval.id, 'granted', 'gmail/send_message');
+    const decided = store.approvals.decide(approval.id, 'granted', 'person', 'gmail/send_message');
     expect(decided.state).toBe('granted');
     expect(decided.decidedAt).not.toBeNull();
     expect(store.approvals.listPending()).toHaveLength(0);
@@ -277,6 +278,7 @@ describe('presence', () => {
     expect(working?.pendingApprovals).toBe(0);
 
     store.approvals.create({
+      initiator: 'person',
       runId: run.id,
       threadId: thread.id,
       botId: bot.id,
@@ -334,6 +336,7 @@ describe('approvals and tool names', () => {
       target: string,
     ) =>
       store.approvals.create({
+      initiator: 'person',
         runId: ctx.run.id,
         threadId: ctx.thread.id,
         botId,
@@ -345,11 +348,11 @@ describe('approvals and tool names', () => {
         detailJson: null,
       });
 
-    store.approvals.decide(mk(ada.id, a, 'r1', 'gmail/send_message').id, 'granted', 'gmail/*');
-    store.approvals.decide(mk(ada.id, a, 'r2', 'shell/rm').id, 'denied', 'shell/*');
+    store.approvals.decide(mk(ada.id, a, 'r1', 'gmail/send_message').id, 'granted', 'person', 'gmail/*');
+    store.approvals.decide(mk(ada.id, a, 'r2', 'shell/rm').id, 'denied', 'person', 'shell/*');
     // Granted, but with no "always allow" rule attached.
-    store.approvals.decide(mk(ada.id, a, 'r3', 'github/list_issues').id, 'granted');
-    store.approvals.decide(mk(bo.id, b, 'r4', 'stripe/refund').id, 'granted', 'stripe/*');
+    store.approvals.decide(mk(ada.id, a, 'r3', 'github/list_issues').id, 'granted', 'person');
+    store.approvals.decide(mk(bo.id, b, 'r4', 'stripe/refund').id, 'granted', 'person', 'stripe/*');
     mk(ada.id, a, 'r5', 'fs/write'); // still pending
 
     expect(store.approvals.rememberedRules(ada.id)).toEqual(new Set(['gmail/*']));
@@ -410,6 +413,7 @@ describe('decided approvals audit trail', () => {
 
   function ask(store: Store, ctx: ReturnType<typeof startRun>, botId: string, requestId: string) {
     return store.approvals.create({
+      initiator: 'person',
       runId: ctx.run.id,
       threadId: ctx.thread.id,
       botId,
@@ -442,11 +446,11 @@ describe('decided approvals audit trail', () => {
     const expired = ask(store, ctx, bot.id, 'r-expired');
     const pending = ask(store, ctx, bot.id, 'r-pending');
 
-    store.approvals.decide(granted.id, 'granted', 'server/r-granted');
+    store.approvals.decide(granted.id, 'granted', 'person', 'server/r-granted');
     tick();
-    store.approvals.decide(denied.id, 'denied');
+    store.approvals.decide(denied.id, 'denied', 'person');
     tick();
-    store.approvals.decide(expired.id, 'expired');
+    store.approvals.decide(expired.id, 'expired', 'person');
 
     const decided = store.approvals.listDecided();
     expect(decided.map((a) => a.id)).toEqual([expired.id, denied.id, granted.id]);
@@ -475,7 +479,7 @@ describe('decided approvals audit trail', () => {
     let batch: string[] = [];
     for (let attempt = 0; attempt < 20; attempt += 1) {
       const decided = ['a', 'b', 'c'].map(
-        (n) => store.approvals.decide(ask(store, ctx, bot.id, `same-${attempt}-${n}`).id, 'granted'),
+        (n) => store.approvals.decide(ask(store, ctx, bot.id, `same-${attempt}-${n}`).id, 'granted', 'person'),
       );
       batch = decided.map((a) => a.id);
       if (new Set(decided.map((a) => a.decidedAt)).size === 1) break;
@@ -495,7 +499,7 @@ describe('decided approvals audit trail', () => {
     const total = 505;
     store.tx(() => {
       for (let i = 0; i < total; i += 1) {
-        store.approvals.decide(ask(store, ctx, bot.id, `bulk-${i}`).id, 'granted');
+        store.approvals.decide(ask(store, ctx, bot.id, `bulk-${i}`).id, 'granted', 'person');
       }
     });
 
@@ -898,6 +902,7 @@ describe('migration v2 -- approval.detail_json', () => {
 
     // The new column is writable on the upgraded database.
     const fresh = store.approvals.create({
+      initiator: 'person',
       runId: 'run_v1',
       threadId: 'th_v1',
       botId: 'bot_v1',
@@ -929,6 +934,7 @@ describe('migration v2 -- approval.detail_json', () => {
     const { thread, run } = startRun(store, bot.id, bot.name);
 
     const structured = store.approvals.create({
+      initiator: 'person',
       runId: run.id,
       threadId: thread.id,
       botId: bot.id,
@@ -940,6 +946,7 @@ describe('migration v2 -- approval.detail_json', () => {
       detailJson: JSON.stringify({ to: ['a@example.com', 'b@example.com'] }),
     });
     const bare = store.approvals.create({
+      initiator: 'person',
       runId: run.id,
       threadId: thread.id,
       botId: bot.id,
@@ -959,7 +966,7 @@ describe('migration v2 -- approval.detail_json', () => {
     expect(store.approvals.findByRequestId('req-bare')?.detailJson).toBeNull();
 
     // A decision leaves the structured detail alone.
-    expect(store.approvals.decide(structured.id, 'granted').detailJson).toBe(
+    expect(store.approvals.decide(structured.id, 'granted', 'person').detailJson).toBe(
       structured.detailJson,
     );
     expect(store.approvals.listByThread(thread.id).map((a) => a.detailJson)).toEqual([
@@ -981,7 +988,7 @@ describe('thread-wide step and tool call reads', () => {
       messageId: first.reply.id,
       threadId: first.thread.id,
       botId: bot.id,
-      prompt: 'and again',
+      prompt: 'and again', initiator: 'person'
     });
     const elsewhere = startRun(store, bot.id, bot.name);
 

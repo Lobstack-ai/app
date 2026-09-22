@@ -448,6 +448,32 @@ CREATE UNIQUE INDEX repo_name_idx ON repo(workspace_id, name);
 ALTER TABLE bot ADD COLUMN repo_id TEXT REFERENCES repo(id) ON DELETE SET NULL;
 `;
 
+/*
+ * Who was watching.
+ *
+ * `unattended` decided the most important thing in the product -- whether a
+ * tool call may run with nobody there -- and was then thrown away. It lived for
+ * the length of one function call and reached no row, so the question "what did
+ * the bots do while nobody was looking" had no answer anywhere in the database.
+ *
+ * Two columns, and the second one matters as much as the first. `initiator`
+ * says who set the run going. `decided_by` says whether a person or the policy
+ * settled an approval -- because an auto-denied call used to write an error
+ * step and an auto-approved one wrote nothing at all, so the calls decided with
+ * nobody present were precisely the calls with no record.
+ *
+ * Both default to the interactive case, which is what every existing row was.
+ */
+const V10 = `
+ALTER TABLE run ADD COLUMN initiator TEXT NOT NULL DEFAULT 'person';
+ALTER TABLE approval ADD COLUMN initiator TEXT NOT NULL DEFAULT 'person';
+ALTER TABLE approval ADD COLUMN decided_by TEXT;
+
+-- The whole point: find the unwatched ones cheaply.
+CREATE INDEX approval_initiator_idx ON approval(initiator, created_at DESC);
+CREATE INDEX run_initiator_idx ON run(initiator, started_at DESC);
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -527,6 +553,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'repos',
     up: (db) => {
       db.exec(V9);
+    },
+  },
+  {
+    version: 10,
+    name: 'who_was_watching',
+    up: (db) => {
+      db.exec(V10);
     },
   },
 ];

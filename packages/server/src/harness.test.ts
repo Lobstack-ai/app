@@ -863,7 +863,7 @@ describe('recovery', () => {
       messageId: message.id,
       threadId,
       botId,
-      prompt: 'something long',
+      prompt: 'something long', initiator: 'person'
     });
     h.store.runs.setStatus(orphan.id, 'running');
 
@@ -2840,5 +2840,90 @@ describe('attachments', () => {
     ]);
     const view = await h.call<{ attachments: unknown[] }>('thread.get', { threadId });
     expect(view.attachments).toHaveLength(1);
+  });
+});
+
+/*
+ * WHO WAS WATCHING.
+ *
+ * `unattended` decided the most important thing in the product and then
+ * vanished — it lived for one function call and reached no row. So "what did
+ * the bots do while nobody was looking" had no answer in the database, which
+ * is a strange gap for a product whose whole pitch is the approval gate.
+ *
+ * Two halves, and the second is the one that was really missing: the runs
+ * carry who set them going, and EVERY approval decision is now written down,
+ * including the ones the policy made with nobody present. Those used to be the
+ * only decisions with no trail at all.
+ */
+describe('who was watching', () => {
+  it('files a person’s own message as a person', async () => {
+    const { threadId } = await openThread('Research');
+    const { runId } = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'say hello',
+    });
+    expect(h.store.runs.require(runId).initiator).toBe('person');
+  });
+
+  it('files a scheduled firing as a routine, and running it by hand as a person', async () => {
+    const { threadId, botId } = await openThread('Research');
+    const routine = h.store.routines.create({
+      botId,
+      name: 'Nightly',
+      instructionMd: 'say hello',
+      toolAllowlist: [],
+      sourceThreadId: threadId,
+      scheduleCron: '0 3 * * *',
+    });
+
+    // By hand, from the Routines screen: somebody is looking at it.
+    const byHand = await h.scheduler.run(routine.id, { unattended: false });
+    expect(h.store.runs.require(byHand.runId).initiator).toBe('person');
+
+    // On the schedule: nobody is.
+    const onSchedule = await h.scheduler.run(routine.id, { unattended: true });
+    expect(h.store.runs.require(onSchedule.runId).initiator).toBe('routine');
+  });
+
+  /*
+   * The half that was missing entirely. An auto-approved call recorded
+   * nothing; an auto-denied one wrote an error step and no approval row. The
+   * trail was complete for every decision a person saw and empty for every
+   * decision they did not.
+   */
+  it('records a decision the policy made alone, and says the policy made it', async () => {
+    const { threadId, botId } = await openThread('Research');
+    // `auto` skips the human entirely, so nothing here is ever on screen.
+    h.store.bots.update(botId, { approvalPolicy: 'auto' });
+
+    const { runId } = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'write the summary to notes.md',
+    });
+    await h.orchestrator.waitFor(runId);
+
+    const trail = h.store.approvals.listByRun(runId);
+    expect(trail.length).toBeGreaterThan(0);
+    const auto = trail[0]!;
+    expect(auto.state).toBe('granted');
+    expect(auto.decidedBy).toBe('policy');
+  });
+
+  it('says a person decided it when a person did', async () => {
+    const { threadId } = await openThread('Research');
+    await h.call('message.send', { threadId, body: 'write the summary to notes.md' });
+
+    const approval = await waitForApproval();
+    expect(approval.decidedBy).toBeNull();
+    await h.call('approval.decide', { approvalId: approval.id, decision: 'approve_once' });
+    expect(h.store.approvals.require(approval.id).decidedBy).toBe('person');
+  });
+
+  it('carries the initiator onto the approval, so the trail can be read alone', async () => {
+    const { threadId } = await openThread('Research');
+    await h.call('message.send', { threadId, body: 'write the summary to notes.md' });
+    const approval = await waitForApproval();
+    expect(approval.initiator).toBe('person');
   });
 });

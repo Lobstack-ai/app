@@ -110,6 +110,46 @@ export interface Bot {
   updatedAt: IsoDate;
 }
 
+/**
+ * Who set a run going — which is not the same question as who it acts for.
+ *
+ * A routine asserts its owner and a handoff asserts the person who started the
+ * conversation, so "whose authority" alone cannot say whether anybody was
+ * *there*. An interactive run has someone watching who will notice a wrong tool
+ * call; the others do not, and those are the ones worth being able to find
+ * afterwards.
+ *
+ *   person   — a human message in a thread somebody has open
+ *   routine  — a schedule fired. Nobody is watching, by definition
+ *   handoff  — a bot sent work away into a private thread. A person began the
+ *              chain hours ago and is not reading this one
+ *   dispatch — a bot asked a colleague in the thread. Visible, but the turn was
+ *              not started by a person
+ *
+ * `unattended` is the narrower fact the approval policy turns on and is true
+ * only for `routine`. This is the wider one, and it is what makes "show me what
+ * happened while nobody was looking" answerable.
+ */
+export type Initiator = 'person' | 'routine' | 'handoff' | 'dispatch';
+
+/**
+ * Was anybody actually there?
+ *
+ * Two ways to answer no, and both matter:
+ *
+ *   - nothing a person started. A schedule fired, or a bot handed work into a
+ *     thread nobody has open.
+ *   - nobody decided it. The policy settled the approval on its own -- because
+ *     the bot is on `auto`, or because an unattended run refuses by default.
+ *
+ * One clause would miss half the cases. A person's own message to a bot on
+ * `auto` is started by a person and decided by nothing; a routine that stops
+ * and asks is started by nothing and decided by a person.
+ */
+export function wasWatched(a: Pick<Approval, 'initiator' | 'decidedBy'>): boolean {
+  return a.initiator === 'person' && a.decidedBy !== 'policy';
+}
+
 /* ------------------------------------------------------------------ */
 /* Repositories                                                        */
 /* ------------------------------------------------------------------ */
@@ -343,6 +383,8 @@ export interface Run {
   endedAt: IsoDate | null;
   /** Set when this run was started by a routine rather than a human. */
   routineId: Id | null;
+  /** Who set this going. See `Initiator`. */
+  initiator: Initiator;
 }
 
 export type StepKind = 'think' | 'tool' | 'message' | 'error';
@@ -450,6 +492,22 @@ export interface Approval {
    */
   detailJson: string | null;
   state: ApprovalState;
+  /**
+   * Who set the run going that asked for this. Copied from the run rather than
+   * joined: an audit row whose most important question needs a join is one that
+   * gets answered wrong, and a run can be deleted while its trail should not be.
+   */
+  initiator: Initiator;
+  /**
+   * Whether a person decided this, or the policy did.
+   *
+   * Null while pending. Every decision is now recorded — including the ones the
+   * policy made without anybody seeing them, which used to leave no row at all:
+   * an auto-denied call wrote an error step and an auto-approved one wrote
+   * nothing, so the calls made with nobody watching were the only calls with no
+   * trail. That is exactly backwards.
+   */
+  decidedBy: 'person' | 'policy' | null;
   /**
    * When granted with "always allow this", the rule we stored so the same
    * shape of call auto-approves next time.

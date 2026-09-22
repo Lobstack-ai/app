@@ -33,6 +33,7 @@ import {
   type DispatchRefusal,
   type Message,
   type ModelPolicy,
+  type Initiator,
   type Repo,
   type RepoState,
   type Routine,
@@ -267,6 +268,7 @@ export interface RunRow {
   started_at: string;
   ended_at: string | null;
   routine_id: string | null;
+  initiator: string;
 }
 
 export interface StepRow {
@@ -313,6 +315,8 @@ export interface ApprovalRow {
   detail: string;
   detail_json: string | null;
   state: string;
+  initiator: string;
+  decided_by: string | null;
   remember_rule: string | null;
   decided_at: string | null;
   created_at: string;
@@ -594,6 +598,7 @@ export function toRun(r: RunRow): Run {
     startedAt: str(r.started_at),
     endedAt: nullableStr(r.ended_at),
     routineId: nullableStr(r.routine_id),
+    initiator: toInitiator(r.initiator),
   };
 }
 
@@ -613,6 +618,7 @@ export function fromRun(r: Run): RunRow {
     started_at: r.startedAt,
     ended_at: r.endedAt,
     routine_id: r.routineId,
+    initiator: r.initiator,
   };
 }
 
@@ -712,6 +718,8 @@ export function toApproval(r: ApprovalRow): Approval {
     target: str(r.target),
     detail: str(r.detail),
     detailJson: nullableStr(r.detail_json),
+    initiator: toInitiator(r.initiator),
+    decidedBy: toDecidedBy(r.decided_by),
     state: oneOf<ApprovalState>(r.state, APPROVAL_STATES, 'pending'),
     rememberRule: nullableStr(r.remember_rule),
     decidedAt: nullableStr(r.decided_at),
@@ -732,6 +740,8 @@ export function fromApproval(a: Approval): ApprovalRow {
     detail: a.detail,
     detail_json: a.detailJson,
     state: a.state,
+    initiator: a.initiator,
+    decided_by: a.decidedBy,
     remember_rule: a.rememberRule,
     decided_at: a.decidedAt,
     created_at: a.createdAt,
@@ -924,4 +934,17 @@ export function fromArtifact(a: Artifact): ArtifactRow {
     meta_json: a.metaJson,
     created_at: a.createdAt,
   };
+}
+
+/** The four ways a run can begin. Anything else on the row reads as `person`. */
+export const INITIATORS = ['person', 'routine', 'handoff', 'dispatch'] as const;
+
+/** Narrow a stored initiator, defaulting to the interactive case. */
+export function toInitiator(v: unknown): Initiator {
+  return oneOf<Initiator>(v, INITIATORS, 'person');
+}
+
+/** Narrow a stored decider. Null means nobody has decided yet. */
+export function toDecidedBy(v: unknown): 'person' | 'policy' | null {
+  return v === 'person' || v === 'policy' ? v : null;
 }

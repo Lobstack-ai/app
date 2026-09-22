@@ -573,6 +573,38 @@ async function phaseShell() {
     'the command has to be registered, not just written',
   );
   /*
+   * WHO WAS WATCHING.
+   *
+   * `unattended` decided the most important thing in the product and reached
+   * no row, so the decisions made with nobody present were the only ones with
+   * no trail. Both halves are checked: the column, and the fact that a policy
+   * decision writes one at all.
+   */
+  const orch = readFileSync(join(ROOT, 'packages/server/src/orchestrator.ts'), 'utf8');
+  record(
+    'a run records who set it going',
+    /initiator: input\.initiator \?\? 'person'/.test(orch) &&
+      /initiator: 'handoff'/.test(orch),
+    'a default everywhere is how the column becomes a lie',
+  );
+  record(
+    'a decision the policy made alone still writes a row',
+    /const record = \(state: 'granted' \| 'denied'/.test(orch) &&
+      orch.indexOf('const record =') < orch.indexOf("if (outcome.action === 'auto_approve')"),
+    'auto-approve used to record nothing and auto-deny only an error step',
+  );
+  record(
+    'and says the policy made it, not a person',
+    /decide\(row\.id, state, 'policy'\)/.test(orch),
+    'a defaulted decidedBy would label every policy decision as somebody’s',
+  );
+  record(
+    'the trail can be filtered down to what nobody watched',
+    /wasWatched/.test(readFileSync(join(ROOT, 'packages/ui/src/views/ApprovalInbox.tsx'), 'utf8')),
+    'the record is only worth keeping if the screen can ask the question',
+  );
+
+  /*
    * THE EXECUTION LAYER, AND THE FOUR THINGS THAT HOLD IT IN PLACE.
    *
    * `shell` is the tool that turns this from a chat app into something that

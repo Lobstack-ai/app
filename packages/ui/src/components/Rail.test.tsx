@@ -44,20 +44,39 @@ describe('the rail, channels', () => {
   it('shows the section, and the way to make one, with no channels at all', () => {
     const html = render([]);
     expect(html).toContain('Channels');
-    expect(html).toContain('No channels yet.');
-    expect(html).toContain('New channel');
+    expect(html).toContain('No channels yet');
+    // The heading's own `+`, named for anything that cannot see a glyph.
+    expect(html).toContain('aria-label="New channel"');
+  });
+
+  /*
+   * The add button is in the heading, not under the list.
+   *
+   * Under the list its position depended on how many channels you had, and
+   * past about eight it was below the fold -- so the way to make the ninth was
+   * the one control you had to scroll to find.
+   */
+  it('keeps the way to add one in the heading, whatever the list is doing', () => {
+    const withMany = render([
+      channel({ id: 'ch_1', name: 'one' }),
+      channel({ id: 'ch_2', name: 'two' }),
+      channel({ id: 'ch_3', name: 'three' }),
+    ]);
+    expect(withMany).toContain('aria-label="New channel"');
+    // And it sits inside the heading row rather than after the rows.
+    expect(withMany.indexOf('aria-label="New channel"')).toBeLessThan(withMany.indexOf('>one<'));
   });
 
   it('lists a channel without repeating the hash the glyph already draws', () => {
     const html = render([channel()]);
     expect(html).toContain('>eng<');
     expect(html).not.toContain('#eng');
-    expect(html).not.toContain('No channels yet.');
+    expect(html).not.toContain('No channels yet');
   });
 
   /* A DM is a bot row, not a channel row; it must not appear in both. */
   it('leaves DMs out of the channel list', () => {
     const html = render([channel({ id: 'ch_dm', kind: 'dm', name: 'Repo Watcher' })]);
-    expect(html).toContain('No channels yet.');
+    expect(html).toContain('No channels yet');
   });
 });

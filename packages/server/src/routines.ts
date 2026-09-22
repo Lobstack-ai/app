@@ -230,6 +230,10 @@ export class Scheduler {
       promptForModel: routine.instructionMd,
       routineId: routine.id,
       unattended: opts.unattended ?? false,
+      // A scheduled firing is the case this whole distinction exists for. Run
+      // by hand from the Routines screen it is a person, watching, and should
+      // not be filed under what happened unobserved.
+      initiator: opts.unattended ? 'routine' : 'person',
       toolAllowlist: routine.toolAllowlist,
       /*
        * A routine firing is not a person speaking.

@@ -81,6 +81,40 @@ function statusLine(state: AppState): { text: string; tone: string } | null {
  * `onNavigate` fires after anything that changes what the centre shows, so the
  * phone slide-over closes itself on the way out. On a desktop it is a no-op.
  */
+
+/**
+ * A section heading with the way to add to it on the same line.
+ *
+ * The button used to sit under the list, which put it in a different place
+ * depending on how many bots you had and, past about eight, below the fold --
+ * so the way to make the ninth was the one thing you had to scroll to find.
+ * A header is a fixed target, and `+` next to a heading is the affordance
+ * every list in every tool this sits beside already uses.
+ *
+ * The label lives in `title` and `aria-label` rather than next to the glyph,
+ * because "New bot" spelled out beside every heading is twice the words for
+ * the same meaning -- but a bare `+` with no accessible name is a button a
+ * screen reader announces as nothing at all.
+ */
+function SectionHead({
+  title,
+  addLabel,
+  onAdd,
+}: {
+  title: string;
+  addLabel: string;
+  onAdd: () => void;
+}): JSX.Element {
+  return (
+    <div className="rail-section__head">
+      <h2 className="rail-section__title">{title}</h2>
+      <button type="button" className="rail-section__add" onClick={onAdd} title={addLabel} aria-label={addLabel}>
+        <Plus size={14} />
+      </button>
+    </div>
+  );
+}
+
 export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -137,9 +171,19 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
         <WorkspaceSwitcher onNavigate={onNavigate} />
 
         <section className="rail-section">
-          <h2 className="rail-section__title">Bots</h2>
+          <SectionHead
+            title="Bots"
+            addLabel="New bot"
+            onAdd={go(() => actions.setView({ kind: 'first_bot' }))}
+          />
           {state.bots.length === 0 ? (
-            <p className="rail-empty">No bots yet.</p>
+            <button
+              type="button"
+              className="rail-empty rail-empty--btn"
+              onClick={go(() => actions.setView({ kind: 'first_bot' }))}
+            >
+              No bots yet — add one.
+            </button>
           ) : (
             state.bots.map((bot) => {
               const p = presenceFor(state, bot.id);
@@ -167,14 +211,6 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               );
             })
           )}
-          <button
-            type="button"
-            className="rail-add"
-            onClick={go(() => actions.setView({ kind: 'first_bot' }))}
-          >
-            <Plus size={14} />
-            New bot
-          </button>
         </section>
 
         {/*
@@ -186,9 +222,19 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           * list with a way out of it is the more useful state.
           */}
         <section className="rail-section">
-          <h2 className="rail-section__title">Channels</h2>
+          <SectionHead
+            title="Channels"
+            addLabel="New channel"
+            onAdd={go(() => actions.setView({ kind: 'new_channel' }))}
+          />
           {channels.length === 0 ? (
-            <p className="rail-empty">No channels yet.</p>
+            <button
+              type="button"
+              className="rail-empty rail-empty--btn"
+              onClick={go(() => actions.setView({ kind: 'new_channel' }))}
+            >
+              No channels yet — make one.
+            </button>
           ) : (
             channels.map((channel) => (
               <RailRow
@@ -206,14 +252,6 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               </RailRow>
             ))
           )}
-          <button
-            type="button"
-            className="rail-add"
-            onClick={go(() => actions.setView({ kind: 'new_channel' }))}
-          >
-            <Plus size={14} />
-            New channel
-          </button>
         </section>
       </div>
 

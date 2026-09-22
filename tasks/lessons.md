@@ -137,3 +137,57 @@ happened once with `skillIds`.
 
 **The rule.** Where a hand-maintained list mirrors a type, hold the list against the
 type in a test. The compiler will not: a `Partial<T>` accepts a subset happily.
+
+---
+
+## A mapper is not a migration, and TypeScript will not tell you
+
+**2026-09-22 — the columns that typechecked and stored nothing.**
+
+Added `initiator` and `decided_by`, wrote the migration, added the fields to the
+domain types, and updated `toRun`/`fromRun`/`toApproval`/`fromApproval`. Every
+package typechecked. Three new tests failed with `expected 'person' to be
+'routine'` — the column read its own DEFAULT on every row.
+
+The prepared statements enumerate columns by hand:
+
+```sql
+INSERT INTO run (id, message_id, ..., routine_id)
+VALUES (@id, @message_id, ..., @routine_id)
+```
+
+`fromRun` produced `initiator`; the INSERT never mentioned it, so better-sqlite3
+ignored the extra key and the column took its default. The `UPDATE approval SET
+state = ?, remember_rule = ?, ...` had the same hole for `decided_by`.
+
+**The rule.** A new column touches **four** places, and the compiler covers only
+two: the migration, the row interface, the mapper — and the SQL. Named
+parameters make the fourth silent, because an unused `@key` is not an error.
+After adding a column, write a test that **round-trips a non-default value**
+through the repo. Asserting the field exists on the type proves nothing;
+asserting it comes back as what you put in is the only check that reaches the
+SQL.
+
+**Why it nearly shipped.** Every other test passed, because every other test
+used the default value. The three that caught it were the three written
+specifically to prove the new behaviour — which is the argument for writing
+those before believing the feature works.
+
+---
+
+## An affordance under a list moves; one in the heading does not
+
+**2026-09-22 — "New bot" below the fold.**
+
+The rail had a "New bot" button under the bot list and a "New channel" button
+under the channel list. Both correct, both discoverable — at two bots. At nine,
+the button that makes the tenth is the one control you have to scroll to find,
+and its position depends on data rather than on layout.
+
+**The rule.** An action that adds to a list belongs in that list's heading, not
+after its rows. A heading is a fixed target; the end of a list is wherever the
+data ends. Keep the empty state's own affordance — with nothing in the section,
+the sentence saying so may as well be the way out of it — but do not let the
+primary control drift.
+
+Also: a bare `+` needs `aria-label`. A glyph-only button announces as nothing.

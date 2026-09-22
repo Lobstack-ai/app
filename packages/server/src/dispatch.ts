@@ -313,6 +313,10 @@ export class Dispatcher implements TeammateDispatcher {
           `conversation:**\n\n${message.bodyMd}\n\n` +
           `Answer here. Everyone can see your reply.`,
         unattended: input.unattended,
+        // A colleague asked, in the open. A person can see it and did not ask
+        // for it — which is a third thing, distinct from both a person's own
+        // message and a handoff into a thread nobody has open.
+        initiator: 'dispatch',
         trigger: { messageId: message.id, depth: message.triggerDepth },
         // Inherited, never reset. Passing nothing here let `startRun` default it
         // to 0, so alternating `ask_teammate` and `handoff_to_bot` handed the
