@@ -600,6 +600,41 @@ async function phaseShell() {
     !/CheckIfAppIsRunning\s+"\$INSTDIR\\daemon/.test(hookSrc),
     'RmGetList returns ERROR_SUCCESS for a windowless process — that was the 0.4.2 bug',
   );
+  /*
+   * AND THE RENAME MUST NOT LEAVE TWO INSTALLS BEHIND.
+   *
+   * The bundler's template keys UNINSTKEY and MANUPRODUCTKEY on ${PRODUCTNAME},
+   * so renaming the product makes `RestorePreviousInstallLocation` miss the
+   * existing install and put a second one beside it — two entries in Add/Remove
+   * Programs, two daemons competing for port 8787, and a Start Menu shortcut
+   * still pointing at the old directory, which makes every future update look
+   * like it worked and change nothing.
+   *
+   * Checked here rather than left to a release, because the symptom is silence.
+   */
+  record(
+    'the installer retires an install left under the previous name',
+    /LOBBOT_LEGACY_UNINSTKEY/.test(hookSrc) &&
+      /ExecWait '\$R5 \/S _\?=\$R4'/.test(hookSrc) &&
+      /NSIS_HOOK_PREINSTALL[\s\S]*LobBotRetireLegacyInstall/.test(hookSrc),
+    'a renamed product installs beside itself instead of over itself',
+  );
+  record(
+    'and stops the old one before removing it, which is what frees the port',
+    /StrCpy \$9 "\$R4"\s*\n\s*!insertmacro LobBotSweepDir/.test(hookSrc),
+    'the old daemon holds 127.0.0.1:8787 and the new window hangs on Connecting…',
+  );
+  record(
+    'the quoted InstallLocation is unquoted before it is used as a path',
+    /StrCpy \$R7 \$R4 1[\s\S]{0,200}StrCpy \$R4 \$R4 -1 1/.test(hookSrc),
+    'the template writes it quoted; used raw it matches nothing and the fix no-ops',
+  );
+  record(
+    'the data directory did not move with the name',
+    JSON.parse(readFileSync(join(ROOT, 'product.config.json'), 'utf8')).dataDirName ===
+      'agent-harness',
+    'renaming it relocates the workspace database and orphans the vault key',
+  );
   record(
     'the window stops the daemon between downloading and installing',
     /await stopDaemonForUpdate\(\);\s*\n\s*await update\.install\(\)/.test(

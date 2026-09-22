@@ -78,12 +78,54 @@
 !define LOBBOT_SWEEP_SRC "${__FILEDIR__}\stop-processes.ps1"
 !define LOBBOT_SWEEP_DST "$PLUGINSDIR\lobbot-stop-processes.ps1"
 
-!macro LobBotStopOurProcesses
-  ; Ask about the window first, in the product's own words.
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+;
+; ── THE NAME THIS PRODUCT USED TO HAVE ────────────────────────────────────────
+;
+; `productName` changed from "Lob Bot" to "LOB", and in the bundler's template
+; that is not a cosmetic change. Both registry keys are keyed on it:
+;
+;     !define UNINSTKEY      "...\CurrentVersion\Uninstall\${PRODUCTNAME}"
+;     !define MANUPRODUCTKEY "${MANUKEY}\${PRODUCTNAME}"
+;
+; so `RestorePreviousInstallLocation` looks under `...\Uninstall\LOB`, finds
+; nothing on a machine that has this product installed under its old name, and
+; falls back to the default directory. The result is not an upgrade. It is a
+; SECOND, PARALLEL INSTALL: `%LOCALAPPDATA%\LOB` next to `%LOCALAPPDATA%\Lob
+; Bot`, two entries in Add/Remove Programs, two Start Menu shortcuts, and two
+; daemons.
+;
+; Three things go wrong, in increasing order of how long they take to notice:
+;
+;   1. Add/Remove Programs lists the product twice.
+;   2. The old daemon still holds ws://127.0.0.1:8787. The new one cannot bind,
+;      and the window sits on "Connecting..." forever -- the exact symptom the
+;      shell's own comments describe from the last time a daemon failed to come
+;      up.
+;   3. The update appears to succeed and changes nothing. The taskbar pin, the
+;      Start Menu entry and the desktop shortcut all still point into the old
+;      directory, so the user updates, relaunches, and gets the old build. Every
+;      time, indefinitely, with no error anywhere.
+;
+; The third is the one worth the code below. A failed install tells you it
+; failed; an update that silently no-ops does not, and the user's reasonable
+; conclusion is that the product does not ship fixes.
+;
+; None of this touches data. `dataDirName` is still `agent-harness` -- kept
+; deliberately, with a comment in product.config.json saying why -- so the
+; workspace database, the vault and the credential-store entry are found by
+; both names and by every future one.
+;
+!define LOBBOT_LEGACY_NAME "Lob Bot"
+!define LOBBOT_LEGACY_UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${LOBBOT_LEGACY_NAME}"
 
-  ; Nothing to sweep before the first install.
-  ${If} ${FileExists} "$INSTDIR\*.*"
+/*
+ * Stop everything running out of one directory. $9 is the directory.
+ *
+ * Factored out because it is now called twice -- once for where we are about to
+ * write, and once for where a previous name left an install running.
+ */
+!macro LobBotSweepDir
+  ${If} ${FileExists} "$9\*.*"
     InitPluginsDir
     File "/oname=${LOBBOT_SWEEP_DST}" "${LOBBOT_SWEEP_SRC}"
 
@@ -91,26 +133,26 @@
     ; directory cannot make the sweep kill the installer running it.
     System::Call 'kernel32::GetCurrentProcessId()i.r0'
 
-    DetailPrint "Stopping anything still running in $INSTDIR..."
+    DetailPrint "Stopping anything still running in $9..."
 
     ; The absolute path first: PATH is not something an installer should have
     ; opinions about. `$SYSDIR` is SysWOW64 in this 32-bit installer on 64-bit
     ; Windows, where the 32-bit PowerShell is perfectly able to enumerate and
     ; stop 64-bit processes -- CIM is not architecture-bound and neither is
     ; TerminateProcess.
-    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${LOBBOT_SWEEP_DST}" -Dir "$INSTDIR" -ExcludePid $0'
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${LOBBOT_SWEEP_DST}" -Dir "$9" -ExcludePid $0'
     Pop $1
 
     ; "error" means the executable could not be started at all, which happens on
     ; a machine where PowerShell has been moved or removed. Worth one more try
     ; through PATH before giving up on it.
     ${If} $1 == "error"
-      nsExec::ExecToLog 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${LOBBOT_SWEEP_DST}" -Dir "$INSTDIR" -ExcludePid $0'
+      nsExec::ExecToLog 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${LOBBOT_SWEEP_DST}" -Dir "$9" -ExcludePid $0'
       Pop $1
     ${EndIf}
 
     ${If} $1 == 0
-      DetailPrint "Nothing of ours is running."
+      DetailPrint "Nothing of ours is running there."
     ${Else}
       ; Said plainly, and not fatal. The install may well still succeed -- the
       ; surviving process might hold nothing this version replaces -- and
@@ -118,13 +160,83 @@
       ; fail, this line is directly above the file error in the same log and
       ; names the thing to close.
       DetailPrint "Could not confirm everything stopped (result: $1)."
-      DetailPrint "If a file cannot be written below, quit LOB -- including from the tray -- and run this installer again."
+      DetailPrint "If a file cannot be written below, quit ${PRODUCTNAME} -- including from the tray -- and run this installer again."
     ${EndIf}
   ${EndIf}
 !macroend
 
+/*
+ * Retire the install that is here under the old name.
+ *
+ * Its processes are stopped first -- that is what frees port 8787 and unlocks
+ * `better_sqlite3.node` -- and only then is its uninstaller run, silently, with
+ * `_?=` so that it runs in place and returns rather than copying itself to TEMP
+ * and detaching. Without `_?=` the uninstaller returns immediately and we would
+ * race it, which is how you get half a directory deleted underneath a fresh
+ * install.
+ *
+ * Every step is conditional and nothing here can fail the install:
+ * no legacy key, no legacy directory, or an uninstaller that refuses, and we
+ * carry on and install anyway. A second copy is a bad outcome; a failed install
+ * because we could not tidy up the first one is a worse one.
+ */
+!macro LobBotRetireLegacyInstall
+  ReadRegStr $R4 SHCTX "${LOBBOT_LEGACY_UNINSTKEY}" "InstallLocation"
+  ReadRegStr $R5 SHCTX "${LOBBOT_LEGACY_UNINSTKEY}" "UninstallString"
+
+  ; The template writes InstallLocation quoted -- `"$\"$INSTDIR$\""` -- so the
+  ; value read back begins and ends with a quote character. Used as a path
+  ; unchanged it matches nothing, and the whole macro below would silently do
+  ; nothing on exactly the machines it exists for.
+  StrCpy $R7 $R4 1
+  ${If} $R7 == '"'
+    StrCpy $R4 $R4 -1 1
+  ${EndIf}
+
+  ; The directory, even when the registry has lost it: this is where the old
+  ; name installed by default and where the daemon will be if anything is.
+  ${If} $R4 == ""
+    StrCpy $R4 "$LOCALAPPDATA\${LOBBOT_LEGACY_NAME}"
+  ${EndIf}
+
+  ${If} $R4 != "$INSTDIR"
+  ${AndIf} ${FileExists} "$R4\*.*"
+    DetailPrint "Found an older install under the name ${LOBBOT_LEGACY_NAME}."
+
+    ; Stop it before removing it. This is the step that frees the port.
+    StrCpy $9 "$R4"
+    !insertmacro LobBotSweepDir
+
+    ${If} $R5 != ""
+      DetailPrint "Removing it, so there is one ${PRODUCTNAME} and not two..."
+      ExecWait '$R5 /S _?=$R4' $R6
+      DetailPrint "Uninstaller returned $R6."
+    ${EndIf}
+
+    ; The uninstaller leaves its own executable behind by design when run with
+    ; `_?=`; the directory is only removable once that is gone.
+    Delete "$R4\uninstall.exe"
+    RMDir "$R4"
+
+    ; The shortcut is the part that makes a silent no-op update possible, so it
+    ; goes whether or not the uninstaller ran.
+    Delete "$SMPROGRAMS\${LOBBOT_LEGACY_NAME}.lnk"
+    Delete "$DESKTOP\${LOBBOT_LEGACY_NAME}.lnk"
+    DeleteRegKey SHCTX "${LOBBOT_LEGACY_UNINSTKEY}"
+  ${EndIf}
+!macroend
+
+!macro LobBotStopOurProcesses
+  ; Ask about the window first, in the product's own words.
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+
+  StrCpy $9 "$INSTDIR"
+  !insertmacro LobBotSweepDir
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro LobBotStopOurProcesses
+  !insertmacro LobBotRetireLegacyInstall
 !macroend
 
 ; The uninstaller has the identical gap: it removes $INSTDIR after checking only
