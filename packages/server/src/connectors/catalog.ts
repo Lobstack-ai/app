@@ -54,6 +54,17 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         secret: false,
         required: false,
       },
+      {
+        key: 'writes',
+        label: 'Allow writes',
+        placeholder: 'no',
+        secret: false,
+        required: false,
+        help:
+          'Left empty this connects read-only, same as GitLab and MongoDB below: no opening ' +
+          'issues, no pushing, no merging. Type yes to allow those. Reasonable to leave this on ' +
+          'no now that a bot can push from its own worktree and open the PR through M1 instead.',
+      },
     ],
     sampleTools: ['search_issues', 'get_issue', 'create_issue', 'list_pull_requests', 'get_file_contents'],
   },

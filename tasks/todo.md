@@ -10,25 +10,45 @@ software, and that you can let run because you can see and stop it.
 
 ## Where we actually are
 
+**Updated 2026-09-22 — Milestone 1 shipped (`f9910fd`, `377bfed`, this doc's own
+reconciliation).** The table below is the 2026-09-21 snapshot, kept for
+history; see "Where M1 leaves us" just under it for what is true today.
+
 What exists is a well-built multi-agent chat harness. Slack shape, four engines,
 15 connectors, an approval gate that is better thought through than anything
 comparable, cron routines whose tool allowlists are distilled only from calls
 that succeeded *with a human watching*, per-bot budget caps, crash-resume via
 `runtimeSessionId`.
 
-What does not exist is the layer that makes it a teammate rather than a chat app:
+What did not exist yet, as of 2026-09-21, was the layer that makes it a teammate
+rather than a chat app:
 
-| Gap | Detail |
-|---|---|
-| **No execution** | No shell, no sandbox, no container, no process spawn. Three of four engines physically cannot run a command. |
-| **No repo** | No clone, no checkout, no worktree, no git anywhere in the codebase. `workingDirectory` is an empty scratch dir at `dataDir/work`. |
-| **No feedback loop** | A bot can write a file and hope. It cannot run the tests, read the failure and try again. |
-| **Memory is a notepad** | `profileMd` plus append-only one-liners from `remember`. No retrieval, no codebase understanding. |
-| **Autonomy is cron-only** | Nothing can deliver an event. A bot cannot react to a failing CI run, a new issue, or a pushed commit. |
+| Gap (2026-09-21) | Detail | Status |
+|---|---|---|
+| **No execution** | No shell, no sandbox, no container, no process spawn. Three of four engines physically cannot run a command. | **Closed** — `shellTool.ts`, M1.3 |
+| **No repo** | No clone, no checkout, no worktree, no git anywhere in the codebase. `workingDirectory` is an empty scratch dir at `dataDir/work`. | **Closed** — `git.ts`, M1.1/M1.2 |
+| **No feedback loop** | A bot can write a file and hope. It cannot run the tests, read the failure and try again. | **Closed** — shell + worktree + rendered output, M1.3/M1.6 |
+| **Memory is a notepad** | `profileMd` plus append-only one-liners from `remember`. No retrieval, no codebase understanding. | Open — M2 |
+| **Autonomy is cron-only** | Nothing can deliver an event. A bot cannot react to a failing CI run, a new issue, or a pushed commit. | Open — M3 |
 
-Today's nearest thing to a coding teammate: a bot with the `github` connector
-that can triage issues, read files through the API, push a single file blind and
-open a PR — all untested, because there is nowhere to test.
+### Where M1 leaves us
+
+A bot can be given a repository (Repositories screen or `repo.add`), gets a
+private worktree per thread, runs shell commands in it with output rendered
+like a terminal — not JSON — and opens the PR through the `github` connector,
+which is read-only by default so the worktree-and-shell path is the one
+supported way to change a repo. Unattended runs cannot shell unless a routine's
+allowlist already names the exact command, distilled only from a call that
+succeeded with a human watching. None of that is a sandbox: a command reaches
+the network exactly as the signed-in user does, and the tool description says
+so. The remaining coding-teammate gaps are M2 (self-improvement / repo
+knowledge) and M3 (reacting to events instead of waiting to be messaged).
+
+Today's nearest thing to a coding teammate, as of 2026-09-21: a bot with the
+`github` connector that can triage issues, read files through the API, push a
+single file blind and open a PR — all untested, because there was nowhere to
+test. **As of M1, this is superseded**: a bot can clone a repo, branch, edit,
+run the real test suite, read a real failure, retry, and only then open the PR.
 
 ---
 
@@ -76,15 +96,18 @@ and every command it ran is in the thread with an approval card next to it.
 
 Everything below exists to make that one demo real.
 
-- [ ] **M1.1 — Repo binding.** A bot (or a channel) can be pointed at a git repo.
+- [x] **M1.1 — Repo binding.** A bot (or a channel) can be pointed at a git repo.
       Clone to `dataDir/repos/<slug>`. Credentials from the existing vault.
-- [ ] **M1.2 — Per-thread worktree.** `git worktree` per thread at
+      Shipped in `f9910fd` — `repo` table, `bot.repo_id`, token carried on the
+      clone URL and stripped straight back out with `remote set-url`.
+- [x] **M1.2 — Per-thread worktree.** `git worktree` per thread at
       `dataDir/repos/<slug>/wt/<threadId>`. A thread is already the unit of work;
       this makes two concurrent tasks impossible to collide. Reaped with the
-      thread.
-- [ ] **M1.3 — A first-class `shell` local tool.** Sixth entry in
+      thread. Shipped in `f9910fd`, verified with two threads genuinely
+      isolated in a real (not mocked) git repository.
+- [x] **M1.3 — A first-class `shell` local tool.** Sixth entry in
       `localTools.ts`, alongside `remember`/`ask_teammate`/`handoff_to_bot`/
-      `save_routine`/`ask_human`.
+      `save_routine`/`ask_human`. Shipped in `f9910fd`.
 
       **The gate is already built.** `ApprovalKind` includes `'shell'`
       (`core/src/domain.ts:376`) and `copilot.ts:245` already maps and renders a
@@ -92,28 +115,40 @@ Everything below exists to make that one demo real.
       one engine. A local `shell` tool makes it available on all four and needs
       no new approval UI.
 
-      Non-negotiable constraints, and these are the product:
+      Non-negotiable constraints, and these are the product — **all shipped
+      and covered by `shell.test.ts`**:
       - `cwd` **locked** to the thread's worktree — enforced, not requested.
       - Never `readOnly`, so `ask_on_write` (the default) always stops on it.
       - Under `unattended`, denied unless the routine's allowlist names it —
         which `distilRoutine` only grants for a command that already succeeded
         with a human watching.
-      - Timeout and output cap per call.
+      - Timeout and output cap per call, killed by process group so a
+        grandchild cannot outlive the timeout (see `tasks/lessons.md`).
       - Network policy per repo, defaulting to deny, reusing the `DomainPolicy`
         shape the browser package already has.
-- [ ] **M1.4 — Let shell do git for now.** No typed git tool in v1: the approval
+- [x] **M1.4 — Let shell do git for now.** No typed git tool in v1: the approval
       card showing `git push origin feat/x` is more legible than a `git` tool
-      with a `push` argument. Revisit if the cards get noisy.
-- [ ] **M1.5 — PR via the existing `github` connector.** `create_pull_request`
-      already works. Note that the github recipe has **no read-only flag** unlike
-      `gitlab` and `mongodb` — decide whether that stays true now that a bot can
-      also push from a worktree.
-- [ ] **M1.6 — Render command output well.** A failing test run is the most
+      with a `push` argument. Decided; revisit if the cards get noisy.
+- [x] **M1.5 — PR via the existing `github` connector.** `create_pull_request`
+      already works. The github recipe had **no read-only flag** unlike
+      `gitlab` and `mongodb` — resolved 2026-09-22: GitHub now takes the same
+      `writes` field (default read-only) and, since
+      `@modelcontextprotocol/server-github` has no read-only mode of its own,
+      the recipe restricts `spec.tools` to a hand-picked read-only allowlist
+      instead. A bot's own worktree-and-shell path is now the one write path to
+      a repo unless someone opts a connector back into writes explicitly.
+      See `packages/server/src/connectors/manager.ts` and its tests.
+- [x] **M1.6 — Render command output well.** A failing test run is the most
       important thing a bot will ever show a human. Collapsed by default,
       monospace, exit code visible, no truncation of the failure itself.
+      Shipped in `377bfed`, plus the Repositories screen and a repo picker on
+      the bot profile that M1.1–1.3 had left RPC-only.
 
 **Done when:** the demo above runs end to end on a real repo, unattended runs
 cannot shell without an explicit allowlist, and a worktree cannot be escaped.
+**All three hold as of `377bfed`** — 797 tests passing, `verify.mjs --quick`
+green. Milestone 1 is complete pending the still-open M5 (signing, a real
+stranger's install) that gates anyone outside this machine running the demo.
 
 ---
 
@@ -217,8 +252,11 @@ compatible as a company but not as a single next quarter.
 2. **Execution model.** Worktree + scoped shell on the host (proposed: simplest,
    fastest, and the approval gate carries it) versus Docker (stronger isolation,
    heavy dependency on a desktop app, and Hermes already does it).
-3. **Does the `github` connector stay write-enabled** once a bot can also push
-   from a worktree? Two write paths to the same repo is one more than needed.
+3. ~~**Does the `github` connector stay write-enabled** once a bot can also push
+   from a worktree? Two write paths to the same repo is one more than needed.~~
+   **Resolved 2026-09-22:** GitHub now defaults to read-only like GitLab and
+   MongoDB (see M1.5). Writes are opt-in per connector for whoever still wants
+   the API path (e.g. triaging issues without a bound repo at all).
 4. **Signing budget.** ~$300–500/yr for the two certificates, and it gates
    M5.3 — the only milestone that produces evidence.
 

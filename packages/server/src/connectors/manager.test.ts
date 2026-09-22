@@ -232,6 +232,13 @@ describe('the credential a connector collects reaches the server it runs', () =>
     vi.resetModules();
     const { connectorSpec } = await import('./manager.js');
 
+    const githubRO = connectorSpec('github', {}, { token: 'ghp_x' });
+    expect(githubRO?.tools).toBeDefined();
+    expect(githubRO?.tools).not.toContain('create_issue');
+    expect(githubRO?.tools).not.toContain('merge_pull_request');
+    expect(githubRO?.tools).not.toContain('push_files');
+    expect(githubRO?.tools).toContain('get_issue');
+    expect(githubRO?.tools).toContain('list_pull_requests');
     const gitlabRO = connectorSpec('gitlab', {}, { token: 'glpat_x' });
     expect(gitlabRO?.env?.GITLAB_READ_ONLY_MODE).toBe('true');
     const mongoRO = connectorSpec('mongodb', {}, { connectionString: 'mongodb://h/db' });
@@ -242,6 +249,7 @@ describe('the credential a connector collects reaches the server it runs', () =>
     // Anything that is not an affirmative stays read-only: a blank box, a "no",
     // and the answer somebody types when they mean no.
     for (const writes of ['', 'no', 'nope', 'false', '0']) {
+      expect(connectorSpec('github', { writes }, { token: 'ghp_x' })?.tools).toBeDefined();
       expect(connectorSpec('gitlab', { writes }, { token: 'glpat_x' })?.env?.GITLAB_READ_ONLY_MODE).toBe('true');
       expect(
         connectorSpec('mongodb', { writes }, { connectionString: 'mongodb://h/db' })?.env?.MDB_MCP_READ_ONLY,
@@ -249,6 +257,7 @@ describe('the credential a connector collects reaches the server it runs', () =>
     }
 
     for (const writes of ['yes', 'YES', 'y', 'true', '1']) {
+      expect(connectorSpec('github', { writes }, { token: 'ghp_x' })?.tools).toBeUndefined();
       expect(connectorSpec('gitlab', { writes }, { token: 'glpat_x' })?.env?.GITLAB_READ_ONLY_MODE).toBe('false');
       expect(
         connectorSpec('mongodb', { writes }, { connectionString: 'mongodb://h/db' })?.env?.MDB_MCP_READ_ONLY,
