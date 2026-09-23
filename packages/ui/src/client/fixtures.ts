@@ -19,6 +19,7 @@ import type {
   Repo,
   Routine,
   Run,
+  Skill,
   Step,
   Thread,
   ThreadView,
@@ -97,7 +98,7 @@ const bots: Bot[] = [
     ].join('\n'),
     modelPolicy: { primary: 'claude-sonnet-5', light: 'gpt-5.6-luna', heavy: 'claude-opus-5' },
     connectorIds: ['con_github', 'con_fs'],
-    skillIds: [],
+    skillIds: ['skl_dep_bump', 'skl_release_notes'],
     approvalPolicy: 'ask_on_write',
     budgetUsd: 40,
     repoId: null,
@@ -127,7 +128,7 @@ const bots: Bot[] = [
     ].join('\n'),
     modelPolicy: { primary: 'gpt-5.4', light: 'gpt-5.6-luna' },
     connectorIds: ['con_gmail'],
-    skillIds: [],
+    skillIds: ['skl_handover'],
     approvalPolicy: 'ask_on_write',
     budgetUsd: 25,
     repoId: null,
@@ -1324,6 +1325,109 @@ const routines: Routine[] = [
   },
 ];
 
+/*
+ * Three skills, because the Skills screen's whole argument is that a skill is
+ * a method rather than a credential — and that argument only lands when you can
+ * see one that arrived from a folder next to one the product wrote down itself
+ * after watching a thread go well.
+ */
+const skills: Skill[] = [
+  {
+    id: 'skl_release_notes',
+    workspaceId: 'default',
+    slug: 'release-notes',
+    title: 'Release notes',
+    description:
+      'Turn a range of merged pull requests into notes written for the reader, not the committer.',
+    body: [
+      '## When to use this',
+      '',
+      'A version is about to go out and someone has to say what changed.',
+      '',
+      '## How',
+      '',
+      '1. List the merges since the last tag, not the commits.',
+      '2. Drop anything the reader cannot observe — refactors, lockfile bumps, CI.',
+      '3. Group what is left by what it does for them, and lead with that.',
+      '4. Name the breaking changes first, in the imperative, with the migration.',
+      '',
+      'If a change cannot be described without naming a file, it is probably not',
+      'a release note.',
+    ].join('\n'),
+    version: '1.2.0',
+    author: 'Northwind',
+    license: 'MIT',
+    category: 'writing',
+    tags: ['changelog', 'releases'],
+    source: 'folder',
+    sourcePath: '~/code/northwind/.skills/release-notes',
+    sourceThreadId: null,
+    createdAt: iso(21 * DAY),
+    updatedAt: iso(6 * DAY),
+  },
+  {
+    id: 'skl_dep_bump',
+    workspaceId: 'default',
+    slug: 'dependency-bump',
+    title: 'Dependency bump',
+    description:
+      'Read a lockfile before believing a version bump, and say what the bump does not do.',
+    body: [
+      '## When to use this',
+      '',
+      'Someone asks for a package to be moved to a new major.',
+      '',
+      '## How',
+      '',
+      '1. Read the lockfile, not the manifest. The manifest is a wish.',
+      '2. Check whether a transitive range still pins the old major.',
+      '3. If it does, say so plainly and name the install that would resolve it.',
+      '4. Change nothing until the answer has been read back.',
+    ].join('\n'),
+    version: '0.4.0',
+    author: 'Northwind',
+    license: 'MIT',
+    category: 'code',
+    tags: ['dependencies', 'review'],
+    source: 'thread',
+    sourcePath: null,
+    sourceThreadId: 'thr_repo',
+    createdAt: iso(9 * DAY),
+    updatedAt: iso(9 * DAY),
+  },
+  {
+    id: 'skl_handover',
+    workspaceId: 'default',
+    slug: 'handover',
+    title: 'Handover',
+    description:
+      'Write the note that lets the next person start without asking you anything.',
+    body: [
+      '## When to use this',
+      '',
+      'A shift, a week, or a piece of work is ending and someone else picks it up.',
+      '',
+      '## How',
+      '',
+      '1. State what is true now, not what happened.',
+      '2. List what is waiting on somebody, and who.',
+      '3. Name the one thing most likely to go wrong next, and where to look.',
+      '',
+      'Nothing else. A handover that reads like a diary gets skimmed.',
+    ].join('\n'),
+    version: '2.0.1',
+    author: 'Northwind',
+    license: 'MIT',
+    category: 'writing',
+    tags: ['operations'],
+    source: 'paste',
+    sourcePath: null,
+    sourceThreadId: null,
+    createdAt: iso(34 * DAY),
+    updatedAt: iso(2 * DAY),
+  },
+];
+
 const presence: BotPresence[] = [
   {
     botId: 'bot_repo',
@@ -1529,6 +1633,8 @@ export class FixtureTransport implements Transport {
           return { ok: true };
         case 'connector.test':
           return this.#testConnector(String(p['connectorId']));
+        case 'skill.list':
+          return skills;
         case 'routine.list':
           return routines;
         case 'routine.create':
@@ -1635,7 +1741,7 @@ export class FixtureTransport implements Transport {
       channels,
       presence,
       connectors,
-      skills: [],
+      skills,
       routines,
       auth,
       models,
