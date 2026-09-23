@@ -14,10 +14,33 @@
   background: var(--bg);
 }
 
+/*
+ * One row: clip, text, microphone, send.
+ *
+ * ── WHY THIS STOPPED BEING FOUR ABSOLUTE BOXES ─────────────────────────
+ *
+ * The three buttons used to be positioned against the box's corners, with the
+ * textarea given 40px of left padding and 76px of right so the caret would not
+ * run underneath them. That works, and it means four elements each hold their
+ * own idea of where the row is: change the send button's size and the text
+ * starts overlapping it, change the type scale and the clip drifts off the
+ * line the placeholder sits on. It had already drifted — at a 52px box with
+ * everything pinned 8px off the bottom, the controls sat visibly below the one
+ * line of text they belong to.
+ *
+ * A flex row has one idea of where the row is. `flex-end` rather than
+ * `center`, because the composer grows: at one line every control is centred
+ * on the text, and at six the buttons stay at the bottom where a person's hand
+ * left them instead of floating to the middle of a paragraph.
+ */
 .composer__box {
   position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s-1);
   max-width: var(--measure);
   margin: 0 auto;
+  padding: var(--s-2);
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   background: var(--surface-raised);
@@ -56,10 +79,16 @@
  */
 .composer__input {
   display: block;
-  width: 100%;
-  min-height: 52px;
+  flex: 1;
+  min-width: 0;
+  /*
+   * 32px, the same as the buttons beside it: one line of text and one control
+   * are then the same height, and `align-items: flex-end` centres them on each
+   * other without either knowing the other's size.
+   */
+  min-height: 32px;
   max-height: 418px;
-  padding: var(--s-4) var(--s-12) var(--s-4) var(--s-4);
+  padding: 3px var(--s-2);
   border: none;
   background: none;
   color: var(--text);
@@ -81,9 +110,7 @@
 }
 
 .composer__send {
-  position: absolute;
-  right: var(--s-2);
-  bottom: var(--s-2);
+  flex: none;
   display: grid;
   place-items: center;
   width: 32px;
@@ -100,8 +127,24 @@
   color: var(--accent-ink);
 }
 
+/*
+ * Chrome, on hover.
+ *
+ * The mark this product is named after is a brushed metal head: a bright
+ * top-left highlight falling through silver into a dark underside. The send
+ * button is the one control that is pressed on purpose hundreds of times a
+ * day, so it is the one place worth spending that material — the gradient is
+ * sampled from the mark's own rim rather than invented, and the inset
+ * highlight is what makes it read as a lit surface instead of a painted one.
+ *
+ * Only on hover. At rest the button stays the accent colour, because a
+ * metallic fill sitting there permanently would compete with the thread.
+ */
 .composer__send:not(:disabled):hover {
-  background: var(--accent-hover);
+  background: linear-gradient(145deg, #f4f4f7 0%, #cfcfd8 34%, #93939e 70%, #6b6b76 100%);
+  color: #0a0a0b;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25), 0 2px 10px -2px rgba(0, 0, 0, 0.5);
 }
 
 /*
@@ -201,13 +244,14 @@
 
   .composer__input {
     font-size: 16px; /* iOS zooms the page for anything smaller. */
-    padding: var(--s-3) var(--s-12) var(--s-3) var(--s-3);
   }
 
   .composer__hint {
     display: none;
   }
 
+  .composer__attach,
+  .composer__mic,
   .composer__send {
     width: 36px;
     height: 36px;
@@ -315,13 +359,11 @@
 }
 
 .composer__attach {
-  position: absolute;
-  left: var(--s-2);
-  bottom: var(--s-2);
+  flex: none;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--r-full);
   color: var(--text-faint);
 }
@@ -335,12 +377,7 @@
   opacity: 0.4;
 }
 
-/* Room for the clip, so the caret does not start underneath it. */
-.composer__input {
-  padding-left: 40px;
-  /* And for the send button plus the microphone beside it on the right. */
-  padding-right: 76px;
-}
+/* The clip is a flex item now; nothing has to leave room for it. */
 
 /* ---------------------------------------------------------------- */
 /* Push to talk                                                      */
@@ -359,13 +396,11 @@
  * like Send, rather than a thing to attach.
  */
 .composer__mic {
-  position: absolute;
-  right: calc(var(--s-2) + 36px);
-  bottom: var(--s-2);
+  flex: none;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--r-full);
   color: var(--text-faint);
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);

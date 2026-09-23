@@ -411,6 +411,27 @@ export function Composer(): JSX.Element {
           void take(filesFrom(e.dataTransfer));
         }}
       >
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          className="attach__input"
+          accept="image/*,text/*,.md,.json,.yaml,.yml,.toml,.csv,.sql,.ts,.tsx,.js,.jsx,.py,.rs,.go,.rb,.java,.sh"
+          onChange={(e) => {
+            void take(Array.from(e.target.files ?? []));
+            // Cleared so picking the same file twice in a row fires again.
+            e.target.value = '';
+          }}
+        />
+        <button
+          type="button"
+          className="composer__attach"
+          aria-label="Attach a file"
+          disabled={Boolean(blocked) || attachments.length >= MAX_ATTACHMENTS_PER_MESSAGE}
+          onClick={() => fileInput.current?.click()}
+        >
+          <Paperclip size={16} />
+        </button>
         <textarea
           ref={ref}
           className="composer__input"
@@ -436,27 +457,6 @@ export function Composer(): JSX.Element {
           }}
           aria-label="Message"
         />
-        <input
-          ref={fileInput}
-          type="file"
-          multiple
-          className="attach__input"
-          accept="image/*,text/*,.md,.json,.yaml,.yml,.toml,.csv,.sql,.ts,.tsx,.js,.jsx,.py,.rs,.go,.rb,.java,.sh"
-          onChange={(e) => {
-            void take(Array.from(e.target.files ?? []));
-            // Cleared so picking the same file twice in a row fires again.
-            e.target.value = '';
-          }}
-        />
-        <button
-          type="button"
-          className="composer__attach"
-          aria-label="Attach a file"
-          disabled={Boolean(blocked) || attachments.length >= MAX_ATTACHMENTS_PER_MESSAGE}
-          onClick={() => fileInput.current?.click()}
-        >
-          <Paperclip size={16} />
-        </button>
         {/*
           Push to talk: held, not toggled.
           
