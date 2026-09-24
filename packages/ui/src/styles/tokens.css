@@ -112,7 +112,7 @@
   --warn: #d9a441;
   --warn-quiet: color-mix(in srgb, var(--warn) 13%, transparent);
   --warn-line: color-mix(in srgb, var(--warn) 32%, transparent);
-  --danger: #e84142;
+  --danger: #ff6b6b;
   --danger-quiet: color-mix(in srgb, var(--danger) 13%, transparent);
   --danger-line: color-mix(in srgb, var(--danger) 32%, transparent);
 
@@ -389,7 +389,7 @@
   --warn: #d9a441;
   --warn-quiet: color-mix(in srgb, var(--warn) 13%, transparent);
   --warn-line: color-mix(in srgb, var(--warn) 32%, transparent);
-  --danger: #e84142;
+  --danger: #ff6b6b;
   --danger-quiet: color-mix(in srgb, var(--danger) 13%, transparent);
   --danger-line: color-mix(in srgb, var(--danger) 32%, transparent);
 

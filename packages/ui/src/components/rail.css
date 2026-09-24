@@ -55,7 +55,9 @@
 .rail-head__key {
   flex: none;
   margin-left: auto;
-  opacity: 0.8;
+  /* Not opacity. --text-faint at 0.8 over --surface-sunken composites to
+     #717177, which is 4.15:1 — under AA for an 11px label. The key is meant to
+     be quiet, not unreadable, and --text-faint is already the quiet token. */
 }
 
 /* Connection trouble is the one thing allowed to interrupt the rail. */
