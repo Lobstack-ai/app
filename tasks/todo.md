@@ -163,14 +163,26 @@ the allowlist.
 - [x] **M2.1 — `distilSkill`.** Same mechanism, different output: a thread
       becomes a `SKILL.md` the bot loads on future turns. Skills parsing and
       prompt-folding already exist (`composeSystemPrompt`).
-- [ ] **M2.2 — Suggest it.** After a run that took many steps and succeeded,
+- [x] **M2.2 — Suggest it.** After a run that took many steps and succeeded,
       offer "save this as a skill" in the thread. The user edits the markdown
       before it is saved — it stays a document a person can read, which is the
       reason `profileMd` is markdown and "deliberately not a hidden vector
       store."
+      Shipped in `e850362`: `shouldSuggestSkill` in
+      `packages/core/src/skill-hint.ts` holds the gate at four distinct tool
+      steps, the card renders from `Thread.tsx`, and `thread.dismissSkillHint`
+      and `skill.saveFromThread` are live RPC methods. One clause of the item
+      above did not land, and is M2.4 rather than a tick: the person names the
+      skill in the card, and the distilled body is stored unedited.
 - [ ] **M2.3 — Repo knowledge.** A per-repo `knowledge.md` a bot appends to when
       it learns something durable about the codebase (how to run the tests, where
       the migrations live). Still a file a human can read and correct.
+- [ ] **M2.4 — Edit a skill's body in place.** The Skills screen renders
+      `skill.body` as a read-only `<pre>`, and the only way to change one is to
+      copy the SKILL.md out, edit it, and paste it back so `upsert` replaces it
+      by slug. That round trip is what M2.2 meant by the user editing the
+      markdown, and the reason it matters is the same one: a memory nobody can
+      correct is a hidden vector store with extra steps.
 
 Explicitly **not** doing: embeddings, a vector store, RAG. The product's memory
 being legible and editable is a differentiator, not a limitation.
