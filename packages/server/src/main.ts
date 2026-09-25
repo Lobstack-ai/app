@@ -25,7 +25,7 @@ import { WorkspaceManager } from './workspaces/manager.js';
  * `scripts/check-versions.mjs` now fails CI when it disagrees with the
  * workspace version.
  */
-const DAEMON_VERSION = '0.4.10';
+const DAEMON_VERSION = '0.4.11';
 
 /**
  * The daemon.

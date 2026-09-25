@@ -78,6 +78,23 @@ const SQUIRCLE_N = 5;
 /** Mask and downsample at this multiple, then resize down. */
 const SUPERSAMPLE = 4;
 
+/**
+ * Where the old mark sits inside each installer master, measured from the art.
+ *
+ * The masters are designed files -- the typography, the spacing and the dark
+ * ground are somebody's layout and are still right. Only the glyph is wrong. So
+ * these boxes name the glyph, the ground behind it is rebuilt from the same rows,
+ * and the bot is fitted into the hole. Redrawing the whole panel to change one
+ * symbol would throw away the part that was correct.
+ */
+const INSTALLER = {
+  sidebar: { master: 'sidebar@4x.png', out: 'sidebar.bmp', w: 164, h: 314, mark: { x: 182, y: 218, w: 293, h: 324 } },
+  header: { master: 'header@4x.png', out: 'header.bmp', w: 150, h: 57, mark: { x: 43, y: 66, w: 96, h: 107 } },
+};
+
+/** Luminance above which a pixel is artwork rather than ground. */
+const INK_THRESHOLD = 90;
+
 const c = {
   dim: (s) => `\u001b[2m${s}\u001b[0m`,
   ok: (s) => `\u001b[32m${s}\u001b[0m`,
@@ -157,6 +174,127 @@ async function tileAt(size, box) {
     .toBuffer();
 }
 
+/**
+ * A 24-bit uncompressed Windows BMP, bottom-up.
+ *
+ * sharp writes png, jpeg, webp, avif, tiff and gif -- not bmp, and NSIS reads
+ * nothing else for its header and sidebar panels. It is a 14-byte file header, a
+ * 40-byte info header and then BGR rows from the bottom up, each padded to a
+ * multiple of four bytes. No alpha: NSIS renders an alpha channel as black, which
+ * is the usual way these panels come out looking broken.
+ *
+ * Hand-written for the same reason `buildIco` below is: one small encoder beats a
+ * dependency whose whole job is thirty lines of header.
+ */
+function buildBmp(width, height, rgb) {
+  const rowBytes = width * 3;
+  const padding = (4 - (rowBytes % 4)) % 4;
+  const stride = rowBytes + padding;
+  const pixels = Buffer.alloc(stride * height);
+
+  for (let y = 0; y < height; y++) {
+    /* Bottom-up: the first row in the file is the LAST row of the image. */
+    const src = (height - 1 - y) * width * 3;
+    const dst = y * stride;
+    for (let x = 0; x < width; x++) {
+      pixels[dst + x * 3] = rgb[src + x * 3 + 2]; // B
+      pixels[dst + x * 3 + 1] = rgb[src + x * 3 + 1]; // G
+      pixels[dst + x * 3 + 2] = rgb[src + x * 3]; // R
+    }
+  }
+
+  const fileHeader = Buffer.alloc(14);
+  fileHeader.write('BM', 0, 'ascii');
+  fileHeader.writeUInt32LE(14 + 40 + pixels.length, 2);
+  fileHeader.writeUInt32LE(14 + 40, 10);
+
+  const infoHeader = Buffer.alloc(40);
+  infoHeader.writeUInt32LE(40, 0);
+  infoHeader.writeInt32LE(width, 4);
+  infoHeader.writeInt32LE(height, 8);
+  infoHeader.writeUInt16LE(1, 12); // planes
+  infoHeader.writeUInt16LE(24, 14); // bits per pixel
+  infoHeader.writeUInt32LE(pixels.length, 20);
+  infoHeader.writeInt32LE(2835, 24); // 72 dpi, in pixels per metre
+  infoHeader.writeInt32LE(2835, 28);
+
+  return Buffer.concat([fileHeader, infoHeader, pixels]);
+}
+
+/**
+ * Replace the mark in an installer master and write the BMP NSIS reads.
+ *
+ * ── WHY THE GROUND IS REBUILT PER ROW ───────────────────────────────────────
+ *
+ * The panel is a vertical gradient, so painting the hole a flat black leaves a
+ * visible rectangle exactly where the eye already is. Each row of the hole is
+ * filled with the median of that row's OWN ground pixels -- the columns outside
+ * the artwork, in the same row -- which reproduces the gradient exactly and
+ * leaves nothing to seam against.
+ */
+async function installerPanel(kind) {
+  const spec = INSTALLER[kind];
+  const dir = join(ROOT, 'apps/desktop/src-tauri/installer');
+  const { data, info } = await sharp(join(dir, 'src', spec.master))
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const { width: W, height: H } = info;
+
+  for (let y = spec.mark.y; y < spec.mark.y + spec.mark.h; y++) {
+    /* The ground for this row: every pixel dark enough not to be artwork. */
+    const ground = [];
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 3;
+      const lum = (data[i] * 299 + data[i + 1] * 587 + data[i + 2] * 114) / 1000;
+      if (lum <= INK_THRESHOLD) ground.push([data[i], data[i + 1], data[i + 2]]);
+    }
+    if (ground.length === 0) continue;
+    ground.sort((a, b) => a[0] + a[1] + a[2] - (b[0] + b[1] + b[2]));
+    const [r, g, b] = ground[Math.floor(ground.length / 2)];
+    for (let x = spec.mark.x; x < spec.mark.x + spec.mark.w; x++) {
+      const i = (y * W + x) * 3;
+      data[i] = r;
+      data[i + 1] = g;
+      data[i + 2] = b;
+    }
+  }
+
+  /* The bot, fitted into the hole the old glyph left. `contain` rather than
+     `cover`: the head is near-square and the old mark was portrait, so cropping
+     to fill would cut the antenna off. */
+  const bot = await sharp(MARK)
+    .trim()
+    .resize(spec.mark.w, spec.mark.h, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .png()
+    .toBuffer();
+
+  /*
+   * TWO PASSES, and it has to be two.
+   *
+   * sharp's pipeline order is fixed and is not the order you chain in: resize
+   * runs BEFORE composite. Chaining `.composite(...).resize(...)` therefore
+   * shrinks the panel first and then tries to paste a 293×324 mark onto a
+   * 164×314 canvas, which fails with "Image to composite must have same
+   * dimensions or smaller" -- an error that reads like the mark is too big when
+   * the real cause is that the background got small first.
+   */
+  const composed = await sharp(data, { raw: { width: W, height: H, channels: 3 } })
+    .composite([{ input: bot, left: spec.mark.x, top: spec.mark.y }])
+    .png()
+    .toBuffer();
+
+  const scaled = await sharp(composed)
+    .resize(spec.w, spec.h, { kernel: 'lanczos3' })
+    .removeAlpha()
+    .raw()
+    .toBuffer();
+
+  const bmp = buildBmp(spec.w, spec.h, scaled);
+  writeFileSync(join(dir, spec.out), bmp);
+  return { name: spec.out, size: `${spec.w}×${spec.h}`, bytes: bmp.length };
+}
+
 async function main() {
   console.log(`\n  ${c.dim('sources')}  icons/source/app-tile.png, icons/source/mark.png\n`);
 
@@ -218,6 +356,59 @@ async function main() {
     console.log(
       `  ${c.ok('✓')} ${`brand/lobbot-mark-${size}.png`.padEnd(16)} ${size}×${size}  ${c.dim(bytes(buf.length))}`,
     );
+  }
+
+  /*
+   * ── THE macOS MENU BAR, WHICH WAS A SOLID BLACK SQUARE ────────────────────
+   *
+   * `tauri.conf.json` pointed its tray at `icons/32x32.png` with
+   * `iconAsTemplate: true`. A template image is painted entirely in the menu
+   * bar's text colour using only its ALPHA -- colour is discarded. That file is
+   * the filled tile: 97% of its pixels are opaque. So macOS drew a solid black
+   * rounded square, every time, and had done since the tray was added.
+   *
+   * A template needs a glyph, not a photograph, so the chrome render is reduced
+   * to one: inside the head's silhouette, the bright structure (cranium, ear
+   * cans, antenna, the glowing eyes) becomes opaque and the dark visor becomes
+   * transparent. What survives at 32px is a head with a visor band and two eyes,
+   * which is the mark's actual shape rather than its rendering.
+   *
+   * Emitted at 1x and 2x because the menu bar is Retina on every Mac that can
+   * run this, and a 32px asset scaled to 44 is the mush this pipeline exists to
+   * prevent.
+   */
+  const TEMPLATE_INK = 135;
+  const markRaw = await sharp(MARK).trim().ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data: md, info: mi } = markRaw;
+  const glyph = Buffer.alloc(mi.width * mi.height * 4);
+  for (let i = 0; i < mi.width * mi.height; i++) {
+    const a = md[i * 4 + 3];
+    const lum = (md[i * 4] * 299 + md[i * 4 + 1] * 587 + md[i * 4 + 2] * 114) / 1000;
+    /* Black ink; the alpha carries the shape, which is all a template uses. */
+    glyph[i * 4 + 3] = a > 110 && lum >= TEMPLATE_INK ? 255 : 0;
+  }
+  for (const [name, size] of [['trayTemplate.png', 32], ['trayTemplate@2x.png', 64]]) {
+    const buf = await sharp(glyph, { raw: { width: mi.width, height: mi.height, channels: 4 } })
+      .trim()
+      .resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .png({ compressionLevel: 9 })
+      .toBuffer();
+    writeFileSync(join(ICONS, name), buf);
+    console.log(`  ${c.ok('✓')} ${name.padEnd(16)} ${size}×${size}  ${c.dim(bytes(buf.length))}`);
+  }
+
+  /*
+   * ── THE WINDOWS INSTALLER, WHICH STILL SHOWED THE OLD COMPANY MARK ────────
+   *
+   * These two were the only derived assets this pipeline did not cover, and they
+   * are the only two that were still wrong: both panels carried the folded
+   * Lobstack "L" months after the product got its own mark, because regenerating
+   * them was a manual export documented in a README rather than a step here.
+   * That is the whole reason they rotted, so they are steps here now.
+   */
+  for (const kind of Object.keys(INSTALLER)) {
+    const r = await installerPanel(kind);
+    console.log(`  ${c.ok('✓')} ${`installer/${r.name}`.padEnd(16)} ${r.size}  ${c.dim(bytes(r.bytes))}`);
   }
 
   console.log('');

@@ -21,14 +21,34 @@ carries an alpha channel. `file sidebar.bmp` should say:
 The dimensions are equally fixed: NSIS does not scale. A larger image is
 cropped, a smaller one leaves the panel's background showing through.
 
+## Regenerating them
+
+    node scripts/gen-app-icons.mjs
+
+That rebuilds both BMPs along with every other derived icon, and it is the only
+supported way. **Do not export them by hand.** These two were the only assets the
+pipeline did not cover, and they were the only two still carrying the pre-rebrand
+mark — an export that lives in a document is an export that stops happening.
+
+The script keeps this design intact and replaces only the glyph: the mark's box is
+measured from the master, the ground behind it is rebuilt row by row from that
+row's own pixels so the vertical gradient is reproduced exactly, and the bot is
+fitted into the hole. The typography, spacing and hairline below are untouched
+because they were never wrong.
+
 ## The design
 
 Dark, because the app is, and because the wizard's own panel is white — the
 strip is the only place the brand gets to speak.
 
-- The mark is `packages/ui/public/brand/lobstack-mark-light-128.png`, used as
-  published rather than redrawn, sitting in a soft pool of light so it reads as
-  placed rather than pasted.
+- The mark is the bot, from `../icons/source/mark.png`, sitting in a soft pool of
+  light so it reads as placed rather than pasted.
+
+  It used to name `packages/ui/public/brand/lobstack-mark-light-128.png` — the
+  folded company "L" — and that file was deleted when the product got its own
+  mark. So this document described a pipeline whose source no longer existed,
+  while both panels went on shipping the old glyph for months. That is the whole
+  reason the step is automated now rather than described.
 - **LOB BOT** leads and *BY LOBSTACK* follows: the title bar already says "Lob
   Bot Setup", so the panel answers the question that one does not.
 - Type is Geist, the product typeface, letter-spaced by hand — there is no

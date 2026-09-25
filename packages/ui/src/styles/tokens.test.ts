@@ -59,7 +59,20 @@ const LOBSTACK = {
     '--border-strong': '#3a3a41',
     '--text': '#f4f4f5',
     '--text-muted': '#a1a1aa',
-    '--danger': '#e84142',
+    /*
+     * NOT the brand red, and deliberately so.
+     *
+     * Lobstack's red is #e84142 and the light theme below still uses its dark
+     * variant. On the dark theme's approval card (#1b1b1f) #e84142 measures
+     * 4.31:1 — under AA for the colour of Deny and of the deletion side of a
+     * diff, which are the two places on screen where being certain what you are
+     * looking at matters most. #ff6b6b is 6.19:1 there.
+     *
+     * This test is the brand guard, so the exception is recorded here rather
+     * than the guard being loosened: an accidental drift in either theme still
+     * fails, and the one intentional departure says why it exists.
+     */
+    '--danger': '#ff6b6b',
     '--warn': '#d9a441',
   },
   light: {

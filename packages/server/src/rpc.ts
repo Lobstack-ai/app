@@ -740,7 +740,28 @@ export const handlers: HandlerMap = {
     const path = p.path.trim();
     if (!path) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'No folder was chosen.');
 
-    const remote = await git(['remote', 'get-url', 'origin'], { cwd: path });
+    /*
+     * `config --get remote.origin.url`, NOT `remote get-url origin`.
+     *
+     * They disagree, and the difference is somebody else's machine. `git remote
+     * get-url` applies the caller's `url.<base>.insteadOf` rewrites before it
+     * answers; `git config --get` returns what the repository actually stores.
+     *
+     * So on a machine carrying the common rule
+     *
+     *     url.git@github.com:.insteadOf https://github.com/
+     *
+     * -- which people set to force every fetch through SSH keys -- a perfectly
+     * ordinary https clone reports itself as `git@github.com:...` and this guard
+     * REFUSES it. The mirror-image rule does the opposite and lets an ssh clone
+     * through. Either way the verdict depends on the user's git config rather
+     * than on the repository, and the URL recorded afterwards is a rewritten one
+     * that means nothing on any other machine.
+     *
+     * The repository's own answer does not vary by machine, so that is the one
+     * both the check and the stored value use.
+     */
+    const remote = await git(['config', '--get', 'remote.origin.url'], { cwd: path });
     if (!remote.ok) {
       throw new ProtocolError(
         ErrorCodes.BAD_REQUEST,
