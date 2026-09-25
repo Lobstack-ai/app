@@ -26,6 +26,7 @@
     "check:versions": "node scripts/check-versions.mjs",
     "set:version": "node scripts/set-version.mjs",
     "flows": "node scripts/record-flows.mjs",
+    "film": "node scripts/record-film.mjs",
     "win:web": "powershell -ExecutionPolicy Bypass -File scripts/windows/run-web.ps1",
     "win:app": "powershell -ExecutionPolicy Bypass -File scripts/windows/run-app.ps1",
     "win:build": "powershell -ExecutionPolicy Bypass -File scripts/windows/build-app.ps1",
