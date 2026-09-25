@@ -1,4 +1,11 @@
-import { botTemplate, DEFAULT_MODEL_POLICY, SEED_TEMPLATE_IDS } from '@harness/core';
+import {
+  botTemplate,
+  DEFAULT_MODEL_POLICY,
+  parseSkillFile,
+  SEED_SKILL_SLUGS,
+  SEED_TEMPLATE_IDS,
+  starterSkill,
+} from '@harness/core';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import { log } from './logger.js';
@@ -22,6 +29,14 @@ import { log } from './logger.js';
  *
  * They start with no connectors, so nothing here can reach outside the machine
  * until the user attaches one.
+ *
+ * AND WHY THERE IS NO LIST OF SKILLS EITHER
+ *
+ * The same rule, for the same reason. `STARTER_SKILLS` in `@harness/core` holds
+ * the SKILL.md files and `SEED_SKILL_SLUGS` says which of them a new workspace
+ * installs; this file resolves them and stores them, and declares nothing.
+ * They are installed and left unbound -- see the note above `STARTER_SKILLS`
+ * for why binding four skills to three bots is a cost nobody asked for.
  */
 
 export function seedIfEmpty(store: Store, bus: EventBus): boolean {
@@ -52,6 +67,41 @@ export function seedIfEmpty(store: Store, bus: EventBus): boolean {
       memberBotIds: all.map((b) => b.id),
     });
 
+    /*
+     * The starter skills go in through the same parser a paste does.
+     *
+     * `parseSkillFile` is the one reader of the format, so a starter skill and a
+     * pasted one cannot end up differing in what got kept -- and if these four
+     * parse to the wrong slug, so does everything a user pastes.
+     *
+     * `upsert` keys on slug, not on id, and this runs only on a workspace with no
+     * bots in it, so there is nothing here to collide with. Nothing is bound: no
+     * `skillIds` is passed to any bot above, and a bound skill is prompt content
+     * billed on every turn until somebody unbinds it.
+     */
+    for (const slug of SEED_SKILL_SLUGS) {
+      // Throw rather than skip, exactly as above: a slug with no file is a
+      // mistake in core, and a workspace quietly starting with three skills
+      // instead of four is the kind of thing nobody notices for a release.
+      const starter = starterSkill(slug);
+      if (!starter) throw new Error(`starter skill not found: ${slug}`);
+
+      const parsed = parseSkillFile(starter.file, slug);
+      store.skills.upsert({
+        slug: parsed.slug,
+        title: parsed.title,
+        description: parsed.description,
+        body: parsed.body,
+        version: parsed.version,
+        author: parsed.author,
+        license: parsed.license,
+        category: parsed.category,
+        tags: parsed.tags,
+        source: 'starter',
+        sourcePath: null,
+      });
+    }
+
     store.workspace.update({
       knowledgeMd: [
         '# Workspace knowledge',
@@ -67,8 +117,14 @@ export function seedIfEmpty(store: Store, bus: EventBus): boolean {
   });
 
   for (const bot of store.bots.list()) bus.emit('bot.updated', { bot });
+  // The same event `skill.add` emits, for the same reason: a client already
+  // holding a bootstrap learns about these without being told to reload.
+  for (const skill of store.skills.list()) bus.emit('skill.updated', { skill });
   bus.emit('presence.updated', { presence: store.presence() });
-  log().info('seed', 'created starter bots and #general', { bots: SEED_TEMPLATE_IDS.length });
+  log().info('seed', 'created starter bots, skills and #general', {
+    bots: SEED_TEMPLATE_IDS.length,
+    skills: SEED_SKILL_SLUGS.length,
+  });
   return true;
 }
 

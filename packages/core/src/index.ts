@@ -5,5 +5,6 @@ export * from './pricing.js';
 export * from './prompt.js';
 export * from './skills.js';
 export * from './skill-hint.js';
+export * from './skill-templates.js';
 export * from './templates.js';
 export * from './ids.js';

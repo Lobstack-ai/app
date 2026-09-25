@@ -237,7 +237,19 @@ export interface Skill {
   updatedAt: IsoDate;
 }
 
-export type SkillSource = 'paste' | 'folder' | 'thread';
+/**
+ * How a skill got here.
+ *
+ * `starter` is the set a fresh workspace installs from `STARTER_SKILLS`, and it
+ * is a fourth value rather than a reuse of `paste` because the Skills screen
+ * prints this on every row. Labelling something the user never pasted as
+ * "pasted" is a small lie on a screen whose whole job is provenance -- telling a
+ * method somebody brought with them from one the product supplied. The column is
+ * `TEXT`, so no migration: `rows.ts` validates against this list and falls back
+ * to `paste`, which means an older client reading a newer row prints "pasted"
+ * rather than breaking.
+ */
+export type SkillSource = 'paste' | 'folder' | 'thread' | 'starter';
 
 /* ------------------------------------------------------------------ */
 /* Channels, threads, messages                                         */

@@ -85,7 +85,9 @@ function SkillRow({ skill }: { skill: Skill }): JSX.Element {
             ? 'from a folder'
             : skill.source === 'thread'
               ? 'distilled from a thread'
-              : 'pasted'}
+              : skill.source === 'starter'
+                ? 'shipped with the app'
+                : 'pasted'}
           {skill.version ? ` · v${skill.version}` : ''}
           {users.length > 0
             ? ` · ${users.length === 1 ? '1 bot' : `${users.length} bots`}`

@@ -759,7 +759,7 @@ export function fromApproval(a: Approval): ApprovalRow {
 /* Connector                                                           */
 /* ------------------------------------------------------------------ */
 
-const SKILL_SOURCES: readonly SkillSource[] = ['paste', 'folder', 'thread'];
+const SKILL_SOURCES: readonly SkillSource[] = ['paste', 'folder', 'thread', 'starter'];
 
 export interface RepoRow {
   id: string;

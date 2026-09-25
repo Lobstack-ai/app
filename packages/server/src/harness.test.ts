@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { createMockRuntime } from '@harness/runtime';
 import { read as readAttachment } from './attachments.js';
 import { openStore, type Store } from '@harness/store';
-import type { AgentRuntime, Approval, EventName, Id, Run } from '@harness/core';
+import type { AgentRuntime, Approval, EventName, Id, Run, Skill } from '@harness/core';
+import { SEED_SKILL_SLUGS } from '@harness/core';
 import { EventBus } from './bus.js';
 import { ConnectorManager } from './connectors/manager.js';
 import { Dispatcher, resolveMentions } from './dispatch.js';
@@ -182,6 +183,77 @@ describe('bootstrap', () => {
     expect(productName.length).toBeGreaterThan(0);
     expect(seeded).not.toContain(productName);
     expect(seeded).not.toContain(h.deps.config.product.shortName);
+  });
+});
+
+/*
+ * The Skills screen shipped empty on first run while Connectors shipped a
+ * fifteen-entry catalogue, which made the one surface whose argument is "a skill
+ * is a method, not a credential" the one surface with nothing on it to read.
+ *
+ * These assert the shape of the fix rather than its contents -- what is in each
+ * file is `core`'s business and `skill-templates.test.ts` checks it. What the
+ * daemon owes is that they arrive, that they arrive through the real parser, and
+ * above all that they arrive attached to nobody.
+ */
+describe('the skills a fresh workspace starts with', () => {
+  it('installs the starter set, through the same parser a paste uses', async () => {
+    const boot = await h.call<{ skills: Skill[] }>('system.bootstrap');
+    expect(boot.skills.map((s) => s.slug).sort()).toEqual([...SEED_SKILL_SLUGS].sort());
+
+    for (const skill of boot.skills) {
+      expect(skill.source, skill.slug).toBe('starter');
+      // The description is the line the model matches on, and the body is the
+      // procedure. A parser that dropped either would leave a row that looks
+      // installed and does nothing, which is how this would fail quietly.
+      expect(skill.description.trim(), skill.slug).not.toBe('');
+      expect(skill.body.trim(), skill.slug).not.toBe('');
+      expect(skill.body, skill.slug).not.toContain('description:');
+      expect(skill.title, skill.slug).not.toBe(skill.slug);
+    }
+  });
+
+  it('binds none of them to any bot', () => {
+    /*
+     * The one that matters. A bound skill is folded into that bot's system
+     * prompt on every turn for as long as it stays bound, so four skills bound
+     * to three seeded bots would be twelve insertions per turn of a cost the
+     * user never agreed to. Installed is free; bound is billed.
+     */
+    for (const bot of h.store.bots.list()) expect(bot.skillIds, bot.name).toEqual([]);
+  });
+
+  it('announces each one, so a client already connected sees them', () => {
+    // `seedIfEmpty` runs inside `makeHarness`, and a first-run workspace is
+    // created under a client that is already holding a socket.
+    const announced = h.events
+      .filter((e) => e.event === 'skill.updated')
+      .map((e) => (e.data as { skill: Skill }).skill.slug);
+    expect(announced.sort()).toEqual([...SEED_SKILL_SLUGS].sort());
+  });
+
+  it('keeps the product name out of them, exactly as with the bots', () => {
+    // Same rule, and easier to break here: these are prose, and prose is where
+    // somebody writes the product's name without noticing.
+    const text = h.store.skills
+      .list()
+      .map((s) => `${s.title} ${s.description} ${s.body} ${s.author} ${s.license}`)
+      .join(' ');
+    expect(text).not.toContain(h.deps.config.product.displayName);
+    expect(text).not.toContain(h.deps.config.product.shortName);
+  });
+
+  it('does not reinstall them over a workspace that has already started', () => {
+    /*
+     * `seedIfEmpty` guards on a bot existing, so a second call is a no-op --
+     * which is what keeps a user who removed a starter skill from finding it
+     * back after a restart. Removal is a decision, and re-seeding would quietly
+     * overrule it.
+     */
+    const before = h.store.skills.list().map((s) => s.id);
+    h.store.skills.remove(before[0]!);
+    expect(seedIfEmpty(h.store, h.bus)).toBe(false);
+    expect(h.store.skills.list()).toHaveLength(before.length - 1);
   });
 });
 
