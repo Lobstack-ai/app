@@ -49,6 +49,33 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Every installer and updater lesson in tasks/lessons.md is encoded as a
+      # check in this phase, and until now not one of them ran anywhere except
+      # on a laptop where somebody remembered to type `pnpm verify`. They are
+      # the checks that cannot be written as unit tests, because what they
+      # assert is an agreement between files that no single package imports:
+      # that the NSIS hook stops processes by image path rather than by name,
+      # that the updater plugin is registered only when its mandatory config is
+      # there, that the window stops the daemon BETWEEN download and install.
+      # Every one of those has already shipped broken once.
+      #
+      # It runs here, ahead of the browser download, because it reads committed
+      # files and nothing else — no Rust toolchain, no Windows box, no makensis,
+      # no daemon — so it takes about half a second and it is the cheapest
+      # failure in the job. No reason to spend four minutes on Chromium first to
+      # find out the installer contradicts itself.
+      #
+      # Only this phase. The others are either already here or cannot be here:
+      # P0 is `pnpm spike`, which is the last step of this job; P1, P2 and P4 are
+      # the package test suites `pnpm test` already runs, and re-running them
+      # under verify buys a second opinion on nothing at twice the minutes; P3
+      # and PKG both boot a daemon and bind a port — PKG first downloads a Node
+      # runtime and bundles a 140MB payload — and a check that owns a port is a
+      # check that goes flaky the first time a runner is slow. The container
+      # half of P3 is what the `docker` job below covers properly.
+      - name: Installer and updater invariants
+        run: node scripts/verify.mjs --phase=shell
+
       # The browser package's tests drive a real page, so they need a real
       # browser. This used to install apt's chromium and point Playwright at it
       # with PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH — which Playwright does not
