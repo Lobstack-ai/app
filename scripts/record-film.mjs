@@ -324,29 +324,38 @@ async function main() {
     'the routine that was just created — it is not in the list',
   );
 
-  /* A skill, installed the way a person installs one: paste the SKILL.md. An
-     empty Skills screen is a true screen and a poor shot, and the fix is to put
-     something real in it rather than to film the empty state and caption it
-     generously. */
+  /* A skill, installed the way a person installs one: paste the SKILL.md.
+     Filming the act rather than the shelf, because pasting text is the whole
+     difference between a skill and a connector and it is the one thing a
+     screenshot of a populated list cannot show.
+
+     The slug matters. `store.skills.upsert` keys on slug, and a fresh workspace
+     now seeds four starter skills -- so pasting `release-notes`, which this used
+     to do, silently REPLACED a seeded row instead of adding one. The list length
+     never changed, the assertion below still passed, and the shot would have been
+     an install that installed nothing. Paste something the starter set does not
+     contain, and check the count moved. */
   await nav('Skills');
+  const before = await page.locator('.skill').count();
   const paste = page.locator('textarea').first();
   await expect(paste, 'the SKILL.md paste box');
   await paste.fill(
     [
       '---',
-      'name: release-notes',
-      'description: "Turn a range of merged pull requests into release notes."',
+      'name: flaky-test',
+      'description: "Decide whether a test that fails sometimes is the test or the code."',
       '---',
       '',
-      '# Release notes',
+      '# A test that fails sometimes',
       '',
-      'Given a tag range, read the merged pull requests in it and write the notes.',
+      'Given a test that has failed on unrelated changes, find out which it is.',
       '',
-      '1. List the merges between the two tags, newest first.',
-      '2. Group them: fixes, features, breaking changes. Drop anything internal.',
-      '3. One line each, in the past tense, naming what changed for a reader who',
-      '   does not know the codebase.',
-      '4. Say plainly if a group is empty rather than inventing an entry for it.',
+      '1. Re-run it alone, then with the suite. A failure only in the suite is',
+      '   shared state, not the assertion.',
+      '2. Look for a real clock, a real port, a real network call, or an order the',
+      '   test did not set.',
+      '3. Name the shared thing. A retry is not a diagnosis.',
+      '4. Say plainly when it is the code and the test was right to be suspicious.',
     ].join('\n'),
   );
   await settle(400);
@@ -354,7 +363,13 @@ async function main() {
   await expect(addSkill, 'the Add skill button');
   await addSkill.click();
   await settle(1800);
-  await expect(page.getByText(/release-notes/).first(), 'the skill that was just installed');
+  await expect(page.getByText(/flaky-test/).first(), 'the skill that was just installed');
+  if ((await page.locator('.skill').count()) <= before) {
+    throw new Error(
+      'the pasted skill replaced an existing row instead of adding one -- its slug ' +
+        'collides with a starter skill in STARTER_SKILLS',
+    );
+  }
 
   /* ── THE FILM STARTS HERE ─────────────────────────────────────────────── */
   await nav('Approvals');
