@@ -1419,6 +1419,31 @@ export class Orchestrator {
         return;
       }
 
+      /*
+       * A tool returned an image -- in practice, a bot took a screenshot.
+       *
+       * It goes into the thread as a downloadable file, so "what did my bot
+       * actually see" is answerable by looking rather than by reading its
+       * description of it. `publishArtifact` applies the same per-run cap and
+       * the same (messageId, sha256) dedup as `post_file`, so a bot that shoots
+       * the same unchanged page five times posts one chip.
+       *
+       * Failures are swallowed on purpose. A screenshot that could not be
+       * saved is not worth ending a run over -- the model already has the
+       * image, which is the part the work depends on.
+       */
+      case 'tool_image': {
+        void this.publishArtifact({
+          runId: active.runId,
+          messageId: active.messageId,
+          name: `${event.tool}.${event.mediaType === 'image/jpeg' ? 'jpg' : 'png'}`,
+          title: `${event.server}/${event.tool}`,
+          mediaType: event.mediaType,
+          data: Buffer.from(event.data),
+        }).catch(() => undefined);
+        return;
+      }
+
       case 'tool_end': {
         const open = active.openToolSteps.get(event.toolCallId);
         if (!open) return;

@@ -232,6 +232,26 @@ export type RuntimeEvent =
       result: unknown;
       error?: string;
     }
+  /**
+   * A tool returned an image, and here are its bytes.
+   *
+   * Its own event rather than a field on `tool_end`, because `tool_end.result`
+   * is TEXT that goes through `redactValue` and into the database. Base64 must
+   * never go near that path: it is megabytes per screenshot, it is not
+   * redactable in any meaningful sense, and it would be rewritten on every
+   * read of the run trace.
+   *
+   * The bytes are carried decoded, so the consumer does not have to know they
+   * arrived as base64 on an MCP wire.
+   */
+  | {
+      type: 'tool_image';
+      toolCallId: string;
+      server: string;
+      tool: string;
+      mediaType: string;
+      data: Uint8Array;
+    }
   /** Token accounting for one model call. */
   | { type: 'usage'; usage: UsageDelta }
   /** The runtime suspended a call and wants a decision. */

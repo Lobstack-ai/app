@@ -749,7 +749,25 @@ class ByokSession implements RuntimeSession {
        * wires -- see `flushToolImages`, and see `flushResults` in
        * `toAnthropicMessages`, which exists because it happened once already.
        */
-      if (images.length) this.roundImages.push({ label: `${remote.server}/${remote.tool}`, images });
+      if (images.length) {
+        this.roundImages.push({ label: `${remote.server}/${remote.tool}`, images });
+        /*
+         * Emitted here, one per image, so the daemon can put a screenshot in
+         * the thread as a downloadable file. Separate from `tool_end` because
+         * that event's `result` is text bound for the database via
+         * `redactValue`, and base64 must never take that path.
+         */
+        for (const img of images) {
+          this.emit({
+            type: 'tool_image',
+            toolCallId: call.id,
+            server: remote.server,
+            tool: remote.tool,
+            mediaType: img.mediaType,
+            data: Buffer.from(img.base64, 'base64'),
+          });
+        }
+      }
       this.emit({
         type: 'tool_end',
         toolCallId: call.id,

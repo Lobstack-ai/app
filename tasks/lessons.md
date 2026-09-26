@@ -250,3 +250,56 @@ anybody would watch it on, and three separate checks said it was fine.
     copyright claim lands on the launch tweet. Said so plainly, offered the two
     honest options (compose it, or cut to a track he has rights to), and kept
     `--silent` working so a licensed track is a drop-in.
+19. **Prose drifts away from code in both directions, and nothing catches it.**
+    Settings told users that moving vault keys into the OS credential store was
+    "real remaining work" while `keyring::Entry` had been the happy path since
+    `lib.rs:559`. `docs/RELEASING.md` described the update manifest as carrying
+    `notes` and the route never sent any. One apologised for a shipped feature;
+    the other promised an absent one. **A settings pane does not get updated
+    when the implementation does** — explain behaviour there, and keep the
+    implementation in docs, where the person reading it wants it.
+20. **Look at the screen.** Two defects this session were invisible in a diff
+    and obvious in a screenshot: the repo panel's close button had markup and no
+    CSS so it sat under the lede, and Settings grew a "This machine only" line
+    eight pixels beneath a table row already reading `reachable: this machine
+    only`. Both were caught by rendering in a real browser and measuring, which
+    also produced the only honest number for the declutter (2510px → 1056px).
+21. **Make the dangerous parameter required.** `specsFor` gained
+    `profileScope` with no default, and the compiler found all three callers.
+    Optional-with-a-fallback would have compiled everywhere and reintroduced
+    the shared-cookie-jar bug at the first new call site. When a missing
+    argument means a security property quietly stops holding, it is not
+    optional.
+22. **Realpath, not a string prefix.** `resolve()` collapses `..` and stops the
+    obvious path escape. It does not stop a symlink inside the worktree
+    pointing at `~/.ssh`, which resolves to a path that still starts with the
+    root. Both sides get realpathed, because the root may itself be a symlink
+    (macOS `/tmp`) and comparing a resolved path to an unresolved root fails on
+    those machines every time. Break-tested: swapping in a prefix check fails
+    four tests.
+23. **A refusal is read by the model, so it is an oracle.** `readInside`
+    deliberately does not say where a rejected path resolved to. Naming it
+    hands a bot a working filesystem probe, one guess at a time.
+24. **Build the new thing ON the old function, not instead of it.**
+    `splitToolResult` calls `flattenToolResult` and subtracts, so that function
+    stays byte-identical and its existing assertions become the regression
+    guard for the change. The path that matters is the 99% of tool results with
+    no image in them, and it is asserted to be unchanged.
+25. **Parallel tool calls plus an interjected user message is a 400.** Every
+    `tool_call_id` in a round must be answered before anything else appears.
+    Tool images are therefore buffered and flushed after `Promise.all`, never
+    pushed where they arrive. `toAnthropicMessages`'s `flushResults` already
+    existed because this went wrong once; a comment saying so is not a guard,
+    so there is now a test, with a negative case proving it discriminates.
+26. **A file loaded by path cannot be bundled.** `new Worker(path)` needs a real
+    file, so `extractWorker` gets the same sibling-bundle treatment as
+    `browser-server.mjs`. This is the failure mode that works from source and
+    breaks only in a shipped installer — so it was verified by running the
+    packaging and driving the BUNDLED worker against a real PDF, not by
+    reasoning about resolution order.
+27. **Two tables beat one union with a `binary` member.** `attachment` is model
+    input (`image | text`, forever); `artifact` is a file for a human (any
+    type). Widening the union would have turned every filter over it into a
+    place binary could leak into a prompt. Two tables makes it structural:
+    nothing in the prompt path reads `artifact`, so there is no code path to
+    get wrong. Asserted as a test, not left as a comment.

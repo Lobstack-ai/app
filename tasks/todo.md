@@ -277,3 +277,77 @@ compatible as a company but not as a single next quarter.
 Whether Lob Bot is open source. Hermes is MIT and free; competing on capability
 against free is hard, and the governance wedge may be more defensible as source
 people can audit than as a binary they cannot. Worth its own conversation.
+
+---
+
+# 2026-09-26 — UI cleanup, per-bot browsers, artifacts, update notice
+
+Five asks in one pass. Each landed as its own commit; all six packages green at
+951 tests when the last one went in.
+
+## What shipped
+
+- [x] **Settings decluttered.** Shared `<Collapsible>` extracted from five
+      hand-rolled disclosures; Engine collapses behind an opt-in prop (the
+      sign-in gate must stay open, and a test now holds that); the Models price
+      table collapses closed. The Data section's 172 words of trailing prose cut
+      to 14. Page height at rest 2510px → 1056px, measured in a browser.
+- [x] **Top bar on one chip idiom.** Five controls at five heights (30/21/21/32/32,
+      and 40-in-a-44px-bar on phone) are now one class at 28px, two type sizes
+      instead of three, and the channel chip has the glyph its identical-looking
+      sibling already had.
+- [x] **Repo panel rebuilt.** Close button, Escape, loading and empty states;
+      one state vocabulary instead of two that disagreed; `--repo-indent`
+      replacing two magic numbers a space-step apart; `--measure` instead of an
+      undefined `--centre-w`.
+- [x] **Update notification.** Check on launch and every six hours, a dismissible
+      banner, per-version dismissal so it cannot nag, and the app finally shows
+      its own version. The lobstack update route now returns `notes`.
+- [x] **Per-bot browsers.** Profile keyed per bot instead of per connector row,
+      which also fixes two bots colliding on Chromium's singleton lock. `signin`
+      now prints `--profile`. Tool-result images survive `flattenToolResult`, so
+      a bot can see its own screenshots, and those land in the thread as files.
+- [x] **Artifacts.** V14; `post_file`; a new `artifact` approval kind with an
+      unattended carve-out; realpath containment; `ArtifactStrip`; and
+      server-side PDF/docx extraction at intake so a bot can read a document
+      without binary ever reaching a prompt.
+
+## Review
+
+Three things worth keeping in view.
+
+**The copy was wrong, not just long.** The 85-word vault paragraph at the bottom
+of Settings ended "moving these into your operating system's own credential
+store is real remaining work" — and `keyring::Entry` has been the happy path
+since `lib.rs:559`. Separately, `docs/RELEASING.md` has described the update
+manifest as optionally carrying `notes` since it was written, and the route did
+not send any. Prose drifts away from code in both directions, and neither drift
+was caught by anything.
+
+**Two bugs were only findable by looking.** The repo panel's close button had
+markup and no CSS, so it sat under the lede; and Settings grew a line saying
+"This machine only" eight pixels under a table row that already said
+`reachable: this machine only`. Both read fine in a diff.
+
+**A guard is not a guard until it has gone red.** Break-tested: the per-bot
+profile (2 tests fail without it) and the realpath containment (4 fail, including
+two symlink escapes).
+
+## Open, deliberately
+
+- **Copilot does not get screenshot vision.** The Copilot SDK spawns and
+  supervises MCP servers itself, bypassing `McpPool`, so the image work reaches
+  the lobstack and BYOK engines only. Belongs in release notes.
+- **A bot with no repo cannot produce a binary artifact.** `shell` is attached
+  only when a repo is bound, so a repo-less bot can post text it writes inline
+  and nothing else. Granting execution to repo-less bots is a security decision
+  of its own, not a gap to close quietly.
+- **A human's attached document is not kept as a downloadable artifact.**
+  `artifact.run_id` is NOT NULL and an attachment is not a run; making it
+  nullable is a table rebuild in SQLite.
+- **The watchable browser pane.** Needs a Tauri webview capability, a CSP
+  `frame-src` relaxation and new Rust. The headless session it would attach to
+  is built.
+- **Nothing sweeps orphaned blobs yet.** `store.blobReferences` sums both tables
+  and exists now precisely because the person who writes that sweep will
+  otherwise reach for a per-table count.
