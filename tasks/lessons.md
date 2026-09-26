@@ -220,3 +220,33 @@ anybody would watch it on, and three separate checks said it was fine.
 14. **Re-encode, do not re-render.** Fixing the audio needed `-c:v copy` and a
     new `-map`, not another 389 seconds of frames. Worth remembering the next
     time only one stream is wrong.
+15. **Whatever the uploader grabs IS the thumbnail.** The film opened with every
+    beat at `opacity: 0` rising over 0.62s, so frame one was 247/255 mean
+    luminance — a blank white page. X, LinkedIn and a bare `<video>` with no
+    poster all grab the first frame, so that blank was the thumbnail everywhere
+    the film appeared, while a perfectly good poster cut from `-ss DURATION-3`
+    sat unused in the same directory. A sidecar `.jpg` nobody uploads is not a
+    thumbnail. The opener is now `cold: true` — composed at full opacity on its
+    own first frame — the poster is a copy of that same frame, and
+    `record-promo.mjs` fails the build if the poster's luminance spread is under
+    90. **Design the first frame as a still, because it will be seen as one.**
+16. **Texture is not a tune.** The rejected score had no progression, no
+    bassline, and no rhythm — three detuned drones, a swell, and a bell. It was
+    in the right register by then and still not music, because "calm focus
+    music" means something a person can follow, not an absence of silence. The
+    replacement is an arrangement: 72 BPM, `Dm9 / G13 / Cmaj9 / Am9`, rootless
+    voicings that move at most two notes per change, a bass that walks to the
+    next root, and a swung sixteenth grid. **When a brief names a genre, deliver
+    the genre's structure, not its mood.**
+17. **Bad detector, not bad output.** An onset detector put the drums 47 ms off
+    the grid, which would have been sloppy enough to hear. It was counting 440
+    deliberately-random vinyl pops, bass attacks and piano onsets as drum hits.
+    Bandpassing 40–95 Hz, where only the kick lives, put the same drums at
+    **0.8 ms** sd. Lesson 13 again, from the other side: an alarming measurement
+    gets the same scrutiny as a reassuring one before anything is changed on
+    account of it.
+18. **Licensing is a constraint to state, not to route around.** "Real lofi
+    music" has an obvious cheap answer — pull a track off YouTube — and the
+    copyright claim lands on the launch tweet. Said so plainly, offered the two
+    honest options (compose it, or cut to a track he has rights to), and kept
+    `--silent` working so a licensed track is a drop-in.

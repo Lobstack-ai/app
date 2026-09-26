@@ -96,7 +96,13 @@ export const BEATS = [
    * last row of the ledger. A screenshot with its bottom sliced off reads as a
    * mistake rather than as a crop. The headline gets less room instead.
    */
-  { at: 0.0,  until: 5.0,  kind: 'mark' },
+  /* `cold: true` -- present at full opacity on frame one rather than rising
+     into place over 0.62s. Every other beat rises, because it is arriving
+     after something; the opener is arriving after nothing. It is also the
+     frame every upload (X, LinkedIn, a bare <video> with no poster) grabs as
+     the thumbnail, so if it fades in, the thumbnail is a blank white page.
+     That is exactly what shipped in the first cut. */
+  { at: 0.0,  until: 5.0,  kind: 'mark', cold: true },
   { at: 5.0,  until: 9.2,  kind: 'line', lead: 'A desktop workspace for AI teammates.' },
 
   { at: 9.2,  until: 14.2, kind: 'card', lead: 'Bots with names.', ink: 'Channels you can read.',

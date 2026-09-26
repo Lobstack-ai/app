@@ -27,7 +27,7 @@
  */
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, existsSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildPage } from './promo/build-page.mjs';
 import { W, H, FPS, DURATION } from './promo/stage.mjs';
@@ -121,11 +121,62 @@ ff([...IN, ...(SILENT ? [] : ['-i', wav]),
     '-deadline', 'good', '-cpu-used', '3',
     ...(SILENT ? ['-an'] : ['-c:a', 'libopus', '-b:a', '128k', '-shortest']),
     join(OUT, 'lob-bot-promo.webm')]);
-/* A poster from the last beat, so a paused player shows the CTA, not a blank. */
+/*
+ * The poster IS frame one.
+ *
+ * It used to be cut from `-ss DURATION-3`, the end card, on the reasoning that
+ * a paused player should show the CTA. That reasoning was about a player. It
+ * is not what an uploader does: X, LinkedIn and a bare <video> with no poster
+ * attribute all grab the first frame, and nobody uploads the sidecar .jpg. So
+ * the first cut showed a blank white rectangle in every timeline it appeared
+ * in, while a perfectly good poster sat unused in the same directory.
+ *
+ * Now the opener is composed on frame one (`cold` in stage.mjs) and the poster
+ * is a copy of that same frame, so the sidecar and the auto-grabbed thumbnail
+ * are the same picture by construction rather than by hope.
+ */
+ff(['-i', join(RAW, 'f_00000.jpg'), '-q:v', '2', join(OUT, 'lob-bot-promo.jpg')]);
 ff(['-i', join(OUT, 'lob-bot-promo.mp4'), '-ss', String(DURATION - 3), '-vframes', '1', '-q:v', '2',
-    join(OUT, 'lob-bot-promo.jpg')]);
+    join(OUT, 'lob-bot-promo-endcard.jpg')]);
 
-for (const f of ['lob-bot-promo.mp4', 'lob-bot-promo.webm', 'lob-bot-promo.jpg']) {
+/*
+ * And the guard, because "the thumbnail is blank" is a defect that ships
+ * silently -- it renders, it encodes, it plays, and it is only wrong in a
+ * preview nobody generates locally. A frame of nothing but the background wash
+ * has almost no luminance spread; a frame with a 560px mark on it has plenty.
+ */
+{
+  /* Parse by NAME. ffprobe emits these tags in its own order, not the order
+     they were requested in, so reading them positionally silently swaps them:
+     the first version of this guard printed a fractional Ymax and a Yavg of
+     255 for a frame with black eyes in it, and computed the spread from the
+     wrong pair. It happened to pass. That is worse, not better. */
+  const raw = execFileSync('ffprobe', ['-v', 'error', '-f', 'lavfi',
+    '-i', 'movie=' + join(OUT, 'lob-bot-promo.jpg') + ',signalstats',
+    '-show_entries', 'frame_tags=lavfi.signalstats.YMIN,lavfi.signalstats.YMAX,lavfi.signalstats.YAVG',
+    '-of', 'default=nw=1'], { encoding: 'utf8' });
+  const tag = (k) => {
+    const m = raw.match(new RegExp('lavfi\\.signalstats\\.' + k + '=([\\d.]+)'));
+    if (!m) throw new Error(`ffprobe did not report ${k} for the poster`);
+    return Number(m[1]);
+  };
+  const ymin = tag('YMIN'), ymax = tag('YMAX'), yavg = tag('YAVG');
+  const spread = ymax - ymin;
+  console.log(`  poster  Ymin ${ymin}  Ymax ${ymax}  Yavg ${yavg.toFixed(1)}  spread ${spread}`);
+  if (spread < 90) {
+    console.error(`\n  the poster frame is blank (luminance spread ${spread}, want >= 90).`);
+    console.error('  frame one has to be a composed frame -- check `cold` on the opener beat.');
+    process.exit(1);
+  }
+}
+
+/* Cover art, for the players that read it rather than grabbing a frame. */
+ff(['-i', join(OUT, 'lob-bot-promo.mp4'), '-i', join(OUT, 'lob-bot-promo.jpg'),
+    '-map', '0', '-map', '1', '-c', 'copy', '-c:v:1', 'mjpeg', '-disposition:v:1', 'attached_pic',
+    '-movflags', '+faststart', join(RAW, 'covered.mp4')]);
+renameSync(join(RAW, 'covered.mp4'), join(OUT, 'lob-bot-promo.mp4'));
+
+for (const f of ['lob-bot-promo.mp4', 'lob-bot-promo.webm', 'lob-bot-promo.jpg', 'lob-bot-promo-endcard.jpg']) {
   const { size } = (await import('node:fs')).statSync(join(OUT, f));
   console.log(`  ${f.padEnd(22)} ${(size / 1048576).toFixed(2)} MB`);
 }

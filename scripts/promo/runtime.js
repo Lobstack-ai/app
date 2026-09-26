@@ -257,7 +257,9 @@ function typeOut(el, caret, text, elapsed, startAfter, cps) {
 function render(t) {
   for (let i = 0; i < BEATS.length; i++) {
     const b = BEATS[i], el = nodes[i];
-    const inA = ramp(t, b.at, 0.62);
+    /* A cold beat is at full presence from its own first frame -- see the
+       `cold` note in stage.mjs. Nothing else in the film gets this. */
+    const inA = b.cold ? 1 : ramp(t, b.at, 0.62);
     const outA = ramp(t, b.until - 0.42, 0.42);
     const vis = inA * (1 - outA);
     if (vis <= 0.001) { el.style.opacity = '0'; el.style.visibility = 'hidden'; continue; }

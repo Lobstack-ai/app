@@ -65,8 +65,44 @@ that beat is about the cap. Skills are authored and bound, not learned.
 
 ## Sound
 
-An original bed, synthesised from this file's own timeline — no library track,
-nothing licensed. It is a drone and two soft voices, mixed low enough to read
-as room tone, with a swell on each beat change and a long fade under the end
-card. Silence is a legitimate choice for this film and the mix should stay
-close enough to it that nobody has to turn it down.
+A lofi hip-hop arrangement, synthesised in `score.mjs` — no library track,
+nothing licensed. 72 BPM, eighteen bars of 4/4, a ii–V–I–vi in C that loops
+four and a half times:
+
+    Dm9  │  G13  │  Cmaj9  │  Am9
+
+Rootless voicings in the fourth and fifth octaves, at most two notes moving per
+change, with the root carried by a bass that walks to the next chord. Rhodes is
+two-operator FM at a 1:1 ratio with a fast-decaying index; the kit is boom-bap
+with hats on a **swung** sixteenth grid; vinyl surface noise and pops sit under
+it, and the finished mix is resampled on a drifting read rate for tape wobble.
+
+It is cut against the picture. Bars 0–1 are the mark opener, so they are keys
+and surface noise only. The kit arrives with the first product screen. Bar 16
+starts at 53.33s and the end card lands at 53.2s, so the drums drop out under
+the CTA and the keys carry it out.
+
+Two things this replaced, both worth not repeating. The first bed was in the
+right register and still not music — three drones, a swell and a bell, no
+progression and no rhythm. The one before that was written at 73/110/147 Hz and
+lowpassed, which put 97.7% of its energy below 200 Hz: it was in the file, at a
+fine level, and inaudible on any laptop or phone. `score.mjs` now fails the
+build on what survives a 300 Hz rolloff.
+
+`pnpm promo --silent` cuts the picture with no bed, so a licensed track is a
+drop-in whenever there is one.
+
+## The first frame is the thumbnail
+
+Every beat rises from `opacity: 0` over 0.62s, which made frame one a blank
+white page — mean luminance 247 of 255. X, LinkedIn and a bare `<video>` with no
+`poster` all grab the first frame, so that blank was the thumbnail everywhere
+the film appeared, while a poster cut from the end card sat unused beside it.
+
+The opener beat is therefore `cold: true`: present at full opacity on its own
+first frame, no rise. It is the only beat that gets this, because it is the only
+one arriving after nothing. `lob-bot-promo.jpg` is a copy of that same frame, so
+the sidecar and the auto-grabbed thumbnail are identical by construction; the
+end card is still cut, as `lob-bot-promo-endcard.jpg`, for a player that wants a
+paused state. `record-promo.mjs` fails the build if the poster's luminance
+spread is under 90.
