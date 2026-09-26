@@ -160,6 +160,7 @@ const RUN_STATUSES = [
   'awaiting_approval',
   'done',
   'failed',
+  'blocked',
   'cancelled',
 ] as const;
 const STEP_KINDS = ['think', 'tool', 'message', 'error'] as const;

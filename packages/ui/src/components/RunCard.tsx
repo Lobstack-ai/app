@@ -20,6 +20,10 @@ const STATUS: Record<RunStatus, { label: string; tone: string }> = {
   awaiting_approval: { label: 'Needs you', tone: 'wait' },
   done: { label: 'Done', tone: 'quiet' },
   failed: { label: 'Failed', tone: 'bad' },
+  /* Amber, not red, and not quiet. It did not break and it is not finished --
+     it stopped and said what it is waiting for, which is the same call to
+     action as an approval and reads with the same colour. */
+  blocked: { label: 'Waiting on you', tone: 'wait' },
   cancelled: { label: 'Stopped', tone: 'quiet' },
 };
 

@@ -297,6 +297,10 @@ export function completionBody(
 ): string {
   if (status === 'cancelled') return '_Stopped._';
   if (status === 'failed') return `_Could not finish: ${error ?? 'unknown error'}_`;
+  /* `blocked` always carries a reason naming the waiting path -- `classifyStop`
+     refuses to mint one without it -- so this never prints a sentence that
+     trails off. */
+  if (status === 'blocked') return `_${error ?? 'Waiting on you.'}_`;
   if (askedHuman) return '_Waiting on your answer — reply in this thread to carry on._';
   return '_No reply._';
 }

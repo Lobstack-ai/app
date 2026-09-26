@@ -758,10 +758,20 @@ export function presenceFor(state: AppState, botId: Id): BotPresence {
   );
 }
 
-/** What the rail badge counts: things that will not move without the user. */
+/**
+ * What the rail badge counts: things that will not move without the user.
+ *
+ * `needs_you` was missing from this, and it is the case the docstring was
+ * written for. A run that stopped short and named what it was waiting on set
+ * the bot to `needs_you` and counted zero here -- so the one state that means
+ * "this will not move without you" was the one the badge did not show. A bot
+ * with a pending approval still counted, because `pendingApprovals` caught it;
+ * a bot waiting on an answer did not.
+ */
 export function waitingCount(state: AppState, botId: Id): number {
   const p = presenceFor(state, botId);
-  return p.pendingApprovals + (p.state === 'stuck' ? 1 : 0) + (p.budgetPaused ? 1 : 0);
+  const stalled = p.state === 'stuck' || (p.state === 'needs_you' && p.pendingApprovals === 0);
+  return p.pendingApprovals + (stalled ? 1 : 0) + (p.budgetPaused ? 1 : 0);
 }
 
 export function totalPending(state: AppState): number {

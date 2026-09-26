@@ -395,6 +395,15 @@ export type RunStatus =
   | 'awaiting_approval'
   | 'done'
   | 'failed'
+  /**
+   * Stopped short, and said who it is waiting on.
+   *
+   * NOT a synonym for "gave up". A run may only be set `blocked` when it has a
+   * routable waiting path -- see `classifyStop`. Without one it is `failed`
+   * with the reason, because "blocked" that names nobody is a run that ended
+   * and a thread that looks finished.
+   */
+  | 'blocked'
   | 'cancelled';
 
 export interface Run {

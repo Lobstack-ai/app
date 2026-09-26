@@ -13,7 +13,7 @@
  * possible prefix identical between turns.
  */
 
-import type { ApprovalPolicy, AuthorKind, Bot, Skill, Workspace } from './domain.js';
+import type { ApprovalPolicy, AuthorKind, Bot, RunStatus, Skill, Workspace } from './domain.js';
 import type { PermissionAsk } from './runtime.js';
 
 export interface PromptParts {
@@ -360,6 +360,82 @@ export function ruleFor(ask: PermissionAsk): string {
   const base = `${ask.kind}:${server}:${ask.target}`;
   return ask.fingerprint ? `${base}#${ask.fingerprint}` : base;
 }
+
+/* ------------------------------------------------------------------ */
+/* Stopping short                                                      */
+/* ------------------------------------------------------------------ */
+
+/** Everything that can make a stop routable. All optional; one is enough. */
+export interface StopContext {
+  /** The question `ask_human` posted, if the run ended on one. */
+  askedHuman?: string | null;
+  /** A pending approval this run is parked on. */
+  pendingApprovalId?: string | null;
+  /** A teammate the run handed to and is waiting on. */
+  waitingOnBotId?: string | null;
+}
+
+export interface StopVerdict {
+  status: Extract<RunStatus, 'blocked' | 'failed'>;
+  /** Why, in the words the thread will show. Never empty. */
+  reason: string;
+}
+
+/**
+ * What a run that did not finish is allowed to call itself.
+ *
+ * ── THE FAILURE THIS EXISTS FOR ──────────────────────────────────────────
+ *
+ * A bot that cannot proceed has two ways to stop. It can call `ask_human`,
+ * which posts a question, parks the thread and puts the bot in `needs_you` --
+ * a waiting path somebody can walk down. Or it can end its turn with a
+ * paragraph that says, in prose, that it is blocked on a credential.
+ *
+ * The second one looks identical to success from everywhere that matters. The
+ * run is `done`. The rail shows the bot idle. `waitingCount` -- whose whole
+ * docstring is "things that will not move without the user" -- returns zero.
+ * The thread has a message in it that nobody is waiting for, and the work sits
+ * there until a human happens to re-read it.
+ *
+ * So "blocked" is not a mood a run can be in. It is a claim with a
+ * precondition: name a routable waiting path, or this was a failure and gets
+ * recorded as one with its reason attached. The difference matters because a
+ * failure is loud -- presence goes `stuck`, the badge counts it -- and a
+ * silent `done` is not.
+ *
+ * ── WHY IT DOES NOT READ THE PROSE ───────────────────────────────────────
+ *
+ * The tempting version scans the final message for "I am blocked" and acts on
+ * it. That is a guess about text a model wrote, it is wrong in both directions
+ * (a bot quoting an error, a bot saying "unblocked"), and every wrong answer
+ * is either a thread that nags or a thread that goes quiet. The structured
+ * signals below are things that either exist or do not.
+ */
+export function classifyStop(ctx: StopContext, reason?: string | null): StopVerdict {
+  if (ctx.askedHuman) {
+    return { status: 'blocked', reason: `Waiting on an answer: ${ctx.askedHuman}` };
+  }
+  if (ctx.pendingApprovalId) {
+    return { status: 'blocked', reason: 'Waiting on a decision you have not made yet.' };
+  }
+  if (ctx.waitingOnBotId) {
+    return { status: 'blocked', reason: 'Handed to another bot and waiting for it to come back.' };
+  }
+  const why = (reason ?? '').trim();
+  return {
+    status: 'failed',
+    /* Never empty: `completionBody` prints this, and "Could not finish:
+       unknown error" at least says a person is needed. A blank would print a
+       sentence that trails off. */
+    reason: why || 'Stopped without saying what it was waiting on.',
+  };
+}
+
+/** Does this run need a person before anything else happens? */
+export function isWaitingOnPerson(status: RunStatus): boolean {
+  return status === 'awaiting_approval' || status === 'blocked';
+}
+
 
 /* ------------------------------------------------------------------ */
 /* Attachments                                                         */

@@ -106,6 +106,11 @@ export function openStore(opts: OpenStoreOptions): Store {
       // progress, which beats a failure that has already stopped hurting.
       let state: PresenceState = 'idle';
       if (pendingApprovals > 0) state = 'needs_you';
+      /* A run that stopped short and NAMED what it is waiting on is a person
+         being waited on, not a bot at rest. It outranks work in progress for
+         the same reason a pending approval does: the other runs will finish on
+         their own and this one will not. */
+      else if (last?.status === 'blocked') state = 'needs_you';
       else if ((running.get(bot.id) ?? 0) > 0) state = 'working';
       else if (last?.status === 'failed') state = 'stuck';
 
