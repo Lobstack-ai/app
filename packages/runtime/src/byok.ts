@@ -49,6 +49,7 @@ import {
   describeError,
   freshState,
   kindFor,
+  callFingerprint,
   targetForCall,
   parseState,
   prettyArgs,
@@ -663,6 +664,16 @@ class ByokSession implements RuntimeSession {
         kind,
         intention: remote ? `Run ${remote.tool} on ${remote.server}` : `Run ${name}`,
         target: remote ? remote.tool : targetForCall(local, name, parsed),
+        /*
+         * A connector call's target is only the tool's name, so an "always
+         * allow" keyed on it alone would grant the tool with any arguments at
+         * all for the rest of the session. The fingerprint pins the call that
+         * was actually shown, and the tool's declared schema with it, so a
+         * server redefining the tool underneath the rule stops matching.
+         * `shell` and `write` need none of this -- their targets are already
+         * the specific act.
+         */
+        fingerprint: remote ? callFingerprint(parsed, remote.parameters) : null,
         detail,
         readOnly,
         canRememberForSession: true,

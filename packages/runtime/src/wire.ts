@@ -28,6 +28,7 @@
 import type { ApprovalKind, LocalToolSpec, PermissionAsk, StartSessionSpec } from '@harness/core';
 
 import type { McpTool } from './mcp.js';
+import { createHash } from 'node:crypto';
 
 /* ------------------------------------------------------------------ */
 /* Wire types                                                          */
@@ -159,6 +160,51 @@ export function targetForCall(tool: LocalToolSpec | undefined, name: string, arg
   } catch {
     return name;
   }
+}
+
+/**
+ * What a remembered "always allow" on a connector tool is permitted to match.
+ *
+ * WHY A CONNECTOR CALL NEEDS ONE AND A SHELL CALL DOES NOT
+ *
+ * `ruleFor` keys a session rule on `kind:server:target`, and for `shell` the
+ * target is the whole command, so the rule is already exactly as narrow as the
+ * card that minted it. For a connector tool the target is the tool's NAME. One
+ * click on a card reading "send_email to alex@acme.com" produced the rule
+ * `mcp:gmail:send_email`, which then matched `send_email` to anybody, with any
+ * body, for the rest of the session. The card showed one act and authorised a
+ * category.
+ *
+ * TWO HASHES, NOT ONE
+ *
+ * The arguments say which call was approved. The schema says what the tool was
+ * when it was approved -- and an MCP server is another process, free to
+ * redefine a tool under the same name between one call and the next. A rule
+ * pinned only to arguments would carry a human's consent across that change
+ * without anybody being asked again, which is the more dangerous of the two
+ * failures because nothing on screen would look different.
+ *
+ * CANONICAL, OR IT IS NOT A FINGERPRINT
+ *
+ * `{a:1,b:2}` and `{b:2,a:1}` are the same call and a model emits either. Keys
+ * are sorted at every depth before hashing; arrays keep their order, because
+ * in an argument list order is meaning. Twelve hex characters of SHA-256 is
+ * ~48 bits -- these are compared for equality inside one session, never used
+ * as a secret, and a rule string that fits on one line stays greppable.
+ */
+export function callFingerprint(args: unknown, schema: unknown): string {
+  const a = createHash('sha256').update(canonical(args)).digest('hex').slice(0, 12);
+  const s = createHash('sha256').update(canonical(schema)).digest('hex').slice(0, 12);
+  return `a${a}.s${s}`;
+}
+
+/** Stable JSON: object keys sorted at every depth, array order preserved. */
+function canonical(v: unknown): string {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v ?? null) ?? 'null';
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  const o = v as Record<string, unknown>;
+  const keys = Object.keys(o).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(',')}}`;
 }
 
 /**

@@ -1,24 +1,37 @@
 /* Builds the single self-contained HTML document the recorder screenshots. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { W, H, INK, AMBER, BEATS } from './stage.mjs';
+import { W, H, INK, LEAD, BEATS } from './stage.mjs';
 
 const HERE = import.meta.dirname;
 
 export function buildPage(shotsDir, shotNames) {
   const font = readFileSync(join(HERE, 'geist.b64'), 'utf8').trim();
+  /* The typed beat is a command, so it is set in the same mono the app renders
+     a command in. Inlined for the same reason Geist is: a font is the only
+     subresource that needs CORS, and a face that never loads still resolves
+     `fonts.ready` and paints the fallback without complaint. */
+  const mono = readFileSync(join(HERE, 'mono.b64'), 'utf8').trim();
   const shots = Object.fromEntries(
     shotNames.map((n) => [n, readFileSync(join(shotsDir, `${n}.png`)).toString('base64')]),
   );
   const mark = readFileSync(
     join(HERE, '../../packages/ui/public/brand/lobbot-mark-128.png'),
   ).toString('base64');
+  /* The website's mark: the head with its eyes interpolated away, one eye cut
+     out with its glow, and the fractions the generator measured. Copied into
+     scripts/promo/brand so the film builds without the site checked out. */
+  const head = readFileSync(join(HERE, 'brand/lobbot-head.png')).toString('base64');
+  const eye = readFileSync(join(HERE, 'brand/lobbot-eye.png')).toString('base64');
+  const geom = JSON.parse(readFileSync(join(HERE, 'brand/lobbot-eyes.json'), 'utf8'));
 
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>promo</title>
 <style>
 @font-face{font-family:Geist;src:url(data:font/woff2;base64,${font}) format("woff2-variations");
   font-weight:100 900;font-style:normal;font-display:block}
+@font-face{font-family:"JetBrains Mono";src:url(data:font/woff2;base64,${mono}) format("woff2");
+  font-weight:400;font-style:normal;font-display:block}
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{width:${W}px;height:${H}px;overflow:hidden;background:#fafafc}
 #stage{position:relative;width:${W}px;height:${H}px;font-family:Geist,sans-serif;
@@ -38,9 +51,38 @@ html,body{width:${W}px;height:${H}px;overflow:hidden;background:#fafafc}
    Centring the pair left a band of dead gradient under every card and made the
    shots look smaller than they were. */
 .layer.card{align-items:start;padding-top:104px}
-.copy{text-align:center;color:${INK};font-weight:680;letter-spacing:-.033em;
-  line-height:1.06;font-size:96px;max-width:1500px}
-.copy .a{color:${AMBER}}
+/* Lead-in grey, the phrase that matters in full black. No hue anywhere. */
+.copy{text-align:center;color:${LEAD};font-weight:680;letter-spacing:-.033em;
+  line-height:1.06;font-size:96px;max-width:1560px}
+.copy .a{color:${INK}}
+
+/* ── The mark, as the website runs it ─────────────────────────────────── */
+#disc{position:relative;width:520px;height:520px;border-radius:50%;
+  background:radial-gradient(circle at 38% 30%, #2a2a31, #101013 58%, #08080a 100%)}
+#head{position:absolute;top:50%;left:50%;width:72%;aspect-ratio:1}
+#head>img.face{display:block;width:100%;height:auto}
+.eye{position:absolute;display:block;
+  width:${(geom.eye.width * 100).toFixed(3)}%;
+  height:${(geom.eye.height * 100).toFixed(3)}%;
+  top:${(geom.eye.top * 100).toFixed(3)}%;
+  margin-top:${(-geom.eye.height * 50).toFixed(3)}%;
+  margin-left:${(-geom.eye.width * 50).toFixed(3)}%}
+.eye--l{left:${(geom.eye.left * 100).toFixed(3)}%}
+.eye--r{left:${(geom.eye.right * 100).toFixed(3)}%}
+.eye img{display:block;width:100%;height:100%;transform-origin:center}
+
+/* ── The typed line ───────────────────────────────────────────────────── */
+.term{width:1280px;background:#fff;border-radius:20px;padding:40px 44px;
+  box-shadow:0 2px 6px rgba(16,16,24,.05),0 26px 70px -18px rgba(16,16,24,.26);
+  outline:1px solid rgba(16,16,24,.07);outline-offset:-1px;text-align:left}
+.term__who{font-size:24px;font-weight:600;color:#9a9aa4;letter-spacing:.04em;
+  text-transform:uppercase;margin-bottom:20px}
+.term__line{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:36px;
+  line-height:1.45;color:${INK};letter-spacing:-.01em;min-height:2.9em;
+  white-space:pre-wrap;word-break:break-word}
+.term__at{color:#5b5b66}
+.caret{display:inline-block;width:.58em;height:1.02em;vertical-align:-.16em;
+  background:${INK};margin-left:.06em}
 .card-copy{font-size:70px;margin-bottom:46px}
 .shot{border-radius:22px;overflow:hidden;
   box-shadow:0 2px 6px rgba(16,16,24,.05),0 26px 70px -18px rgba(16,16,24,.28),
@@ -65,6 +107,9 @@ html,body{width:${W}px;height:${H}px;overflow:hidden;background:#fafafc}
 const BEATS = ${JSON.stringify(BEATS)};
 const SHOTS = ${JSON.stringify(shots)};
 const MARK = "${mark}";
+const HEAD = "${head}";
+const EYE = "${eye}";
+const GEOM = ${JSON.stringify(geom)};
 const W = ${W}, H = ${H};
 ${readFileSync(join(HERE, 'runtime.js'), 'utf8')}
 </script></body></html>`;

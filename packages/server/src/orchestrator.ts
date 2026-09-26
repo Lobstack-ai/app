@@ -1521,6 +1521,14 @@ export class Orchestrator {
         target: ask.target,
         readOnly: ask.readOnly,
         canRememberForSession: ask.canRememberForSession,
+        /*
+         * Persisted because the rule is rebuilt from the ROW, not the ask --
+         * the ask is gone by the time a human answers. Without it here, an
+         * "always allow" on a connector tool would mint the old, wider rule
+         * keyed on the tool name alone, and the narrowing would be silently
+         * undone at exactly the moment it matters.
+         */
+        fingerprint: ask.fingerprint ?? null,
         args,
       }),
     });
@@ -1814,10 +1822,12 @@ function errorMessage(err: unknown): string {
  */
 function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string | null): string {
   let server: string | null = null;
+  let fingerprint: string | null = null;
   if (detailJson) {
     try {
-      const parsed = JSON.parse(detailJson) as { server?: unknown };
+      const parsed = JSON.parse(detailJson) as { server?: unknown; fingerprint?: unknown };
       if (typeof parsed.server === 'string') server = parsed.server;
+      if (typeof parsed.fingerprint === 'string') fingerprint = parsed.fingerprint;
     } catch {
       // fall through to builtin
     }
@@ -1832,5 +1842,6 @@ function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string 
     canRememberForSession: true,
     server,
     args: null,
+    fingerprint,
   });
 }

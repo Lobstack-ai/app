@@ -28,15 +28,35 @@ const layers = document.getElementById('layers');
    is a frame that takes 200ms instead of 8. */
 const nodes = BEATS.map((b) => {
   const el = document.createElement('div');
-  el.className = 'layer' + (b.kind === 'card' ? ' card' : '');
+  el.className = 'layer' + (b.kind === 'card' || b.kind === 'type' ? ' card' : '');
   el.style.opacity = '0';
   const inner = document.createElement('div');
   inner.className = 'stack';
   el.appendChild(inner);
 
   if (b.kind === 'mark') {
+    /* The website's mark, rebuilt from the same three files and the same
+       measured fractions. Not a video of it and not a GIF -- the motion is
+       computed below, so it lands on the film's own frame clock. */
     inner.innerHTML =
-      '<div id="markwrap"><img src="data:image/png;base64,' + MARK + '" alt=""><div class="word">Lob Bot</div></div>';
+      '<div id="markwrap">' +
+      '<div id="disc"><div id="head">' +
+      '<img class="face" src="data:image/png;base64,' + HEAD + '" alt="">' +
+      '<span class="eye eye--l"><img src="data:image/png;base64,' + EYE + '" alt=""></span>' +
+      '<span class="eye eye--r"><img src="data:image/png;base64,' + EYE + '" alt=""></span>' +
+      '</div></div>' +
+      '<div class="word" id="markword">Lob Bot</div></div>';
+  } else if (b.kind === 'type') {
+    const copy = document.createElement('div');
+    copy.className = 'copy card-copy';
+    copy.innerHTML = '<span class="a">' + escapeHtml(b.lead) + '</span>';
+    inner.appendChild(copy);
+    const term = document.createElement('div');
+    term.className = 'term';
+    term.innerHTML =
+      '<div class="term__who">#eng · new thread</div>' +
+      '<div class="term__line"><span class="typed"></span><span class="caret"></span></div>';
+    inner.appendChild(term);
   } else if (b.kind === 'end') {
     inner.innerHTML =
       '<div id="markwrap"><img src="data:image/png;base64,' + MARK + '" alt="">' +
@@ -46,9 +66,10 @@ const nodes = BEATS.map((b) => {
   } else {
     const copy = document.createElement('div');
     copy.className = 'copy' + (b.kind === 'card' ? ' card-copy' : '');
-    copy.innerHTML = b.accent
-      ? escapeHtml(b.lead) + ' <span class="a">' + escapeHtml(b.accent) + '</span>'
-      : escapeHtml(b.lead);
+    /* Lead-in grey, the phrase that carries the claim in black. */
+    copy.innerHTML = b.ink
+      ? escapeHtml(b.lead) + ' <span class="a">' + escapeHtml(b.ink) + '</span>'
+      : '<span class="a">' + escapeHtml(b.lead) + '</span>';
     inner.appendChild(copy);
     if (b.kind === 'card') {
       const box = document.createElement('div');
@@ -122,6 +143,97 @@ window.assetsReady = Promise.all(
  * lags its headline by 0.14s and travels slightly further, which is what makes
  * the type feel like it is leading and the screenshot like it is following.
  */
+/* ------------------------------------------------------------------ */
+/* The mark's motion, and the typewriter                               */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The website runs these as CSS keyframe lists on infinite loops. Here they are
+ * evaluated at an explicit t, which is the same motion sampled by this film's
+ * own clock rather than by whenever the compositor happened to start the
+ * animation. Percentages and durations below are copied from Banner.tsx --
+ * change one there and change it here, or the page and the film drift.
+ */
+const linear = (a, b, u) => a + (b - a) * u;
+
+/** Piecewise keyframes: [[stopPercent, value], ...], eased between stops. */
+function track(stops, pct, easeFn) {
+  for (let i = 0; i < stops.length - 1; i++) {
+    const [p0, v0] = stops[i], [p1, v1] = stops[i + 1];
+    if (pct >= p0 && pct <= p1) {
+      const u = p1 === p0 ? 1 : (pct - p0) / (p1 - p0);
+      return linear(v0, v1, easeFn ? easeFn(u) : u);
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+
+/* 13s, eased on the house curve, with long holds and short moves -- a mark
+   whose eyes drift continuously reads as a loading spinner; one that darts and
+   settles reads as something paying attention. Travel is expressed against the
+   eye's own width, exactly as the stylesheet does. */
+const TRAVEL = (GEOM.travel / GEOM.eye.width) * 100;
+const LOOK_X = [[0, 0], [14, 0], [19, -TRAVEL], [30, -TRAVEL], [35, 0], [44, 0],
+                [49, TRAVEL], [60, TRAVEL], [65, TRAVEL * 0.42], [73, TRAVEL * 0.42],
+                [78, 0], [100, 0]];
+const LOOK_Y = [[0, 0], [14, 0], [19, 4], [30, 4], [35, 0], [44, 0],
+                [49, 2], [60, 2], [65, -9], [73, -9], [78, 0], [100, 0]];
+
+function renderMark(t) {
+  const head = document.getElementById('head');
+  if (!head) return;
+  /* Float: 9s, sine, ±9px, and it has to carry the centring translate or the
+     first frame drops the head into the corner. */
+  const lift = -9 * (0.5 - 0.5 * Math.cos((t / 9) * Math.PI * 2));
+  head.style.transform = 'translate(-50%, calc(-50% + ' + lift.toFixed(2) + 'px))';
+
+  /*
+   * PHASE-SHIFTED, and this is the one number that is the film's and not the
+   * website's.
+   *
+   * The look cycle is 13 seconds and the opener is 4.4. Started at zero it
+   * spends the entire shot in the long hold between 0% and 14% -- the mark
+   * looks straight ahead for the whole beat and reads as a still PNG, which is
+   * precisely what it is not. Starting at 45% puts a dart just after the mark
+   * lands and a blink just before it leaves, so the four seconds that are in
+   * the film are four seconds where it is visibly alive.
+   */
+  const LOOK_PHASE = 0.47;
+  const pct = (((t / 13) + LOOK_PHASE) % 1) * 100;
+  const ex = track(LOOK_X, pct, soft), ey = track(LOOK_Y, pct, soft);
+  /* Two held frames, not an eased droop. */
+  const shut = (pct >= 32 && pct < 33) || (pct >= 76 && pct < 77);
+  for (const eye of document.querySelectorAll('.eye')) {
+    eye.style.transform = 'translate(' + ex.toFixed(2) + '%,' + ey.toFixed(2) + '%)';
+    const img = eye.firstElementChild;
+    if (img) img.style.transform = 'scaleY(' + (shut ? 0.08 : 1) + ')';
+  }
+}
+
+/*
+ * The typewriter.
+ *
+ * Characters revealed on a per-character cadence with a little jitter, because
+ * a perfectly even reveal reads as a progress bar rather than as somebody
+ * typing. The jitter is derived from the character index, so it is the same on
+ * every render -- a random() here would make the film different every time it
+ * was cut, which is the one property this whole renderer exists to avoid.
+ */
+function typeOut(el, caret, text, elapsed, startAfter, cps) {
+  const since = elapsed - startAfter;
+  if (since <= 0) { el.textContent = ''; caret.style.opacity = '1'; return 0; }
+  let shown = Math.floor(since * cps);
+  if (shown > text.length) shown = text.length;
+  /* A beat at the mention, the way a person pauses after picking a name. */
+  const at = text.indexOf(' ', text.indexOf('@'));
+  if (at > 0 && shown > at && since < at / cps + 0.42) shown = at;
+  el.textContent = text.slice(0, shown);
+  const done = shown >= text.length;
+  /* Solid while typing; blinks on a 1.06s square wave once it stops. */
+  caret.style.opacity = done ? (((elapsed * 2) | 0) % 2 ? '0' : '1') : '1';
+  return shown;
+}
+
 function render(t) {
   for (let i = 0; i < BEATS.length; i++) {
     const b = BEATS[i], el = nodes[i];
@@ -144,6 +256,16 @@ function render(t) {
       shot.style.transform = 'translate3d(0,' + sy.toFixed(2) + 'px,0) scale(' + ss.toFixed(4) + ')';
     }
   }
+  renderMark(t);
+
+  for (let i = 0; i < BEATS.length; i++) {
+    const b = BEATS[i];
+    if (b.kind !== 'type') continue;
+    const el = nodes[i].querySelector('.typed');
+    const caret = nodes[i].querySelector('.caret');
+    if (el && caret) typeOut(el, caret, b.prompt, t - b.at, 0.95, 21);
+  }
+
   /* The wash drifts, very slowly, so a 44-second film is never a still image
      behind the type. One full pass over the whole timeline. */
   const d = t / 44;

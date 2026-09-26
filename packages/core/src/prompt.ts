@@ -333,10 +333,32 @@ export function applyApprovalPolicy(
  * These rules live in memory for the life of a runtime session and are never
  * read back from storage. "For this session" has to mean it, or the label on
  * the button is a lie and a click made once becomes permanent authority.
+ *
+ * ── THE FINGERPRINT, AND THE HOLE IT CLOSES ──────────────────────────────
+ *
+ * The paragraph above is true of `shell` and of `write`, whose targets ARE the
+ * specific thing. It was never true of a connector tool. For those the target
+ * is the tool's NAME -- `remote.tool` -- so one "Always allow" on a card that
+ * said "send_email to alex@acme.com" granted `send_email` with ANY arguments
+ * for the rest of the session. The card showed a specific act and the rule
+ * minted from it was a general one.
+ *
+ * `fingerprint` closes that. For a connector call the runtime computes it from
+ * the canonical arguments AND the tool's declared schema, so a remembered rule
+ * matches only the call that was actually shown, and stops matching if the
+ * server changes what the tool takes. That second half matters on its own: an
+ * MCP server is somebody else's process and can redefine a tool under the same
+ * name between one call and the next, and a rule pinned only to arguments
+ * would happily carry a human's consent across that change.
+ *
+ * Absent means "key on the target alone", which is the right answer for
+ * `shell`: the command is already the whole act, and hashing it would only
+ * make the rule unreadable in a log.
  */
 export function ruleFor(ask: PermissionAsk): string {
   const server = ask.server ?? 'builtin';
-  return `${ask.kind}:${server}:${ask.target}`;
+  const base = `${ask.kind}:${server}:${ask.target}`;
+  return ask.fingerprint ? `${base}#${ask.fingerprint}` : base;
 }
 
 /* ------------------------------------------------------------------ */

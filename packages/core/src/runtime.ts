@@ -136,6 +136,19 @@ export interface PermissionAsk {
    * Null when the runtime genuinely has no arguments to give.
    */
   args: unknown;
+  /**
+   * What "always allow this" is allowed to match, beyond the target.
+   *
+   * Set by the runtime for a connector call, where the target is only the
+   * tool's NAME and a rule keyed on it alone would grant the tool with any
+   * arguments at all. Derived from the canonical arguments and the tool's
+   * declared schema, so the rule matches the call that was shown and stops
+   * matching when the server changes the tool underneath it.
+   *
+   * Absent for `shell` and `write`, whose targets already are the specific
+   * act. See `ruleFor`.
+   */
+  fingerprint?: string | null;
 }
 
 export type PermissionDecision =
