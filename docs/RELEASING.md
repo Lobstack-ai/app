@@ -78,6 +78,43 @@ placeholders itself before it asks: `{{target}}` is `linux`, `windows` or
 `darwin`, `{{arch}}` is `x86_64`, `i686`, `aarch64` or `armv7`, and
 `{{current_version}}` is whatever the installed copy is running.
 
+## Channels, and what a rehearsal tag actually does
+
+A tag with a hyphen in it — `v0.5.0-rc.1` — is published as a **prerelease**.
+
+That has meant "installable by anyone who wants it, never offered to an
+installed copy as an update" in this file and in `release.yml` for a while, and
+until 2026-09-26 it was half true. The site resolves a release from the
+releases LIST (`/releases/latest` is no use here), and that lookup filtered
+drafts and sorted by date without ever reading `prerelease` — so a rehearsal
+tag would have become the download on the site and been offered to every
+installed copy within the minute.
+
+It is true now. `findRelease` takes a channel:
+
+| Channel | Serves | Who gets it |
+| --- | --- | --- |
+| `stable` | newest non-prerelease | the download button, and every installed copy that does not ask otherwise |
+| `beta` | newest of either | a build whose endpoint ends `?channel=beta` |
+
+An absent or unrecognised channel is `stable`, deliberately: a typo in the
+value below should hold a machine back, never push it onto a build nobody has
+soaked.
+
+**To cut a beta build**, set the endpoint to
+
+    https://www.lobstack.ai/api/lob-bot/update/{{target}}/{{arch}}/{{current_version}}?channel=beta
+
+and tag `v0.5.0-rc.1`. Those copies are offered the rc; everyone else stays on
+the last stable tag until you cut one without a hyphen.
+
+**Why bother.** v0.4.11 shipped a `icon.png` that had grown from 512 to 1024
+pixels, which macOS has no icon type for. The macOS job died in the bundler,
+`publish` needs all three platforms, and the whole release sat as a draft. That
+one was caught by the build. The next one will not be — and every tag today
+reaches every install at once, which is a lot of blast radius for a product
+whose updater works.
+
 It is not a `latest.json`, and that is the one thing to get right about it. A
 static manifest is a file with a `platforms` map in it; this is a **dynamic
 endpoint**, which answers a single object — `url`, `version`, `signature`, and
