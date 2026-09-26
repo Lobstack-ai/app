@@ -18,36 +18,18 @@
  * happens to be clickable. It is NOT a button-looking button; a repository is
  * not an action you take, it is a fact about the bot you are talking to.
  */
-.thread-head__repo {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  padding: 2px var(--s-2);
-  border: 0;
-  border-radius: var(--r-sm);
-  background: none;
-  font: inherit;
-  font-size: var(--t-sm);
-  color: var(--text-faint);
-  cursor: pointer;
-  max-width: 16rem;
-}
-
-.thread-head__repo:hover,
-.thread-head__repo.is-open {
-  background: var(--surface-wash);
-  color: var(--text-muted);
-}
-
-.thread-head__repo.is-bad {
+/*
+ * The chip itself now lives in thread.css as `.thread-head__chip--repo`, with
+ * the other four controls in that bar. What stayed here is the one thing that
+ * is genuinely about repositories and not about headers: the failure tone.
+ *
+ * (The block that was here also re-declared `border: 0; background: none;
+ * font: inherit; cursor: pointer` -- all four already done by the global
+ * button reset in base.css -- while its own sibling two files over correctly
+ * relied on that reset. Two conventions in adjacent elements.)
+ */
+.thread-head__chip--repo.is-bad {
   color: var(--danger);
-}
-
-.thread-head__repo-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ── The panel ───────────────────────────────────────────────────────── */
@@ -70,7 +52,27 @@
   flex-direction: column;
   gap: var(--s-4);
   padding: var(--s-4) var(--s-5);
-  max-width: var(--centre-w, 52rem);
+  /*
+   * `--centre-w` is not defined in tokens.css, or anywhere else, so the 52rem
+   * fallback always applied -- making this panel 6rem wider than the header
+   * whose chip opens it. It hangs off that header; it uses that header's
+   * measure.
+   */
+  max-width: var(--measure);
+}
+
+/*
+ * The lede and the way out, on one row.
+ *
+ * There was no way out. No close button, no Escape, no click-outside -- the
+ * only exit was the same chip that opened it, which is a thing you have to
+ * remember rather than a thing you can see.
+ */
+.repo-panel__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-4);
 }
 
 .repo-panel__lede {
@@ -79,6 +81,33 @@
   line-height: var(--lh-body);
   color: var(--text-muted);
   max-width: var(--measure);
+}
+
+.repo-panel__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-top: calc(var(--s-1) * -1);
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.repo-panel__close:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.repo-panel__loading {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
 }
 
 .repo-list {
@@ -90,17 +119,26 @@
 /* ── One repository ──────────────────────────────────────────────────── */
 
 .repo {
+  /*
+   * `--repo-indent` is the tick column plus its gap: the left edge every
+   * secondary line under a row hangs from. It used to be spelled out twice by
+   * hand, and the two spellings disagreed by one space step -- so the URL line
+   * and the detail line under the same row never shared an edge. One name, one
+   * value, and the misalignment cannot come back.
+   *
+   * The row rules are gone too. Three repositories do not need two hairlines
+   * to read as three things, and the house rule is background steps rather
+   * than borders. Padding separates them now.
+   */
+  --repo-indent: calc(16px + var(--s-3));
+
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--s-3);
   row-gap: var(--s-1);
-  border-top: 1px solid var(--border-quiet);
+  padding: var(--s-2) 0;
   font-size: var(--t-ui);
-}
-
-.repo:first-child {
-  border-top: 0;
 }
 
 .repo--confirming {
@@ -188,7 +226,7 @@ button.repo__choose:disabled {
 .repo__detail,
 .repo__bots {
   grid-column: 1 / -1;
-  margin: 0 0 var(--s-3) calc(16px + var(--s-3) + var(--s-2));
+  margin: 0 0 var(--s-3) var(--repo-indent);
   font-size: var(--t-sm);
   line-height: var(--lh-body);
   color: var(--text-faint);
@@ -209,7 +247,7 @@ button.repo__choose:disabled {
   font-size: var(--t-sm);
   grid-column: 1 / -1;
   grid-row: 2;
-  padding-left: calc(16px + var(--s-3));
+  padding-left: var(--repo-indent);
 }
 
 .repo__host {
@@ -310,7 +348,7 @@ button.repo__choose:disabled {
   /* The header is 44px here and the title is already hidden; the name goes
      too, leaving the glyph and any failure tone, which is the part that has to
      survive at this width. */
-  .thread-head__repo {
+  .thread-head__chip--repo {
     max-width: 8rem;
   }
 }

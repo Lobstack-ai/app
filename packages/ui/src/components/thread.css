@@ -34,23 +34,76 @@
   min-width: 0;
 }
 
-.thread-head__bot {
+/*
+ * ONE CHIP.
+ *
+ * This bar had five controls at five different heights -- 30px bot, ~21px
+ * channel, ~21px repo and two 32px buttons -- in three type sizes, three
+ * resting colours and three button idioms (a raw class, a chip class, and
+ * `.btn .btn--quiet` with a local class on top). The channel had no glyph
+ * beside a repo chip styled identically that did. On a phone the two save
+ * buttons grew to 40px inside a 44px bar.
+ *
+ * They are all the same kind of thing: a small control naming something you
+ * can open. So they are one class, at one height, and the differences that
+ * remain are the ones that carry meaning -- the bot is the identity, so it is
+ * the only one at full ink.
+ */
+.thread-head__chip {
   display: inline-flex;
   align-items: center;
   gap: var(--s-2);
   flex: none;
-  height: 30px;
+  min-width: 0;
+  height: 28px;
   padding: 0 var(--s-2);
-  margin-left: calc(var(--s-2) * -1);
   border-radius: var(--r-md);
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  font-weight: var(--w-normal);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.thread-head__chip:hover {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+/*
+ * The name inside a chip. Chips shrink before the title does, and a chip that
+ * shrinks has to truncate rather than wrap -- a two-line chip in a 28px bar
+ * is a broken bar.
+ */
+.thread-head__chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * The bot is who you are talking to, so it is the one thing here at full
+ * contrast. The -s-2 margin that used to fake optical alignment is gone: the
+ * sigil is 18px in a 28px chip with s-2 padding, which lines the glyph up with
+ * the message avatars below without a negative margin doing it by hand.
+ */
+.thread-head__chip--bot {
   color: var(--text);
   font-size: var(--t-ui);
   font-weight: var(--w-medium);
-  transition: background var(--dur-fast) var(--ease);
+  max-width: 14rem;
 }
 
-.thread-head__bot:hover {
-  background: var(--surface-hover);
+/* The repo chip is the only one that toggles something, so it is the only one
+   with a held-open state. */
+.thread-head__chip--repo {
+  max-width: 16rem;
+}
+
+.thread-head__chip--repo.is-open {
+  background: var(--surface-active);
+  color: var(--text);
 }
 
 .thread-head__div {
@@ -78,31 +131,16 @@
   color: var(--text-faint);
 }
 
-.thread-head__channel {
-  flex: none;
-  padding: 2px var(--s-2);
-  border-radius: var(--r-sm);
-  font-size: var(--t-sm);
-  color: var(--text-faint);
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-
-/* It goes somewhere now -- the channel's own page -- so it has to look like it
-   does. Quiet until the pointer is on it. */
-.thread-head__channel:hover {
-  background: var(--surface-hover);
-  color: var(--text-muted);
-}
+/* `.thread-head__channel` was here. It is `.thread-head__chip` now, with the
+   glyph it should always have had. */
 
 .thread-head__spacer {
   flex: 1;
 }
 
-.thread-head__save {
-  flex: none;
-  color: var(--text-faint);
-  font-weight: var(--w-normal);
-}
+/* The two save controls are chips too. They were `.btn .btn--quiet` with a
+   local class re-normalising the weight the button had just set -- two rules
+   arguing, to arrive at what the chip does once. */
 
 .save-routine {
   display: flex;
@@ -489,8 +527,22 @@
     display: none;
   }
 
-  .thread-head__save-text {
+  /*
+   * The two save chips go icon-only. Only those two -- the name inside the
+   * bot chip is the one piece of text in this bar that has to survive at
+   * phone width, which is why this targets the modifier and not the shared
+   * `__chip-name`.
+   *
+   * They are also no longer `.btn`, which on a phone grew to 40px inside a
+   * 44px bar under the touch rule in base.css. Two controls taking 40 of 44
+   * available pixels was the whole visual problem at this width.
+   */
+  .thread-head__chip--save .thread-head__chip-name {
     display: none;
+  }
+
+  .thread-head__chip {
+    height: 32px;
   }
 
   .thread-scroll {

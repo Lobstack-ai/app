@@ -3,7 +3,7 @@ import type { Id, Repo } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { isDesktopShell, pickFolder } from '../lib/platform.js';
-import { Check, GitHubMark, Plus, Refresh, Spinner, Trash } from './Icon.js';
+import { Check, Cross, GitHubMark, Plus, Refresh, Spinner, Trash } from './Icon.js';
 import { Confirm, OverflowMenu } from './Menu.js';
 import './repo.css';
 
@@ -34,26 +34,47 @@ import './repo.css';
  * writes `bot.update { repoId }` -- the same write the profile has always made.
  */
 
-function stateOf(repo: Repo): { text: string; bad: boolean } {
+/*
+ * One vocabulary for the four repository states, in two lengths.
+ *
+ * `text` is what the panel row says, where there is room to be clear.
+ * `short` is what the header chip says, where there is not -- a chip capped at
+ * 16rem showing "api-gateway - could not clone" is a chip showing
+ * "api-gateway - could not c...".
+ *
+ * Two lengths, one source. The bug this replaces was two SOURCES: a separate
+ * chip function that had drifted until `pending` was "queued" in one place and
+ * "cloning" in the other.
+ */
+function stateOf(repo: Repo): { text: string; short: string; bad: boolean } {
   switch (repo.state) {
     case 'ready':
-      return { text: repo.defaultBranch, bad: false };
+      return { text: repo.defaultBranch, short: repo.defaultBranch, bad: false };
     case 'cloning':
-      return { text: 'cloning…', bad: false };
+      return { text: 'cloning…', short: 'cloning', bad: false };
     case 'pending':
-      return { text: 'queued', bad: false };
+      return { text: 'queued', short: 'queued', bad: false };
     case 'error':
     default:
-      return { text: 'could not clone', bad: true };
+      return { text: 'could not clone', short: 'failed', bad: true };
   }
 }
 
-/** The one-line summary the thread header shows without opening anything. */
+/**
+ * The one-line summary the thread header shows without opening anything.
+ *
+ * Derived from `stateOf`, because it used to be a second, independent
+ * vocabulary for the same four states -- and the two disagreed. A `pending`
+ * repository was "queued" in the panel and "cloning" on the chip, eight inches
+ * apart on the same screen, describing the same repository. Whatever the row
+ * says, the chip now says.
+ */
 export function repoChipLabel(repo: Repo | undefined): { text: string; bad: boolean } {
   if (!repo) return { text: 'Repository', bad: false };
-  if (repo.state === 'error') return { text: `${repo.name} · failed`, bad: true };
+  const state = stateOf(repo);
+  /* Ready is the one state worth no words: the name alone IS the good case. */
   if (repo.state === 'ready') return { text: repo.name, bad: false };
-  return { text: `${repo.name} · cloning`, bad: false };
+  return { text: `${repo.name} · ${state.short}`, bad: state.bad };
 }
 
 /* ------------------------------------------------------------------ */
@@ -273,11 +294,18 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
     setOpen(true);
   }
 
+  /*
+   * Asked once. It was called three times in one render -- driving the button
+   * set, which button is primary, and the lede copy, independently. Three
+   * calls that must agree, with nothing making them agree.
+   */
+  const desktop = isDesktopShell();
+
   if (!open) {
     return (
       <div className="repo-add">
         <div className="repo-add__choices">
-          {isDesktopShell() ? (
+          {desktop ? (
             <button
               type="button"
               className="btn btn--primary"
@@ -289,14 +317,14 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
           ) : null}
           <button
             type="button"
-            className={isDesktopShell() ? 'btn' : 'btn btn--primary'}
+            className={desktop ? 'btn' : 'btn btn--primary'}
             onClick={() => setOpen(true)}
           >
             <GitHubMark /> Paste a URL
           </button>
         </div>
         <p className="repo-add__lede">
-          {isDesktopShell()
+          {desktop
             ? 'Pick a folder you have already cloned and its address is read from the folder itself. Lob Bot keeps its own checkout either way, so your working copy is never touched.'
             : 'Paste the HTTPS address of a repository. Lob Bot clones a checkout of its own, so nothing you already have on disk is touched.'}
         </p>
@@ -388,10 +416,17 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
 /* The panel                                                           */
 /* ------------------------------------------------------------------ */
 
-export function RepoPanel({ botId }: { botId?: Id }): JSX.Element {
+export function RepoPanel({ botId, onClose }: { botId?: Id; onClose?: () => void }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const bot = botId ? botById(state, botId) : undefined;
+  /*
+   * The panel fetched on every open and rendered nothing while it was in
+   * flight, so a slow list looked like an empty one -- and an empty one is a
+   * screen that says "add your first repository", which is a different claim
+   * entirely.
+   */
+  const [loading, setLoading] = useState(state.repos.length === 0);
 
   /*
    * Fetch on open, because nothing else does any more.
@@ -402,8 +437,28 @@ export function RepoPanel({ botId }: { botId?: Id }): JSX.Element {
    * first one on top of three you already had.
    */
   useEffect(() => {
-    void actions.refreshRepos();
+    let live = true;
+    void actions.refreshRepos().finally(() => {
+      if (live) setLoading(false);
+    });
+    return () => {
+      live = false;
+    };
   }, [actions]);
+
+  /*
+   * Escape closes it. It had no key handler, no click-outside and no close
+   * button -- the only way out was the same chip that opened it, which is a
+   * thing you have to remember rather than a thing you can see.
+   */
+  useEffect(() => {
+    if (!onClose) return undefined;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   function choose(repoId: Id | null): void {
     if (!bot || bot.repoId === repoId) return;
@@ -412,10 +467,31 @@ export function RepoPanel({ botId }: { botId?: Id }): JSX.Element {
 
   return (
     <div className="repo-panel">
-      {bot ? (
+      <div className="repo-panel__top">
+        {bot ? (
+          <p className="repo-panel__lede">
+            <strong>{bot.name}</strong> runs commands in the repository picked here, in a checkout
+            of its own per conversation. Every command waits for you to approve it.
+          </p>
+        ) : (
+          <span />
+        )}
+        {onClose ? (
+          <button type="button" className="repo-panel__close" onClick={onClose} title="Close">
+            <Cross />
+          </button>
+        ) : null}
+      </div>
+
+      {loading && state.repos.length === 0 ? (
+        <p className="repo-panel__lede repo-panel__loading">
+          <Spinner /> Looking for repositories…
+        </p>
+      ) : null}
+
+      {!loading && state.repos.length === 0 ? (
         <p className="repo-panel__lede">
-          <strong>{bot.name}</strong> runs commands in the repository picked here, in a checkout of
-          its own per conversation. Every command waits for you to approve it.
+          No repositories yet. Add one below and this bot can run commands in it.
         </p>
       ) : null}
 

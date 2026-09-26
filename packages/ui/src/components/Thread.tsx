@@ -3,14 +3,13 @@ import type { Approval, Run } from '@harness/core';
 import { useActions, useAppState, useSkillHint } from '../state/app.js';
 import { botById, channelById } from '../state/store.js';
 import { RepoPanel, repoChipLabel } from './RepoPanel.js';
-import { Page } from './Icon.js';
 import { displayChannelName } from '../lib/channel.js';
 import { ApprovalTrail } from './ApprovalTrail.js';
 import { Composer } from './Composer.js';
 import { MessageRow } from './MessageRow.js';
 import { RunCard } from './RunCard.js';
 import { BotSigil } from './Sigil.js';
-import { Bookmark, Spark } from './Icon.js';
+import { Bookmark, Hash, Page, Spark } from './Icon.js';
 import './thread.css';
 
 function SaveAsRoutine({ threadId, title }: { threadId: string; title: string }): JSX.Element {
@@ -22,12 +21,12 @@ function SaveAsRoutine({ threadId, title }: { threadId: string; title: string })
     return (
       <button
         type="button"
-        className="btn btn--quiet thread-head__save"
+        className="thread-head__chip thread-head__chip--save"
         onClick={() => setOpen(true)}
         title="Save as routine"
       >
         <Bookmark />
-        <span className="thread-head__save-text">Save as routine</span>
+        <span className="thread-head__chip-name">Save as routine</span>
       </button>
     );
   }
@@ -84,12 +83,12 @@ function SaveAsSkill({ threadId, title }: { threadId: string; title: string }): 
     return (
       <button
         type="button"
-        className="btn btn--quiet thread-head__save"
+        className="thread-head__chip thread-head__chip--save"
         onClick={() => setOpen(true)}
         title="Save as skill"
       >
         <Spark />
-        <span className="thread-head__save-text">Save as skill</span>
+        <span className="thread-head__chip-name">Save as skill</span>
       </button>
     );
   }
@@ -213,6 +212,13 @@ function SkillHint({ threadId, title }: { threadId: string; title: string }): JS
     </div>
   );
 }
+
+/*
+ * A fixed id, not useId(). There is exactly one thread header on screen at a
+ * time, and the chip and the panel are in the same component -- so a stable
+ * constant reads better than threading a generated id between them.
+ */
+const REPO_PANEL_ID = 'thread-repo-panel';
 
 export function ThreadView(): JSX.Element {
   const state = useAppState();
@@ -366,12 +372,12 @@ export function ThreadView(): JSX.Element {
           {bot ? (
             <button
               type="button"
-              className="thread-head__bot"
+              className="thread-head__chip thread-head__chip--bot"
               onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id })}
               title="Open bot profile"
             >
-              <BotSigil id={bot.id} name={bot.name} size={22} />
-              <span className="thread-head__bot-name">{bot.name}</span>
+              <BotSigil id={bot.id} name={bot.name} size={18} />
+              <span className="thread-head__chip-name">{bot.name}</span>
             </button>
           ) : null}
           <span className="thread-head__div" aria-hidden="true" />
@@ -384,11 +390,15 @@ export function ThreadView(): JSX.Element {
           {channel && channel.kind === 'channel' ? (
             <button
               type="button"
-              className="thread-head__channel"
+              className="thread-head__chip"
               title="Open the channel"
               onClick={() => actions.setView({ kind: 'channel', channelId: channel.id })}
             >
-              {displayChannelName(channel.name)}
+              {/* It had no glyph, beside a repo chip styled identically that
+                  did -- so two controls that behave alike looked unalike for
+                  no reason a reader could recover. */}
+              <Hash />
+              <span className="thread-head__chip-name">{displayChannelName(channel.name)}</span>
             </button>
           ) : null}
           {/*
@@ -409,10 +419,11 @@ export function ThreadView(): JSX.Element {
           {bot ? (
             <button
               type="button"
-              className={`thread-head__repo${repoOpen ? ' is-open' : ''}${
-                repoChip.bad ? ' is-bad' : ''
-              }`}
+              className={`thread-head__chip thread-head__chip--repo${
+                repoOpen ? ' is-open' : ''
+              }${repoChip.bad ? ' is-bad' : ''}`}
               aria-expanded={repoOpen}
+              aria-controls={REPO_PANEL_ID}
               onClick={() => setRepoOpen((v) => !v)}
               title={
                 boundRepo
@@ -421,7 +432,7 @@ export function ThreadView(): JSX.Element {
               }
             >
               <Page />
-              <span className="thread-head__repo-name">{repoChip.text}</span>
+              <span className="thread-head__chip-name">{repoChip.text}</span>
             </button>
           ) : null}
           <span className="thread-head__spacer" />
@@ -432,9 +443,16 @@ export function ThreadView(): JSX.Element {
         </div>
       </header>
 
-      {bot && repoOpen ? (
-        <div className="thread-repo">
-          <RepoPanel botId={bot.id} />
+      {/*
+        * The wrapper is always here when there is a bot; only its contents are
+        * conditional. `aria-controls` on the chip above has to name a node
+        * that exists, and pointing it at one that is not in the document is
+        * the usual way this pattern is got wrong -- nothing looks different,
+        * a screen reader simply stops being able to follow the relationship.
+        */}
+      {bot ? (
+        <div className="thread-repo" id={REPO_PANEL_ID} hidden={!repoOpen}>
+          {repoOpen ? <RepoPanel botId={bot.id} onClose={() => setRepoOpen(false)} /> : null}
         </div>
       ) : null}
 
