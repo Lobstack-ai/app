@@ -1,4 +1,5 @@
 import type {
+  Artifact,
   Attachment,
   Approval,
   Bootstrap,
@@ -161,6 +162,9 @@ export interface AppState {
  */
 const NO_ATTACHMENTS: Attachment[] = [];
 
+/** The same, for artifacts, and for the same re-render reason. */
+const NO_ARTIFACTS: Artifact[] = [];
+
 const EMPTY: AppState = {
   status: 'connecting',
   ready: false,
@@ -243,6 +247,16 @@ export class Store {
    * are not.
    */
   readonly #attachments = new Map<Id, Attachment[]>();
+  /*
+   * Files a bot put INTO the thread, keyed by the message they hang under.
+   *
+   * The mirror of #attachments, and deliberately a separate map rather than a
+   * widened one: an attachment is context FOR a message and an artifact is
+   * its output, they render in different places, and the two tables they come
+   * from are separate precisely so binary can never be mistaken for model
+   * input.
+   */
+  readonly #artifacts = new Map<Id, Artifact[]>();
   readonly #messageListeners = new Map<Id, Set<() => void>>();
 
   #toastSeq = 0;
@@ -260,6 +274,8 @@ export class Store {
   getMessage = (id: Id): Message | undefined => this.#messages.get(id);
   getAttachments = (messageId: Id): Attachment[] =>
     this.#attachments.get(messageId) ?? NO_ATTACHMENTS;
+
+  getArtifacts = (messageId: Id): Artifact[] => this.#artifacts.get(messageId) ?? NO_ARTIFACTS;
 
   subscribeMessage = (id: Id, listener: () => void): (() => void) => {
     let set = this.#messageListeners.get(id);
@@ -393,6 +409,24 @@ export class Store {
       else byMessage.set(a.messageId, [a]);
     }
 
+    /*
+     * `list()` rather than a bare read: an older daemon does not send this
+     * field at all, and the guard exists because a missing field once left
+     * the store holding the PREVIOUS thread's rows.
+     *
+     * Rows with a null messageId are run-scoped -- every artifact written
+     * before V14 is one -- and simply do not hang under a bubble. Skipped
+     * rather than bucketed under a falsy key, which would put them all
+     * together under one message that does not exist.
+     */
+    const artifactsByMessage = new Map<Id, Artifact[]>();
+    for (const a of list(view.artifacts)) {
+      if (!a.messageId) continue;
+      const held = artifactsByMessage.get(a.messageId);
+      if (held) held.push(a);
+      else artifactsByMessage.set(a.messageId, [a]);
+    }
+
     const runDetails: Record<Id, RunDetail> = {};
     for (const run of runs) runDetails[run.id] = { run, steps: [], toolCalls: [] };
     for (const step of list(view.steps)) runDetails[step.runId]?.steps.push(step);
@@ -406,6 +440,8 @@ export class Store {
     // than half-replaced.
     this.#attachments.clear();
     for (const [messageId, rows] of byMessage) this.#attachments.set(messageId, rows);
+    this.#artifacts.clear();
+    for (const [messageId, rows] of artifactsByMessage) this.#artifacts.set(messageId, rows);
 
     this.set({
       thread: view.thread,
@@ -605,8 +641,29 @@ export class Store {
         if (this.#state.thread?.id === thread.id) this.set({ thread });
         return;
       }
-      case 'artifact.created':
+      /*
+       * A bot put a file in the thread.
+       *
+       * This was `return;` -- an empty no-op -- for the whole life of the
+       * feature. The table, the type, this event and `ThreadView.artifacts`
+       * all existed and were wired end to end to a handler that did nothing,
+       * which is why `store.artifacts.create()` had exactly one caller in the
+       * repository and it was a test.
+       */
+      case 'artifact.created': {
+        const { artifact } = data as EventPayloads['artifact.created'];
+        if (!artifact.messageId) return;
+        /* Only if the message is in the thread on screen. An artifact for a
+           thread nobody is looking at is picked up by its own load. */
+        if (!this.#messages.has(artifact.messageId)) return;
+        const held = this.#artifacts.get(artifact.messageId) ?? [];
+        if (held.some((a) => a.id === artifact.id)) return;
+        /* A new array, not a push: the old one is the reference a rendered
+           message is still holding, and mutating it renders nothing. */
+        this.#artifacts.set(artifact.messageId, [...held, artifact]);
+        this.#emitMessage(artifact.messageId);
         return;
+      }
       /*
        * Another window changed the engine.
        *

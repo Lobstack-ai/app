@@ -374,9 +374,14 @@ export interface RoutineRow {
 export interface ArtifactRow {
   id: string;
   run_id: string;
+  message_id: string | null;
   kind: string;
   title: string;
   uri: string;
+  name: string;
+  media_type: string;
+  bytes: number;
+  sha256: string;
   meta_json: string;
   created_at: string;
 }
@@ -926,9 +931,14 @@ export function toArtifact(r: ArtifactRow): Artifact {
   return {
     id: str(r.id),
     runId: str(r.run_id),
+    messageId: r.message_id ? str(r.message_id) : null,
     kind: oneOf<ArtifactKind>(r.kind, ARTIFACT_KINDS, 'file'),
     title: str(r.title),
     uri: str(r.uri),
+    name: str(r.name),
+    mediaType: str(r.media_type),
+    bytes: Number(r.bytes) || 0,
+    sha256: str(r.sha256),
     metaJson: str(r.meta_json, '{}'),
     createdAt: str(r.created_at),
   };
@@ -938,9 +948,14 @@ export function fromArtifact(a: Artifact): ArtifactRow {
   return {
     id: a.id,
     run_id: a.runId,
+    message_id: a.messageId,
     kind: a.kind,
     title: a.title,
     uri: a.uri,
+    name: a.name,
+    media_type: a.mediaType,
+    bytes: a.bytes,
+    sha256: a.sha256,
     meta_json: a.metaJson,
     created_at: a.createdAt,
   };

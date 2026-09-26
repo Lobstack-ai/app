@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Attachment, Bot, DispatchRefusal, Id, Message } from '@harness/core';
-import { useAppState, useAttachments, useMessage } from '../state/app.js';
+import type { Artifact, Attachment, Bot, DispatchRefusal, Id, Message } from '@harness/core';
+import { useActions, useAppState, useArtifacts, useAttachments, useMessage } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { formatClock } from '../lib/format.js';
 import { renderMarkdown } from '../lib/markdown.js';
-import { attachmentHref, loadAttachmentUrl } from '../lib/attachmentUrl.js';
-import { Paperclip } from './Icon.js';
+import { attachmentHref, downloadArtifact, loadAttachmentUrl } from '../lib/attachmentUrl.js';
+import { Page, Paperclip } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 
 /**
@@ -43,6 +43,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   const handoff = botById(state, message.handoffFromBotId);
   const asked = botById(state, message.askedBotId);
   const attachments = useAttachments(message.id);
+  const artifacts = useArtifacts(message.id);
   /*
    * An empty body means "still working" only when nothing else arrived with
    * it. A message that is one screenshot and no words has an empty body
@@ -89,6 +90,16 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
           </p>
         )}
       </div>
+      {/*
+        * AFTER the body, where attachments are before it.
+        *
+        * An attachment is context FOR a message -- the thing you are asking
+        * about -- so it reads above what you said. An artifact is the
+        * message's OUTPUT: the bot explains what it did and then hands you
+        * the file. Putting them in the same place would make "here is the
+        * report I made" render above the sentence introducing it.
+        */}
+      {artifacts.length > 0 ? <ArtifactStrip artifacts={artifacts} /> : null}
     </article>
   );
 }
@@ -276,4 +287,51 @@ function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${bytes} B`;
+}
+
+/*
+ * The files a bot put into this conversation.
+ *
+ * NOT a reuse of AttachmentStrip, which looks close enough to tempt it.
+ * That component switches on `Attachment.kind` -- a union with exactly two
+ * members, neither of which an artifact has -- and its file chip is a bare
+ * `href` against a route that serves every blob as `application/octet-stream`.
+ * Following that link downloads a file named after its SHA-256, which is fine
+ * for a paperclip nobody clicks and useless for the report a bot just made.
+ *
+ * So: a button, a real filename, and `downloadArtifact` to put the two
+ * together. See `lib/attachmentUrl.ts` for why the blob is always typed
+ * octet-stream on the way out, whatever the artifact actually is.
+ */
+function ArtifactStrip({ artifacts }: { artifacts: Artifact[] }): JSX.Element {
+  const actions = useActions();
+  return (
+    <div className="msg__artifacts">
+      {artifacts.map((a) => (
+        <button
+          key={a.id}
+          type="button"
+          className="msg-art"
+          title={a.title || `Download ${a.name}`}
+          onClick={() => {
+            void downloadArtifact(a.sha256, a.name).catch((err: unknown) => {
+              actions.store.toast(
+                'error',
+                err instanceof Error ? err.message : 'That file could not be downloaded.',
+              );
+            });
+          }}
+        >
+          <span className="msg-art__glyph" aria-hidden="true">
+            <Page size={15} />
+          </span>
+          <span className="msg-art__text">
+            <span className="msg-art__name">{a.name}</span>
+            {a.title ? <span className="msg-art__title">{a.title}</span> : null}
+          </span>
+          <span className="msg-art__size">{formatBytes(a.bytes)}</span>
+        </button>
+      ))}
+    </div>
+  );
 }

@@ -516,6 +516,44 @@ const V13 = `
 ALTER TABLE thread ADD COLUMN skill_hint_dismissed_at TEXT;
 `;
 
+/*
+ * V14 -- an artifact is a file in a thread.
+ *
+ * TWO TABLES, AND THIS IS THE LOAD-BEARING DECISION.
+ *
+ *   `attachment` = MODEL INPUT. Stays `image | text`. Never binary.
+ *   `artifact`   = A FILE IN THE THREAD, FOR A HUMAN. Any media type.
+ *
+ * The obvious alternative was to widen `AttachmentKind` with a `binary` member
+ * and carry everything in one table. That union is a safety invariant, not a
+ * convenience: three separate sites refuse binary against it, and
+ * `attachmentsFor` plus `withAttachedText` decide WHAT REACHES A MODEL by
+ * reading `kind`. A third member turns every filter over that union into a
+ * place binary can leak, and it only takes one of them to be wrong once.
+ *
+ * Two tables makes the rule structural instead. Nothing in the prompt path
+ * reads `artifact`, so a 40MB mp4 row cannot become tokens by accident -- not
+ * because a filter is careful, but because there is no code path.
+ *
+ * `message_id` is ADDED rather than replacing `run_id`. Both questions are
+ * worth answering and they are different ones: `run_id` is "what did this run
+ * produce" (the run drawer), `message_id` is "which bubble does this render
+ * under". Nullable, so every existing row stays valid and nothing needs
+ * backfilling -- the same reasoning as V13.
+ *
+ * ADD COLUMN does not rebuild a table, so the foreign-key-inside-a-transaction
+ * warning from V6 does not apply here.
+ */
+const V14 = `
+ALTER TABLE artifact ADD COLUMN message_id TEXT REFERENCES message(id) ON DELETE CASCADE;
+ALTER TABLE artifact ADD COLUMN name       TEXT NOT NULL DEFAULT '';
+ALTER TABLE artifact ADD COLUMN media_type TEXT NOT NULL DEFAULT '';
+ALTER TABLE artifact ADD COLUMN bytes      INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE artifact ADD COLUMN sha256     TEXT NOT NULL DEFAULT '';
+CREATE INDEX artifact_message_idx ON artifact(message_id);
+CREATE INDEX artifact_sha_idx     ON artifact(sha256);
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -623,6 +661,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'thread_skill_hint',
     up: (db) => {
       db.exec(V13);
+    },
+  },
+  {
+    version: 14,
+    name: 'artifact_files',
+    up: (db) => {
+      db.exec(V14);
     },
   },
 ];

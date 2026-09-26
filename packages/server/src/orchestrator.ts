@@ -23,9 +23,12 @@ import {
   type RunStatus,
   type TextAttachment,
   type Thread,
+  MAX_ARTIFACTS_PER_RUN,
 } from '@harness/core';
 import type { Store } from '@harness/store';
 import { read as readAttachment } from './attachments.js';
+import { acceptArtifact, storeArtifact } from './artifacts.js';
+import { ensureScratch } from './scratch.js';
 import type { EventBus } from './bus.js';
 import type { ConnectorManager } from './connectors/manager.js';
 import type { TeammateDispatcher } from './dispatch.js';
@@ -993,6 +996,76 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * Put a file into the thread.
+   *
+   * Bytes first, then the row -- the same ordering `rpc.ts` states for
+   * attachments and for the same reason: a row pointing at bytes that are not
+   * there is a broken chip in somebody's thread, and bytes with no row are an
+   * orphan that a sweep tidies away.
+   *
+   * `MAX_ARTIFACTS_PER_RUN` matters more here than a cap usually does. An
+   * unattended run posts without asking anybody (see the artifact carve-out in
+   * `applyApprovalPolicy`), so this brake is standing in for the human who is
+   * not there.
+   */
+  private async publishArtifact(input: {
+    runId: Id;
+    messageId: Id;
+    name: string;
+    title: string;
+    mediaType: string;
+    data: Buffer;
+  }): Promise<{ ok: true; bytes: number } | { ok: false; error: string }> {
+    const dir = this.opts.attachmentDir;
+    if (!dir) return { ok: false, error: 'This workspace has nowhere to keep files.' };
+
+    const already = this.store.artifacts.listByRun(input.runId).length;
+    if (already >= MAX_ARTIFACTS_PER_RUN) {
+      return {
+        ok: false,
+        error: `You have already posted ${already} files in this run, which is the most. ` +
+          `Say what you found instead of posting more.`,
+      };
+    }
+
+    let accepted;
+    try {
+      accepted = acceptArtifact({ name: input.name, mediaType: input.mediaType, data: input.data });
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+
+    /* The same file twice in one message is one chip. A bot that screenshots
+       the same unchanged page five times should not fill a thread with it. */
+    const dupe = this.store.artifacts
+      .listByMessage(input.messageId)
+      .some((a) => a.sha256 === accepted.sha256);
+    if (dupe) return { ok: true, bytes: accepted.bytes };
+
+    try {
+      storeArtifact(dir, accepted);
+    } catch (err) {
+      return {
+        ok: false,
+        error: `Could not save it: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+
+    const artifact = this.store.artifacts.create({
+      runId: input.runId,
+      messageId: input.messageId,
+      kind: 'file',
+      title: input.title,
+      name: accepted.name,
+      mediaType: accepted.mediaType,
+      bytes: accepted.bytes,
+      sha256: accepted.sha256,
+    });
+    this.bus.emit('artifact.created', { artifact });
+    return { ok: true, bytes: accepted.bytes };
+  }
+
   private async createSession(
     thread: Thread,
     bot: Bot,
@@ -1055,7 +1128,16 @@ export class Orchestrator {
      * answer and say what is wrong; killing the run would turn a clone that is
      * still downloading into an outage.
      */
-    let workspaceDir = this.opts.workDir;
+    /*
+     * Per bot, per thread, when there is no repository.
+     *
+     * `workDir` used to be handed to every bot and every thread. As scratch
+     * that was untidy; as the root `post_file` reads from it is wrong -- one
+     * bot could post another's working file, and the unattended approval for
+     * artifacts is justified by the claim that a bot can only post from its
+     * own directory. Derived, never stored (see scratch.ts).
+     */
+    let workspaceDir = ensureScratch(this.opts.workDir, bot.id, thread.id);
     let shellTool: LocalToolSpec | null = null;
     if (bot.repoId && this.opts.repos) {
       const repo = this.store.repos.get(bot.repoId);
@@ -1091,6 +1173,14 @@ export class Orchestrator {
       runId: active.runId,
       runMessageId: active.messageId,
       messageDepth: active.messageDepth,
+      /* The same directory the engine is told is "here". */
+      workingDir: workspaceDir,
+      publishArtifact: (file) =>
+        this.publishArtifact({
+          runId: active.runId,
+          messageId: active.messageId,
+          ...file,
+        }),
       noteAskedHuman: (question: string) => {
         active.askedHuman = question;
       },

@@ -786,3 +786,82 @@
     margin-left: auto;
   }
 }
+
+/* ---------------------------------------------------------------- */
+/* Artifacts: what a bot put in the thread                           */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Below the message, not above it.
+ *
+ * An attachment is context FOR a message and sits above it; an artifact is
+ * the message's output and sits under it, the way a signature sits under a
+ * letter. Wider and taller than an attachment chip on purpose -- this is the
+ * thing the run was FOR, and a report a bot spent four minutes on should not
+ * look like a paperclip.
+ */
+.msg__artifacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+
+.msg-art {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3);
+  max-width: 100%;
+  min-width: 0;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  text-align: left;
+  transition:
+    background var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.msg-art:hover {
+  background: var(--surface-active);
+}
+
+.msg-art:active {
+  transform: scale(0.99);
+}
+
+.msg-art__glyph {
+  display: flex;
+  flex: none;
+  color: var(--text-faint);
+}
+
+.msg-art__text {
+  display: grid;
+  min-width: 0;
+}
+
+.msg-art__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+/* One line. A title that wraps turns a chip into a paragraph. */
+.msg-art__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.msg-art__size {
+  flex: none;
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}

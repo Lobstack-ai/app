@@ -83,6 +83,10 @@ const KIND_ASK: Record<ApprovalKind, string> = {
   shell: 'Wants to run a command',
   mcp: 'Wants to use a tool',
   url: 'Wants to fetch a URL',
+  /* Not "wants to write a file" -- it has already made the file, where it
+     works, and nobody has seen it. What it is asking for is to put it in
+     front of you. */
+  artifact: 'Wants to put a file in this conversation',
   custom_tool: 'Wants to use a tool',
   other: 'Wants your go-ahead',
 };

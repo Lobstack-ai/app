@@ -64,3 +64,41 @@ export async function loadAttachmentUrl(sha256: string, mediaType: string): Prom
   const bytes = await res.arrayBuffer();
   return URL.createObjectURL(new Blob([bytes], { type: safeImageType(mediaType) }));
 }
+
+/**
+ * Download an artifact, with its real filename.
+ *
+ * WHY NOT A PLAIN <a href download>. The route serves every blob as
+ * `application/octet-stream` with `nosniff` and deliberately does not echo the
+ * stored media type -- which is the property that stops the app's own origin
+ * being talked into rendering a document. A bare href against that route
+ * downloads a file named after its SHA-256, which is not a filename anybody
+ * wants. So: fetch, wrap, name, click, revoke.
+ *
+ * THE BLOB TYPE IS ALWAYS octet-stream, NEVER the artifact's own.
+ *
+ * `safeImageType`'s allow-list must not be widened for artifacts. An artifact
+ * may legitimately be an HTML file or an SVG -- a bot producing a report has
+ * every reason to -- and handing the app's origin a blob typed `text/html`
+ * reopens the exact hole the server route and that allow-list were both
+ * written to close. A download does not need a type to be correct; it needs a
+ * name.
+ */
+export async function downloadArtifact(sha256: string, name: string): Promise<void> {
+  const res = await fetch(attachmentHref(sha256));
+  if (!res.ok) throw new Error(`That file came back ${res.status}.`);
+  const bytes = await res.arrayBuffer();
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  try {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name || 'file';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    /* Revoked on a tick, not immediately: some browsers have not started the
+       download by the time click() returns, and revoking under it cancels. */
+    globalThis.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+}

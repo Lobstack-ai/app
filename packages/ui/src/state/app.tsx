@@ -25,7 +25,13 @@ import { PROTOCOL_VERSION } from '@harness/core';
 import { shouldSuggestSkill } from '@harness/core';
 import { Connection } from '../client/connection.js';
 import { FixtureTransport, fixturesRequested } from '../client/fixtures.js';
-import type { Attachment, EventName, EventPayloads, InboundAttachment } from '@harness/core';
+import type {
+  Artifact,
+  Attachment,
+  EventName,
+  EventPayloads,
+  InboundAttachment,
+} from '@harness/core';
 import type { Transport } from '../client/transport.js';
 import { readableOn } from '../lib/format.js';
 import { Store, activeBotId, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
@@ -1292,6 +1298,21 @@ export function useSkillHint(): boolean {
 export function useAttachments(messageId: Id): Attachment[] {
   const { store } = useRuntime();
   return store.getAttachments(messageId);
+}
+
+/**
+ * The files a bot put into the thread under one message.
+ *
+ * Same shape as `useAttachments` and for a slightly different reason.
+ * Attachments never change after the message arrives; artifacts DO -- a bot
+ * posts one part-way through a run. But `artifact.created` notifies through
+ * `#emitMessage`, which is the channel `useMessage` is already subscribed to,
+ * so the re-render that hook causes is the one that picks this up. A second
+ * subscription would fire at the same instant and render the row twice.
+ */
+export function useArtifacts(messageId: Id): Artifact[] {
+  const { store } = useRuntime();
+  return store.getArtifacts(messageId);
 }
 
 export function useMessage(id: Id): Message | undefined {

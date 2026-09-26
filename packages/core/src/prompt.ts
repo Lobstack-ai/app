@@ -301,6 +301,32 @@ export function applyApprovalPolicy(
     return { action: 'auto_approve', reason: 'This bot runs without approvals.' };
   }
 
+  /*
+   * The one carve-out, and it is deliberately narrow.
+   *
+   * A routine that runs at 6am, builds a report and posts it into the thread
+   * is the main thing artifacts are for -- and the blanket unattended deny
+   * below would kill exactly that, in exactly the case where nobody is there
+   * to press Approve.
+   *
+   * Why this is defensible and `shell` above is not: the bytes can only come
+   * from inside the bot's own working directory (`post_file` resolves every
+   * path with realpath against that root and refuses anything outside it), and
+   * the bot is already posting messages into this thread unattended. Putting a
+   * file next to a message it can already write is the same reach as the
+   * message. `MAX_ARTIFACTS_PER_RUN` is the brake that stands in for the human.
+   *
+   * It sits BELOW the shell deny on purpose: an artifact ask can never widen
+   * into a command, and the ordering is asserted in prompt.test.ts so a later
+   * edit cannot quietly invert it.
+   */
+  if (opts.unattended && ask.kind === 'artifact') {
+    return {
+      action: 'auto_approve',
+      reason: 'A file posted into the thread, from the bot\'s own working directory.',
+    };
+  }
+
   // The unattended check comes BEFORE the remembered-rules check, deliberately.
   //
   // A rule granted at 2pm with a human watching is evidence that *that* person

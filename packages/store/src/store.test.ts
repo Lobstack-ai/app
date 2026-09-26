@@ -261,6 +261,114 @@ describe('thread lifecycle', () => {
     expect(JSON.parse(store.artifacts.listByRun(run.id)[0]?.metaJson ?? '{}')).toEqual({ rows: 3 });
     store.close();
   });
+
+  /*
+   * THE INVARIANT THE WHOLE TWO-TABLE DESIGN EXISTS FOR.
+   *
+   * `attachment` is model input and stays `image | text`. `artifact` is a file
+   * for a human and takes any media type. The alternative -- one table with a
+   * `binary` kind -- would have turned every filter over `AttachmentKind` into
+   * a place binary could leak into a prompt, and it only takes one of them to
+   * be wrong once.
+   *
+   * This is that design expressed as a test rather than as a comment: a bot
+   * posting a PDF produces an artifact row and NO attachment row, so there is
+   * no code path by which those bytes become tokens.
+   */
+  it('a posted PDF is an artifact and never an attachment', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const { thread, run } = startRun(store, bot.id, bot.name);
+    const message = store.messages.listByThread(thread.id)[0];
+    expect(message).toBeTruthy();
+
+    store.artifacts.create({
+      runId: run.id,
+      messageId: message!.id,
+      kind: 'file',
+      title: 'Q3 numbers',
+      name: 'q3-report.pdf',
+      mediaType: 'application/pdf',
+      bytes: 482_000,
+      sha256: 'a'.repeat(64),
+    });
+
+    const artifacts = store.artifacts.listByMessage(message!.id);
+    expect(artifacts).toHaveLength(1);
+    expect(artifacts[0]?.mediaType).toBe('application/pdf');
+    expect(artifacts[0]?.name).toBe('q3-report.pdf');
+
+    /* The assertion I would not ship this feature without. */
+    const attachments = store.attachments.listByThread(thread.id);
+    expect(attachments.some((a) => a.mediaType === 'application/pdf')).toBe(false);
+    expect(attachments).toHaveLength(0);
+    store.close();
+  });
+
+  it('counts blob references across BOTH tables', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const { thread, run } = startRun(store, bot.id, bot.name);
+    const message = store.messages.listByThread(thread.id)[0]!;
+    const sha = 'b'.repeat(64);
+
+    store.artifacts.create({
+      runId: run.id,
+      messageId: message.id,
+      kind: 'file',
+      title: '',
+      name: 'chart.png',
+      mediaType: 'image/png',
+      bytes: 1000,
+      sha256: sha,
+    });
+    store.attachments.create({
+      messageId: message.id,
+      kind: 'image',
+      name: 'chart.png',
+      mediaType: 'image/png',
+      bytes: 1000,
+      sha256: sha,
+    });
+
+    /*
+     * The two tables share one content-addressed directory, so a sweep that
+     * counts only its own table and deletes takes the other feature's files
+     * with it. Nothing sweeps today, which is exactly why this exists now --
+     * the person who writes the first sweep will reach for a per-table count.
+     */
+    expect(store.artifacts.referenceCount(sha)).toBe(1);
+    expect(store.attachments.referenceCount(sha)).toBe(1);
+    expect(store.blobReferences(sha)).toBe(2);
+    store.close();
+  });
+
+  it('applies V14 on a fresh database and on one already at 13', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'v14-'));
+    const file = join(dir, 'w.db');
+    const db = new Database(file);
+    applyPragmas(db);
+    /* Stop at 13, then let the runner carry it forward -- the upgrade path a
+       real install takes, which a fresh-database test never exercises. */
+    for (const m of MIGRATIONS.filter((x) => x.version <= 13)) m.up(db);
+    /* Creates schema_migrations as a side effect, which is how the real
+       runner bootstraps it too. */
+    currentVersion(db);
+    db.exec(
+      "INSERT INTO schema_migrations (version, name, applied_at) " +
+        MIGRATIONS.filter((x) => x.version <= 13)
+          .map((x) => `SELECT ${x.version}, '${x.name}', '${nowIso()}'`)
+          .join(' UNION ALL '),
+    );
+    expect(currentVersion(db)).toBe(13);
+    migrate(db);
+    expect(currentVersion(db)).toBe(14);
+    /* Idempotent: running it again is a no-op, not an error. */
+    migrate(db);
+    expect(currentVersion(db)).toBe(14);
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
 });
 
 describe('presence', () => {

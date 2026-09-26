@@ -1,5 +1,6 @@
 import type {
   Approval,
+  Artifact,
   Attachment,
   BaselineReason,
   Bootstrap,
@@ -1802,7 +1803,9 @@ export class FixtureTransport implements Transport {
       steps: steps.filter((s) => runIds.has(s.runId)),
       toolCalls: toolCalls.filter((t) => runIds.has(t.runId)),
       approvals: approvals.filter((a) => a.threadId === thread.id),
-      artifacts: [],
+      artifacts: DEMO_ARTIFACTS.filter((a) =>
+        messages.some((m) => m.id === a.messageId && m.threadId === thread.id),
+      ),
       attachments: DEMO_ATTACHMENTS.filter((a) =>
         messages.some((m) => m.id === a.messageId && m.threadId === thread.id),
       ),
@@ -2423,6 +2426,31 @@ function providerAuth(): Bootstrap['auth'] {
  * made-up hash cannot quietly become a broken image icon in a screenshot.
  * `bytes` is what those files measure, for the same reason.
  */
+/*
+ * Files a bot put INTO the thread, as against files a person attached.
+ *
+ * Both are in these fixtures deliberately, on the same screen, because the
+ * distinction is the whole design and it is easiest to get wrong in a UI
+ * review: an attachment is context FOR a message and renders above it; an
+ * artifact is the message's output and renders below it.
+ */
+const DEMO_ARTIFACTS: Artifact[] = [
+  {
+    id: 'art_1',
+    runId: 'run_fastify_2',
+    messageId: 'msg_4',
+    kind: 'file',
+    title: 'Every call site, before and after',
+    uri: '',
+    name: 'fastify-5-migration.pdf',
+    mediaType: 'application/pdf',
+    bytes: 214_880,
+    sha256: 'c'.repeat(64),
+    metaJson: '{}',
+    createdAt: iso(3 * MIN),
+  },
+];
+
 const DEMO_ATTACHMENTS: Attachment[] = [
   {
     id: 'att_1',

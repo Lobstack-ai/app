@@ -4,6 +4,7 @@ import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import type { DispatchOutcome } from './dispatch.js';
 import { grantedToolNames, assertValidCron, nextRunAt } from './routines.js';
+import { mediaTypeFor, readInside } from './artifacts.js';
 import { redact } from './vault.js';
 
 /**
@@ -73,6 +74,25 @@ export interface LocalToolContext {
     message: Message;
     toBotId: Id;
   }) => Promise<DispatchOutcome>;
+  /**
+   * Where this bot works. The ONLY directory `post_file` may read from.
+   *
+   * A worktree when the bot has a repo bound, otherwise its own scratch
+   * directory. Either way it is the same path handed to the engine as
+   * `workingDirectory`, so "here" means one thing to the model and to this
+   * tool -- the same argument shellTool makes about its own cwd.
+   */
+  workingDir?: string;
+  /**
+   * Put a file into the thread. Injected, to avoid a cycle with the
+   * orchestrator, and absent on a daemon with no place to put one.
+   */
+  publishArtifact?: (input: {
+    name: string;
+    title: string;
+    mediaType: string;
+    data: Buffer;
+  }) => Promise<{ ok: true; bytes: number } | { ok: false; error: string }>;
 }
 
 const asString = (v: unknown, fallback = ''): string =>
@@ -131,6 +151,111 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
       return { ok: true, remembered: fact };
     },
   });
+
+  /* ---------------------------------------------------------------- */
+  /* post_file                                                         */
+  /* ---------------------------------------------------------------- */
+  const publishArtifact = ctx.publishArtifact;
+  const workingDir = ctx.workingDir;
+  if (publishArtifact && workingDir) {
+    tools.push({
+      name: 'post_file',
+      description:
+        'Put a file into this conversation, where the person can open and download it. ' +
+        'Use `path` for a file you have made in your working directory -- a PDF, a ' +
+        'spreadsheet, an image, a video, anything -- or `content` to write a short text ' +
+        'file inline. This is different from writing a file with a command: a command ' +
+        'produces a file where you work, and nobody sees it; this puts it in front of the ' +
+        'person. Post the finished thing, not your intermediate steps.',
+      readOnly: false,
+      /*
+       * Its own kind, not `custom_tool`, so the unattended carve-out in
+       * `applyApprovalPolicy` can find it. A routine that builds a report at
+       * 6am and posts it is the main use for this, and every non-read-only
+       * call on an unattended run is otherwise auto-denied.
+       */
+      kind: 'artifact',
+      /*
+       * THE RULE KEY, AND WHY IT IS NOT THE DEFAULT.
+       *
+       * A local tool has no call fingerprint -- `rememberRuleFor` reads
+       * `server` and `fingerprint` out of `detailJson`, and a local tool
+       * writes neither -- so `target` IS the whole granularity of "always
+       * allow" (see `ruleFor` in core/prompt.ts). The default target is the
+       * TOOL NAME, which would make one click authorise every future file
+       * this bot posts, from anywhere it can read, for the rest of the
+       * session. Keying on the specific file is the difference between
+       * "allow this report each time" and "allow this bot to post anything".
+       */
+      targetFor: (args) => {
+        const a = (args ?? {}) as { filename?: unknown; path?: unknown };
+        const name = asString(a.filename) || 'a file';
+        const from = asString(a.path);
+        return from ? `post_file ${name} from ${from}` : `post_file ${name} (inline)`;
+      },
+      parameters: {
+        type: 'object',
+        properties: {
+          filename: {
+            type: 'string',
+            description: 'What it is called in the conversation, e.g. "q3-report.pdf".',
+          },
+          path: {
+            type: 'string',
+            description:
+              'A file in your working directory to post. Relative to where you work. ' +
+              'Use this or `content`, not both.',
+          },
+          content: {
+            type: 'string',
+            description: 'The text of the file, when you are writing it here rather than on disk.',
+          },
+          title: {
+            type: 'string',
+            description: 'One line shown above it in the conversation. Optional.',
+          },
+        },
+        required: ['filename'],
+      },
+      handler: async (args) => {
+        const a = (args ?? {}) as {
+          filename?: unknown;
+          path?: unknown;
+          content?: unknown;
+          title?: unknown;
+        };
+        const filename = asString(a.filename).trim();
+        if (!filename) return { ok: false, error: 'filename was empty' };
+
+        const path = asString(a.path).trim();
+        const content = typeof a.content === 'string' ? a.content : null;
+        /* Both or neither is a model that has not decided what it is doing.
+           Refused with a sentence rather than guessed at. */
+        if (path && content !== null) {
+          return { ok: false, error: 'Give either `path` or `content`, not both.' };
+        }
+        if (!path && content === null) {
+          return { ok: false, error: 'Give `path` for a file on disk, or `content` to write one.' };
+        }
+
+        let data: Buffer;
+        try {
+          data = path ? readInside(workingDir, path) : Buffer.from(content ?? '', 'utf8');
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        }
+
+        const out = await publishArtifact({
+          name: filename,
+          title: asString(a.title).trim(),
+          mediaType: mediaTypeFor(filename),
+          data,
+        });
+        if (!out.ok) return { ok: false, error: out.error };
+        return { ok: true, posted: filename, bytes: out.bytes };
+      },
+    });
+  }
 
   /* ---------------------------------------------------------------- */
   /* ask_teammate                                                      */

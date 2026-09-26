@@ -142,7 +142,23 @@ export function openStore(opts: OpenStoreOptions): Store {
     return { workspaceId, monthStart, totalUsd, byBot, byModel, savings };
   }
 
+  /**
+   * Rows in EITHER table pointing at one blob.
+   *
+   * Attachments and artifacts are content-addressed into the same directory,
+   * which is deliberate -- one store, one HTTP route, one dedup. The cost of
+   * that is this question: a sweep that counts only one table and deletes will
+   * take the other feature's files with it. Nothing sweeps today, which is
+   * precisely why this exists now rather than later, when the person writing
+   * the sweep would reach for `attachments.referenceCount` and be wrong in a
+   * way that shows up as missing files weeks afterwards.
+   */
+  function blobReferences(sha256: string): number {
+    return attachments.referenceCount(sha256) + artifacts.referenceCount(sha256);
+  }
+
   return {
+    blobReferences,
     workspace,
     bots,
     channels,

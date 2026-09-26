@@ -329,11 +329,27 @@ export interface RoutineRepo {
 export interface ArtifactRepo {
   listByRun(runId: Id): Artifact[];
   listByThread(threadId: Id): Artifact[];
+  /** The files that render under one message bubble. */
+  listByMessage(messageId: Id): Artifact[];
+  /**
+   * How many artifact rows point at this blob.
+   *
+   * Half of the answer to "is anything still using these bytes". The other
+   * half is in the attachment table and the two share a directory, so a sweep
+   * that reads one and deletes would take the other's files with it. Use
+   * `Store.blobReferences` rather than this directly.
+   */
+  referenceCount(sha256: string): number;
   create(input: {
     runId: Id;
+    messageId?: Id | null;
     kind: Artifact['kind'];
     title: string;
-    uri: string;
+    uri?: string;
+    name?: string;
+    mediaType?: string;
+    bytes?: number;
+    sha256?: string;
     meta?: Record<string, unknown>;
   }): Artifact;
 }
@@ -354,6 +370,17 @@ export interface Store {
   readonly skills: SkillRepo;
   readonly routines: RoutineRepo;
   readonly artifacts: ArtifactRepo;
+
+  /**
+   * How many rows -- in EITHER table -- still point at this blob.
+   *
+   * Attachments and artifacts share one content-addressed directory, so this
+   * is the only safe question to ask before deleting bytes. Nothing sweeps
+   * today, which is exactly why this has to exist now: the first sweep anybody
+   * writes will reach for a per-table count, and a per-table count is how one
+   * feature deletes the other's files.
+   */
+  blobReferences(sha256: string): number;
 
   /** Presence for every non-archived bot. Cheap enough to recompute per event. */
   presence(): BotPresence[];

@@ -154,3 +154,56 @@ describe('applyApprovalPolicy — shell', () => {
     ).toBe('ask');
   });
 });
+
+/*
+ * THE ARTIFACT CARVE-OUT, AND THE LINE IT MUST NOT CROSS.
+ *
+ * A routine that runs at 6am, builds a report and posts it is the main thing
+ * artifacts are for. The blanket unattended deny would kill exactly that, in
+ * exactly the case where nobody is there to press Approve -- so `artifact` is
+ * auto-approved unattended.
+ *
+ * It is defensible only because the bytes can only come from inside the bot's
+ * own working directory, and the bot is already posting messages into that
+ * thread unattended. Putting a file beside a message it can already write is
+ * the same reach as the message.
+ *
+ * The `shell` deny sits ABOVE it and must stay there. Both are asserted in the
+ * same block so an edit that inverts the order fails here rather than at 6am
+ * on somebody's machine.
+ */
+describe('applyApprovalPolicy — artifacts unattended', () => {
+  const ask = (over: Partial<PermissionAsk> = {}): PermissionAsk => ({
+    requestId: 'apr_2',
+    kind: 'artifact',
+    intention: 'Post report.pdf',
+    target: 'post_file report.pdf from ./out/report.pdf',
+    detail: 'report.pdf',
+    readOnly: false,
+    canRememberForSession: true,
+    server: null,
+    args: null,
+    ...over,
+  });
+
+  it('lets a 6am routine post the file it just made, with nobody watching', () => {
+    const out = applyApprovalPolicy('ask_always', ask(), new Set(), { unattended: true });
+    expect(out.action).toBe('auto_approve');
+  });
+
+  it('STILL refuses a command in the same run', () => {
+    /* The ordering assertion. If the carve-out is ever moved above the shell
+       deny, or widened to match on something coarser than `kind`, this fails. */
+    const out = applyApprovalPolicy('ask_always', ask({ kind: 'shell', target: 'rm -rf /' }), new Set(), {
+      unattended: true,
+    });
+    expect(out.action).toBe('auto_deny');
+  });
+
+  it('still asks a person when there is a person', () => {
+    /* Unattended is the exception, not the rule. With somebody watching, a
+       file going into their thread is still their decision. */
+    const out = applyApprovalPolicy('ask_always', ask(), new Set(), { unattended: false });
+    expect(out.action).toBe('ask');
+  });
+});

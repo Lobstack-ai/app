@@ -510,6 +510,21 @@ export type ApprovalKind =
   | 'shell'
   | 'mcp'
   | 'url'
+  /**
+   * Putting a file into the thread.
+   *
+   * Its own kind rather than `custom_tool`, for one reason: the unattended
+   * carve-out in `applyApprovalPolicy`. A 6am routine that generates a report
+   * and posts it is the main thing this feature is for, and every
+   * non-read-only call on an unattended run is auto-denied -- so without a
+   * kind of its own the feature does not work where it is most wanted.
+   *
+   * The carve-out is defensible only because the bytes can only come from
+   * inside the bot's own working directory: posting a file into the thread the
+   * bot is already posting messages into is the same reach as the message. The
+   * containment check in `post_file` is what that rests on.
+   */
+  | 'artifact'
   | 'custom_tool'
   | 'other';
 
@@ -616,10 +631,26 @@ export type ArtifactKind = 'file' | 'link' | 'diff' | 'table';
 export interface Artifact {
   id: Id;
   runId: Id;
+  /**
+   * The message this renders under, when there is one.
+   *
+   * Null for a run-scoped artifact and for every row written before V14.
+   * `runId` answers "what did this run produce"; this answers "which bubble
+   * does it belong to". Both are worth asking and they are not the same
+   * question.
+   */
+  messageId: Id | null;
   kind: ArtifactKind;
   title: string;
   /** File path, URL, or inline payload depending on kind. */
   uri: string;
+  /** What it is called in the thread, and what a download is named. */
+  name: string;
+  /** The real media type. Never echoed by the HTTP route -- see httpServer. */
+  mediaType: string;
+  bytes: number;
+  /** Content address. Also the filename in the blob store. */
+  sha256: string;
   metaJson: string;
   createdAt: IsoDate;
 }
@@ -673,6 +704,39 @@ export interface Attachment {
  * is about somebody's bill, not about disk.
  */
 export const MAX_ATTACHMENTS_PER_MESSAGE = 4;
+
+/* ------------------------------------------------------------------ */
+/* Artifact caps                                                       */
+/* ------------------------------------------------------------------ */
+
+/*
+ * These are DISK caps, and the attachment caps above are TOKEN caps. That is
+ * why none of the numbers are shared and none are reused: an artifact never
+ * becomes tokens -- nothing in the prompt path reads that table -- so the
+ * reasoning that makes 5MB right for an image a model must read says nothing
+ * about a video a person will download.
+ */
+
+/** Per artifact. An mp4 is the intended case, not the edge one. */
+export const MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Per run. The brake on a bot that has decided posting files is the task.
+ *
+ * It matters more than usual here because an unattended run can post without
+ * asking anybody, so this is the control standing in for the human who is not
+ * there.
+ */
+export const MAX_ARTIFACTS_PER_RUN = 10;
+
+/**
+ * Per document sent for text extraction.
+ *
+ * Larger than MAX_TEXT_BYTES because this is the ORIGINAL -- the thing that
+ * gets parsed and stored for download. What comes out of it is still capped at
+ * MAX_TEXT_BYTES, because that part does land in a prompt.
+ */
+export const MAX_DOC_BYTES = 25 * 1024 * 1024;
 
 /** Per image. Roughly a phone screenshot; well past a diagram or a chart. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
