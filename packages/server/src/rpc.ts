@@ -16,11 +16,13 @@ import {
   slugify,
 } from '@harness/core';
 import type { Store } from '@harness/store';
+import type { InboundAttachment } from '@harness/core';
 import {
   AttachmentRefused,
   acceptAll,
   store as storeAttachment,
 } from './attachments.js';
+import { ExtractionFailed, extractDocument, extractableKindFor } from './extract.js';
 import type { EventBus } from './bus.js';
 import type { ServerConfig } from './config.js';
 import { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';
@@ -412,10 +414,52 @@ export const handlers: HandlerMap = {
      * having silently failed. Doing it first means a refused attachment refuses
      * the whole send, and the composer still has what they typed.
      */
+    /*
+     * A PDF or a Word document becomes TEXT here, before anything else looks
+     * at it.
+     *
+     * This is what lets a bot read a document without the rule against binary
+     * ever bending. `AttachmentKind` stays `image | text`; the daemon extracts
+     * the words and stores THOSE as a text attachment, so `attachmentsFor` and
+     * `withAttachedText` need no changes at all and raw binary has no path
+     * into a prompt. Not a filter somebody has to keep getting right -- there
+     * is simply no code that would carry it.
+     *
+     * At intake, not at read time, for three reasons: the person who attached
+     * it is still standing there when a scan turns out to have no text in it;
+     * it happens once instead of on every turn; and a failure is theirs to see
+     * rather than something a bot has to explain mid-run.
+     */
+    const readied: InboundAttachment[] = [];
+    for (const a of inbound) {
+      const bytes = Buffer.from(a.dataBase64, 'base64');
+      const kind = extractableKindFor(a.mediaType);
+      if (!kind) {
+        readied.push(a);
+        continue;
+      }
+      try {
+        const { text } = await extractDocument({ kind, bytes, name: a.name });
+        readied.push({
+          /* Named so the model knows what it is reading and that it is a
+             rendering of something else -- it cannot see the layout, the
+             tables or the figures, and a bare filename would imply it had. */
+          name: `${a.name} (text)`,
+          mediaType: 'text/plain',
+          dataBase64: Buffer.from(text, 'utf8').toString('base64'),
+        });
+      } catch (err) {
+        if (err instanceof ExtractionFailed) {
+          throw new ProtocolError(ErrorCodes.BAD_REQUEST, err.message);
+        }
+        throw err;
+      }
+    }
+
     let accepted;
     try {
       accepted = acceptAll(
-        inbound.map((a) => ({
+        readied.map((a) => ({
           name: a.name,
           mediaType: a.mediaType,
           data: Buffer.from(a.dataBase64, 'base64'),

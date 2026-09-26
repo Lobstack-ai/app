@@ -332,6 +332,25 @@ async function main() {
   });
   ok('daemon.mjs', bytes(daemonSize));
 
+  /*
+   * The document reader, as its own file beside the daemon.
+   *
+   * It is a worker thread, so it CANNOT be inside daemon.mjs: `new Worker(path)`
+   * needs a real file on disk, and a bundler has no way to turn that into an
+   * import. Same treatment as browser-server.mjs, and for the same reason.
+   *
+   * This is exactly the kind of thing that works from source and fails only in
+   * a packaged build, so `extract.ts` checks for the file and says the reader
+   * is missing rather than throwing a module-not-found at a user.
+   */
+  const extractEntry = join(ROOT, 'packages/server/src/extractWorker.ts');
+  if (existsSync(extractEntry)) {
+    const size = await bundle(extractEntry, join(OUT, 'extractWorker.js'), {
+      external: ['better-sqlite3'],
+    });
+    ok('extractWorker.js', bytes(size));
+  }
+
   let browserBundled = false;
   const browserEntry = join(ROOT, 'packages/browser/src/server.ts');
   if (existsSync(browserEntry)) {

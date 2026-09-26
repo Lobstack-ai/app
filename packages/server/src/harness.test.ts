@@ -2899,9 +2899,65 @@ describe('attachments', () => {
           { name: 'report.pdf', mediaType: 'application/pdf', dataBase64: b64('%PDF-1.4') },
         ],
       }),
-    ).rejects.toThrow(/cannot read/);
+      /*
+       * The refusal now comes from the document READER rather than from a
+       * blanket "PDFs are not supported" -- `%PDF-1.4` and nothing else is not
+       * a PDF, and the reader says so. What this test is actually about is
+       * unchanged: a refused attachment refuses the whole send, and the
+       * person's words stay in their composer rather than landing in the
+       * thread beside a file that is not there.
+       */
+    ).rejects.toThrow(/report\.pdf could not be read/);
     expect(h.store.messages.listByThread(threadId)).toHaveLength(before);
   });
+
+  /*
+   * A PDF a person sends becomes TEXT the bot can read -- and never an
+   * attachment carrying binary.
+   *
+   * This is the whole reading half of artifacts, and the property that makes
+   * it safe: `AttachmentKind` is still `image | text`, the daemon extracts the
+   * words at intake, and `attachmentsFor` and `withAttachedText` were not
+   * touched. There is no code path by which those PDF bytes reach a prompt,
+   * which is a stronger statement than "a filter refuses them".
+   */
+  it('turns an attached PDF into text a bot can read, and never into binary', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { dirname, join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const pdf = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '__fixtures__', 'sample.pdf'),
+    );
+
+    const { threadId } = await openThread('Triage');
+    await h.call('message.send', {
+      threadId,
+      body: 'what does this say?',
+      attachments: [
+        { name: 'q3.pdf', mediaType: 'application/pdf', dataBase64: pdf.toString('base64') },
+      ],
+    });
+
+    const messages = h.store.messages.listByThread(threadId);
+    const rows = h.store.attachments.listByMessage(messages[messages.length - 1]!.id);
+    const mine = rows.length ? rows : h.store.attachments.listByThread(threadId);
+
+    /* One row, and it is text. */
+    const doc = mine.find((a) => a.name.includes('q3.pdf'));
+    expect(doc).toBeTruthy();
+    expect(doc!.kind).toBe('text');
+    expect(doc!.mediaType).toBe('text/plain');
+
+    /* The words are actually in it. */
+    expect(readAttachment(h.dir, doc!.sha256)?.toString('utf8')).toContain(
+      'The quarterly figures are in paragraph four.',
+    );
+
+    /* THE INVARIANT: nothing in this thread's attachments is a PDF. */
+    expect(
+      h.store.attachments.listByThread(threadId).some((a) => a.mediaType === 'application/pdf'),
+    ).toBe(false);
+  }, 30_000);
 
   it('sends a message that is an attachment and no words', async () => {
     const { threadId } = await openThread('Triage');

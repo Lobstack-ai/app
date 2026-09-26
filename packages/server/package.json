@@ -18,11 +18,13 @@
   },
   "dependencies": {
     "@harness/core": "workspace:*",
-    "@harness/store": "workspace:*",
     "@harness/runtime": "workspace:*",
-    "ws": "^8.18.0",
+    "@harness/store": "workspace:*",
     "cron-parser": "^4.9.0",
-    "tsx": "^4.19.2"
+    "fflate": "^0.8.3",
+    "tsx": "^4.19.2",
+    "unpdf": "^1.8.1",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/ws": "^8.5.13"
