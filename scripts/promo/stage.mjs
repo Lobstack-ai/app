@@ -25,7 +25,7 @@
 export const W = 1920;
 export const H = 1080;
 export const FPS = 60;
-export const DURATION = 44;
+export const DURATION = 60;
 
 /*
  * Brand.
@@ -86,43 +86,40 @@ export const ramp = (t, from, dur, fn = ease.soft) =>
  */
 export const BEATS = [
   /*
-   * THE OPENER IS THE MARK FROM THE WEBSITE, not a static PNG.
+   * Running order and reasoning: scripts/promo/PLAN.md. Five seconds a beat,
+   * not four — at four the eye has to choose between the line and the
+   * screenshot, and it picks neither.
    *
-   * `lobstack.ai/lob-bot` runs it in CSS: the head floats on a 9s cycle, the
-   * eyes dart and hold on a 13s one, and they blink twice inside that. Every
-   * position is a fraction `gen-lobbot-eyes.mjs` measured off the 1254px master
-   * the desktop app builds its icons from, so the film and the page are driving
-   * the same numbers out of the same JSON. Redraw the mark, rerun the script,
-   * and both are right.
+   * `full: true` means the whole window, at its own proportions, never cropped.
+   * The first cut cut every screen to 760 of 900 rows to make room for a
+   * headline, so each one lost its bottom edge: the composer, the footer, the
+   * last row of the ledger. A screenshot with its bottom sliced off reads as a
+   * mistake rather than as a crop. The headline gets less room instead.
    */
-  { at: 0.0,  until: 4.4,  kind: 'mark' },
+  { at: 0.0,  until: 5.0,  kind: 'mark' },
+  { at: 5.0,  until: 9.2,  kind: 'line', lead: 'A desktop workspace for AI teammates.' },
 
-  /*
-   * The first cut opened on "AI agents can already do the work / would you let
-   * one near your repo?" -- which was a 2024 question in 2026, and pointed the
-   * whole film at repositories. Millions of agents touch repositories. That is
-   * not what this is.
-   *
-   * What it is, in the site's own words two sections down its own page: talk to
-   * it like a teammate. So the film opens by giving one a job, typed, and then
-   * shows what coming back with it looks like.
-   */
-  { at: 4.4,  until: 9.6,  kind: 'type',
+  { at: 9.2,  until: 14.2, kind: 'card', lead: 'Bots with names.', ink: 'Channels you can read.',
+    shot: 'workspace', full: true },
+
+  { at: 14.2, until: 19.4, kind: 'type',
     lead: 'Give one a job.',
     prompt: '@Repo Watcher the auth suite is flaky — find out why and fix it' },
 
-  { at: 9.6,  until: 14.4, kind: 'card', lead: 'They work like', ink: 'teammates.',
-    shot: 'workspace', crop: [0, 0, 1440, 760], width: 1340 },
-  { at: 14.4, until: 19.2, kind: 'card', lead: 'They stop before anything', ink: 'lands.',
-    shot: 'approvals', crop: [0, 0, 1050, 700], width: 1280 },
-  { at: 19.2, until: 24.0, kind: 'card', lead: 'You see the', ink: 'exact command.',
-    shot: 'apr-1', width: 1400 },
-  { at: 24.0, until: 28.8, kind: 'card', lead: 'You see the', ink: 'exact diff.',
-    shot: 'apr-0', crop: [0, 0, 736, 500], width: 1240 },
-  { at: 28.8, until: 33.2, kind: 'card', lead: 'Teach one once.', ink: 'Give it to any bot.',
-    shot: 'skills', crop: [0, 0, 1440, 760], width: 1340 },
-  { at: 33.2, until: 37.8, kind: 'card', lead: 'Every run costed.', ink: 'Every bot capped.',
-    shot: 'spend', crop: [0, 0, 1440, 760], width: 1340 },
+  { at: 19.4, until: 24.4, kind: 'card', lead: 'It works in a checkout of', ink: 'its own.',
+    shot: 'thread', full: true },
+  { at: 24.4, until: 29.4, kind: 'card', lead: 'Nothing runs', ink: 'unattended.',
+    shot: 'approvals', full: true },
+  { at: 29.4, until: 34.4, kind: 'card', lead: 'You see the', ink: 'exact command.',
+    shot: 'apr-1', width: 1440 },
+  { at: 34.4, until: 39.4, kind: 'card', lead: 'And the', ink: 'exact change.',
+    shot: 'apr-0', width: 1320 },
+  { at: 39.4, until: 44.0, kind: 'card', lead: 'Teach it once.', ink: 'Give it to any bot.',
+    shot: 'skills', full: true },
+  { at: 44.0, until: 48.6, kind: 'card', lead: 'Connect the tools', ink: 'it already uses.',
+    shot: 'connectors', full: true },
+  { at: 48.6, until: 53.2, kind: 'card', lead: 'Every run costed.', ink: 'Every bot capped.',
+    shot: 'spend', full: true },
 
-  { at: 37.8, until: 44.0, kind: 'end' },
+  { at: 53.2, until: 60.0, kind: 'end' },
 ];

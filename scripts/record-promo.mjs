@@ -97,13 +97,32 @@ console.log(`  rendered ${total} frames in ${((Date.now() - started) / 1000).toF
 const ff = (args) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args], { stdio: 'inherit' });
 const IN = ['-framerate', String(FPS), '-i', join(RAW, 'f_%05d.jpg')];
 
+/*
+ * The score, generated from this film's own timeline -- see scripts/promo/score.mjs
+ * for why it is synthesised rather than licensed. `--silent` skips it, because
+ * silence is a legitimate cut of this film and somebody dropping in a real
+ * track wants the picture without a bed under it.
+ */
+const SILENT = process.argv.includes('--silent');
+const wav = join(RAW, 'score.wav');
+if (!SILENT) {
+  execFileSync(process.execPath, [join(ROOT, 'scripts/promo/score.mjs'), wav], { stdio: 'inherit' });
+}
 /* h264 first: it is the one that plays everywhere, including in a tweet. */
-ff([...IN, '-c:v', 'libx264', '-preset', 'slow', '-crf', '19', '-pix_fmt', 'yuv420p',
-    '-movflags', '+faststart', '-an', join(OUT, 'lob-bot-promo.mp4')]);
-ff([...IN, '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '32', '-row-mt', '1', '-an',
+ff([...IN, ...(SILENT ? [] : ['-i', wav]),
+    '-c:v', 'libx264', '-preset', 'slow', '-crf', '19', '-pix_fmt', 'yuv420p',
+    '-movflags', '+faststart',
+    ...(SILENT ? ['-an'] : ['-c:a', 'aac', '-b:a', '192k', '-shortest']),
+    join(OUT, 'lob-bot-promo.mp4')]);
+/* VP9 is slow at 1080p60; `good`/cpu-used 3 takes it from ten minutes to two
+   and the difference is invisible on flat gradients and screenshots. */
+ff([...IN, ...(SILENT ? [] : ['-i', wav]),
+    '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '33', '-row-mt', '1',
+    '-deadline', 'good', '-cpu-used', '3',
+    ...(SILENT ? ['-an'] : ['-c:a', 'libopus', '-b:a', '128k', '-shortest']),
     join(OUT, 'lob-bot-promo.webm')]);
 /* A poster from the last beat, so a paused player shows the CTA, not a blank. */
-ff(['-i', join(OUT, 'lob-bot-promo.mp4'), '-ss', '41', '-vframes', '1', '-q:v', '2',
+ff(['-i', join(OUT, 'lob-bot-promo.mp4'), '-ss', String(DURATION - 3), '-vframes', '1', '-q:v', '2',
     join(OUT, 'lob-bot-promo.jpg')]);
 
 for (const f of ['lob-bot-promo.mp4', 'lob-bot-promo.webm', 'lob-bot-promo.jpg']) {

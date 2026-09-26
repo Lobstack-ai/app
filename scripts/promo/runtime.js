@@ -28,7 +28,10 @@ const layers = document.getElementById('layers');
    is a frame that takes 200ms instead of 8. */
 const nodes = BEATS.map((b) => {
   const el = document.createElement('div');
-  el.className = 'layer' + (b.kind === 'card' || b.kind === 'type' ? ' card' : '');
+  /* Only a  beat is top-weighted: it has a tall window to make room for.
+     A  beat is a headline and a one-line box, and top-aligning it leaves
+     seven hundred pixels of empty gradient under a floating strip. */
+  el.className = 'layer' + (b.kind === 'card' ? ' card' : '');
   el.style.opacity = '0';
   const inner = document.createElement('div');
   inner.className = 'stack';
@@ -40,11 +43,11 @@ const nodes = BEATS.map((b) => {
        computed below, so it lands on the film's own frame clock. */
     inner.innerHTML =
       '<div id="markwrap">' +
-      '<div id="disc"><div id="head">' +
+      '<div id="head">' +
       '<img class="face" src="data:image/png;base64,' + HEAD + '" alt="">' +
       '<span class="eye eye--l"><img src="data:image/png;base64,' + EYE + '" alt=""></span>' +
       '<span class="eye eye--r"><img src="data:image/png;base64,' + EYE + '" alt=""></span>' +
-      '</div></div>' +
+      '</div>' +
       '<div class="word" id="markword">Lob Bot</div></div>';
   } else if (b.kind === 'type') {
     const copy = document.createElement('div');
@@ -59,7 +62,7 @@ const nodes = BEATS.map((b) => {
     inner.appendChild(term);
   } else if (b.kind === 'end') {
     inner.innerHTML =
-      '<div id="markwrap"><img src="data:image/png;base64,' + MARK + '" alt="">' +
+      '<div id="markwrap"><img class="chip" src="data:image/png;base64,' + MARK + '" alt="">' +
       '<div class="word">Lob Bot</div>' +
       '<div class="pill">Public beta · Windows · macOS · Linux</div>' +
       '<div class="url" style="margin-top:8px">lobstack.ai/lob-bot</div></div>';
@@ -80,7 +83,15 @@ const nodes = BEATS.map((b) => {
          size is half the bitmap; the scale factor is derived from the width you
          asked for, which is the number you can actually reason about while
          looking at a 1920-wide frame. */
-      img.dataset.width = String(b.width);
+      /*
+       * `full` sizes the window to the frame instead of to a number: as wide as
+       * the frame allows, but never so tall that its bottom leaves the picture.
+       * That second clause is the whole point — the previous cut chose a width
+       * and let the height fall where it fell, which is how every screen lost
+       * its bottom edge.
+       */
+      if (b.full) img.dataset.full = '1';
+      else img.dataset.width = String(b.width);
       if (b.crop) img.dataset.crop = b.crop.join(',');
       box.appendChild(img);
       inner.appendChild(box);
@@ -95,12 +106,20 @@ function escapeHtml(s) {
 }
 
 /* Size the shots once the bitmaps are decoded. */
+/* What a full-bleed window may occupy, in frame pixels. The headline block
+   sits above it; the rest is margin, and a shot that touches the bottom edge
+   looks like it fell out of the frame. */
+const FULL_MAX_W = 1500;
+const FULL_MAX_H = 862;
+
 function layoutShots() {
   for (const img of layers.querySelectorAll('.shot img')) {
-    const target = Number(img.dataset.width);
     const cssW = img.naturalWidth / 2;
     const cssH = img.naturalHeight / 2;
     const crop = img.dataset.crop ? img.dataset.crop.split(',').map(Number) : null;
+    const target = img.dataset.full
+      ? Math.min(FULL_MAX_W, (FULL_MAX_H / cssH) * cssW)
+      : Number(img.dataset.width);
     /* Scale is set by the visible width -- the crop's if there is one. */
     const scale = target / (crop ? crop[2] : cssW);
     if (img.naturalWidth < target) {
@@ -182,10 +201,11 @@ const LOOK_Y = [[0, 0], [14, 0], [19, 4], [30, 4], [35, 0], [44, 0],
 function renderMark(t) {
   const head = document.getElementById('head');
   if (!head) return;
-  /* Float: 9s, sine, ±9px, and it has to carry the centring translate or the
-     first frame drops the head into the corner. */
-  const lift = -9 * (0.5 - 0.5 * Math.cos((t / 9) * Math.PI * 2));
-  head.style.transform = 'translate(-50%, calc(-50% + ' + lift.toFixed(2) + 'px))';
+  /* Float: 9s, sine, ±14px. No centring translate to carry any more -- the
+     head is in normal flow now that there is no disc to absolutely position it
+     inside, so this is the whole transform. */
+  const lift = -14 * (0.5 - 0.5 * Math.cos((t / 9) * Math.PI * 2));
+  head.style.transform = 'translate3d(0,' + lift.toFixed(2) + 'px,0)';
 
   /*
    * PHASE-SHIFTED, and this is the one number that is the film's and not the

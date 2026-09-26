@@ -47,6 +47,13 @@ await new Promise((r) => srv.listen(PORT, '127.0.0.1', r));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? undefined });
 /* 2x, so a shot can be rendered at most of a 1920 frame without upscaling. */
+/*
+ * 1440x900 at 2x. The aspect matters more than the size: the film shows whole
+ * windows and never crops one, so a shot has to fit under a headline in a
+ * 1920x1080 frame at its own proportions. 16:10 leaves 150px for the line and
+ * still renders the window 1380 wide, which is where the app's own body text
+ * stays readable on a phone playing this back.
+ */
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
@@ -84,8 +91,27 @@ for (let i = 0; i < n; i++) await cards.nth(i).screenshot({ path: join(OUT, `apr
 console.log(`  ✓ apr-0 … apr-${n - 1}`);
 await nav('Skills');
 await shot('skills');
+await nav('Connectors');
+await shot('connectors');
 await nav('Spend');
 await shot('spend');
+
+/*
+ * The repository panel, OPEN.
+ *
+ * The beat this serves says a bot works in a checkout of its own, and the
+ * first version of it shot the thread with the chip merely present — which is
+ * the same screen as the beat before it, five seconds earlier, with a chip
+ * nobody would notice. Clicking the chip shows the thing the line is about.
+ */
+await page.getByRole('button', { name: 'Repo Watcher' }).first().click();
+await page.waitForTimeout(900);
+const chip = page.locator('.thread-head__repo');
+if (!(await chip.count())) throw new Error('no repository chip in the thread header');
+await chip.first().click();
+await page.waitForTimeout(1100);
+if (!(await page.locator('.thread-repo').count())) throw new Error('the repository panel did not open');
+await shot('thread');
 
 if (errors.length) { console.error('  page errors:', errors); process.exit(1); }
 await browser.close();

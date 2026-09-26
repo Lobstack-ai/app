@@ -50,16 +50,21 @@ html,body{width:${W}px;height:${H}px;overflow:hidden;background:#fafafc}
 /* A card beat is top-weighted: headline high, screenshot taking the rest.
    Centring the pair left a band of dead gradient under every card and made the
    shots look smaller than they were. */
-.layer.card{align-items:start;padding-top:104px}
+.layer.card{align-items:start;padding-top:56px}
 /* Lead-in grey, the phrase that matters in full black. No hue anywhere. */
 .copy{text-align:center;color:${LEAD};font-weight:680;letter-spacing:-.033em;
   line-height:1.06;font-size:96px;max-width:1560px}
 .copy .a{color:${INK}}
 
-/* ── The mark, as the website runs it ─────────────────────────────────── */
-#disc{position:relative;width:520px;height:520px;border-radius:50%;
-  background:radial-gradient(circle at 38% 30%, #2a2a31, #101013 58%, #08080a 100%)}
-#head{position:absolute;top:50%;left:50%;width:72%;aspect-ratio:1}
+/* ── The mark, on nothing ─────────────────────────────────────────────── */
+/*
+ * No disc. The page sits the head on a dark circle because it is a card in a
+ * page that needed an edge; a film has no card, and a black circle in the
+ * middle of a pale gradient is a sticker. So the head floats on the wash, big,
+ * with its own animation — the float, the eyes, the blink — and nothing behind
+ * it.
+ */
+#head{position:relative;width:560px;height:560px}
 #head>img.face{display:block;width:100%;height:auto}
 .eye{position:absolute;display:block;
   width:${(geom.eye.width * 100).toFixed(3)}%;
@@ -72,18 +77,19 @@ html,body{width:${W}px;height:${H}px;overflow:hidden;background:#fafafc}
 .eye img{display:block;width:100%;height:100%;transform-origin:center}
 
 /* ── The typed line ───────────────────────────────────────────────────── */
-.term{width:1280px;background:#fff;border-radius:20px;padding:40px 44px;
+.term{width:1440px;background:#fff;border-radius:20px;padding:40px 44px;
   box-shadow:0 2px 6px rgba(16,16,24,.05),0 26px 70px -18px rgba(16,16,24,.26);
   outline:1px solid rgba(16,16,24,.07);outline-offset:-1px;text-align:left}
 .term__who{font-size:24px;font-weight:600;color:#9a9aa4;letter-spacing:.04em;
   text-transform:uppercase;margin-bottom:20px}
-.term__line{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:36px;
+.term__line{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:40px;
   line-height:1.45;color:${INK};letter-spacing:-.01em;min-height:2.9em;
   white-space:pre-wrap;word-break:break-word}
 .term__at{color:#5b5b66}
 .caret{display:inline-block;width:.58em;height:1.02em;vertical-align:-.16em;
   background:${INK};margin-left:.06em}
-.card-copy{font-size:70px;margin-bottom:46px}
+/* Smaller, because the whole window has to fit under it. */
+.card-copy{font-size:58px;margin-bottom:30px}
 .shot{border-radius:22px;overflow:hidden;
   box-shadow:0 2px 6px rgba(16,16,24,.05),0 26px 70px -18px rgba(16,16,24,.28),
     0 60px 140px -50px rgba(16,16,24,.22);
@@ -91,7 +97,7 @@ html,body{width:${W}px;height:${H}px;overflow:hidden;background:#fafafc}
 .shot img{display:block}
 .stack{display:flex;flex-direction:column;align-items:center}
 #markwrap{display:flex;flex-direction:column;align-items:center;gap:34px}
-#markwrap img{width:132px;height:132px;image-rendering:-webkit-optimize-contrast}
+#markwrap img.chip{width:112px;height:112px;image-rendering:-webkit-optimize-contrast}
 .word{font-size:128px;font-weight:760;letter-spacing:-.045em;color:${INK}}
 .meta{font-size:31px;font-weight:500;color:#57575e;letter-spacing:-.012em}
 .url{font-size:29px;font-weight:600;color:${INK};letter-spacing:-.005em}
