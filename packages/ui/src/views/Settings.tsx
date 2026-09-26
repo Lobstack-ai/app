@@ -113,6 +113,7 @@ function useSaveOnBlur(
 function UpdateSection(): JSX.Element | null {
   // `null` is "still asking". Rendering "no channel" for a frame and then
   // replacing it with a working button reads as a bug, so it waits.
+  const state0 = useAppState();
   const [channel, setChannel] = useState<UpdateChannel | null>(null);
   const [state, setState] = useState<UpdateState>({ kind: 'idle' });
 
@@ -129,6 +130,15 @@ function UpdateSection(): JSX.Element | null {
   return (
     <section className="sect">
       <h2 className="sect__title">Updates</h2>
+      {/*
+       * The version, said out loud. It has always arrived in the bootstrap and
+       * was used for exactly one thing -- the protocol-mismatch sentence -- so
+       * the app knew which build it was and never told anybody. It is the
+       * first thing a person has to answer when something goes wrong.
+       */}
+      {state0.daemonVersion ? (
+        <p className="hint hint--strong">You are on {state0.daemonVersion}.</p>
+      ) : null}
       <div className="gate__actions">
         <button
           type="button"

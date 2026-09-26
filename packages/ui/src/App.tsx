@@ -5,6 +5,7 @@ import { Rail } from './components/Rail.js';
 import { ThreadView } from './components/Thread.js';
 import { Drawer } from './components/Drawer.js';
 import { Toasts } from './components/Toasts.js';
+import { UpdateBanner } from './components/UpdateBanner.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { Menu } from './components/Icon.js';
 import { ApprovalInbox } from './views/ApprovalInbox.js';
@@ -269,6 +270,7 @@ export function App(): JSX.Element {
         <Centre />
         <Drawer />
         <Toasts />
+        <UpdateBanner />
         <CommandPalette />
       </main>
     </div>

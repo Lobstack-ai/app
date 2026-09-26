@@ -1,0 +1,138 @@
+/*
+ * The update notice.
+ *
+ * Bottom-right, above the composer, out of the reading column. An update is
+ * never the most important thing on this screen -- a bot mid-run is -- so it
+ * sits where a toast sits rather than pushing the workspace down, and it does
+ * not cover the composer at any width.
+ */
+
+.upd {
+  position: absolute;
+  right: var(--s-6);
+  bottom: var(--s-6);
+  z-index: 40;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-4);
+  max-width: 26rem;
+  padding: var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  /* The one place a shadow earns itself: this floats over content, and a lift
+     alone cannot say so against a surface that is already raised. */
+  box-shadow: var(--shadow-pop);
+  animation: upd-in var(--dur) var(--ease);
+}
+
+@keyframes upd-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .upd {
+    animation: none;
+  }
+}
+
+/*
+ * Toasts live in this same corner (`.toasts`, bottom-right, z-index 60) and
+ * would sit on top of a banner that does not move. A toast is transient and a
+ * banner is not, so the toast wins the corner and the banner steps up out of
+ * its way for as long as it is there.
+ *
+ * `:has()` rather than a class the components have to coordinate on -- this is
+ * a layout fact about two siblings, and the alternative is threading "is there
+ * a banner" through state that has no other reason to know. Where `:has()` is
+ * unsupported the two overlap, with the toast on top, which is exactly what
+ * happens today and is the tolerable version.
+ */
+.centre:has(.upd) .toasts {
+  bottom: calc(var(--s-5) + 96px);
+}
+
+@media (max-width: 760px) {
+  .centre:has(.upd) .toasts {
+    bottom: calc(var(--s-3) + 140px);
+  }
+}
+
+.upd__body {
+  display: grid;
+  gap: var(--s-1);
+  min-width: 0;
+}
+
+.upd__title {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+/*
+ * Two lines of release notes, then an ellipsis. A banner is not a changelog,
+ * and notes are written for a release page where length is free.
+ */
+.upd__notes {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-faint);
+}
+
+.upd__failed {
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--danger);
+}
+
+.upd__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+}
+
+.upd__dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.upd__dismiss:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+@media (max-width: 760px) {
+  /*
+   * Full width and stacked. At this width a 26rem card pinned to one corner
+   * either overflows the viewport or squeezes its own buttons to nothing.
+   */
+  .upd {
+    right: var(--s-3);
+    left: var(--s-3);
+    bottom: var(--s-3);
+    max-width: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--s-3);
+  }
+
+  .upd__actions {
+    justify-content: flex-end;
+  }
+}

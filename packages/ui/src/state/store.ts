@@ -104,6 +104,14 @@ export interface AppState {
   auth: Bootstrap['auth'] | null;
   models: Bootstrap['models'];
   engine: string;
+  /*
+   * What version the daemon is. It has always arrived in the bootstrap and was
+   * read for exactly one thing -- the protocol-mismatch sentence -- so the app
+   * knew its own version and never said it anywhere. Settings says it now,
+   * which is the first question anybody answering "which build are you on?"
+   * has to be able to answer.
+   */
+  daemonVersion: string | null;
   /**
    * The engine choice, as the daemon has it stored.
    *
@@ -172,6 +180,7 @@ const EMPTY: AppState = {
   auth: null,
   models: [],
   engine: '',
+  daemonVersion: null,
   provider: null,
   storage: null,
   view: { kind: 'first_bot' },
@@ -332,6 +341,7 @@ export class Store {
       auth: b.auth,
       models: b.models,
       engine: b.engine,
+      daemonVersion: b.daemonVersion ?? null,
       storage: b.storage,
     });
   }

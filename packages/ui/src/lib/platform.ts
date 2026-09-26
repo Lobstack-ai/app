@@ -200,6 +200,33 @@ function describeUpdateError(err: unknown): string {
  * quietly, which is what a "Check for updates" button that appears to do
  * nothing actually is.
  */
+/**
+ * Is there a newer version? Ask, and do nothing else.
+ *
+ * `runUpdate` is check-download-install in one flow, which is right for a
+ * button somebody pressed and wrong for a background poll: a check that
+ * downloads 90MB because it happened to run at launch is not a check. This
+ * asks and returns.
+ *
+ * `null` means "nothing newer", and so does every failure. A background poll
+ * that cannot reach the internet is the normal state of a laptop on a train,
+ * and it is not something to put in front of anybody -- the Settings button is
+ * still there, still says what went wrong, and is still the surface for
+ * someone who actively wants to know.
+ */
+export async function checkForUpdate(): Promise<{ version: string; notes?: string } | null> {
+  if (!isDesktopShell()) return null;
+  try {
+    const { check } = await import('@tauri-apps/plugin-updater');
+    const update = await check();
+    if (!update) return null;
+    const notes = typeof update.body === 'string' ? update.body.trim() : '';
+    return notes ? { version: update.version, notes } : { version: update.version };
+  } catch {
+    return null;
+  }
+}
+
 export async function runUpdate(
   onState: (state: UpdateState) => void,
 ): Promise<void> {
