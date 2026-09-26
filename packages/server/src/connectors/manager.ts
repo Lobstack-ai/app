@@ -23,8 +23,30 @@ import {
  * actually runs.
  */
 
+/**
+ * What a recipe knows about WHO is about to use the server.
+ *
+ * Only the browser recipe reads this, and only for one thing: the profile
+ * directory. Every other recipe already ignores parameters it does not use
+ * (`toSpec: (name, c) => ...`), so adding a fourth changes nothing for them.
+ *
+ * Optional here and REQUIRED on `specsFor`, deliberately. `test()` and
+ * `probe()` legitimately have no bot -- they are checking a configuration, not
+ * running one. The run path always has a bot, and making it optional there is
+ * how the shared-profile bug would come back the first time somebody adds a
+ * caller.
+ */
+export interface SpecContext {
+  botId?: Id;
+}
+
 interface Recipe {
-  toSpec(name: string, config: Record<string, unknown>, secrets: Record<string, string>): McpServerSpec;
+  toSpec(
+    name: string,
+    config: Record<string, unknown>,
+    secrets: Record<string, string>,
+    ctx: SpecContext,
+  ): McpServerSpec;
   /** A cheap check that the configuration is plausible before we spawn anything. */
   validate?(config: Record<string, unknown>, secrets: Record<string, string>): string | null;
 }
@@ -148,11 +170,12 @@ export function connectorSpec(
   kind: string,
   config: Record<string, unknown>,
   secrets: Record<string, string> = {},
+  ctx: SpecContext = {},
 ): McpServerSpec | null {
   const recipe = RECIPES[kind];
   if (!recipe) return null;
   if (recipe.validate?.(config, secrets)) return null;
-  return recipe.toSpec(kind, config, secrets);
+  return recipe.toSpec(kind, config, secrets, ctx);
 }
 
 /** Every kind with a recipe, catalogued or retired. */
@@ -470,9 +493,42 @@ const RECIPES: Record<string, Recipe> = {
         ? null
         : 'List the domains this browser may visit, or "*" to allow any.';
     },
-    toSpec: (name, c) => {
+    toSpec: (name, c, _s, ctx) => {
       const { command, args } = browserServerCommand();
-      const profile = str(c.profile).trim() || 'default';
+      /*
+       * ONE BROWSER PER BOT.
+       *
+       * The profile used to be this row's `profile` field and nothing else, so
+       * every bot pointed at one connector got the same `userDataDir`. Three
+       * consequences, all of them bad: they shared a cookie jar, so signing in
+       * as one account signed in every bot; `signin`'s own warning admits it
+       * ("anything you sign into here, every bot with this connector can
+       * reach"); and `launchPersistentContext` takes a singleton lock on that
+       * directory, so the second bot to browse concurrently simply failed.
+       *
+       * The profile stays a NAME rather than becoming a directory override,
+       * because browser/src/config.ts holds the invariant that the daemon's
+       * `--profile` and a human's `signin --profile` must resolve through the
+       * same function -- otherwise the human signs in, the bot still sees a
+       * login wall, and nobody can tell why. So the bot id is composed INTO
+       * the name and `defaultProfileDir` resolves it as it always has.
+       *
+       * Derived, never stored -- the same rule as `worktreePath(repoId,
+       * threadId)` in git.ts. Nothing to migrate and nothing to keep in sync.
+       *
+       * Per BOT, not per bot-and-thread. A worktree is disposable and a login
+       * is not: keying per thread would end lock contention and demand a fresh
+       * sign-in for every conversation.
+       *
+       * None of this widens what a browser may reach. `validate` above still
+       * refuses an empty `allow`, and it must keep doing so -- "each bot has
+       * its own cookies now" is exactly the argument someone will reach for to
+       * relax the domain list, and a browser holding live credentials that any
+       * page can steer is what policy.ts calls "a credential exfiltration
+       * device with a friendly name".
+       */
+      const base = str(c.profile).trim() || 'default';
+      const profile = ctx.botId ? `${base}--${ctx.botId}` : base;
       return {
         name,
         transport: 'stdio',
@@ -545,7 +601,21 @@ export class ConnectorManager {
    */
   specsFor(
     connectorIds: readonly Id[],
-    opts: { toolAllowlist?: readonly string[] } = {},
+    opts: {
+      toolAllowlist?: readonly string[];
+      /*
+       * REQUIRED, and not defaulted.
+       *
+       * The browser profile used to be read off the connector ROW, so every
+       * bot selecting one browser connector shared a `userDataDir` -- the same
+       * cookie jar, the same logins, and a collision on Chromium's singleton
+       * lock the moment two of them browsed at once. The fix is to key it per
+       * bot, and the reason this field has no default is that an optional one
+       * reintroduces exactly that bug the first time a new caller forgets it.
+       * The run path always has a bot.
+       */
+      profileScope: { botId: Id };
+    },
   ): { specs: McpServerSpec[]; skipped: string[] } {
     const specs: McpServerSpec[] = [];
     const skipped: string[] = [];
@@ -553,7 +623,7 @@ export class ConnectorManager {
     for (const id of connectorIds) {
       const connector = this.store.connectors.get(id);
       if (!connector) continue;
-      const built = this.buildSpec(connector);
+      const built = this.buildSpec(connector, { botId: opts.profileScope.botId });
       if (!built.spec) {
         skipped.push(`${connector.label}: ${built.error ?? 'not configured'}`);
         continue;
@@ -581,7 +651,10 @@ export class ConnectorManager {
     return { specs, skipped };
   }
 
-  buildSpec(connector: Connector): { spec: McpServerSpec | null; error: string | null } {
+  buildSpec(
+    connector: Connector,
+    ctx: SpecContext = {},
+  ): { spec: McpServerSpec | null; error: string | null } {
     const recipe = RECIPES[connector.kind];
     if (!recipe) return { spec: null, error: `No recipe for connector kind "${connector.kind}".` };
 
@@ -604,7 +677,7 @@ export class ConnectorManager {
     // cannot drift. The kind is also the MCP server name the model sees:
     // stable and human-readable, because it shows up in every approval card as
     // the thing being asked for.
-    const spec = connectorSpec(connector.kind, config, secrets);
+    const spec = connectorSpec(connector.kind, config, secrets, ctx);
     if (!spec) return { spec: null, error: 'Not configured.' };
     return { spec, error: null };
   }

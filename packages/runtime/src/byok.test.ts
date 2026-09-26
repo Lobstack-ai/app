@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { createByokRuntime } from './byok.js';
+import {
+  createByokRuntime,
+  forPersistence,
+  toAnthropicMessages,
+  toOpenAiMessages,
+  type ByokMessage,
+} from './byok.js';
 import type { LocalToolSpec, RuntimeEvent, StartSessionSpec, UsageDelta } from '@harness/core';
 
 /**
@@ -705,5 +711,128 @@ describe('the BYOK tool loop', () => {
 
     const err = events.find((e) => e.type === 'error');
     expect(err?.type === 'error' && err.message).toContain('max_tokens: field required');
+  });
+});
+
+/*
+ * THE 400 MACHINE.
+ *
+ * An assistant message carrying `tool_calls` must be followed by a `tool`
+ * message for EVERY one of those ids, with nothing in between. Tool calls run
+ * in parallel and each pushes its own result, so pushing a user message at the
+ * moment a screenshot arrives leaves a round with an unanswered
+ * `tool_call_id`, and both wires reject it.
+ *
+ * That is why tool images are buffered and flushed after `Promise.all` rather
+ * than pushed where they arrive. `toAnthropicMessages`'s own `flushResults`
+ * exists because this went wrong once already.
+ */
+describe('tool images do not break a parallel tool round', () => {
+  /* The round `flushToolImages` produces: assistant with two calls, both
+     results, THEN the images. */
+  const round: ByokMessage[] = [
+    { role: 'user', content: 'look at both pages' },
+    {
+      role: 'assistant',
+      content: null,
+      toolCalls: [
+        {
+          id: 'call_a',
+          type: 'function',
+          function: { name: 'browser__browser_screenshot', arguments: '{}' },
+        },
+        { id: 'call_b', type: 'function', function: { name: 'browser__browser_read', arguments: '{}' } },
+      ],
+    },
+    { role: 'tool', toolCallId: 'call_a', content: 'shot taken' },
+    { role: 'tool', toolCallId: 'call_b', content: 'the page says hello' },
+    {
+      role: 'user',
+      content: '1 image returned by browser/browser_screenshot.',
+      images: [{ mediaType: 'image/png', base64: 'AAAA' }],
+    },
+  ];
+
+  it('answers every tool_call_id before anything else, on the OpenAI wire', () => {
+    const out = toOpenAiMessages('sys', round);
+    const assistant = out.findIndex((m) => m.role === 'assistant');
+    expect(assistant).toBeGreaterThan(-1);
+    const ids = new Set(['call_a', 'call_b']);
+    /* Walk forward from the assistant turn: every message until the ids run
+       out must be a tool result for one of them. */
+    for (let i = assistant + 1; ids.size > 0; i++) {
+      const m = out[i] as { role?: string; tool_call_id?: string } | undefined;
+      expect(m?.role).toBe('tool');
+      expect(ids.has(m?.tool_call_id ?? '')).toBe(true);
+      ids.delete(m?.tool_call_id ?? '');
+    }
+  });
+
+  it('answers every tool_use before anything else, on the Anthropic wire', () => {
+    const out = toAnthropicMessages(round);
+    /* Anthropic groups tool results into one user message, which is exactly
+       what `flushResults` is for -- and the image message must not land in
+       the middle of that group. */
+    const json = JSON.stringify(out);
+    const firstResult = json.indexOf('tool_result');
+    const imageAt = json.indexOf('"image"');
+    expect(firstResult).toBeGreaterThan(-1);
+    expect(imageAt).toBeGreaterThan(firstResult);
+    /* Both ids are answered. */
+    expect(json).toContain('call_a');
+    expect(json).toContain('call_b');
+  });
+
+  it('would catch the interleaved ordering, which is the bug it exists for', () => {
+    /*
+     * The BAD shape: the image pushed where it arrived, between the two tool
+     * results, which is what happens if `flushToolImages` is ever moved into
+     * `pushToolResult`. Asserted explicitly so this suite is known to
+     * discriminate -- a guard that passes on both the right and the wrong
+     * arrangement is not a guard.
+     *
+     * (What this does NOT cover: the engine placing the flush correctly. That
+     * needs a driven turn with a stubbed MCP pool. The projections are where
+     * the 400 is produced, so this is the half that can be tested cheaply.)
+     */
+    const interleaved: ByokMessage[] = [
+      round[0]!,
+      round[1]!,
+      round[2]!,
+      round[4]!, // the image, too early
+      round[3]!,
+    ];
+    const out = toOpenAiMessages('sys', interleaved);
+    const assistant = out.findIndex((m) => m.role === 'assistant');
+    const next = out[assistant + 2] as { role?: string } | undefined;
+    /* One result, then a user message, with `call_b` still unanswered. */
+    expect(next?.role).toBe('user');
+  });
+
+  it('keeps no base64 in what is written to disk', () => {
+    /*
+     * `persist` writes the whole message array on every `save()`, and `save()`
+     * runs after every tool result. A screenshot left in it is megabytes
+     * rewritten per turn, forever, to resume a conversation nobody asked to
+     * resume. The lobstack adapter has stripped images since attachments
+     * landed; this one did not, which nobody noticed because nothing had yet
+     * put an image into a message the model produced.
+     */
+    const saved = forPersistence({
+      sessionId: 's1',
+      messages: round,
+    } as Parameters<typeof forPersistence>[0]);
+    const json = JSON.stringify(saved);
+    expect(json).not.toContain('AAAA');
+    /*
+     * Replaced by a sentence, not deleted. A model reading resumed history can
+     * then tell that something was there and that it cannot see it any more,
+     * which is the difference between a gap it knows about and a gap it fills
+     * in.
+     */
+    expect(json).toContain('cannot be seen now');
+    /* And a session with no images is handed back untouched. */
+    const plain = { sessionId: 's2', messages: [{ role: 'user', content: 'hi' }] };
+    expect(forPersistence(plain as Parameters<typeof forPersistence>[0])).toBe(plain);
   });
 });

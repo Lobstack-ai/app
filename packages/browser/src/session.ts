@@ -559,7 +559,18 @@ export class BrowserSession {
       text:
         `Stop here and tell the person you are working for that this needs a human sign-in.\n\n` +
         `They should run, on the machine this browser is running on:\n\n` +
-        `    pnpm --filter @harness/browser signin -- ${url}\n\n` +
+        `    pnpm --filter @harness/browser signin -- ${url} --profile=${profile}\n\n` +
+        /*
+         * `--profile` was missing, and the sentence after it has always
+         * claimed "the same profile".
+         *
+         * Without the flag, signin resolves to `default` while this server may
+         * be running on any other name -- so the human signed in, correctly,
+         * to a directory the bot never reads, and the bot hit the same wall
+         * again with no way to tell why. It was already wrong for any
+         * connector row with a custom profile. Now that every bot derives its
+         * own profile name it would have been wrong every single time.
+         */
         `That opens a real browser window on the same profile ("${profile}"). They sign in ` +
         `themselves, close the window, and the session is saved -- every later run of this ` +
         `task is then already logged in and you will not see this wall again.\n\n` +

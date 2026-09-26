@@ -1021,6 +1021,9 @@ export class Orchestrator {
 
     const { specs, skipped } = this.connectors.specsFor(bot.connectorIds, {
       ...(toolAllowlist?.length ? { toolAllowlist } : {}),
+      /* Which bot is about to browse. A browser connector derives its profile
+         directory from this, so two bots never share a cookie jar. */
+      profileScope: { botId: bot.id },
     });
     if (skipped.length > 0) {
       this.bus.emit('notice', {

@@ -328,3 +328,83 @@ describe('Google Drive, withdrawn', () => {
     }
   });
 });
+
+/*
+ * ONE BROWSER PER BOT.
+ *
+ * The profile used to be read off the connector ROW -- `str(c.profile) ||
+ * 'default'` -- which meant every bot pointed at one browser connector got the
+ * same `userDataDir`. That is three bugs wearing one coat:
+ *
+ *   1. one cookie jar, so signing in as one account signed in every bot;
+ *   2. `launchPersistentContext` takes a singleton lock on that directory, so
+ *      the second bot to browse concurrently simply failed;
+ *   3. the only workaround was hand-creating N connector rows with N profile
+ *      names, which nobody was ever told to do.
+ *
+ * These are the properties that keep it fixed.
+ */
+describe('a browser connector gives each bot its own profile', () => {
+  const flagOf = (spec: { args?: readonly string[] } | null, flag: string): string | undefined =>
+    spec?.args?.find((a) => a.startsWith(`${flag}=`))?.slice(flag.length + 1);
+
+  it('derives a different profile for each bot, from the same row', async () => {
+    const { connectorSpec } = await import('./manager.js');
+    const config = { allow: 'example.com' };
+    const a = connectorSpec('browser', config, {}, { botId: 'bt_aaaaaaaaaaaaaaaaaaaa' });
+    const b = connectorSpec('browser', config, {}, { botId: 'bt_bbbbbbbbbbbbbbbbbbbb' });
+
+    const pa = flagOf(a, '--profile');
+    const pb = flagOf(b, '--profile');
+    expect(pa).toBeTruthy();
+    expect(pb).toBeTruthy();
+    /* THE BUG. These were the same string. */
+    expect(pa).not.toBe(pb);
+  });
+
+  it('gives the same bot the same profile every time', async () => {
+    const { connectorSpec } = await import('./manager.js');
+    const config = { allow: 'example.com' };
+    const once = connectorSpec('browser', config, {}, { botId: 'bt_cccccccccccccccccccc' });
+    const twice = connectorSpec('browser', config, {}, { botId: 'bt_cccccccccccccccccccc' });
+    /* Derived, never stored -- so it has to be a pure function of the inputs.
+       A profile that changed between runs is a login that evaporates. */
+    expect(flagOf(once, '--profile')).toBe(flagOf(twice, '--profile'));
+  });
+
+  it("keeps the row's own profile name as the base, so it still means something", async () => {
+    const { connectorSpec } = await import('./manager.js');
+    const spec = connectorSpec(
+      'browser',
+      { allow: 'example.com', profile: 'work' },
+      {},
+      { botId: 'bt_dddddddddddddddddddd' },
+    );
+    const profile = flagOf(spec, '--profile') ?? '';
+    expect(profile.startsWith('work')).toBe(true);
+    expect(profile).not.toBe('work');
+  });
+
+  it('falls back to the bare row profile when there is no bot', async () => {
+    const { connectorSpec } = await import('./manager.js');
+    /* `test()` and `probe()` check a configuration rather than run one, so
+       they have no bot and must not invent a per-bot directory. */
+    const spec = connectorSpec('browser', { allow: 'example.com', profile: 'work' }, {});
+    expect(flagOf(spec, '--profile')).toBe('work');
+  });
+
+  it('still refuses a connector with no domain allowlist', async () => {
+    const { connectorSpec } = await import('./manager.js');
+    /*
+     * The guard that must survive this change. "Each bot has its own cookies
+     * now" is exactly the argument someone will reach for to relax the domain
+     * list -- and per-bot isolation makes a tight allowlist MORE natural, not
+     * less, because the blast radius stops being shared. policy.ts calls a
+     * cookie-holding browser any page can steer "a credential exfiltration
+     * device with a friendly name", and that has not changed.
+     */
+    expect(connectorSpec('browser', { allow: '' }, {}, { botId: 'bt_eeeeeeeeeeeeeeeeeeee' })).toBe(
+      null,
+    );
+  });
+});

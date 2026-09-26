@@ -43,7 +43,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { McpPool } from './mcp.js';
+import { McpPool, type McpResultImage } from './mcp.js';
 import {
   controlSignal,
   describeError,
@@ -520,6 +520,8 @@ class LobstackSession implements RuntimeSession {
         // the approval card's own `args` field exists for.
         await Promise.all(result.toolCalls.map((c) => this.runToolCall(c)));
         if (this.cancelled) return this.finishEarly();
+        /* After the WHOLE round, once every tool_call_id has been answered. */
+        this.flushToolImages();
       }
 
       this.emit({
@@ -599,8 +601,13 @@ class LobstackSession implements RuntimeSession {
     if (remote) {
       // The pool never throws: a connector failing mid-turn is a result the
       // model can read and route around, not the end of the conversation.
-      const { ok, text } = await this.mcp.call(name, parsed);
+      const { ok, text, images } = await this.mcp.call(name, parsed);
       this.pushToolResult(call, text);
+      /*
+       * Collected, NOT pushed here. See `flushToolImages` -- putting a user
+       * message between two parallel tool results is a 400 on both wires.
+       */
+      if (images.length) this.roundImages.push({ label: `${remote.server}/${remote.tool}`, images });
       this.emit({
         type: 'tool_end',
         toolCallId: call.id,
@@ -632,6 +639,55 @@ class LobstackSession implements RuntimeSession {
 
   private pushToolResult(call: WireToolCall, content: string): void {
     this.state.messages.push({ role: 'tool', tool_call_id: call.id, content });
+    this.save();
+  }
+
+  /**
+   * Images a tool returned this round, waiting for the round to finish.
+   *
+   * Emptied by `flushToolImages`. It is a field rather than a local because
+   * the calls run in parallel and each one has to be able to add to it.
+   */
+  private roundImages: { label: string; images: readonly McpResultImage[] }[] = [];
+
+  /**
+   * Put this round's tool images in front of the model, as one user message.
+   *
+   * THE ORDERING RULE, WHICH IS NOT A STYLE PREFERENCE.
+   *
+   * An assistant message carrying `tool_calls` must be followed by a `tool`
+   * message for EVERY one of those ids, with nothing in between. The model
+   * issues calls in parallel and each pushes its own result, so interleaving
+   * a `user` message at the moment an image arrives leaves the round with an
+   * unanswered `tool_call_id` and the request is a 400 on both an
+   * OpenAI-shaped endpoint and on Anthropic. `toAnthropicMessages`'s
+   * `flushResults` in byok.ts exists because this already happened once.
+   *
+   * So: after `Promise.all`, after every result is in, once per round.
+   *
+   * Guarded on the engine's own capability rather than assumed. This adapter
+   * reports `images: true` so the branch is always taken today -- but written
+   * as a guard, a future model that cannot see degrades to a sentence instead
+   * of failing the request.
+   */
+  private flushToolImages(): void {
+    const rounds = this.roundImages;
+    this.roundImages = [];
+    if (rounds.length === 0) return;
+
+    const all = rounds.flatMap((r) => r.images);
+    const from = [...new Set(rounds.map((r) => r.label))].join(', ');
+    const count = `${all.length} image${all.length === 1 ? '' : 's'}`;
+    this.state.messages.push({
+      role: 'user',
+      content: [
+        { type: 'text', text: `${count} returned by ${from}.` },
+        ...all.map((img) => ({
+          type: 'image_url' as const,
+          image_url: { url: `data:${img.mediaType};base64,${img.base64}` },
+        })),
+      ],
+    });
     this.save();
   }
 

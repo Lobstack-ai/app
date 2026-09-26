@@ -168,12 +168,51 @@ const ANTHROPIC_MAX_TOKENS = 8192;
  */
 type ByokImage = { mediaType: string; base64: string };
 
-type ByokMessage =
+export type ByokMessage =
   | { role: 'user'; content: string; images?: ByokImage[] }
   | { role: 'assistant'; content: string | null; toolCalls?: WireToolCall[] }
   | { role: 'tool'; toolCallId: string; content: string };
 
 type SessionState = WireSessionState<ByokMessage>;
+
+/**
+ * The state as it is written to disk, with image data taken out.
+ *
+ * WHAT THIS PREVENTS
+ *
+ * `persist` writes the whole message array, pretty-printed, on every `save()`
+ * -- and `save()` runs after every tool result. An image left in it is
+ * megabytes of base64 rewritten on every turn for as long as the session
+ * exists. That was already a latent cost for images a person attached; a
+ * screenshot per browsing round turns it into a multi-megabyte disk write per
+ * turn, forever, to resume a conversation nobody asked to resume.
+ *
+ * The lobstack adapter has had this since attachments landed. This one did
+ * not, which nobody noticed because nothing had yet put an image into a
+ * message the model produced.
+ *
+ * WHAT IT COSTS, SAID OUT LOUD
+ *
+ * A resumed session no longer has the image. The image is REPLACED by a
+ * sentence rather than deleted, so a model reading resumed history can tell
+ * that something was there and that it cannot see it any more -- which is the
+ * difference between a gap it knows about and a gap it fills in.
+ */
+export function forPersistence(state: SessionState): SessionState {
+  let stripped = false;
+  const messages = state.messages.map((m) => {
+    if (m.role !== 'user' || !m.images?.length) return m;
+    stripped = true;
+    const n = m.images.length;
+    return {
+      role: 'user' as const,
+      content:
+        `${m.content}\n\n_(${n} image${n === 1 ? '' : 's'} were attached to this message. ` +
+        `They are not part of this session's saved history and cannot be seen now.)_`,
+    };
+  });
+  return stripped ? { ...state, messages } : state;
+}
 
 /* ------------------------------------------------------------------ */
 /* OpenAI-compatible wire                                              */
@@ -189,7 +228,9 @@ type OpenAiMessage =
   | { role: 'assistant'; content: string | null; tool_calls?: WireToolCall[] }
   | { role: 'tool'; tool_call_id: string; content: string };
 
-function toOpenAiMessages(system: string, messages: ByokMessage[]): OpenAiMessage[] {
+/* Exported for tests: these two are where an out-of-order tool round becomes
+   a 400, so they are the thing worth asserting on directly. */
+export function toOpenAiMessages(system: string, messages: ByokMessage[]): OpenAiMessage[] {
   return [
     { role: 'system', content: system },
     ...messages.map((m): OpenAiMessage => {
@@ -261,7 +302,7 @@ function toolInput(raw: string): unknown {
  * rather than sent as an empty block list, which is also a 400 and carries no
  * information worth preserving.
  */
-function toAnthropicMessages(messages: ByokMessage[]): AnthropicMessage[] {
+export function toAnthropicMessages(messages: ByokMessage[]): AnthropicMessage[] {
   const out: AnthropicMessage[] = [];
   let results: AnthropicBlock[] = [];
 
@@ -618,6 +659,8 @@ class ByokSession implements RuntimeSession {
         // be approved together, not one after the other. That is also the case
         // the approval card's own `args` field exists for.
         await Promise.all(result.toolCalls.map((c) => this.runToolCall(c)));
+        /* After the WHOLE round, once every tool_call_id has been answered. */
+        this.flushToolImages();
         if (this.cancelled) return this.finishEarly();
       }
 
@@ -698,8 +741,15 @@ class ByokSession implements RuntimeSession {
     if (remote) {
       // The pool never throws: a connector failing mid-turn is a result the
       // model can read and route around, not the end of the conversation.
-      const { ok, text } = await this.mcp.call(name, parsed);
+      const { ok, text, images } = await this.mcp.call(name, parsed);
       this.pushToolResult(call, text);
+      /*
+       * Collected, NOT pushed here. A user message between two parallel tool
+       * results leaves a `tool_call_id` unanswered, which is a 400 on both
+       * wires -- see `flushToolImages`, and see `flushResults` in
+       * `toAnthropicMessages`, which exists because it happened once already.
+       */
+      if (images.length) this.roundImages.push({ label: `${remote.server}/${remote.tool}`, images });
       this.emit({
         type: 'tool_end',
         toolCallId: call.id,
@@ -731,6 +781,32 @@ class ByokSession implements RuntimeSession {
 
   private pushToolResult(call: WireToolCall, content: string): void {
     this.state.messages.push({ role: 'tool', toolCallId: call.id, content });
+    this.save();
+  }
+
+  /** Images a tool returned this round, waiting for the round to finish. */
+  private roundImages: { label: string; images: readonly ByokImage[] }[] = [];
+
+  /**
+   * Put this round's tool images in front of the model, as one user message.
+   *
+   * No projection changes were needed for this: `ByokMessage`'s user variant
+   * already carries `images`, and `toOpenAiMessages` and `toAnthropicMessages`
+   * both already translate them. Putting the image inside `tool_result`
+   * instead -- which Anthropic does permit -- would mean changing the shared
+   * message type and both projections, for nothing a user could see.
+   */
+  private flushToolImages(): void {
+    const rounds = this.roundImages;
+    this.roundImages = [];
+    if (rounds.length === 0) return;
+    const all = rounds.flatMap((r) => r.images);
+    const from = [...new Set(rounds.map((r) => r.label))].join(', ');
+    this.state.messages.push({
+      role: 'user',
+      content: `${all.length} image${all.length === 1 ? '' : 's'} returned by ${from}.`,
+      images: [...all],
+    });
     this.save();
   }
 
@@ -1149,7 +1225,10 @@ export function createByokRuntime(opts: ByokRuntimeOptions = {}): AgentRuntime {
     if (!dir) return;
     try {
       mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, safeFileName(state.sessionId)), JSON.stringify(state, null, 2));
+      writeFileSync(
+        join(dir, safeFileName(state.sessionId)),
+        JSON.stringify(forPersistence(state), null, 2),
+      );
     } catch {
       // Losing resume is bad; taking the turn down with it is worse.
     }

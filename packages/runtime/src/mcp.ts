@@ -70,6 +70,84 @@ export function splitWireName(wire: string): { server: string; tool: string } | 
   return { server: wire.slice(0, i), tool: wire.slice(i + NS.length) };
 }
 
+/** One image a tool returned, still base64 as the MCP wire gave it. */
+export interface McpResultImage {
+  mediaType: string;
+  base64: string;
+}
+
+/*
+ * Caps on what a single tool result may carry into a turn.
+ *
+ * A screenshot is ~1-3MB of base64 and goes into the transcript, where it is
+ * re-sent on every subsequent turn until the session ends. Two is one
+ * screenshot plus slack; the browser session already budgets 3.5MB per shot
+ * before it refalls back to JPEG, so 4MB here refuses only what that budget
+ * already failed to hold.
+ */
+const MAX_IMAGES_PER_RESULT = 2;
+const MAX_IMAGE_BYTES = 4_000_000;
+
+/**
+ * Split an MCP tool result into text and images.
+ *
+ * WHY THIS EXISTS. `flattenToolResult` turned every image block into the
+ * literal string "[image image/png]" and threw the pixels away. The browser
+ * package has always produced real screenshots -- `session.ts` captures one
+ * and `tools.ts` packs it as a proper MCP image block -- and the runtime
+ * discarded it at this boundary. So a bot could take a screenshot and could
+ * not look at it, which is most of the difference between driving a browser
+ * and operating one blind.
+ *
+ * Images that do not survive the caps are ANNOUNCED in the text rather than
+ * silently dropped, for the reason in this module's own header: a model told
+ * "[image]" can say so, and a model handed nothing will confidently invent
+ * what was in it. That rule applies to a dropped image exactly as it applied
+ * to every image before this.
+ */
+export function splitToolResult(result: unknown): { text: string; images: McpResultImage[] } {
+  const r = result as { content?: unknown[]; isError?: boolean; structuredContent?: unknown };
+  if (!Array.isArray(r?.content)) return { text: flattenToolResult(result), images: [] };
+
+  const images: McpResultImage[] = [];
+  const notes: string[] = [];
+  for (const block of r.content) {
+    const b = block as { type?: string; data?: unknown; mimeType?: string };
+    if (b?.type !== 'image' || typeof b.data !== 'string') continue;
+    if (images.length >= MAX_IMAGES_PER_RESULT) {
+      notes.push(`[a further image was returned and not shown: only ${MAX_IMAGES_PER_RESULT} per result]`);
+      break;
+    }
+    /* base64 is 4 characters per 3 bytes; near enough to refuse on. */
+    if ((b.data.length * 3) / 4 > MAX_IMAGE_BYTES) {
+      notes.push('[an image was returned and was too large to show]');
+      continue;
+    }
+    images.push({ mediaType: b.mimeType ?? 'image/png', base64: b.data });
+  }
+
+  /*
+   * The text is built by the ORIGINAL function, then the labels for images we
+   * did carry are removed -- rather than reimplementing the flattening here
+   * and letting the two drift. What is left names every image the model will
+   * not see and nothing it will.
+   */
+  let text = flattenToolResult(result);
+  for (const img of images) {
+    const label = `[image ${img.mediaType}]`;
+    const at = text.indexOf(label);
+    if (at >= 0) text = `${text.slice(0, at)}${text.slice(at + label.length)}`;
+  }
+  text = text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line, i, all) => line !== '' || (i > 0 && all[i - 1] !== ''))
+    .join('\n')
+    .trim();
+  if (notes.length) text = text ? `${text}\n${notes.join('\n')}` : notes.join('\n');
+  return { text, images };
+}
+
 /**
  * Flatten an MCP tool result into something a chat model can read.
  *
@@ -77,6 +155,10 @@ export function splitWireName(wire: string): { server: string; tool: string } | 
  * text; anything else is named rather than dropped, because a model told
  * "[image]" can say so, and a model handed `{}` will confidently invent what
  * was in it.
+ *
+ * Kept byte-identical on purpose. `splitToolResult` is built ON it rather than
+ * replacing it, so the existing assertions about this function stay green and
+ * become the regression guard for the split.
  */
 export function flattenToolResult(result: unknown): string {
   const r = result as { content?: unknown[]; isError?: boolean; structuredContent?: unknown };
@@ -194,12 +276,17 @@ export class McpPool {
    * read and route around, not an exception that ends the conversation. That is
    * the same reason a denied approval comes back as text rather than a throw.
    */
-  async call(wireName: string, args: unknown): Promise<{ ok: boolean; text: string }> {
-    if (this.closed) return { ok: false, text: 'Error: the session is closed.' };
+  async call(
+    wireName: string,
+    args: unknown,
+  ): Promise<{ ok: boolean; text: string; images: McpResultImage[] }> {
+    if (this.closed) return { ok: false, text: 'Error: the session is closed.', images: [] };
     const tool = this.find(wireName);
-    if (!tool) return { ok: false, text: `Error: no connector tool named ${wireName}.` };
+    if (!tool) return { ok: false, text: `Error: no connector tool named ${wireName}.`, images: [] };
     const entry = this.servers.get(tool.server);
-    if (!entry) return { ok: false, text: `Error: connector ${tool.server} is not connected.` };
+    if (!entry) {
+      return { ok: false, text: `Error: connector ${tool.server} is not connected.`, images: [] };
+    }
 
     try {
       const result = await entry.client.callTool(
@@ -207,10 +294,14 @@ export class McpPool {
         undefined,
         { timeout: CALL_TIMEOUT_MS },
       );
-      const text = flattenToolResult(result);
-      return { ok: !(result as { isError?: boolean }).isError, text };
+      const { text, images } = splitToolResult(result);
+      return { ok: !(result as { isError?: boolean }).isError, text, images };
     } catch (err) {
-      return { ok: false, text: `Error: ${err instanceof Error ? err.message : String(err)}` };
+      return {
+        ok: false,
+        text: `Error: ${err instanceof Error ? err.message : String(err)}`,
+        images: [],
+      };
     }
   }
 

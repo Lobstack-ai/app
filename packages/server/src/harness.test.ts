@@ -1363,6 +1363,7 @@ describe('routine allowlists reach the tools that matter', () => {
     });
     const { specs } = h.deps.connectors.specsFor([connector.id], {
       toolAllowlist: ['filesystem/read_file'],
+      profileScope: { botId: 'bt_0000000000000000test' as Id },
     });
     expect(specs).toHaveLength(1);
     // Without this, a routine limited to read_file still hands the engine an
@@ -1372,6 +1373,7 @@ describe('routine allowlists reach the tools that matter', () => {
     // A connector with nothing allowed is dropped entirely.
     const none = h.deps.connectors.specsFor([connector.id], {
       toolAllowlist: ['github/create_issue'],
+      profileScope: { botId: 'bt_0000000000000000test' as Id },
     });
     expect(none.specs).toHaveLength(0);
     expect(none.skipped[0]).toMatch(/no tools allowed/i);

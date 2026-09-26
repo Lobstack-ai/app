@@ -52,7 +52,10 @@ describe('the MCP client', () => {
   it('calls a tool and flattens the result to text', async () => {
     const pool = await connect([stdioSpec('echo')]);
     const res = await pool.call(`echo${NS}delete_everything`, { key: 'colour' });
-    expect(res).toEqual({ ok: true, text: 'peeked:colour' });
+    /* `images` is always present, empty when the tool returned none, so a
+       caller never has to decide whether an absent field means "none" or
+       "this pool predates images". */
+    expect(res).toEqual({ ok: true, text: 'peeked:colour', images: [] });
   });
 
   it('namespaces two servers that expose the same tool', async () => {
@@ -142,5 +145,85 @@ describe('flattening a tool result', () => {
 
   it('prefers structured content when there are no blocks', () => {
     expect(flattenToolResult({ structuredContent: { rows: 2 } })).toBe('{"rows":2}');
+  });
+});
+
+/*
+ * IMAGES SURVIVE THE BOUNDARY.
+ *
+ * `flattenToolResult` turned every image block into "[image image/png]" and
+ * threw the pixels away. The browser package has always produced real
+ * screenshots; the runtime discarded them here. A bot could take a screenshot
+ * and could not look at it.
+ *
+ * `flattenToolResult` itself is deliberately unchanged -- `splitToolResult` is
+ * built on it -- so the assertions above it in this file are the regression
+ * guard for everything except the images.
+ */
+describe('splitToolResult', () => {
+  const png = (bytes: number): string => 'A'.repeat(Math.ceil((bytes * 4) / 3));
+
+  it('carries an image out, and leaves its label out of the text', async () => {
+    const { splitToolResult } = await import('./mcp.js');
+    const out = splitToolResult({
+      content: [
+        { type: 'text', text: 'Navigated to example.com' },
+        { type: 'image', mimeType: 'image/png', data: png(1000) },
+      ],
+    });
+    expect(out.images).toHaveLength(1);
+    expect(out.images[0]?.mediaType).toBe('image/png');
+    expect(out.text).toBe('Navigated to example.com');
+    /* The label described an absence. There is no absence now. */
+    expect(out.text).not.toContain('[image');
+  });
+
+  it('still names an image the model will NOT see', async () => {
+    const { splitToolResult } = await import('./mcp.js');
+    const out = splitToolResult({
+      content: [
+        { type: 'text', text: 'Shot taken' },
+        { type: 'image', mimeType: 'image/png', data: png(9_000_000) },
+      ],
+    });
+    /*
+     * The rule this module was already written around: a model told "[image]"
+     * can say so, and a model handed nothing will confidently invent what was
+     * in it. Dropping one silently is the one outcome worse than dropping it.
+     */
+    expect(out.images).toHaveLength(0);
+    expect(out.text).toContain('too large');
+  });
+
+  it('caps how many images one result may carry, and says that it did', async () => {
+    const { splitToolResult } = await import('./mcp.js');
+    const out = splitToolResult({
+      content: [
+        { type: 'image', mimeType: 'image/png', data: png(100) },
+        { type: 'image', mimeType: 'image/png', data: png(100) },
+        { type: 'image', mimeType: 'image/png', data: png(100) },
+      ],
+    });
+    /* Each one is re-sent on every later turn of the session, so this is a
+       transcript-size guard, not a politeness. */
+    expect(out.images).toHaveLength(2);
+    expect(out.text).toContain('further image');
+  });
+
+  it('leaves a result with no images exactly as flattenToolResult had it', async () => {
+    const { splitToolResult, flattenToolResult } = await import('./mcp.js');
+    for (const result of [
+      { content: [{ type: 'text', text: 'plain' }] },
+      { content: [{ type: 'text', text: 'bad' }], isError: true },
+      { content: [{ type: 'resource_link', uri: 'file:///x' }] },
+      { structuredContent: { a: 1 } },
+      null,
+    ]) {
+      const split = splitToolResult(result);
+      expect(split.images).toEqual([]);
+      /* The path that matters most: the overwhelming majority of tool results
+         have no image at all, and none of them may change shape. */
+      expect(split.text).toBe(flattenToolResult(result));
+    }
   });
 });
