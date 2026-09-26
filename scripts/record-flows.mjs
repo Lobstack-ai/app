@@ -199,11 +199,33 @@ const openRail = async () => {
   }
 };
 
+/**
+ * The rail's bottom menu folds, and on a phone it starts folded -- which is
+ * exactly the viewport this recorder shoots. Everything below Approvals is
+ * unmounted behind "More" until this runs, so without it `nav('Connectors')`
+ * clicks nothing and the shot is of whatever screen was already up.
+ */
+const openRailFoot = async () => {
+  const toggle = page.locator('.rail-foot__toggle');
+  if (!(await toggle.count())) return;
+  if ((await toggle.getAttribute('aria-expanded')) === 'true') return;
+  await toggle.click();
+  await page.waitForTimeout(200);
+};
+
 const nav = async (label) => {
   await openRail();
-  await page.getByRole('button', { name: label }).first().click().catch(async () => {
-    await page.getByText(label, { exact: true }).first().click().catch(() => {});
-  });
+  await openRailFoot();
+  const byRole = page.getByRole('button', { name: label }).first();
+  if (await byRole.count()) {
+    await byRole.click();
+  } else {
+    const byText = page.getByText(label, { exact: true }).first();
+    /* Was `.catch(() => {})` on both paths, so a label that matched nothing
+       shot the wrong screen and exited 0. */
+    if (!(await byText.count())) throw new Error(`nav(${JSON.stringify(label)}) found nothing to click.`);
+    await byText.click();
+  }
   await page.waitForTimeout(450);
 };
 

@@ -60,6 +60,11 @@ export function CommandPalette(): JSX.Element | null {
       ['Approvals', 'Everything waiting on you', () => actions.setView({ kind: 'approvals' })],
       ['Routines', 'Scheduled work', () => actions.setView({ kind: 'routines' })],
       ['Connectors', 'Tools your bots can reach', () => actions.setView({ kind: 'connectors' })],
+      /* Skills was a real view with no way to reach it from here, which only
+         showed up when the rail's bottom menu learned to fold: this list is the
+         keyboard route to anything behind that fold, so a destination missing
+         from it is now a destination with no keyboard route at all. */
+      ['Skills', 'What your bots have been taught', () => actions.setView({ kind: 'skills' })],
       ['Spend', 'Month to date', () => actions.setView({ kind: 'spend' })],
       ['Settings', 'Workspace and engine', () => actions.setView({ kind: 'settings' })],
       ['New channel', 'A room for several bots', () => actions.setView({ kind: 'new_channel' })],

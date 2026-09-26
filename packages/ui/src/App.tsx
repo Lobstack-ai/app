@@ -9,7 +9,6 @@ import { CommandPalette } from './components/CommandPalette.js';
 import { Menu } from './components/Icon.js';
 import { ApprovalInbox } from './views/ApprovalInbox.js';
 import { Connectors } from './views/Connectors.js';
-import { Repos } from './views/Repos.js';
 import { Skills } from './views/Skills.js';
 import { Routines } from './views/Routines.js';
 import { Spend } from './views/Spend.js';
@@ -148,8 +147,6 @@ function Centre(): JSX.Element {
       return <ApprovalInbox />;
     case 'connectors':
       return <Connectors />;
-    case 'repos':
-      return <Repos />;
     case 'skills':
       return <Skills />;
     case 'routines':
@@ -177,7 +174,6 @@ const VIEW_LABEL: Record<string, string> = {
   approvals: 'Approvals',
   routines: 'Routines',
   connectors: 'Connectors',
-  repos: 'Repositories',
   spend: 'Spend',
   settings: 'Settings',
   first_bot: 'New bot',

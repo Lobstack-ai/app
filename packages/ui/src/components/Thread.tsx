@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { Approval, Run } from '@harness/core';
 import { useActions, useAppState, useSkillHint } from '../state/app.js';
 import { botById, channelById } from '../state/store.js';
+import { RepoPanel, repoChipLabel } from './RepoPanel.js';
+import { Page } from './Icon.js';
 import { displayChannelName } from '../lib/channel.js';
 import { ApprovalTrail } from './ApprovalTrail.js';
 import { Composer } from './Composer.js';
@@ -216,6 +218,7 @@ export function ThreadView(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const bottom = useRef<HTMLDivElement>(null);
+  const [repoOpen, setRepoOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const thread = state.thread;
@@ -226,6 +229,13 @@ export function ThreadView(): JSX.Element {
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' });
   }, [state.messageIds.length, thread?.id]);
+
+  /* The panel belongs to the thread it was opened from. Leaving it open across
+     a switch would show the next bot's binding under the previous bot's name
+     for exactly as long as it takes to read it. */
+  useEffect(() => {
+    setRepoOpen(false);
+  }, [thread?.id]);
 
   /*
    * One listener for every "Copy" button in the thread, rather than one per
@@ -331,6 +341,14 @@ export function ThreadView(): JSX.Element {
   // The daemon titles a thread from its first exchange, so a fresh one has no
   // title at all until then. An empty <h1> reads as a broken header.
   const title = thread.title.trim();
+  const boundRepo = bot?.repoId ? state.repos.find((r) => r.id === bot.repoId) : undefined;
+  /*
+   * `bot.repoId` set but no matching row means the list has not been fetched
+   * yet, not that the binding is gone -- `state.repos` fills when the panel
+   * opens. The chip says "Repository" in that gap rather than inventing a
+   * state, and corrects itself the moment the list lands.
+   */
+  const repoChip = repoChipLabel(boundRepo);
   const runByMessage = new Map<string, Run>();
   for (const run of state.runs) runByMessage.set(run.messageId, run);
 
@@ -373,6 +391,39 @@ export function ThreadView(): JSX.Element {
               {displayChannelName(channel.name)}
             </button>
           ) : null}
+          {/*
+            Where this bot runs commands, and whether that is working.
+
+            It is here rather than on a screen of its own because the question
+            only ever comes up while you are looking at the bot -- and because
+            the state is the part that matters: a repository that failed to
+            clone used to be a silent `shell`-shaped hole in what the bot could
+            do, discoverable only by asking it to build something and reading a
+            refusal.
+
+            Rendered only when a bot is resolved. In a channel with several
+            bots `thread.botId` is close to meaningless -- routing is by
+            @mention -- so a chip claiming to be "this thread's repository"
+            would be naming a binding that does not exist.
+          */}
+          {bot ? (
+            <button
+              type="button"
+              className={`thread-head__repo${repoOpen ? ' is-open' : ''}${
+                repoChip.bad ? ' is-bad' : ''
+              }`}
+              aria-expanded={repoOpen}
+              onClick={() => setRepoOpen((v) => !v)}
+              title={
+                boundRepo
+                  ? `${bot.name} runs commands in ${boundRepo.name}`
+                  : `${bot.name} has no repository, so it is never offered a way to run commands`
+              }
+            >
+              <Page />
+              <span className="thread-head__repo-name">{repoChip.text}</span>
+            </button>
+          ) : null}
           <span className="thread-head__spacer" />
           {/* Keyed: the name field seeds from the thread's title, and a title
               that arrives later (or a switch to another thread) must reseed it. */}
@@ -380,6 +431,12 @@ export function ThreadView(): JSX.Element {
           <SaveAsRoutine key={`${thread.id}:${title}`} threadId={thread.id} title={title} />
         </div>
       </header>
+
+      {bot && repoOpen ? (
+        <div className="thread-repo">
+          <RepoPanel botId={bot.id} />
+        </div>
+      ) : null}
 
       <div className="thread-scroll" ref={scroller}>
         <div className="thread-list" ref={list}>

@@ -1,23 +1,37 @@
-import { useState } from 'react';
-import type { Repo } from '@harness/core';
+import { useEffect, useState } from 'react';
+import type { Id, Repo } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
+import { botById } from '../state/store.js';
 import { isDesktopShell, pickFolder } from '../lib/platform.js';
-import { Plus, Refresh, Spinner, Trash, GitHubMark } from '../components/Icon.js';
-import { Confirm, OverflowMenu } from '../components/Menu.js';
-import './views.css';
+import { Check, GitHubMark, Plus, Refresh, Spinner, Trash } from './Icon.js';
+import { Confirm, OverflowMenu } from './Menu.js';
+import './repo.css';
 
 /**
- * Repositories.
+ * Repositories, where the work is.
  *
- * A bot bound to one of these gets a checkout of its own for every conversation
- * and can run commands inside it — the difference between a bot that writes a
- * file and hopes and one that runs the tests and reads the failure.
+ * WHY THIS IS A COMPONENT AND NOT A SCREEN
  *
- * Deliberately not symmetrical with Connectors. A connector is a credential
- * pointed at somebody else's API; a repository is a clone on this machine that
- * a bot may execute code inside. Same row shape, because the two answer the
- * same three questions — what it is, whether it works, who can use it — but the
- * copy never lets them feel interchangeable.
+ * It was a screen -- a rail row down the bottom next to Connectors and Spend,
+ * a page with a title, and an empty state whose advice was "add one above, then
+ * bind it to a bot on that bot's profile". Which is three places: the page to
+ * add it, the profile to bind it, and the thread to find out it never cloned.
+ *
+ * A repository is not a destination. It is the answer to one question asked in
+ * one place -- "where does this bot run commands" -- and that question only
+ * ever comes up while you are looking at the bot. So it lives where the bot is:
+ * a chip in the thread header, and the same panel again inside the bot profile.
+ *
+ * WHAT IT CANNOT BE, AND WHY THE COPY IS CAREFUL
+ *
+ * `bot.repoId`. One repo per bot, nullable, and NOT a column on a channel or a
+ * thread. A thread gets a git worktree of its own at run time, derived from the
+ * bot's repo plus the thread id -- nothing stored, nothing to bind here.
+ *
+ * So this panel does not say "this thread's repository", because there is no
+ * such thing and a sentence claiming one would send people looking for a
+ * setting that does not exist. It says where the BOT works. Selecting a row
+ * writes `bot.update { repoId }` -- the same write the profile has always made.
  */
 
 function stateOf(repo: Repo): { text: string; bad: boolean } {
@@ -34,7 +48,28 @@ function stateOf(repo: Repo): { text: string; bad: boolean } {
   }
 }
 
-function RepoRow({ repo }: { repo: Repo }): JSX.Element {
+/** The one-line summary the thread header shows without opening anything. */
+export function repoChipLabel(repo: Repo | undefined): { text: string; bad: boolean } {
+  if (!repo) return { text: 'Repository', bad: false };
+  if (repo.state === 'error') return { text: `${repo.name} · failed`, bad: true };
+  if (repo.state === 'ready') return { text: repo.name, bad: false };
+  return { text: `${repo.name} · cloning`, bad: false };
+}
+
+/* ------------------------------------------------------------------ */
+/* One repository                                                      */
+/* ------------------------------------------------------------------ */
+
+function RepoRow({
+  repo,
+  chosen,
+  onChoose,
+}: {
+  repo: Repo;
+  /** Undefined when the panel is not binding anything -- then it is a list, not a choice. */
+  chosen?: boolean;
+  onChoose?: () => void;
+}): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [confirming, setConfirming] = useState(false);
@@ -45,7 +80,7 @@ function RepoRow({ repo }: { repo: Repo }): JSX.Element {
 
   if (confirming) {
     return (
-      <li className="conn conn--confirming">
+      <li className="repo repo--confirming">
         <Confirm
           text={
             <>
@@ -73,15 +108,50 @@ function RepoRow({ repo }: { repo: Repo }): JSX.Element {
     );
   }
 
-  return (
-    <li className="conn">
-      <span className="conn__name">{repo.name}</span>
-
-      <span className={`conn__state${status.bad ? ' is-bad' : ''}`}>
+  const body = (
+    <>
+      <span className="repo__name">{repo.name}</span>
+      <span className={`repo__state${status.bad ? ' is-bad' : ''}`}>
         {working ? <Spinner /> : status.text}
       </span>
+      <span className="repo__url">
+        {/^https:\/\/(www\.)?github\.com\//i.test(repo.remoteUrl) ? (
+          <GitHubMark className="repo__host" />
+        ) : null}
+        <span className="repo__url-text">{repo.remoteUrl}</span>
+      </span>
+    </>
+  );
 
-      <span className="conn__actions">
+  return (
+    <li className={`repo${chosen ? ' is-chosen' : ''}`}>
+      {onChoose ? (
+        /*
+         * A button, not a radio. The row is doing one thing -- making this the
+         * bot's repository -- and a radio would imply a form with a save on the
+         * end of it. There is no save: the write goes on click, the way every
+         * other capability in the profile works.
+         */
+        <button
+          type="button"
+          className="repo__choose"
+          aria-pressed={Boolean(chosen)}
+          onClick={onChoose}
+          disabled={working}
+        >
+          <span className="repo__tick" aria-hidden="true">
+            {chosen ? <Check /> : null}
+          </span>
+          {body}
+        </button>
+      ) : (
+        <span className="repo__choose repo__choose--static">
+          <span className="repo__tick" aria-hidden="true" />
+          {body}
+        </span>
+      )}
+
+      <span className="repo__actions">
         <OverflowMenu
           items={[
             {
@@ -102,13 +172,6 @@ function RepoRow({ repo }: { repo: Repo }): JSX.Element {
         />
       </span>
 
-      <p className="conn__detail repo__url">
-        {/^https:\/\/(www\.)?github\.com\//i.test(repo.remoteUrl) ? (
-          <GitHubMark className="repo__host" />
-        ) : null}
-        <span className="repo__url-text">{repo.remoteUrl}</span>
-      </p>
-
       {/*
         The reason, verbatim, when a clone failed.
         A chip reading "could not clone" and nothing else sends someone to a log
@@ -117,14 +180,12 @@ function RepoRow({ repo }: { repo: Repo }): JSX.Element {
         or no git on the machine.
       */}
       {repo.state === 'error' && repo.error ? (
-        <p className="conn__detail is-bad">{repo.error}</p>
+        <p className="repo__detail is-bad">{repo.error}</p>
       ) : null}
 
-      <p className="conn__bots">
-        {users.length === 0
-          ? 'No bot works in this yet — bind it on a bot’s profile.'
-          : `${users.map((b) => b.name).join(', ')} can run commands in it.`}
-      </p>
+      {users.length > 0 ? (
+        <p className="repo__bots">{users.map((b) => b.name).join(', ')} can run commands in it.</p>
+      ) : null}
     </li>
   );
 }
@@ -133,7 +194,17 @@ function RepoRow({ repo }: { repo: Repo }): JSX.Element {
 /* Add                                                                 */
 /* ------------------------------------------------------------------ */
 
-function AddRepo(): JSX.Element {
+/**
+ * Exported because the bot profile needs it on its own.
+ *
+ * The profile edits a DRAFT and saves on a button; this panel writes on click.
+ * Rendering the whole panel in there would put two save models in one form and
+ * leave people wondering which half of it had already taken effect. So the
+ * profile keeps its own picker and borrows only this -- the part that was
+ * genuinely missing, since its empty state used to be a button that navigated
+ * to a screen that no longer exists.
+ */
+export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.Element {
   const actions = useActions();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
@@ -168,6 +239,13 @@ function AddRepo(): JSX.Element {
         setBusy(false);
         if (!repo) return;
         reset();
+        /*
+         * Bind it straight away when the panel is binding. Adding a repository
+         * from inside a bot's own thread and then having to pick it from a list
+         * of one is the kind of step that only makes sense to whoever wrote the
+         * screen.
+         */
+        onAdded?.(repo);
       });
   }
 
@@ -307,46 +385,69 @@ function AddRepo(): JSX.Element {
 }
 
 /* ------------------------------------------------------------------ */
+/* The panel                                                           */
+/* ------------------------------------------------------------------ */
 
-export function Repos(): JSX.Element {
+export function RepoPanel({ botId }: { botId?: Id }): JSX.Element {
   const state = useAppState();
+  const actions = useActions();
+  const bot = botId ? botById(state, botId) : undefined;
+
+  /*
+   * Fetch on open, because nothing else does any more.
+   *
+   * `state.repos` used to be filled by visiting the Repositories screen or
+   * Connectors. The screen is gone, so on a fresh launch this list would have
+   * been empty while repositories existed -- the panel telling you to add your
+   * first one on top of three you already had.
+   */
+  useEffect(() => {
+    void actions.refreshRepos();
+  }, [actions]);
+
+  function choose(repoId: Id | null): void {
+    if (!bot || bot.repoId === repoId) return;
+    void actions.updateBot(bot.id, { repoId });
+  }
 
   return (
-    <div className="page">
-      <header className="page__head">
-        <h1 className="page__title">Repositories</h1>
-        <p className="page__sub">
-          A bot bound to a repository gets a checkout of its own in every conversation and can run
-          commands in it — build, test, commit, push. Every command waits for you to approve it, and
-          none of them run on a schedule with nobody watching.
+    <div className="repo-panel">
+      {bot ? (
+        <p className="repo-panel__lede">
+          <strong>{bot.name}</strong> runs commands in the repository picked here, in a checkout of
+          its own per conversation. Every command waits for you to approve it.
         </p>
-      </header>
+      ) : null}
 
-      <div className="page__body">
-        <section className="block">
-          <h2 className="sect-title block__title">Add a repository</h2>
-          <AddRepo />
-        </section>
+      {state.repos.length > 0 ? (
+        <ul className="repo-list">
+          {state.repos.map((r) => (
+            <RepoRow
+              key={r.id}
+              repo={r}
+              {...(bot ? { chosen: bot.repoId === r.id, onChoose: () => choose(r.id) } : {})}
+            />
+          ))}
+          {bot ? (
+            <li className={`repo repo--none${bot.repoId ? '' : ' is-chosen'}`}>
+              <button
+                type="button"
+                className="repo__choose"
+                aria-pressed={!bot.repoId}
+                onClick={() => choose(null)}
+              >
+                <span className="repo__tick" aria-hidden="true">
+                  {bot.repoId ? null : <Check />}
+                </span>
+                <span className="repo__name">No repository</span>
+                <span className="repo__state">cannot run commands</span>
+              </button>
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
 
-        <section className="block">
-          <h2 className="sect-title block__title">Your repositories</h2>
-          {state.repos.length === 0 ? (
-            <p className="empty empty--tight">
-              <span className="empty__lead">Nothing here yet.</span>
-              <span className="empty__note">
-                Add one above, then bind it to a bot on that bot’s profile. Until a bot is bound, no
-                command can be run at all.
-              </span>
-            </p>
-          ) : (
-            <ul className="conn-list">
-              {state.repos.map((r) => (
-                <RepoRow key={r.id} repo={r} />
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
+      <RepoAdd {...(bot ? { onAdded: (repo) => choose(repo.id) } : {})} />
     </div>
   );
 }

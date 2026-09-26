@@ -1,6 +1,6 @@
 import type { PresenceState } from '@harness/core';
 import { useState } from 'react';
-import { useActions, useAppState } from '../state/app.js';
+import { readRailFoot, useActions, useAppState, writeRailFoot } from '../state/app.js';
 import {
   activeBotId,
   presenceFor,
@@ -10,7 +10,19 @@ import {
   type AppState,
 } from '../state/store.js';
 import { bareChannelName } from '../lib/channel.js';
-import { Coins, Gear, Hash, Inbox, Clock, Page, Plug, Plus, Trash } from './Icon.js';
+import {
+  ChevronDown,
+  ChevronRight,
+  Coins,
+  Gear,
+  Hash,
+  Inbox,
+  Clock,
+  Page,
+  Plug,
+  Plus,
+  Trash,
+} from './Icon.js';
 import { BotSigil } from './Sigil.js';
 import { ContextMenu, Confirm, type MenuItem } from './Menu.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
@@ -147,6 +159,10 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
    * the one that opens the confirm), so each carries its own copy of the
    * point it should appear at.
    */
+  /* Read once, from localStorage or the viewport width. Lazy, because
+     `readRailFoot` touches `matchMedia` and `localStorage` and there is no
+     reason to do that on every render. */
+  const [footOpen, setFootOpen] = useState(readRailFoot);
   const [menu, setMenu] = useState<{ x: number; y: number; target: RailTarget } | null>(null);
   const [confirm, setConfirm] = useState<{ x: number; y: number; target: RailTarget } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -311,7 +327,22 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
         </section>
       </div>
 
-      <footer className="rail-foot">
+      {/*
+        THE BOTTOM MENU FOLDS, AND APPROVALS DOES NOT FOLD WITH IT.
+
+        Seven rows lived here permanently. Six of them are places you go
+        occasionally; one of them is the only ambient signal in the whole app
+        that a bot is blocked waiting on a human, because it carries the pending
+        badge. `ApprovalTrail` already writes the rule this follows: fold the
+        repetitive, never fold the thing that needs a decision. A fold that hid
+        that badge would turn the one urgent row into a row you have to remember
+        to go and look for.
+
+        (Repositories used to be the fourth row. It is not a destination any
+        more -- it is a chip in the thread header and a panel under it, where
+        the bot it belongs to actually is.)
+      */}
+      <footer className={`rail-foot${footOpen ? ' is-open' : ''}`}>
         <RailRow
           active={state.view.kind === 'approvals'}
           onClick={go(() => actions.setView({ kind: 'approvals' }))}
@@ -326,60 +357,72 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
             </span>
           ) : null}
         </RailRow>
-        <RailRow
-          active={state.view.kind === 'routines'}
-          onClick={go(() => actions.setView({ kind: 'routines' }))}
+
+        <button
+          type="button"
+          className="rail-foot__toggle"
+          aria-expanded={footOpen}
+          onClick={() => {
+            const next = !footOpen;
+            setFootOpen(next);
+            writeRailFoot(next);
+          }}
         >
           <span className="rail-row__glyph">
-            <Clock />
+            {footOpen ? <ChevronDown /> : <ChevronRight />}
           </span>
-          <span className="rail-row__name">Routines</span>
-        </RailRow>
-        <RailRow
-          active={state.view.kind === 'connectors'}
-          onClick={go(() => actions.setView({ kind: 'connectors' }))}
-        >
-          <span className="rail-row__glyph">
-            <Plug />
-          </span>
-          <span className="rail-row__name">Connectors</span>
-        </RailRow>
-        <RailRow
-          active={state.view.kind === 'repos'}
-          onClick={go(() => actions.setView({ kind: 'repos' }))}
-        >
-          <span className="rail-row__glyph">
-            <Page />
-          </span>
-          <span className="rail-row__name">Repositories</span>
-        </RailRow>
-        <RailRow
-          active={state.view.kind === 'skills'}
-          onClick={go(() => actions.setView({ kind: 'skills' }))}
-        >
-          <span className="rail-row__glyph">
-            <Page />
-          </span>
-          <span className="rail-row__name">Skills</span>
-        </RailRow>
-        <RailRow
-          active={state.view.kind === 'spend'}
-          onClick={go(() => actions.setView({ kind: 'spend' }))}
-        >
-          <span className="rail-row__glyph">
-            <Coins />
-          </span>
-          <span className="rail-row__name">Spend</span>
-        </RailRow>
-        <RailRow
-          active={state.view.kind === 'settings'}
-          onClick={go(() => actions.setView({ kind: 'settings' }))}
-        >
-          <span className="rail-row__glyph">
-            <Gear />
-          </span>
-          <span className="rail-row__name">Settings</span>
-        </RailRow>
+          <span className="rail-row__name">More</span>
+        </button>
+
+        {footOpen ? (
+          <>
+          <RailRow
+            active={state.view.kind === 'routines'}
+            onClick={go(() => actions.setView({ kind: 'routines' }))}
+          >
+            <span className="rail-row__glyph">
+              <Clock />
+            </span>
+            <span className="rail-row__name">Routines</span>
+          </RailRow>
+          <RailRow
+            active={state.view.kind === 'connectors'}
+            onClick={go(() => actions.setView({ kind: 'connectors' }))}
+          >
+            <span className="rail-row__glyph">
+              <Plug />
+            </span>
+            <span className="rail-row__name">Connectors</span>
+          </RailRow>
+          <RailRow
+            active={state.view.kind === 'skills'}
+            onClick={go(() => actions.setView({ kind: 'skills' }))}
+          >
+            <span className="rail-row__glyph">
+              <Page />
+            </span>
+            <span className="rail-row__name">Skills</span>
+          </RailRow>
+          <RailRow
+            active={state.view.kind === 'spend'}
+            onClick={go(() => actions.setView({ kind: 'spend' }))}
+          >
+            <span className="rail-row__glyph">
+              <Coins />
+            </span>
+            <span className="rail-row__name">Spend</span>
+          </RailRow>
+          <RailRow
+            active={state.view.kind === 'settings'}
+            onClick={go(() => actions.setView({ kind: 'settings' }))}
+          >
+            <span className="rail-row__glyph">
+              <Gear />
+            </span>
+            <span className="rail-row__name">Settings</span>
+          </RailRow>
+          </>
+        ) : null}
       </footer>
 
       {menu ? (

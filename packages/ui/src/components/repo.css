@@ -1,0 +1,316 @@
+/*
+ * Repositories, as a panel rather than a page.
+ *
+ * These rules moved out of views/views.css when the Repositories screen was
+ * retired. The `.repo-add*` block is unchanged -- it was already right, and
+ * rewriting working CSS during a move is how a move turns into a redesign
+ * nobody asked for. What is new is everything above it: the chip in the thread
+ * header, the panel it opens, and the row, which used to borrow Connectors'
+ * `.conn` classes and now has its own because it grew a job Connectors does
+ * not have -- being chosen.
+ */
+
+/* ── The chip in the thread header ───────────────────────────────────── */
+
+/*
+ * Sits beside the channel chip and is built from the same rule, because it is
+ * the same kind of thing: a small piece of context about where you are, that
+ * happens to be clickable. It is NOT a button-looking button; a repository is
+ * not an action you take, it is a fact about the bot you are talking to.
+ */
+.thread-head__repo {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 2px var(--s-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  font: inherit;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  cursor: pointer;
+  max-width: 16rem;
+}
+
+.thread-head__repo:hover,
+.thread-head__repo.is-open {
+  background: var(--surface-wash);
+  color: var(--text-muted);
+}
+
+.thread-head__repo.is-bad {
+  color: var(--danger);
+}
+
+.thread-head__repo-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── The panel ───────────────────────────────────────────────────────── */
+
+/*
+ * Inline, under the header, above the messages -- not a modal and not a
+ * drawer. Binding a repository is a thing you do while reading the thread that
+ * made you want to, so the thread stays on screen underneath it.
+ */
+.thread-repo {
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-quiet);
+  max-height: min(60vh, 34rem);
+  overflow-y: auto;
+}
+
+.repo-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  padding: var(--s-4) var(--s-5);
+  max-width: var(--centre-w, 52rem);
+}
+
+.repo-panel__lede {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+  max-width: var(--measure);
+}
+
+.repo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* ── One repository ──────────────────────────────────────────────────── */
+
+.repo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--s-3);
+  row-gap: var(--s-1);
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-ui);
+}
+
+.repo:first-child {
+  border-top: 0;
+}
+
+.repo--confirming {
+  display: block;
+  padding: var(--s-3) 0;
+}
+
+/*
+ * The whole row is the target, because the row IS the choice. A tick box off to
+ * one side would make a 4px control out of a decision that has a 600px row
+ * sitting right there.
+ */
+.repo__choose {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--s-3);
+  width: 100%;
+  padding: var(--s-3) var(--s-2);
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.repo__choose--static {
+  cursor: default;
+}
+
+button.repo__choose:hover {
+  background: var(--surface-wash);
+}
+
+button.repo__choose:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/*
+ * The tick column is always present, chosen or not. Reserving it means the
+ * names stay on one left edge instead of shifting sideways as you click down
+ * the list, which reads as the page twitching rather than as a choice landing.
+ */
+.repo__tick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--accent-key);
+}
+
+.repo__name {
+  font-weight: var(--w-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.is-chosen .repo__name {
+  color: var(--accent-key);
+}
+
+.repo__state {
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  white-space: nowrap;
+}
+
+.repo__state.is-bad {
+  color: var(--danger);
+}
+
+.repo__actions {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.repo__detail,
+.repo__bots {
+  grid-column: 1 / -1;
+  margin: 0 0 var(--s-3) calc(16px + var(--s-3) + var(--s-2));
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  color: var(--text-faint);
+  max-width: var(--measure);
+}
+
+.repo__detail.is-bad {
+  color: var(--danger);
+}
+
+/* The host mark sits on the address line, so it reads as "this is on GitHub". */
+.repo__url {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  grid-column: 1 / -1;
+  grid-row: 2;
+  padding-left: calc(16px + var(--s-3));
+}
+
+.repo__host {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.repo__url-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Adding a repository: two ways in, then one form ─────────────────── */
+
+.repo-add {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.repo-add__choices {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
+/*
+ * One line of explanation under the buttons, and under the form's own heading.
+ *
+ * Constrained to the measure because the sentence that matters here -- that
+ * Lob Bot clones its own checkout and does not touch your working copy -- is
+ * the one people need to read before they trust the folder picker, and a
+ * sentence running the full width of a desktop window does not get read.
+ */
+.repo-add__lede {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+  max-width: var(--measure);
+}
+
+.repo-add__error {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  color: var(--danger);
+  max-width: var(--measure);
+}
+
+/*
+ * The form had no container of its own and borrowed the skills view's footer
+ * class, so its fields ran edge to edge and its buttons sat at a different
+ * rhythm to every other form in the app. It gets both back here.
+ */
+.repo-add__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  padding: var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  max-width: 34rem;
+}
+
+.repo-add__form .field {
+  margin: 0;
+}
+
+.repo-add__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
+/* "optional" beside a label, so nobody hunts for a token they do not need. */
+.field__optional {
+  margin-left: var(--s-2);
+  font-size: var(--t-xs);
+  font-weight: 400;
+  color: var(--text-faint);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* ── Phones ──────────────────────────────────────────────────────────── */
+
+@media (max-width: 760px) {
+  .repo-panel {
+    padding: var(--s-3);
+  }
+
+  /* The header is 44px here and the title is already hidden; the name goes
+     too, leaving the glyph and any failure tone, which is the part that has to
+     survive at this width. */
+  .thread-head__repo {
+    max-width: 8rem;
+  }
+}

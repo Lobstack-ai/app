@@ -41,7 +41,6 @@ export type View =
   | { kind: 'approvals' }
   | { kind: 'routines' }
   | { kind: 'connectors' }
-  | { kind: 'repos' }
   | { kind: 'skills' }
   | { kind: 'spend' }
   | { kind: 'settings' }

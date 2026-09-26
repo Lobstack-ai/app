@@ -1485,9 +1485,16 @@ const spend: MethodResults['spend.summary'] = {
 type AnyHandler = (data: never) => void;
 
 /*
- * One repository, ready, so the Repositories screen and the repo picker on a
- * bot's profile both have something real to render in a fixtures window. It
+ * One repository, ready, so the repo chip in a thread header and the picker on
+ * a bot's profile both have something real to render in a fixtures window. It
  * matches the repository the seeded bot's role already mentions.
+ *
+ * MUTABLE, and the four write methods below are implemented, because they were
+ * not. `repo.list` was the only one the fixture transport answered; add,
+ * refresh, remove and detectLocal fell through to unknown-method. That was
+ * survivable while repositories were a screen nobody filmed. They are a panel
+ * inside a thread now, which is a surface the film and the flow shots walk
+ * through -- a dead method there is a recording of a button that does nothing.
  */
 const repos: Repo[] = [
   {
@@ -1623,6 +1630,31 @@ export class FixtureTransport implements Transport {
           );
         case 'repo.list':
           return repos;
+        case 'repo.add':
+          return this.#addRepo(
+            String(p['name']),
+            String(p['remoteUrl']),
+            p['defaultBranch'] as string | undefined,
+          );
+        case 'repo.refresh':
+          return this.#touchRepo(String(p['repoId']));
+        case 'repo.remove':
+          return this.#removeRepo(String(p['repoId']));
+        case 'repo.detectLocal': {
+          /* The daemon reads the folder's own origin. Here the folder is a
+             string the picker never produced, so derive a plausible answer from
+             its last segment rather than pretending to have read a disk. */
+          const leaf =
+            String(p['path'] ?? '')
+              .split(/[\\/]/)
+              .filter(Boolean)
+              .pop() ?? 'checkout';
+          return {
+            name: leaf,
+            remoteUrl: `https://github.com/northwind/${leaf}.git`,
+            defaultBranch: 'main',
+          };
+        }
         case 'connector.list':
           return connectors;
         case 'connector.catalog':
@@ -2011,6 +2043,69 @@ export class FixtureTransport implements Transport {
     }
     this.#emit('notice', { level: 'info', message: 'Resumed from that step.' });
     return { runId };
+  }
+
+  /*
+   * Add, then finish cloning a beat later.
+   *
+   * The daemon returns `pending` and clones in the background, emitting
+   * `repo.updated` when it lands. Returning `ready` straight away would make
+   * the fixtures window the only place the cloning state never appears -- and
+   * that state is most of what the panel exists to show.
+   */
+  #addRepo(name: string, remoteUrl: string, defaultBranch?: string): Repo {
+    const now = new Date().toISOString();
+    const repo: Repo = {
+      id: `repo_${Math.random().toString(36).slice(2, 8)}`,
+      workspaceId: 'ws_demo',
+      name,
+      remoteUrl,
+      defaultBranch: defaultBranch ?? 'main',
+      credentialKey: null,
+      state: 'pending',
+      error: null,
+      lastFetchedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    repos.push(repo);
+    this.#later(400, () => {
+      repo.state = 'cloning';
+      repo.updatedAt = new Date().toISOString();
+      this.#emit('repo.updated', { repo: { ...repo } });
+    });
+    this.#later(1600, () => {
+      repo.state = 'ready';
+      repo.lastFetchedAt = new Date().toISOString();
+      repo.updatedAt = repo.lastFetchedAt;
+      this.#emit('repo.updated', { repo: { ...repo } });
+    });
+    return { ...repo };
+  }
+
+  #touchRepo(repoId: string): Repo | null {
+    const repo = repos.find((r) => r.id === repoId);
+    if (!repo) return null;
+    repo.lastFetchedAt = new Date().toISOString();
+    repo.updatedAt = repo.lastFetchedAt;
+    repo.state = 'ready';
+    repo.error = null;
+    this.#emit('repo.updated', { repo: { ...repo } });
+    return { ...repo };
+  }
+
+  /* Unbinds every bot first, the way the daemon does -- a bot left pointing at
+     a repository that is gone would still be offered `shell`. */
+  #removeRepo(repoId: string): { ok: true } {
+    const i = repos.findIndex((r) => r.id === repoId);
+    if (i >= 0) repos.splice(i, 1);
+    for (const bot of bots) {
+      if (bot.repoId === repoId) {
+        bot.repoId = null;
+        this.#emit('bot.updated', { bot: { ...bot } });
+      }
+    }
+    return { ok: true };
   }
 
   #addConnector(kind: string, label?: string): Connector {

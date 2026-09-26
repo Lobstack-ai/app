@@ -164,19 +164,47 @@ async function expect(locator, what) {
   if (!ok) throw new Error(`setup failed: could not find ${what}`);
 }
 
-/** Move to a section in the rail. */
+/**
+ * Open the rail's bottom menu if it is folded.
+ *
+ * Everything below Approvals lives behind a "More" disclosure now and is
+ * UNMOUNTED when closed, which on a phone-width viewport is the default. Every
+ * `nav()` below this line would miss.
+ */
+async function openRailFoot() {
+  const toggle = page.locator('.rail-foot__toggle');
+  if ((await toggle.count()) === 0) return;
+  if ((await toggle.getAttribute('aria-expanded')) === 'true') return;
+  await toggle.click();
+  await settle(200);
+}
+
+/**
+ * Move to a section in the rail.
+ *
+ * THIS USED TO SWALLOW BOTH FAILURE PATHS.
+ *
+ * `.catch(() => {})` on the fallback meant a label that matched nothing was
+ * indistinguishable from a click that worked: the recorder carried on, filmed
+ * whatever screen happened to be up, and exited 0. That is the third time a
+ * silent recorder has produced a wrong film in this repo -- see
+ * `tasks/lessons.md`. It throws now, and names what it could not find.
+ */
 async function nav(label) {
-  await page
-    .getByRole('button', { name: label })
-    .first()
-    .click()
-    .catch(async () => {
-      await page
-        .getByText(label, { exact: true })
-        .first()
-        .click()
-        .catch(() => {});
-    });
+  await openRailFoot();
+  const byRole = page.getByRole('button', { name: label }).first();
+  if (await byRole.count()) {
+    await byRole.click();
+  } else {
+    const byText = page.getByText(label, { exact: true }).first();
+    if (!(await byText.count())) {
+      throw new Error(
+        `nav(${JSON.stringify(label)}) found nothing to click. ` +
+          'If this row lives in the rail footer, it is behind the "More" fold.',
+      );
+    }
+    await byText.click();
+  }
   await settle(500);
 }
 

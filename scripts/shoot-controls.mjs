@@ -119,7 +119,13 @@ async function main() {
     await page.waitForTimeout(300);
   }
 
-  // Connector tiles.
+  // Connector tiles. Connectors sits behind the rail footer's "More" fold, so
+  // open it first -- clicking a row that is not mounted shoots the last screen.
+  const foot = page.locator('.rail-foot__toggle');
+  if ((await foot.count()) && (await foot.getAttribute('aria-expanded')) !== 'true') {
+    await foot.click();
+    await page.waitForTimeout(200);
+  }
   await page.getByRole('button', { name: 'Connectors' }).first().click();
   await page.waitForTimeout(500);
   await shot('connector-tiles');

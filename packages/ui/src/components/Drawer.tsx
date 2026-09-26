@@ -28,6 +28,7 @@ import { APPROVAL_POLICIES } from '../lib/policy.js';
 import { Confirm } from './Menu.js';
 import { ScheduleBuilder } from './ScheduleBuilder.js';
 import { ArrowOut, Cross, Play, Refresh, Spinner } from './Icon.js';
+import { RepoAdd } from './RepoPanel.js';
 import { Select } from './Select.js';
 import { NumberField } from './NumberField.js';
 import { BotSigil } from './Sigil.js';
@@ -345,18 +346,14 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
               No repository yet. A bot bound to one gets a checkout of its own in every
               conversation and can build, test and commit in it.
             </p>
-            <div className="row-gap">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  actions.setDrawer(null);
-                  actions.setView({ kind: 'repos' });
-                }}
-              >
-                Add a repository
-              </button>
-            </div>
+            {/*
+              This used to close the drawer and navigate to the Repositories
+              screen, which does not exist any more -- and even while it did,
+              it threw away whatever else you had edited in this profile to get
+              you there. The form is right here now, and what it adds is bound
+              to this bot on the way back.
+            */}
+            <RepoAdd onAdded={(repo) => patch({ repoId: repo.id })} />
           </>
         ) : (
           <>
