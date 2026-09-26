@@ -191,3 +191,32 @@ the sentence saying so may as well be the way out of it — but do not let the
 primary control drift.
 
 Also: a bare `+` needs `aria-label`. A glyph-only button announces as nothing.
+
+## 2026-09-26 — the score nobody could hear
+
+The promo film shipped with music in it that was inaudible on every device
+anybody would watch it on, and three separate checks said it was fine.
+
+11. **A level is not a measurement of audibility.** `ffprobe` confirmed an AAC
+    stream. `volumedetect` reported −27.4 dB mean. Both true. But 97.7% of the
+    energy sat below 200 Hz and 0.7% above 300 Hz at −45 dBFS — a laptop
+    speaker rolls off hard below ~300 Hz and a phone below ~500, so there was
+    nothing up there for either to reproduce. The cause was writing the voices
+    at 73/110/147 Hz and then lowpassing at ~900 Hz, which removed the
+    harmonics that would have carried those pitches into the band a speaker
+    actually emits. **Assert on what the output DOES, in the conditions it will
+    meet — not on a number that correlates with it.** `score.mjs` now runs the
+    mix through a two-pole highpass at 300 Hz and fails the build on what
+    survives.
+12. **Triangle waves are nearly sines.** 1/n² harmonics means a triangle at
+    150 Hz puts almost nothing above 450 Hz. If a tone has to survive a small
+    speaker it needs odd harmonics — blend a saw, or synthesise the partials.
+13. **A measurement you have not checked against a second method is a number,
+    not evidence.** The first version of the audibility check sampled discrete
+    tones on a log sweep and disagreed with a proper band integration by a
+    factor of twenty — it would have failed a good mix and passed a bad one.
+    Checked against a scipy Butterworth before being trusted, and the two now
+    agree within 2 dB.
+14. **Re-encode, do not re-render.** Fixing the audio needed `-c:v copy` and a
+    new `-map`, not another 389 seconds of frames. Worth remembering the next
+    time only one stream is wrong.
