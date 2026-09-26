@@ -1,5 +1,6 @@
 import type { LocalToolSpec, Repo } from '@harness/core';
 import { cleanEnv, run } from './git.js';
+import { netJail, type NetJail } from './netjail.js';
 import { redact } from './vault.js';
 
 /**
@@ -29,13 +30,25 @@ import { redact } from './vault.js';
  *    on the target, so without this one click on `npm test` would authorise
  *    every command for the rest of the session. See `ruleFor`.
  *
- * WHAT THIS IS NOT
+ * WHAT THIS IS, AND IS NOT, AS OF 2026-09-26
  *
- * It is not a sandbox. There is no container, no namespace, no seccomp, and no
- * network policy -- a command can reach the network exactly as the user can.
- * Claiming otherwise would be worse than not having it, because somebody would
- * rely on the claim. Isolation is a later milestone and an honest one; the
- * approval gate is what stands between a model and this machine today.
+ * It is still not a filesystem sandbox. There is no container and no seccomp,
+ * and a command can still reach the rest of the disk. The worktree is a working
+ * directory, and the tool description says so rather than implying an isolation
+ * that is not there.
+ *
+ * The NETWORK half is no longer open, on Linux, when a caller passes
+ * `allowNetwork`. The command then runs with no network stack at all and one
+ * unix socket out to a proxy that checks host:port -- see `netjail.ts`. That
+ * matters here because the approval gate cannot help with it: `npm test` is a
+ * reasonable thing to approve, and `npm test` runs whatever a postinstall
+ * script in a transitive dependency feels like running.
+ *
+ * Everywhere else -- Windows, macOS, a Linux without bubblewrap -- there is no
+ * jail, the command runs as it always did, and the result says `network:
+ * "unavailable"` rather than pretending. Lob Bot's biggest platform is Windows,
+ * so that is most installs. A caller that believes it has an allowlist and does
+ * not is worse off than one that knows it has none.
  */
 
 /** Long enough for a test suite, short enough that a hang is not forever. */
@@ -51,6 +64,15 @@ export interface ShellToolContext {
   /** Absolute path to this thread's worktree. Resolved before the tool is built. */
   cwd: string;
   branch: string;
+  /**
+   * Hosts this command may reach, as `host:port`.
+   *
+   * Undefined means no jail: the command gets the network exactly as the user
+   * has it, which is what every build did before this existed and what every
+   * build still does on Windows and macOS. An empty array is not the same
+   * thing -- that means a jail with nothing allowed.
+   */
+  allowNetwork?: readonly string[];
 }
 
 const asString = (v: unknown, fallback = ''): string =>
@@ -123,12 +145,33 @@ export function buildShellTool(ctx: ShellToolContext): LocalToolSpec {
        * second, more-trusted argument for it to escape into. The shell is the
        * feature; the card is the control.
        */
-      const res = await run(shellFile(), [shellFlag(), command], {
-        cwd: ctx.cwd,
-        timeoutMs,
-        env: cleanEnv(),
-        shell: false,
-      });
+      /*
+       * The jail, when this machine can provide one and the caller asked.
+       *
+       * `netJail` returns null on anything that is not Linux-with-bubblewrap,
+       * and the command then runs exactly as it did before. That fallback is
+       * reported in the result rather than hidden: a caller that believes it
+       * has an allowlist and does not is worse off than one that knows it has
+       * none, because it will trust the wrong thing.
+       */
+      let jail: NetJail | null = null;
+      if (ctx.allowNetwork) jail = await netJail({ allow: ctx.allowNetwork });
+
+      const plan = { file: shellFile(), argv: [shellFlag(), command] };
+      const spawned = jail ? jail.wrap(plan.file, plan.argv) : { file: plan.file, args: plan.argv };
+
+      let res;
+      try {
+        res = await run(spawned.file, spawned.args, {
+          cwd: ctx.cwd,
+          timeoutMs,
+          env: cleanEnv(),
+          shell: false,
+        });
+      } finally {
+        await jail?.close();
+      }
+      const deniedHosts = jail?.denied() ?? [];
 
       const stdout = clamp(res.stdout);
       const stderr = clamp(res.stderr);
@@ -148,6 +191,13 @@ export function buildShellTool(ctx: ShellToolContext): LocalToolSpec {
         // build log can print a token.
         stdout: redact(stdout.text),
         stderr: redact(stderr.text),
+        /*
+         * Told to the model, because a build that failed on a refused host
+         * should say so rather than leaving it to read a DNS error and guess.
+         * `network` is the honest word for what was in force: a list, or none.
+         */
+        network: ctx.allowNetwork ? (jail ? 'allowlist' : 'unavailable') : 'open',
+        ...(deniedHosts.length ? { blockedHosts: deniedHosts } : {}),
         truncated: stdout.truncated || stderr.truncated,
         ...(res.timedOut
           ? {
