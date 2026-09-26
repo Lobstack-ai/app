@@ -1,24 +1,33 @@
 name: CI
 
-# MANUAL ONLY, FOR NOW. See docs/CI.md.
+# BACK ON PUSH as of 2026-09-26. See docs/CI.md.
 #
-# The org is on the free plan and its included Actions minutes ran out on
-# 2026-09-20. The symptom is not a failing build: jobs complete in four seconds
-# with no runner assigned and an empty `steps` array, because GitHub declines to
-# allocate a runner rather than billing past a $0 spending limit. Left on
-# `push` that paints a red cross on every commit and every PR, for a reason
-# that has nothing to do with the commit — and this repo has no branch
-# protection, so those crosses never blocked anything either. A check that
-# always fails and never blocks is a check people learn to ignore, which is
-# worse than no check.
+# It was `workflow_dispatch:` only from 2026-09-20, when the org's free-plan
+# Actions minutes ran out. That symptom is not a failing build: jobs complete in
+# four seconds with no runner and an empty `steps` array, because GitHub
+# declines to allocate rather than billing past a $0 limit. Left on `push` it
+# painted a red cross on every commit for a reason that had nothing to do with
+# the commit, and with no branch protection those crosses blocked nothing — a
+# check that always fails and never blocks is one people learn to ignore.
 #
-# Everything below runs identically with `pnpm typecheck && pnpm test` and is
-# run before every push in the meantime.
+# The allowance is back: the v0.4.11 release run on 2026-09-26 was allocated
+# macOS, Windows and Ubuntu runners and built on all three.
 #
-# TO PUT IT BACK: add a payment method (or wait for the monthly reset), then
-# restore the two lines under `push` and the `pull_request` trigger.
+# WHY IT MATTERS THAT THIS IS ON AGAIN, and not just tidiness. While it was
+# manual, `verify --phase=shell` was added to it (01dcf48) and then never ran.
+# Between then and the v0.4.11 tag, `icon.png` grew from 512 to 1024 pixels —
+# a size the macOS .icns table has no @1x entry for — so the macOS job died in
+# the bundler, `publish` was skipped because it needs all three, and the
+# release sat as a draft with two thirds of its installers attached. A local
+# check that CI never runs is a check that finds the bug after the tag exists.
+#
+# If the allowance runs out again, the honest signal is a red cross: fix the
+# billing or set these back to workflow_dispatch deliberately, and say which.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
 
 # A push that lands while an earlier run is still going supersedes it.
 concurrency:

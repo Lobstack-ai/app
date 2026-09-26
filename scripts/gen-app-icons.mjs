@@ -303,12 +303,31 @@ async function main() {
     `  ${c.ok('✓')} tile found at ${box.left},${box.top} — ${box.width}×${box.height}\n`,
   );
 
-  /* Tauri's set. The names are referenced by tauri.conf.json and must not drift. */
+  /*
+   * Tauri's set. The names are referenced by tauri.conf.json and must not drift.
+   *
+   * `icon.png` IS 512, NOT 1024, AND THAT IS NOT A QUALITY DECISION.
+   *
+   * macOS builds a .icns out of these, and the icns format maps a PNG to an
+   * icon type by (pixel size, density). Its largest entry is `ic10`, which is
+   * 1024 pixels at @2x -- i.e. "512 at 2x". There is no 1024 @1x type at all.
+   * So a 1024x1024 `icon.png` offered as @1x matches nothing, and the Rust
+   * bundler stops with:
+   *
+   *     failed to bundle project: Failed to create app icon: `No matching IconType`
+   *
+   * This shipped once. v0.4.10 carried 512 and built; the icon regeneration
+   * raised it to 1024 and the next tag's macOS job died in the bundler while
+   * Windows and Linux went green, so `publish` was skipped and the whole
+   * release sat as a draft. `verify --phase=shell` now checks every bundled
+   * PNG against the icns table, because the only other thing that would have
+   * caught this is a macOS runner, and by then the tag exists.
+   */
   const targets = [
     ['32x32.png', 32],
     ['128x128.png', 128],
     ['128x128@2x.png', 256],
-    ['icon.png', 1024],
+    ['icon.png', 512],
   ];
 
   for (const [name, size] of targets) {

@@ -323,6 +323,53 @@ async function phaseShell() {
   const rust = readFileSync(join(ROOT, 'apps/desktop/src-tauri/src/lib.rs'), 'utf8');
 
   /*
+   * EVERY BUNDLED PNG MUST MAP TO A REAL macOS ICNS TYPE.
+   *
+   * The .icns format keys an image by (pixel size, density). Its table tops out
+   * at `ic10`, which is 1024 pixels at @2x -- "512 at 2x". There is NO 1024 @1x
+   * entry. A 1024x1024 `icon.png` listed as a plain icon therefore matches
+   * nothing, and the Rust bundler stops dead with
+   *
+   *     failed to bundle project: Failed to create app icon: `No matching IconType`
+   *
+   * v0.4.10 carried a 512 `icon.png` and built. The icon regeneration for
+   * v0.4.11 raised it to 1024; Windows and Linux went green, macOS died in the
+   * bundler, `publish` was skipped because it needs all three, and the release
+   * sat as a draft with two thirds of its installers attached. Nothing local
+   * caught it because the only other thing that checks is a macOS runner, and
+   * by the time that speaks the tag already exists.
+   *
+   * @2x names get double, because that is what the suffix means to Tauri.
+   */
+  const ICNS_1X = [16, 32, 64, 128, 256, 512];
+  const iconPaths = (conf.bundle?.icon ?? []).filter((p) => p.endsWith('.png'));
+  const badIcons = [];
+  for (const rel of iconPaths) {
+    const file = join(ROOT, 'apps/desktop/src-tauri', rel);
+    if (!existsSync(file)) {
+      badIcons.push(`${rel} (missing)`);
+      continue;
+    }
+    const png = readFileSync(file);
+    /* IHDR width/height are big-endian u32 at byte 16 and 20 of any PNG. */
+    const w = png.readUInt32BE(16);
+    const h = png.readUInt32BE(20);
+    const scale = /@(\d+)x\.png$/.exec(rel);
+    const density = scale ? Number(scale[1]) : 1;
+    if (w !== h) badIcons.push(`${rel} (${w}x${h}, not square)`);
+    else if (w % density !== 0 || !ICNS_1X.includes(w / density)) {
+      badIcons.push(`${rel} (${w}px @${density}x = ${w / density}pt, not an icns size)`);
+    }
+  }
+  record(
+    'every bundled icon is a size macOS can put in an .icns',
+    iconPaths.length > 0 && badIcons.length === 0,
+    badIcons.length
+      ? `${badIcons.join(', ')} — legal points are ${ICNS_1X.join('/')}; 1024px is only valid as 512@2x`
+      : 'a size outside the icns table fails the macOS bundler, and only on a macOS runner',
+  );
+
+  /*
    * The bug this exists for: `tauri-plugin-updater`'s config has a required
    * `pubkey` with no serde default, Tauri hands an unconfigured plugin
    * `Value::Null`, and `configure-updater.mjs` deliberately strips the section
