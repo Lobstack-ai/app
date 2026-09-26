@@ -21,3 +21,10 @@ packages/cli/.spike/
 # Built by scripts/package-daemon.mjs: a Node runtime and a bundled daemon,
 # ~140 MB of things that are generated, not authored.
 apps/desktop/src-tauri/resources/
+
+# The promo film's OUTPUT. The film is reproducible from
+# `scripts/promo/` + `scripts/promo/shots/` with one command, so the 5.6 MB
+# encode is a build artefact, not a source file. The shots themselves ARE
+# committed: they are the product as it looked on a given day, and a film that
+# cannot be re-cut against the same frames is not reproducible.
+apps/desktop/promo/

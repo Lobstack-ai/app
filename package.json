@@ -30,7 +30,9 @@
     "win:web": "powershell -ExecutionPolicy Bypass -File scripts/windows/run-web.ps1",
     "win:app": "powershell -ExecutionPolicy Bypass -File scripts/windows/run-app.ps1",
     "win:build": "powershell -ExecutionPolicy Bypass -File scripts/windows/build-app.ps1",
-    "package:daemon": "node scripts/package-daemon.mjs"
+    "package:daemon": "node scripts/package-daemon.mjs",
+    "promo:shots": "node scripts/promo/grab-shots.mjs",
+    "promo": "node scripts/record-promo.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.5",

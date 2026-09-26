@@ -1,0 +1,114 @@
+/*
+ * The promo film.
+ *
+ *   node scripts/record-promo.mjs            # shots from scripts/promo/shots
+ *   node scripts/record-promo.mjs --shots DIR
+ *
+ * Renders `scripts/promo/` frame by frame at 1920x1080x60 and encodes h264 +
+ * VP9 + a poster. Needs playwright-core and ffmpeg.
+ *
+ * WHY THE PRODUCT FRAMES ARE REAL SCREENS
+ *
+ * The reference this was cut against draws its product shots -- a hand-built
+ * ChatGPT window, a hand-built Perplexity window -- which is why every one of
+ * those frames carries an "Illustrative example" watermark in the corner. That
+ * is the honest way to do a drawn mockup, and it is not the way to do this one:
+ * this repo's rule is no invented UI on screen, and it has guards behind it.
+ * So every product frame here is a screenshot of the real client, taken from
+ * the fixtures harness by `scripts/promo/grab-shots.mjs`, and there is nothing
+ * to watermark because nothing is illustrative.
+ *
+ * WHY FRAME-BY-FRAME AND NOT `recordVideo`
+ *
+ * See the note at the top of scripts/promo/stage.mjs. Short version: a
+ * screencast delivers whatever the compositor managed, and for motion graphics
+ * the easing IS the product. This steps a clock instead, so the timeline is
+ * exact and identical on every machine.
+ */
+import { chromium } from 'playwright-core';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, rmSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { buildPage } from './promo/build-page.mjs';
+import { W, H, FPS, DURATION } from './promo/stage.mjs';
+
+const ROOT = join(import.meta.dirname, '..');
+const arg = (k, d) => {
+  const i = process.argv.indexOf(k);
+  return i > 0 ? process.argv[i + 1] : d;
+};
+const SHOTS = arg('--shots', join(ROOT, 'scripts/promo/shots'));
+const OUT = join(ROOT, 'apps/desktop/promo');
+const RAW = '/tmp/lobbot-promo-frames';
+
+if (!existsSync(SHOTS)) {
+  console.error(`No shots at ${SHOTS}. Run scripts/promo/grab-shots.mjs first.`);
+  process.exit(1);
+}
+const names = readdirSync(SHOTS).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4));
+console.log(`  ${names.length} shots: ${names.join(', ')}`);
+
+rmSync(RAW, { recursive: true, force: true });
+mkdirSync(RAW, { recursive: true });
+mkdirSync(OUT, { recursive: true });
+
+const html = buildPage(SHOTS, names);
+const page_path = join(RAW, 'stage.html');
+writeFileSync(page_path, html);
+console.log(`  stage: ${(html.length / 1048576).toFixed(1)} MB`);
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME ?? undefined,
+  args: ['--force-device-scale-factor=1', '--disable-lcd-text', '--hide-scrollbars'],
+});
+const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+
+await page.goto('file://' + page_path, { waitUntil: 'load' });
+/* Throws if the inlined face did not register. Better here than in the encode. */
+await page.evaluate(() => window.assetsReady);
+if (errors.length) {
+  console.error('  page errors:', errors);
+  process.exit(1);
+}
+
+const total = Math.round(DURATION * FPS);
+const started = Date.now();
+for (let f = 0; f < total; f++) {
+  const t = f / FPS;
+  await page.evaluate((tt) => window.render(tt), t);
+  await page.screenshot({
+    path: join(RAW, `f_${String(f).padStart(5, '0')}.jpg`),
+    type: 'jpeg',
+    quality: 95,
+  });
+  if (f % 240 === 0) {
+    const pct = ((f / total) * 100).toFixed(0);
+    const el = ((Date.now() - started) / 1000).toFixed(0);
+    console.log(`  ${pct.padStart(3)}%  frame ${f}/${total}  ${el}s`);
+  }
+}
+await browser.close();
+if (errors.length) { console.error('  page errors during render:', errors); process.exit(1); }
+console.log(`  rendered ${total} frames in ${((Date.now() - started) / 1000).toFixed(0)}s`);
+
+const ff = (args) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args], { stdio: 'inherit' });
+const IN = ['-framerate', String(FPS), '-i', join(RAW, 'f_%05d.jpg')];
+
+/* h264 first: it is the one that plays everywhere, including in a tweet. */
+ff([...IN, '-c:v', 'libx264', '-preset', 'slow', '-crf', '19', '-pix_fmt', 'yuv420p',
+    '-movflags', '+faststart', '-an', join(OUT, 'lob-bot-promo.mp4')]);
+ff([...IN, '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '32', '-row-mt', '1', '-an',
+    join(OUT, 'lob-bot-promo.webm')]);
+/* A poster from the last beat, so a paused player shows the CTA, not a blank. */
+ff(['-i', join(OUT, 'lob-bot-promo.mp4'), '-ss', '41', '-vframes', '1', '-q:v', '2',
+    join(OUT, 'lob-bot-promo.jpg')]);
+
+for (const f of ['lob-bot-promo.mp4', 'lob-bot-promo.webm', 'lob-bot-promo.jpg']) {
+  const { size } = (await import('node:fs')).statSync(join(OUT, f));
+  console.log(`  ${f.padEnd(22)} ${(size / 1048576).toFixed(2)} MB`);
+}
+rmSync(RAW, { recursive: true, force: true });
+console.log(`\n  done — ${OUT}`);
