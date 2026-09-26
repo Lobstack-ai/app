@@ -246,21 +246,8 @@
   padding-top: var(--s-4);
 }
 
-.decided__toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  height: 32px;
-  padding: 0 var(--s-2) 0 0;
-  border-radius: var(--r-sm);
-  color: var(--text-muted);
-  font-size: var(--t-ui);
-}
-
-.decided__toggle:hover {
-  color: var(--text);
-}
-
+/* The toggle is <Collapsible> now -- this block was its fifth hand-rolled
+   copy. `.decided__count` stays: it is also used on the filter label. */
 .decided__count {
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;

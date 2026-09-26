@@ -6,7 +6,8 @@ import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
 import { ApprovalCard } from '../components/ApprovalCard.js';
 import { BotSigil } from '../components/Sigil.js';
-import { ArrowOut, ChevronDown, ChevronRight } from '../components/Icon.js';
+import { ArrowOut } from '../components/Icon.js';
+import { Collapsible } from '../components/Collapsible.js';
 import './views.css';
 
 /* ------------------------------------------------------------------ */
@@ -84,7 +85,7 @@ function whyAlone(a: Approval): string {
 function Resolved({ decided }: { decided: Approval[] }): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
-  const [open, setOpen] = useState(false);
+  /* Open/closed now belongs to <Collapsible>. */
   /*
    * "Show me what happened while nobody was looking."
    *
@@ -100,19 +101,8 @@ function Resolved({ decided }: { decided: Approval[] }): JSX.Element | null {
   if (decided.length === 0) return null;
 
   return (
-    <section className="decided">
-      <button
-        type="button"
-        className="decided__toggle"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        {open ? <ChevronDown /> : <ChevronRight />}
-        Recently decided
-        <span className="decided__count">{decided.length}</span>
-      </button>
-      {open ? (
-        <>
+    <Collapsible label="Recently decided" count={decided.length} className="decided collapse--sub">
+      <>
           {unwatched.length > 0 ? (
             <div className="decided__filter">
               <label className="decided__check">
@@ -179,9 +169,8 @@ function Resolved({ decided }: { decided: Approval[] }): JSX.Element | null {
               </>
             )}
           </p>
-        </>
-      ) : null}
-    </section>
+      </>
+    </Collapsible>
   );
 }
 

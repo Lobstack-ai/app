@@ -14,6 +14,7 @@ import {
   type ProviderDraft,
   type Vendor,
 } from '../lib/provider.js';
+import { Collapsible } from './Collapsible.js';
 import './provider.css';
 
 /**
@@ -37,7 +38,26 @@ import './provider.css';
  * explicit way to forget a key rather than making "clear the box" a gesture
  * nobody would guess. See lib/provider.ts for the rule itself.
  */
-export function ProviderPanel({ title = 'Engine' }: { title?: string }): JSX.Element {
+/**
+ * `collapsible` is opt-in, and it has to be.
+ *
+ * This panel is rendered in two places: inside Settings, where it is the
+ * tallest thing on the page and the reader has usually come for something
+ * else -- and on the sign-in gate (views/NotSignedIn.tsx), where it is the
+ * ONLY thing on the page and the reader cannot get past it without using it.
+ * A disclosure that defaulted to collapsed would put a chevron between a
+ * locked-out user and the control that unlocks them.
+ *
+ * So Settings passes `collapsible`, the gate does not, and the default is the
+ * safe one.
+ */
+export function ProviderPanel({
+  title = 'Engine',
+  collapsible = false,
+}: {
+  title?: string;
+  collapsible?: boolean;
+}): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const view = state.provider;
@@ -132,10 +152,8 @@ export function ProviderPanel({ title = 'Engine' }: { title?: string }): JSX.Ele
     if (result.result.auth.authenticated) setNote('Checked. The credential works.');
   };
 
-  return (
-    <section className="sect prov">
-      <h2 className="sect__title">{title}</h2>
-
+  const body = (
+    <>
       <p className="prov__now">
         Running on <strong>{engineLabel(state.engine)}</strong>
         <span className={`chip ${signedIn ? 'chip--ok' : 'chip--bad'}`}>
@@ -317,6 +335,31 @@ export function ProviderPanel({ title = 'Engine' }: { title?: string }): JSX.Ele
         but a bot that was midway through a long piece of work starts its next turn without the
         engine’s own memory of it.
       </p>
+    </>
+  );
+
+  /*
+   * Closed, this section still answers the question it exists to answer --
+   * which engine, and does the credential work. That is the whole bar for
+   * collapsing something: if the closed state cannot say that, collapsing has
+   * only made the page shorter and the reader less informed.
+   */
+  if (collapsible) {
+    return (
+      <Collapsible
+        label={title}
+        className="prov"
+        summary={`${engineLabel(state.engine)} · ${signedIn ? 'signed in' : 'not signed in'}`}
+      >
+        {body}
+      </Collapsible>
+    );
+  }
+
+  return (
+    <section className="sect prov">
+      <h2 className="sect__title">{title}</h2>
+      {body}
     </section>
   );
 }

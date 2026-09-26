@@ -1,0 +1,117 @@
+/*
+ * The shared disclosure.
+ *
+ * No border and no box. A section that can open is still a section, and the
+ * house rule (styles/tokens.css) is that chrome is built from background steps
+ * rather than rules. What marks this one as interactive is the chevron and the
+ * hover, not an outline drawn around it.
+ */
+
+.collapse {
+  margin-bottom: var(--s-8);
+}
+
+.collapse:last-of-type {
+  margin-bottom: var(--s-10);
+}
+
+/*
+ * The heading IS the button's container, not a sibling of it. A disclosure
+ * whose label sits outside the control gives a screen reader a heading and an
+ * unnamed toggle instead of one named control.
+ */
+.collapse__head {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: normal;
+}
+
+.collapse__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  min-height: 32px;
+  padding: var(--s-1) var(--s-2) var(--s-1) 0;
+  border-radius: var(--r-sm);
+  text-align: left;
+  color: var(--text);
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.collapse__toggle:hover .collapse__label {
+  color: var(--text);
+}
+
+/* Focus is the global `:focus-visible` rule in base.css. One treatment,
+   everywhere — a component redeclaring it is how a house style drifts. */
+
+/*
+ * Fixed box on the chevron so the label does not shift by a pixel between the
+ * right-pointing and down-pointing glyphs, which are not the same width.
+ */
+.collapse__chev {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--text-faint);
+}
+
+.collapse__label {
+  font-size: var(--t-lg);
+  font-weight: var(--w-semi);
+  letter-spacing: -0.012em;
+  color: var(--text);
+}
+
+.collapse--sub .collapse__label {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+}
+
+.collapse__count {
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The closed state's whole justification: it answers the question the section
+ * exists to answer without being opened. Pushed right so it reads as an answer
+ * to the label rather than a continuation of it, and truncated rather than
+ * wrapped, because a summary that wraps to two lines has stopped being one.
+ */
+.collapse__summary {
+  margin-left: auto;
+  padding-left: var(--s-4);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+}
+
+.collapse__body {
+  margin-top: var(--s-4);
+}
+
+@media (max-width: 760px) {
+  /*
+   * The summary is the first thing to go. At this width the label and the
+   * chevron are the content, and a truncated summary competing with them for
+   * a 320px line is worse than no summary.
+   */
+  .collapse__summary {
+    display: none;
+  }
+
+  .collapse__toggle {
+    min-height: 40px;
+  }
+}

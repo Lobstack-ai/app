@@ -71,14 +71,18 @@ function view(patch: Partial<ProviderView> = {}): ProviderView {
   };
 }
 
-function render(provider: ProviderView, auth: MethodResults['system.auth']): string {
+function render(
+  provider: ProviderView,
+  auth: MethodResults['system.auth'],
+  props: { collapsible?: boolean } = {},
+): string {
   const store = new Store();
   const transport = new SilentTransport();
   const actions = new Actions(store, transport);
   store.set({ ready: true, provider, auth, engine: provider.engine });
   return renderToStaticMarkup(
     <RuntimeProvider runtime={{ store, actions, transport }}>
-      <ProviderPanel />
+      <ProviderPanel {...props} />
     </RuntimeProvider>,
   );
 }
@@ -90,6 +94,34 @@ const signedIn: MethodResults['system.auth'] = {
 };
 
 describe('ProviderPanel', () => {
+  /*
+   * The sign-in gate renders this panel as the ONLY thing on the page, in
+   * front of somebody who cannot get past it without using it. Settings
+   * renders the same panel as the tallest section on a page they came to for
+   * something else. Collapsing is right in the second case and would put a
+   * chevron between a locked-out user and their way back in, in the first --
+   * so the default has to be the safe one, and this is the test that keeps it
+   * that way when someone later decides collapsed is tidier.
+   */
+  it('is not collapsible unless asked, so the sign-in gate stays open', () => {
+    const html = render(view(), { authenticated: false, method: 'none', detail: 'no key' });
+    expect(html).not.toContain('collapse__toggle');
+    expect(html).toContain('role="radio"');
+    expect(html).toContain('type="password"');
+  });
+
+  it('collapses on request, and says which engine without being opened', () => {
+    const html = render(view(), signedIn, { collapsible: true });
+    expect(html).toContain('collapse__toggle');
+    expect(html).toContain('aria-expanded="false"');
+    /* Closed, it still answers both questions it exists to answer. */
+    expect(html).toContain('Lobstack Gateway');
+    expect(html).toContain('signed in');
+    /* ...and the form behind it is genuinely not rendered. */
+    expect(html).not.toContain('type="password"');
+    expect(html).not.toContain('role="radio"');
+  });
+
   it('offers all three engines, with who bills you on each', () => {
     const html = render(view(), signedIn);
     expect(html).toContain('GitHub Copilot');

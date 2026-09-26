@@ -3,6 +3,7 @@ import { formatUsd } from '@harness/core';
 import { applyTheme, readTheme, useActions, useAppState, type ThemeChoice } from '../state/app.js';
 import { Check, Refresh, Spinner } from '../components/Icon.js';
 import { ProviderPanel } from '../components/ProviderPanel.js';
+import { Collapsible } from '../components/Collapsible.js';
 import {
   runUpdate,
   updateChannel,
@@ -251,20 +252,25 @@ export function Settings(): JSX.Element {
             </span>
             <textarea
               className="field field--measure field--knowledge"
-              rows={14}
+              rows={8}
               spellCheck
               value={knowledge.draft}
               onChange={(e) => knowledge.setDraft(e.target.value)}
               onBlur={knowledge.commit}
             />
           </label>
+          {/*
+            * One hint, not two. The pair said 53 words and then "Saves when
+            * you click away." underneath -- and the textarea was `rows={14}`,
+            * which put a 400px box between the top of the page and everything
+            * below it. The cost sentence is the part worth keeping, because
+            * it is the part that changes what somebody types in the box.
+            */}
           <p className="hint hint--strong">
-            Markdown, prepended to every request every bot makes. That is the whole point of it —
-            and the whole cost of it: these tokens are paid for on every turn of every thread, so
-            keep it to facts that would otherwise be repeated in each bot&rsquo;s instructions, and
-            delete anything that stopped being true.
+            Markdown, prepended to every request every bot makes — so these tokens are paid for on
+            every turn of every thread. Keep it to facts, delete what stopped being true. Saves
+            when you click away.
           </p>
-          <p className="hint">Saves when you click away.</p>
         </section>
 
         <section className="sect">
@@ -297,14 +303,21 @@ export function Settings(): JSX.Element {
           * decision that determines who bills you for this product was the
           * only thing on this page you could not change. It is a control now.
           */}
-        <ProviderPanel />
+        <ProviderPanel collapsible />
 
-        <section className="sect">
-          <h2 className="sect__title">Models</h2>
-          <p className="hint hint--strong">
-            What the engine above accepts. It is re-read every time the engine changes, so a list
-            that looks wrong usually means the switch did not take.
-          </p>
+        {/*
+          * Closed by default, and this is the one section where that is not a
+          * judgement call. It is a read-only price catalogue of unbounded
+          * height -- n models at two lines each -- sitting between the engine
+          * control and the update button, both of which people actually came
+          * here to press. The count in the closed state is the only thing
+          * anyone reads it for most visits.
+          */}
+        <Collapsible
+          label="Models"
+          count={state.models.length}
+          summary="prices the Spend screen is computed from"
+        >
           <div className="table-scroll">
             <table className="table table--dense">
               <thead>
@@ -349,11 +362,10 @@ export function Settings(): JSX.Element {
             </table>
           </div>
           <p className="hint hint--strong">
-            These are the rates every figure on the Spend screen is computed from: published prices
-            per million tokens, applied as each step finishes. Cached input is charged at about a
-            tenth of fresh input, which is why a stable prompt prefix is worth real money.
+            Published prices per million tokens, applied as each step finishes. Cached input costs
+            about a tenth of fresh input.
           </p>
-        </section>
+        </Collapsible>
 
         <UpdateSection />
 
@@ -402,29 +414,40 @@ export function Settings(): JSX.Element {
             </p>
           ))}
 
+          {/*
+            * This was four paragraphs and 172 words, the longest prose in the
+            * app, at the very bottom of the most-scrolled screen. Three of the
+            * four were explaining things rather than telling the reader
+            * something that changes what they do. One of them was also WRONG:
+            * an 85-word account of the vault ending "moving these into your
+            * operating system's own credential store is real remaining work",
+            * when `keyring::Entry` has been the happy path since
+            * apps/desktop/src-tauri/src/lib.rs:559 and vault.ts:15 says so.
+            * The copy outlived the shipping of the thing it apologised for,
+            * which is the strongest argument there is against explaining an
+            * implementation in a settings pane: the pane does not get updated
+            * when the implementation does. docs/THREAT-MODEL.md carries it
+            * instead, correctly, and is read by people who want it.
+            *
+            * What survives is the one fact with a consequence (who can reach
+            * this daemon) and the one instruction (what to send when it
+            * breaks).
+            */}
+          {/*
+            * Only in the remote case, and only because it says something the
+            * table above does not. The table already carries a `reachable`
+            * row -- restating "this machine only" underneath it was the same
+            * duplication this section was just cut for, one line further
+            * down. "Reachable from the network" has a consequence; "this
+            * machine only" is a fact already stated eight pixels up.
+            */}
           {storage?.remote ? (
             <p className="hint err">
-              This daemon accepts connections from the network, not only from this machine. Anyone
-              who can reach that address and holds the token can read every thread and act as every
-              bot. Keep it behind a network you trust.
+              Anyone who can reach that address with the token can act as every bot.
             </p>
-          ) : (
-            <p className="hint hint--strong">
-              The daemon listens on this machine only. Nothing outside it can reach the workspace.
-            </p>
-          )}
+          ) : null}
           <p className="hint hint--strong">
-            If something goes wrong, the log file above is the thing to send. It records what
-            happened — runs, failures, refused connections — and not what was said: no message
-            bodies, no instructions, no tool arguments.
-          </p>
-          <p className="hint hint--strong">
-            Credentials are not in that database. Every secret you give a connector is encrypted
-            into a separate vault file, and only a pointer to it is written to the workspace — so a
-            database that is copied, synced or backed up carries no keys with it. The encryption
-            key sits beside that vault in a file only your account can read, which means anything
-            able to read your home directory can read both. Moving these into your
-            operating system&rsquo;s own credential store is real remaining work.
+            Something wrong? Send the log file. It records what happened, never what was said.
           </p>
         </section>
       </div>

@@ -33,27 +33,54 @@
   margin-bottom: var(--s-6);
 }
 
+/*
+ * Background steps, not boxes.
+ *
+ * These were three bordered cards stacked vertically -- the single tallest
+ * object on the Settings page after the knowledge textarea, and three drawn
+ * rectangles in a design whose own rule (styles/tokens.css) is that "chrome is
+ * built from background steps, not borders... boxes everywhere is what makes
+ * an interface look unfinished."
+ *
+ * A radiogroup does not need an outline around each option to be legible. It
+ * needs the chosen one to look chosen, which a lift and a left marker do at a
+ * fraction of the visual weight. The marker is what carries the state at a
+ * glance; the background is what carries it in peripheral vision.
+ */
 .prov-choice {
+  position: relative;
   display: grid;
   gap: 2px;
-  padding: var(--s-4);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--surface);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: transparent;
   text-align: left;
   transition:
     background var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease);
+    color var(--dur-fast) var(--ease);
 }
 
 .prov-choice:hover:not(:disabled) {
   background: var(--surface-hover);
-  border-color: var(--border-strong);
 }
 
 .prov-choice.is-on {
-  border-color: var(--accent-line);
-  background: var(--accent-quiet);
+  background: var(--surface-raised);
+}
+
+/*
+ * The chosen marker. An inset shadow rather than a border so it occupies no
+ * layout at all -- the row does not shift by a pixel between chosen and not,
+ * which a real border would cause and which is visible when you arrow through
+ * a radiogroup.
+ */
+.prov-choice.is-on::before {
+  content: '';
+  position: absolute;
+  inset: var(--s-2) auto var(--s-2) 0;
+  width: 2px;
+  border-radius: var(--r-full);
+  background: var(--accent-line);
 }
 
 /*
