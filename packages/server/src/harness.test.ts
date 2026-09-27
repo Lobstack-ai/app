@@ -2977,6 +2977,76 @@ describe('handoff_to_bot is rated, metered and scoped', () => {
   });
 
   /*
+   * THE CAP IS PER RUN, NOT PER SESSION.
+   *
+   * WHAT WAS WRONG. `takeRunSlot` read `active.dispatchesStarted`, and `active`
+   * is the FIRST run of the session -- a session outlives the run that made it,
+   * because the next message in the thread reuses it. So the three slots were
+   * spent once and never came back: a second message in the same conversation
+   * could not hand off at all, and the refusal a person saw blamed a rate
+   * window ("already set 3 bots going in the last minute") for a counter that
+   * had been full since whenever the session started. Every later run's own
+   * `dispatchesStarted` also stayed 0, so the number was both wrong and unread.
+   *
+   * This test is two turns, and the second one is the whole point. With the fix
+   * reverted the first turn passes exactly as it does now and the second gets
+   * nothing through.
+   */
+  it('gives each run its own dispatch slots', async () => {
+    const { threadId } = await openChannelThread();
+    const triage = named('Triage').id;
+    const researchDm = h.store.channels.dmFor(named('Research').id, 'Research');
+
+    const hop = (n: number): string =>
+      `use:handoff_to_bot ${JSON.stringify({ bot: 'Research', task: `item ${n}` })}`;
+
+    // Turn one spends every slot it is allowed.
+    const first = await h.orchestrator.startRun({
+      threadId,
+      botId: triage,
+      prompt: 'first',
+      promptForModel: `Splitting this up.\n${hop(1)}\n${hop(2)}\n${hop(3)}`,
+    });
+    await h.orchestrator.waitFor(first.runId);
+
+    const spentFirst = h.store.toolCalls
+      .listByRun(first.runId)
+      .filter((c) => c.tool === 'handoff_to_bot' && c.ok === true);
+    expect(spentFirst).toHaveLength(MAX_DISPATCHES_PER_RUN);
+
+    /*
+     * Turn two, same thread and same bot, so the same session and the same
+     * `active` -- which is the only reason this can fail.
+     *
+     * The rate window is the other cap that could refuse a fourth handoff, and
+     * it deliberately is NOT reset here: `admitHandoff` charges a turn against
+     * the originating thread, so this thread has spent 3 of its 6, and the
+     * fourth is the 4th. Staying under the limit rather than clearing it keeps
+     * the test honest about which guard it is exercising -- if this ever starts
+     * failing on the rate window instead, the assertion below says so by
+     * reporting `ok: false` rather than a missing call.
+     */
+    const second = await h.orchestrator.startRun({
+      threadId,
+      botId: triage,
+      prompt: 'second',
+      promptForModel: `And one more.\n${hop(4)}`,
+    });
+    await h.orchestrator.waitFor(second.runId);
+
+    const secondCalls = h.store.toolCalls
+      .listByRun(second.runId)
+      .filter((c) => c.tool === 'handoff_to_bot');
+    expect(secondCalls).toHaveLength(1);
+    expect(secondCalls[0]?.ok).toBe(true);
+
+    // Four threads in Research's DM, not three: the fourth handoff really ran.
+    expect(h.store.threads.listByChannel(researchDm.id)).toHaveLength(
+      MAX_DISPATCHES_PER_RUN + 1,
+    );
+  });
+
+  /*
    * The comment at the top of `localTools.ts` says offering every bot in the
    * workspace gives a bot exposed in a public channel a lateral path to one
    * sitting in a private channel with production connectors. `ask_teammate`

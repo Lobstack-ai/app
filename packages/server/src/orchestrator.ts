@@ -1124,12 +1124,50 @@ export class Orchestrator {
     }
 
     const dispatcher = this.dispatcher;
+
+    /*
+     * The run a tool call belongs to is looked up WHEN THE CALL HAPPENS.
+     *
+     * This session outlives the run that created it -- the next message in the
+     * thread reuses it -- so `active` is only the FIRST run. Everything below
+     * that is about "the run doing this" used to be captured from it, so on
+     * every later run: files were filed under the first run's bubble, a
+     * question to a teammate or a person was parented to the first run's
+     * message and stamped with its trigger depth (undercounting the loop cap),
+     * `ask_human` marked a run that had already finished, and a handoff
+     * inherited the first run's unattended flag and depths.
+     *
+     * THE SIXTH CASE, AND WHY IT HID FOR SO LONG. `takeRunSlot` below read
+     * `active.dispatchesStarted`, which made MAX_DISPATCHES_PER_RUN a
+     * per-SESSION cap rather than a per-run one. The effects were both worse
+     * than a miscount:
+     *
+     *   - a session that had ever spent its three dispatches refused every
+     *     dispatch for the rest of the process. A second message in the same
+     *     DM could not hand off at all, and the refusal a person saw said
+     *     "already set 3 bots going in the last minute" when nothing had
+     *     happened in the last minute.
+     *   - every later run's own `dispatchesStarted` stayed 0, so anything
+     *     reading it -- a future cap, a log line, a metering row -- was
+     *     reading a number that had never been written to.
+     *
+     * It survived the sweep that produced the five cases above only because
+     * `takeRunSlot` was defined ABOVE this comment, so the reader who wrote
+     * the list never had it on screen. That is the argument for `current()`
+     * living here, at the top, before the first thing that needs it: a warning
+     * placed after the code it is about is a warning for the next author, not
+     * this one.
+     */
+    const current = (): ActiveRun => this.currentRunFor(sessionKey(thread.id, bot.id)) ?? active;
+
     const takeRunSlot = (): boolean => {
       // Synchronous, and before any await, which is what makes this safe against
-      // a turn whose tool calls run under `Promise.all`. See
-      // MAX_DISPATCHES_PER_RUN.
-      if (active.dispatchesStarted >= MAX_DISPATCHES_PER_RUN) return false;
-      active.dispatchesStarted += 1;
+      // a turn whose tool calls run under `Promise.all`. `current()` is a map
+      // lookup, so reading the slot through it keeps that property.
+      // See MAX_DISPATCHES_PER_RUN.
+      const run = current();
+      if (run.dispatchesStarted >= MAX_DISPATCHES_PER_RUN) return false;
+      run.dispatchesStarted += 1;
       return true;
     };
 
@@ -1182,20 +1220,6 @@ export class Orchestrator {
         });
       }
     }
-
-    /*
-     * The run a tool call belongs to is looked up WHEN THE CALL HAPPENS.
-     *
-     * This session outlives the run that created it -- the next message in the
-     * thread reuses it -- so `active` is only the FIRST run. Everything below
-     * that is about "the run doing this" used to be captured from it, so on
-     * every later run: files were filed under the first run's bubble, a
-     * question to a teammate or a person was parented to the first run's
-     * message and stamped with its trigger depth (undercounting the loop cap),
-     * `ask_human` marked a run that had already finished, and a handoff
-     * inherited the first run's unattended flag and depths.
-     */
-    const current = (): ActiveRun => this.currentRunFor(sessionKey(thread.id, bot.id)) ?? active;
 
     const localTools = buildLocalTools({
       store: this.store,
