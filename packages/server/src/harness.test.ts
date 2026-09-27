@@ -1136,6 +1136,43 @@ describe('protocol errors', () => {
   });
 });
 
+describe('per-bot model', () => {
+  /*
+   * The model a bot is set to is the model the engine is asked for. Asserted at
+   * the seam -- the spec handed to `startSession` -- and again on what the
+   * engine reported back, so neither a default nor a cached session can stand
+   * in for the bot's own choice.
+   *
+   * Light and Heavy are deliberately distinct from Primary here: they are
+   * stored and not yet routed to, and this pins that a run does not quietly
+   * start using one of them without the settings screen being changed too.
+   */
+  it('asks the engine for the bot\'s primary model', async () => {
+    const { botId, threadId } = await openThread('Research');
+    await h.call('bot.update', {
+      botId,
+      patch: {
+        modelPolicy: { primary: 'gpt-5.6-luna', light: 'claude-haiku-4-5', heavy: 'claude-opus-5' },
+      },
+    });
+
+    const models: string[] = [];
+    const start = h.runtime.startSession.bind(h.runtime);
+    h.runtime.startSession = async (spec) => {
+      models.push(spec.model);
+      return start(spec);
+    };
+
+    const { runId } = await h.call<{ runId: Id }>('message.send', { threadId, body: 'hello' });
+    await h.orchestrator.waitFor(runId);
+
+    expect(models).toEqual(['gpt-5.6-luna']);
+    const served = h.store.steps.listByRun(runId).map((s) => s.model).filter(Boolean);
+    expect(served.length).toBeGreaterThan(0);
+    expect(new Set(served)).toEqual(new Set(['gpt-5.6-luna']));
+  });
+});
+
 describe('spend', () => {
   it('reports month-to-date spend by bot and by model', async () => {
     const { threadId } = await openThread('Research');

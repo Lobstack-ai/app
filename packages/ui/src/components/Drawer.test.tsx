@@ -182,3 +182,40 @@ describe('training a bot from its profile', () => {
     expect(html).toContain('when to use');
   });
 });
+
+describe('the bot drawer, models', () => {
+  function renderBot(): string {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    store.set({
+      ready: true,
+      status: 'open',
+      bots: [bot('bot_a', 'Ada')],
+      drawer: { kind: 'bot', botId: 'bot_a' },
+    });
+    return renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <Drawer />
+      </RuntimeProvider>,
+    );
+  }
+
+  /*
+   * Light and Heavy are stored and not used: every run is served by Primary.
+   * A control that can be changed and changes nothing is a control that lies,
+   * so until tiers are wired they render disabled and say why.
+   */
+  it('offers Primary, and shows Light and Heavy as not active yet', () => {
+    const html = renderBot();
+    const triggers = html.match(/<button[^>]*class="sel[^"]*"[^>]*>/g) ?? [];
+    const light = triggers.find((t) => t.includes('aria-label="Light model'));
+    const heavy = triggers.find((t) => t.includes('aria-label="Heavy model'));
+    expect(light).toContain('disabled');
+    expect(heavy).toContain('disabled');
+    expect(html).toContain('coming soon');
+    expect(html).toContain('Every run uses the primary model');
+    // The old hint promised routing that does not happen.
+    expect(html).not.toContain('Triage and summaries go to the light model');
+  });
+});

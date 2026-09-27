@@ -35,6 +35,11 @@ import { BotSigil } from './Sigil.js';
 import { ConnectorTile } from './ConnectorIcon.js';
 import './drawer.css';
 
+
+/** Why the Light and Heavy model controls are disabled. Shown as a tooltip. */
+export const TIER_NOT_ACTIVE =
+  'Not active yet: every run uses the primary model. This setting is kept for when tiers are wired.';
+
 function Section({
   title,
   children,
@@ -307,30 +312,46 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
               options={modelOptions}
             />
           </label>
-          <label className="stack">
-            <span className="label">Light</span>
+          {/*
+            Light and Heavy are stored and shown, and do nothing yet.
+
+            Every run is served by Primary: the session is started with
+            `modelPolicy.primary` and nothing else is read. The jobs Light was
+            meant for -- triage, summaries, titles, routine distillation -- are
+            all done today without a model call, and there are no planning
+            turns for Heavy to take. Rather than route on a guess that would
+            change somebody's bill, the two controls say so and cannot be
+            changed. The values are kept, so nothing a person chose is lost
+            when this is wired.
+          */}
+          <label className="stack" title={TIER_NOT_ACTIVE}>
+            <span className="label">
+              Light · coming soon
+            </span>
             <Select<string>
               value={draft.modelPolicy.light}
-              onChange={(light) => patch({ modelPolicy: { ...draft.modelPolicy, light } })}
+              onChange={() => undefined}
               options={modelOptions}
+              disabled
+              ariaLabel={`Light model: ${TIER_NOT_ACTIVE}`}
             />
           </label>
         </div>
-        <label className="stack">
-          <span className="label">Heavy (optional)</span>
+        <label className="stack" title={TIER_NOT_ACTIVE}>
+          <span className="label">
+            Heavy · coming soon
+          </span>
           <Select<string>
             value={draft.modelPolicy.heavy ?? ''}
-            onChange={(heavy) =>
-              patch({
-                modelPolicy: { ...draft.modelPolicy, heavy: heavy === '' ? undefined : heavy },
-              })
-            }
+            onChange={() => undefined}
             options={[{ value: '', label: 'Same as primary' }, ...modelOptions]}
+            disabled
+            ariaLabel={`Heavy model: ${TIER_NOT_ACTIVE}`}
           />
         </label>
         <p className="hint">
-          Triage and summaries go to the light model. The gap between tiers is roughly tenfold, so
-          this is the setting that decides the bill.
+          Every run uses the primary model. Light and Heavy are not active yet: nothing chooses
+          between tiers today, so changing them would change nothing.
         </p>
       </Section>
 
