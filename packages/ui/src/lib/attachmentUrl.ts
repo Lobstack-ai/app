@@ -1,4 +1,5 @@
 import { resolveDaemonHttpUrl } from '../client/connection.js';
+import { waitForBridge } from './platform.js';
 
 /**
  * Getting attachment content onto the screen.
@@ -101,4 +102,117 @@ export async function downloadArtifact(sha256: string, name: string): Promise<vo
        download by the time click() returns, and revoking under it cancels. */
     globalThis.setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Opening a file, which in a desktop shell means leaving the webview  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Fetch an artifact's bytes once, for whoever is about to do something with
+ * them. Separated out because every action below needs the same bytes and a
+ * 40MB video should be pulled once per click, not once per button.
+ */
+async function bytesOf(sha256: string): Promise<Uint8Array> {
+  const res = await fetch(attachmentHref(sha256));
+  if (!res.ok) throw new Error(`That file came back ${res.status}.`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/**
+ * Show the file, using whatever the person already opens that type with.
+ *
+ * WHY NOT IN THE APP. The window is a webview under `default-src 'self'` with
+ * no `object-src` or `frame-src`, so a PDF in an `<embed>` is refused outright
+ * — and the app is not a PDF viewer, a video player or a spreadsheet. Handing
+ * the file to the operating system is one click, works for every format, and
+ * is what every other desktop app does with "Open".
+ *
+ * Images and text do NOT come through here: they render in the app, because
+ * they can, and bouncing out to Preview to look at a screenshot would be
+ * worse than useless.
+ *
+ * In a browser tab there is no operating system to hand it to, so this falls
+ * back to a download — which is the one place `<a download>` genuinely works.
+ */
+export async function openArtifactExternally(sha256: string, name: string): Promise<void> {
+  const data = await bytesOf(sha256);
+  const invoke = (await waitForBridge())?.invoke;
+  if (typeof invoke !== 'function') {
+    await downloadArtifact(sha256, name);
+    return;
+  }
+  await invoke('open_artifact', { name, data: Array.from(data) });
+}
+
+/**
+ * Keep a copy, somewhere the person chooses.
+ *
+ * Returns false when they cancelled the dialog, so the caller can stay quiet.
+ * A "could not save" message after somebody pressed Cancel is the app arguing
+ * with them about a decision they just made.
+ */
+export async function saveArtifactAs(sha256: string, name: string): Promise<boolean> {
+  const data = await bytesOf(sha256);
+  const invoke = (await waitForBridge())?.invoke;
+  if (typeof invoke !== 'function') {
+    await downloadArtifact(sha256, name);
+    return true;
+  }
+  return (await invoke('save_artifact', { name, data: Array.from(data) })) === true;
+}
+
+/** Text we are willing to decode and show in the app. */
+export function previewKindFor(mediaType: string): 'image' | 'text' | null {
+  const type = mediaType.split(';')[0]!.trim().toLowerCase();
+  if (safeImageType(type) !== 'application/octet-stream') return 'image';
+  /*
+   * Rendered as TEXT, in a <pre> — never as markup. `text/html` and
+   * `image/svg+xml` are documents that this origin would execute, which is the
+   * whole reason the server refuses to name a type at all. Showing their
+   * source is safe; rendering them is not.
+   */
+  if (type.startsWith('text/')) return 'text';
+  return ['application/json', 'application/xml', 'application/x-ndjson'].includes(type)
+    ? 'text'
+    : null;
+}
+
+/** An artifact's content as text, for the preview panel. */
+export async function artifactText(sha256: string, limit = 400_000): Promise<string> {
+  const data = await bytesOf(sha256);
+  const clipped = data.length > limit ? data.slice(0, limit) : data;
+  const text = new TextDecoder('utf-8', { fatal: false }).decode(clipped);
+  return data.length > limit
+    ? `${text}\n\n[…truncated: showing the first ${limit.toLocaleString()} bytes of ${data.length.toLocaleString()}.]`
+    : text;
+}
+
+
+/**
+ * What to call a file type in a sentence a person reads.
+ *
+ * "Open it in whatever you normally use for application/pdf" is the app
+ * showing its own plumbing. The media type is right in a tooltip and wrong in
+ * prose; falling back to the extension is still better than a MIME string,
+ * because that at least is what the file is called.
+ */
+export function typeLabelFor(mediaType: string, name: string): string {
+  const type = mediaType.split(';')[0]!.trim().toLowerCase();
+  const known: Record<string, string> = {
+    'application/pdf': 'PDFs',
+    'video/mp4': 'videos',
+    'video/quicktime': 'videos',
+    'video/webm': 'videos',
+    'audio/mpeg': 'audio',
+    'audio/wav': 'audio',
+    'application/zip': 'archives',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'Word documents',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'spreadsheets',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'presentations',
+  };
+  if (known[type]) return known[type];
+  const ext = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1]?.toLowerCase();
+  return ext ? `.${ext} files` : 'files like this';
 }

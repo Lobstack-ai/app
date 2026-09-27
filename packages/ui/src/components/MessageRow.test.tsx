@@ -221,7 +221,17 @@ describe('a message with files on it', () => {
     expect(html.split('msg__att-row').length - 1).toBe(1);
   });
 
-  it('serves file content by hash from the daemon, and names an image for a screen reader', () => {
+  /*
+   * This used to assert an `<a href="/attachments/<sha>">` on a file chip.
+   * That link is deliberately gone.
+   *
+   * It pointed at a route that serves every blob as
+   * `application/octet-stream`, so following it in a browser saved a file
+   * named after its SHA-256 -- and in the desktop shell, which registers no
+   * download handler on the webview, following it did NOTHING AT ALL. The
+   * chip looked like a control and was inert. It opens the viewer now.
+   */
+  it('makes a file chip a control, not a link to a route that does nothing', () => {
     const html = render(message({ bodyMd: 'here' }), [
       attachment({
         id: 'att_csv',
@@ -231,7 +241,12 @@ describe('a message with files on it', () => {
         sha256: 'b'.repeat(64),
       }),
     ]);
-    expect(html).toContain(`/attachments/${'b'.repeat(64)}`);
+    expect(html).toContain('msg-att-file');
+    expect(html).toContain('timings.csv');
+    expect(html).toContain('<button');
+    /* The dead href, asserted absent so it cannot come back. */
+    expect(html).not.toContain(`href="${'b'.repeat(64)}`);
+    expect(html).not.toContain('/attachments/');
   });
 
   /*

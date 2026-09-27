@@ -209,6 +209,100 @@ fn update_channel(app: tauri::AppHandle) -> bool {
     has_endpoint && has_key
 }
 
+/*
+ * Showing somebody a file the bot made.
+ *
+ * WHY THIS HAS TO BE RUST. The window is a webview with
+ * `default-src 'self'`, no download handler registered on it, and no `fs`
+ * plugin. So the three obvious JavaScript answers are all dead ends here:
+ *
+ *   · `<a download>` on a blob does nothing at all on WKWebView and
+ *     WebKitGTK, because nothing is listening for a download. That is what
+ *     shipped, and it is why clicking an artifact chip in the desktop app was
+ *     silently inert while the same code worked in a browser tab.
+ *   · `<embed>`/`<iframe>` of a PDF is refused by the CSP.
+ *   · Nothing in the window can write a byte to disk.
+ *
+ * Doing it from Rust also keeps the JS side's permissions where they are. The
+ * alternative -- granting `shell:allow-open` to the webview -- hands every
+ * script in the window the ability to ask the operating system to open an
+ * arbitrary path or URL, which is a much larger thing to grant than "this
+ * button saves a file".
+ */
+
+/// Where a file goes on its way to being opened. Per-run, and cleaned by the OS.
+fn scratch_for(name: &str) -> Result<PathBuf, String> {
+    /*
+     * The name is used as a FILENAME and never as a path. It arrives from a
+     * database row a model wrote, so it is reduced to its last segment and
+     * stripped of separators before it is joined to anything -- the same rule
+     * the daemon applies when it stores the file under its content hash.
+     */
+    let base = name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("file")
+        .trim_matches(|c: char| c.is_control() || c == '"' || c == '\'')
+        .trim_start_matches('.');
+    let safe = if base.is_empty() { "file" } else { base };
+
+    let dir = std::env::temp_dir().join("lob-bot-files");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join(safe))
+}
+
+/// Write the bytes somewhere temporary and hand the file to the OS.
+///
+/// This is what "show me the PDF" means on a desktop: Preview, Acrobat,
+/// Evince, whatever the person has already chosen for that type. It works for
+/// every format, on all three platforms, without this app having to become a
+/// viewer for any of them.
+#[tauri::command]
+async fn open_artifact(app: tauri::AppHandle, name: String, data: Vec<u8>) -> Result<(), String> {
+    /* `opener`, not `shell().open()`: the latter is deprecated in Tauri 2 and
+       points here. Same effect, still driven from Rust so the webview gains no
+       new permission. */
+    use tauri_plugin_opener::OpenerExt;
+    let path = scratch_for(&name)?;
+    std::fs::write(&path, &data).map_err(|e| format!("could not write the file: {e}"))?;
+    app.opener()
+        .open_path(path.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| format!("could not open it: {e}"))
+}
+
+/// Ask where to keep it, then write it there.
+///
+/// `Ok(false)` is a cancelled dialog, which is not an error and must not be
+/// reported as one -- a toast saying "could not save" after somebody pressed
+/// Cancel is the app arguing with them.
+#[tauri::command]
+async fn save_artifact(
+    app: tauri::AppHandle,
+    name: String,
+    data: Vec<u8>,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let suggested = scratch_for(&name)?
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".into());
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_file_name(&suggested)
+        .save_file(move |chosen| {
+            let _ = tx.send(chosen);
+        });
+    let chosen = rx.recv().map_err(|e| e.to_string())?;
+    let Some(target) = chosen else { return Ok(false) };
+    let path = target
+        .into_path()
+        .map_err(|e| format!("that location cannot be written to: {e}"))?;
+    std::fs::write(&path, &data).map_err(|e| format!("could not save it: {e}"))?;
+    Ok(true)
+}
+
 fn port_is_open() -> bool {
     TcpStream::connect_timeout(
         &format!("{DAEMON_HOST}:{DAEMON_PORT}").parse().expect("valid address"),
@@ -992,11 +1086,14 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(DaemonProcess(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             daemon_info,
             update_channel,
-            stop_daemon_for_update
+            stop_daemon_for_update,
+            open_artifact,
+            save_artifact
         ])
         .setup(|app| {
             let child = spawn_daemon(app.handle());

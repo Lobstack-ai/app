@@ -59,7 +59,7 @@ const BRIDGE_POLL_MS = 25;
  * In a real browser `looksLikeShell()` is false and this returns immediately,
  * so nothing waits for a bridge that is never coming.
  */
-async function waitForBridge(): Promise<TauriInternals | null> {
+export async function waitForBridge(): Promise<TauriInternals | null> {
   if (isDesktopShell()) return internals();
   if (!looksLikeShell()) return null;
 

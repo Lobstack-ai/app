@@ -1,0 +1,173 @@
+/*
+ * The file viewer.
+ *
+ * A layer over the workspace rather than a route: you are looking at one
+ * thing from one message, and coming back to the conversation should cost a
+ * key press, not a navigation.
+ */
+
+.artv {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-8);
+}
+
+/* The click-away. A button, so it is reachable without a pointer. */
+.artv__scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--overlay);
+  cursor: default;
+}
+
+.artv__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(72rem, 100%);
+  max-height: 100%;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+  animation: artv-in var(--dur) var(--ease);
+}
+
+@keyframes artv-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.995);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .artv__panel {
+    animation: none;
+  }
+}
+
+.artv__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  flex: none;
+  padding: var(--s-4) var(--s-5);
+  background: var(--surface-raised);
+}
+
+.artv__glyph {
+  display: flex;
+  flex: none;
+  color: var(--text-faint);
+}
+
+.artv__id {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+
+.artv__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.artv__meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.artv__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.artv__close:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/*
+ * The one scrolling region. A sunken ground so an image with white in it has
+ * an edge, rather than bleeding into the panel.
+ */
+.artv__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--s-5);
+  background: var(--surface-sunken);
+}
+
+.artv__image {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+  border-radius: var(--r-md);
+}
+
+.artv__text {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  line-height: 1.6;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.artv__waiting,
+.artv__handoff {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  margin: 0;
+  padding: var(--s-12) var(--s-4);
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  text-align: center;
+}
+
+.artv__foot {
+  display: flex;
+  gap: var(--s-2);
+  flex: none;
+  padding: var(--s-4) var(--s-5);
+  background: var(--surface-raised);
+}
+
+@media (max-width: 760px) {
+  .artv {
+    padding: 0;
+  }
+
+  .artv__panel {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border-radius: 0;
+  }
+}

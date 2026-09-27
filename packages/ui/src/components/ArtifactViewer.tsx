@@ -1,0 +1,213 @@
+import { useEffect, useState } from 'react';
+import { useActions } from '../state/app.js';
+import {
+  artifactText,
+  loadAttachmentUrl,
+  openArtifactExternally,
+  previewKindFor,
+  saveArtifactAs,
+  typeLabelFor,
+} from '../lib/attachmentUrl.js';
+import { formatBytes } from '../lib/format.js';
+import { Cross, Page, Spinner } from './Icon.js';
+import './artifactviewer.css';
+
+/*
+ * Looking at a file a bot made.
+ *
+ * WHAT WAS WRONG. The chip was a button that called `downloadArtifact`, which
+ * builds a blob URL and clicks an `<a download>`. In a browser tab that works.
+ * In the desktop shell nothing happens AT ALL — no download handler is
+ * registered on the webview, so WKWebView and WebKitGTK ignore the attribute
+ * entirely. A bot could produce a PDF and hand you a chip that did nothing
+ * when you clicked it, with no error, because from the page's point of view
+ * the click succeeded.
+ *
+ * WHAT THIS DOES INSTEAD. Three answers, picked by what the file is:
+ *
+ *   images  rendered here, from a blob typed by our own database row —
+ *           `img-src blob:` is already allowed and this is the whole reason
+ *           that rule exists.
+ *   text    decoded and shown in a <pre>. Never as markup: `text/html` and
+ *           SVG are documents this origin would execute, and showing their
+ *           source is safe where rendering them is not.
+ *   else    handed to the operating system, which already has a PDF viewer,
+ *           a video player and a spreadsheet, none of which this app should
+ *           be trying to become.
+ *
+ * And a Save a copy for all three, because looking at a file is not the same
+ * as keeping it.
+ */
+
+export interface ViewerTarget {
+  sha256: string;
+  name: string;
+  mediaType: string;
+  bytes: number;
+  title?: string;
+}
+
+export function ArtifactViewer({
+  target,
+  onClose,
+}: {
+  target: ViewerTarget;
+  onClose: () => void;
+}): JSX.Element {
+  const actions = useActions();
+  const kind = previewKindFor(target.mediaType);
+  const [text, setText] = useState<string | null>(null);
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [busy, setBusy] = useState<'open' | 'save' | null>(null);
+
+  /* Escape closes it, like every other layer in this app. */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    let live = true;
+    let created: string | null = null;
+    setText(null);
+    setImageUrl(null);
+    setFailed(null);
+
+    if (kind === 'image') {
+      void loadAttachmentUrl(target.sha256, target.mediaType)
+        .then((url) => {
+          if (!live) {
+            URL.revokeObjectURL(url);
+            return;
+          }
+          created = url;
+          setImageUrl(url);
+        })
+        .catch((err: unknown) => {
+          if (live) setFailed(err instanceof Error ? err.message : 'It could not be loaded.');
+        });
+    } else if (kind === 'text') {
+      void artifactText(target.sha256)
+        .then((t) => {
+          if (live) setText(t);
+        })
+        .catch((err: unknown) => {
+          if (live) setFailed(err instanceof Error ? err.message : 'It could not be read.');
+        });
+    }
+
+    return () => {
+      live = false;
+      /* An object URL nobody revokes holds the whole file in memory for the
+         life of the document. */
+      if (created) URL.revokeObjectURL(created);
+    };
+  }, [kind, target.sha256, target.mediaType]);
+
+  const act = (what: 'open' | 'save'): void => {
+    setBusy(what);
+    const run =
+      what === 'open'
+        ? openArtifactExternally(target.sha256, target.name).then(() => true)
+        : saveArtifactAs(target.sha256, target.name);
+    void run
+      .then((done) => {
+        /* `false` is a cancelled save dialog. Saying nothing is the correct
+           response to somebody pressing Cancel. */
+        if (what === 'save' && done) actions.store.toast('info', `Saved ${target.name}.`);
+      })
+      .catch((err: unknown) => {
+        actions.store.toast(
+          'error',
+          err instanceof Error ? err.message : 'That file could not be opened.',
+        );
+      })
+      .finally(() => setBusy(null));
+  };
+
+  return (
+    <div className="artv" role="dialog" aria-modal="true" aria-label={target.name}>
+      {/* Click-away. A button rather than a div so it is reachable without a
+          pointer, and labelled so it is not an unnamed control. */}
+      <button type="button" className="artv__scrim" onClick={onClose} aria-label="Close" />
+
+      <div className="artv__panel">
+        <header className="artv__head">
+          <span className="artv__glyph" aria-hidden="true">
+            <Page size={15} />
+          </span>
+          <span className="artv__id">
+            <span className="artv__name">{target.name}</span>
+            <span className="artv__meta">
+              {target.title ? `${target.title} · ` : ''}
+              {formatBytes(target.bytes)}
+            </span>
+          </span>
+          <button type="button" className="artv__close" onClick={onClose} title="Close">
+            <Cross />
+          </button>
+        </header>
+
+        <div className="artv__body">
+          {failed ? <p className="hint err">{failed}</p> : null}
+
+          {!failed && kind === 'image' ? (
+            imageUrl ? (
+              <img className="artv__image" src={imageUrl} alt={target.name} />
+            ) : (
+              <p className="artv__waiting">
+                <Spinner /> Loading…
+              </p>
+            )
+          ) : null}
+
+          {!failed && kind === 'text' ? (
+            text === null ? (
+              <p className="artv__waiting">
+                <Spinner /> Loading…
+              </p>
+            ) : (
+              <pre className="artv__text">{text}</pre>
+            )
+          ) : null}
+
+          {!failed && kind === null ? (
+            /*
+             * Not an apology. This app is not a PDF viewer and should not
+             * pretend to be one — the machine already has something better,
+             * and the button next to this sentence opens it there.
+             */
+            <p className="artv__handoff">
+              Open it in whatever you normally use for {typeLabelFor(target.mediaType, target.name)}.
+            </p>
+          ) : null}
+        </div>
+
+        <footer className="artv__foot">
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={busy !== null}
+            onClick={() => act('open')}
+          >
+            {busy === 'open' ? <Spinner /> : null}
+            Open
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy !== null}
+            onClick={() => act('save')}
+          >
+            {busy === 'save' ? <Spinner /> : null}
+            Save a copy…
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}

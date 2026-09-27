@@ -90,3 +90,16 @@ export function readableOn(hex: string): string {
   const lum = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
   return lum > 0.45 ? '#0d1512' : '#ffffff';
 }
+
+/**
+ * A file size somebody can read at a glance.
+ *
+ * Lived inside MessageRow until the artifact viewer needed the same answer.
+ * Two copies of a formatter is how "11 KB" and "11.0 KB" end up on the same
+ * screen.
+ */
+export function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}

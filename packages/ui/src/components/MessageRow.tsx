@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Artifact, Attachment, Bot, DispatchRefusal, Id, Message } from '@harness/core';
 import { useActions, useAppState, useArtifacts, useAttachments, useMessage } from '../state/app.js';
 import { botById } from '../state/store.js';
-import { formatClock } from '../lib/format.js';
+import { formatBytes, formatClock } from '../lib/format.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { attachmentHref, downloadArtifact, loadAttachmentUrl } from '../lib/attachmentUrl.js';
 import { Page, Paperclip } from './Icon.js';
 import { BotSigil } from './Sigil.js';
+import { ArtifactViewer, type ViewerTarget } from './ArtifactViewer.js';
 
 /**
  * One turn in the thread.
@@ -44,6 +45,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   const asked = botById(state, message.askedBotId);
   const attachments = useAttachments(message.id);
   const artifacts = useArtifacts(message.id);
+  const [viewing, setViewing] = useState<ViewerTarget | null>(null);
   /*
    * An empty body means "still working" only when nothing else arrived with
    * it. A message that is one screenshot and no words has an empty body
@@ -75,7 +77,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
           {formatClock(message.createdAt)}
         </time>
       </header>
-      {hasAttachments ? <AttachmentStrip attachments={attachments} /> : null}
+      {hasAttachments ? <AttachmentStrip attachments={attachments} onView={setViewing} /> : null}
       <div className="msg__body">
         {message.bodyMd ? (
           <div className="prose" dangerouslySetInnerHTML={{ __html: html }} />
@@ -99,7 +101,10 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
         * the file. Putting them in the same place would make "here is the
         * report I made" render above the sentence introducing it.
         */}
-      {artifacts.length > 0 ? <ArtifactStrip artifacts={artifacts} /> : null}
+      {artifacts.length > 0 ? <ArtifactStrip artifacts={artifacts} onView={setViewing} /> : null}
+      {/* Owned by the row whose chip was clicked. Only one can be open,
+          because only one chip can be clicked. */}
+      {viewing ? <ArtifactViewer target={viewing} onClose={() => setViewing(null)} /> : null}
     </article>
   );
 }
@@ -182,7 +187,13 @@ function RefusedRow({ message }: { message: Message }): JSX.Element | null {
  * that story, including why an image has to be fetched and re-typed rather
  * than pointed at.
  */
-function AttachmentStrip({ attachments }: { attachments: Attachment[] }): JSX.Element {
+function AttachmentStrip({
+  attachments,
+  onView,
+}: {
+  attachments: Attachment[];
+  onView: (t: ViewerTarget) => void;
+}): JSX.Element {
   const images = attachments.filter((a) => a.kind === 'image');
   const files = attachments.filter((a) => a.kind !== 'image');
 
@@ -206,17 +217,30 @@ function AttachmentStrip({ attachments }: { attachments: Attachment[] }): JSX.El
       {files.length > 0 ? (
         <div className="msg__att-row">
           {files.map((a) => (
-            <a
+            /*
+              * A button, not an <a href>. The link went to a route that serves
+              * `application/octet-stream`, so in the desktop shell -- which has
+              * no download handler -- following it did nothing at all, and in a
+              * browser it saved a file named after its SHA-256. Same viewer as
+              * an artifact: the thing you wanted was to look at it.
+              */
+            <button
               key={a.id}
+              type="button"
               className="msg-att-file"
-              href={attachmentHref(a.sha256)}
-              target="_blank"
-              rel="noreferrer"
+              onClick={() =>
+                onView({
+                  sha256: a.sha256,
+                  name: a.name,
+                  mediaType: a.mediaType,
+                  bytes: a.bytes,
+                })
+              }
             >
               <Paperclip size={14} />
               <span className="msg-att-file__name">{a.name}</span>
               <span className="msg-att-file__size">{formatBytes(a.bytes)}</span>
-            </a>
+            </button>
           ))}
         </div>
       ) : null}
@@ -283,12 +307,6 @@ function AttachmentImage({ attachment }: { attachment: Attachment }): JSX.Elemen
   );
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${bytes} B`;
-}
-
 /*
  * The files a bot put into this conversation.
  *
@@ -303,8 +321,13 @@ function formatBytes(bytes: number): string {
  * together. See `lib/attachmentUrl.ts` for why the blob is always typed
  * octet-stream on the way out, whatever the artifact actually is.
  */
-function ArtifactStrip({ artifacts }: { artifacts: Artifact[] }): JSX.Element {
-  const actions = useActions();
+function ArtifactStrip({
+  artifacts,
+  onView,
+}: {
+  artifacts: Artifact[];
+  onView: (t: ViewerTarget) => void;
+}): JSX.Element {
   return (
     <div className="msg__artifacts">
       {artifacts.map((a) => (
@@ -312,15 +335,16 @@ function ArtifactStrip({ artifacts }: { artifacts: Artifact[] }): JSX.Element {
           key={a.id}
           type="button"
           className="msg-art"
-          title={a.title || `Download ${a.name}`}
-          onClick={() => {
-            void downloadArtifact(a.sha256, a.name).catch((err: unknown) => {
-              actions.store.toast(
-                'error',
-                err instanceof Error ? err.message : 'That file could not be downloaded.',
-              );
-            });
-          }}
+          title={a.title || `Open ${a.name}`}
+          onClick={() =>
+            onView({
+              sha256: a.sha256,
+              name: a.name,
+              mediaType: a.mediaType,
+              bytes: a.bytes,
+              ...(a.title ? { title: a.title } : {}),
+            })
+          }
         >
           <span className="msg-art__glyph" aria-hidden="true">
             <Page size={15} />
