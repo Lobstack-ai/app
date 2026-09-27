@@ -451,12 +451,22 @@ jobs:
           # in the `tags:` list. That form emits an empty line when the condition
           # is false, and a list of image tags with a blank in it is a thing to
           # find out about from a release, not from a unit of this size.
-          tags="${repo}:${version}"$'\n'"harness-release:local"
+          #
+          # EVERY TAG IN THIS LIST GETS PUSHED, so only registry refs belong in
+          # it. The first version put `harness-release:local` here too, for the
+          # smoke test to run -- and `push: true` duly tried to push it to Docker
+          # Hub as `library/harness-release`, which failed with "insufficient
+          # scopes" after the ghcr push had already succeeded. The smoke test runs
+          # `primary` below instead, which `load: true` puts in the local daemon
+          # under its real name.
+          primary="${repo}:${version}"
+          tags="$primary"
           case "$tag" in
             *-*) echo "  $version — a prerelease, so :latest is left where it is" ;;
             *)   tags="${repo}:latest"$'\n'"${tags}"
                  echo "  $version — :latest will point here" ;;
           esac
+          echo "primary=$primary" >> "$GITHUB_OUTPUT"
 
           {
             echo "tags<<TAGS_EOF"
@@ -473,14 +483,22 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # `load: true` as well as `push: true`, because the next step runs it.
-      # Publishing an image nobody started is how the production-prune bug
-      # shipped: it built perfectly and died on boot.
-      - name: Build and push
+      # BUILT AND STARTED BEFORE IT IS PUSHED, in that order.
+      #
+      # The first version pushed and then ran the pushed copy, which meant a
+      # release could publish an image that does not boot -- the exact failure
+      # that has already happened once, when a production prune stripped the
+      # entrypoint's own runtime: it built perfectly and died on start. Ordering
+      # the two makes "an image nobody started" unreachable rather than merely
+      # noticed afterwards.
+      #
+      # The push below is a second invocation of the same action against the same
+      # cache, so it is a cache hit and costs seconds, not a rebuild.
+      - name: Build
         uses: docker/build-push-action@v6
         with:
           context: .
-          push: true
+          push: false
           load: true
           tags: ${{ steps.what.outputs.tags }}
           cache-from: type=gha
@@ -496,11 +514,13 @@ jobs:
       # build and the start.
       - name: It starts and answers
         shell: bash
+        env:
+          IMAGE: ${{ steps.what.outputs.primary }}
         run: |
           docker run -d --name harness -p 8787:8787 \
             -e HARNESS_TOKEN=release-check-not-a-secret \
             -e HARNESS_ENGINE=mock \
-            harness-release:local
+            "$IMAGE"
           for i in $(seq 1 45); do
             if curl -fsS http://127.0.0.1:8787/healthz >/dev/null 2>&1; then
               echo "healthy after ${i}s"
@@ -510,10 +530,19 @@ jobs:
             fi
             sleep 1
           done
-          echo "::error::the published image never became healthy"
+          echo "::error::the image built but never became healthy, so it was not pushed"
           docker logs harness
           docker rm -f harness
           exit 1
+
+      # Only now, and only what started. Same tags, same cache: a hit.
+      - name: Push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.what.outputs.tags }}
+          cache-from: type=gha
 
   # The release is already assembled by the time this runs — each build job
   # attached its own installers. This exists to say so, and to fail loudly if a

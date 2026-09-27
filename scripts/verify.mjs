@@ -309,8 +309,8 @@ async function phase3() {
 
     const rel = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8');
     record(
-      'a release pushes it and starts the pushed copy',
-      /ghcr\.io/.test(rel) && /packages: write/.test(rel) && /the published image never became healthy/.test(rel),
+      'a release pushes it to a registry anyone can pull from',
+      /ghcr\.io/.test(rel) && /packages: write/.test(rel),
       'building an image nobody can pull is the gap left open',
     );
     record(
@@ -321,7 +321,17 @@ async function phase3() {
     record(
       'the image tag is lowercased',
       /tr '\[:upper:\]' '\[:lower:\]'/.test(rel),
-      'a Docker repository name must be lowercase and github.repository is not: the first real run of this job died on "Lobstack-ai"',
+      'a Docker repository name must be lowercase and github.repository is not: rc.1 died on "Lobstack-ai"',
+    );
+    record(
+      'and it is started before it is pushed, not after',
+      rel.indexOf('It starts and answers') < rel.lastIndexOf('push: true'),
+      'rc.1 pushed first, so a release could publish an image that does not boot',
+    );
+    record(
+      'only registry refs are in the pushed tag list',
+      !/tags=.*harness-release:local/.test(rel),
+      'every tag in that list gets pushed: rc.2 tried to push a local-only tag to Docker Hub',
     );
 
     /*
