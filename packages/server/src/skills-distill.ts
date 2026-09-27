@@ -1,6 +1,7 @@
 import type { Skill, Id } from '@harness/core';
 import { ProtocolError, ErrorCodes, slugify } from '@harness/core';
 import type { Store } from '@harness/store';
+import { describeGrantedWork } from './threadWork.js';
 
 /**
  * The largest SKILL.md we will store, in characters.
@@ -61,11 +62,10 @@ export function distilSkill(store: Store, threadId: Id, title: string): Skill {
     .map((m) => m.bodyMd.trim())
     .filter(Boolean);
 
-  const steps = runs
-    .flatMap((r) => store.steps.listByRun(r.id))
-    .filter((s) => s.kind === 'tool')
-    .map((s) => s.summary);
-  const uniqueSteps = [...new Set(steps)];
+  /* The nouns, not just the verbs -- see threadWork.ts. A skill is read on
+     every future turn, so "browser/browser_navigate" alone was costing tokens
+     to say almost nothing. */
+  const work = describeGrantedWork(store, threadId);
 
   const body = [
     '## What this is for',
@@ -74,8 +74,8 @@ export function distilSkill(store: Store, threadId: Id, title: string): Skill {
       ? humanTurns[0]
       : humanTurns.map((t, i) => `${i + 1}. ${t}`).join('\n'),
     '',
-    uniqueSteps.length > 0 ? '## How it went last time' : '',
-    uniqueSteps.length > 0 ? uniqueSteps.map((s) => `- ${s}`).join('\n') : '',
+    work.length > 0 ? '## How it went last time' : '',
+    work.length > 0 ? work.map((line) => `- ${line}`).join('\n') : '',
     '',
     'Treat the steps above as an example of the shape of the work, not a script',
     'to replay literally — the names, paths and values in them were true for',

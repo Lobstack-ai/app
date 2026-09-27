@@ -3,6 +3,11 @@ import type { Store } from '@harness/store';
 import parser from 'cron-parser';
 import type { EventBus } from './bus.js';
 import type { Orchestrator } from './orchestrator.js';
+import { describeGrantedWork, grantedToolNames } from './threadWork.js';
+
+/* Re-exported because `localTools.ts` has always reached for it here, and the
+   two functions belong together in threadWork.ts. */
+export { grantedToolNames };
 
 /**
  * Routines.
@@ -18,22 +23,6 @@ import type { Orchestrator } from './orchestrator.js';
  * immediately, and it costs nothing. A model-written summary is a Phase 2.1
  * refinement, not a prerequisite.
  */
-
-/**
- * The tools a thread is allowed to carry into a routine.
- *
- * Only calls that actually succeeded. A routine distilled from a thread where
- * the human *refused* a call must not hand that call back to a bot running
- * unattended at 6am -- which is exactly what an allowlist built from every
- * attempted tool would do.
- */
-export function grantedToolNames(store: Store, threadId: Id): string[] {
-  const names = store.toolCalls
-    .listByThread(threadId)
-    .filter((call) => call.ok === true)
-    .map((call) => `${call.server}/${call.tool}`);
-  return [...new Set(names)];
-}
 
 export function distilRoutine(
   store: Store,
@@ -61,20 +50,23 @@ export function distilRoutine(
 
   const toolNames = grantedToolNames(store, threadId);
 
-  const steps = runs
-    .flatMap((r) => store.steps.listByRun(r.id))
-    .filter((s) => s.kind === 'tool')
-    .map((s) => s.summary);
-  const uniqueSteps = [...new Set(steps)];
+  /*
+   * What the thread DID, with the nouns kept.
+   *
+   * This used to read `step.summary`, which is `${server}/${tool}` and nothing
+   * more, so a routine recorded the verbs and lost every URL, path and command
+   * -- all of which were sitting in `tool_call.args_json` the whole time. See
+   * threadWork.ts for why this is prose rather than a replay script.
+   */
+  const work = describeGrantedWork(store, threadId);
 
   const instruction = [
     humanTurns.length === 1
       ? humanTurns[0]
       : humanTurns.map((t, i) => `${i + 1}. ${t}`).join('\n'),
     '',
-    uniqueSteps.length > 0
-      ? `When this ran before, the work was: ${uniqueSteps.join(', ')}.`
-      : '',
+    work.length > 0 ? 'When this ran before, the work was:' : '',
+    work.length > 0 ? work.map((line) => `- ${line}`).join('\n') : '',
     '',
     'Run this again for the current day. The specific values above are from the',
     'previous run — look up what is true now rather than reusing them. If the',
