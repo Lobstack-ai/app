@@ -9,6 +9,7 @@ import { Composer } from './Composer.js';
 import { MessageRow } from './MessageRow.js';
 import { RunCard } from './RunCard.js';
 import { BotSigil } from './Sigil.js';
+import { BotIntro } from './Readiness.js';
 import { Bookmark, Hash, Page, Spark } from './Icon.js';
 import './thread.css';
 
@@ -458,6 +459,7 @@ export function ThreadView(): JSX.Element {
 
       <div className="thread-scroll" ref={scroller}>
         <div className="thread-list" ref={list}>
+          {!started && !state.threadLoading && bot ? <BotIntro bot={bot} /> : null}
           {state.messageIds.map((id) => {
             const run = runByMessage.get(id);
             return (

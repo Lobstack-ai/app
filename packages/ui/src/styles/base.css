@@ -291,6 +291,13 @@ pre,
   padding: 0 var(--s-5);
 }
 
+/* For a button inside a row of text: a readiness line, a list item. */
+.btn--sm {
+  height: 28px;
+  padding: 0 var(--s-3);
+  font-size: var(--t-sm);
+}
+
 .field {
   display: block;
   width: 100%;

@@ -1,0 +1,194 @@
+/*
+ * Readiness: what a bot can and can't do right now, and one button per gap.
+ *
+ * A background step, not a box: the list is part of the page it sits on. The
+ * tint says the worst level at a glance -- amber when a person is needed,
+ * red when a part of the job cannot happen -- and nothing when all is well.
+ */
+.ready {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+}
+
+.ready--warn {
+  background: var(--warn-quiet);
+}
+
+.ready--block {
+  background: var(--danger-quiet);
+}
+
+.ready__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.ready__title {
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
+  color: var(--text);
+}
+
+.ready__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ready__item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 36px;
+}
+
+.ready__text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.ready__label {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.ready__detail {
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.ready__dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: var(--r-full);
+  background: var(--accent-key);
+}
+
+.ready__dot--warn {
+  background: var(--warn);
+}
+
+.ready__dot--block {
+  background: var(--danger);
+}
+
+/* ---------------------------------------------------------------- */
+/* A new conversation's first screen                                */
+/* ---------------------------------------------------------------- */
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-6);
+  padding: var(--s-10) 0 var(--s-8);
+}
+
+.intro__who {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+}
+
+.intro__name {
+  flex: 1;
+  min-width: 0;
+}
+
+.intro__title {
+  margin: 0;
+  font-size: var(--t-xl);
+  font-weight: var(--w-semi);
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.intro__role {
+  margin: var(--s-1) 0 0;
+  font-size: var(--t-ui);
+  color: var(--text-muted);
+}
+
+.intro__cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--s-8);
+}
+
+.intro__cols .sect__title {
+  font-size: var(--t-ui);
+  margin-bottom: var(--s-3);
+}
+
+.intro__can {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.intro__can li {
+  position: relative;
+  padding-left: var(--s-5);
+}
+
+.intro__can li::before {
+  content: '';
+  position: absolute;
+  left: var(--s-1);
+  top: 0.55em;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--text-faint);
+}
+
+.intro__starters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.starter {
+  display: block;
+  width: 100%;
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.starter:hover {
+  background: var(--surface-active);
+}
+
+.starter:active {
+  transform: scale(0.99);
+}
+
+.starter:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}

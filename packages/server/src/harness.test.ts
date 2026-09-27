@@ -4156,4 +4156,68 @@ describe('repo.detectLocal', () => {
 
     rmSync(reposDir, { recursive: true, force: true });
   }, 40_000);
+  /*
+   * THE WHOLE CHAIN, FROM THE PROFILE'S SAVE BUTTON TO A COMMAND.
+   *
+   * Every piece of this was tested on its own and the chain never was: the
+   * drawer sent `repoId`, `bot.update` passed it on, the orchestrator offered
+   * `shell` when it was set -- and the store's UPDATE never wrote the column,
+   * so it was never set. Every coding bot anybody bound shipped without its
+   * repository, with a green suite. So this goes in through the protocol and
+   * out through a real run, and asserts the one thing a person would notice.
+   */
+  it('binds a repository through bot.update, and the next run is offered a shell in it', async () => {
+    const path = mkdtempSync(join(tmpdir(), 'lobbot-bind-'));
+    localDir = path;
+    writeFileSync(join(path, 'readme.md'), 'mine');
+    await h.call('repo.initFolder', { path });
+
+    const reposDir = mkdtempSync(join(tmpdir(), 'lobbot-repos-'));
+    const manager = new RepoManager(h.store, reposDir, () => null);
+    const orchestrator = new Orchestrator(
+      h.store,
+      h.runtime,
+      h.bus,
+      new ConnectorManager(h.store, memoryVault()),
+      { workDir: h.dir, attachmentDir: h.dir, repos: manager },
+    );
+
+    try {
+      const repo = h.store.repos.create({ name: `bind-${Date.now()}`, kind: 'local', remoteUrl: path });
+      expect((await manager.clone(repo.id)).state).toBe('ready');
+
+      const bot = h.store.bots.findByName('Research')!;
+      const updated = await h.call<{ repoId: Id | null }>('bot.update', {
+        botId: bot.id,
+        patch: { repoId: repo.id },
+      });
+      /* What the client is told, and what a fresh read finds. */
+      expect(updated.repoId).toBe(repo.id);
+      expect(h.store.bots.require(bot.id).repoId).toBe(repo.id);
+
+      const thread = h.store.threads.create({
+        channelId: h.store.channels.dmFor(bot.id, bot.name).id,
+        botId: bot.id,
+        title: 't',
+      });
+      const { runId } = await orchestrator.startRun({
+        threadId: thread.id,
+        botId: bot.id,
+        prompt: 'use:shell {"command":"ls"}',
+      });
+      await orchestrator.waitFor(runId);
+
+      /* The call exists only if `shell` was offered, and it ran in a checkout
+         of THIS repository. (The mock engine calls local tools without the
+         approval hop the real engines make; approval is covered elsewhere.) */
+      const call = h.store.toolCalls.listByRun(runId).find((c) => c.tool === 'shell');
+      expect(call, 'shell was not offered: the binding did not reach the run').toBeDefined();
+      const result = JSON.parse(call!.resultJson ?? '{}') as { cwd: string; stdout: string };
+      expect(result.cwd).toContain(repo.id);
+      expect(result.stdout).toContain('readme.md');
+    } finally {
+      await orchestrator.shutdown();
+      rmSync(reposDir, { recursive: true, force: true });
+    }
+  }, 40_000);
 });

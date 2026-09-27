@@ -9,7 +9,7 @@ import type {
 } from '@harness/core';
 import { formatUsd } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
-import { botById, botsUsingConnector, presenceFor } from '../state/store.js';
+import { botById, botsUsingConnector, presenceFor, type BotFocus } from '../state/store.js';
 import { displayChannelName } from '../lib/channel.js';
 import {
   cronFromDraft,
@@ -32,6 +32,7 @@ import { RepoAdd } from './RepoPanel.js';
 import { Select } from './Select.js';
 import { NumberField } from './NumberField.js';
 import { BotSigil } from './Sigil.js';
+import { ReadinessList } from './Readiness.js';
 import { ConnectorTile } from './ConnectorIcon.js';
 import './drawer.css';
 
@@ -42,13 +43,15 @@ export const TIER_NOT_ACTIVE =
 
 function Section({
   title,
+  id,
   children,
 }: {
   title: string;
+  id?: string;
   children: React.ReactNode;
 }): JSX.Element {
   return (
-    <section className="drawer__section">
+    <section className="drawer__section" id={id}>
       <h3 className="sect-title">{title}</h3>
       {children}
     </section>
@@ -194,7 +197,7 @@ function MemoryPreview({ botId }: { botId: Id }): JSX.Element {
   );
 }
 
-function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element {
+function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [draft, setDraft] = useState<Bot>(bot);
@@ -231,12 +234,20 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
    * "click here to fix it" link feel like a lie.
    */
   useEffect(() => {
-    if (focus !== 'budget') return;
-    const el = budget.current;
-    if (!el) return;
-    el.scrollIntoView({ block: 'center' });
-    el.focus();
-    el.select();
+    if (!focus) return;
+    if (focus === 'budget') {
+      const el = budget.current;
+      if (!el) return;
+      el.scrollIntoView({ block: 'center' });
+      el.focus();
+      el.select();
+      return;
+    }
+    // A readiness fix: land on the section, with its first control focused.
+    const section = document.getElementById(`bot-${focus}`);
+    if (!section) return;
+    section.scrollIntoView({ block: 'start' });
+    section.querySelector<HTMLElement>('button, input, textarea')?.focus();
   }, [focus, bot.id]);
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(bot);
@@ -248,6 +259,12 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
 
   return (
     <>
+      {/* First, because "it doesn't work" should never be something a person
+          has to discover by asking the bot to do a thing and watching it fail. */}
+      <div className="drawer__section drawer__section--ready">
+        <ReadinessList bot={bot} />
+      </div>
+
       <Section title="Identity">
         {/* The monogram field is gone: the mark is generated from the bot's
             id, so there is nothing here left to type. It is shown instead, at
@@ -365,7 +382,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
         </div>
       </Section>
 
-      <Section title="Models">
+      <Section title="Models" id="bot-model">
         {/* Stacked, not paired. Side by side in a 400px drawer each trigger is
             about 170px, which closes "GPT-5.6 Luna" to "GPT-5…" -- a control
             whose whole job is to say which model is selected. */}
@@ -426,7 +443,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
         command at all, so it sits above Connectors rather than among them: a
         connector widens what a bot can reach, this one changes what it can do.
       */}
-      <Section title="Repository">
+      <Section title="Repository" id="bot-repo">
         {state.repos.length === 0 ? (
           <>
             <p className="hint hint--strong">

@@ -9,6 +9,7 @@ import { ArrowUp, Cross, Mic, Paperclip } from './Icon.js';
 import { createDictation, withTranscript, type DictationState } from '../lib/dictation.js';
 import { startRecording } from '../lib/record.js';
 import { transcribe } from '../lib/transcribe.js';
+import { onComposerFill } from '../lib/composerFill.js';
 import './composer.css';
 
 const LINE_HEIGHT = 25;
@@ -173,6 +174,22 @@ export function Composer(): JSX.Element {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadId]);
+
+  /* A starter prompt picked elsewhere on screen lands here, ready to edit
+     rather than sent: the person should see what the bot will be asked. */
+  useEffect(
+    () =>
+      onComposerFill((value) => {
+        setText(value);
+        requestAnimationFrame(() => {
+          const el = ref.current;
+          if (!el) return;
+          el.focus();
+          el.setSelectionRange(value.length, value.length);
+        });
+      }),
+    [],
+  );
 
   const channel: Channel | undefined = channelById(state, thread?.channelId);
   const bot = botById(state, thread?.botId);

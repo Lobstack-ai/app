@@ -683,6 +683,11 @@ describe('patch updates round-trip every field the type admits', () => {
       transport: 'stdio',
       config: {},
     });
+    const repo = store.repos.create({
+      name: 'app',
+      remoteUrl: 'https://github.com/acme/app',
+      defaultBranch: 'main',
+    });
 
     const patch: Required<Parameters<Store['bots']['update']>[1]> = {
       name: 'Ada Reborn',
@@ -690,7 +695,10 @@ describe('patch updates round-trip every field the type admits', () => {
       systemPrompt: 'Be terse.',
       profileMd: 'Remembers the refund policy.',
       modelPolicy: { primary: 'claude-opus-5', light: 'gpt-5.6-luna', heavy: 'gpt-5.5' },
-      repoId: null,
+      // A real repo, never null: null is also what an UPDATE that forgets the
+      // column reads back, so `repoId: null` here passed for as long as the
+      // binding was being dropped (every coding bot shipped without its repo).
+      repoId: repo.id,
       connectorIds: [connector.id],
       skillIds: [],
       approvalPolicy: 'ask_always',
@@ -711,6 +719,10 @@ describe('patch updates round-trip every field the type admits', () => {
     });
     // Identity and creation time are not patchable, and the mtime moves on its own.
     expect(reread.updatedAt >= bot.updatedAt).toBe(true);
+
+    // And unbinding is a write too.
+    expect(store.bots.update(bot.id, { repoId: null }).repoId).toBeNull();
+    expect(store.bots.require(bot.id).repoId).toBeNull();
     store.close();
   });
 

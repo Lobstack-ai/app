@@ -35,6 +35,12 @@ import type { ConnectionStatus } from '../client/transport.js';
 /* Shape                                                               */
 /* ------------------------------------------------------------------ */
 
+/** The parts of Settings, in the order its sub-navigation lists them. */
+export type SettingsTab = 'general' | 'engine' | 'memory' | 'runs' | 'about';
+
+/** A field of the bot profile a link can open straight to. */
+export type BotFocus = 'budget' | 'repo' | 'model';
+
 export type View =
   | { kind: 'thread'; threadId: Id }
   /** A channel's own page: who is in it, and every thread in it. */
@@ -48,13 +54,14 @@ export type View =
   | { kind: 'connectors' }
   | { kind: 'skills' }
   | { kind: 'spend' }
-  | { kind: 'settings' }
+  /** `tab` opens one part of Settings directly -- a readiness fix, say. */
+  | { kind: 'settings'; tab?: SettingsTab }
   | { kind: 'first_bot' };
 
 export type Drawer =
   /** `focus` scrolls the editor to one field and selects it -- the spend view
       opens a bot here pointing at its budget. */
-  | { kind: 'bot'; botId: Id; focus?: 'budget' }
+  | { kind: 'bot'; botId: Id; focus?: BotFocus }
   /** Who is in a channel -- which is who can be @mentioned in it. */
   | { kind: 'channel'; channelId: Id }
   | { kind: 'connector'; connectorId: Id }

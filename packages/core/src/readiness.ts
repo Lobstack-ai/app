@@ -1,0 +1,196 @@
+/**
+ * Whether a bot can do the work it is set up for, and if not, what to fix.
+ *
+ * Built because "it doesn't actually work" was the report, and every cause of
+ * it was already known to the client: the engine's sign-in, the bound repo's
+ * state, each connector's last check, the budget. None of it was said in one
+ * place, so the first a person heard of a broken connector was a bot quietly
+ * doing less than they asked.
+ *
+ * A pure function of state the client already holds, rather than an RPC: the
+ * answer then updates on the same events that change its inputs, and a check
+ * that needed a round trip would be one more thing that can be stale.
+ */
+import type { BotPresence, Bot, Connector, Repo } from './domain.js';
+import type { AuthStatus, ModelDescriptor } from './runtime.js';
+
+/** Where the one button on a failing line takes the person. */
+export type ReadinessFix =
+  | { kind: 'engine' }
+  | { kind: 'bot'; field: 'repo' | 'model' | 'budget' }
+  | { kind: 'repo'; repoId: string }
+  | { kind: 'connector'; connectorId: string };
+
+/**
+ * - `ok`: nothing to do.
+ * - `warn`: works, but less than the person probably expects.
+ * - `block`: the bot cannot do this part of its job at all.
+ */
+export type ReadinessLevel = 'ok' | 'warn' | 'block';
+
+export interface ReadinessItem {
+  /** Stable, for React keys and tests. Connectors add their id. */
+  key: string;
+  level: ReadinessLevel;
+  /** Short: what this line is about. */
+  label: string;
+  /** One sentence, plain words, what is true now. */
+  detail: string;
+  /** What the button does. Null when there is nothing to press. */
+  fix: ReadinessFix | null;
+  /** The button's words. Null exactly when `fix` is. */
+  fixLabel: string | null;
+}
+
+export interface ReadinessInput {
+  bot: Bot;
+  auth: AuthStatus | null;
+  models: ModelDescriptor[];
+  repos: Repo[];
+  connectors: Connector[];
+  presence: BotPresence | undefined;
+}
+
+export function botReadiness(input: ReadinessInput): ReadinessItem[] {
+  const { bot, auth, models, repos, connectors, presence } = input;
+  const items: ReadinessItem[] = [];
+
+  // The engine first: nothing below it matters when no model will answer.
+  if (!auth) {
+    items.push(item('engine', 'warn', 'AI engine', 'Still checking the engine.', null, null));
+  } else if (!auth.authenticated) {
+    items.push(
+      item(
+        'engine',
+        'block',
+        'AI engine',
+        auth.detail.trim() || 'No engine is signed in, so no bot can answer.',
+        { kind: 'engine' },
+        'Set up engine',
+      ),
+    );
+  } else {
+    items.push(item('engine', 'ok', 'AI engine', auth.detail.trim() || 'Signed in.', null, null));
+  }
+
+  // The model. An empty list means the engine has not said what it offers,
+  // which is not evidence the choice is wrong.
+  const primary = bot.modelPolicy.primary.trim();
+  if (!primary) {
+    items.push(
+      item('model', 'block', 'Model', 'No model is chosen.', { kind: 'bot', field: 'model' }, 'Choose a model'),
+    );
+  } else if (models.length > 0 && !models.some((m) => m.id === primary)) {
+    items.push(
+      item(
+        'model',
+        'warn',
+        'Model',
+        `${primary} is not offered by this engine.`,
+        { kind: 'bot', field: 'model' },
+        'Choose a model',
+      ),
+    );
+  } else {
+    const name = models.find((m) => m.id === primary)?.name ?? primary;
+    items.push(item('model', 'ok', 'Model', name, null, null));
+  }
+
+  if (bot.repoId) {
+    const repo = repos.find((r) => r.id === bot.repoId);
+    if (!repo) {
+      items.push(
+        item(
+          'repo',
+          'block',
+          'Repository',
+          'The repository this bot was given has been removed.',
+          { kind: 'bot', field: 'repo' },
+          'Choose a repository',
+        ),
+      );
+    } else if (repo.state === 'error') {
+      items.push(
+        item(
+          'repo',
+          'block',
+          'Repository',
+          `${repo.name} could not be fetched${repo.error ? `: ${firstLine(repo.error)}` : '.'}`,
+          { kind: 'repo', repoId: repo.id },
+          'Fix repository',
+        ),
+      );
+    } else if (repo.state !== 'ready') {
+      items.push(item('repo', 'warn', 'Repository', `${repo.name} is still downloading.`, null, null));
+    } else {
+      items.push(item('repo', 'ok', 'Repository', `Works in ${repo.name} (${repo.defaultBranch}).`, null, null));
+    }
+  }
+
+  for (const id of bot.connectorIds) {
+    const c = connectors.find((x) => x.id === id);
+    if (!c) continue; // A removed connector drops out of the prompt too.
+    items.push(connectorItem(c));
+  }
+
+  if (presence?.budgetPaused) {
+    items.push(
+      item(
+        'budget',
+        'block',
+        'Budget',
+        `Paused: this month's spend reached the $${bot.budgetUsd.toFixed(2)} cap.`,
+        { kind: 'bot', field: 'budget' },
+        'Raise the cap',
+      ),
+    );
+  }
+
+  return items;
+}
+
+function connectorItem(c: Connector): ReadinessItem {
+  const key = `connector:${c.id}`;
+  const fix: ReadinessFix = { kind: 'connector', connectorId: c.id };
+  if (c.status === 'unconfigured') {
+    return item(key, 'block', c.label, 'Needs setting up before the bot can use it.', fix, 'Set up');
+  }
+  switch (c.checkOutcome) {
+    case 'reachable':
+      return item(key, 'ok', c.label, 'Connected.', null, null);
+    case 'auth_failed':
+      return item(key, 'block', c.label, 'Its sign-in or token was refused.', fix, 'Fix sign-in');
+    case 'unreachable':
+      return item(key, 'block', c.label, 'Could not be reached.', fix, 'Test again');
+    case 'misconfigured':
+      return item(key, 'block', c.label, c.statusMessage ? firstLine(c.statusMessage) : 'Its settings are incomplete.', fix, 'Fix settings');
+    default:
+      if (c.status === 'error') {
+        return item(key, 'block', c.label, c.statusMessage ? firstLine(c.statusMessage) : 'Not working.', fix, 'Fix');
+      }
+      return item(key, 'warn', c.label, 'Not tested yet.', fix, 'Test connection');
+  }
+}
+
+/** The worst level present, for a summary dot. */
+export function readinessLevel(items: readonly ReadinessItem[]): ReadinessLevel {
+  if (items.some((i) => i.level === 'block')) return 'block';
+  if (items.some((i) => i.level === 'warn')) return 'warn';
+  return 'ok';
+}
+
+function item(
+  key: string,
+  level: ReadinessLevel,
+  label: string,
+  detail: string,
+  fix: ReadinessFix | null,
+  fixLabel: string | null,
+): ReadinessItem {
+  return { key, level, label, detail, fix, fixLabel };
+}
+
+function firstLine(s: string): string {
+  const line = s.split('\n').find((l) => l.trim()) ?? '';
+  return line.length > 160 ? `${line.slice(0, 157)}…` : line;
+}

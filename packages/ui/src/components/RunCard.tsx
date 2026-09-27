@@ -268,7 +268,25 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
         </p>
       ) : null}
 
-      {run.error ? <p className="run__error">{run.error}</p> : null}
+      {run.error ? (
+        <p className="run__error">
+          {run.error}
+          {/* The error says what broke; the bot's profile opens on a readiness
+              check that says what to change, with a button for it. */}
+          {run.status === 'failed' ? (
+            <>
+              {' '}
+              <button
+                type="button"
+                className="linkish"
+                onClick={() => actions.setDrawer({ kind: 'bot', botId: run.botId })}
+              >
+                What to fix
+              </button>
+            </>
+          ) : null}
+        </p>
+      ) : null}
 
       {open ? (
         <div className="run__body">

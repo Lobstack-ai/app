@@ -278,6 +278,11 @@ export const handlers: HandlerMap = {
   },
 
   'bot.update': (p, deps) => {
+    // Now that the column is actually written, a stale id would surface as a
+    // raw foreign-key error; say what happened instead.
+    if (p.patch.repoId && !deps.store.repos.get(p.patch.repoId)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That repository has been removed. Choose another.');
+    }
     const bot = deps.store.bots.update(p.botId, p.patch);
     deps.bus.emit('bot.updated', { bot });
     deps.bus.emit('presence.updated', { presence: deps.store.presence() });
