@@ -359,10 +359,19 @@ export function controlSignal(): AbortSignal | undefined {
 /**
  * Local tools whose output is somebody else's text. `shell` prints whatever the
  * command printed -- a test log, a README, a curl of any page -- so it is as
- * untrusted as a connector. Every other local tool replies with JSON this
- * codebase wrote.
+ * untrusted as a connector.
+ *
+ * `split_work` is here for a less obvious reason and a more interesting one. Its
+ * JSON envelope is ours, but the `result` of each task is ANOTHER BOT'S MESSAGE
+ * BODY: model-generated prose shaped by whatever that bot read while doing the
+ * work -- a web page, an issue written by a stranger, a tool result of its own.
+ * Labelling it `app` would tell the caller that text is as trustworthy as this
+ * codebase's own output, which is the exact confusion the trust label exists to
+ * prevent. A bot is not a laundering service for its colleague's inputs.
+ *
+ * Every other local tool replies with JSON this codebase wrote.
  */
-const UNTRUSTED_LOCAL_TOOLS = new Set(['shell']);
+const UNTRUSTED_LOCAL_TOOLS = new Set(['shell', 'split_work']);
 
 /** A connector's result: always untrusted, labelled with where it came from. */
 export function remoteToolOutput(server: string, tool: string, text: string): string {

@@ -3037,6 +3037,248 @@ describe('handoff_to_bot is rated, metered and scoped', () => {
   });
 
   /*
+   * split_work: the third multi-bot verb, and the only one that waits.
+   *
+   * `ask_teammate` tells the model "Do not wait for them"; `handoff_to_bot` is a
+   * thread "with no reply coming back". So a bot asked to do five independent
+   * lookups did all five itself, in sequence, while five colleagues sat idle.
+   */
+  it('starts several bots at once and brings every result back', async () => {
+    const { threadId } = await openChannelThread();
+    const call = JSON.stringify({
+      tasks: [
+        { bot: 'Research', task: 'look up the first thing' },
+        { bot: 'Ops', task: 'look up the second thing' },
+      ],
+    });
+    const { runId } = await h.orchestrator.startRun({
+      threadId,
+      botId: named('Triage').id,
+      prompt: 'split it',
+      promptForModel: `Splitting this up.\nuse:split_work ${call}`,
+    });
+    await h.orchestrator.waitFor(runId);
+
+    const calls = h.store.toolCalls.listByRun(runId).filter((c) => c.tool === 'split_work');
+    expect(calls).toHaveLength(1);
+    const out = JSON.parse(calls[0]!.resultJson ?? 'null') as {
+      ok: boolean;
+      results: Array<{ bot: string; ok: boolean; result?: string; threadId: Id }>;
+    };
+    expect(out.ok).toBe(true);
+    expect(out.results).toHaveLength(2);
+    expect(out.results.map((r) => r.bot).sort()).toEqual(['Ops', 'Research']);
+
+    /* The whole point: a RESULT came back, not just an acknowledgement. Neither
+       existing verb can do this. */
+    for (const r of out.results) {
+      expect(r.ok).toBe(true);
+      expect(r.result, r.bot).toBeTruthy();
+    }
+  });
+
+  it('reports a run that FAILED as failed, not as a success with no result', async () => {
+    /*
+     * THE ONE THAT WOULD SILENTLY BE WRONG, tested against `awaitRuns` directly.
+     *
+     * `ActiveRun.done` always resolves and NEVER rejects -- `finishRun` is the
+     * single terminal path for done, failed and cancelled alike, and the `err`
+     * its `settle` takes is ignored. So a fan-out built on "await done, assume
+     * success" reports a crashed child as a success with an empty result, and the
+     * caller confidently summarises work that never happened. Status has to be
+     * read from the row afterwards.
+     *
+     * Driven at this level rather than through the tool because the mock engine
+     * fails on the word "fail" appearing in a prompt -- and a task written to
+     * make a CHILD fail is quoted inside the PARENT's prompt, so the parent dies
+     * first and never reaches the tool.
+     */
+    const { threadId } = await openThread('Research');
+    const { runId: good } = await h.orchestrator.startRun({
+      threadId,
+      botId: named('Research').id,
+      prompt: 'something ordinary',
+    });
+    await h.orchestrator.waitFor(good);
+
+    const { threadId: other } = await openThread('Ops');
+    const { runId: bad } = await h.orchestrator.startRun({
+      threadId: other,
+      botId: named('Ops').id,
+      prompt: 'please fail at this',
+    });
+    await h.orchestrator.waitFor(bad);
+
+    expect(h.store.runs.require(bad).status).toBe('failed');
+
+    const outcomes = await h.orchestrator.awaitRuns([good, bad], 5_000);
+    const byRun = new Map(outcomes.map((o) => [o.runId, o]));
+    expect(byRun.get(good)?.status).toBe('done');
+    expect(byRun.get(bad)?.status).toBe('failed');
+    /* And a failed run still says something, so the caller is not handed a
+       success-shaped hole. */
+    expect(byRun.get(bad)?.summary).toBeTruthy();
+  });
+
+  it('reports a run still going as unfinished, and does not stop it', async () => {
+    /*
+     * A child that overruns the deadline KEEPS WORKING. Its output is real and
+     * lands in its own thread where a person can read it, so killing it to tidy
+     * up the parent's turn would throw away something the user can see.
+     *
+     * This builds its own orchestrator on a SLOW mock, because the shared harness
+     * runs at `speed: 0` and finishes a run inside the same microtask queue the
+     * race is set up in -- so `done` wins against any deadline, including zero,
+     * and the test would pass for the wrong reason forever. One test needing a
+     * different engine speed is a smaller thing to own than a slow harness
+     * shared by 150 others.
+     */
+    const dir = mkdtempSync(join(tmpdir(), 'harness-slow-'));
+    const store = openStore({ file: ':memory:', workspaceName: 'Slow' });
+    const bus = new EventBus();
+    const runtime = createMockRuntime({ speed: 40, persistDir: join(dir, 'sessions') });
+    await runtime.start();
+    const orchestrator = new Orchestrator(
+      store,
+      runtime,
+      bus,
+      new ConnectorManager(store, memoryVault()),
+      { workDir: dir, attachmentDir: dir },
+    );
+    seedIfEmpty(store, bus);
+
+    const bot = store.bots.findByName('Research')!;
+    const thread = store.threads.create({
+      channelId: store.channels.dmFor(bot.id, bot.name).id,
+      botId: bot.id,
+      title: 't',
+    });
+
+    try {
+      const { runId } = await orchestrator.startRun({
+        threadId: thread.id,
+        botId: bot.id,
+        prompt: 'something ordinary',
+      });
+
+      /* Still running, so the deadline is what answers. */
+      const outcomes = await orchestrator.awaitRuns([runId], 5);
+      expect(outcomes[0]?.status).toBe('unfinished');
+      expect(outcomes[0]?.summary).toBe('');
+
+      /* And it was left alone: it finishes on its own afterwards. */
+      const run = await orchestrator.waitFor(runId);
+      expect(run.status).toBe('done');
+    } finally {
+      await orchestrator.shutdown();
+      await runtime.stop?.();
+    }
+  });
+
+  it('refuses one task, and still runs the others', async () => {
+    /* A refusal is a cap doing its job. Throwing would report the tasks that WERE
+       admitted as though they had never started. */
+    const { threadId } = await openChannelThread();
+    const call = JSON.stringify({
+      tasks: [
+        { bot: 'Research', task: 'a real piece of work' },
+        { bot: 'Nobody', task: 'to a bot that does not exist' },
+      ],
+    });
+    const { runId } = await h.orchestrator.startRun({
+      threadId,
+      botId: named('Triage').id,
+      prompt: 'split it',
+      promptForModel: `Splitting this up.\nuse:split_work ${call}`,
+    });
+    await h.orchestrator.waitFor(runId);
+
+    const out = JSON.parse(
+      h.store.toolCalls.listByRun(runId).find((c) => c.tool === 'split_work')!.resultJson ?? 'null',
+    ) as { ok: boolean; results: unknown[]; refused: Array<{ bot: string }> };
+    expect(out.ok).toBe(true);
+    expect(out.results).toHaveLength(1);
+    expect(out.refused.map((r) => r.bot)).toEqual(['Nobody']);
+  });
+
+  it('will not accept one task, because that is a handoff', async () => {
+    const { threadId } = await openChannelThread();
+    const call = JSON.stringify({ tasks: [{ bot: 'Research', task: 'just the one' }] });
+    const { runId } = await h.orchestrator.startRun({
+      threadId,
+      botId: named('Triage').id,
+      prompt: 'split it',
+      promptForModel: `Splitting this up.\nuse:split_work ${call}`,
+    });
+    await h.orchestrator.waitFor(runId);
+
+    const out = JSON.parse(
+      h.store.toolCalls.listByRun(runId).find((c) => c.tool === 'split_work')!.resultJson ?? 'null',
+    ) as { ok: boolean; error: string };
+    expect(out.ok).toBe(false);
+    expect(out.error).toMatch(/handoff_to_bot/);
+  });
+
+  it('spends the caller\'s dispatch slots, and cannot mint new ones', async () => {
+    /*
+     * The laundering check `ask_teammate` already has. `split_work` goes through
+     * `startHandoffRun` -- the same path `handoff_to_bot` uses -- so every cap
+     * applies without being restated in the tool. Three tasks fills the run's
+     * slots, and a handoff attempted after it in the same turn gets nothing.
+     */
+    const { threadId } = await openChannelThread();
+    const call = JSON.stringify({
+      tasks: [
+        { bot: 'Research', task: 'one' },
+        { bot: 'Ops', task: 'two' },
+        { bot: 'Research', task: 'three' },
+      ],
+    });
+    const { runId } = await h.orchestrator.startRun({
+      threadId,
+      botId: named('Triage').id,
+      prompt: 'split it',
+      promptForModel:
+        `Splitting this up.\nuse:split_work ${call}\n` +
+        `use:handoff_to_bot ${JSON.stringify({ bot: 'Ops', task: 'and one more' })}`,
+    });
+    await h.orchestrator.waitFor(runId);
+
+    const calls = h.store.toolCalls.listByRun(runId);
+    const split = JSON.parse(
+      calls.find((c) => c.tool === 'split_work')!.resultJson ?? 'null',
+    ) as { results: unknown[] };
+    expect(split.results).toHaveLength(MAX_DISPATCHES_PER_RUN);
+
+    /* Three tasks used all three slots, so the handoff after it has none. */
+    const handoff = calls.find((c) => c.tool === 'handoff_to_bot');
+    expect(handoff?.ok).toBe(false);
+  });
+
+  it('is not offered to a bot with no teammates', async () => {
+    /* Same visibility rule as the other two verbs: a bot alone in a DM has
+       nobody to split with, and offering the tool would be a control that can
+       only fail. */
+    const alone = h.store.bots.create({
+      name: 'Hermit',
+      role: 'works alone',
+      systemPrompt: '',
+      approvalPolicy: 'ask_on_write',
+    });
+    const dm = h.store.channels.dmFor(alone.id, alone.name);
+    const thread = h.store.threads.create({ channelId: dm.id, botId: alone.id, title: 't' });
+    const { runId } = await h.orchestrator.startRun({
+      threadId: thread.id,
+      botId: alone.id,
+      prompt: 'anything',
+    });
+    await h.orchestrator.waitFor(runId);
+    /* `Hermit` has teammates in the workspace but none in this DM's membership,
+       so the tool is absent rather than present-and-empty. */
+    expect(h.store.toolCalls.listByRun(runId).some((c) => c.tool === 'split_work')).toBe(false);
+  });
+
+  /*
    * THE CAP IS PER RUN, NOT PER SESSION.
    *
    * WHAT WAS WRONG. `takeRunSlot` read `active.dispatchesStarted`, and `active`

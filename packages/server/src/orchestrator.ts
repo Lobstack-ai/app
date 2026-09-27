@@ -638,6 +638,68 @@ export class Orchestrator {
     return this.store.runs.require(runId);
   }
 
+  /**
+   * Wait for several runs, with a deadline, and report what each one did.
+   *
+   * For `split_work`. `waitFor` above is not enough for three reasons, each of
+   * which would be a bug if a caller tried to build this out of it:
+   *
+   *   1. `ActiveRun.done` ALWAYS RESOLVES AND NEVER REJECTS -- `finishRun` is
+   *      the single terminal path for done, failed and cancelled alike, and the
+   *      `err` parameter its `settle` takes is ignored. So awaiting it says a
+   *      run ENDED, not that it worked. Status has to be read from the row
+   *      afterwards, which is the step a caller would forget.
+   *   2. There has to be a deadline. A parent blocking on children holds its own
+   *      engine turn open, and on the Copilot engine that turn is inside the
+   *      SDK's own tool loop, whose timeout we can neither see nor set.
+   *   3. A run still going when the deadline passes is NOT cancelled. Its work is
+   *      real and lands in its own thread where a person can read it; killing it
+   *      to tidy up the parent's turn would throw away something the user can
+   *      see. It is reported unfinished and left alone.
+   *
+   * The summary is the child's own message body -- model-generated text shaped by
+   * whatever that child read, which is why `split_work` is in
+   * `UNTRUSTED_LOCAL_TOOLS`. See `localToolOutput`.
+   */
+  async awaitRuns(
+    runIds: readonly Id[],
+    timeoutMs: number,
+  ): Promise<Array<{ runId: Id; status: RunStatus | 'unfinished'; summary: string }>> {
+    /*
+     * One deadline for the set, not one per run. They were started together, so
+     * a timer each would give the last one awaited a full fresh allowance after
+     * the others had already spent theirs.
+     */
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<'expired'>((resolve) => {
+      timer = globalThis.setTimeout(() => resolve('expired'), timeoutMs);
+      timer.unref?.();
+    });
+
+    try {
+      return await Promise.all(
+        runIds.map(async (runId) => {
+          const live = this.runs.get(runId);
+          /* No live entry means it has already finished: `await undefined`
+             resolves at once and the row is the authority either way. */
+          const outcome = live
+            ? await Promise.race([live.done.then(() => 'done' as const), expired])
+            : ('done' as const);
+
+          if (outcome === 'expired') {
+            return { runId, status: 'unfinished' as const, summary: '' };
+          }
+
+          const run = this.store.runs.require(runId);
+          const body = this.store.messages.get(run.messageId)?.bodyMd.trim() ?? '';
+          return { runId, status: run.status, summary: body || (run.error ?? '') };
+        }),
+      );
+    } finally {
+      if (timer) globalThis.clearTimeout(timer);
+    }
+  }
+
   async shutdown(): Promise<void> {
     this.stopping = true;
     await this.closeAllSessions();
@@ -1263,6 +1325,16 @@ export class Orchestrator {
           takeRunSlot,
         });
       },
+      /*
+       * `split_work`'s waiting half.
+       *
+       * Injected separately from `startHandoffRun` because starting and waiting
+       * are different authorities -- both existing multi-bot verbs start a run
+       * and deliberately do not wait -- and because this one holds the caller's
+       * engine turn open while it runs. See `awaitRuns` for what a deadline does
+       * to a child that overruns it, which is nothing.
+       */
+      awaitRuns: (runIds, timeoutMs) => this.awaitRuns(runIds, timeoutMs),
       // Withheld from an unattended run. The tool's whole premise is that it
       // speaks in front of a person who can read it and answer -- at 3am there
       // is nobody there, so every claim in its description is false and the only

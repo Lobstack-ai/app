@@ -28,11 +28,42 @@ import { redact } from './vault.js';
  * conversation can see, started from nothing but what the caller writes down,
  * with no reply coming back.
  *
- * They are both legitimate and they are not substitutes. Their descriptions
+ * `split_work` splits work UP: several private threads at once, and unlike the
+ * other two it WAITS, so the results are in hand before the caller's next turn.
+ *
+ * They are all legitimate and they are not substitutes. Their descriptions
  * below are written to be told apart at a glance, because a model that reaches
  * for the wrong one either drops the conversation into a thread nobody is
- * watching or clutters a channel with work that should have been delegated.
+ * watching, clutters a channel with work that should have been delegated, or
+ * blocks its own turn on three colleagues when it wanted to ask one a question.
  */
+
+/**
+ * How many pieces one `split_work` call may create.
+ *
+ * `MAX_DISPATCHES_PER_RUN` is the real ceiling and is enforced by `takeRunSlot`
+ * on the way through, so this is not a second limit -- it is the same one said
+ * out loud in the schema, where a model can read it before making a call that
+ * would be half refused. It is deliberately NOT imported from the orchestrator:
+ * a `maxItems` in a tool schema is a hint to a model, and coupling it to the
+ * number that actually enforces would suggest the schema is the control.
+ */
+const MAX_SPLIT_TASKS = 3;
+
+/**
+ * How long `split_work` waits before reporting the rest as still running.
+ *
+ * Three minutes, and the number is a compromise rather than a measurement. A
+ * parent that blocks holds its own engine turn open: on the BYOK and Gateway
+ * engines that is a parked loop and costs only time, but on Copilot the handler
+ * runs inside the SDK's own tool loop, whose timeout is neither visible nor
+ * configurable from here -- so waiting longer than this risks being killed by
+ * something that will not say why.
+ *
+ * Children are not cancelled when it expires. Their work is real and visible in
+ * their own threads, and the caller is told where to look.
+ */
+const SPLIT_WAIT_MS = 180_000;
 
 /**
  * `runId`, `runMessageId` and `messageDepth` describe the run making the CALL,
@@ -88,6 +119,18 @@ export interface LocalToolContext {
    * tool -- the same argument shellTool makes about its own cwd.
    */
   workingDir?: string;
+  /**
+   * Wait for runs this turn started, with a deadline. See `split_work`.
+   *
+   * Injected like `startHandoffRun`, and separate from it because starting and
+   * waiting are different authorities: every existing multi-bot verb starts a
+   * run and deliberately does not wait, so a context that can start one must
+   * not get the ability to block on it by accident.
+   */
+  awaitRuns?: (
+    runIds: readonly Id[],
+    timeoutMs: number,
+  ) => Promise<Array<{ runId: Id; status: string; summary: string }>>;
   /**
    * Put a file into the thread. Injected, to avoid a cycle with the
    * orchestrator, and absent on a daemon with no place to put one.
@@ -459,6 +502,236 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
           note:
             `${target.name} has started work in their own thread. They will report back there. ` +
             `You do not need to wait for them; finish your own part and say what you handed over.`,
+        };
+      },
+    });
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* split_work                                                        */
+  /* ---------------------------------------------------------------- */
+  /*
+   * THE THIRD VERB, AND WHY TWO WERE NOT ENOUGH.
+   *
+   * `ask_teammate` is "speak here": it posts into this thread and tells the
+   * model, in as many words, "Do not wait for them." `handoff_to_bot` is "send
+   * away": a private thread "with no reply coming back". Both are
+   * fire-and-forget by design, and neither returns a result -- which meant a bot
+   * asked to do five independent lookups had to do all five itself, in sequence,
+   * in one turn, while four colleagues sat idle.
+   *
+   * This is "split this up and wait": N children, started together, results
+   * collected. It is the smallest of the three and the only one that blocks.
+   *
+   * WHAT IT REUSES RATHER THAN REINVENTS. Every child goes through
+   * `startHandoffRun`, the same path `handoff_to_bot` uses, so every cap already
+   * applies without being restated here: `MAX_HANDOFF_DEPTH` and
+   * `MAX_TRIGGER_DEPTH` on depth, `takeRunSlot` on width, and the dispatcher's
+   * per-thread rate window. It cannot launder a fresh allowance, for the same
+   * reason `ask_teammate` cannot -- it does not mint the allowance, it spends
+   * the caller's.
+   *
+   * A child per task also means a thread per task, so two tasks addressed to the
+   * SAME bot do not collide on the one-run-per-(thread, bot) guard.
+   *
+   * WHAT THE MODEL IS TOLD ABOUT FAILURE. Each task reports its own outcome, and
+   * a partially failed fan-out has to read as exactly that -- an aggregate
+   * "3 of 5 succeeded" invites a model to summarise work it never received. A
+   * child that did not finish in time is reported as still running, with the
+   * thread to look in, because it has NOT been cancelled.
+   */
+  if (teammates.length > 0 && ctx.awaitRuns) {
+    const awaitRuns = ctx.awaitRuns;
+    tools.push({
+      name: 'split_work',
+      description:
+        'Split independent work across several bots AT ONCE and wait for all of them. ' +
+        'Each gets its own private thread and its own instruction, they run in parallel, ' +
+        'and you get every result back before your next turn. ' +
+        'Use this when the pieces do not depend on each other -- three repositories to ' +
+        'check, four documents to read. Do not use it for one job (use handoff_to_bot) or ' +
+        'to ask about what is being discussed here (use ask_teammate). ' +
+        'Tasks that depend on each other must not be split: they cannot see one another. ' +
+        'Available bots: ' +
+        teammates.map((b) => `${b.name} (${b.role || 'no stated role'})`).join('; '),
+      readOnly: false,
+      parameters: {
+        type: 'object',
+        properties: {
+          tasks: {
+            type: 'array',
+            minItems: 2,
+            maxItems: MAX_SPLIT_TASKS,
+            description:
+              `Between 2 and ${MAX_SPLIT_TASKS} independent pieces of work. One piece is a ` +
+              'handoff, not a split.',
+            items: {
+              type: 'object',
+              properties: {
+                bot: {
+                  type: 'string',
+                  description: 'The name of the bot to give this piece to.',
+                  enum: teammates.map((b) => b.name),
+                },
+                task: {
+                  type: 'string',
+                  description: 'What you want them to do, written as an instruction.',
+                },
+                context: {
+                  type: 'string',
+                  description:
+                    'Everything they need that they cannot see. They start with no ' +
+                    'knowledge of this thread and cannot see the other tasks.',
+                },
+              },
+              required: ['bot', 'task'],
+            },
+          },
+        },
+        required: ['tasks'],
+      },
+      handler: async (args) => {
+        const a = (args ?? {}) as { tasks?: unknown };
+        const raw = Array.isArray(a.tasks) ? a.tasks : [];
+        if (raw.length < 2) {
+          return {
+            ok: false,
+            error:
+              'split_work needs at least two tasks. For a single piece of work use ' +
+              'handoff_to_bot.',
+          };
+        }
+        if (raw.length > MAX_SPLIT_TASKS) {
+          return {
+            ok: false,
+            error:
+              `split_work takes at most ${MAX_SPLIT_TASKS} tasks at once. Send the most ` +
+              'important ones and do the rest after.',
+          };
+        }
+
+        /*
+         * Start them all, then wait once.
+         *
+         * Started in order rather than under `Promise.all`: `takeRunSlot` is
+         * synchronous-before-any-await precisely so a parallel turn cannot
+         * overspend it, and starting serially keeps which task got the last slot
+         * predictable instead of a race. Starting is cheap -- `startRun` returns
+         * as soon as the run is registered -- so this costs nothing in wall
+         * clock, and the WORK is still parallel.
+         */
+        const started: Array<{ bot: string; task: string; runId: Id; threadId: Id }> = [];
+        const refused: Array<{ bot: string; task: string; error: string }> = [];
+
+        for (const entry of raw) {
+          const t = (entry ?? {}) as { bot?: unknown; task?: unknown; context?: unknown };
+          const name = asString(t.bot).trim();
+          const task = asString(t.task).trim();
+          const context = asString(t.context).trim();
+
+          /* Visible bots only, exactly as `ask_teammate` and `handoff_to_bot` do.
+             An enum is a hint to a model, not a control. */
+          const target = ctx.store.bots.findByName(name);
+          if (!target || !teammates.some((b) => b.id === target.id)) {
+            refused.push({
+              bot: name,
+              task,
+              error:
+                `"${name}" is not in this conversation. ` +
+                `Available: ${teammates.map((b) => b.name).join(', ')}.`,
+            });
+            continue;
+          }
+          if (target.id === ctx.bot.id) {
+            refused.push({ bot: name, task, error: 'You cannot give work to yourself.' });
+            continue;
+          }
+          if (target.archived) {
+            refused.push({ bot: name, task, error: `${target.name} is archived.` });
+            continue;
+          }
+          if (!task) {
+            refused.push({ bot: target.name, task, error: 'task was empty.' });
+            continue;
+          }
+
+          try {
+            const result = await ctx.startHandoffRun({
+              toBotId: target.id,
+              fromBotId: ctx.bot.id,
+              task,
+              context,
+            });
+            started.push({ bot: target.name, task, runId: result.runId, threadId: result.threadId });
+          } catch (err) {
+            /*
+             * Caught per task rather than allowed to fail the whole call. A
+             * refusal here is a cap doing its job -- depth, width, rate -- and
+             * the four tasks that WERE admitted are real runs doing real work.
+             * Throwing would report them as though they had never started.
+             */
+            refused.push({
+              bot: target.name,
+              task,
+              error: err instanceof Error ? err.message : 'That bot could not be started.',
+            });
+          }
+        }
+
+        if (started.length === 0) {
+          return {
+            ok: false,
+            error: 'Nothing could be started.',
+            refused,
+            note: 'Do this work yourself, or say what you could not delegate.',
+          };
+        }
+
+        const outcomes = await awaitRuns(
+          started.map((s) => s.runId),
+          SPLIT_WAIT_MS,
+        );
+        const byRun = new Map(outcomes.map((o) => [o.runId, o]));
+
+        const results = started.map((s) => {
+          const outcome = byRun.get(s.runId);
+          const status = outcome?.status ?? 'unfinished';
+          if (status === 'unfinished') {
+            return {
+              bot: s.bot,
+              task: s.task,
+              ok: false,
+              stillRunning: true,
+              threadId: s.threadId,
+              note:
+                `${s.bot} is still working and has NOT been stopped. Their answer will ` +
+                `appear in their own thread.`,
+            };
+          }
+          return {
+            bot: s.bot,
+            task: s.task,
+            ok: status === 'done',
+            status,
+            threadId: s.threadId,
+            result: outcome?.summary ?? '',
+          };
+        });
+
+        const unfinished = results.filter((r) => 'stillRunning' in r).length;
+        const failed = results.filter((r) => !r.ok && !('stillRunning' in r)).length;
+
+        return {
+          ok: true,
+          results,
+          ...(refused.length > 0 ? { refused } : {}),
+          note:
+            `${started.length} bot(s) were given work. ` +
+            (failed > 0 ? `${failed} failed. ` : '') +
+            (unfinished > 0 ? `${unfinished} had not finished in time and is still going. ` : '') +
+            (refused.length > 0 ? `${refused.length} could not be started. ` : '') +
+            'Use what came back and say plainly which pieces you did not get, rather than ' +
+            'filling them in yourself.',
         };
       },
     });
