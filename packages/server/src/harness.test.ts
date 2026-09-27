@@ -879,6 +879,66 @@ describe('skills distilled from a thread', () => {
     expect(h.store.skills.require(skill.id).sourceThreadId).toBe(threadId);
   });
 
+  /*
+   * M2.4. A distilled skill ships with an empty description by design, the model
+   * matches on description, and there was no way to write one -- so every skill
+   * a bot distilled was inert until somebody found Copy SKILL.md, edited the
+   * file elsewhere and pasted it back. These assert the loop closing.
+   */
+  it('lets a distilled skill be given the description that makes it fire', async () => {
+    const { threadId } = await openThread('Ops');
+    const { runId } = await h.call<{ runId: Id }>('message.send', {
+      threadId,
+      body: 'read the overnight logs',
+    });
+    await h.orchestrator.waitFor(runId);
+    const made = await h.call<{ id: Id; body: string }>('skill.saveFromThread', {
+      threadId,
+      name: 'Log check',
+    });
+    expect(h.store.skills.require(made.id).description).toBe('');
+
+    const edited = await h.call<{ description: string; body: string }>('skill.update', {
+      skillId: made.id,
+      description: 'when asked about last night',
+    });
+    expect(edited.description).toBe('when asked about last night');
+    /* And it edited rather than replaced: a patch that names one field must not
+       blank the others, which is the bug `upsert` would have had here. */
+    expect(edited.body).toBe(made.body);
+    expect(h.store.skills.require(made.id).description).toBe('when asked about last night');
+  });
+
+  it('lets a description be cleared again, not just set', async () => {
+    /* `??` and not `||` in the repo's merge. A field that refuses to be emptied
+       is not correctable, and correctable is the whole point of M2.4. */
+    const added = await h.call<{ skill: { id: Id } }>('skill.add', {
+      text: '---\nname: tidy\ndescription: when tidying\n---\n\nTidy up.',
+    });
+    const cleared = await h.call<{ description: string }>('skill.update', {
+      skillId: added.skill.id,
+      description: '',
+    });
+    expect(cleared.description).toBe('');
+  });
+
+  it('holds the size limit on the edit door too, not just on paste', async () => {
+    /*
+     * MAX_SKILL_CHARS bounds what goes into every future prompt. A limit
+     * enforced on only one of the two doors that write a body is not a limit --
+     * a paste being refused while a typed edit of the same 80,000 characters
+     * succeeds is the shape of that bug.
+     */
+    const added = await h.call<{ skill: { id: Id } }>('skill.add', {
+      text: '---\nname: small\n---\n\nShort.',
+    });
+    await expect(
+      h.call('skill.update', { skillId: added.skill.id, body: 'x'.repeat(70_000) }),
+    ).rejects.toThrow(/at most/i);
+    /* And the refusal left the stored body alone. */
+    expect(h.store.skills.require(added.skill.id).body).toBe('Short.');
+  });
+
   it('refuses to save a skill from a thread where nothing succeeded', async () => {
     const { threadId } = await openThread('Ops');
     await expect(

@@ -1743,21 +1743,6 @@
   max-width: 68ch;
 }
 
-.skill__body {
-  margin: var(--s-3) 0 0;
-  padding: var(--s-3);
-  background: var(--surface-sunken);
-  border: 1px solid var(--border-quiet);
-  border-radius: var(--r-md);
-  font-family: var(--font-mono);
-  font-size: var(--t-sm);
-  line-height: 1.55;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 420px;
-  overflow: auto;
-}
-
 .skill__rename {
   display: flex;
   align-items: flex-end;
@@ -1781,6 +1766,44 @@
 .skill__rename-actions {
   display: flex;
   gap: var(--s-2);
+  align-items: center;
+}
+
+/*
+ * Editing what a skill says.
+ *
+ * `.skill__body` -- the read-only `<pre>` this replaces -- is gone rather than
+ * left behind, because a rule nothing selects is the same drift as a comment
+ * nothing matches. Its monospace-and-sunken treatment is what made a SKILL.md
+ * legible, so the textarea keeps that and does not look like a comment box.
+ *
+ * The actions row pushes right, and the "unsaved changes" note sits at its left
+ * edge, so the thing that tells you there is something to save is adjacent to
+ * the button that saves it.
+ */
+.skill__edit {
+  display: grid;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+}
+
+.skill__edit .skill__rename-actions {
+  justify-content: flex-end;
+}
+
+.skill__edit .skill__rename-actions .hint {
+  margin: 0 auto 0 0;
+}
+
+.skill__body-edit {
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  line-height: 1.55;
+  background: var(--surface-sunken);
+  /* Vertical only. A horizontally resizable field inside a scrolling list drags
+     the list's own layout around with it. */
+  resize: vertical;
+  min-height: 12rem;
 }
 
 /*

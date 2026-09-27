@@ -69,7 +69,7 @@ export function composeSystemPrompt(parts: PromptParts): string {
     sections.push(`## Your instructions\n\n${parts.bot.systemPrompt.trim()}`);
   }
 
-  const skills = parts.skills ?? [];
+  const skills = fitSkills(parts.skills ?? []);
   if (skills.length > 0) {
     // Each skill keeps its own heading, name and description rather than being
     // concatenated into one wall of Markdown. The description is what makes a
@@ -158,6 +158,30 @@ export function composeMemorySections(
  * that only ever grows can cost on every single turn.
  */
 export const DEFAULT_MEMORY_BUDGET_CHARS = 24_000;
+
+/**
+ * How much of the prompt every bound skill may take, in characters, together.
+ *
+ * WHY THIS DID NOT EXIST, AND WHY IT HAD TO. `fitMemory` below has bounded
+ * `profileMd` and `knowledgeMd` since they were written, because `remember` only
+ * ever grows and somebody was going to find out what that costs. Skills had no
+ * budget at all: `MAX_SKILL_CHARS` is 64,000 and is a per-skill ceiling checked
+ * at the door, so ten bound skills was up to 640,000 characters -- roughly 160k
+ * tokens -- in the system prompt of every turn of every conversation, with
+ * nothing anywhere to stop it.
+ *
+ * That survived because a skill was hard to get and impossible to change: four
+ * shipped unbound, and the only way to add one was to paste a whole SKILL.md.
+ * Editing them in place (M2.4) is what makes a person accumulate them, so the
+ * limit is landing in the same change rather than after the first surprising
+ * bill.
+ *
+ * 48,000 -- twice the memory budget, about 12k tokens. Skills are instructions a
+ * person chose deliberately for this bot, and memory is a log that accretes, so
+ * skills get the larger share; and any single skill under half the per-skill
+ * ceiling still fits whole.
+ */
+export const DEFAULT_SKILL_BUDGET_CHARS = 48_000;
 /** The range a workspace may set. See `workspace.update`. */
 export const MIN_MEMORY_BUDGET_CHARS = 2_000;
 export const MAX_MEMORY_BUDGET_CHARS = 200_000;
@@ -241,6 +265,73 @@ function linesOf(md: string, source: Line['source']): Line[] {
  * alternative -- parsing Markdown structure -- would make "what was cut" much
  * harder to predict from the file.
  */
+/** One skill as the prompt renders it, after the budget has had its say. */
+export type FittedSkill = Pick<Skill, 'slug' | 'title' | 'description' | 'body'>;
+
+/** Stands in for a body that did not fit. See `fitSkills`. */
+const SKILL_ELIDED =
+  '(This skill is too long to include in full alongside the others bound to this bot. ' +
+  'Say so if it is the one you need, rather than guessing at it.)';
+
+/**
+ * Fit the bound skills into their budget.
+ *
+ * ORDER IS THE USER'S, AND IS NOT REORDERED. `Bot.skillIds` is a list somebody
+ * arranged, and the prompt's own comment says the sections are ordered
+ * most-stable-first for prefix-cache stability. Sorting by size to fit more in
+ * would make the prompt's shape depend on the contents of the skills, so a body
+ * edit in one could reorder two others and invalidate the cache for all of them.
+ * First come, first served.
+ *
+ * A SKILL THAT DOES NOT FIT KEEPS ITS DESCRIPTION AND LOSES ITS BODY. Dropping
+ * it outright is the obvious thing and it is the wrong one: the model would have
+ * no idea the procedure exists, and would improvise the work while a document
+ * saying how to do it sat bound to the bot. Kept as a description with a line
+ * saying it was too long, the model knows there is a procedure and can say so --
+ * which is a thing a person can act on, unlike silence.
+ *
+ * There is no `omitted` report to log. `fitMemory` has one because memory is
+ * trimmed line by line and "why did it forget X" needs an answer; a skill is
+ * either whole or named, both of which are visible in the prompt itself.
+ */
+export function fitSkills(
+  skills: readonly FittedSkill[],
+  budgetChars: number = DEFAULT_SKILL_BUDGET_CHARS,
+): FittedSkill[] {
+  const budget = Math.max(0, Math.floor(budgetChars));
+  const out: FittedSkill[] = [];
+  let left = budget;
+
+  for (const skill of skills) {
+    const body = skill.body.trim();
+    /* What this skill costs the prompt: everything the renderer will emit for
+       it, not just the body, or the budget under-counts by the headings. */
+    const overhead = skill.title.length + skill.slug.length + skill.description.length + 32;
+    const cost = body.length + overhead;
+
+    if (cost <= left) {
+      left -= cost;
+      out.push(skill);
+      continue;
+    }
+
+    /*
+     * No room for the body. Keep the skill's existence if even the heading fits,
+     * and be explicit that the instructions are missing -- a heading with an
+     * empty body would read as a procedure with no steps, which is worse than
+     * one that says it was cut.
+     */
+    if (overhead + SKILL_ELIDED.length <= left) {
+      /* Its own length counted, not just the heading's. A placeholder that
+         overruns the budget it exists to respect is not a placeholder. */
+      left -= overhead + SKILL_ELIDED.length;
+      out.push({ ...skill, body: SKILL_ELIDED });
+    }
+  }
+
+  return out;
+}
+
 export function fitMemory(profileMd: string, knowledgeMd: string, budgetChars: number): FittedMemory {
   const profile = linesOf(profileMd, 'profile');
   const knowledge = linesOf(knowledgeMd, 'knowledge');

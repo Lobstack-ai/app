@@ -7,7 +7,15 @@ import {
   ruleFor,
   type ContextMessage,
 } from './prompt.js';
-import { DEFAULT_MEMORY_BUDGET_CHARS, composeSystemPrompt, fitMemory, isPinnedNote } from './prompt.js';
+import {
+  DEFAULT_MEMORY_BUDGET_CHARS,
+  DEFAULT_SKILL_BUDGET_CHARS,
+  composeSystemPrompt,
+  fitMemory,
+  fitSkills,
+  isPinnedNote,
+  type FittedSkill,
+} from './prompt.js';
 import type { PermissionAsk } from './runtime.js';
 
 /**
@@ -276,5 +284,98 @@ describe('memory budget', () => {
     const fitted = fitMemory(notes('bot', 100), '', 2_000);
     // With no workspace knowledge, the bot's notes may use the whole budget.
     expect(fitted.keptChars).toBeGreaterThan(1_500);
+  });
+});
+
+/**
+ * The skills budget.
+ *
+ * WHY THIS ARRIVED LATE, AND WITH M2.4. `fitMemory` has bounded `profileMd` and
+ * `knowledgeMd` since they were written. Skills had no aggregate bound at all:
+ * `MAX_SKILL_CHARS` is 64,000 per skill, checked at the door, so ten bound
+ * skills was up to 640,000 characters in the system prompt of every turn with
+ * nothing to stop it. It survived because skills were hard to get and impossible
+ * to change; making them editable is what makes people accumulate them.
+ */
+describe('fitSkills', () => {
+  const skill = (slug: string, bodyChars: number): FittedSkill => ({
+    slug,
+    title: slug,
+    description: `when you need ${slug}`,
+    body: 'x'.repeat(bodyChars),
+  });
+
+  it('passes everything through when it all fits', () => {
+    const skills = [skill('a', 100), skill('b', 100)];
+    expect(fitSkills(skills)).toEqual(skills);
+  });
+
+  it('bounds the total, not just each one', () => {
+    /* The actual hole: each of these is legal on its own -- comfortably under
+       MAX_SKILL_CHARS -- and together they are what this exists to stop. */
+    const skills = Array.from({ length: 10 }, (_, i) => skill(`s${i}`, 60_000));
+    const fitted = fitSkills(skills);
+    const total = fitted.reduce((n, s) => n + s.body.length, 0);
+    expect(total).toBeLessThan(DEFAULT_SKILL_BUDGET_CHARS);
+  });
+
+  it('keeps the description of a skill whose body did not fit', () => {
+    /*
+     * Dropping it outright is the obvious thing and the wrong one: the model
+     * would improvise the work while a document saying how to do it sat bound to
+     * the bot. Named, it can say "there is a procedure for this and I cannot
+     * read it", which a person can act on.
+     */
+    const fitted = fitSkills([skill('first', 40_000), skill('second', 40_000)]);
+    expect(fitted).toHaveLength(2);
+    expect(fitted[0]?.body).toHaveLength(40_000);
+    expect(fitted[1]?.description).toBe('when you need second');
+    expect(fitted[1]?.body).toContain('too long to include in full');
+  });
+
+  it('never renders a dropped body as an empty one', () => {
+    /* A heading with nothing under it reads as a procedure with no steps, which
+       is worse than one that says it was cut. */
+    const fitted = fitSkills([skill('a', 47_000), skill('b', 40_000)]);
+    expect(fitted[1]?.body.trim()).not.toBe('');
+  });
+
+  it('counts the placeholder against the budget it exists to respect', () => {
+    const budget = 400;
+    const fitted = fitSkills([skill('a', 380), skill('b', 5_000)], budget);
+    const cost = fitted.reduce(
+      (n, s) => n + s.body.length + s.title.length + s.slug.length + s.description.length + 32,
+      0,
+    );
+    expect(cost).toBeLessThanOrEqual(budget);
+  });
+
+  it('keeps the order the user chose rather than packing by size', () => {
+    /*
+     * Sorting small-first would fit more in, and would make the prompt's shape
+     * depend on the contents of the skills -- so editing one body could reorder
+     * two others and invalidate the prefix cache for all of them. The file
+     * header's whole argument for section order is cache stability.
+     */
+    const fitted = fitSkills([skill('big', 30_000), skill('small', 10)]);
+    expect(fitted.map((s) => s.slug)).toEqual(['big', 'small']);
+  });
+
+  it('drops a skill entirely only when not even its heading fits', () => {
+    const fitted = fitSkills([skill('a', 100), skill('b', 100)], 150);
+    expect(fitted).toHaveLength(1);
+    expect(fitted[0]?.slug).toBe('a');
+  });
+
+  it('is applied by composeSystemPrompt, not just available to it', () => {
+    /* The budget is worth nothing if the one caller that matters skips it. */
+    const prompt = composeSystemPrompt({
+      bot: { name: 'Iris', role: '', systemPrompt: '', profileMd: '' },
+      workspace: { name: 'Test', knowledgeMd: '' },
+      teammates: [],
+      skills: Array.from({ length: 10 }, (_, i) => skill(`s${i}`, 60_000)),
+    });
+    expect(prompt.length).toBeLessThan(DEFAULT_SKILL_BUDGET_CHARS + 20_000);
+    expect(prompt).toContain('too long to include in full');
   });
 });

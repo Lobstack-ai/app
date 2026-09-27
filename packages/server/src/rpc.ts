@@ -1051,6 +1051,51 @@ export const handlers: HandlerMap = {
     return skill;
   },
 
+  /**
+   * Edit a skill in place. M2.4.
+   *
+   * The size check is `skill.add`'s, on the same constant, and it has to be
+   * here as well as there: `MAX_SKILL_CHARS` is a bound on what goes into every
+   * future prompt, and a limit enforced on only one of the two doors that write
+   * a body is not a limit. A paste being refused while a typed edit of the same
+   * 80,000 characters succeeds is the shape of that bug.
+   */
+  'skill.update': (p, deps) => {
+    const existing = deps.store.skills.require(p.skillId);
+
+    if (p.body !== undefined && p.body.length > MAX_SKILL_CHARS) {
+      throw new ProtocolError(
+        ErrorCodes.BAD_REQUEST,
+        `A skill can be at most ${MAX_SKILL_CHARS.toLocaleString()} characters; this one is ` +
+          `${p.body.length.toLocaleString()}. It is sent to the model on every turn, so the ` +
+          `limit is about the bill as much as the context window.`,
+      );
+    }
+    if (p.title !== undefined && !p.title.trim()) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A skill needs a title.');
+    }
+
+    /*
+     * Only the fields that were sent. Spreading `p` would put `skillId` into the
+     * patch and, worse, make every absent field explicitly `undefined` -- which
+     * `edit` reads as "leave alone" anyway, but only by luck rather than because
+     * this said so.
+     */
+    const patch: Parameters<typeof deps.store.skills.edit>[1] = {};
+    if (p.title !== undefined) patch.title = p.title.trim();
+    if (p.description !== undefined) patch.description = p.description.trim();
+    if (p.body !== undefined) patch.body = p.body;
+    if (p.version !== undefined) patch.version = p.version.trim();
+    if (p.author !== undefined) patch.author = p.author.trim();
+    if (p.license !== undefined) patch.license = p.license.trim();
+    if (p.category !== undefined) patch.category = p.category.trim();
+    if (p.tags !== undefined) patch.tags = p.tags.map((t) => t.trim()).filter(Boolean);
+
+    const skill = deps.store.skills.edit(existing.id, patch);
+    deps.bus.emit('skill.updated', { skill });
+    return skill;
+  },
+
   /** Hand the file back out, so a skill can leave for another agent. */
   'skill.export': (p, deps) => {
     const s = deps.store.skills.require(p.skillId);

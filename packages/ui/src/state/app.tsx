@@ -1062,6 +1062,28 @@ export class Actions {
     }
   }
 
+  /**
+   * Change what a skill says. M2.4.
+   *
+   * Only the fields the caller passed reach the daemon, which is why this takes
+   * a patch rather than a whole skill: sending every field would make an editor
+   * that only touches the body also rewrite the description, the version and the
+   * tags with whatever it happened to be holding.
+   */
+  async updateSkill(
+    skillId: Id,
+    patch: Omit<MethodParams['skill.update'], 'skillId'>,
+  ): Promise<boolean> {
+    try {
+      const skill = await this.transport.request('skill.update', { skillId, ...patch });
+      this.store.handle('skill.updated', { skill });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
   /** The SKILL.md back out again, so a skill can leave for another agent. */
   async exportSkill(skillId: Id): Promise<{ filename: string; text: string } | null> {
     try {

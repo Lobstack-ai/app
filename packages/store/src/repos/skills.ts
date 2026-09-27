@@ -109,6 +109,34 @@ export function makeSkillRepo(db: Database, workspaceId: string): SkillRepo {
       if (!row) throw new Error(`skill not found: ${id}`);
       return toSkill(row);
     },
+    edit(id, patch) {
+      /*
+       * Read, merge, write -- reusing the same `update` statement `upsert` uses
+       * on a replacement, so there is one UPDATE against this table and one set
+       * of columns to keep in step with the row type.
+       *
+       * `??` and not `||`: an edit that clears a description to the empty string
+       * is a thing people do, and `||` would silently keep the old one. The
+       * whole point of this method is that a person can correct what a bot
+       * believes, and a field that refuses to be emptied is not correctable.
+       */
+      const current = get(id);
+      if (!current) throw new Error(`skill not found: ${id}`);
+      const next: Skill = {
+        ...current,
+        title: patch.title ?? current.title,
+        description: patch.description ?? current.description,
+        body: patch.body ?? current.body,
+        version: patch.version ?? current.version,
+        author: patch.author ?? current.author,
+        license: patch.license ?? current.license,
+        category: patch.category ?? current.category,
+        tags: patch.tags ?? current.tags,
+        updatedAt: nowIso(),
+      };
+      const row = update.get(fromSkill(next)) as SkillRow;
+      return toSkill(row);
+    },
     remove(id) {
       removeStmt.run(id);
     },

@@ -153,8 +153,124 @@ function SkillRow({ skill }: { skill: Skill }): JSX.Element {
         </form>
       ) : null}
 
-      {open ? <pre className="skill__body">{skill.body}</pre> : null}
+      {open ? <SkillBody skill={skill} /> : null}
     </li>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Changing what one says                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The body and the description, editable.
+ *
+ * WHAT WAS WRONG. This was `<pre className="skill__body">{skill.body}</pre>` --
+ * the text a bot follows on every turn, rendered read-only, with no way to
+ * correct it except Copy SKILL.md, edit the file somewhere else, and paste it
+ * back so `upsert` replaced it by slug. M2.2 said "the user edits the markdown
+ * before it is saved" and that clause never shipped; this is it.
+ *
+ * It matters for the reason `profileMd` is markdown rather than embeddings: a
+ * memory nobody can correct is a hidden vector store with extra steps. A skill
+ * that tells a bot to do the wrong thing was, until now, only fixable by people
+ * who thought to look in an overflow menu for an export.
+ *
+ * DESCRIPTION IS HERE AND NOT IN RENAME, deliberately. It is the field the model
+ * matches on to decide whether a skill applies, and it was unwritable ANYWHERE
+ * in the app -- while `distilSkill` ships every distilled skill with an empty
+ * one on purpose, because choosing when to reach for something needs judgment a
+ * transcript does not contain. So every skill a bot distilled was inert, and the
+ * only fix was the round trip this removes. Rename stays what it is: identity.
+ *
+ * DIRTY STATE RATHER THAN SAVE-ON-BLUR. Settings saves a field when you leave
+ * it, which suits a one-line input. A body is long enough to scroll away from
+ * and to change your mind about, so it gets an explicit Save and a Revert, and
+ * says out loud that it has unsaved changes.
+ */
+function SkillBody({ skill }: { skill: Skill }): JSX.Element {
+  const actions = useActions();
+  const [body, setBody] = useState(skill.body);
+  const [description, setDescription] = useState(skill.description);
+  const [saving, setSaving] = useState(false);
+
+  /*
+   * Follow the stored skill when it changes underneath -- another window, a
+   * re-paste, a distillation -- but only while there is nothing unsaved. The
+   * alternative of always following would discard what somebody is typing, and
+   * the alternative of never following would keep showing a body that no longer
+   * exists and then save it back over the real one.
+   */
+  const dirty = body !== skill.body || description !== skill.description;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  useEffect(() => {
+    if (dirtyRef.current) return;
+    setBody(skill.body);
+    setDescription(skill.description);
+  }, [skill.body, skill.description]);
+
+  const save = (): void => {
+    setSaving(true);
+    void actions
+      .updateSkill(skill.id, { body, description })
+      .then((ok) => {
+        if (ok) actions.store.toast('info', `${skill.title} updated.`);
+      })
+      .finally(() => setSaving(false));
+  };
+
+  return (
+    <div className="skill__edit">
+      <label className="stack">
+        <span className="label">When to use it</span>
+        <input
+          className="field"
+          value={description}
+          placeholder="what this is for, in one line"
+          onChange={(e) => setDescription(e.currentTarget.value)}
+        />
+      </label>
+      <p className="hint">
+        This is what a bot matches on to decide whether the skill applies. Without it the skill
+        is much less likely to fire.
+      </p>
+
+      <label className="stack">
+        <span className="label">Instructions</span>
+        <textarea
+          className="field skill__body-edit"
+          value={body}
+          rows={16}
+          spellCheck={false}
+          onChange={(e) => setBody(e.currentTarget.value)}
+        />
+      </label>
+
+      <div className="skill__rename-actions">
+        {dirty ? <span className="hint">Unsaved changes.</span> : null}
+        <button
+          type="button"
+          className="btn"
+          disabled={!dirty || saving}
+          onClick={() => {
+            setBody(skill.body);
+            setDescription(skill.description);
+          }}
+        >
+          Revert
+        </button>
+        <button
+          type="button"
+          className="btn btn--primary"
+          disabled={!dirty || saving}
+          onClick={save}
+        >
+          {saving ? <Spinner /> : null}
+          Save
+        </button>
+      </div>
+    </div>
   );
 }
 

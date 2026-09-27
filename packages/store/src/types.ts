@@ -297,6 +297,29 @@ export interface SkillRepo {
     sourceThreadId?: Id | null;
   }): { skill: Skill; replaced: boolean };
   rename(id: Id, slug: string, title: string): Skill;
+  /**
+   * Change what a skill SAYS, in place.
+   *
+   * Separate from `upsert` rather than folded into it, because the two answer
+   * different questions. `upsert` is "here is a whole SKILL.md, make the skill
+   * under this slug be that", which is what a paste means and which overwrites
+   * every field including the ones the file happened to omit. This is "change
+   * these fields and leave the rest alone", which is what an edit means.
+   *
+   * Reaching `upsert` from an editor would mean the UI re-rendering a complete
+   * SKILL.md from the fields on screen and posting it back -- the export-and-
+   * re-paste round trip this exists to remove, performed invisibly, with the
+   * same failure: anything the renderer does not know how to emit is silently
+   * dropped on every save.
+   *
+   * Every field optional; `undefined` means "not touching it". `slug` is NOT
+   * here on purpose -- it is the identity, a rename has to check for a
+   * collision, and `rename` already does.
+   */
+  edit(
+    id: Id,
+    patch: Partial<Pick<Skill, 'title' | 'description' | 'body' | 'version' | 'author' | 'license' | 'category' | 'tags'>>,
+  ): Skill;
   remove(id: Id): void;
 }
 

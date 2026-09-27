@@ -443,6 +443,37 @@ export interface MethodParams {
   'skill.add': { text: string; sourcePath?: string | null; slugHint?: string };
   'skill.remove': { skillId: Id };
   'skill.rename': { skillId: Id; slug: string; title: string };
+  /**
+   * Change what a skill says, in place. M2.4.
+   *
+   * Until this existed the only way to correct a skill was `skill.export`, edit
+   * the file by hand, and `skill.add` it back so `upsert` replaced it by slug.
+   * That round trip is what M2.2 meant by "the user edits the markdown before it
+   * is saved", and the reason it matters is the reason `profileMd` is markdown
+   * in the first place: a memory nobody can correct is a hidden vector store
+   * with extra steps.
+   *
+   * Every field optional -- omitted means unchanged. `slug` is not here: it is
+   * the identity and a change to it has to check for a collision, which is what
+   * `skill.rename` is for.
+   *
+   * `description` is the field this unblocks most. A skill distilled from a
+   * thread ships with an empty one by design (`distilSkill` cannot invent when
+   * to reach for something), the model matches on description, and there was no
+   * way to write one -- so every distilled skill was inert until somebody did
+   * the export-and-paste dance.
+   */
+  'skill.update': {
+    skillId: Id;
+    title?: string;
+    description?: string;
+    body?: string;
+    version?: string;
+    author?: string;
+    license?: string;
+    category?: string;
+    tags?: string[];
+  };
   /** The SKILL.md as it would be written back out, for copying it onward. */
   'skill.export': { skillId: Id };
   /**
@@ -617,6 +648,7 @@ export interface MethodResults {
   'skill.add': { skill: Skill; replaced: boolean; warnings: string[] };
   'skill.remove': { ok: true };
   'skill.rename': Skill;
+  'skill.update': Skill;
   'skill.export': { filename: string; text: string };
   'skill.saveFromThread': Skill;
 
