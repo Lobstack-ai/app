@@ -50,6 +50,33 @@ const KIND_LABEL: Record<Step['kind'], string> = {
   error: 'Error',
 };
 
+/**
+ * The words on the badge, and nothing stronger. The scan is a regex over the
+ * result; it is a reason to read the next approval carefully, not a verdict
+ * that the bot was hijacked -- see core/src/injection.ts.
+ */
+export const INJECTION_WARNING =
+  'This content contains text that resembles an instruction override attempt.';
+
+function InjectionNote({ matches }: { matches: NonNullable<ToolCall['injection']> }): JSX.Element {
+  return (
+    <div className="step__injection" role="note">
+      <p>
+        <strong>{INJECTION_WARNING}</strong> It was passed to the bot marked as untrusted data, and
+        nothing was blocked. If the bot&rsquo;s next request looks unrelated to what you asked, deny
+        it.
+      </p>
+      <ul>
+        {matches.map((m, i) => (
+          <li key={i}>
+            <code>{m.excerpt}</code>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function StepRow({
   step,
   toolCall,
@@ -79,6 +106,11 @@ function StepRow({
         aria-hidden="true"
       />
       <span className="step__text">{step.summary}</span>
+      {toolCall?.injection ? (
+        <span className="step__flag" title={INJECTION_WARNING}>
+          Resembles an instruction
+        </span>
+      ) : null}
       <span className="step__model">{step.model ?? ''}</span>
       <span className="step__cost">{step.costUsd > 0 ? formatUsd(step.costUsd) : ''}</span>
     </>
@@ -114,10 +146,12 @@ function StepRow({
            * called `shell` on somebody's MCP server still falls through.
            */
           <div className="step__detail">
+            {toolCall.injection ? <InjectionNote matches={toolCall.injection} /> : null}
             <CommandOutput result={shell} />
           </div>
         ) : (
           <div className="step__detail">
+            {toolCall.injection ? <InjectionNote matches={toolCall.injection} /> : null}
             <div className="step__pane">
               <span className="label">Arguments</span>
               <pre className="code">{prettyJson(toolCall.argsJson)}</pre>
@@ -198,6 +232,9 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
   if (elapsed > 0) parts.push(formatDuration(elapsed));
   if (run.costUsd > 0) parts.push(formatUsd(run.costUsd));
   if (run.routineId) parts.push('routine');
+  // Said on the collapsed line, not only inside the trace: the point is that
+  // somebody notices before approving what the bot asks for next.
+  const flagged = (detail?.toolCalls ?? []).filter((t) => t.injection).length;
 
   return (
     <section className={`run run--${run.status}${open ? ' is-open' : ''}`}>
@@ -223,6 +260,13 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
           </button>
         ) : null}
       </div>
+
+      {flagged > 0 ? (
+        <p className="run__flag">
+          {flagged === 1 ? 'A tool result' : `${flagged} tool results`} in this run contained text
+          that resembles an instruction override. Open the steps to see it.
+        </p>
+      ) : null}
 
       {run.error ? <p className="run__error">{run.error}</p> : null}
 

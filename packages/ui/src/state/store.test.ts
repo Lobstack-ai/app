@@ -84,6 +84,7 @@ function toolCall(id: string, stepId: string, runId = 'run_1'): ToolCall {
     resultJson: null,
     isReadOnly: true,
     ok: null,
+    injection: null,
     createdAt: iso,
   };
 }

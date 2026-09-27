@@ -304,3 +304,50 @@
     line-height: var(--lh-ui);
   }
 }
+
+/*
+ * "Resembles an instruction override". Warn, not danger: nothing failed and
+ * nothing was blocked, and the tone has to leave room for the scan being
+ * wrong. It is a reason to read the next approval, not an alarm.
+ */
+.run__flag {
+  margin: var(--s-1) 0 0;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--warn-quiet);
+  color: var(--warn);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  max-width: var(--measure);
+}
+
+.step__flag {
+  flex: none;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-sm);
+  background: var(--warn-quiet);
+  color: var(--warn);
+  font-size: var(--t-xs);
+  white-space: nowrap;
+}
+
+.step__injection {
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  border: 1px solid var(--warn-line);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+}
+
+.step__injection p {
+  margin: 0;
+}
+
+.step__injection ul {
+  margin: var(--s-2) 0 0;
+  padding-left: var(--s-4);
+}
+
+.step__injection code {
+  overflow-wrap: anywhere;
+}

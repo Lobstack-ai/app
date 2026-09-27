@@ -607,6 +607,17 @@ CREATE INDEX routine_miss_open_idx ON routine_miss(routine_id, resolved_at);
 ALTER TABLE workspace ADD COLUMN routines_checked_at TEXT;
 `;
 
+/**
+ * V18 -- a tool result that looked like an instruction override.
+ *
+ * JSON array of `{ rule, excerpt }` from `scanForInjection`, or null. Stored on
+ * the row rather than recomputed on display, so the badge is what the scan
+ * said when the result arrived -- the same text the model read.
+ */
+const V18 = `
+ALTER TABLE tool_call ADD COLUMN injection_json TEXT;
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -742,6 +753,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'routine_miss',
     up: (db) => {
       db.exec(V17);
+    },
+  },
+  {
+    version: 18,
+    name: 'tool_call_injection',
+    up: (db) => {
+      db.exec(V18);
     },
   },
 ];

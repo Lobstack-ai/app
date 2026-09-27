@@ -495,6 +495,12 @@ export interface ToolCall {
   resultJson: string | null;
   isReadOnly: boolean;
   ok: boolean | null;
+  /**
+   * Text in the result that resembles an instruction override, from
+   * `scanForInjection`. A signal for the person reading the run -- it does not
+   * block anything. Null when nothing matched or the call has not finished.
+   */
+  injection: Array<{ rule: string; excerpt: string }> | null;
   createdAt: IsoDate;
 }
 

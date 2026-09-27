@@ -3,6 +3,9 @@ import {
   composeConversationContext,
   composeSystemPrompt,
   fitMemory,
+  scanForInjection,
+  compareWithPrior,
+  textOf,
   estimateCostUsd,
   ProtocolError,
   ErrorCodes,
@@ -1494,10 +1497,27 @@ export class Orchestrator {
         if (!open) return;
         active.openToolSteps.delete(event.toolCallId);
 
+        const result = redactValue(event.result ?? event.error ?? null);
+        /*
+         * Does the result contain text shaped like an order to the model? A
+         * badge on the step for the person reading the run and deciding its
+         * next approval -- never a block. Scanned on every engine, including
+         * the ones whose prompt formatting is not ours. See injection.ts for
+         * what it does and does not catch.
+         */
+        const scan = scanForInjection(textOf(result));
         const toolCall = this.store.toolCalls.complete(open.toolCallId, {
           ok: event.ok,
-          result: redactValue(event.result ?? event.error ?? null),
+          result,
+          injection: scan.flagged ? scan.matches : null,
         });
+        if (scan.flagged) {
+          log().info('orchestrator', 'tool result resembles an instruction override', {
+            runId: active.runId,
+            toolCallId: open.toolCallId,
+            rules: scan.matches.map((m) => m.rule),
+          });
+        }
         const step = this.store.steps.complete(open.stepId, {
           latencyMs: Date.now() - open.startedAt,
           summary: event.ok
@@ -1669,6 +1689,18 @@ export class Orchestrator {
     // guess better.
     const args = ask.args ?? null;
 
+    /*
+     * What differs from the calls this bot was approved for before: a target
+     * or a destination domain it has never been granted. Stored on the row, so
+     * the card shows the comparison as it was when the request was made.
+     */
+    const prior = this.store.approvals
+      .listGrantedForBot(bot.id, ask.kind)
+      .map((a) => ({ approval: a, detail: parseDetail(a.detailJson) }))
+      .filter(({ detail }) => detail.server === ask.server)
+      .map(({ approval, detail }) => ({ target: approval.target, args: detail.args }));
+    const novelty = compareWithPrior({ target: redact(ask.target), args: redactValue(args) }, prior);
+
     const approval = this.store.approvals.create({
       runId: active.runId,
       threadId,
@@ -1697,6 +1729,7 @@ export class Orchestrator {
          */
         fingerprint: ask.fingerprint ?? null,
         args,
+        novelty,
       }),
     });
 
@@ -2011,4 +2044,14 @@ function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string 
     args: null,
     fingerprint,
   });
+}
+
+/** The `detailJson` fields a comparison reads. Tolerant: old rows differ. */
+function parseDetail(json: string | null): { server: string | null; args: unknown } {
+  try {
+    const d = JSON.parse(json ?? '{}') as { server?: unknown; args?: unknown };
+    return { server: typeof d.server === 'string' ? d.server : null, args: d.args ?? null };
+  } catch {
+    return { server: null, args: null };
+  }
 }

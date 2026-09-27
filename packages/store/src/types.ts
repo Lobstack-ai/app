@@ -204,7 +204,10 @@ export interface ToolCallRepo {
     args: unknown;
     isReadOnly: boolean;
   }): ToolCall;
-  complete(id: Id, input: { ok: boolean; result: unknown }): ToolCall;
+  complete(
+    id: Id,
+    input: { ok: boolean; result: unknown; injection?: ToolCall['injection'] },
+  ): ToolCall;
   /** Distinct `server/tool` pairs a run actually used. Feeds routine allowlists. */
   toolNamesForThread(threadId: Id): string[];
 }
@@ -222,6 +225,12 @@ export interface ApprovalRepo {
   listDecided(limit?: number): Approval[];
   listByRun(runId: Id): Approval[];
   listByThread(threadId: Id): Approval[];
+  /**
+   * A bot's granted approvals of one kind, newest first -- the precedent a new
+   * request is compared against. Server matching happens on the caller's side
+   * because the server lives inside `detailJson`.
+   */
+  listGrantedForBot(botId: Id, kind: Approval['kind'], limit?: number): Approval[];
   create(
     input: Omit<Approval, 'id' | 'state' | 'decidedAt' | 'createdAt' | 'rememberRule' | 'decidedBy'>,
   ): Approval;

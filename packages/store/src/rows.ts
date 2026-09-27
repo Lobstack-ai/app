@@ -307,6 +307,7 @@ export interface ToolCallRow {
   result_json: string | null;
   is_read_only: number;
   ok: number | null;
+  injection_json: string | null;
   created_at: string;
 }
 
@@ -696,6 +697,20 @@ export function fromStep(s: Step): StepRow {
 /* Tool call                                                           */
 /* ------------------------------------------------------------------ */
 
+function parseInjection(raw: string | null | undefined): ToolCall['injection'] {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const matches = parsed
+      .filter((m): m is { rule: unknown; excerpt: unknown } => Boolean(m) && typeof m === 'object')
+      .map((m) => ({ rule: String(m.rule ?? ''), excerpt: String(m.excerpt ?? '') }));
+    return matches.length ? matches : null;
+  } catch {
+    return null;
+  }
+}
+
 export function toToolCall(r: ToolCallRow): ToolCall {
   return {
     id: str(r.id),
@@ -707,6 +722,7 @@ export function toToolCall(r: ToolCallRow): ToolCall {
     resultJson: nullableStr(r.result_json),
     isReadOnly: intToBool(r.is_read_only),
     ok: nullableBool(r.ok),
+    injection: parseInjection(r.injection_json),
     createdAt: str(r.created_at),
   };
 }
@@ -722,6 +738,7 @@ export function fromToolCall(t: ToolCall): ToolCallRow {
     result_json: t.resultJson,
     is_read_only: boolToInt(t.isReadOnly),
     ok: nullableBoolToInt(t.ok),
+    injection_json: t.injection ? JSON.stringify(t.injection) : null,
     created_at: t.createdAt,
   };
 }

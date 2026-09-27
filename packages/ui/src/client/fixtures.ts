@@ -1027,6 +1027,7 @@ const toolCalls: ToolCall[] = [];
         resultJson: seed.tool.result === null ? null : JSON.stringify(seed.tool.result),
         isReadOnly: seed.tool.readOnly,
         ok: seed.tool.ok,
+        injection: null,
         createdAt: iso(seed.agoMs),
       });
     }
@@ -1947,6 +1948,7 @@ export class FixtureTransport implements Transport {
       resultJson: JSON.stringify({ bytes: 1842, ok: true }),
       isReadOnly: true,
       ok: true,
+      injection: null,
       createdAt: new Date().toISOString(),
     };
     steps.push(step);

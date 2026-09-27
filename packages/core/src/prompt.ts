@@ -15,6 +15,7 @@
 
 import type { ApprovalPolicy, AuthorKind, Bot, RunStatus, Skill, Workspace } from './domain.js';
 import type { PermissionAsk } from './runtime.js';
+import { TOOL_OUTPUT_GUIDANCE } from './injection.js';
 
 export interface PromptParts {
   bot: Pick<Bot, 'name' | 'role' | 'systemPrompt' | 'profileMd'>;
@@ -53,7 +54,8 @@ How to behave:
   it and read what has already been said. When a whole piece of work belongs to
   somebody else, hand it over with handoff_to_bot instead.
 - Writing a teammate's name in your reply does not reach them. Only
-  ask_teammate does. Say "@Ana" all you like; if you want Ana, call the tool.`;
+  ask_teammate does. Say "@Ana" all you like; if you want Ana, call the tool.
+${TOOL_OUTPUT_GUIDANCE}`;
 
 export function composeSystemPrompt(parts: PromptParts): string {
   const sections: string[] = [BASE];

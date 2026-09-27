@@ -26,6 +26,7 @@
  */
 
 import type { ApprovalKind, LocalToolSpec, PermissionAsk, StartSessionSpec } from '@harness/core';
+import { wrapToolOutput } from '@harness/core';
 
 import type { McpTool } from './mcp.js';
 import { createHash } from 'node:crypto';
@@ -349,4 +350,30 @@ export const CONTROL_TIMEOUT_MS = 12_000;
 export function controlSignal(): AbortSignal | undefined {
   const timeout = (AbortSignal as { timeout?: (ms: number) => AbortSignal }).timeout;
   return typeof timeout === 'function' ? timeout(CONTROL_TIMEOUT_MS) : undefined;
+}
+
+/* ------------------------------------------------------------------ */
+/* Tool output, as the model sees it                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Local tools whose output is somebody else's text. `shell` prints whatever the
+ * command printed -- a test log, a README, a curl of any page -- so it is as
+ * untrusted as a connector. Every other local tool replies with JSON this
+ * codebase wrote.
+ */
+const UNTRUSTED_LOCAL_TOOLS = new Set(['shell']);
+
+/** A connector's result: always untrusted, labelled with where it came from. */
+export function remoteToolOutput(server: string, tool: string, text: string): string {
+  return wrapToolOutput(text, { source: `${server}/${tool}`, trust: 'untrusted' });
+}
+
+/** A local tool's result, stringified and labelled. */
+export function localToolOutput(name: string, out: unknown): string {
+  const text = typeof out === 'string' ? out : JSON.stringify(out ?? null);
+  return wrapToolOutput(text, {
+    source: `harness/${name}`,
+    trust: UNTRUSTED_LOCAL_TOOLS.has(name) ? 'untrusted' : 'app',
+  });
 }

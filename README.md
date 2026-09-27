@@ -555,9 +555,14 @@ Honestly, and in roughly the order you will hit it:
   dependency closure, but treat the first `docker build` as the real test.
 - **Single user.** The token is the whole authentication story.
 - **Prompt injection reaching tools a bot already has is real and unsolved.** The
-  approval gate reduces it. It does not eliminate it. And a custom MCP connector
-  runs a command line you supply — no permission model helps if you pointed it
-  at something hostile.
+  approval gate reduces it. It does not eliminate it. Tool output reaches the
+  model labelled as untrusted data, results that read like an instruction
+  override get a warning badge, and an approval that differs from what the bot
+  was approved for before says so — all of which help a person notice, and none
+  of which stops a determined attacker; [the threat model](docs/THREAT-MODEL.md#prompt-injection-what-is-in-place)
+  says what each catches and misses. And a custom MCP connector runs a command
+  line you supply — no permission model helps if you pointed it at something
+  hostile.
 
 Deliberately not here: computer use (bots reach the world through MCP and APIs),
 accounts, sync, and a hosted runner.

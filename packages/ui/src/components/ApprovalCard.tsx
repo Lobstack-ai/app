@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Approval, ApprovalKind } from '@harness/core';
+import type { Approval, ApprovalKind, CallNovelty } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
@@ -68,6 +68,8 @@ interface ApprovalDetail {
   server?: string | null;
   readOnly?: boolean;
   canRememberForSession?: boolean;
+  /** See `compareWithPrior` in core/novelty.ts. Absent on older rows. */
+  novelty?: CallNovelty;
   [key: string]: unknown;
 }
 
@@ -92,7 +94,54 @@ const KIND_ASK: Record<ApprovalKind, string> = {
 };
 
 /** Facts the card already prints above the detail; not worth a table row. */
-const HEADER_KEYS = new Set(['kind', 'server', 'target', 'intention']);
+const HEADER_KEYS = new Set(['kind', 'server', 'target', 'intention', 'novelty']);
+
+/**
+ * What is different about this call, compared with what this bot was approved
+ * for before. The call itself is shown in full below; this is the line that
+ * says which part of it to read hardest.
+ */
+export function WhatIsNew({ novelty }: { novelty: CallNovelty | undefined }): JSX.Element | null {
+  if (!novelty) return null;
+  if (novelty.priorCount === 0) {
+    return (
+      <p className="apr__new apr__new--first">
+        The first request like this from this bot, so there is nothing earlier to compare it with.
+      </p>
+    );
+  }
+  if (!novelty.newTarget && novelty.newDomains.length === 0) {
+    return (
+      <p className="apr__new apr__new--same">
+        Same target as a call you approved before.
+      </p>
+    );
+  }
+  return (
+    <div className="apr__new apr__new--changed" role="note">
+      <span className="apr__new-title">Not like the calls you approved before</span>
+      <ul>
+        {novelty.newTarget ? (
+          <li>
+            A new target
+            {novelty.recentTargets.length > 0 ? (
+              <>
+                {' '}
+                — earlier ones were <code>{novelty.recentTargets.join(', ')}</code>
+              </>
+            ) : null}
+            .
+          </li>
+        ) : null}
+        {novelty.newDomains.map((d) => (
+          <li key={d}>
+            A destination not seen before: <code>{d}</code>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function structuredDetail(approval: Approval): ApprovalDetail | null {
   return parseJsonObject(approval.detailJson) as ApprovalDetail | null;
@@ -227,6 +276,8 @@ export function ApprovalCard({
       </header>
 
       <p className="apr__target">{approval.target}</p>
+
+      <WhatIsNew novelty={structured?.novelty} />
 
       <p className="apr__meta">
         <span>{KIND_ASK[approval.kind]}</span>

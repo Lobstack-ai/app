@@ -9,6 +9,12 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
   const selectPending = db.prepare(
     "SELECT * FROM approval WHERE state = 'pending' ORDER BY created_at ASC",
   );
+  const selectGrantedForBot = db.prepare(
+    `SELECT * FROM approval
+      WHERE bot_id = ? AND kind = ? AND state = 'granted'
+      ORDER BY decided_at DESC, rowid DESC
+      LIMIT ?`,
+  );
   const selectDecided = db.prepare(
     `SELECT * FROM approval
       WHERE state <> 'pending'
@@ -70,6 +76,11 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
      * record as a granted one. The limit is clamped rather than trusted, so a
      * client cannot ask for the whole table.
      */
+    listGrantedForBot(botId, kind, limit = 200) {
+      return (selectGrantedForBot.all(botId, kind, Math.min(500, Math.max(1, limit))) as ApprovalRow[]).map(
+        toApproval,
+      );
+    },
     listDecided(limit) {
       const requested = typeof limit === 'number' && Number.isFinite(limit) ? Math.floor(limit) : 50;
       const clamped = Math.min(500, Math.max(1, requested));

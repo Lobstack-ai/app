@@ -20,12 +20,12 @@ export function makeToolCallRepo(db: Database): ToolCallRepo {
   );
   const insert = db.prepare(
     `INSERT INTO tool_call (id, step_id, run_id, server, tool, args_json, result_json,
-                            is_read_only, ok, created_at)
+                            is_read_only, ok, injection_json, created_at)
      VALUES (@id, @step_id, @run_id, @server, @tool, @args_json, @result_json,
-             @is_read_only, @ok, @created_at)`,
+             @is_read_only, @ok, @injection_json, @created_at)`,
   );
   const completeStmt = db.prepare(
-    'UPDATE tool_call SET ok = ?, result_json = ? WHERE id = ? RETURNING *',
+    'UPDATE tool_call SET ok = ?, result_json = ?, injection_json = ? WHERE id = ? RETURNING *',
   );
   const toolNamesStmt = db.prepare(
     `SELECT DISTINCT tc.server || '/' || tc.tool AS name
@@ -63,6 +63,7 @@ export function makeToolCallRepo(db: Database): ToolCallRepo {
         resultJson: null,
         isReadOnly: input.isReadOnly,
         ok: null,
+        injection: null,
         createdAt: nowIso(),
       };
       insert.run(fromToolCall(call));
@@ -72,6 +73,7 @@ export function makeToolCallRepo(db: Database): ToolCallRepo {
       const row = completeStmt.get(
         input.ok ? 1 : 0,
         toJsonText(input.result, 'null'),
+        input.injection?.length ? JSON.stringify(input.injection) : null,
         id,
       ) as ToolCallRow | undefined;
       if (!row) throw new Error(`tool call not found: ${id}`);
