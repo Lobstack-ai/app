@@ -23,6 +23,7 @@ import type {
   Repo,
   RepoState,
   Routine,
+  RoutineMiss,
   Run,
   RunStatus,
   Skill,
@@ -35,7 +36,7 @@ import type {
 
 export interface WorkspaceRepo {
   get(): Workspace;
-  update(patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd'>>): Workspace;
+  update(patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars'>>): Workspace;
 }
 
 export interface BotRepo {
@@ -203,7 +204,10 @@ export interface ToolCallRepo {
     args: unknown;
     isReadOnly: boolean;
   }): ToolCall;
-  complete(id: Id, input: { ok: boolean; result: unknown }): ToolCall;
+  complete(
+    id: Id,
+    input: { ok: boolean; result: unknown; injection?: ToolCall['injection'] },
+  ): ToolCall;
   /** Distinct `server/tool` pairs a run actually used. Feeds routine allowlists. */
   toolNamesForThread(threadId: Id): string[];
 }
@@ -221,6 +225,12 @@ export interface ApprovalRepo {
   listDecided(limit?: number): Approval[];
   listByRun(runId: Id): Approval[];
   listByThread(threadId: Id): Approval[];
+  /**
+   * A bot's granted approvals of one kind, newest first -- the precedent a new
+   * request is compared against. Server matching happens on the caller's side
+   * because the server lives inside `detailJson`.
+   */
+  listGrantedForBot(botId: Id, kind: Approval['kind'], limit?: number): Approval[];
   create(
     input: Omit<Approval, 'id' | 'state' | 'decidedAt' | 'createdAt' | 'rememberRule' | 'decidedBy'>,
   ): Approval;
@@ -316,6 +326,31 @@ export interface ConnectorRepo {
   remove(id: Id): void;
 }
 
+export interface RoutineMissRepo {
+  /** Unresolved misses, oldest first. */
+  listOpen(): RoutineMiss[];
+  get(id: Id): RoutineMiss | undefined;
+  /**
+   * Record missed times for a routine, or widen its open record. When one is
+   * already open, only the times after its `lastAt` are added --
+   * `occurrencesAfter` counts those -- so seeing the same absence twice does
+   * not double it.
+   */
+  record(input: {
+    routineId: Id;
+    occurrences: number;
+    firstAt: string;
+    lastAt: string;
+    detectedAt?: string;
+    occurrencesAfter: (after: string) => number;
+  }): RoutineMiss;
+  /** Resolve an open miss. Undefined if it does not exist or is already resolved. */
+  resolve(id: Id, resolution: 'dismissed' | 'caught_up'): RoutineMiss | undefined;
+  /** The last time a scheduler for this workspace was alive. */
+  checkedAt(): string | null;
+  markChecked(at: string): void;
+}
+
 export interface RoutineRepo {
   list(): Routine[];
   get(id: Id): Routine | undefined;
@@ -382,6 +417,7 @@ export interface Store {
   readonly repos: RepoRepo;
   readonly skills: SkillRepo;
   readonly routines: RoutineRepo;
+  readonly routineMisses: RoutineMissRepo;
   readonly artifacts: ArtifactRepo;
 
   /**

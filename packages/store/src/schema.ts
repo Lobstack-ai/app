@@ -570,6 +570,54 @@ ALTER TABLE connector ADD COLUMN check_outcome TEXT;
 ALTER TABLE connector ADD COLUMN checked_at    TEXT;
 `;
 
+/**
+ * V16 -- a memory budget per workspace.
+ *
+ * The default lives here as well as in core's DEFAULT_MEMORY_BUDGET_CHARS so
+ * every existing row gets a real number rather than a zero that would cut
+ * every note. A test holds the two equal.
+ */
+const V16 = `
+ALTER TABLE workspace ADD COLUMN memory_budget_chars INTEGER NOT NULL DEFAULT 24000;
+`;
+
+/**
+ * V17 -- routines that were due while the app was closed.
+ *
+ * The scheduler used to fire an overdue routine on its first tick after
+ * launch, unattended, once -- however many times it had been missed, and
+ * without telling anybody. Missed times are now recorded here instead and
+ * shown to a person, who decides.
+ *
+ * `routines_checked_at` is the last moment a scheduler was alive for this
+ * workspace. Durable, so "since when" survives a crash as well as a quit.
+ */
+const V17 = `
+CREATE TABLE routine_miss (
+  id           TEXT PRIMARY KEY,
+  routine_id   TEXT NOT NULL REFERENCES routine(id) ON DELETE CASCADE,
+  occurrences  INTEGER NOT NULL,
+  first_at     TEXT NOT NULL,
+  last_at      TEXT NOT NULL,
+  detected_at  TEXT NOT NULL,
+  resolved_at  TEXT,
+  resolution   TEXT
+);
+CREATE INDEX routine_miss_open_idx ON routine_miss(routine_id, resolved_at);
+ALTER TABLE workspace ADD COLUMN routines_checked_at TEXT;
+`;
+
+/**
+ * V18 -- a tool result that looked like an instruction override.
+ *
+ * JSON array of `{ rule, excerpt }` from `scanForInjection`, or null. Stored on
+ * the row rather than recomputed on display, so the badge is what the scan
+ * said when the result arrived -- the same text the model read.
+ */
+const V18 = `
+ALTER TABLE tool_call ADD COLUMN injection_json TEXT;
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -691,6 +739,27 @@ export const MIGRATIONS: Migration[] = [
     name: 'connector_check',
     up: (db) => {
       db.exec(V15);
+    },
+  },
+  {
+    version: 16,
+    name: 'memory_budget',
+    up: (db) => {
+      db.exec(V16);
+    },
+  },
+  {
+    version: 17,
+    name: 'routine_miss',
+    up: (db) => {
+      db.exec(V17);
+    },
+  },
+  {
+    version: 18,
+    name: 'tool_call_injection',
+    up: (db) => {
+      db.exec(V18);
     },
   },
 ];

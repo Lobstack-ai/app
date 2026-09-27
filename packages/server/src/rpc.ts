@@ -1,5 +1,9 @@
 import {
   ErrorCodes,
+  MAX_MEMORY_BUDGET_CHARS,
+  MIN_MEMORY_BUDGET_CHARS,
+  composeMemorySections,
+  fitMemory,
   newId,
   PROTOCOL_VERSION,
   ProtocolError,
@@ -212,6 +216,7 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
     connectors: store.connectors.list(),
     skills: store.skills.list(),
     routines: store.routines.list(),
+    missedRoutines: store.routineMisses.listOpen(),
     auth,
     models,
     engine: runtime.engine,
@@ -1015,6 +1020,11 @@ export const handlers: HandlerMap = {
   },
 
   'routine.run': (p, deps) => deps.scheduler.run(p.routineId, { unattended: false }),
+  'routine.catchUp': (p, deps) => deps.scheduler.catchUp(p.missId),
+  'routine.dismissMissed': (p, deps) => {
+    deps.scheduler.dismissMissed(p.missId);
+    return { ok: true as const };
+  },
 
   'routine.remove': (p, deps) => {
     deps.store.routines.remove(p.routineId);
@@ -1054,6 +1064,18 @@ export const handlers: HandlerMap = {
         throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That name is too long for a workspace.');
       }
     }
+    if (patch.memoryBudgetChars !== undefined) {
+      // A budget of zero would silently cut every note from every prompt, and
+      // an enormous one is the unbounded prompt this setting exists to stop.
+      const n = Math.floor(Number(patch.memoryBudgetChars));
+      if (!Number.isFinite(n) || n < MIN_MEMORY_BUDGET_CHARS || n > MAX_MEMORY_BUDGET_CHARS) {
+        throw new ProtocolError(
+          ErrorCodes.BAD_REQUEST,
+          `The memory budget must be between ${MIN_MEMORY_BUDGET_CHARS} and ${MAX_MEMORY_BUDGET_CHARS} characters.`,
+        );
+      }
+      patch.memoryBudgetChars = n;
+    }
     const workspace = deps.store.workspace.update(patch);
     if (patch.name !== undefined && deps.workspaces) {
       deps.workspaces.registry.rename(deps.workspaces.activeId, workspace.name);
@@ -1063,6 +1085,19 @@ export const handlers: HandlerMap = {
       });
     }
     return workspace;
+  },
+
+  'bot.memoryPreview': (p, deps) => {
+    const bot = deps.store.bots.require(p.botId);
+    const workspace = deps.store.workspace.get();
+    const fitted = fitMemory(bot.profileMd, workspace.knowledgeMd, workspace.memoryBudgetChars);
+    return {
+      text: composeMemorySections({ bot, workspace }).join('\n\n'),
+      budgetChars: fitted.budgetChars,
+      totalChars: fitted.totalChars,
+      keptChars: fitted.keptChars,
+      omitted: fitted.omitted,
+    };
   },
 
   'workspace.list': (_p, deps) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dropNote, readNotes } from './notes.js';
+import { dropNote, readNotes, togglePin } from './notes.js';
 
 describe('reading a bot’s notes as lines', () => {
   it('takes the bullet off what remember wrote', () => {
@@ -45,5 +45,19 @@ describe('forgetting one note', () => {
   it('ignores an index that is no longer there', () => {
     expect(dropNote('- a', 9)).toBe('- a');
     expect(dropNote('- a', -1)).toBe('- a');
+  });
+});
+
+describe('pinning a note', () => {
+  it('adds and removes the [pin] marker after the bullet, and reads it back', () => {
+    const md = '- prefers metric units\n- ships on Thursdays';
+    const pinned = togglePin(md, 1);
+    expect(pinned).toBe('- prefers metric units\n- [pin] ships on Thursdays');
+    expect(readNotes(pinned)[1]).toEqual({ line: 1, text: 'ships on Thursdays', pinned: true });
+    expect(togglePin(pinned, 1)).toBe(md);
+  });
+
+  it('gives a bare line a bullet when pinning it', () => {
+    expect(togglePin('Only on Tuesdays.', 0)).toBe('- [pin] Only on Tuesdays.');
   });
 });

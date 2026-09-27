@@ -6,6 +6,7 @@ import { ThreadView } from './components/Thread.js';
 import { Drawer } from './components/Drawer.js';
 import { Toasts } from './components/Toasts.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
+import { MissedRoutines } from './components/MissedRoutines.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { Menu } from './components/Icon.js';
 import { ApprovalInbox } from './views/ApprovalInbox.js';
@@ -271,6 +272,7 @@ export function App(): JSX.Element {
         <Drawer />
         <Toasts />
         <UpdateBanner />
+        <MissedRoutines />
         <CommandPalette />
       </main>
     </div>

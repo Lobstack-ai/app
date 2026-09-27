@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterAll, describe, expect, it } from 'vitest';
-import { DEFAULT_MODEL_POLICY, nowIso } from '@harness/core';
+import { DEFAULT_MEMORY_BUDGET_CHARS, DEFAULT_MODEL_POLICY, nowIso } from '@harness/core';
 import { applyPragmas, currentVersion, migrate, MIGRATIONS } from './schema.js';
 import { makeBotRepo } from './repos/bots.js';
 import { toBot, toChannel, toRoutine } from './rows.js';
@@ -770,6 +770,7 @@ describe('patch updates round-trip every field the type admits', () => {
     const patch: Required<Parameters<Store['workspace']['update']>[0]> = {
       name: 'Renamed Workspace',
       knowledgeMd: '# Facts\n\nWe refund within 30 days.',
+      memoryBudgetChars: 12_000,
     };
 
     const returned = store.workspace.update(patch);
@@ -786,6 +787,15 @@ describe('patch updates round-trip every field the type admits', () => {
 
     // A partial patch leaves the other field alone.
     expect(store.workspace.update({ name: 'Third Name' }).knowledgeMd).toBe(patch.knowledgeMd);
+    store.close();
+  });
+
+  /* The column default and core's constant are the same number written twice;
+     a fresh workspace must read as the default, not as zero, or every note is
+     cut on the first turn after upgrading. */
+  it('gives a fresh workspace the default memory budget', () => {
+    const store = freshStore();
+    expect(store.workspace.get().memoryBudgetChars).toBe(DEFAULT_MEMORY_BUDGET_CHARS);
     store.close();
   });
 });

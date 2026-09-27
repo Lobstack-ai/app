@@ -49,6 +49,8 @@ import {
   describeError,
   freshState,
   kindFor,
+  localToolOutput,
+  remoteToolOutput,
   callFingerprint,
   targetForCall,
   parseState,
@@ -742,7 +744,9 @@ class ByokSession implements RuntimeSession {
       // The pool never throws: a connector failing mid-turn is a result the
       // model can read and route around, not the end of the conversation.
       const { ok, text, images } = await this.mcp.call(name, parsed);
-      this.pushToolResult(call, text);
+      // Marked as data before the model sees it; the transcript and the
+      // `tool_end` below keep the raw text.
+      this.pushToolResult(call, remoteToolOutput(remote.server, remote.tool, text));
       /*
        * Collected, NOT pushed here. A user message between two parallel tool
        * results leaves a `tool_call_id` unanswered, which is a 400 on both
@@ -787,8 +791,7 @@ class ByokSession implements RuntimeSession {
 
     try {
       const out = await local.handler(parsed);
-      const text = typeof out === 'string' ? out : JSON.stringify(out ?? null);
-      this.pushToolResult(call, text);
+      this.pushToolResult(call, localToolOutput(local.name, out));
       this.emit({ type: 'tool_end', toolCallId: call.id, ok: true, result: out });
     } catch (err) {
       const msg = describeError(err);
@@ -869,7 +872,7 @@ class ByokSession implements RuntimeSession {
     } else {
       try {
         const out = await spec.handler(parsed);
-        this.pushToolResult(p.call, typeof out === 'string' ? out : JSON.stringify(out ?? null));
+        this.pushToolResult(p.call, localToolOutput(spec.name, out));
         this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: true, result: out });
       } catch (err) {
         this.pushToolResult(p.call, `Error: ${describeError(err)}`);

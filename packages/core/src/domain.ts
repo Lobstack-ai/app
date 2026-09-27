@@ -21,6 +21,11 @@ export interface Workspace {
   name: string;
   /** Free-form facts every bot in the workspace can read. Markdown. */
   knowledgeMd: string;
+  /**
+   * The most memory -- a bot's notes plus this workspace's knowledge -- one
+   * system prompt may carry, in characters. See `fitMemory` in prompt.ts.
+   */
+  memoryBudgetChars: number;
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }
@@ -490,6 +495,12 @@ export interface ToolCall {
   resultJson: string | null;
   isReadOnly: boolean;
   ok: boolean | null;
+  /**
+   * Text in the result that resembles an instruction override, from
+   * `scanForInjection`. A signal for the person reading the run -- it does not
+   * block anything. Null when nothing matched or the call has not finished.
+   */
+  injection: Array<{ rule: string; excerpt: string }> | null;
   createdAt: IsoDate;
 }
 
@@ -641,6 +652,33 @@ export interface Routine {
   nextRunAt: IsoDate | null;
   createdAt: IsoDate;
 }
+
+/**
+ * Scheduled times a routine did not run because the app was not running.
+ *
+ * Recorded, never acted on: the scheduler does not catch up on its own,
+ * because a burst of unattended runs on launch is exactly what the approval
+ * model is built to prevent. A person sees these and decides -- run it now,
+ * through the normal attended path, or dismiss.
+ *
+ * One open record per routine; a second detection before it is resolved
+ * widens this one rather than adding another.
+ */
+export interface RoutineMiss {
+  id: Id;
+  routineId: Id;
+  /** How many scheduled times were missed. Capped; see MISSED_COUNT_CAP. */
+  occurrences: number;
+  /** The first and last scheduled time missed. */
+  firstAt: IsoDate;
+  lastAt: IsoDate;
+  detectedAt: IsoDate;
+  resolvedAt: IsoDate | null;
+  resolution: 'dismissed' | 'caught_up' | null;
+}
+
+/** Counting stops here: a `* * * * *` routine closed for a month is 43,200. */
+export const MISSED_COUNT_CAP = 10_000;
 
 /* ------------------------------------------------------------------ */
 /* Artifacts                                                           */

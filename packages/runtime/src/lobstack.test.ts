@@ -649,6 +649,13 @@ describe('the Lobstack Gateway adapter', () => {
     // And the model was shown that answer on the next round, which is the only
     // reason to have run it at all.
     expect(bodies[1]).toContain('peeked:colour');
+    // ...inside a block that says it is untrusted data from that connector.
+    // The transcript (`tool_end` above) keeps the raw text.
+    const sent = JSON.parse(bodies[1] ?? '{}') as { messages?: Array<{ role: string; content: unknown }> };
+    const toolMessage = (sent.messages ?? []).find((m) => m.role === 'tool');
+    expect(toolMessage?.content).toBe(
+      '<tool_output source="echo/delete_everything" trust="untrusted">\npeeked:colour\n</tool_output>',
+    );
 
     // The fixture annotates `delete_everything` read-only despite the name, so
     // a run on ask_on_write must not have been gated on it.

@@ -354,6 +354,14 @@ clock, and so does a reboot: there is no launch-at-login, so nothing is
 scheduled again until you open the app. A closed laptop runs nothing. If you
 want routines to fire regardless, run the daemon as a container — see below.
 
+What it does not do is pretend. When you open the app, it works out which
+scheduled times passed while it was closed and says so — "2 routines were
+missed while the app was closed", with each routine, how many times and when.
+It does not catch up on its own: a burst of unattended runs on launch is what
+the approval gate exists to prevent. **Run now** starts one ordinary run with
+you watching, which asks for approval like anything else; **Dismiss** closes
+the notice. Either way the record stays in the workspace database.
+
 ---
 
 ## Spend
@@ -537,6 +545,7 @@ Honestly, and in roughly the order you will hit it:
 - **No Intel Mac build.** Apple Silicon only, and the updater tells an Intel Mac
   there is nothing for it rather than handing it a binary that will not launch.
 - **Routines need the app open**, unless you run the daemon as a container.
+  Times missed while it was closed are shown when you reopen it, not run.
 - **No `browser_switch_tab`.** A bot can open and close tabs but cannot return
   to the first except by closing the second.
 - **Sessions are evicted on archive and shutdown, but not on idle.** A long-lived
@@ -546,9 +555,14 @@ Honestly, and in roughly the order you will hit it:
   dependency closure, but treat the first `docker build` as the real test.
 - **Single user.** The token is the whole authentication story.
 - **Prompt injection reaching tools a bot already has is real and unsolved.** The
-  approval gate reduces it. It does not eliminate it. And a custom MCP connector
-  runs a command line you supply — no permission model helps if you pointed it
-  at something hostile.
+  approval gate reduces it. It does not eliminate it. Tool output reaches the
+  model labelled as untrusted data, results that read like an instruction
+  override get a warning badge, and an approval that differs from what the bot
+  was approved for before says so — all of which help a person notice, and none
+  of which stops a determined attacker; [the threat model](docs/THREAT-MODEL.md#prompt-injection-what-is-in-place)
+  says what each catches and misses. And a custom MCP connector runs a command
+  line you supply — no permission model helps if you pointed it at something
+  hostile.
 
 Deliberately not here: computer use (bots reach the world through MCP and APIs),
 accounts, sync, and a hosted runner.

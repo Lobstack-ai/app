@@ -22,7 +22,7 @@ import {
 } from '../lib/cron.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
 import { botPatch } from '../lib/botPatch.js';
-import { dropNote, readNotes } from '../lib/notes.js';
+import { dropNote, readNotes, togglePin } from '../lib/notes.js';
 import { readConnector } from '../lib/connector.js';
 import { APPROVAL_POLICIES } from '../lib/policy.js';
 import { Confirm } from './Menu.js';
@@ -100,8 +100,21 @@ function Notes({
       ) : (
         <ul className="notes">
           {notes.map((n) => (
-            <li key={n.line} className="note">
+            <li key={n.line} className={`note${n.pinned ? ' note--pinned' : ''}`}>
               <span className="note__text">{n.text}</span>
+              <button
+                type="button"
+                className="note__pin"
+                aria-pressed={n.pinned}
+                title={
+                  n.pinned
+                    ? 'Pinned: always sent, whatever the memory budget cuts. Click to unpin.'
+                    : 'Pin: always send this, whatever the memory budget cuts.'
+                }
+                onClick={() => onChange(togglePin(value, n.line))}
+              >
+                {n.pinned ? 'Pinned' : 'Pin'}
+              </button>
               <button
                 type="button"
                 className="note__drop"
@@ -126,6 +139,58 @@ function Notes({
           : `${notes.length} ${notes.length === 1 ? 'line' : 'lines'}, read as standing instructions on every turn. Removing one takes effect when you save, and the bot is not told that it forgot.`}
       </p>
     </>
+  );
+}
+
+/**
+ * "What memory would be sent right now", exactly.
+ *
+ * The same product rule as the approval card showing the exact call: a bot's
+ * notes and the workspace's knowledge are trimmed to a budget before every
+ * turn, and the person should be able to see the result rather than infer it.
+ * The daemon renders it with the function that builds the real prompt.
+ */
+function MemoryPreview({ botId }: { botId: Id }): JSX.Element {
+  const actions = useActions();
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof actions.memoryPreview>>>(null);
+  const [loading, setLoading] = useState(false);
+
+  const load = async (): Promise<void> => {
+    setLoading(true);
+    setPreview(await actions.memoryPreview(botId));
+    setLoading(false);
+  };
+
+  return (
+    <div className="memory-preview">
+      <div className="row-gap">
+        <button
+          type="button"
+          className="btn"
+          disabled={loading}
+          onClick={() => (preview ? setPreview(null) : void load())}
+        >
+          {loading ? <Spinner /> : null}
+          {preview ? 'Hide what is sent' : 'Show what would be sent'}
+        </button>
+      </div>
+      {preview ? (
+        <>
+          <p className="hint">
+            {preview.omitted.notes > 0
+              ? `Trimmed to fit: ${preview.omitted.notes} ${preview.omitted.notes === 1 ? 'note' : 'notes'} (${preview.omitted.chars.toLocaleString()} characters) left out. ` +
+                `${preview.keptChars.toLocaleString()} of ${preview.totalChars.toLocaleString()} characters sent; the budget is ${preview.budgetChars.toLocaleString()}. Pinned notes are always kept.`
+              : `All of it: ${preview.totalChars.toLocaleString()} characters, within the ${preview.budgetChars.toLocaleString()}-character budget.`}{' '}
+            This is what is saved; unsaved edits are not in it.
+          </p>
+          {preview.text ? (
+            <pre className="memory-preview__text">{preview.text}</pre>
+          ) : (
+            <p className="hint">No memory is sent: there are no notes and no workspace knowledge.</p>
+          )}
+        </>
+      ) : null}
+    </div>
   );
 }
 
@@ -278,6 +343,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: 'budget' }): JSX.Element 
 
         <h4 className="sub-title">What it has learned</h4>
         <Notes value={draft.profileMd} onChange={(profileMd) => patch({ profileMd })} />
+        <MemoryPreview botId={bot.id} />
       </Section>
 
       <Section title="Approvals">

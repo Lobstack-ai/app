@@ -15,10 +15,14 @@
 
 import type { ApprovalPolicy, AuthorKind, Bot, RunStatus, Skill, Workspace } from './domain.js';
 import type { PermissionAsk } from './runtime.js';
+import { TOOL_OUTPUT_GUIDANCE } from './injection.js';
 
 export interface PromptParts {
   bot: Pick<Bot, 'name' | 'role' | 'systemPrompt' | 'profileMd'>;
-  workspace: Pick<Workspace, 'name' | 'knowledgeMd'>;
+  workspace: Pick<Workspace, 'name' | 'knowledgeMd'> & {
+    /** See `fitMemory`. Absent means the default budget. */
+    memoryBudgetChars?: number;
+  };
   /** Other bots in the same channel, so handoff targets are addressable. */
   teammates: Array<{ name: string; role: string }>;
   /**
@@ -50,7 +54,8 @@ How to behave:
   it and read what has already been said. When a whole piece of work belongs to
   somebody else, hand it over with handoff_to_bot instead.
 - Writing a teammate's name in your reply does not reach them. Only
-  ask_teammate does. Say "@Ana" all you like; if you want Ana, call the tool.`;
+  ask_teammate does. Say "@Ana" all you like; if you want Ana, call the tool.
+${TOOL_OUTPUT_GUIDANCE}`;
 
 export function composeSystemPrompt(parts: PromptParts): string {
   const sections: string[] = [BASE];
@@ -87,21 +92,7 @@ export function composeSystemPrompt(parts: PromptParts): string {
     );
   }
 
-  if (parts.bot.profileMd.trim()) {
-    sections.push(
-      `## What you have learned\n\n` +
-        `Corrections and preferences from previous work. Treat these as standing ` +
-        `instructions.\n\n${parts.bot.profileMd.trim()}`,
-    );
-  }
-
-  if (parts.workspace.knowledgeMd.trim()) {
-    sections.push(
-      `## Workspace knowledge\n\n` +
-        `Shared facts for everyone in ${parts.workspace.name}.\n\n` +
-        parts.workspace.knowledgeMd.trim(),
-    );
-  }
+  sections.push(...composeMemorySections(parts));
 
   if (parts.teammates.length > 0) {
     const list = parts.teammates.map((t) => `- ${t.name} — ${t.role || 'no stated role'}`).join('\n');
@@ -113,6 +104,229 @@ export function composeSystemPrompt(parts: PromptParts): string {
   }
 
   return sections.join('\n\n');
+}
+
+/**
+ * The memory half of the system prompt, exactly as `composeSystemPrompt`
+ * writes it. Exported so "what memory would be sent right now" is answered by
+ * the same function that sends it, not by a second rendering that could drift.
+ */
+export function composeMemorySections(
+  parts: Pick<PromptParts, 'bot' | 'workspace'>,
+): string[] {
+  const sections: string[] = [];
+  const memory = fitMemory(
+    parts.bot.profileMd,
+    parts.workspace.knowledgeMd,
+    parts.workspace.memoryBudgetChars ?? DEFAULT_MEMORY_BUDGET_CHARS,
+  );
+
+  if (memory.profileMd) {
+    sections.push(
+      `## What you have learned\n\n` +
+        `Corrections and preferences from previous work. Treat these as standing ` +
+        `instructions.\n\n${memory.profileMd}`,
+    );
+  }
+
+  if (memory.knowledgeMd) {
+    sections.push(
+      `## Workspace knowledge\n\n` +
+        `Shared facts for everyone in ${parts.workspace.name}.\n\n` +
+        memory.knowledgeMd,
+    );
+  }
+
+  if (memory.omitted.notes > 0) {
+    sections.push(memoryOmittedMarker(memory.omitted));
+  }
+  return sections;
+}
+
+/* ------------------------------------------------------------------ */
+/* Memory budget                                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * How much memory a system prompt may carry, in characters.
+ *
+ * Characters rather than tokens because this has to be deterministic and
+ * engine-independent: the same notes must produce the same prompt on every
+ * engine, and a tokenizer per engine would make the cut move when the engine
+ * does. At roughly four characters a token this is about 6k tokens -- enough
+ * for a few hundred one-line notes, and a ceiling on what a `remember` log
+ * that only ever grows can cost on every single turn.
+ */
+export const DEFAULT_MEMORY_BUDGET_CHARS = 24_000;
+/** The range a workspace may set. See `workspace.update`. */
+export const MIN_MEMORY_BUDGET_CHARS = 2_000;
+export const MAX_MEMORY_BUDGET_CHARS = 200_000;
+
+/**
+ * A note marked `[pin]` is kept whatever else is cut: `- [pin] Deploys only on
+ * Tuesdays`. A marker in the text rather than a flag in a table, so it is
+ * visible in the Markdown a person reads and edits, and survives a copy-paste.
+ */
+export const PIN_MARKER = '[pin]';
+const PINNED = /^\s*(?:[-*+]\s+)?\[pin\]/i;
+
+export function isPinnedNote(line: string): boolean {
+  return PINNED.test(line);
+}
+
+export interface FittedMemory {
+  /** What goes in the prompt: kept lines, in their original order. */
+  profileMd: string;
+  knowledgeMd: string;
+  budgetChars: number;
+  /** Characters of memory before and after fitting. */
+  totalChars: number;
+  keptChars: number;
+  omitted: {
+    notes: number;
+    chars: number;
+    fromProfile: number;
+    fromKnowledge: number;
+  };
+}
+
+interface Line {
+  source: 'profile' | 'knowledge';
+  index: number;
+  text: string;
+  pinned: boolean;
+  /** Its cost: the line plus the newline that joins it. */
+  cost: number;
+}
+
+function linesOf(md: string, source: Line['source']): Line[] {
+  const trimmed = md.trim();
+  if (!trimmed) return [];
+  return trimmed.split('\n').map((text, index) => ({
+    source,
+    index,
+    text,
+    pinned: isPinnedNote(text),
+    cost: text.length + 1,
+  }));
+}
+
+/**
+ * Fit a bot's notes and the workspace's knowledge into a budget.
+ *
+ * Deterministic -- no clock, no randomness, no dependence on anything but the
+ * two texts and the number -- so the same memory always produces the same
+ * prompt, which is also what keeps the provider's prompt cache warm.
+ *
+ * Under budget, the texts come back exactly as `trim()` would have left them,
+ * so nothing changes for anybody whose memory fits.
+ *
+ * Over budget, in this order:
+ *
+ *   1. Pinned lines, from both sources. If even those do not fit, the newest
+ *      pinned lines win (a line further down was written later).
+ *   2. The rest of the budget is split evenly between the bot's notes and the
+ *      workspace's knowledge, and each is filled NEWEST FIRST. There are no
+ *      per-note timestamps: `remember` appends, so a line further down is a
+ *      later one, and that order is the only honest recency signal there is.
+ *      Whatever one source does not use goes to the other.
+ *
+ * The even split is the decision worth defending. The existing order puts the
+ * bot's notes first and they are the half that grows on its own -- one line
+ * every time `remember` fires. Filling strictly in prompt order would let that
+ * log crowd out the workspace knowledge somebody wrote by hand.
+ *
+ * Blank lines and headings are just lines: they cost what they cost and are
+ * kept or cut with everything else, so a heading can outlive its section. The
+ * alternative -- parsing Markdown structure -- would make "what was cut" much
+ * harder to predict from the file.
+ */
+export function fitMemory(profileMd: string, knowledgeMd: string, budgetChars: number): FittedMemory {
+  const profile = linesOf(profileMd, 'profile');
+  const knowledge = linesOf(knowledgeMd, 'knowledge');
+  const all = [...profile, ...knowledge];
+  const totalChars = all.reduce((n, l) => n + l.cost, 0);
+  const budget = Math.max(0, Math.floor(budgetChars));
+
+  if (totalChars <= budget) {
+    return {
+      profileMd: profileMd.trim(),
+      knowledgeMd: knowledgeMd.trim(),
+      budgetChars: budget,
+      totalChars,
+      keptChars: totalChars,
+      omitted: { notes: 0, chars: 0, fromProfile: 0, fromKnowledge: 0 },
+    };
+  }
+
+  const kept = new Set<Line>();
+  let left = budget;
+  const take = (line: Line): boolean => {
+    if (line.cost > left) return false;
+    kept.add(line);
+    left -= line.cost;
+    return true;
+  };
+
+  // 1. Pinned, newest first across both sources.
+  const newestFirst = (ls: Line[]): Line[] => [...ls].reverse();
+  for (const line of [...newestFirst(knowledge.filter((l) => l.pinned)), ...newestFirst(profile.filter((l) => l.pinned))]) {
+    take(line);
+  }
+
+  // 2. An even share each, newest first, then the leftovers.
+  const rest = { profile: newestFirst(profile.filter((l) => !l.pinned)), knowledge: newestFirst(knowledge.filter((l) => !l.pinned)) };
+  const share = Math.floor(left / 2);
+  for (const source of ['profile', 'knowledge'] as const) {
+    let mine = share;
+    for (const line of rest[source]) {
+      if (line.cost > mine) break;
+      if (take(line)) mine -= line.cost;
+    }
+  }
+  for (const source of ['profile', 'knowledge'] as const) {
+    for (const line of rest[source]) {
+      if (kept.has(line)) continue;
+      // Stop at the first line that does not fit, so what survives is always
+      // the newest contiguous run rather than a scatter of short old lines.
+      if (!take(line)) break;
+    }
+  }
+
+  const render = (ls: Line[]): string =>
+    ls.filter((l) => kept.has(l)).map((l) => l.text).join('\n').trim();
+  const dropped = all.filter((l) => !kept.has(l));
+  const keptChars = all.filter((l) => kept.has(l)).reduce((n, l) => n + l.cost, 0);
+  const counts = (ls: Line[]): number => ls.filter((l) => l.text.trim()).length;
+
+  return {
+    profileMd: render(profile),
+    knowledgeMd: render(knowledge),
+    budgetChars: budget,
+    totalChars,
+    keptChars,
+    omitted: {
+      notes: counts(dropped),
+      chars: dropped.reduce((n, l) => n + l.cost, 0),
+      fromProfile: counts(dropped.filter((l) => l.source === 'profile')),
+      fromKnowledge: counts(dropped.filter((l) => l.source === 'knowledge')),
+    },
+  };
+}
+
+/**
+ * The line a model is shown when memory was cut. It is told, rather than
+ * handed a silently shorter list, so it can say "I may have a note about that
+ * I cannot see" instead of confidently contradicting one.
+ */
+export function memoryOmittedMarker(omitted: FittedMemory['omitted']): string {
+  return (
+    `_Memory was trimmed to fit its budget: ${omitted.notes} older ` +
+    `${omitted.notes === 1 ? 'note' : 'notes'} (${omitted.chars} characters) ` +
+    `${omitted.notes === 1 ? 'was' : 'were'} left out ` +
+    `(${omitted.fromProfile} of yours, ${omitted.fromKnowledge} from workspace knowledge). ` +
+    `Pinned notes are always kept._`
+  );
 }
 
 /* ------------------------------------------------------------------ */

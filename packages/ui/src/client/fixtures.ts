@@ -28,7 +28,7 @@ import type {
   Workspace,
 } from '@harness/core';
 import { PROTOCOL_VERSION } from '@harness/core';
-import { MODEL_CATALOG } from '@harness/core';
+import { MODEL_CATALOG, composeMemorySections, fitMemory } from '@harness/core';
 import productConfig from '../../../../product.config.json';
 import {
   RequestError,
@@ -72,6 +72,7 @@ const workspace: Workspace = {
     '- We are on Postgres 16. Migrations are forward-only.',
     '- Never open a pull request straight against `main` -- branch, then PR.',
   ].join('\n'),
+  memoryBudgetChars: 24_000,
   createdAt: iso(120 * DAY),
   updatedAt: iso(3 * DAY),
 };
@@ -1026,6 +1027,7 @@ const toolCalls: ToolCall[] = [];
         resultJson: seed.tool.result === null ? null : JSON.stringify(seed.tool.result),
         isReadOnly: seed.tool.readOnly,
         ok: seed.tool.ok,
+        injection: null,
         createdAt: iso(seed.agoMs),
       });
     }
@@ -1706,6 +1708,19 @@ export class FixtureTransport implements Transport {
           return { ok: true };
         case 'workspace.update':
           return this.#updateWorkspace(p['patch'] as Partial<Workspace>);
+        case 'bot.memoryPreview': {
+          // The same two core functions the daemon uses, so the demo trims
+          // exactly as a real workspace would.
+          const bot = bots.find((b) => b.id === p['botId']) ?? bots[0]!;
+          const fitted = fitMemory(bot.profileMd, workspace.knowledgeMd, workspace.memoryBudgetChars);
+          return {
+            text: composeMemorySections({ bot, workspace }).join('\n\n'),
+            budgetChars: fitted.budgetChars,
+            totalChars: fitted.totalChars,
+            keptChars: fitted.keptChars,
+            omitted: fitted.omitted,
+          };
+        }
         case 'workspace.list':
           return { workspaces: this.#bootstrap().workspaces, activeId: 'default' };
         /*
@@ -1933,6 +1948,7 @@ export class FixtureTransport implements Transport {
       resultJson: JSON.stringify({ bytes: 1842, ok: true }),
       isReadOnly: true,
       ok: true,
+      injection: null,
       createdAt: new Date().toISOString(),
     };
     steps.push(step);

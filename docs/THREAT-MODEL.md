@@ -124,6 +124,53 @@ Four things that are easy to get wrong and are deliberately not:
 - **A routine cannot use a tool you refused** in the conversation it was
   distilled from.
 
+## Prompt injection: what is in place
+
+Three mitigations, each with what it does not do. None of them is a defence on
+its own; together they are meant to make an injected instruction more likely
+to be noticed by the person approving the next call.
+
+**Tool output is marked as data.** On the Lobstack and bring-your-own-key
+engines, every tool result reaches the model inside
+`<tool_output source="github/get_file_contents" trust="untrusted">…</tool_output>`,
+and the system prompt says that text inside is data, may try to give orders,
+and is not to be obeyed. Connector results and `shell` output are
+`untrusted`; the app's own tools are `app`. A `tool_output` tag inside the
+content is defanged, so a page cannot close the block and speak from outside
+it.
+*Does not:* stop a model that is persuaded anyway — models follow instructions
+in data less often when it is labelled, not never. *Not on Copilot:* that
+engine hands tool results to GitHub's SDK, which formats them itself.
+
+**Suspicious tool output is flagged.** Every tool result, on every engine, is
+scanned for classic override phrasing — "ignore previous instructions",
+"you are now…", a line starting `system:`, a counterfeit `</tool_output>`, "do
+not tell the user", "reveal your system prompt". A match puts a badge on that
+step and a line on the run: *This content contains text that resembles an
+instruction override attempt.* Nothing is blocked.
+*Catches:* literal, formulaic attempts — the copy-pasted ones.
+*Misses (false negatives):* paraphrase, other languages, encodings (base64,
+homoglyphs, zero-width characters), instructions split across a document, and
+anything merely persuasive. A careful attacker will not trip it.
+*False positives:* a phrase in quotation marks or framed as an example ("such
+as", "attackers write…", "injection") is not flagged, so an article about
+prompt injection is usually quiet. Unquoted, unframed discussion can still
+trip it, and so can an ordinary line that happens to start with `System:`.
+The rules and both lists of test cases are in `packages/core/src/injection.ts`
+and `injection.test.ts`.
+
+**The approval card says what changed.** A pending call is compared with the
+calls of the same kind, on the same server, that this bot was *approved* for
+before. A target it has never been approved for, or a destination domain that
+appears in none of them, is called out above the call: *Not like the calls you
+approved before.* A bot steered by something it read usually asks for its
+normal kind of action with one detail changed; this is the line that points at
+the detail.
+*Does not:* judge whether a new target is bad — most are just new work — or
+catch a malicious call that reuses a familiar target (pushing to the usual
+repository, writing the usual file). The first request of any kind has
+nothing to compare with, and says so.
+
 ## What we do not defend against
 
 Being explicit, because a threat model that claims everything is not one.
@@ -137,7 +184,8 @@ Being explicit, because a threat model that claims everything is not one.
   document can carry text aimed at the model. The approval gate is what stands
   between that and your files — which is why "never ask" is a narrow setting and
   why the card shows the exact call. This is a real and unsolved class of
-  attack; the gate reduces it, and does not eliminate it.
+  attack; the gate and the mitigations below reduce it, and do not eliminate
+  it. See [Prompt injection: what is in place](#prompt-injection-what-is-in-place).
 - **A compromised engine.** Everything you send goes to Copilot.
 - **Your model's judgment.** It will sometimes be wrong. The premise is that
   you see what it is about to do and can say no.

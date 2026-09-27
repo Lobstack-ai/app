@@ -31,6 +31,7 @@ import { makeStepRepo } from './repos/steps.js';
 import { makeThreadRepo } from './repos/threads.js';
 import { makeToolCallRepo } from './repos/toolCalls.js';
 import { makeWorkspaceRepo } from './repos/workspace.js';
+import { makeRoutineMissRepo } from './repos/routineMisses.js';
 import type { OpenStoreOptions, Store } from './types.js';
 
 /** First instant of the current month, UTC. The billing period everything is measured against. */
@@ -79,6 +80,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const repos = makeRepoRepo(db, workspaceId);
   const skills = makeSkillRepo(db, workspaceId);
   const routines = makeRoutineRepo(db);
+  const routineMisses = makeRoutineMissRepo(db, workspaceId);
   const artifacts = makeArtifactRepo(db);
 
   const latestRunStatus = db.prepare(
@@ -173,6 +175,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     repos,
     skills,
     routines,
+    routineMisses,
     artifacts,
     presence,
     spendSummary,

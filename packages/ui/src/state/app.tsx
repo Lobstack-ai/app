@@ -13,6 +13,7 @@ import type {
   Id,
   Message,
   MethodParams,
+  MethodResults,
   ProviderResult,
   Repo,
   Routine,
@@ -48,6 +49,7 @@ const EVENTS: EventName[] = [
   'presence.updated',
   'connector.updated',
   'routine.updated',
+  'routine.missed',
   'bot.updated',
   'thread.updated',
   'artifact.created',
@@ -742,6 +744,30 @@ export class Actions {
     }
   }
 
+  /** Run a missed routine once, attended. The daemon resolves the miss. */
+  async catchUpRoutine(missId: Id): Promise<boolean> {
+    try {
+      await this.transport.request('routine.catchUp', { missId });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  async dismissMissedRoutine(missId: Id): Promise<boolean> {
+    try {
+      await this.transport.request('routine.dismissMissed', { missId });
+      this.store.set({
+        missedRoutines: this.store.getSnapshot().missedRoutines.filter((m) => m.id !== missId),
+      });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
   async removeRoutine(routineId: Id): Promise<boolean> {
     try {
       await this.transport.request('routine.remove', { routineId });
@@ -1043,7 +1069,22 @@ export class Actions {
    * No toast: settings saves on blur, and a toast for every field you tab out
    * of is noise. The field says "Saved" beside its own label instead.
    */
-  async updateWorkspace(patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd'>>): Promise<boolean> {
+  /**
+   * The memory a bot would be sent on its next turn, verbatim. Reads what is
+   * saved, not an unsaved draft -- the same thing the next run would read.
+   */
+  async memoryPreview(botId: Id): Promise<MethodResults['bot.memoryPreview'] | null> {
+    try {
+      return await this.transport.request('bot.memoryPreview', { botId });
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  async updateWorkspace(
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars'>>,
+  ): Promise<boolean> {
     try {
       const workspace = await this.transport.request('workspace.update', { patch });
       this.store.set({ workspace });

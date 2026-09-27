@@ -34,6 +34,11 @@ import { redact } from './vault.js';
  * watching or clutters a channel with work that should have been delegated.
  */
 
+/**
+ * `runId`, `runMessageId` and `messageDepth` describe the run making the CALL,
+ * and the orchestrator supplies them as getters: one session serves many runs.
+ * Read them inside a handler, never copy them out while building the tools.
+ */
 export interface LocalToolContext {
   store: Store;
   bus: EventBus;

@@ -1,4 +1,4 @@
-import { ProtocolError, ErrorCodes, type Id, type Routine } from '@harness/core';
+import { MISSED_COUNT_CAP, ProtocolError, ErrorCodes, type Id, type Routine, type RoutineMiss } from '@harness/core';
 import type { Store } from '@harness/store';
 import parser from 'cron-parser';
 import type { EventBus } from './bus.js';
@@ -107,6 +107,40 @@ export function assertValidCron(expression: string): void {
   }
 }
 
+/**
+ * Every scheduled time from `fromIso` (inclusive) to `now` (inclusive).
+ *
+ * `fromIso` is a routine's armed `nextRunAt` -- itself a scheduled time -- so
+ * the count starts there. Stops at MISSED_COUNT_CAP rather than walking a
+ * month of `* * * * *` one minute at a time.
+ */
+export function missedTimes(
+  expression: string,
+  fromIso: string,
+  now: Date,
+): { count: number; first: string; last: string } | null {
+  const from = new Date(fromIso);
+  if (Number.isNaN(from.getTime()) || from > now) return null;
+  try {
+    const it = parser.parseExpression(expression, {
+      currentDate: new Date(from.getTime() - 1),
+      endDate: now,
+    });
+    let count = 0;
+    let first: string | null = null;
+    let last: string | null = null;
+    while (count < MISSED_COUNT_CAP && it.hasNext()) {
+      const at = it.next().toISOString();
+      first ??= at;
+      last = at;
+      count += 1;
+    }
+    return first && last ? { count, first, last } : null;
+  } catch {
+    return null;
+  }
+}
+
 export function nextRunAt(expression: string, from = new Date()): string | null {
   try {
     return parser.parseExpression(expression, { currentDate: from }).next().toISOString();
@@ -144,14 +178,16 @@ export class Scheduler {
     private opts: { intervalMs?: number } = {},
   ) {}
 
-  start(): void {
+  start(now = new Date()): void {
     if (this.timer) return;
+    this.detectMissed(now);
     // Arm every routine that lost its next-run time (first boot, or an edit).
     for (const routine of this.store.routines.scheduled()) {
       if (!routine.nextRunAt && routine.scheduleCron) {
         this.arm(routine.id, routine.scheduleCron);
       }
     }
+    this.store.routineMisses.markChecked(now.toISOString());
     const interval = this.opts.intervalMs ?? 60_000;
     this.timer = setInterval(() => void this.tick(), interval);
     // Do not hold the process open on the scheduler alone.
@@ -175,8 +211,86 @@ export class Scheduler {
     return this.timer !== null;
   }
 
+  /**
+   * Record the scheduled times that passed while nothing was running, and
+   * move each routine on to its next future time WITHOUT running it.
+   *
+   * This used to be implicit: `start` left a past `nextRunAt` alone and the
+   * first tick fired it -- once, unattended, whether one run or a week of them
+   * had been missed, and with nothing said. A burst of unattended runs on
+   * launch is exactly what the approval model exists to prevent, and a
+   * silently dropped schedule is exactly what a person needs to know about.
+   * So they are written down (`routine_miss`) and surfaced, and catching up
+   * is a person's decision, run through the attended path (`catchUp`).
+   *
+   * Only at start. A tick that finds a routine a few minutes overdue -- a
+   * laptop that slept with the app open -- still runs it, as before: the app
+   * was running and the person left it to.
+   */
+  detectMissed(now = new Date()): RoutineMiss[] {
+    let found = false;
+    for (const routine of this.store.routines.scheduled()) {
+      if (!routine.nextRunAt || !routine.scheduleCron) continue;
+      if (new Date(routine.nextRunAt) > now) continue;
+      const cron = routine.scheduleCron;
+      const missed = missedTimes(cron, routine.nextRunAt, now);
+      if (!missed) continue;
+      // One transaction: recorded and re-armed together, or neither. A crash
+      // between the two would otherwise either lose the record or, on the next
+      // boot, count the same absence again.
+      const updated = this.store.tx(() => {
+        this.store.routineMisses.record({
+          routineId: routine.id,
+          occurrences: missed.count,
+          firstAt: missed.first,
+          lastAt: missed.last,
+          detectedAt: now.toISOString(),
+          occurrencesAfter: (after) => {
+            const more = missedTimes(cron, new Date(new Date(after).getTime() + 1).toISOString(), now);
+            return more?.count ?? 0;
+          },
+        });
+        return this.store.routines.update(routine.id, { nextRunAt: nextRunAt(cron, now) });
+      });
+      this.bus.emit('routine.updated', { routine: updated });
+      found = true;
+    }
+    if (found) this.bus.emit('routine.missed', { misses: this.store.routineMisses.listOpen() });
+    return this.store.routineMisses.listOpen();
+  }
+
+  /**
+   * Catch up on a missed routine, because a person asked to.
+   *
+   * ONE run, attended: the person pressing the button is watching, so the run
+   * asks for approval like any other they start. It is not a replay of every
+   * missed time -- "you missed seven daily digests" wants one digest now, and
+   * seven back to back would be the burst this whole path exists to avoid.
+   */
+  async catchUp(missId: Id): Promise<{ runId: Id }> {
+    const miss = this.store.routineMisses.get(missId);
+    if (!miss || miss.resolvedAt) {
+      throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That missed routine has already been dealt with.');
+    }
+    const started = await this.run(miss.routineId, {
+      unattended: false,
+      note: `_Started by hand to catch up: missed ${miss.occurrences === 1 ? 'once' : `${miss.occurrences} times`} while the app was closed._`,
+    });
+    this.store.routineMisses.resolve(missId, 'caught_up');
+    this.bus.emit('routine.missed', { misses: this.store.routineMisses.listOpen() });
+    return started;
+  }
+
+  dismissMissed(missId: Id): void {
+    this.store.routineMisses.resolve(missId, 'dismissed');
+    this.bus.emit('routine.missed', { misses: this.store.routineMisses.listOpen() });
+  }
+
   /** Exposed so tests can drive time rather than wait for it. */
   async tick(now = new Date()): Promise<Id[]> {
+    // The heartbeat "detect missed" measures from. Written every tick so a
+    // crash, not only a clean quit, leaves an accurate "last alive".
+    this.store.routineMisses.markChecked(now.toISOString());
     const fired: Id[] = [];
     for (const routine of this.store.routines.scheduled()) {
       if (!routine.nextRunAt || !routine.scheduleCron) continue;
@@ -199,7 +313,10 @@ export class Scheduler {
   }
 
   /** Run a routine now. Used by the scheduler and by the "Run now" button. */
-  async run(routineId: Id, opts: { unattended?: boolean } = {}): Promise<{ runId: Id }> {
+  async run(
+    routineId: Id,
+    opts: { unattended?: boolean; note?: string } = {},
+  ): Promise<{ runId: Id }> {
     const routine = this.store.routines.require(routineId);
     const bot = this.store.bots.require(routine.botId);
     const channel = this.store.channels.dmFor(bot.id, bot.name);
@@ -215,8 +332,8 @@ export class Scheduler {
       threadId: thread.id,
       authorKind: 'system',
       authorId: 'system',
-      bodyMd: `**Routine: ${routine.name}**${
-        opts.unattended ? '\n\n_Started on schedule._' : '\n\n_Started manually._'
+      bodyMd: `**Routine: ${routine.name}**\n\n${
+        opts.note ?? (opts.unattended ? '_Started on schedule._' : '_Started manually._')
       }`,
       // Depth 1, the same as the run it starts -- see `startDepth` below.
       triggerDepth: ROUTINE_START_DEPTH,
