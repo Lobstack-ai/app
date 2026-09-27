@@ -447,6 +447,12 @@ export interface MethodParams {
    * `repo.add`.
    */
   'repo.probe': { remoteUrl: string; token?: string; useConnector?: Id };
+  /**
+   * A Word file of any Markdown -- a bot's reply, a document's source. Built
+   * by the daemon (which has the zip library) and returned as base64, so the
+   * window can save it without the text ever becoming an artifact.
+   */
+  'document.docx': { markdown: string; title?: string; author?: string };
   /** Re-run the clone or fetch. The way out of `error` without deleting anything. */
   'repo.refresh': { repoId: Id };
   'repo.remove': { repoId: Id };
@@ -707,6 +713,7 @@ export interface MethodResults {
 
   'repo.list': Repo[];
   'repo.add': Repo;
+  'document.docx': { name: string; base64: string };
   'repo.probe': {
     reachable: boolean;
     needsAuth: boolean;

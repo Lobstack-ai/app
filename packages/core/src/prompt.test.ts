@@ -379,3 +379,18 @@ describe('fitSkills', () => {
     expect(prompt).toContain('too long to include in full');
   });
 });
+
+describe('documents', () => {
+  /* "No one will use it for work if it can't produce a proper document." The
+     tool exists; this is the instruction that makes a model reach for it. */
+  it('tells every bot to deliver documents as documents, and how to write one', () => {
+    const prompt = composeSystemPrompt({
+      bot: { name: 'Ada', role: '', systemPrompt: '', profileMd: '' },
+      workspace: { name: 'W', knowledgeMd: '' },
+      teammates: [],
+    } as unknown as Parameters<typeof composeSystemPrompt>[0]);
+    expect(prompt).toContain('post_document');
+    expect(prompt).toMatch(/conclusion first/);
+    expect(prompt).toMatch(/tables for/);
+  });
+});

@@ -1325,6 +1325,34 @@ describe('artifacts', () => {
     expect(b[0]!.messageId).toBe(h.store.runs.require(second).messageId);
     expect(h.store.artifacts.listByRun(first).map((x) => x.name)).toEqual(['a.txt']);
   });
+
+  /*
+   * A report, delivered as a report: the page and the Word file, from one call
+   * that needs no shell -- which is what an unattended routine has.
+   */
+  it('post_document delivers a formatted page and a Word file', async () => {
+    const { threadId } = await openThread('Research');
+    const doc = JSON.stringify({ title: 'Q3 review', markdown: '## Findings\n\n1. up\n2. down' });
+    const runId = await sendAndApprove(threadId, `use:post_document ${doc}`);
+    const files = h.store.artifacts.listByRun(runId);
+    expect(files.map((f) => f.name)).toEqual(['q3-review.md', 'q3-review.docx']);
+    expect(files[1]!.mediaType).toBe('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+
+    // The page got a title it did not have, and the Word file is a real zip.
+    const md = readAttachment(h.dir, files[0]!.sha256)!.toString('utf8');
+    expect(md.startsWith('# Q3 review')).toBe(true);
+    const docx = readAttachment(h.dir, files[1]!.sha256)!;
+    expect(docx.subarray(0, 2).toString('latin1')).toBe('PK');
+  });
+
+  it('turns any Markdown into a Word file on request, named for its heading', async () => {
+    const out = await h.call<{ name: string; base64: string }>('document.docx', {
+      markdown: '# Launch plan\n\n- one\n- two',
+    });
+    expect(out.name).toBe('launch-plan.docx');
+    expect(Buffer.from(out.base64, 'base64').subarray(0, 2).toString('latin1')).toBe('PK');
+    await expect(h.call('document.docx', { markdown: '   ' })).rejects.toThrow(/nothing/i);
+  });
 });
 
 describe('a reused session acts for the run it is in', () => {

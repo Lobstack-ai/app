@@ -438,6 +438,18 @@ fn scratch_for(name: &str) -> Result<PathBuf, String> {
 /// Evince, whatever the person has already chosen for that type. It works for
 /// every format, on all three platforms, without this app having to become a
 /// viewer for any of them.
+/// Print the page -- which is how a document becomes a PDF.
+///
+/// `window.print()` from the page does nothing in WKWebView (macOS) and is
+/// unreliable across the embedded engines, so the page asks the shell and the
+/// shell asks the webview. What prints is decided by the page's print
+/// stylesheet: only the document being viewed, not the app around it. The
+/// system dialog that opens has "Save as PDF" on every platform.
+#[tauri::command]
+fn print_page(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.print().map_err(|e| format!("could not open the print dialog: {e}"))
+}
+
 #[tauri::command]
 async fn open_artifact(app: tauri::AppHandle, name: String, data: Vec<u8>) -> Result<(), String> {
     /* `opener`, not `shell().open()`: the latter is deprecated in Tauri 2 and
@@ -1291,7 +1303,8 @@ pub fn run() {
             update_channel,
             stop_daemon_for_update,
             open_artifact,
-            save_artifact
+            save_artifact,
+            print_page
         ])
         .setup(|app| {
             let child = spawn_daemon(app.handle());

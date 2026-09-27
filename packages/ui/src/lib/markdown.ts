@@ -13,6 +13,8 @@
  * ordered lists, links.
  */
 
+import { parseMarkdown, safeHref as safeTarget, type MdAlign, type MdBlock } from '@harness/core';
+
 const SAFE_SCHEME = /^(https?:|mailto:|#|\/)/i;
 
 /** Placeholder wrapper for extracted code spans. Cannot survive escapeHtml. */
@@ -194,213 +196,132 @@ function highlightCode(escaped: string, lang: string): string {
   return out;
 }
 
-interface ListState {
-  ordered: boolean;
-  items: string[];
-  /**
-   * The number the first item carried, so a list that starts at 3 renders as
-   * 3. Without it every `<ol>` restarts at 1, which is how a list split across
-   * a page break silently renumbers itself.
-   */
-  start: number;
-}
-
-const H = /^(#{1,6})\s+(.*)$/;
-const UL = /^\s*[-*+]\s+(.*)$/;
-const OL = /^\s*(\d+)[.)]\s+(.*)$/;
-const FENCE = /^\s*```(\S*)\s*$/;
-const QUOTE = /^\s*&gt;\s?(.*)$/;
-const HR = /^\s*(?:---+|\*\*\*+|___+)\s*$/;
-const TABLE_ROW = /^\s*\|(.+)\|\s*$/;
-const TABLE_RULE = /^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$/;
-
-/** Splits `| a | b |` into `['a', 'b']`, trimming each cell. */
-function splitRow(line: string): string[] {
-  const inner = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-  return inner.split('|').map((c) => c.trim());
-}
-
-/**
- * Does the list carry on after this run of blank lines?
+/*
+ * THE BLOCKS COME FROM CORE.
  *
- * Looks past any number of blank lines for the next line with content, and
- * answers whether it is a marker of the same kind. Same kind matters: a
- * bulleted list under a numbered one is a new list, not a continuation, and
- * merging them would renumber somebody's content.
+ * This file used to decide structure and markup in one pass over escaped
+ * lines. The structure is `parseMarkdown` in core now -- shared with the Word
+ * export, so a document looks the same on screen and in the file -- and this
+ * renders it. The escape-first rule holds at the leaves: every piece of
+ * source text goes through `escapeHtml` before `renderInline` sees it, and no
+ * branch below emits a tag containing anything that was not escaped first.
  */
-function continuesList(lines: string[], from: number, ordered: boolean): boolean {
-  for (let i = from; i < lines.length; i += 1) {
-    const line = lines[i] ?? '';
-    if (line.trim() === '') continue;
-    return ordered ? OL.test(line) : UL.test(line);
+
+/** A hard line break, marked before escaping and swapped for <br> after. */
+const BREAK = String.fromCharCode(1);
+
+function inline(text: string): string {
+  return renderInline(escapeHtml(text)).split(BREAK).join('<br>');
+}
+
+function paragraphText(lines: string[], breaks: boolean[]): string {
+  return lines.map((l, i) => l + (i < lines.length - 1 ? (breaks[i] ? BREAK : ' ') : '')).join('');
+}
+
+const ALIGN_CLASS: Record<string, string> = { left: 'al-left', center: 'al-center', right: 'al-right' };
+
+function cellTag(tag: 'th' | 'td', text: string, align: MdAlign): string {
+  const cls = align ? ` class="${ALIGN_CLASS[align]}"` : '';
+  return `<${tag}${cls}>${inline(text)}</${tag}>`;
+}
+
+/** A block's content where one paragraph renders bare, as in a tight list or a one-line quote. */
+function renderContent(blocks: MdBlock[]): string {
+  const [first, ...rest] = blocks;
+  if (first?.type === 'paragraph') {
+    return inline(paragraphText(first.lines, first.breaks)) + renderBlocks(rest);
   }
-  return false;
+  return renderBlocks(blocks);
+}
+
+function renderBlocks(blocks: MdBlock[]): string {
+  let out = '';
+  for (const b of blocks) {
+    switch (b.type) {
+      case 'heading':
+        out += `<h${b.level}>${inline(b.text)}</h${b.level}>`;
+        break;
+      case 'paragraph':
+        out += `<p>${inline(paragraphText(b.lines, b.breaks))}</p>`;
+        break;
+      case 'hr':
+        out += '<hr>';
+        break;
+      case 'code': {
+        const safeLang = b.lang.replace(/[^a-zA-Z0-9_-]/g, '');
+        const cls = safeLang ? ` class="lang-${safeLang}"` : '';
+        const escaped = escapeHtml(b.text);
+        const code = safeLang ? highlightCode(escaped, safeLang) : escaped;
+        /*
+         * The bar names the language and offers one button: copy. `data-copy`
+         * is read by one delegated listener in Thread.tsx, which takes the
+         * text from the sibling `<code>`'s `textContent` -- so the button
+         * never carries a second, escapable copy of the model's output.
+         */
+        out +=
+          `<div class="code-block"><div class="code-block__bar">` +
+          `<span class="code-block__lang">${safeLang || 'text'}</span>` +
+          `<button type="button" class="code-block__copy" data-copy>Copy</button>` +
+          `</div><pre${cls}><code>${code}</code></pre></div>`;
+        break;
+      }
+      case 'quote':
+        out +=
+          b.blocks.length === 1 && b.blocks[0]!.type === 'paragraph'
+            ? `<blockquote>${renderContent(b.blocks)}</blockquote>`
+            : `<blockquote>${renderBlocks(b.blocks)}</blockquote>`;
+        break;
+      case 'table': {
+        const width = Math.max(b.head.length, ...b.rows.map((r) => r.length));
+        out += '<table><thead><tr>';
+        for (let c = 0; c < width; c += 1) out += cellTag('th', b.head[c] ?? '', b.align[c] ?? null);
+        out += '</tr></thead><tbody>';
+        for (const row of b.rows) {
+          out += '<tr>';
+          for (let c = 0; c < width; c += 1) out += cellTag('td', row[c] ?? '', b.align[c] ?? null);
+          out += '</tr>';
+        }
+        out += '</tbody></table>';
+        break;
+      }
+      case 'list': {
+        const tag = b.ordered ? 'ol' : 'ul';
+        const attr = b.ordered && b.start !== 1 ? ` start="${b.start}"` : '';
+        const task = b.items.some((i) => i.checked !== null);
+        out += `<${tag}${attr}${task ? ' class="tasks"' : ''}>`;
+        for (const item of b.items) {
+          if (item.checked === null) {
+            out += `<li>${renderContent(item.blocks)}</li>`;
+          } else {
+            out +=
+              `<li class="task${item.checked ? ' is-done' : ''}">` +
+              `<span class="task__box" aria-hidden="true"></span>` +
+              `<span class="task__text">${renderContent(item.blocks)}</span></li>`;
+          }
+        }
+        out += `</${tag}>`;
+        break;
+      }
+      case 'image': {
+        /*
+         * A link, not an <img>. The app's CSP loads images only from itself,
+         * so a remote picture would render as a broken icon -- and a model
+         * that can make the window fetch a URL can make it report on the
+         * reader. The alt text and the address are both kept.
+         */
+        const href = safeTarget(b.src);
+        const label = inline(b.alt || 'Image');
+        out += href
+          ? `<p class="md-image"><a href="${escapeHtml(href)}" target="_blank" rel="noreferrer noopener">${label}</a></p>`
+          : `<p class="md-image">${label}</p>`;
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 /** Markdown -> HTML string. The caller may set the result as innerHTML. */
 export function renderMarkdown(source: string): string {
-  const lines = escapeHtml(source ?? '').split('\n');
-  const out: string[] = [];
-  let para: string[] = [];
-  let list: ListState | null = null;
-
-  const flushPara = (): void => {
-    if (para.length === 0) return;
-    out.push(`<p>${renderInline(para.join(' '))}</p>`);
-    para = [];
-  };
-  const flushList = (): void => {
-    if (!list) return;
-    const tag = list.ordered ? 'ol' : 'ul';
-    const attr = list.ordered && list.start !== 1 ? ` start="${list.start}"` : '';
-    out.push(
-      `<${tag}${attr}>${list.items.map((i) => `<li>${renderInline(i)}</li>`).join('')}</${tag}>`,
-    );
-    list = null;
-  };
-  const flushAll = (): void => {
-    flushPara();
-    flushList();
-  };
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i] ?? '';
-
-    const fence = FENCE.exec(line);
-    if (fence) {
-      flushAll();
-      const lang = fence[1] ?? '';
-      const body: string[] = [];
-      i += 1;
-      while (i < lines.length && !FENCE.test(lines[i] ?? '')) {
-        body.push(lines[i] ?? '');
-        i += 1;
-      }
-      const safeLang = lang.replace(/[^a-zA-Z0-9_-]/g, '');
-      const cls = safeLang ? ` class="lang-${safeLang}"` : '';
-      const raw = body.join('\n');
-      const code = safeLang ? highlightCode(raw, safeLang) : raw;
-      /*
-       * The bar names the language and offers one button: copy. Nothing else
-       * belongs on a code block in a chat transcript -- not line numbers a
-       * reader did not ask for, not a run button that would make "paste this
-       * into your terminal" ambiguous with "this thread can execute code."
-       * `data-copy` is read by one delegated listener in Thread.tsx, which
-       * takes the text straight from the sibling `<code>`'s `textContent`
-       * rather than a value stashed on the button -- so the button never
-       * carries a second, escapable copy of the model's output.
-       */
-      out.push(
-        `<div class="code-block"><div class="code-block__bar">` +
-          `<span class="code-block__lang">${safeLang || 'text'}</span>` +
-          `<button type="button" class="code-block__copy" data-copy>Copy</button>` +
-          `</div><pre${cls}><code>${code}</code></pre></div>`,
-      );
-      continue;
-    }
-
-    if (line.trim() === '') {
-      /*
-       * A BLANK LINE DOES NOT NECESSARILY END A LIST.
-       *
-       * This used to call `flushAll()`, and models write spaced lists — a
-       * blank line between every item. So a four-item numbered list closed and
-       * reopened four times, producing four separate <ol> elements of one item
-       * each, and every one of them rendered "1.".
-       *
-       * That is what a bot's answer looked like in the transcript: four
-       * findings, all numbered 1. It reads as the model being unable to count.
-       *
-       * Markdown calls this a loose list and keeps it open. The test is what
-       * comes NEXT: if the following non-blank line continues the same kind of
-       * list, the blank line was spacing; otherwise it was a separator and the
-       * list really is over.
-       */
-      flushPara();
-      if (list && !continuesList(lines, i + 1, list.ordered)) flushList();
-      continue;
-    }
-
-    const heading = H.exec(line);
-    if (heading) {
-      flushAll();
-      const level = (heading[1] ?? '#').length;
-      out.push(`<h${level}>${renderInline(heading[2] ?? '')}</h${level}>`);
-      continue;
-    }
-
-    if (HR.test(line)) {
-      flushAll();
-      out.push('<hr>');
-      continue;
-    }
-
-    /*
-     * A table needs its header row AND the very next line to be the `| --- |`
-     * rule, or it is not a table -- it is prose that happens to contain a pipe,
-     * which a bot's shell output does constantly (`ls -la | grep foo`). Only
-     * committing once both lines are seen is what keeps that from becoming a
-     * one-column table nobody asked for.
-     */
-    const headerRow = TABLE_ROW.exec(line);
-    if (headerRow && TABLE_RULE.test(lines[i + 1] ?? '')) {
-      flushAll();
-      const headCells = splitRow(line);
-      out.push('<table><thead><tr>');
-      for (const cell of headCells) out.push(`<th>${renderInline(cell)}</th>`);
-      out.push('</tr></thead><tbody>');
-      i += 2;
-      while (i < lines.length && TABLE_ROW.test(lines[i] ?? '')) {
-        const cells = splitRow(lines[i] ?? '');
-        out.push('<tr>');
-        for (const cell of cells) out.push(`<td>${renderInline(cell)}</td>`);
-        out.push('</tr>');
-        i += 1;
-      }
-      out.push('</tbody></table>');
-      i -= 1;
-      continue;
-    }
-
-    const quote = QUOTE.exec(line);
-    if (quote) {
-      flushList();
-      const body: string[] = [quote[1] ?? ''];
-      let j = i + 1;
-      while (j < lines.length) {
-        const next = QUOTE.exec(lines[j] ?? '');
-        if (!next) break;
-        body.push(next[1] ?? '');
-        j += 1;
-      }
-      flushPara();
-      out.push(`<blockquote>${renderInline(body.join(' ').trim())}</blockquote>`);
-      i = j - 1;
-      continue;
-    }
-
-    const ul = UL.exec(line);
-    if (ul) {
-      flushPara();
-      if (list && list.ordered) flushList();
-      if (!list) list = { ordered: false, items: [], start: 1 };
-      list.items.push(ul[1] ?? '');
-      continue;
-    }
-
-    const ol = OL.exec(line);
-    if (ol) {
-      flushPara();
-      if (list && !list.ordered) flushList();
-      if (!list) list = { ordered: true, items: [], start: Number(ol[1] ?? 1) || 1 };
-      list.items.push(ol[2] ?? '');
-      continue;
-    }
-
-    flushList();
-    para.push(line.trim());
-  }
-
-  flushAll();
-  return out.join('');
+  return renderBlocks(parseMarkdown((source ?? '').replace(/\u0001/g, '')));
 }

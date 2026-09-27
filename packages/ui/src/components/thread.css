@@ -315,21 +315,104 @@
   margin: 0 0 var(--s-4);
 }
 
+/*
+ * A heading scale you can see. It was flat -- h2 through h6 all 15px, the
+ * same as the body -- so a bot's structured answer read as a wall of bold
+ * sentences. Steps now, smaller than a document's (see `.doc`) because a
+ * reply sits in a conversation, not on a page of its own.
+ */
 .prose h1,
 .prose h2,
 .prose h3,
 .prose h4,
 .prose h5,
 .prose h6 {
-  margin: var(--s-6) 0 var(--s-3);
-  font-size: var(--t-body);
+  margin: var(--s-6) 0 var(--s-2);
   font-weight: var(--w-semi);
-  letter-spacing: -0.008em;
+  letter-spacing: -0.012em;
   line-height: var(--lh-tight);
+  color: var(--text);
 }
 
 .prose h1 {
-  font-size: var(--t-lg);
+  font-size: 21px;
+  letter-spacing: -0.02em;
+}
+
+.prose h2 {
+  font-size: 18px;
+  letter-spacing: -0.016em;
+}
+
+.prose h3 {
+  font-size: 16px;
+}
+
+.prose h4,
+.prose h5,
+.prose h6 {
+  font-size: var(--t-body);
+  color: var(--text-muted);
+}
+
+.prose li > ul,
+.prose li > ol {
+  margin: var(--s-1) 0 0;
+}
+
+.prose li > p {
+  margin: var(--s-2) 0 0;
+}
+
+.prose :is(th, td).al-left {
+  text-align: left;
+}
+
+.prose :is(th, td).al-center {
+  text-align: center;
+}
+
+.prose :is(th, td).al-right {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Task items: a box, ticked or not, instead of `[x]`. */
+.prose ul.tasks {
+  list-style: none;
+  padding-left: 0;
+}
+
+.prose li.task {
+  display: flex;
+  gap: var(--s-2);
+  align-items: baseline;
+}
+
+.prose .task__box {
+  position: relative;
+  top: 2px;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+
+.prose li.task.is-done .task__box {
+  background: var(--accent-key);
+  box-shadow: none;
+}
+
+.prose li.task.is-done .task__text {
+  color: var(--text-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--text-faint);
+}
+
+.prose .md-image a::before {
+  content: '▣ ';
+  color: var(--text-faint);
 }
 
 .prose ul,
@@ -864,4 +947,46 @@
   font-size: var(--t-sm);
   font-variant-numeric: tabular-nums;
   color: var(--text-faint);
+}
+
+/* Keep a structured reply as a document. Quiet until the reply is hovered or focused. */
+.msg__keep {
+  display: flex;
+  gap: var(--s-1);
+  margin-top: var(--s-2);
+  opacity: 0.55;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.msg:hover .msg__keep,
+.msg__keep:focus-within {
+  opacity: 1;
+}
+
+.msg__keep-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-full);
+  background: var(--surface-wash);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.msg__keep-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.msg__keep-btn:disabled {
+  opacity: 0.6;
+}
+
+@media (hover: none) {
+  .msg__keep {
+    opacity: 1;
+  }
 }

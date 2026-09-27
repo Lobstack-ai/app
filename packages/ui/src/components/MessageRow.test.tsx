@@ -271,3 +271,13 @@ describe('a message with files on it', () => {
     expect(render(message({ bodyMd: '' }), [])).toMatch(/Working/);
   });
 });
+
+describe('keeping a reply as a document', () => {
+  it('is offered for structured or long replies, not for a one-liner', async () => {
+    const { worthKeeping } = await import('./MessageRow.js');
+    expect(worthKeeping('Sure, done.')).toBe(false);
+    expect(worthKeeping('## Findings\n\nOne.')).toBe(true);
+    expect(worthKeeping('| a | b |\n|---|---|\n| 1 | 2 |')).toBe(true);
+    expect(worthKeeping('x'.repeat(1300))).toBe(true);
+  });
+});

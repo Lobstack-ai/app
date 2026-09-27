@@ -216,3 +216,62 @@ export function typeLabelFor(mediaType: string, name: string): string {
   const ext = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1]?.toLowerCase();
   return ext ? `.${ext} files` : 'files like this';
 }
+
+/**
+ * Save bytes the window made (not an artifact) under a name the person picks.
+ * Same route as `saveArtifactAs`: the shell's save dialog, or a download in a
+ * browser tab. Returns false when the dialog was cancelled.
+ */
+export async function saveBytesAs(name: string, data: Uint8Array, mediaType: string): Promise<boolean> {
+  const invoke = (await waitForBridge())?.invoke;
+  if (typeof invoke === 'function') {
+    return (await invoke('save_artifact', { name, data: Array.from(data) })) === true;
+  }
+  const url = URL.createObjectURL(new Blob([data as BlobPart], { type: mediaType }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  return true;
+}
+
+/**
+ * Print a rendered document, alone -- the way a document becomes a PDF.
+ *
+ * The HTML goes into a root of its own at the end of <body>, and the print
+ * stylesheet (artifactviewer.css) hides everything else while that root is
+ * there, so the page that prints is the document and not the app around it.
+ * In the desktop shell the shell opens the dialog, because `window.print()`
+ * does nothing in macOS's webview; in a browser tab it is `window.print()`.
+ *
+ * `html` must already be safe: it is what `renderMarkdown` produced.
+ */
+export async function printDocument(html: string, title: string): Promise<void> {
+  document.getElementById('print-root')?.remove();
+  const root = document.createElement('div');
+  root.id = 'print-root';
+  root.className = 'doc prose';
+  root.innerHTML = html;
+  document.body.appendChild(root);
+  document.documentElement.classList.add('is-printing');
+  const previousTitle = document.title;
+  // The title is the default file name in every "Save as PDF" dialog.
+  document.title = title;
+  const cleanup = (): void => {
+    root.remove();
+    document.documentElement.classList.remove('is-printing');
+    document.title = previousTitle;
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+  const invoke = (await waitForBridge())?.invoke;
+  /* Not removed on a timer: some engines open the dialog asynchronously and
+     read the page after this returns. The root is invisible on screen, and
+     the next print replaces it, so leaving it is harmless where `afterprint`
+     never fires. */
+  if (typeof invoke === 'function') await invoke('print_page');
+  else window.print();
+}

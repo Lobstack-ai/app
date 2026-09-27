@@ -5,6 +5,7 @@ import type { EventBus } from './bus.js';
 import type { DispatchOutcome } from './dispatch.js';
 import { grantedToolNames, assertValidCron, nextRunAt } from './routines.js';
 import { mediaTypeFor, readInside } from './artifacts.js';
+import { documentSlug, markdownToDocx } from './docx.js';
 import { redact } from './vault.js';
 
 /**
@@ -301,6 +302,74 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         });
         if (!out.ok) return { ok: false, error: out.error };
         return { ok: true, posted: filename, bytes: out.bytes };
+      },
+    });
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* post_document                                                     */
+  /* ---------------------------------------------------------------- */
+  /*
+   * A deliverable, formatted: the same Markdown as a readable page in the
+   * app and as a styled Word file, in one call.
+   *
+   * WHY A TOOL AND NOT "post_file a .md". A model asked for a report wrote a
+   * few sentences in chat (the prompt told it to) or posted raw Markdown that
+   * opened as source. The .docx is the part people send to a colleague, and
+   * building one needs no shell, no library and no network -- which matters
+   * most for the routines that write reports at 6am with nobody watching,
+   * where every shell call is denied.
+   */
+  if (publishArtifact) {
+    tools.push({
+      name: 'post_document',
+      description:
+        'Deliver a document -- a report, brief, plan, summary, write-up, anything someone will ' +
+        'read properly or send on -- into this conversation, as a formatted page and a Word file. ' +
+        'Write it in Markdown: one # title, a short opening summary, ## sections, tables for ' +
+        'comparisons, numbered lists for steps. Use this instead of a long chat reply whenever the ' +
+        'answer is a deliverable; then say in one or two sentences what it covers.',
+      readOnly: false,
+      kind: 'artifact',
+      targetFor: (args) => `post_document ${asString((args as { title?: unknown } | null)?.title).trim() || 'a document'}`,
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'The document title, e.g. "Q3 competitor review".' },
+          markdown: { type: 'string', description: 'The whole document, in Markdown.' },
+          formats: {
+            type: 'array',
+            items: { type: 'string', enum: ['md', 'docx'] },
+            description: 'Which files to attach. Default both: the page and the Word file.',
+          },
+        },
+        required: ['title', 'markdown'],
+      },
+      handler: async (args) => {
+        const a = (args ?? {}) as { title?: unknown; markdown?: unknown; formats?: unknown };
+        const title = asString(a.title).trim();
+        const markdown = typeof a.markdown === 'string' ? a.markdown : '';
+        if (!title) return { ok: false, error: 'title was empty' };
+        if (!markdown.trim()) return { ok: false, error: 'markdown was empty' };
+        const wanted = Array.isArray(a.formats)
+          ? a.formats.filter((f): f is 'md' | 'docx' => f === 'md' || f === 'docx')
+          : [];
+        const formats = wanted.length ? wanted : (['md', 'docx'] as const);
+        // A document without its own title reads as a fragment; give it one.
+        const body = /^\s*#\s/.test(markdown) ? markdown : `# ${title}\n\n${markdown}`;
+        const slug = documentSlug(title);
+        const posted: string[] = [];
+        for (const format of formats) {
+          const name = `${slug}.${format}`;
+          const data =
+            format === 'md'
+              ? Buffer.from(body, 'utf8')
+              : Buffer.from(markdownToDocx({ markdown: body, title, author: ctx.bot.name }));
+          const out = await publishArtifact({ name, title: format === 'md' ? title : '', mediaType: mediaTypeFor(name), data });
+          if (!out.ok) return { ok: false, error: out.error, posted };
+          posted.push(name);
+        }
+        return { ok: true, posted };
       },
     });
   }

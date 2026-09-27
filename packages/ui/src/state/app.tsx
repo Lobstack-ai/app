@@ -993,6 +993,24 @@ export class Actions {
     }
   }
 
+  /** A Word file of some Markdown, as bytes and a file name. Null (and a toast) on failure. */
+  async wordDocument(markdown: string, title?: string, author?: string): Promise<{ name: string; data: Uint8Array } | null> {
+    try {
+      const out = await this.transport.request('document.docx', {
+        markdown,
+        ...(title ? { title } : {}),
+        ...(author ? { author } : {}),
+      });
+      const bin = atob(out.base64);
+      const data = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) data[i] = bin.charCodeAt(i);
+      return { name: out.name, data };
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
   /** Ask a remote what it is before adding it. Failures come back, not toasted. */
   async probeRepo(
     input: MethodParams['repo.probe'],

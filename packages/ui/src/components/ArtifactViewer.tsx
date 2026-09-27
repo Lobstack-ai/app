@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useActions } from '../state/app.js';
 import {
   artifactText,
   loadAttachmentUrl,
   openArtifactExternally,
   previewKindFor,
+  printDocument,
   saveArtifactAs,
   typeLabelFor,
 } from '../lib/attachmentUrl.js';
 import { formatBytes } from '../lib/format.js';
+import { renderMarkdown } from '../lib/markdown.js';
 import { Cross, Page, Spinner } from './Icon.js';
 import './artifactviewer.css';
 
@@ -59,7 +61,16 @@ export function ArtifactViewer({
   const [text, setText] = useState<string | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [busy, setBusy] = useState<'open' | 'save' | null>(null);
+  const [busy, setBusy] = useState<'open' | 'save' | 'print' | null>(null);
+  /*
+   * A Markdown file is a document, so it is shown as one: typeset, with the
+   * source a click away. It used to open as raw source in a <pre>, which is
+   * what "the formatting is rough" looked like from the outside -- the bot
+   * had written headings and tables, and the app showed the pound signs.
+   */
+  const isDoc = /^text\/markdown\b/i.test(target.mediaType) || /\.md$/i.test(target.name);
+  const [source, setSource] = useState(false);
+  const docHtml = useMemo(() => (isDoc && text !== null ? renderMarkdown(text) : ''), [isDoc, text]);
 
   /* Escape closes it, like every other layer in this app. */
   useEffect(() => {
@@ -171,7 +182,11 @@ export function ArtifactViewer({
                 <Spinner /> Loading…
               </p>
             ) : (
-              <pre className="artv__text">{text}</pre>
+              isDoc && !source ? (
+                <article className="doc prose" dangerouslySetInnerHTML={{ __html: docHtml }} />
+              ) : (
+                <pre className="artv__text">{text}</pre>
+              )
             )
           ) : null}
 
@@ -188,6 +203,47 @@ export function ArtifactViewer({
         </div>
 
         <footer className="artv__foot">
+          {isDoc && text !== null ? (
+            <>
+              <div className="segmented artv__mode" role="radiogroup" aria-label="Show">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!source}
+                  className={`segmented__btn${source ? '' : ' is-on'}`}
+                  onClick={() => setSource(false)}
+                >
+                  Document
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={source}
+                  className={`segmented__btn${source ? ' is-on' : ''}`}
+                  onClick={() => setSource(true)}
+                >
+                  Markdown
+                </button>
+              </div>
+              <span className="artv__spacer" />
+              <button
+                type="button"
+                className="btn"
+                disabled={busy !== null}
+                onClick={() => {
+                  setBusy('print');
+                  void printDocument(docHtml, target.title || target.name.replace(/\.md$/i, ''))
+                    .catch((err: unknown) =>
+                      actions.store.toast('error', err instanceof Error ? err.message : 'Could not print it.'),
+                    )
+                    .finally(() => setBusy(null));
+                }}
+              >
+                {busy === 'print' ? <Spinner /> : null}
+                Save as PDF…
+              </button>
+            </>
+          ) : null}
           <button
             type="button"
             className="btn btn--primary"

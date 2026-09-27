@@ -175,3 +175,79 @@ describe('a list that does not start at one says so', () => {
     expect(html).not.toContain('start=');
   });
 });
+
+/*
+ * What documents need that chat got away without. Each of these rendered
+ * wrong before the parser moved to core: a nested list came out flat, a
+ * second paragraph in a list item ended the list, and alignment in a table
+ * rule was ignored.
+ */
+describe('document structure', () => {
+  it('nests lists by indentation', () => {
+    const html = renderMarkdown('- one\n  - one.a\n  - one.b\n- two');
+    expect(html).toBe('<ul><li>one<ul><li>one.a</li><li>one.b</li></ul></li><li>two</li></ul>');
+  });
+
+  it('nests a numbered list under a bullet', () => {
+    expect(renderMarkdown('- steps\n   1. first\n   2. second')).toBe(
+      '<ul><li>steps<ol><li>first</li><li>second</li></ol></li></ul>',
+    );
+  });
+
+  it('keeps a second paragraph inside its list item', () => {
+    const html = renderMarkdown('1. Title\n\n   More about it.\n\n2. Next');
+    expect(html.match(/<ol/g)?.length).toBe(1);
+    expect(html).toContain('<li>Title<p>More about it.</p></li>');
+  });
+
+  it('aligns table columns from the rule', () => {
+    const html = renderMarkdown('| a | b | c |\n|:--|:-:|--:|\n| 1 | 2 | 3 |');
+    expect(html).toContain('<th class="al-left">a</th><th class="al-center">b</th><th class="al-right">c</th>');
+    expect(html).toContain('<td class="al-right">3</td>');
+  });
+
+  it('pads a short row rather than shifting cells', () => {
+    expect(renderMarkdown('| a | b |\n|---|---|\n| 1 |')).toContain('<tr><td>1</td><td></td></tr>');
+  });
+
+  it('breaks a line where two trailing spaces or a backslash ask', () => {
+    expect(renderMarkdown('one  \ntwo\\\nthree')).toBe('<p>one<br>two<br>three</p>');
+  });
+
+  it('holds several paragraphs and a list inside one quote', () => {
+    expect(renderMarkdown('> first\n>\n> - a\n> - b')).toBe(
+      '<blockquote><p>first</p><ul><li>a</li><li>b</li></ul></blockquote>',
+    );
+  });
+
+  it('renders task items as boxes, not as bracket soup', () => {
+    const html = renderMarkdown('- [x] done\n- [ ] todo');
+    expect(html).toContain('<ul class="tasks">');
+    expect(html).toContain('class="task is-done"');
+    expect(html).not.toContain('[x]');
+  });
+
+  it('shows an image as a link to it, never as a remote <img>', () => {
+    const html = renderMarkdown('![Chart of revenue](https://example.com/c.png)');
+    expect(html).not.toContain('<img');
+    expect(html).toContain('href="https://example.com/c.png"');
+    expect(html).toContain('Chart of revenue');
+    expect(renderMarkdown('![x](javascript:alert(1))')).not.toContain('href');
+  });
+
+  it('escapes model text on every new path', () => {
+    const evil = '<script>alert(1)</script>';
+    for (const src of [
+      `- a\n  - ${evil}`,
+      `| h |\n|:-:|\n| ${evil} |`,
+      `> x\n>\n> ${evil}`,
+      `- [ ] ${evil}`,
+      `![${evil}](https://e.com/a.png)`,
+      `a  \n${evil}`,
+    ]) {
+      const html = renderMarkdown(src);
+      expect(html, src).not.toContain('<script');
+      expect(html, src).toContain('&lt;script&gt;');
+    }
+  });
+});

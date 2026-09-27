@@ -23,6 +23,8 @@ import {
   renderSkillFile,
   slugify,
   avatarProblem,
+  firstHeading,
+  parseMarkdown,
 } from '@harness/core';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -39,6 +41,7 @@ import type { ServerConfig } from './config.js';
 import { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';
 import type { ConnectorManager } from './connectors/manager.js';
 import { git, probeRemote, type RepoManager } from './git.js';
+import { documentSlug, markdownToDocx } from './docx.js';
 import type { Dispatcher } from './dispatch.js';
 import { resolveMentions } from './dispatch.js';
 import type { Orchestrator } from './orchestrator.js';
@@ -857,6 +860,16 @@ export const handlers: HandlerMap = {
       });
 
     return repo;
+  },
+
+  'document.docx': (p) => {
+    const markdown = typeof p.markdown === 'string' ? p.markdown : '';
+    if (!markdown.trim()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'There is nothing to put in the document.');
+    // A reply, not a library: well past any real document and short of a DoS.
+    if (markdown.length > 2_000_000) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That is too long for one document.');
+    const title = p.title?.trim() || firstHeading(parseMarkdown(markdown)) || 'Document';
+    const bytes = markdownToDocx({ markdown, title, ...(p.author ? { author: p.author } : {}) });
+    return { name: `${documentSlug(title)}.docx`, base64: Buffer.from(bytes).toString('base64') };
   },
 
   'repo.probe': async (p, deps) => {

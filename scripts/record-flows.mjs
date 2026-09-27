@@ -479,6 +479,38 @@ async function flowRepository() {
   await shot('invalid', 'Not one repository: said in a sentence, before anything is fetched.');
 }
 
+async function flowDocuments() {
+  await beginFlow(
+    'documents',
+    'Documents',
+    'A bot delivers a report as a typeset page and a Word file; any page prints to PDF.',
+  );
+  await openRail();
+  await page.getByText('Research', { exact: true }).first().click();
+  await settle(700);
+  const doc = JSON.stringify({ title: 'Competitive landscape', markdown: DOC_SAMPLE });
+  await say(`use:post_document ${doc}`);
+  await settle(1800);
+  const approve = page.getByRole('button', { name: /^Approve$/ }).first();
+  if (await approve.count()) {
+    await approve.click();
+    await settle(2200);
+  }
+  await shot('delivered', 'The page and the Word file, posted under the reply.');
+  await page.locator('.msg-art', { hasText: 'competitive-landscape.md' }).first().click();
+  await settle(900);
+  await shot('document', 'Opened as a document: a real type scale, tables that read as tables, and a PDF button.');
+  await page.locator('.artv__body').first().evaluate((el) => el.scrollBy(0, 700));
+  await settle(300);
+  await shot('document-lower', 'Lists that nest and number, a callout quote, task boxes, code.');
+  await page.getByRole('radio', { name: 'Markdown' }).click();
+  await settle(300);
+  await shot('source', 'The source, one click away.');
+  await page.keyboard.press('Escape');
+}
+
+const DOC_SAMPLE = "# Competitive landscape: AI agent workspaces\n\nA one-page brief for the leadership offsite. **Bottom line:** Lob Bot's advantage is that bots do real work on your own machine, with every action approved and priced.\n\n## Who we compete with\n\n| Product | Where it runs | Pricing | Strength |\n|:--|:--|--:|:--|\n| Lob Bot | Your computer | $0 + model cost | Real tools, approvals |\n| Hosted agent A | Their cloud | $30 / seat | Polish |\n| Hosted agent B | Their cloud | $20 / seat | Integrations |\n\n## What we heard from customers\n\n1. **Trust is the purchase decision.** Every buyer asked who sees their data.\n   - Local-first answers this in one sentence.\n   - Approvals make the demo land.\n2. **Setup time kills trials.** Anything over ten minutes loses half.\n\n> \"I don't need another chat window. I need something that finishes the task.\" \u2014 design partner\n\n## Next steps\n\n- [x] Ship document export\n- [ ] Publish the comparison page\n- [ ] Book three reference calls\n\n```bash\npnpm verify && git tag v0.7.0\n```\n\n---\n\nPrepared by Research. Sources: [pricing pages](https://example.com), customer interviews.";
+
 const FLOWS = {
   conversation: flowConversation,
   approvals: flowApprovals,
@@ -488,6 +520,7 @@ const FLOWS = {
   settings: flowSettings,
   bot: flowBot,
   repository: flowRepository,
+  documents: flowDocuments,
 };
 
 /* ------------------------------------------------------------------ */

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Artifact, Attachment, Bot, DispatchRefusal, Id, Message } from '@harness/core';
 import { useActions, useAppState, useArtifacts, useAttachments, useMessage } from '../state/app.js';
+import { firstHeading, parseMarkdown } from '@harness/core';
 import { botById } from '../state/store.js';
 import { formatBytes, formatClock } from '../lib/format.js';
 import { renderMarkdown } from '../lib/markdown.js';
-import { attachmentHref, downloadArtifact, loadAttachmentUrl } from '../lib/attachmentUrl.js';
+import { attachmentHref, downloadArtifact, loadAttachmentUrl, printDocument, saveBytesAs } from '../lib/attachmentUrl.js';
 import { Page, Paperclip } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 import { ArtifactViewer, type ViewerTarget } from './ArtifactViewer.js';
@@ -102,6 +103,9 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
         * report I made" render above the sentence introducing it.
         */}
       {artifacts.length > 0 ? <ArtifactStrip artifacts={artifacts} onView={setViewing} /> : null}
+      {!human && message.bodyMd && worthKeeping(message.bodyMd) ? (
+        <KeepAs markdown={message.bodyMd} html={html} author={bot?.name} />
+      ) : null}
       {/* Owned by the row whose chip was clicked. Only one can be open,
           because only one chip can be clicked. */}
       {viewing ? <ArtifactViewer target={viewing} onClose={() => setViewing(null)} /> : null}
@@ -356,6 +360,71 @@ function ArtifactStrip({
           <span className="msg-art__size">{formatBytes(a.bytes)}</span>
         </button>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Is this reply something a person would keep? A short answer is not; a
+ * structured one -- headings, a table, a long list -- usually is.
+ */
+export function worthKeeping(markdown: string): boolean {
+  if (markdown.length > 1200) return true;
+  return /^#{1,3}\s|^\|.+\|\s*$/m.test(markdown);
+}
+
+/**
+ * Keep a reply as a document: Word or PDF, from the message itself.
+ *
+ * Shown under a structured reply, quietly, because a bot that answered in
+ * chat when it should have written a document has still written one -- the
+ * person should not have to ask again to get it in a form they can send.
+ */
+function KeepAs({ markdown, html, author }: { markdown: string; html: string; author: string | undefined }): JSX.Element {
+  const actions = useActions();
+  const [busy, setBusy] = useState<'word' | 'pdf' | null>(null);
+  const title = firstHeading(parseMarkdown(markdown)) ?? 'Document';
+
+  return (
+    <div className="msg__keep">
+      <button
+        type="button"
+        className="msg__keep-btn"
+        disabled={busy !== null}
+        onClick={() => {
+          setBusy('word');
+          void actions
+            .wordDocument(markdown, title, author)
+            .then((doc) =>
+              doc
+                ? saveBytesAs(
+                    doc.name,
+                    doc.data,
+                    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                  ).then((saved) => {
+                    if (saved) actions.store.toast('info', `Saved ${doc.name}.`);
+                  })
+                : undefined,
+            )
+            .catch((err: unknown) =>
+              actions.store.toast('error', err instanceof Error ? err.message : 'Could not save it.'),
+            )
+            .finally(() => setBusy(null));
+        }}
+      >
+        <Page size={13} /> {busy === 'word' ? 'Saving…' : 'Word'}
+      </button>
+      <button
+        type="button"
+        className="msg__keep-btn"
+        disabled={busy !== null}
+        onClick={() => {
+          setBusy('pdf');
+          void printDocument(html, title).finally(() => setBusy(null));
+        }}
+      >
+        <Page size={13} /> PDF
+      </button>
     </div>
   );
 }
