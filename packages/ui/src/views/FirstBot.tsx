@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { ApprovalPolicy, BotTemplate, ConnectorCatalogEntry, Id } from '@harness/core';
+import type { ApprovalPolicy, BotTemplate, ConnectorCatalogEntry, Id, Skill } from '@harness/core';
 import { BOT_TEMPLATES, BOT_TEMPLATE_GROUPS } from '@harness/core';
 import { BotSigil } from '../components/Sigil.js';
 import { APPROVAL_POLICIES } from '../lib/policy.js';
@@ -47,13 +47,30 @@ const BLANK: Draft = {
   skillIds: [],
 };
 
-const fromTemplate = (t: BotTemplate): Draft => ({
+/**
+ * A template, as a first draft of the form.
+ *
+ * `skills` is the workspace's own list, because a template names the starter
+ * skills it wants by SLUG -- it is static data in `@harness/core` and cannot
+ * know an id that only exists once a particular workspace has the skill. A slug
+ * that matches nothing is skipped: a workspace can have removed a starter skill,
+ * and a template quietly wanting one more than it gets is better than a create
+ * screen that refuses to open.
+ *
+ * This used to be `skillIds: []` unconditionally, which is why four starter
+ * skills shipped in every workspace attached to nothing and a bot whose stated
+ * job was reviewing pull requests had to be told separately that the code-review
+ * skill was relevant to it.
+ */
+export const fromTemplate = (t: BotTemplate, skills: readonly Skill[]): Draft => ({
   from: t,
   name: t.name,
   role: t.role,
   systemPrompt: t.systemPrompt,
   approvalPolicy: t.approvalPolicy,
-  skillIds: [],
+  skillIds: t.skillSlugs
+    .map((slug) => skills.find((s) => s.slug === slug)?.id)
+    .filter((id): id is Id => Boolean(id)),
 });
 
 export function FirstBot(): JSX.Element {
@@ -124,7 +141,7 @@ export function FirstBot(): JSX.Element {
           />
         ) : browsing ? (
           <Catalogue
-            onPick={(t) => setDraft(fromTemplate(t))}
+            onPick={(t) => setDraft(fromTemplate(t, state.skills))}
             onBack={() => setBrowsing(false)}
           />
         ) : (
@@ -226,7 +243,22 @@ export function Catalogue({
               {inGroup.map((t) => (
                 <button key={t.id} type="button" className="suggest" onClick={() => onPick(t)}>
                   <span className="suggest__avatar">
-                    <BotSigil name={t.name} size={26} />
+                    {/*
+                     * Keyed on the TEMPLATE's id, not the bot's.
+                     *
+                     * With no id at all -- which is what this passed -- BotSigil
+                     * renders its neutral placeholder, so all of these cards
+                     * showed the same generic tile and the grid was a wall of
+                     * identical marks. `t.id` is a stable string, `sigilShape`
+                     * is a pure function of one, so each template now has its
+                     * own figure and hue and the grid can be scanned.
+                     *
+                     * It is NOT a preview of the bot's mark, and cannot be: a
+                     * bot's mark comes from the bot's own id so that it survives
+                     * a rename, and that id does not exist until the bot does.
+                     * This identifies the template.
+                     */}
+                    <BotSigil id={t.id} name={t.name} size={26} />
                   </span>
                   <span className="suggest__name">{t.name}</span>
                   <span className="suggest__blurb">{t.blurb}</span>

@@ -6,6 +6,7 @@ import {
   botTemplate,
   botTemplatesInGroup,
 } from './templates.js';
+import { SEED_SKILL_SLUGS } from './skill-templates.js';
 import { composeSystemPrompt } from './prompt.js';
 
 /**
@@ -94,5 +95,84 @@ describe('the bot template catalogue', () => {
     });
     expect(prompt).toContain('## Your instructions');
     expect(prompt).toContain(t.systemPrompt.trim());
+  });
+});
+
+/**
+ * A template can start a bot with the skills its job needs.
+ *
+ * Four starter skills ship in every workspace, seeded bound to nothing.
+ * `skill-templates.ts` argues for that and is right about the general case:
+ * binding four skills to three bots is twelve prompt insertions a turn nobody
+ * asked for. But the argument is about DEFAULTS, and a template is the case it
+ * does not cover -- a bot whose stated job is reviewing pull requests should not
+ * have to be told separately that the code-review skill in the workspace is
+ * relevant to it.
+ */
+describe('a template’s starter skills', () => {
+  it('names skills by slug, never by id', () => {
+    /*
+     * The same rule `connectorKinds` follows. A template is static data in this
+     * package and a skill id only exists once a particular workspace has one, so
+     * an id here could only ever be a fabrication.
+     */
+    for (const t of BOT_TEMPLATES) {
+      for (const slug of t.skillSlugs) {
+        expect(slug, `${t.id}`).not.toMatch(/^skl_/);
+      }
+    }
+  });
+
+  it('only names starter skills that actually ship', () => {
+    /*
+     * The one that would rot. A slug is resolved against the workspace's own
+     * skills and a miss is skipped silently -- which is right for a workspace
+     * that removed one, and would also silently swallow a typo here forever.
+     */
+    const shipped = new Set(SEED_SKILL_SLUGS);
+    for (const t of BOT_TEMPLATES) {
+      for (const slug of t.skillSlugs) {
+        expect(shipped.has(slug), `${t.id} wants "${slug}", which no starter skill provides`).toBe(
+          true,
+        );
+      }
+    }
+  });
+
+  it('gives the code templates the code skills, and leaves the rest alone', () => {
+    expect(botTemplate('pr-review')?.skillSlugs).toContain('code-review');
+    expect(botTemplate('changelog')?.skillSlugs).toContain('release-notes');
+    /* Not everything is a code job, and a skill bound to a bot that has no use
+       for it is billed on every turn of every run. */
+    expect(botTemplate('research')?.skillSlugs).toEqual([]);
+    expect(botTemplate('meeting-notes')?.skillSlugs).toEqual([]);
+  });
+
+  it('does not bind so many that a bot starts out expensive', () => {
+    /* Each starter skill is roughly a kilobyte and goes into the prompt on every
+       turn forever. Two is a default; five would be a decision nobody made. */
+    for (const t of BOT_TEMPLATES) {
+      expect(t.skillSlugs.length, `${t.id}`).toBeLessThanOrEqual(2);
+    }
+  });
+});
+
+describe('every template, including the ones added later', () => {
+  it('has a distinct id and a distinct name', () => {
+    /* The id keys the picker's mark, so a duplicate would give two templates the
+       same figure and hue; the name is what a person types to tell them apart. */
+    expect(new Set(BOT_TEMPLATES.map((t) => t.id)).size).toBe(BOT_TEMPLATES.length);
+    expect(new Set(BOT_TEMPLATES.map((t) => t.name)).size).toBe(BOT_TEMPLATES.length);
+  });
+
+  it('sits in a group that exists', () => {
+    const groups = new Set(BOT_TEMPLATE_GROUPS.map((g) => g.id));
+    for (const t of BOT_TEMPLATES) expect(groups.has(t.group), t.id).toBe(true);
+  });
+
+  it('never ships on auto', () => {
+    /* A bot that never asks is a decision a person makes about a bot they
+       already trust. A template has not earned it on anybody's behalf. */
+    for (const t of BOT_TEMPLATES) expect(t.approvalPolicy, t.id).not.toBe('auto');
   });
 });

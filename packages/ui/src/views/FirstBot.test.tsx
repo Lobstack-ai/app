@@ -7,7 +7,7 @@ import { botTemplate } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { Catalogue, FirstBot, Form, type Draft } from './FirstBot.js';
+import { Catalogue, FirstBot, Form, fromTemplate, type Draft } from './FirstBot.js';
 
 function render(): string {
   const store = new Store();
@@ -188,5 +188,57 @@ describe('the form that actually makes the bot', () => {
 
   it('offers no skills section when the workspace has no skills', () => {
     expect(form(BLANK_DRAFT)).not.toContain('Skills it starts with');
+  });
+});
+
+/**
+ * A template starting a bot with the skills its job needs.
+ *
+ * This used to be `skillIds: []` unconditionally, which is the reason four
+ * starter skills shipped in every workspace attached to nothing.
+ */
+describe('a template’s skills, resolved against this workspace', () => {
+  const skill = (slug: string, id: string): Skill =>
+    ({ id, slug, title: slug, description: '', body: '' }) as Skill;
+
+  it('ticks the starter skills the template asks for', () => {
+    const draft = fromTemplate(botTemplate('pr-review')!, [
+      skill('code-review', 'skl_a'),
+      skill('commit-message', 'skl_b'),
+      skill('release-notes', 'skl_c'),
+    ]);
+    expect(draft.skillIds).toEqual(['skl_a', 'skl_b']);
+    /* And not the one it did not ask for -- a skill bound to a bot with no use
+       for it is billed on every turn of every run. */
+    expect(draft.skillIds).not.toContain('skl_c');
+  });
+
+  it('skips a slug this workspace does not have, rather than failing', () => {
+    /* A workspace can have removed a starter skill. A template quietly wanting
+       one more than it gets beats a create screen that will not open. */
+    const draft = fromTemplate(botTemplate('pr-review')!, [skill('code-review', 'skl_a')]);
+    expect(draft.skillIds).toEqual(['skl_a']);
+  });
+
+  it('gives a blank-slate template nothing', () => {
+    expect(fromTemplate(botTemplate('research')!, [skill('code-review', 'skl_a')]).skillIds).toEqual(
+      [],
+    );
+  });
+
+  it('gives every template card its own mark', () => {
+    /*
+     * These passed `name` and no `id`, and with no id BotSigil renders its
+     * neutral placeholder -- so all of them showed the same generic tile and the
+     * grid was a wall of identical marks. Keyed on the template's id, each has
+     * its own figure and hue.
+     */
+    const html = renderToStaticMarkup(
+      <Catalogue onPick={() => undefined} onBack={() => undefined} />,
+    );
+    expect(html).not.toContain('sigil--blank');
+    /* Distinct hues actually reaching the DOM, not just an id being passed. */
+    const hues = new Set(html.match(/--bot-\d+/g) ?? []);
+    expect(hues.size).toBeGreaterThan(3);
   });
 });
