@@ -58,7 +58,7 @@ export function NotSignedIn(): JSX.Element {
   const engine = state.engine;
 
   return (
-    <div className="page">
+    <div className="page page--narrow">
       <header className="page__head">
         <h1 className="page__title">Pick an engine to continue</h1>
         <p className="page__sub">

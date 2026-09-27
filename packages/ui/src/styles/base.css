@@ -207,9 +207,9 @@ pre,
   align-items: center;
   justify-content: center;
   gap: var(--s-2);
-  height: 32px;
+  height: var(--h-md);
   padding: 0 var(--s-4);
-  border-radius: var(--r-md);
+  border-radius: var(--r-control);
   /* A secondary button needs an edge: it has to read as a control on the page
      ground AND on the raised approval card, and a background step alone cannot
      do both. This is the one place a hairline is the right answer. */
@@ -220,7 +220,18 @@ pre,
   font-weight: var(--w-medium);
   white-space: nowrap;
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+    color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+/* A press you can feel. Small: the button should give, not jump. */
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
 }
 
 .btn:hover {
@@ -287,27 +298,52 @@ pre,
 }
 
 .btn--tall {
-  height: 36px;
+  height: var(--h-lg);
   padding: 0 var(--s-5);
 }
 
 /* For a button inside a row of text: a readiness line, a list item. */
 .btn--sm {
-  height: 28px;
+  height: var(--h-sm);
   padding: 0 var(--s-3);
   font-size: var(--t-sm);
 }
 
+/*
+ * The box a person types into. Only ever the box: its label is a separate
+ * `.label` above it (see `.stack`). A form once used `<label class="field">`
+ * as the wrapper, which painted the label, the input and the hint as one
+ * bordered slab with browser-default inputs inside it.
+ */
 .field {
   display: block;
   width: 100%;
-  padding: var(--s-3) var(--s-4);
+  min-height: var(--h-md);
+  padding: var(--s-2) var(--s-3);
   border: 1px solid var(--border);
-  border-radius: var(--r-md);
+  border-radius: var(--r-control);
   background: var(--surface-sunken);
   color: var(--text);
   font-size: var(--t-ui);
-  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+  line-height: var(--lh-ui);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
+}
+
+.field:hover:not(:disabled):not(:focus-visible) {
+  border-color: var(--border-strong);
+}
+
+.field:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* The one big input on a screen: a paste box, a name on the first-run page. */
+.field--lg {
+  min-height: var(--h-lg);
+  padding: var(--s-2) var(--s-4);
+  font-size: var(--t-body);
 }
 
 .field::placeholder {
@@ -327,11 +363,12 @@ pre,
 }
 
 select.field {
-  height: 34px;
+  height: var(--h-md);
   padding: 0 var(--s-3);
 }
 
 textarea.field {
+  padding: var(--s-3);
   resize: vertical;
   line-height: var(--lh-body);
 }
@@ -356,12 +393,33 @@ kbd {
   color: var(--text-muted);
 }
 
-.sect-title {
+/*
+ * A section heading on a page. One style, used everywhere: `.sect__title` is
+ * the same rule under the name Settings used, so the two can no longer drift
+ * into a 12.5px grey caption on one screen and a 17px heading on the next.
+ */
+.sect-title,
+.sect__title {
   display: block;
   margin: 0;
-  font-size: var(--t-sm);
-  font-weight: var(--w-normal);
-  color: var(--text-faint);
+  font-size: var(--t-body);
+  font-weight: var(--w-semi);
+  letter-spacing: -0.01em;
+  line-height: var(--lh-tight);
+  color: var(--text);
+}
+
+/* A link-shaped button: an action inside a sentence. */
+.linkish {
+  color: var(--accent-key);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 2px;
+  font-size: inherit;
+}
+
+.linkish:hover {
+  text-decoration-color: currentColor;
 }
 
 .hint {

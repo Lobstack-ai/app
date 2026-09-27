@@ -15,9 +15,9 @@
 }
 
 .sched__preset {
-  height: 32px;
+  height: var(--h-sm);
   padding: 0 var(--s-3);
-  border-radius: var(--r-md);
+  border-radius: var(--r-full);
   background: var(--surface-hover);
   border: 1px solid var(--border);
   color: var(--text-muted);

@@ -17,6 +17,7 @@
  *   node scripts/record-flows.mjs                  # dark, 1440x900
  *   node scripts/record-flows.mjs --theme=light
  *   node scripts/record-flows.mjs --mobile         # 390x844
+ *   node scripts/record-flows.mjs --width=900      # any desktop width (and --height)
  *   node scripts/record-flows.mjs --only=connectors
  *
  * It starts and stops its own daemon and preview server, on ports that do not
@@ -48,9 +49,14 @@ const MOBILE = has('mobile');
 const ONLY = flag('only', '');
 const DAEMON_PORT = Number(flag('daemon-port', '8791'));
 const DATA_DIR = flag('data-dir', '/tmp/harness-flows');
+/* Widths other than the default are how "does it fit the window" gets
+   answered: the app is used at its 900px minimum and on a 1920px monitor, and
+   a layout that only ever gets photographed at 1440 is only known to work
+   there. */
+const WIDTH = Number(flag('width', '0')) || 0;
 const VIEWPORT = MOBILE
   ? { width: 390, height: 844 }
-  : { width: 1440, height: 900 };
+  : { width: WIDTH || 1440, height: Number(flag('height', '0')) || (WIDTH >= 1920 ? 1080 : 900) };
 
 /**
  * Each variant owns its own directory.
@@ -59,7 +65,7 @@ const VIEWPORT = MOBILE
  * pass deleted the desktop pass it was meant to sit beside. Variants are
  * separate records of the same product, not revisions of one another.
  */
-const VARIANT = `${MOBILE ? 'mobile' : 'desktop'}-${THEME}`;
+const VARIANT = `${MOBILE ? 'mobile' : WIDTH ? `desktop-${WIDTH}` : 'desktop'}-${THEME}`;
 const FLOWS_ROOT = join(ROOT, 'docs', 'flows');
 const OUT = join(FLOWS_ROOT, VARIANT);
 

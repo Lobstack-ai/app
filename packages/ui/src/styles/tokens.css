@@ -106,6 +106,21 @@
   --bot-9: #db9257;
   --bot-10: #71a7e6;
 
+  /* --- on a saturated fill ------------------------------------------
+     Text and edges that sit on a bot's hue or on the danger red. Same in
+     both themes: the fill underneath is what changes, and it is always
+     dark enough to carry white.                                         */
+  --on-fill: #ffffff;
+  --on-fill-soft: rgba(255, 255, 255, 0.94);
+  --tile-rim: rgba(255, 255, 255, 0.16);
+  --press-dark: #000000;
+
+  /* The send button's hover: brushed metal sampled from the mark's rim. */
+  --chrome: linear-gradient(145deg, #f4f4f7 0%, #cfcfd8 34%, #93939e 70%, #6b6b76 100%);
+  --chrome-ink: #0a0a0b;
+  --chrome-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+    0 2px 10px -2px rgba(0, 0, 0, 0.5);
+
   /* --- semantic -----------------------------------------------------
      Two more hues, and only for meaning. Amber says a person is needed;
      red says something failed. Neither is decoration.                  */
@@ -168,17 +183,30 @@
   --s-16: 64px;
 
   /* --- shape --------------------------------------------------------
-     Lobstack's scale. The old one was 6/10/14, which is a rounder,
-     softer product than the site and the Console -- and radius is read
-     before colour is, so the two surfaces looked like different eras of
-     the same design even where every hex matched.
+     Softer than it was. The scale was 4/6/12 to match the Console, and at
+     control size 6px reads as square -- the report was literally "no square
+     UI". Radius is read before colour is, so this is where "polished" and
+     "unfinished" are decided. Nothing is a pill except the things that are
+     pills (chips, segmented controls, the paste box).
 
-     Still soft, not sharp: nothing here is a 2px "technical readout"
-     corner. Just less of it.                                           */
-  --r-sm: 4px;
-  --r-md: 6px;
-  --r-lg: 12px;
+     Nested radii step down by the padding between them, so a row inside a
+     popover sits concentric with the popover rather than fighting it.  */
+  --r-sm: 6px;
+  --r-md: 8px;
+  /* Every control a person types into or presses: buttons, fields,
+     dropdown triggers. One value, so a row of them lines up. */
+  --r-control: 10px;
+  --r-lg: 14px;
+  --r-xl: 18px;
   --r-full: 999px;
+
+  /* --- control height -----------------------------------------------
+     Three heights and every control uses one. There were five in use
+     (28, 32, 34, ~44 and an unset one), which is why a button beside a
+     field beside a dropdown never lined up. */
+  --h-sm: 30px;
+  --h-md: 36px;
+  --h-lg: 44px;
 
   /* --- elevation ----------------------------------------------------
      Large, soft, low-opacity. Spent on the two things that ask for an
@@ -204,9 +232,29 @@
      A measure, because a full-width paragraph on a 1920px monitor is
      unreadable however good the type is.                               */
   --rail-w: 248px;
-  --drawer-w: 400px;
+  --drawer-w: 420px;
   --measure: 46rem;
   --header-h: 52px;
+  /* How wide a page's content may get, and the least space either side of it.
+     Pages centre themselves in whatever the window leaves them (see
+     views.css), so these are the only two numbers that decide the fit. */
+  --page-max: 60rem;
+  --gutter: clamp(var(--s-4), 3.5vw, var(--s-10));
+
+  /* A wash for a hover or a grouped row: the text colour at a whisper, so it
+     works on every ground in both themes. Two stylesheets used this name for
+     months without it being defined, so their hovers painted nothing. */
+  --surface-wash: color-mix(in srgb, var(--text) 4%, transparent);
+}
+
+/* A big window gets a wider page and a slightly longer line, not a narrow
+   column marooned in the middle of a 1920px monitor. */
+@media (min-width: 1600px) {
+  :root {
+    --page-max: 72rem;
+    --measure: 50rem;
+    --drawer-w: 460px;
+  }
 }
 
 /* Light: separately tuned, not inverted. A neutral near-white -- warm-grey

@@ -425,7 +425,7 @@ export function Settings(): JSX.Element {
   const storage = state.storage;
 
   return (
-    <div className="page">
+    <div className="page page--narrow">
       <header className="page__head">
         <h1 className="page__title">Settings</h1>
         <p className="page__sub">

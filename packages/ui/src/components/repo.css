@@ -56,9 +56,10 @@
    * `--centre-w` is not defined in tokens.css, or anywhere else, so the 52rem
    * fallback always applied -- making this panel 6rem wider than the header
    * whose chip opens it. It hangs off that header; it uses that header's
-   * measure.
+   * measure -- and sits on the same centred column, not pinned left of it.
    */
   max-width: var(--measure);
+  margin-inline: auto;
 }
 
 /*

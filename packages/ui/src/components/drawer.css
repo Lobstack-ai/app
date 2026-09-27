@@ -202,9 +202,9 @@
   display: flex;
   align-items: center;
   gap: var(--s-3);
-  height: 34px;
+  min-height: var(--h-md);
   padding: 0 var(--s-2);
-  border-radius: var(--r-md);
+  border-radius: var(--r-control);
   cursor: pointer;
   font-size: var(--t-ui);
 }
@@ -293,12 +293,6 @@
   color: var(--text-muted);
 }
 
-.linkish {
-  color: var(--accent-key);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  font-size: inherit;
-}
 
 /*
  * "Where do I get this?", answered next to the field that asks for it.

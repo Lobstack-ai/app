@@ -15,9 +15,32 @@
   min-height: 0;
 }
 
+/*
+ * WHY THE PADDING IS A FORMULA.
+ *
+ * A page's content is centred in whatever width the window leaves it, and the
+ * scroll container is the full width, so the scrollbar is at the window's edge
+ * rather than floating 1040px in. That used to be two bugs: `.page__body` had a
+ * max-width and no auto margin, so the content hugged the rail and the right of
+ * a wide window was empty; and it was also the thing that scrolled, so its
+ * scrollbar sat in the middle of the screen.
+ *
+ * `max(gutter, (100% - page-max) / 2)` does both without an inner wrapper in
+ * every view: a percentage in padding is of the containing block's width, so
+ * on a wide window the padding grows to centre a `--page-max` column, and on a
+ * narrow one it bottoms out at the gutter. Head and body use the same formula,
+ * so the title always sits over the content's left edge.
+ */
+.page__head,
+.page__body {
+  padding-left: max(var(--gutter), calc((100% - var(--page-max)) / 2));
+  padding-right: max(var(--gutter), calc((100% - var(--page-max)) / 2));
+}
+
 .page__head {
   flex: none;
-  padding: var(--s-8) var(--s-8) var(--s-5);
+  padding-top: var(--s-8);
+  padding-bottom: var(--s-5);
 }
 
 .page__title {
@@ -40,14 +63,15 @@
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--s-2) var(--s-8) var(--s-16);
-  max-width: 1040px;
+  padding-top: var(--s-2);
+  padding-bottom: var(--s-16);
   width: 100%;
 }
 
-.page__body--narrow,
-.page__body--inbox {
-  max-width: calc(var(--measure) + var(--s-16));
+/* A reading page: one column at the measure. Set on the page so the head
+   narrows with the body and the title stays over the text. */
+.page--narrow {
+  --page-max: var(--measure);
 }
 
 /* Inbox cards carry their own offset in the thread; not here. */
@@ -1134,12 +1158,8 @@
   margin-bottom: var(--s-10);
 }
 
-.sect__title {
-  margin: 0 0 var(--s-4);
-  font-size: var(--t-lg);
-  font-weight: var(--w-semi);
-  letter-spacing: -0.012em;
-  color: var(--text);
+.sect > .sect__title {
+  margin-bottom: var(--s-4);
 }
 
 .sect__sub {
@@ -1176,15 +1196,15 @@
 .segmented {
   display: inline-flex;
   gap: 2px;
-  padding: 2px;
-  border-radius: var(--r-md);
+  padding: 3px;
+  border-radius: var(--r-full);
   background: var(--surface-sunken);
 }
 
 .segmented__btn {
-  height: 32px;
+  height: var(--h-sm);
   padding: 0 var(--s-4);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-full);
   background: transparent;
   color: var(--text-muted);
   font-size: var(--t-ui);
@@ -1546,11 +1566,8 @@
  * thing a person sees, and the temptation to fill the space with boxes is
  * exactly what makes a product feel like a control panel.
  */
-.page--calm .page__head,
-.page--calm .page__body {
-  max-width: calc(var(--measure) + var(--s-16));
-  margin-left: auto;
-  margin-right: auto;
+.page--calm {
+  --page-max: var(--measure);
 }
 
 .first__head {
