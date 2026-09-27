@@ -931,6 +931,20 @@ export class Actions {
     }
   }
 
+  async updateConnector(
+    connectorId: Id,
+    patch: { label?: string; config?: Record<string, unknown>; secrets?: Record<string, string> },
+  ): Promise<Connector | null> {
+    try {
+      const connector = await this.transport.request('connector.update', { connectorId, ...patch });
+      this.store.handle('connector.updated', { connector });
+      return connector;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
   async removeConnector(connectorId: Id): Promise<boolean> {
     try {
       await this.transport.request('connector.remove', { connectorId });

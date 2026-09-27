@@ -23,17 +23,37 @@ export interface ConnectorReading {
   /** Which of the shared `.state--*` tones this is. */
   tone: 'ok' | 'bad' | 'quiet';
   /**
+   * What to do about it, in one sentence, when there is something to do. The
+   * daemon's message says what happened; this says what the person changes.
+   * Null when the connector works or has simply not been tested.
+   */
+  fix: string | null;
+  /**
    * "Last tested: 4 min ago", or "Never tested". Always present, because a
    * green without an age is exactly the thing that gets mistaken for current.
    */
   tested: string;
 }
 
+/*
+ * One vocabulary, and it is the reader's. "Reachable" and "Auth failed" were
+ * the check's own words, "Needs setup" meant two different things depending on
+ * where it was printed, and the buttons said Check, Test and Testing on three
+ * screens. These are the states; the button is always "Test connection".
+ */
 const HEADLINES: Record<NonNullable<Connector['checkOutcome']>, ConnectorReading['headline']> = {
-  reachable: 'Reachable',
-  auth_failed: 'Auth failed',
-  unreachable: 'Unreachable',
-  misconfigured: 'Needs setup',
+  reachable: 'Connected',
+  auth_failed: 'Sign-in refused',
+  unreachable: 'Can’t reach it',
+  misconfigured: 'Settings incomplete',
+};
+
+const FIXES: Record<Exclude<NonNullable<Connector['checkOutcome']>, 'reachable'>, string> = {
+  auth_failed:
+    'The service turned the token or key down. It may have expired, been revoked, or lack the access this needs — paste a new one in Settings below.',
+  unreachable:
+    'Nothing answered. Check the address, your connection, and that the service is up — then test again.',
+  misconfigured: 'Something it needs is missing or wrong. Fill it in under Settings below.',
 };
 
 /**
@@ -55,6 +75,7 @@ export function readConnector(connector: Connector, now = Date.now()): Connector
       headline: HEADLINES[connector.checkOutcome],
       detail: message || HEADLINES[connector.checkOutcome],
       tone: connector.checkOutcome === 'reachable' ? 'ok' : 'bad',
+      fix: connector.checkOutcome === 'reachable' ? null : FIXES[connector.checkOutcome],
       tested,
     };
   }
@@ -62,25 +83,28 @@ export function readConnector(connector: Connector, now = Date.now()): Connector
   if (connector.status === 'error') {
     return {
       headline: 'Not working',
-      detail: message || 'The daemon could not start it.',
+      detail: message || 'It could not be started.',
       tone: 'bad',
+      fix: 'Test it to see what is wrong, or change its settings below.',
       tested,
     };
   }
 
   if (connector.status === 'unconfigured') {
     return {
-      headline: 'Needs setup',
+      headline: 'Settings incomplete',
       detail: message || 'Something it needs has not been filled in.',
       tone: 'quiet',
+      fix: FIXES.misconfigured,
       tested,
     };
   }
 
   return {
-    headline: 'Not checked yet',
-    detail: message || 'Set up. Not checked yet.',
+    headline: 'Not tested yet',
+    detail: message || 'Set up, not tested yet.',
     tone: 'quiet',
+    fix: null,
     tested,
   };
 }
@@ -100,4 +124,21 @@ export function matchesQuery(entry: ConnectorCatalogEntry, query: string): boole
     .toLowerCase();
   // Every word, in any order: "github issues" should find GitHub.
   return q.split(/\s+/).every((word) => hay.includes(word));
+}
+
+/**
+ * A tool's name as a person would say it: `create_issue` is "Create issue",
+ * `list-collections` is "List collections". The raw name is kept as a tooltip
+ * for anybody matching it against a run's steps.
+ */
+export function toolLabel(name: string): string {
+  const words = name
+    .replace(/^browser_/, '')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .split(/[_\-\s.]+/)
+    .filter(Boolean)
+    .map((w) => w.toLowerCase());
+  if (words.length === 0) return name;
+  const text = words.join(' ').replace(/\bpr\b/g, 'PR').replace(/\bsql\b/g, 'SQL').replace(/\bapi\b/g, 'API');
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

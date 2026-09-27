@@ -386,6 +386,21 @@ export interface MethodParams {
     config: Record<string, unknown>;
     secrets?: Record<string, string>;
   };
+  /**
+   * Change a connector's label or settings after it was added.
+   *
+   * There was no way to: a wrong token meant removing the connector (which
+   * unbinds it from every bot) and adding it again. Secrets are write-only as
+   * everywhere else -- a key left out or sent empty keeps what is stored, so the
+   * form never has to show a token to let you change the field next to it. The
+   * daemon re-checks it afterwards, like `connector.add` does.
+   */
+  'connector.update': {
+    connectorId: Id;
+    label?: string;
+    config?: Record<string, unknown>;
+    secrets?: Record<string, string>;
+  };
   'connector.remove': { connectorId: Id };
   /**
    * Check a connector.
@@ -672,6 +687,7 @@ export interface MethodResults {
   'connector.list': Connector[];
   'connector.catalog': ConnectorCatalogEntry[];
   'connector.add': Connector;
+  'connector.update': Connector;
   'connector.remove': { ok: true };
   /**
    * `tools` is present only when the server was actually started and asked:
@@ -786,6 +802,12 @@ export interface ConnectorCatalogEntry {
     secret: boolean;
     required: boolean;
     help?: string;
+    /**
+     * How the field is edited. Absent is a text box. `toggle` is an on/off
+     * switch stored as `yes` or nothing -- the "Allow writes" fields were text
+     * boxes asking people to type yes, which nobody reads as a switch.
+     */
+    input?: 'toggle';
     /**
      * Where this value is created, on the provider's own site.
      *

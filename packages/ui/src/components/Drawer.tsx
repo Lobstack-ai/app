@@ -23,7 +23,7 @@ import {
 import { formatRelative, parseJsonObject } from '../lib/format.js';
 import { botPatch } from '../lib/botPatch.js';
 import { dropNote, readNotes, togglePin } from '../lib/notes.js';
-import { readConnector } from '../lib/connector.js';
+import { readConnector, toolLabel } from '../lib/connector.js';
 import { APPROVAL_POLICIES } from '../lib/policy.js';
 import { Confirm } from './Menu.js';
 import { ScheduleBuilder } from './ScheduleBuilder.js';
@@ -623,15 +623,16 @@ function ToolsBlock({
   if (tools && tools.length > 0) {
     return (
       <>
-        <ul className="tool-list">
+        <ul className="tool-list tool-list--plain">
           {tools.map((tool) => (
-            <li key={tool}>{tool}</li>
+            <li key={tool} title={tool}>
+              {toolLabel(tool)}
+            </li>
           ))}
         </ul>
         <p className="hint">
-          The {tools.length} {tools.length === 1 ? 'tool' : 'tools'} this server reported when the
-          daemon last started it. A bot you give this to can call them, subject to its approval
-          policy.
+          What it reported the last time it started. A bot you give it to can do these, asking
+          first where its approval setting says to.
         </p>
       </>
     );
@@ -641,23 +642,22 @@ function ToolsBlock({
     return (
       <p className="hint">
         {checked
-          ? 'The server reported no tools.'
-          : 'Unknown until the server runs — it is your server, and it says what it has when it starts.'}
+          ? 'It reported no tools.'
+          : 'Test the connection to see what it offers — it says when it starts.'}
       </p>
     );
   }
 
   return (
     <>
-      <ul className="tool-list tool-list--sample">
+      <ul className="tool-list tool-list--plain tool-list--sample">
         {samples.map((tool) => (
-          <li key={tool}>{tool}</li>
+          <li key={tool} title={tool}>
+            {toolLabel(tool)}
+          </li>
         ))}
       </ul>
-      <p className="hint">
-        Examples from the catalogue, not this server&rsquo;s own answer. Check the connection to
-        start it and see exactly what it has.
-      </p>
+      <p className="hint">Typical examples. Test the connection to see exactly what it offers.</p>
     </>
   );
 }
@@ -707,6 +707,97 @@ function GiveToBots({ connectorId }: { connectorId: Id }): JSX.Element {
 }
 
 /**
+ * A connector's settings, from its catalogue entry. Used to add one and to
+ * change one, so the two forms can never drift apart.
+ *
+ * `storedSecrets` is set when editing: a secret already in the credential
+ * store is never shown back, so its box stays empty and says that empty keeps
+ * it -- and it is not "missing" just because the box is.
+ */
+function ConnectorFields({
+  entry,
+  values,
+  setValue,
+  touched,
+  touch,
+  storedSecrets,
+}: {
+  entry: ConnectorCatalogEntry;
+  values: Record<string, string>;
+  setValue: (key: string, value: string) => void;
+  touched: Record<string, boolean>;
+  touch: (key: string) => void;
+  storedSecrets?: boolean;
+}): JSX.Element {
+  return (
+    <>
+      {entry.fields.map((field) => {
+        const value = values[field.key] ?? '';
+        const kept = Boolean(storedSecrets && field.secret);
+        const bad = touched[field.key] === true && field.required && !kept && !value.trim();
+
+        if (field.input === 'toggle') {
+          const on = /^(y|yes|true|1|on)$/i.test(value.trim());
+          return (
+            <div key={field.key} className="switch-row">
+              <span className="switch-row__text">
+                <span className="switch-row__label">{field.label}</span>
+                {field.help ? <span className="hint">{field.help}</span> : null}
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={on}
+                aria-label={field.label}
+                className={`toggle${on ? ' is-on' : ''}`}
+                onClick={() => setValue(field.key, on ? '' : 'yes')}
+              >
+                <span className="toggle__knob" />
+              </button>
+            </div>
+          );
+        }
+
+        return (
+          <label key={field.key} className="stack">
+            <span className="label">
+              {field.label}
+              {field.required ? null : <span className="label__opt"> optional</span>}
+            </span>
+            <input
+              className={`field${field.secret ? ' field--mono' : ''}${bad ? ' is-bad' : ''}`}
+              type={field.secret ? 'password' : 'text'}
+              placeholder={kept ? 'Saved — leave empty to keep it' : field.placeholder ?? ''}
+              autoComplete={field.secret ? 'new-password' : 'off'}
+              spellCheck={false}
+              aria-invalid={bad}
+              aria-describedby={bad ? `err-${field.key}` : undefined}
+              value={value}
+              onChange={(e) => setValue(field.key, e.target.value)}
+              onBlur={() => touch(field.key)}
+            />
+            {bad ? (
+              <span className="err" id={`err-${field.key}`}>
+                {field.label} is needed — {entry.label} can’t start without it.
+              </span>
+            ) : field.help ? (
+              <span className="hint">{field.help}</span>
+            ) : null}
+            {field.link ? <FieldLink url={field.link.url} label={field.link.label} /> : null}
+          </label>
+        );
+      })}
+      {entry.fields.some((f) => f.secret) ? (
+        <p className="hint">
+          Tokens and keys go to this computer&rsquo;s credential store, never into the workspace
+          database.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/**
  * An installed connector.
  *
  * Test says what happened here rather than throwing a toast at the corner of
@@ -716,7 +807,6 @@ function GiveToBots({ connectorId }: { connectorId: Id }): JSX.Element {
 function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const config = parseJsonObject(connector.configJson) ?? {};
   const [testing, setTesting] = useState(false);
   const [tools, setTools] = useState<string[] | null>(null);
   const [checked, setChecked] = useState(false);
@@ -726,12 +816,75 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
   const entry = state.catalog.find((c) => c.kind === connector.kind);
   const reading = readConnector(connector);
 
+  /*
+   * THE SETTINGS ARE EDITABLE NOW.
+   *
+   * They were a read-only table of raw keys -- `kind`, `transport`, `owner` --
+   * while the failure copy said "fix it from its row", on a screen with no
+   * way to fix anything. A refused token meant removing the connector, which
+   * unbinds it from every bot, and adding it again.
+   */
+  const initial = useMemo(() => {
+    const config = parseJsonObject(connector.configJson) ?? {};
+    const out: Record<string, string> = {};
+    for (const field of entry?.fields ?? []) {
+      if (field.secret) continue;
+      const v = config[field.key];
+      if (v !== undefined && v !== null) out[field.key] = typeof v === 'string' ? v : JSON.stringify(v);
+    }
+    return out;
+  }, [connector.configJson, entry]);
+  const [label, setLabel] = useState(connector.label);
+  const [values, setValues] = useState<Record<string, string>>(initial);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setValues(initial);
+    setLabel(connector.label);
+  }, [initial, connector.label]);
+
+  const secretTyped = (entry?.fields ?? []).some((f) => f.secret && (values[f.key] ?? '').trim());
+  const dirty =
+    label.trim() !== connector.label ||
+    secretTyped ||
+    (entry?.fields ?? []).some((f) => !f.secret && (values[f.key] ?? '') !== (initial[f.key] ?? ''));
+
   const test = async (): Promise<void> => {
     setTesting(true);
     const result = await actions.testConnector(connector.id, { deep: true });
     setTesting(false);
     setChecked(true);
     setTools(result?.tools ?? null);
+  };
+
+  const save = async (): Promise<void> => {
+    if (!entry) return;
+    const config: Record<string, unknown> = {};
+    const secrets: Record<string, string> = {};
+    for (const field of entry.fields) {
+      const value = (values[field.key] ?? '').trim();
+      if (field.secret) {
+        if (value) secrets[field.key] = value;
+      } else {
+        config[field.key] = value;
+      }
+    }
+    setSaving(true);
+    const updated = await actions.updateConnector(connector.id, {
+      ...(label.trim() && label.trim() !== connector.label ? { label: label.trim() } : {}),
+      config,
+      secrets,
+    });
+    setSaving(false);
+    if (updated) {
+      // Secrets are never shown back, so the boxes empty on success.
+      setValues((v) => {
+        const next = { ...v };
+        for (const f of entry.fields) if (f.secret) delete next[f.key];
+        return next;
+      });
+      actions.store.toast('info', `${updated.label} saved.`);
+    }
   };
 
   return (
@@ -742,23 +895,19 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
           {reading.headline}
         </p>
         <p className={`hint hint--strong${reading.tone === 'bad' ? ' err' : ''}`} role="status">
-          {testing ? 'Checking the credentials and starting the server…' : reading.detail}
+          {testing ? 'Testing — checking the credentials, then starting it…' : reading.detail}
         </p>
-        <p className="hint">{reading.tested}</p>
+        {reading.fix && !testing ? <p className="fix-line">{reading.fix}</p> : null}
         <div className="row-gap">
           <button type="button" className="btn" disabled={testing} onClick={() => void test()}>
             {testing ? <Spinner /> : <Refresh />}
-            {testing ? 'Checking…' : 'Check connection'}
+            {testing ? 'Testing…' : 'Test connection'}
           </button>
+          <span className="hint hint--inline">{reading.tested}</span>
         </div>
-        <p className="hint">
-          Checking asks the service whether it accepts these credentials, with a read that
-          changes nothing, then starts the server the way a run does and asks it for its tools. The
-          first check may fetch the server package, which needs a network.
-        </p>
       </Section>
 
-      <Section title="Tools">
+      <Section title="What it gives a bot">
         <ToolsBlock tools={tools} samples={entry?.sampleTools ?? []} checked={checked} />
       </Section>
 
@@ -766,38 +915,52 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
         <GiveToBots connectorId={connector.id} />
         <p className="hint">
           {users.length === 0
-            ? 'No bot has this yet, so nothing can use it. Tick a bot and its tools appear on that bot\u2019s next run.'
-            : 'A bot picks up the change on its next run.'}
+            ? 'No bot has it yet. Tick one and it can use it from its next message.'
+            : 'A bot picks up a change from its next message.'}
         </p>
       </Section>
 
-      <Section title="Configuration">
-        <table className="args">
-          <tbody>
-            <tr>
-              <th scope="row">kind</th>
-              <td>{connector.kind}</td>
-            </tr>
-            <tr>
-              <th scope="row">transport</th>
-              <td>{connector.transport}</td>
-            </tr>
-            {Object.entries(config).map(([k, v]) => (
-              <tr key={k}>
-                <th scope="row">{k}</th>
-                <td>{typeof v === 'string' ? v : JSON.stringify(v)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Section>
-
-      <Section title="Credentials">
-        <p className="credential">{connector.credentialRef ?? 'None needed'}</p>
-        <p className="hint">
-          A pointer into the OS credential store. The secret itself is never written to the
-          database, so a synced database is not a breach.
-        </p>
+      <Section title="Settings">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <label className="stack">
+            <span className="label">Name</span>
+            <input className="field" value={label} onChange={(e) => setLabel(e.target.value)} />
+          </label>
+          {entry ? (
+            <ConnectorFields
+              entry={entry}
+              values={values}
+              setValue={(key, value) => setValues((v) => ({ ...v, [key]: value }))}
+              touched={touched}
+              touch={(key) => setTouched((t) => ({ ...t, [key]: true }))}
+              storedSecrets={Boolean(connector.credentialRef)}
+            />
+          ) : (
+            <p className="hint">This kind of connector is no longer in the catalogue, so its settings can’t be edited.</p>
+          )}
+          <div className="row-gap">
+            <button type="submit" className="btn btn--primary" disabled={!dirty || saving || !entry}>
+              {saving ? <Spinner /> : null} {saving ? 'Saving and testing…' : 'Save and test'}
+            </button>
+            {dirty ? (
+              <button
+                type="button"
+                className="btn btn--quiet"
+                onClick={() => {
+                  setValues(initial);
+                  setLabel(connector.label);
+                }}
+              >
+                Revert
+              </button>
+            ) : null}
+          </div>
+        </form>
       </Section>
 
       {confirming ? (
@@ -809,11 +972,10 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
                 {users.length > 0 ? (
                   <>
                     {users.length === 1 ? 'One bot uses it' : `${users.length} bots use it`} (
-                    {users.map((b) => b.name).join(', ')}) and will lose these tools on its next
-                    run.{' '}
+                    {users.map((b) => b.name).join(', ')}) and will lose it on its next message.{' '}
                   </>
                 ) : null}
-                The stored credential is deleted from your credential store too. There is no undo.
+                Its saved token is deleted too. There is no undo.
               </>
             }
             confirmLabel="Remove connector"
@@ -830,11 +992,7 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
         </div>
       ) : (
         <footer className="drawer__foot">
-          <button
-            type="button"
-            className="btn btn--danger btn--tall"
-            onClick={() => setConfirming(true)}
-          >
+          <button type="button" className="btn btn--danger btn--tall" onClick={() => setConfirming(true)}>
             Remove connector
           </button>
         </footer>
@@ -868,12 +1026,7 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
   const [checked, setChecked] = useState(false);
   const [tools, setTools] = useState<string[] | null>(null);
 
-  const missing = (key: string): boolean => {
-    const field = entry.fields.find((f) => f.key === key);
-    return Boolean(field?.required) && !(values[key] ?? '').trim();
-  };
   const incomplete = entry.fields.some((f) => f.required && !(values[f.key] ?? '').trim());
-  const hasSecret = entry.fields.some((f) => f.secret);
 
   const submit = async (): Promise<void> => {
     if (incomplete || working) {
@@ -891,7 +1044,18 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
     setWorking(true);
     const connector = await actions.addConnector(entry.kind, config, secrets, entry.label);
     setWorking(false);
-    if (connector) setResult(connector);
+    if (!connector) return;
+    setResult(connector);
+    /*
+     * Tested straight away, all the way: adding used to stop at "Set up. Not
+     * checked yet." and leave the one question anyone has -- does it work --
+     * to a second button most people never pressed.
+     */
+    setChecking(true);
+    const tested = await actions.testConnector(connector.id, { deep: true });
+    setChecking(false);
+    setChecked(true);
+    setTools(tested?.tools ?? null);
   };
 
   if (result) {
@@ -910,7 +1074,7 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
             {saved.label} — {reading.headline.toLowerCase()}
           </p>
           <p className={`hint hint--strong${reading.tone === 'bad' ? ' err' : ''}`} role="status">
-            {checking ? 'Starting the server and asking what it has…' : reading.detail}
+            {checking ? 'Testing — starting it and asking what it offers…' : reading.detail}
           </p>
           <div className="row-gap">
             <button
@@ -927,14 +1091,20 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
               }}
             >
               {checking ? <Spinner /> : <Refresh />}
-              {checking ? 'Checking…' : 'Check connection'}
+              {checking ? 'Testing…' : 'Test connection'}
             </button>
           </div>
+          {reading.fix && !checking ? <p className="fix-line">{reading.fix}</p> : null}
           {ok ? null : (
-            <p className="hint">
-              Nothing has been given to a bot yet, so nothing is broken in the meantime. Fix what
-              the message names from its row on the Connectors screen.
-            </p>
+            <div className="row-gap">
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={() => actions.setDrawer({ kind: 'connector', connectorId: saved.id })}
+              >
+                Fix its settings
+              </button>
+            </div>
           )}
         </Section>
 
@@ -944,10 +1114,7 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
 
         <Section title="Give it to a bot">
           <GiveToBots connectorId={saved.id} />
-          <p className="hint">
-            Nothing can use this connector until a bot has it. The tools appear on that bot&rsquo;s
-            next run.
-          </p>
+          <p className="hint">Nothing can use it until a bot has it.</p>
         </Section>
 
         <footer className="drawer__foot">
@@ -988,44 +1155,13 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
             void submit();
           }}
         >
-          {entry.fields.map((field) => {
-            const bad = touched[field.key] === true && missing(field.key);
-            return (
-              <label key={field.key} className="stack">
-                <span className="label">
-                  {field.label}
-                  {field.required ? null : <span className="label__opt"> optional</span>}
-                </span>
-                <input
-                  className={`field${field.secret ? ' field--mono' : ''}${bad ? ' is-bad' : ''}`}
-                  type={field.secret ? 'password' : 'text'}
-                  placeholder={field.placeholder ?? ''}
-                  autoComplete={field.secret ? 'new-password' : 'off'}
-                  spellCheck={false}
-                  aria-invalid={bad}
-                  aria-describedby={bad ? `err-${field.key}` : undefined}
-                  value={values[field.key] ?? ''}
-                  onChange={(e) => setValues((v) => ({ ...v, [field.key]: e.target.value }))}
-                  onBlur={() => setTouched((t) => ({ ...t, [field.key]: true }))}
-                />
-                {bad ? (
-                  <span className="err" id={`err-${field.key}`}>
-                    {field.label} is required — {entry.label} cannot start without it.
-                  </span>
-                ) : field.help ? (
-                  <span className="hint">{field.help}</span>
-                ) : null}
-                {field.link ? <FieldLink url={field.link.url} label={field.link.label} /> : null}
-              </label>
-            );
-          })}
-          {hasSecret ? (
-            <p className="hint hint--strong">
-              The secret goes straight to your operating system&rsquo;s credential store. Only a
-              pointer to it is written to the workspace database, so a synced or backed-up database
-              never contains the value.
-            </p>
-          ) : null}
+          <ConnectorFields
+            entry={entry}
+            values={values}
+            setValue={(key, value) => setValues((v) => ({ ...v, [key]: value }))}
+            touched={touched}
+            touch={(key) => setTouched((t) => ({ ...t, [key]: true }))}
+          />
           <button type="submit" className="sr-only">
             Add
           </button>
@@ -1716,13 +1852,14 @@ export function Drawer(): JSX.Element | null {
     const connector = state.connectors.find((c) => c.id === drawer.connectorId);
     if (!connector) return null;
     title = connector.label;
-    subtitle = `${connector.kind} · ${connector.transport}`;
+    // What it is, in words -- the kind and transport were database vocabulary.
+    subtitle = state.catalog.find((c) => c.kind === connector.kind)?.blurb ?? '';
     body = <ConnectorEditor connector={connector} />;
   } else if (drawer.kind === 'connector_add') {
     const entry = state.catalog.find((c) => c.kind === drawer.connectorKind);
     if (!entry) return null;
     title = `Add ${entry.label}`;
-    subtitle = `${entry.kind} · ${entry.transport}`;
+    subtitle = entry.custom ? 'Anything that speaks MCP' : 'Connect it once; give it to the bots that need it';
     body = <ConnectorAdd entry={entry} />;
   } else if (drawer.kind === 'workspace') {
     const workspace = state.workspaces.find((w) => w.id === drawer.workspaceId);

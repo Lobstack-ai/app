@@ -381,6 +381,11 @@ export interface ConnectorRepo {
     config: Record<string, unknown>;
     credentialRef?: string | null;
   }): Connector;
+  /** Label, settings and credential pointer. Status is the check's to write. */
+  update(
+    id: Id,
+    patch: { label?: string; config?: Record<string, unknown>; credentialRef?: string | null },
+  ): Connector;
   setStatus(id: Id, status: Connector['status'], message?: string | null): Connector;
   /**
    * Write a check's verdict: status, message, outcome and time together, so a

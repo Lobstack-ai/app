@@ -23,6 +23,10 @@ export function makeConnectorRepo(db: Database, workspaceId: string): ConnectorR
     `UPDATE connector SET status = ?, status_message = ?, check_outcome = ?, checked_at = ?
      WHERE id = ? RETURNING *`,
   );
+  const updateStmt = db.prepare(
+    `UPDATE connector SET label = @label, config_json = @config_json, credential_ref = @credential_ref
+     WHERE id = @id RETURNING *`,
+  );
   const removeStmt = db.prepare('DELETE FROM connector WHERE id = ?');
 
   function get(id: Id): Connector | undefined {
@@ -60,6 +64,17 @@ export function makeConnectorRepo(db: Database, workspaceId: string): ConnectorR
       };
       insert.run(fromConnector(connector));
       return connector;
+    },
+    update(id, patch) {
+      const current = require(id);
+      const row = updateStmt.get({
+        id,
+        label: patch.label ?? current.label,
+        config_json: patch.config ? toJsonText(patch.config) : current.configJson,
+        credential_ref: patch.credentialRef === undefined ? current.credentialRef : patch.credentialRef,
+      }) as ConnectorRow | undefined;
+      if (!row) throw new Error(`connector not found: ${id}`);
+      return toConnector(row);
     },
     setStatus(id, status, message) {
       const row = setStatusStmt.get(status, message ?? null, id) as ConnectorRow | undefined;

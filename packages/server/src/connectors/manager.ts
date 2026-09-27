@@ -734,7 +734,7 @@ export class ConnectorManager {
       ? ` Expected tools: ${entry.sampleTools.slice(0, 4).join(', ')}.`
       : '';
 
-    this.store.connectors.setStatus(connectorId, 'ready', 'Set up. Not checked yet.');
+    this.store.connectors.setStatus(connectorId, 'ready', 'Saved. Not tested yet.');
     return { ok: true, message: `${detail}.${tools}` };
   }
 

@@ -829,30 +829,22 @@
   max-width: var(--measure);
 }
 
-/* These are examples, and the label above them says so in the row itself --
-   the drawer repeats it in a sentence. */
-.cat__toolhead {
-  display: block;
-  margin-bottom: var(--s-2);
-  font-size: var(--t-sm);
-  color: var(--text-faint);
-}
-
-/* Tool names are identifiers, so they keep the mono chip they have elsewhere. */
+/* What it can do, as words in pills: "Create issue", not `create_issue`. The
+   raw name is the tooltip, for anyone matching it against a run's steps. */
 .cat__tools {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s-1);
+  margin-top: var(--s-2);
 }
 
 .cat__tools span,
 .conn__tools span {
-  padding: 2px var(--s-2);
-  border-radius: var(--r-sm);
-  background: var(--surface-sunken);
-  font-family: var(--font-mono);
+  padding: 2px var(--s-3);
+  border-radius: var(--r-full);
+  background: var(--surface-wash);
   font-size: var(--t-sm);
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 /* Not a tool name, so not mono: it is a count of the ones not shown. */

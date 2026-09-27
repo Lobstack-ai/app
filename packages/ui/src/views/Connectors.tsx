@@ -5,7 +5,7 @@ import { botsUsingConnector } from '../state/store.js';
 import { Plus, Refresh, Search, Spinner, Trash } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import { ConnectorTile } from '../components/ConnectorIcon.js';
-import { matchesQuery, readConnector } from '../lib/connector.js';
+import { matchesQuery, readConnector, toolLabel } from '../lib/connector.js';
 import './views.css';
 
 /* ------------------------------------------------------------------ */
@@ -102,7 +102,7 @@ function InstalledRow({ connector }: { connector: Connector }): JSX.Element {
           }}
         >
           {checking ? <Spinner /> : <Refresh />}
-          {checking ? 'Checking…' : 'Check'}
+          {checking ? 'Testing…' : 'Test'}
         </button>
         <OverflowMenu
           label={`More actions for ${connector.label}`}
@@ -118,13 +118,13 @@ function InstalledRow({ connector }: { connector: Connector }): JSX.Element {
       </div>
 
       <p className={`conn__detail${reading.tone === 'bad' ? ' is-bad' : ''}`}>
-        {checking ? 'Checking the credentials and starting the server…' : reading.detail}
+        {checking ? 'Testing…' : reading.fix ?? reading.detail}
       </p>
       <p className="conn__tested">{reading.tested}</p>
 
       <p className="conn__bots">
         {users.length === 0 ? (
-          <>Not given to a bot yet — no bot can use it.</>
+          <>No bot has it yet.</>
         ) : (
           <>Used by {users.map((b) => b.name).join(', ')}.</>
         )}
@@ -133,7 +133,9 @@ function InstalledRow({ connector }: { connector: Connector }): JSX.Element {
       {tools && tools.length > 0 ? (
         <span className="tool-list conn__tools">
           {tools.slice(0, 8).map((tool) => (
-            <span key={tool}>{tool}</span>
+            <span key={tool} title={tool}>
+              {toolLabel(tool)}
+            </span>
           ))}
           {tools.length > 8 ? <span className="tool-list__more">+{tools.length - 8} more</span> : null}
         </span>
@@ -176,10 +178,11 @@ function CatalogueRow({
         <span className="cat__blurb">{entry.blurb}</span>
         {entry.sampleTools.length > 0 ? (
           <>
-            <span className="cat__toolhead">Tools it usually brings</span>
-            <span className="tool-list cat__tools">
-              {entry.sampleTools.slice(0, 5).map((tool) => (
-                <span key={tool}>{tool}</span>
+            <span className="tool-list tool-list--plain cat__tools">
+              {entry.sampleTools.slice(0, 4).map((tool) => (
+                <span key={tool} title={tool}>
+                  {toolLabel(tool)}
+                </span>
               ))}
             </span>
           </>
@@ -236,9 +239,8 @@ export function Connectors(): JSX.Element {
       <header className="page__head">
         <h1 className="page__title">Connectors</h1>
         <p className="page__sub">
-          A connector is one place your bots can reach — a folder, a repository, a mailbox. Each is
-          an MCP server the daemon runs for them, with credentials you hold. Adding one here makes
-          it available; a bot gets it when you give it to that bot.
+          The apps and services your bots can use — GitHub, Slack, a database, a folder. Add one
+          here, then give it to the bots that need it.
         </p>
       </header>
 
@@ -247,9 +249,8 @@ export function Connectors(): JSX.Element {
           <div className="empty empty--tight">
             <p className="empty__lead">Nothing connected yet.</p>
             <p className="empty__note">
-              Until you add one, your bots can think and write but cannot touch anything. Pick one
-              below — you can see what tools it brings before you commit, and you can remove it
-              again at any time.
+              Until you add one, your bots can think and write but can’t touch anything. You can
+              remove any of these again.
             </p>
           </div>
         ) : (
@@ -287,8 +288,8 @@ export function Connectors(): JSX.Element {
             <p className="empty__note">Reading the catalogue…</p>
           ) : nothingFound ? (
             <p className="empty__note">
-              Nothing in the catalogue matches “{query.trim()}”. If the service you want is not
-              listed, Lob Bot can still run its MCP server — see below.
+              Nothing matches “{query.trim()}”. If it isn’t listed, you can still connect it —
+              see below.
             </p>
           ) : (
             <ul className="cat-list">
@@ -307,9 +308,8 @@ export function Connectors(): JSX.Element {
           <section className="block">
             <h2 className="sect-title block__title">Not in the list?</h2>
             <p className="empty__note block__lede">
-              Anything with an MCP server can be a connector here, whether or not we have written a
-              recipe for it. Point Lob Bot at a server you already run, or give it the command to
-              run one on this machine.
+              Anything that speaks MCP — the open standard most AI tools use — can be connected,
+              listed here or not.
             </p>
             <ul className="cat-list">
               {custom.map((entry) => (

@@ -638,7 +638,7 @@ export const handlers: HandlerMap = {
 
     const connector = deps.store.connectors.create({
       kind: p.kind,
-      label: p.label?.trim() || entry.label,
+      label: uniqueConnectorLabel(deps, p.label?.trim() || entry.label),
       transport: entry.transport,
       config,
       credentialRef,
@@ -646,6 +646,61 @@ export const handlers: HandlerMap = {
 
     const test = deps.connectors.test(connector.id);
     const settled = deps.store.connectors.require(connector.id);
+    deps.bus.emit('connector.updated', { connector: settled });
+    if (!test.ok) {
+      deps.bus.emit('notice', { level: 'warn', message: `${settled.label}: ${test.message}` });
+    }
+    return settled;
+  },
+
+  'connector.update': (p, deps) => {
+    const current = deps.store.connectors.get(p.connectorId);
+    if (!current) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That connector has been removed.');
+    const entry = catalogEntry(current.kind);
+    if (!entry) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown connector "${current.kind}".`);
+
+    // The same rule as add: the catalogue, not the client, says what is secret.
+    const secretKeys = new Set(entry.fields.filter((f) => f.secret).map((f) => f.key));
+    const known = new Set(entry.fields.map((f) => f.key));
+    const config: Record<string, unknown> = { ...storedConfig(current.configJson) };
+    const incoming: Record<string, string> = {};
+    for (const [key, value] of Object.entries({ ...(p.config ?? {}), ...(p.secrets ?? {}) })) {
+      if (!known.has(key)) continue;
+      if (secretKeys.has(key)) {
+        const v = String(value ?? '').trim();
+        // Empty keeps what is stored: the form never shows a secret back.
+        if (v) incoming[key] = v;
+      } else if (value === '' || value === null || value === undefined) {
+        delete config[key];
+      } else {
+        config[key] = value;
+      }
+    }
+
+    const stored = current.credentialRef ? deps.vault.get(current.credentialRef) : {};
+    const secrets = { ...stored, ...incoming };
+    for (const field of entry.fields) {
+      if (!field.required) continue;
+      const present = field.secret ? Boolean(secrets[field.key]) : Boolean(config[field.key]);
+      if (!present) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${field.label} is required.`);
+    }
+
+    let credentialRef = current.credentialRef;
+    if (Object.keys(incoming).length > 0) {
+      credentialRef = credentialRef ?? newId('con');
+      deps.vault.put(credentialRef, secrets);
+    }
+
+    const label = p.label?.trim();
+    deps.store.connectors.update(current.id, {
+      ...(label ? { label } : {}),
+      config,
+      credentialRef,
+    });
+
+    // A running session holds the old server; the next run gets the new one.
+    const test = deps.connectors.test(current.id);
+    const settled = deps.store.connectors.require(current.id);
     deps.bus.emit('connector.updated', { connector: settled });
     if (!test.ok) {
       deps.bus.emit('notice', { level: 'warn', message: `${settled.label}: ${test.message}` });
@@ -1734,6 +1789,26 @@ export const handlers: HandlerMap = {
  * git would put it in a remote URL for nothing. Unknown or tokenless is an
  * error in words, never a silent public clone of a private repository.
  */
+/** A connector's stored settings, or nothing when the column is unreadable. */
+function storedConfig(json: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(json || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** "GitHub", then "GitHub 2": two rows with one name are two rows nobody can tell apart. */
+function uniqueConnectorLabel(deps: RpcDeps, wanted: string): string {
+  const taken = new Set(deps.store.connectors.list().map((c) => c.label.toLowerCase()));
+  if (!taken.has(wanted.toLowerCase())) return wanted;
+  for (let n = 2; ; n += 1) {
+    const next = `${wanted} ${n}`;
+    if (!taken.has(next.toLowerCase())) return next;
+  }
+}
+
 function connectorToken(deps: RpcDeps, connectorId: Id | undefined): string | null {
   if (!connectorId) return null;
   const connector = deps.store.connectors.get(connectorId);

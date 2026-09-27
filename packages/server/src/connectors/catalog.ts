@@ -56,14 +56,13 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
       {
         key: 'writes',
-        label: 'Allow writes',
-        placeholder: 'no',
+        label: 'Allow changes',
+        input: 'toggle',
         secret: false,
         required: false,
         help:
-          'Left empty this connects read-only, same as GitLab and MongoDB below: no opening ' +
-          'issues, no pushing, no merging. Type yes to allow those. Reasonable to leave this on ' +
-          'no now that a bot can push from its own worktree and open the PR through M1 instead.',
+          'Off, a bot can read issues, pull requests and code but not open, comment on, push or ' +
+          'merge anything. A bot with a repository can still push its own branch without this.',
       },
     ],
     sampleTools: ['search_issues', 'get_issue', 'create_issue', 'list_pull_requests', 'get_file_contents'],
@@ -239,13 +238,11 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
       {
         key: 'writes',
-        label: 'Allow writes',
-        placeholder: 'no',
+        label: 'Allow changes',
+        input: 'toggle',
         secret: false,
         required: false,
-        help:
-          'Left empty this connects read-only, which is what almost every use of it wants. ' +
-          'Type yes to allow inserts, updates and migrations.',
+        help: 'Off, a bot can only read. On, it can insert, update and run migrations.',
       },
     ],
     sampleTools: ['list_tables', 'execute_sql', 'get_logs', 'list_projects'],
@@ -334,13 +331,11 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
       {
         key: 'writes',
-        label: 'Allow writes',
-        placeholder: 'no',
+        label: 'Allow changes',
+        input: 'toggle',
         secret: false,
         required: false,
-        help:
-          'Left empty this connects read-only and the server offers 65 tools instead of 118 — ' +
-          'no merging, no pushing, no creating projects. Type yes to allow those.',
+        help: 'Off, a bot can read but not merge, push or create projects (65 tools instead of 118).',
       },
     ],
     sampleTools: ['search_repositories', 'get_merge_request', 'list_issues', 'get_file_contents'],
@@ -367,13 +362,11 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
       {
         key: 'writes',
-        label: 'Allow writes',
-        placeholder: 'no',
+        label: 'Allow changes',
+        input: 'toggle',
         secret: false,
         required: false,
-        help:
-          'Left empty this connects read-only and the server offers no insert, update, delete ' +
-          'or drop tool at all. Type yes to allow those.',
+        help: 'Off, the server offers no insert, update, delete or drop tool at all.',
       },
     ],
     sampleTools: ['find', 'aggregate', 'list-collections', 'collection-schema'],
@@ -425,9 +418,9 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         secret: false,
         required: false,
         help:
-          'Which saved browser session to use. Separate profiles keep separate logins, so a bot ' +
-          'scoped to one account cannot act as another. Sign in with: pnpm --filter ' +
-          '@harness/browser signin -- <url> --profile=<name>',
+          'Separate names keep separate logins. Each bot also gets its own browser under this ' +
+          'name, so signing one bot in never signs in another. When a bot meets a login page it ' +
+          'stops and tells you how to sign it in.',
       },
     ],
     sampleTools: [

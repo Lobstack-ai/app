@@ -613,3 +613,60 @@
   background: var(--danger-quiet);
   color: var(--danger);
 }
+
+/* Tool names as words, in pills: "Create issue" rather than `create_issue`. */
+.tool-list--plain li {
+  padding: 3px var(--s-3);
+  border-radius: var(--r-full);
+  font-family: var(--font);
+  font-size: var(--t-sm);
+}
+
+/* What to do about a failing connector: one sentence, set apart from what happened. */
+.fix-line {
+  margin: var(--s-2) 0 0;
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-control);
+  background: var(--warn-quiet);
+  color: var(--text);
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+}
+
+.hint--inline {
+  display: inline;
+  margin: 0;
+}
+
+/* An on/off setting: the words on the left, the switch on the right. */
+.switch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-4);
+  margin-bottom: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-control);
+  background: var(--surface-wash);
+}
+
+.switch-row__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.switch-row__label {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.switch-row .hint {
+  margin-top: var(--s-1);
+}
+
+.switch-row .toggle {
+  flex: none;
+  margin-top: 2px;
+}

@@ -1058,6 +1058,45 @@ describe('connectors', () => {
     ).rejects.toThrow(/not a URL|https/);
   });
 
+  /*
+   * A wrong token used to mean removing the connector -- unbinding it from
+   * every bot -- and adding it again, because nothing could edit one.
+   */
+  it('edits a connector: a blank secret keeps the stored one, a new one replaces it', async () => {
+    const c = await h.call<{ id: Id; credentialRef: string }>('connector.add', {
+      kind: 'github',
+      config: { owner: 'acme' },
+      secrets: { token: 'ghp_firsttoken1234567890abcd' },
+    });
+
+    const renamed = await h.call<{ label: string; configJson: string; credentialRef: string }>(
+      'connector.update',
+      { connectorId: c.id, label: 'Work GitHub', config: { owner: 'acme-2', writes: 'yes' }, secrets: { token: '' } },
+    );
+    expect(renamed.label).toBe('Work GitHub');
+    expect(JSON.parse(renamed.configJson)).toEqual({ owner: 'acme-2', writes: 'yes' });
+    expect(renamed.credentialRef).toBe(c.credentialRef);
+    expect(h.deps.vault.get(c.credentialRef).token).toBe('ghp_firsttoken1234567890abcd');
+
+    await h.call('connector.update', { connectorId: c.id, secrets: { token: 'ghp_secondtoken1234567890abc' } });
+    expect(h.deps.vault.get(c.credentialRef).token).toBe('ghp_secondtoken1234567890abc');
+
+    // Clearing a setting removes it; the token never reaches the row.
+    const cleared = await h.call<{ configJson: string }>('connector.update', {
+      connectorId: c.id,
+      config: { owner: '', writes: '' },
+    });
+    expect(JSON.parse(cleared.configJson)).toEqual({});
+    expect(JSON.stringify(h.store.connectors.list())).not.toMatch(/ghp_/);
+  });
+
+  it('names a second connector of a kind so the two can be told apart', async () => {
+    const one = await h.call<{ label: string }>('connector.add', { kind: 'filesystem', config: { root: h.dir } });
+    const two = await h.call<{ label: string }>('connector.add', { kind: 'filesystem', config: { root: h.dir } });
+    expect(one.label).not.toBe(two.label);
+    expect(two.label).toBe(`${one.label} 2`);
+  });
+
   it('re-derives which fields are secret from the catalog, not the client', async () => {
     // A client that mislabels a token as ordinary config must not be believed.
     const connector = await h.call<{ configJson: string; credentialRef: string | null }>(

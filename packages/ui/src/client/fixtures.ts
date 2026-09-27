@@ -1686,6 +1686,18 @@ export class FixtureTransport implements Transport {
           return catalog;
         case 'connector.add':
           return this.#addConnector(String(p['kind']), p['label'] as string | undefined);
+        case 'connector.update': {
+          const found = connectors.find((c) => c.id === String(p['connectorId']));
+          if (!found) throw new Error('That connector has been removed.');
+          if (typeof p['label'] === 'string' && p['label'].trim()) found.label = p['label'].trim();
+          if (p['config']) found.configJson = JSON.stringify(p['config']);
+          found.status = 'ready';
+          found.checkOutcome = 'reachable';
+          found.statusMessage = 'Connected.';
+          found.checkedAt = new Date().toISOString();
+          this.#emit('connector.updated', { connector: { ...found } });
+          return { ...found };
+        }
         case 'connector.remove':
           return { ok: true };
         case 'connector.test':
@@ -2163,7 +2175,7 @@ export class FixtureTransport implements Transport {
       configJson: '{}',
       credentialRef: `keychain:harness/${kind}`,
       status: 'ready',
-      statusMessage: 'Set up. Not checked yet.',
+      statusMessage: 'Saved. Not tested yet.',
       checkOutcome: null,
       checkedAt: null,
       createdAt: new Date().toISOString(),

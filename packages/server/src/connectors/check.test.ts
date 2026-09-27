@@ -487,7 +487,7 @@ describe('ConnectorManager records what a check found, and when', () => {
     const row = store.connectors.require(id);
     expect(row.checkOutcome).toBeNull();
     expect(row.checkedAt).toBeNull();
-    expect(row.statusMessage).toMatch(/Not checked yet/);
+    expect(row.statusMessage).toMatch(/Not tested yet/);
   });
 
   it('a check writes the outcome and a timestamp together', async () => {

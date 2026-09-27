@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Connector } from '@harness/core';
-import { readConnector } from './connector.js';
+import { readConnector, toolLabel } from './connector.js';
 
 const NOW = Date.parse('2026-09-27T12:00:00Z');
 
@@ -28,22 +28,24 @@ describe('readConnector', () => {
   it('never shows green for a connector that has not been checked', () => {
     const r = readConnector(connector({ status: 'ready', statusMessage: 'Set up. Not checked yet.' }), NOW);
     expect(r.tone).not.toBe('ok');
-    expect(r.headline).toBe('Not checked yet');
+    expect(r.headline).toBe('Not tested yet');
+    expect(r.fix).toBeNull();
     expect(r.tested).toBe('Never tested');
   });
 
   it('keeps the three outcomes apart', () => {
     const at = '2026-09-27T11:55:00Z';
     expect(readConnector(connector({ checkOutcome: 'reachable', checkedAt: at }), NOW)).toMatchObject({
-      headline: 'Reachable',
+      headline: 'Connected',
       tone: 'ok',
+      fix: null,
     });
     expect(
       readConnector(connector({ status: 'error', checkOutcome: 'auth_failed', checkedAt: at }), NOW),
-    ).toMatchObject({ headline: 'Auth failed', tone: 'bad' });
+    ).toMatchObject({ headline: 'Sign-in refused', tone: 'bad' });
     expect(
       readConnector(connector({ status: 'error', checkOutcome: 'unreachable', checkedAt: at }), NOW),
-    ).toMatchObject({ headline: 'Unreachable', tone: 'bad' });
+    ).toMatchObject({ headline: 'Can’t reach it', tone: 'bad' });
   });
 
   it('says how old the verdict is', () => {
@@ -52,5 +54,27 @@ describe('readConnector', () => {
       NOW,
     );
     expect(r.tested).toBe('Last tested: 2 days ago');
+  });
+});
+
+describe('what to do about a connector', () => {
+  it('gives every failing state one sentence of what to change', () => {
+    for (const outcome of ['auth_failed', 'unreachable', 'misconfigured'] as const) {
+      const r = readConnector(connector({ status: 'error', checkOutcome: outcome }), NOW);
+      expect(r.fix, outcome).toBeTruthy();
+    }
+  });
+});
+
+describe('toolLabel', () => {
+  it.each([
+    ['create_issue', 'Create issue'],
+    ['list-collections', 'List collections'],
+    ['browser_navigate', 'Navigate'],
+    ['get_pr_diff', 'Get PR diff'],
+    ['execute_sql', 'Execute SQL'],
+    ['listProjects', 'List projects'],
+  ])('%s reads as %s', (raw, label) => {
+    expect(toolLabel(raw)).toBe(label);
   });
 });
