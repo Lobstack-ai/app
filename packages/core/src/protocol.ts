@@ -452,7 +452,14 @@ export interface MethodParams {
   'routine.run': { routineId: Id };
   'routine.remove': { routineId: Id };
 
-  'workspace.update': { patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd'>> };
+  /**
+   * The memory a bot would be sent on its next turn, exactly: the same
+   * sections, in the same order, cut the same way. Read-only.
+   */
+  'bot.memoryPreview': { botId: Id };
+  'workspace.update': {
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars'>>;
+  };
 
   /** Every workspace on this install, with what each one is waiting on. */
   'workspace.list': Record<string, never>;
@@ -581,6 +588,14 @@ export interface MethodResults {
   'routine.run': { runId: Id };
   'routine.remove': { ok: true };
 
+  'bot.memoryPreview': {
+    /** The memory sections of the system prompt, verbatim. Empty when there is none. */
+    text: string;
+    budgetChars: number;
+    totalChars: number;
+    keptChars: number;
+    omitted: { notes: number; chars: number; fromProfile: number; fromKnowledge: number };
+  };
   'workspace.update': Workspace;
   'workspace.list': { workspaces: WorkspaceSummary[]; activeId: string };
   'workspace.create': WorkspaceSwitch;

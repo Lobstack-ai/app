@@ -571,6 +571,50 @@
   opacity: 1;
 }
 
+.note__pin {
+  flex: none;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-sm);
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+/* A pinned note always shows it: that is a fact about the note, not a
+   control that appears on hover. */
+.note--pinned .note__pin,
+.note:hover .note__pin,
+.note__pin:focus-visible {
+  opacity: 1;
+}
+
+.note--pinned .note__pin {
+  color: var(--text-muted);
+}
+
+.note__pin:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.memory-preview {
+  margin-top: var(--s-3);
+}
+
+.memory-preview__text {
+  margin: var(--s-2) 0 0;
+  max-height: 320px;
+  overflow: auto;
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .note__drop:hover {
   background: var(--danger-quiet);
   color: var(--danger);

@@ -13,6 +13,7 @@ import type {
   Id,
   Message,
   MethodParams,
+  MethodResults,
   ProviderResult,
   Repo,
   Routine,
@@ -1043,7 +1044,22 @@ export class Actions {
    * No toast: settings saves on blur, and a toast for every field you tab out
    * of is noise. The field says "Saved" beside its own label instead.
    */
-  async updateWorkspace(patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd'>>): Promise<boolean> {
+  /**
+   * The memory a bot would be sent on its next turn, verbatim. Reads what is
+   * saved, not an unsaved draft -- the same thing the next run would read.
+   */
+  async memoryPreview(botId: Id): Promise<MethodResults['bot.memoryPreview'] | null> {
+    try {
+      return await this.transport.request('bot.memoryPreview', { botId });
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  async updateWorkspace(
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars'>>,
+  ): Promise<boolean> {
     try {
       const workspace = await this.transport.request('workspace.update', { patch });
       this.store.set({ workspace });

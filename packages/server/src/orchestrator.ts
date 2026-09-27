@@ -2,6 +2,7 @@ import {
   applyApprovalPolicy,
   composeConversationContext,
   composeSystemPrompt,
+  fitMemory,
   estimateCostUsd,
   ProtocolError,
   ErrorCodes,
@@ -1091,6 +1092,20 @@ export class Orchestrator {
       .map((s) => ({ slug: s.slug, title: s.title, description: s.description, body: s.body }));
 
     const systemPrompt = composeSystemPrompt({ bot, workspace, teammates, skills });
+
+    // Trimmed memory is said in the prompt (see `memoryOmittedMarker`) and
+    // here, so "why did it forget X" has an answer in the log, not a guess.
+    const memory = fitMemory(bot.profileMd, workspace.knowledgeMd, workspace.memoryBudgetChars);
+    if (memory.omitted.notes > 0) {
+      log().info('orchestrator', 'memory trimmed to fit its budget', {
+        botId: bot.id,
+        threadId: thread.id,
+        budgetChars: memory.budgetChars,
+        totalChars: memory.totalChars,
+        omittedNotes: memory.omitted.notes,
+        omittedChars: memory.omitted.chars,
+      });
+    }
 
     const { specs, skipped } = this.connectors.specsFor(bot.connectorIds, {
       ...(toolAllowlist?.length ? { toolAllowlist } : {}),

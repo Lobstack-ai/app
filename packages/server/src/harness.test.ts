@@ -1292,6 +1292,47 @@ describe('a reused session acts for the run it is in', () => {
   });
 });
 
+describe('memory budget', () => {
+  it('trims memory in the real prompt, keeps pinned notes, and the preview shows exactly that', async () => {
+    const { botId, threadId } = await openThread('Research');
+    const notes = [
+      '- [pin] Never deploy on Fridays',
+      ...Array.from({ length: 300 }, (_, i) => `- note ${String(i).padStart(3, '0')} ${'x'.repeat(40)}`),
+    ].join('\n');
+    await h.call('bot.update', { botId, patch: { profileMd: notes } });
+    await h.call('workspace.update', { patch: { memoryBudgetChars: 3_000 } });
+
+    const prompts: string[] = [];
+    const start = h.runtime.startSession.bind(h.runtime);
+    h.runtime.startSession = async (spec) => {
+      prompts.push(spec.systemPrompt);
+      return start(spec);
+    };
+    const { runId } = await h.call<{ runId: Id }>('message.send', { threadId, body: 'hello' });
+    await h.orchestrator.waitFor(runId);
+
+    const prompt = prompts[0]!;
+    expect(prompt).toContain('[pin] Never deploy on Fridays');
+    expect(prompt).toContain('note 299');
+    expect(prompt).not.toContain('note 000');
+    expect(prompt).toMatch(/Memory was trimmed to fit its budget: \d+ older notes/);
+
+    const preview = await h.call<{ text: string; omitted: { notes: number }; budgetChars: number }>(
+      'bot.memoryPreview',
+      { botId },
+    );
+    // Verbatim: the preview is a substring of the prompt that was sent.
+    expect(prompt).toContain(preview.text);
+    expect(preview.budgetChars).toBe(3_000);
+    expect(preview.omitted.notes).toBeGreaterThan(0);
+  });
+
+  it('refuses a budget that would cut everything or nothing', async () => {
+    await expect(h.call('workspace.update', { patch: { memoryBudgetChars: 0 } })).rejects.toThrow(/between/);
+    await expect(h.call('workspace.update', { patch: { memoryBudgetChars: 10_000_000 } })).rejects.toThrow(/between/);
+  });
+});
+
 describe('per-bot model', () => {
   /*
    * The model a bot is set to is the model the engine is asked for. Asserted at

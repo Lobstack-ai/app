@@ -570,6 +570,17 @@ ALTER TABLE connector ADD COLUMN check_outcome TEXT;
 ALTER TABLE connector ADD COLUMN checked_at    TEXT;
 `;
 
+/**
+ * V16 -- a memory budget per workspace.
+ *
+ * The default lives here as well as in core's DEFAULT_MEMORY_BUDGET_CHARS so
+ * every existing row gets a real number rather than a zero that would cut
+ * every note. A test holds the two equal.
+ */
+const V16 = `
+ALTER TABLE workspace ADD COLUMN memory_budget_chars INTEGER NOT NULL DEFAULT 24000;
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -691,6 +702,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'connector_check',
     up: (db) => {
       db.exec(V15);
+    },
+  },
+  {
+    version: 16,
+    name: 'memory_budget',
+    up: (db) => {
+      db.exec(V16);
     },
   },
 ];

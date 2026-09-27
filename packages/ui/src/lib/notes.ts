@@ -13,14 +13,22 @@
  * part that goes wrong, and it is worth a test.
  */
 
+import { isPinnedNote } from '@harness/core';
+
 export interface Note {
   /** Index into the RAW line array. Not the position in this list. */
   line: number;
-  /** The line with any Markdown bullet marker taken off, for display. */
+  /** The line with any Markdown bullet marker and pin taken off, for display. */
   text: string;
+  /**
+   * Marked `[pin]`: kept in the prompt whatever else the memory budget cuts.
+   * See `fitMemory` in core/prompt.ts.
+   */
+  pinned: boolean;
 }
 
 const BULLET = /^\s*[-*+]\s+/;
+const PIN = /^\[pin\]\s*/i;
 
 /**
  * Every line with something on it, in order.
@@ -32,7 +40,11 @@ const BULLET = /^\s*[-*+]\s+/;
 export function readNotes(md: string): Note[] {
   return md
     .split('\n')
-    .map((raw, line) => ({ line, text: raw.replace(BULLET, '').trim() }))
+    .map((raw, line) => ({
+      line,
+      text: raw.replace(BULLET, '').trim().replace(PIN, ''),
+      pinned: isPinnedNote(raw),
+    }))
     .filter((n) => n.text.length > 0);
 }
 
@@ -49,4 +61,21 @@ export function dropNote(md: string, line: number): string {
   // Trailing blank lines left behind by a removal would grow every time one
   // is dropped, and then get sent in the prompt.
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '');
+}
+
+/**
+ * Pin or unpin one line, by adding or removing the `[pin]` marker after its
+ * bullet. The marker is plain text in the Markdown, so what the person sees in
+ * "Edit as text" is exactly what decides whether the line survives a trim.
+ */
+export function togglePin(md: string, line: number): string {
+  const lines = md.split('\n');
+  const raw = lines[line];
+  if (raw === undefined) return md;
+  const bullet = raw.match(BULLET)?.[0] ?? '';
+  const body = raw.slice(bullet.length);
+  lines[line] = isPinnedNote(raw)
+    ? `${bullet}${body.replace(PIN, '')}`
+    : `${bullet || '- '}[pin] ${body.trim()}`;
+  return lines.join('\n');
 }

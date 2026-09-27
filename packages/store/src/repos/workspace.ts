@@ -10,7 +10,8 @@ import type { WorkspaceRepo } from '../types.js';
 export function makeWorkspaceRepo(db: Database, workspaceId: string): WorkspaceRepo {
   const selectOne = db.prepare('SELECT * FROM workspace WHERE id = ?');
   const update = db.prepare(
-    `UPDATE workspace SET name = ?, knowledge_md = ?, updated_at = ? WHERE id = ? RETURNING *`,
+    `UPDATE workspace SET name = ?, knowledge_md = ?, memory_budget_chars = ?, updated_at = ?
+     WHERE id = ? RETURNING *`,
   );
 
   function get(): Workspace {
@@ -26,6 +27,7 @@ export function makeWorkspaceRepo(db: Database, workspaceId: string): WorkspaceR
       const row = update.get(
         patch.name ?? current.name,
         patch.knowledgeMd ?? current.knowledgeMd,
+        patch.memoryBudgetChars ?? current.memoryBudgetChars,
         nowIso(),
         workspaceId,
       ) as WorkspaceRow | undefined;

@@ -21,6 +21,11 @@ export interface Workspace {
   name: string;
   /** Free-form facts every bot in the workspace can read. Markdown. */
   knowledgeMd: string;
+  /**
+   * The most memory -- a bot's notes plus this workspace's knowledge -- one
+   * system prompt may carry, in characters. See `fitMemory` in prompt.ts.
+   */
+  memoryBudgetChars: number;
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }

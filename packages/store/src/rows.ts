@@ -12,6 +12,7 @@
  */
 
 import {
+  DEFAULT_MEMORY_BUDGET_CHARS,
   DEFAULT_MODEL_POLICY,
   DISPATCH_REFUSALS,
   type Approval,
@@ -188,6 +189,7 @@ export interface WorkspaceRow {
   id: string;
   name: string;
   knowledge_md: string;
+  memory_budget_chars: number;
   created_at: string;
   updated_at: string;
 }
@@ -399,6 +401,10 @@ export function toWorkspace(r: WorkspaceRow): Workspace {
     id: str(r.id),
     name: str(r.name),
     knowledgeMd: str(r.knowledge_md),
+    memoryBudgetChars:
+      typeof r.memory_budget_chars === 'number' && r.memory_budget_chars > 0
+        ? r.memory_budget_chars
+        : DEFAULT_MEMORY_BUDGET_CHARS,
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
   };
@@ -409,6 +415,7 @@ export function fromWorkspace(w: Workspace): WorkspaceRow {
     id: w.id,
     name: w.name,
     knowledge_md: w.knowledgeMd,
+    memory_budget_chars: w.memoryBudgetChars,
     created_at: w.createdAt,
     updated_at: w.updatedAt,
   };

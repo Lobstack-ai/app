@@ -7,6 +7,7 @@ import {
   ruleFor,
   type ContextMessage,
 } from './prompt.js';
+import { DEFAULT_MEMORY_BUDGET_CHARS, composeSystemPrompt, fitMemory, isPinnedNote } from './prompt.js';
 import type { PermissionAsk } from './runtime.js';
 
 /**
@@ -205,5 +206,75 @@ describe('applyApprovalPolicy — artifacts unattended', () => {
        file going into their thread is still their decision. */
     const out = applyApprovalPolicy('ask_always', ask(), new Set(), { unattended: false });
     expect(out.action).toBe('ask');
+  });
+});
+
+describe('memory budget', () => {
+  const parts = (profileMd: string, knowledgeMd: string, memoryBudgetChars?: number) => ({
+    bot: { name: 'Ada', role: '', systemPrompt: '', profileMd },
+    workspace: { name: 'Acme', knowledgeMd, ...(memoryBudgetChars !== undefined ? { memoryBudgetChars } : {}) },
+    teammates: [],
+  });
+  const notes = (prefix: string, n: number, width = 40) =>
+    Array.from({ length: n }, (_, i) => `- ${prefix} ${String(i).padStart(3, '0')} ${'x'.repeat(width)}`).join('\n');
+
+  it('passes memory under budget through unchanged', () => {
+    const profile = '- prefers tabs\n- signs off as A';
+    const knowledge = '## Deploys\nOnly on Tuesdays.';
+    const fitted = fitMemory(profile, knowledge, DEFAULT_MEMORY_BUDGET_CHARS);
+    expect(fitted.profileMd).toBe(profile);
+    expect(fitted.knowledgeMd).toBe(knowledge);
+    expect(fitted.omitted.notes).toBe(0);
+    const prompt = composeSystemPrompt(parts(profile, knowledge));
+    expect(prompt).toContain(profile);
+    expect(prompt).toContain(knowledge);
+    expect(prompt).not.toMatch(/Memory was trimmed/);
+  });
+
+  it('prunes deterministically: the same input always gives the same output', () => {
+    const profile = notes('bot', 200);
+    const knowledge = notes('ws', 200);
+    const a = composeSystemPrompt(parts(profile, knowledge, 5_000));
+    const b = composeSystemPrompt(parts(profile, knowledge, 5_000));
+    expect(a).toBe(b);
+    expect(fitMemory(profile, knowledge, 5_000)).toEqual(fitMemory(profile, knowledge, 5_000));
+  });
+
+  it('keeps the newest notes, stays within budget, and says what it left out', () => {
+    const profile = notes('bot', 100);
+    const fitted = fitMemory(profile, '', 1_000);
+    expect(fitted.keptChars).toBeLessThanOrEqual(1_000);
+    expect(fitted.profileMd).toContain('bot 099');
+    expect(fitted.profileMd).not.toContain('bot 000');
+    // Kept lines stay in their original order, oldest of the survivors first.
+    const kept = fitted.profileMd.split('\n');
+    expect([...kept].sort()).toEqual(kept);
+    expect(fitted.omitted.notes + kept.length).toBe(100);
+
+    const prompt = composeSystemPrompt(parts(profile, '', 1_000));
+    expect(prompt).toMatch(new RegExp(`${fitted.omitted.notes} older notes \\(${fitted.omitted.chars} characters\\)`));
+  });
+
+  it('always keeps a pinned note, however old', () => {
+    const profile = `- [pin] Never deploy on Fridays\n${notes('bot', 100)}`;
+    const fitted = fitMemory(profile, '', 600);
+    expect(fitted.profileMd).toContain('[pin] Never deploy on Fridays');
+    expect(fitted.profileMd).not.toContain('bot 000');
+    expect(isPinnedNote('- [PIN] x')).toBe(true);
+    expect(isPinnedNote('- a note about [pin] markers')).toBe(false);
+  });
+
+  it('does not let a long bot log crowd out workspace knowledge', () => {
+    const fitted = fitMemory(notes('bot', 500), notes('ws', 10), 2_000);
+    // All ten workspace lines fit in their half; the bot log gets the rest.
+    expect(fitted.omitted.fromKnowledge).toBe(0);
+    expect(fitted.knowledgeMd.split('\n')).toHaveLength(10);
+    expect(fitted.omitted.fromProfile).toBeGreaterThan(0);
+  });
+
+  it('gives a source the other one did not need', () => {
+    const fitted = fitMemory(notes('bot', 100), '', 2_000);
+    // With no workspace knowledge, the bot's notes may use the whole budget.
+    expect(fitted.keptChars).toBeGreaterThan(1_500);
   });
 });

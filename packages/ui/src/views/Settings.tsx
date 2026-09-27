@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatUsd } from '@harness/core';
+import { MAX_MEMORY_BUDGET_CHARS, MIN_MEMORY_BUDGET_CHARS, formatUsd } from '@harness/core';
 import { applyTheme, readTheme, useActions, useAppState, type ThemeChoice } from '../state/app.js';
 import { Check, Refresh, Spinner } from '../components/Icon.js';
 import { ProviderPanel } from '../components/ProviderPanel.js';
@@ -247,6 +247,9 @@ export function Settings(): JSX.Element {
   const knowledge = useSaveOnBlur(workspace?.knowledgeMd ?? '', (next) =>
     actions.updateWorkspace({ knowledgeMd: next }),
   );
+  const budget = useSaveOnBlur(String(workspace?.memoryBudgetChars ?? ''), (next) =>
+    actions.updateWorkspace({ memoryBudgetChars: Number(next) }),
+  );
 
   const storage = state.storage;
 
@@ -311,6 +314,36 @@ export function Settings(): JSX.Element {
             Markdown, prepended to every request every bot makes — so these tokens are paid for on
             every turn of every thread. Keep it to facts, delete what stopped being true. Saves
             when you click away.
+          </p>
+
+          <label className="stack">
+            <span className="label">
+              Memory budget, in characters
+              <Saved state={budget.state} />
+            </span>
+            <input
+              className="field field--short"
+              type="number"
+              inputMode="numeric"
+              min={MIN_MEMORY_BUDGET_CHARS}
+              max={MAX_MEMORY_BUDGET_CHARS}
+              step={1000}
+              value={budget.draft}
+              onChange={(e) => budget.setDraft(e.target.value)}
+              onBlur={() => {
+                const n = Number(budget.draft);
+                if (!Number.isFinite(n) || n < MIN_MEMORY_BUDGET_CHARS || n > MAX_MEMORY_BUDGET_CHARS) {
+                  budget.setDraft(String(workspace?.memoryBudgetChars ?? ''));
+                  return;
+                }
+                budget.commit();
+              }}
+            />
+          </label>
+          <p className="hint">
+            The most of a bot&rsquo;s notes plus this knowledge sent on one turn (about four
+            characters a token). Past it, the oldest lines are left out first and pinned notes are
+            always kept; each bot&rsquo;s drawer can show exactly what would be sent.
           </p>
         </section>
 
