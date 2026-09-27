@@ -1292,6 +1292,111 @@ describe('a reused session acts for the run it is in', () => {
   });
 });
 
+describe('routines missed while the app was closed', () => {
+  /*
+   * Close the app at 08:30 with an hourly routine armed for 09:00, reopen it
+   * at 13:15. Five scheduled times passed (09:00 .. 13:00) with nothing
+   * running. Local times, because cron is evaluated in local time.
+   */
+  const at = (h: number, m = 0) => new Date(2026, 8, 20, h, m);
+
+  async function closeAndReopen() {
+    const bot = named('Ops');
+    const routine = await h.call<{ id: Id }>('routine.create', {
+      botId: bot.id,
+      name: 'Hourly digest',
+      instructionMd: 'Summarise the last hour.',
+      scheduleCron: '0 * * * *',
+    });
+    // The app is running at 08:30, the routine armed for 09:00...
+    h.store.routines.update(routine.id, { nextRunAt: at(9).toISOString() });
+    await h.scheduler.tick(at(8, 30));
+    expect(h.store.routineMisses.checkedAt()).toBe(at(8, 30).toISOString());
+    // ...and then it is closed.
+    h.scheduler.stop();
+
+    // Reopened at 13:15: a fresh scheduler over the same database.
+    const reopened = new Scheduler(h.store, h.orchestrator, h.bus, { intervalMs: 10_000 });
+    reopened.start(at(13, 15));
+    reopened.stop();
+    return { routineId: routine.id, reopened };
+  }
+
+  it('records what was missed, runs nothing, and moves the routine on', async () => {
+    const { routineId } = await closeAndReopen();
+
+    // Nothing ran: no burst of unattended work on launch.
+    const runs = h.store.threads
+      .listByChannel(h.store.channels.dmFor(named('Ops').id, 'Ops').id)
+      .flatMap((t) => h.store.runs.listByThread(t.id))
+      .filter((r) => r.routineId === routineId);
+    expect(runs).toHaveLength(0);
+
+    const [miss, ...rest] = h.store.routineMisses.listOpen();
+    expect(rest).toHaveLength(0);
+    expect(miss).toMatchObject({
+      routineId,
+      occurrences: 5,
+      firstAt: at(9).toISOString(),
+      lastAt: at(13).toISOString(),
+      resolvedAt: null,
+    });
+    expect(h.store.routines.require(routineId).nextRunAt).toBe(at(14).toISOString());
+    expect(h.store.routineMisses.checkedAt()).toBe(at(13, 15).toISOString());
+
+    // The banner's data reaches the window on connect...
+    const boot = await h.call<{ missedRoutines: Array<{ id: Id; occurrences: number }> }>('system.bootstrap');
+    expect(boot.missedRoutines.map((m) => m.occurrences)).toEqual([5]);
+    // ...and as an event for a window already open.
+    const event = eventsNamed('routine.missed').at(-1) as { misses: unknown[] };
+    expect(event.misses).toHaveLength(1);
+
+    // The old scheduler fired the overdue routine on the first tick after
+    // start. A tick a minute after reopening must fire nothing.
+    const reopenedTick = new Scheduler(h.store, h.orchestrator, h.bus);
+    expect(await reopenedTick.tick(at(13, 16))).toEqual([]);
+  });
+
+  it('does not count the same absence twice if detection runs again', async () => {
+    const { routineId, reopened } = await closeAndReopen();
+    // A crash between recording and re-arming would leave the old nextRunAt.
+    h.store.routines.update(routineId, { nextRunAt: at(9).toISOString() });
+    reopened.detectMissed(at(13, 15));
+    expect(h.store.routineMisses.listOpen().map((m) => m.occurrences)).toEqual([5]);
+    // A later stretch widens the same record by only the new times.
+    h.store.routines.update(routineId, { nextRunAt: at(14).toISOString() });
+    reopened.detectMissed(at(15, 5));
+    expect(h.store.routineMisses.listOpen()).toMatchObject([
+      { occurrences: 7, lastAt: at(15).toISOString() },
+    ]);
+  });
+
+  it('catches up with one attended run when a person asks, and clears the notice', async () => {
+    const { routineId } = await closeAndReopen();
+    const [miss] = h.store.routineMisses.listOpen();
+
+    const { runId } = await h.call<{ runId: Id }>('routine.catchUp', { missId: miss!.id });
+    const run = h.store.runs.require(runId);
+    expect(run.routineId).toBe(routineId);
+    // A person pressed the button: it is filed as theirs and goes through the
+    // attended path, not the unattended one a schedule uses.
+    expect(run.initiator).toBe('person');
+    await h.orchestrator.waitFor(runId);
+
+    expect(h.store.routineMisses.listOpen()).toHaveLength(0);
+    expect(h.store.routineMisses.get(miss!.id)?.resolution).toBe('caught_up');
+    await expect(h.call('routine.catchUp', { missId: miss!.id })).rejects.toThrow(/already/);
+  });
+
+  it('dismisses without running anything', async () => {
+    await closeAndReopen();
+    const [miss] = h.store.routineMisses.listOpen();
+    await h.call('routine.dismissMissed', { missId: miss!.id });
+    expect(h.store.routineMisses.listOpen()).toHaveLength(0);
+    expect(h.store.routineMisses.get(miss!.id)?.resolution).toBe('dismissed');
+  });
+});
+
 describe('memory budget', () => {
   it('trims memory in the real prompt, keeps pinned notes, and the preview shows exactly that', async () => {
     const { botId, threadId } = await openThread('Research');

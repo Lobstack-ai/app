@@ -581,6 +581,32 @@ const V16 = `
 ALTER TABLE workspace ADD COLUMN memory_budget_chars INTEGER NOT NULL DEFAULT 24000;
 `;
 
+/**
+ * V17 -- routines that were due while the app was closed.
+ *
+ * The scheduler used to fire an overdue routine on its first tick after
+ * launch, unattended, once -- however many times it had been missed, and
+ * without telling anybody. Missed times are now recorded here instead and
+ * shown to a person, who decides.
+ *
+ * `routines_checked_at` is the last moment a scheduler was alive for this
+ * workspace. Durable, so "since when" survives a crash as well as a quit.
+ */
+const V17 = `
+CREATE TABLE routine_miss (
+  id           TEXT PRIMARY KEY,
+  routine_id   TEXT NOT NULL REFERENCES routine(id) ON DELETE CASCADE,
+  occurrences  INTEGER NOT NULL,
+  first_at     TEXT NOT NULL,
+  last_at      TEXT NOT NULL,
+  detected_at  TEXT NOT NULL,
+  resolved_at  TEXT,
+  resolution   TEXT
+);
+CREATE INDEX routine_miss_open_idx ON routine_miss(routine_id, resolved_at);
+ALTER TABLE workspace ADD COLUMN routines_checked_at TEXT;
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -709,6 +735,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'memory_budget',
     up: (db) => {
       db.exec(V16);
+    },
+  },
+  {
+    version: 17,
+    name: 'routine_miss',
+    up: (db) => {
+      db.exec(V17);
     },
   },
 ];

@@ -216,6 +216,7 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
     connectors: store.connectors.list(),
     skills: store.skills.list(),
     routines: store.routines.list(),
+    missedRoutines: store.routineMisses.listOpen(),
     auth,
     models,
     engine: runtime.engine,
@@ -1019,6 +1020,11 @@ export const handlers: HandlerMap = {
   },
 
   'routine.run': (p, deps) => deps.scheduler.run(p.routineId, { unattended: false }),
+  'routine.catchUp': (p, deps) => deps.scheduler.catchUp(p.missId),
+  'routine.dismissMissed': (p, deps) => {
+    deps.scheduler.dismissMissed(p.missId);
+    return { ok: true as const };
+  },
 
   'routine.remove': (p, deps) => {
     deps.store.routines.remove(p.routineId);

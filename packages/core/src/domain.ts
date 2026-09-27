@@ -647,6 +647,33 @@ export interface Routine {
   createdAt: IsoDate;
 }
 
+/**
+ * Scheduled times a routine did not run because the app was not running.
+ *
+ * Recorded, never acted on: the scheduler does not catch up on its own,
+ * because a burst of unattended runs on launch is exactly what the approval
+ * model is built to prevent. A person sees these and decides -- run it now,
+ * through the normal attended path, or dismiss.
+ *
+ * One open record per routine; a second detection before it is resolved
+ * widens this one rather than adding another.
+ */
+export interface RoutineMiss {
+  id: Id;
+  routineId: Id;
+  /** How many scheduled times were missed. Capped; see MISSED_COUNT_CAP. */
+  occurrences: number;
+  /** The first and last scheduled time missed. */
+  firstAt: IsoDate;
+  lastAt: IsoDate;
+  detectedAt: IsoDate;
+  resolvedAt: IsoDate | null;
+  resolution: 'dismissed' | 'caught_up' | null;
+}
+
+/** Counting stops here: a `* * * * *` routine closed for a month is 43,200. */
+export const MISSED_COUNT_CAP = 10_000;
+
 /* ------------------------------------------------------------------ */
 /* Artifacts                                                           */
 /* ------------------------------------------------------------------ */

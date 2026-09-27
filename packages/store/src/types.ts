@@ -23,6 +23,7 @@ import type {
   Repo,
   RepoState,
   Routine,
+  RoutineMiss,
   Run,
   RunStatus,
   Skill,
@@ -316,6 +317,31 @@ export interface ConnectorRepo {
   remove(id: Id): void;
 }
 
+export interface RoutineMissRepo {
+  /** Unresolved misses, oldest first. */
+  listOpen(): RoutineMiss[];
+  get(id: Id): RoutineMiss | undefined;
+  /**
+   * Record missed times for a routine, or widen its open record. When one is
+   * already open, only the times after its `lastAt` are added --
+   * `occurrencesAfter` counts those -- so seeing the same absence twice does
+   * not double it.
+   */
+  record(input: {
+    routineId: Id;
+    occurrences: number;
+    firstAt: string;
+    lastAt: string;
+    detectedAt?: string;
+    occurrencesAfter: (after: string) => number;
+  }): RoutineMiss;
+  /** Resolve an open miss. Undefined if it does not exist or is already resolved. */
+  resolve(id: Id, resolution: 'dismissed' | 'caught_up'): RoutineMiss | undefined;
+  /** The last time a scheduler for this workspace was alive. */
+  checkedAt(): string | null;
+  markChecked(at: string): void;
+}
+
 export interface RoutineRepo {
   list(): Routine[];
   get(id: Id): Routine | undefined;
@@ -382,6 +408,7 @@ export interface Store {
   readonly repos: RepoRepo;
   readonly skills: SkillRepo;
   readonly routines: RoutineRepo;
+  readonly routineMisses: RoutineMissRepo;
   readonly artifacts: ArtifactRepo;
 
   /**

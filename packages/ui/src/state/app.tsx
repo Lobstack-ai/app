@@ -49,6 +49,7 @@ const EVENTS: EventName[] = [
   'presence.updated',
   'connector.updated',
   'routine.updated',
+  'routine.missed',
   'bot.updated',
   'thread.updated',
   'artifact.created',
@@ -736,6 +737,30 @@ export class Actions {
   async runRoutine(routineId: Id): Promise<boolean> {
     try {
       await this.transport.request('routine.run', { routineId });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  /** Run a missed routine once, attended. The daemon resolves the miss. */
+  async catchUpRoutine(missId: Id): Promise<boolean> {
+    try {
+      await this.transport.request('routine.catchUp', { missId });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  async dismissMissedRoutine(missId: Id): Promise<boolean> {
+    try {
+      await this.transport.request('routine.dismissMissed', { missId });
+      this.store.set({
+        missedRoutines: this.store.getSnapshot().missedRoutines.filter((m) => m.id !== missId),
+      });
       return true;
     } catch (err) {
       this.#fail(err);

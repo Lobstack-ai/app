@@ -354,6 +354,14 @@ clock, and so does a reboot: there is no launch-at-login, so nothing is
 scheduled again until you open the app. A closed laptop runs nothing. If you
 want routines to fire regardless, run the daemon as a container — see below.
 
+What it does not do is pretend. When you open the app, it works out which
+scheduled times passed while it was closed and says so — "2 routines were
+missed while the app was closed", with each routine, how many times and when.
+It does not catch up on its own: a burst of unattended runs on launch is what
+the approval gate exists to prevent. **Run now** starts one ordinary run with
+you watching, which asks for approval like anything else; **Dismiss** closes
+the notice. Either way the record stays in the workspace database.
+
 ---
 
 ## Spend
@@ -537,6 +545,7 @@ Honestly, and in roughly the order you will hit it:
 - **No Intel Mac build.** Apple Silicon only, and the updater tells an Intel Mac
   there is nothing for it rather than handing it a binary that will not launch.
 - **Routines need the app open**, unless you run the daemon as a container.
+  Times missed while it was closed are shown when you reopen it, not run.
 - **No `browser_switch_tab`.** A bot can open and close tabs but cannot return
   to the first except by closing the second.
 - **Sessions are evicted on archive and shutdown, but not on idle.** A long-lived

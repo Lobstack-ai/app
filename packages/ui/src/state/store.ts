@@ -14,6 +14,7 @@ import type {
   Message,
   ProviderView,
   Routine,
+  RoutineMiss,
   Run,
   RunDetail,
   Repo,
@@ -102,6 +103,8 @@ export interface AppState {
   repos: Repo[];
   skills: Skill[];
   routines: Routine[];
+  /** Scheduled times missed while the app was closed. See MissedRoutines. */
+  missedRoutines: RoutineMiss[];
   auth: Bootstrap['auth'] | null;
   models: Bootstrap['models'];
   engine: string;
@@ -181,6 +184,7 @@ const EMPTY: AppState = {
   repos: [],
   skills: [],
   routines: [],
+  missedRoutines: [],
   auth: null,
   models: [],
   engine: '',
@@ -354,6 +358,7 @@ export class Store {
       connectors: b.connectors,
       skills: b.skills,
       routines: b.routines,
+      missedRoutines: b.missedRoutines ?? [],
       auth: b.auth,
       models: b.models,
       engine: b.engine,
@@ -629,6 +634,11 @@ export class Store {
       case 'skill.removed': {
         const { skillId } = data as EventPayloads['skill.removed'];
         this.set({ skills: this.#state.skills.filter((s) => s.id !== skillId) });
+        return;
+      }
+      case 'routine.missed': {
+        const { misses } = data as EventPayloads['routine.missed'];
+        this.set({ missedRoutines: misses });
         return;
       }
       case 'routine.updated': {

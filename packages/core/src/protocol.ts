@@ -28,6 +28,7 @@ import type {
   IsoDate,
   Message,
   Routine,
+  RoutineMiss,
   Run,
   Repo,
   Skill,
@@ -185,6 +186,12 @@ export interface Bootstrap {
   connectors: Connector[];
   skills: Skill[];
   routines: Routine[];
+  /**
+   * Scheduled times that passed while the app was closed, not yet run or
+   * dismissed. Optional on the wire so a window talking to an older daemon
+   * reads it as none rather than failing.
+   */
+  missedRoutines?: RoutineMiss[];
   auth: AuthStatus;
   models: ModelDescriptor[];
   engine: string;
@@ -450,6 +457,9 @@ export interface MethodParams {
   'routine.saveFromThread': { threadId: Id; name: string; scheduleCron?: string };
   'routine.update': { routineId: Id; patch: Partial<Omit<Routine, 'id'>> };
   'routine.run': { routineId: Id };
+  /** Run a missed routine once, attended, and mark the miss resolved. */
+  'routine.catchUp': { missId: Id };
+  'routine.dismissMissed': { missId: Id };
   'routine.remove': { routineId: Id };
 
   /**
@@ -586,6 +596,8 @@ export interface MethodResults {
   'routine.saveFromThread': Routine;
   'routine.update': Routine;
   'routine.run': { runId: Id };
+  'routine.catchUp': { runId: Id };
+  'routine.dismissMissed': { ok: true };
   'routine.remove': { ok: true };
 
   'bot.memoryPreview': {
@@ -719,6 +731,8 @@ export interface EventPayloads {
   'skill.updated': { skill: Skill };
   'skill.removed': { skillId: Id };
   'routine.updated': { routine: Routine };
+  /** The full list of open misses, whenever it changes. */
+  'routine.missed': { misses: RoutineMiss[] };
   'bot.updated': { bot: Bot };
   'thread.updated': { thread: Thread };
   'artifact.created': { artifact: Artifact };
