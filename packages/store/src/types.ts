@@ -54,6 +54,7 @@ export interface BotRepo {
     connectorIds?: Id[];
     skillIds?: Id[];
     modelPolicy?: Bot['modelPolicy'];
+    avatar?: string | null;
   }): Bot;
   /**
    * `updatedAt` is store-managed and therefore not patchable: a caller that

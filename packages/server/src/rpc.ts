@@ -22,6 +22,7 @@ import {
   parseSkillFile,
   renderSkillFile,
   slugify,
+  avatarProblem,
 } from '@harness/core';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -259,6 +260,7 @@ export const handlers: HandlerMap = {
     if (deps.store.bots.findByName(name)) {
       throw new ProtocolError(ErrorCodes.CONFLICT, `There is already a bot called ${name}.`);
     }
+    refuseBadAvatar(p.avatar);
     const bot = deps.store.bots.create({
       name,
       role: p.role ?? '',
@@ -269,6 +271,7 @@ export const handlers: HandlerMap = {
       // dropped here, so a bot created with skills ticked came back with none
       // and the user had to re-tick them in the drawer to find out.
       ...(p.skillIds ? { skillIds: p.skillIds } : {}),
+      ...(p.avatar ? { avatar: p.avatar } : {}),
     });
     // Every bot gets a DM immediately, so the rail is never a dead end.
     deps.store.channels.dmFor(bot.id, bot.name);
@@ -283,6 +286,7 @@ export const handlers: HandlerMap = {
     if (p.patch.repoId && !deps.store.repos.get(p.patch.repoId)) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That repository has been removed. Choose another.');
     }
+    if (p.patch.avatar !== undefined) refuseBadAvatar(p.patch.avatar);
     const bot = deps.store.bots.update(p.botId, p.patch);
     deps.bus.emit('bot.updated', { bot });
     deps.bus.emit('presence.updated', { presence: deps.store.presence() });
@@ -1789,6 +1793,16 @@ export const handlers: HandlerMap = {
  * git would put it in a remote URL for nothing. Unknown or tokenless is an
  * error in words, never a silent public clone of a private repository.
  */
+/**
+ * An avatar is rendered as `<img src>` by every client, so it is checked here,
+ * where the write happens, rather than trusted from the window that sent it.
+ */
+function refuseBadAvatar(value: string | null | undefined): void {
+  if (value === undefined) return;
+  const problem = avatarProblem(value);
+  if (problem) throw new ProtocolError(ErrorCodes.BAD_REQUEST, problem);
+}
+
 /** A connector's stored settings, or nothing when the column is unreadable. */
 function storedConfig(json: string): Record<string, unknown> {
   try {

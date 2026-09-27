@@ -1,5 +1,8 @@
 import { botHue, botHueStyle } from '../lib/botColor.js';
 import { sigilShape } from '../lib/sigil.js';
+import { readAvatar } from '@harness/core';
+import { useOptionalAppState } from '../state/app.js';
+import { StockFigure, stockHueStyle } from './avatars.js';
 import './sigil.css';
 
 /**
@@ -126,6 +129,12 @@ export interface SigilProps {
   /** Dims the tile, for a bot that is off or a row that is not current. */
   muted?: boolean;
   className?: string;
+  /**
+   * The bot's chosen picture (`Bot.avatar`). Left out, it is read from the
+   * app state by id, so the sixteen places that draw a bot's mark show its
+   * picture without each being told. `null` forces the generated mark.
+   */
+  avatar?: string | null;
 }
 
 export function BotSigil({
@@ -134,7 +143,33 @@ export function BotSigil({
   size = 24,
   muted = false,
   className,
+  avatar,
 }: SigilProps): JSX.Element {
+  const state = useOptionalAppState();
+  const chosen = avatar !== undefined ? avatar : id ? state?.bots.find((b) => b.id === id)?.avatar ?? null : null;
+  const picture = readAvatar(chosen);
+  const classes = `${muted ? ' is-muted' : ''}${className ? ` ${className}` : ''}`;
+
+  if (picture.kind === 'stock') {
+    return (
+      <span
+        className={`sigil sigil--stock${classes}`}
+        style={{ width: size, height: size, ...stockHueStyle(picture.id) }}
+        role="img"
+        aria-label={name ?? 'Bot'}
+      >
+        <StockFigure id={picture.id} size={size} />
+      </span>
+    );
+  }
+  if (picture.kind === 'image') {
+    return (
+      <span className={`sigil sigil--image${classes}`} style={{ width: size, height: size }} role="img" aria-label={name ?? 'Bot'}>
+        <img src={picture.src} alt="" width={size} height={size} draggable={false} />
+      </span>
+    );
+  }
+
   // No id means no identity yet -- a placeholder in the new-bot form, a
   // message whose author has been deleted. A neutral tile, not a wrong one.
   if (!id) {

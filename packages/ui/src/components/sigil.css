@@ -62,3 +62,53 @@
     transform: none;
   }
 }
+
+/* ---------------------------------------------------------------- */
+/* Pictures: a stock character, or an uploaded image                 */
+/* ---------------------------------------------------------------- */
+
+/*
+ * The three paints a stock character is drawn in, all from the tile's hue:
+ * the body near-white, the ink a deep shade of the hue, the second surface a
+ * light tint of it. Named in avatars.tsx as w, i and m.
+ */
+.av-w {
+  fill: var(--on-fill-soft);
+}
+
+.av-i {
+  fill: color-mix(in oklab, var(--hue, var(--accent-key)) 38%, black);
+}
+
+.av-m {
+  fill: color-mix(in oklab, var(--hue, var(--accent-key)) 45%, white);
+}
+
+.av-sw,
+.av-si,
+.av-sm {
+  fill: none;
+}
+
+.av-sw {
+  stroke: var(--on-fill-soft);
+}
+
+.av-si {
+  stroke: color-mix(in oklab, var(--hue, var(--accent-key)) 38%, black);
+}
+
+.av-sm {
+  stroke: color-mix(in oklab, var(--hue, var(--accent-key)) 45%, white);
+}
+
+.sigil--image {
+  background: var(--surface-active);
+}
+
+.sigil--image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

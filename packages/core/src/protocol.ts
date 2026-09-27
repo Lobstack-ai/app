@@ -324,6 +324,8 @@ export interface MethodParams {
     approvalPolicy?: Bot['approvalPolicy'];
     connectorIds?: Id[];
     skillIds?: Id[];
+    /** See `Bot.avatar`. Checked by the daemon: `avatarProblem`. */
+    avatar?: string | null;
   };
   'bot.update': { botId: Id; patch: Partial<Omit<Bot, 'id' | 'workspaceId' | 'createdAt'>> };
   'bot.archive': { botId: Id };

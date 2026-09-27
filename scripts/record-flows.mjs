@@ -437,6 +437,13 @@ async function flowBot() {
   await page.getByRole('button', { name: /^Edit$/ }).first().click();
   await settle(700);
   await shot('profile', 'The profile opens on readiness: every gap, with the one button that fixes it.');
+  await page.locator('.identity__face').first().click();
+  await settle(400);
+  await page.locator('.avpick__choice[aria-label="Fox"]').first().click();
+  await settle(300);
+  await shot('avatar', 'A face of its own: 24 characters, or upload a picture. It saves with the rest of the profile.');
+  await page.getByRole('button', { name: /^Save changes$/ }).first().click();
+  await settle(500);
   const model = page.locator('#bot-model .sel').first();
   await model.scrollIntoViewIfNeeded();
   await model.click();

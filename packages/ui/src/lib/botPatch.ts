@@ -32,6 +32,9 @@ export function botPatch(draft: Bot): MethodParams['bot.update']['patch'] {
     // `shell` at all. Editable for the same reason connectors are: it is a
     // capability the user grants, not something the daemon decides.
     repoId: draft.repoId,
+    // The picture. Checked by the daemon, which refuses anything but a stock
+    // id or a small PNG, JPEG or WebP.
+    avatar: draft.avatar,
   };
 }
 

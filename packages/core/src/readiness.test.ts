@@ -19,6 +19,7 @@ function bot(over: Partial<Bot> = {}): Bot {
     approvalPolicy: 'ask_on_write',
     budgetUsd: 0,
     repoId: null,
+    avatar: null,
     archived: false,
     createdAt: NOW,
     updatedAt: NOW,

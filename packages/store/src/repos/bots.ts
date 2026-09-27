@@ -17,17 +17,18 @@ export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
   const insert = db.prepare(
     `INSERT INTO bot (id, workspace_id, name, role, system_prompt, profile_md,
                       model_policy, connector_ids, skill_ids, approval_policy, budget_usd,
-                      repo_id, archived, created_at, updated_at)
+                      repo_id, avatar, archived, created_at, updated_at)
      VALUES (@id, @workspace_id, @name, @role, @system_prompt, @profile_md,
              @model_policy, @connector_ids, @skill_ids, @approval_policy, @budget_usd,
-             @repo_id, @archived, @created_at, @updated_at)`,
+             @repo_id, @avatar, @archived, @created_at, @updated_at)`,
   );
   const updateAll = db.prepare(
     `UPDATE bot SET name = @name, role = @role, system_prompt = @system_prompt,
                     profile_md = @profile_md, model_policy = @model_policy,
                     connector_ids = @connector_ids, skill_ids = @skill_ids,
                     approval_policy = @approval_policy, budget_usd = @budget_usd,
-                    repo_id = @repo_id, archived = @archived, updated_at = @updated_at
+                    repo_id = @repo_id, avatar = @avatar, archived = @archived,
+                    updated_at = @updated_at
      WHERE id = @id RETURNING *`,
   );
   const archiveOne = db.prepare('UPDATE bot SET archived = 1, updated_at = ? WHERE id = ?');
@@ -79,6 +80,7 @@ export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
         approvalPolicy: input.approvalPolicy ?? 'ask_on_write',
         budgetUsd: 0,
         repoId: null,
+        avatar: input.avatar ?? null,
         archived: false,
         createdAt: now,
         updatedAt: now,

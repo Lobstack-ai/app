@@ -27,7 +27,8 @@ import { readConnector, toolLabel } from '../lib/connector.js';
 import { APPROVAL_POLICIES } from '../lib/policy.js';
 import { Confirm } from './Menu.js';
 import { ScheduleBuilder } from './ScheduleBuilder.js';
-import { ArrowOut, Cross, Play, Refresh, Spinner } from './Icon.js';
+import { ArrowOut, Cross, Pencil, Play, Refresh, Spinner } from './Icon.js';
+import { AvatarPicker } from './AvatarPicker.js';
 import { RepoAdd } from './RepoPanel.js';
 import { Select } from './Select.js';
 import { NumberField } from './NumberField.js';
@@ -201,6 +202,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
   const state = useAppState();
   const actions = useActions();
   const [draft, setDraft] = useState<Bot>(bot);
+  const [picking, setPicking] = useState(false);
   const presence = presenceFor(state, bot.id);
   const budget = useRef<HTMLInputElement>(null);
 
@@ -266,21 +268,39 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
       </div>
 
       <Section title="Identity">
-        {/* The monogram field is gone: the mark is generated from the bot's
-            id, so there is nothing here left to type. It is shown instead, at
-            the size it appears in the rail, so the thing you are editing has
-            a face on the page. */}
-        <label className="stack">
+        {/* The face is a button: it opens the pictures, and the choice is part
+            of the draft, so it saves and reverts with everything else. */}
+        <div className="stack">
           <span className="label">Name</span>
           <span className="identity">
-            <BotSigil id={bot.id} name={draft.name} size={38} />
+            <button
+              type="button"
+              className={`identity__face${picking ? ' is-open' : ''}`}
+              onClick={() => setPicking((v) => !v)}
+              aria-expanded={picking}
+              title="Change picture"
+            >
+              <BotSigil id={bot.id} name={draft.name} size={40} avatar={draft.avatar} />
+              <span className="identity__edit" aria-hidden="true">
+                <Pencil size={10} />
+              </span>
+            </button>
             <input
               className="field identity__name"
               value={draft.name}
+              aria-label="Name"
               onChange={(e) => patch({ name: e.target.value })}
             />
           </span>
-        </label>
+        </div>
+        {picking ? (
+          <AvatarPicker
+            botId={bot.id}
+            name={draft.name}
+            value={draft.avatar}
+            onChange={(avatar) => patch({ avatar })}
+          />
+        ) : null}
         <label className="stack">
           <span className="label">Role</span>
           <input

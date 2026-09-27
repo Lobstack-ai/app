@@ -1438,6 +1438,28 @@ function useRuntime(): AppRuntime {
   return rt;
 }
 
+/**
+ * The app state where there is one, and null where there is not.
+ *
+ * For leaf components that render inside and outside the app -- a bot's mark
+ * is drawn in tests, in the fixture gallery and on the first-run screen before
+ * any bot exists -- and only want to enrich themselves from state when it is
+ * there. Everything else should use `useAppState`, which fails loudly.
+ */
+const NO_STORE = {
+  subscribe: () => () => undefined,
+  getSnapshot: () => null,
+};
+export function useOptionalAppState(): AppState | null {
+  const rt = useContext(RuntimeContext);
+  const store = rt?.store;
+  return useSyncExternalStore<AppState | null>(
+    store ? store.subscribe : NO_STORE.subscribe,
+    store ? store.getSnapshot : NO_STORE.getSnapshot,
+    store ? store.getSnapshot : NO_STORE.getSnapshot,
+  );
+}
+
 export function useAppState(): AppState {
   const { store } = useRuntime();
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);

@@ -72,7 +72,12 @@ export interface Bot {
   id: Id;
   workspaceId: Id;
   name: string;
-  /** Two-letter monogram or emoji. Rendered in the rail. */
+  /**
+   * The bot's picture: null for the mark generated from its id, `stock:<id>`
+   * for a stock character, or a small `data:` image the person uploaded. See
+   * `avatars.ts` for why an upload is inline and how it is checked.
+   */
+  avatar: string | null;
   /** One line the user writes: "handles inbound support triage". */
   role: string;
   /** Base instructions. Composed with profileMd and workspace knowledge. */

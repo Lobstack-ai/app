@@ -699,6 +699,8 @@ describe('patch updates round-trip every field the type admits', () => {
       // column reads back, so `repoId: null` here passed for as long as the
       // binding was being dropped (every coding bot shipped without its repo).
       repoId: repo.id,
+      // Non-null for the same reason repoId is: null is what a dropped column reads back.
+      avatar: 'stock:fox',
       connectorIds: [connector.id],
       skillIds: [],
       approvalPolicy: 'ask_always',
@@ -1284,6 +1286,7 @@ describe('corrupt JSON columns', () => {
         id: 'bot_y',
         workspace_id: 'ws_x',
         repo_id: null,
+        avatar: null,
         name: 'Y',
         role: '',
         system_prompt: '',
@@ -1607,5 +1610,45 @@ describe('migration v13 -- the skill offer a thread can decline', () => {
     const reopened = openStore({ file });
     expect(reopened.threads.require('th_v12').skillHintDismissedAt).toBeTruthy();
     reopened.close();
+  });
+});
+
+describe('migration v22 -- bot.avatar', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-store-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  function atV21(file: string): Database.Database {
+    const db = new Database(file);
+    applyPragmas(db);
+    migrate(db, MIGRATIONS.filter((m) => m.version <= 21));
+    const now = nowIso();
+    db.prepare(
+      `INSERT INTO workspace (id, name, knowledge_md, created_at, updated_at) VALUES ('ws_a', 'A', '', ?, ?)`,
+    ).run(now, now);
+    db.prepare(
+      `INSERT INTO bot (id, workspace_id, name, role, system_prompt, profile_md, model_policy,
+                        connector_ids, approval_policy, budget_usd, archived, created_at, updated_at)
+       VALUES ('bot_a', 'ws_a', 'Ada', '', '', '', '{}', '[]', 'ask_on_write', 0, 0, ?, ?)`,
+    ).run(now, now);
+    return db;
+  }
+
+  it('adds the column, and an existing bot keeps its generated mark', () => {
+    const db = atV21(join(dir, 'fresh.sqlite'));
+    expect(migrate(db)).toEqual([22]);
+    const row = db.prepare('SELECT avatar FROM bot WHERE id = ?').get('bot_a') as { avatar: string | null };
+    expect(row.avatar).toBeNull();
+    db.close();
+  });
+
+  /* v3's drop was best-effort. Where it failed, the old column still holds
+     monograms, which are not avatars and must not be rendered as one. */
+  it('clears a v1 monogram column that v3 could not drop, instead of failing', () => {
+    const db = atV21(join(dir, 'undropped.sqlite'));
+    db.exec(`ALTER TABLE bot ADD COLUMN avatar TEXT; UPDATE bot SET avatar = 'AB';`);
+    expect(migrate(db)).toEqual([22]);
+    const row = db.prepare('SELECT avatar FROM bot WHERE id = ?').get('bot_a') as { avatar: string | null };
+    expect(row.avatar).toBeNull();
+    db.close();
   });
 });

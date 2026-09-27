@@ -670,3 +670,99 @@
   flex: none;
   margin-top: 2px;
 }
+
+/* The bot's face, as the button that changes it. */
+.identity__face {
+  position: relative;
+  flex: none;
+  border-radius: 30%;
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.identity__face:hover {
+  transform: translateY(-1px);
+}
+
+.identity__face:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}
+
+.identity__edit {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-full);
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 2px var(--surface);
+  color: var(--text);
+}
+
+/* Choosing a picture: a grid of faces, the chosen one ringed and ticked. */
+.avpick {
+  margin: var(--s-3) 0 var(--s-4);
+  padding: var(--s-3);
+  border-radius: var(--r-lg);
+  background: var(--surface-quiet);
+  animation: sel-in var(--dur) var(--ease);
+}
+
+.avpick__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: var(--s-2);
+}
+
+.avpick__choice,
+.avpick__upload {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: var(--r-md);
+  transition: background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+.avpick__choice:hover {
+  background: var(--surface-hover);
+}
+
+.avpick__choice.is-on {
+  background: var(--surface-active);
+  box-shadow: inset 0 0 0 2px var(--accent-key);
+}
+
+.avpick__tick {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-full);
+  background: var(--accent-key);
+  color: var(--accent-ink);
+}
+
+.avpick__upload {
+  gap: 2px;
+  align-content: center;
+  border: 1px dashed var(--border-strong);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+}
+
+.avpick__upload:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.avpick .hint,
+.avpick .err {
+  margin-top: var(--s-3);
+}

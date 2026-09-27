@@ -880,6 +880,25 @@ export const MIGRATIONS: Migration[] = [
       db.exec(V21);
     },
   },
+  {
+    version: 22,
+    name: 'bot_avatar',
+    /*
+     * A picture again, eighteen versions after v3 dropped the monogram column.
+     *
+     * Not a revival of what v3 removed: that held two letters or an emoji, and
+     * nothing reads those. v3's drop was best-effort, so a database whose drop
+     * failed still has the old column -- with monograms in it that are not
+     * valid avatars. Cleared rather than re-added, so both paths end with the
+     * same column holding nothing, and every bot keeps its generated mark
+     * until somebody chooses otherwise.
+     */
+    up: (db) => {
+      const cols = db.prepare("SELECT name FROM pragma_table_info('bot')").all() as Array<{ name: string }>;
+      if (cols.some((c) => c.name === 'avatar')) db.exec('UPDATE bot SET avatar = NULL');
+      else db.exec('ALTER TABLE bot ADD COLUMN avatar TEXT');
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */

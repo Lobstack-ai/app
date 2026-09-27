@@ -207,6 +207,7 @@ export interface BotRow {
   approval_policy: string;
   budget_usd: number;
   repo_id: string | null;
+  avatar: string | null;
   archived: number;
   created_at: string;
   updated_at: string;
@@ -440,6 +441,7 @@ export function toBot(r: BotRow): Bot {
     approvalPolicy: oneOf<ApprovalPolicy>(r.approval_policy, APPROVAL_POLICIES, 'ask_on_write'),
     budgetUsd: num(r.budget_usd),
     repoId: r.repo_id ? str(r.repo_id) : null,
+    avatar: r.avatar ? str(r.avatar) : null,
     archived: intToBool(r.archived),
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
@@ -460,6 +462,7 @@ export function fromBot(b: Bot): BotRow {
     approval_policy: b.approvalPolicy,
     budget_usd: b.budgetUsd,
     repo_id: b.repoId,
+    avatar: b.avatar,
     archived: boolToInt(b.archived),
     created_at: b.createdAt,
     updated_at: b.updatedAt,
