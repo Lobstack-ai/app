@@ -1024,7 +1024,17 @@ export function fromArtifact(a: Artifact): ArtifactRow {
 }
 
 /** The four ways a run can begin. Anything else on the row reads as `person`. */
-export const INITIATORS = ['person', 'routine', 'handoff', 'dispatch'] as const;
+/*
+ * Re-exported, not re-declared.
+ *
+ * This was its own literal array, and that is exactly how `'event'` came to be
+ * written to the database and read back as `'person'`: adding a value to the
+ * `Initiator` union did not add it here, and `toInitiator` falls back rather than
+ * throwing, so nothing failed. The list lives beside the type in
+ * `@harness/core` now, with a compile-time assertion that the two agree.
+ */
+import { INITIATORS } from '@harness/core';
+export { INITIATORS };
 
 /** Narrow a stored initiator, defaulting to the interactive case. */
 export function toInitiator(v: unknown): Initiator {

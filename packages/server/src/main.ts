@@ -3,6 +3,7 @@ import { createRuntime } from '@harness/runtime';
 import { loadConfig, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
 import { createHttpServer } from './httpServer.js';
+import { EventIngress } from './events.js';
 import { attachNotifier, buildNotifier } from './notify.js';
 import { read as readAttachment } from './attachments.js';
 import { readModelFile } from './voice/model.js';
@@ -289,8 +290,55 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     daemonVersion: DAEMON_VERSION,
   };
 
+  /*
+   * Event ingress, one per workspace, built on first use.
+   *
+   * ROUTED BY TRIGGER ID ACROSS EVERY WORKSPACE, not against the active one.
+   * `workspaces.active()` is right for a socket, because a socket belongs to
+   * whoever is looking; it is wrong here. A webhook fires whether or not anybody
+   * has that workspace open, and delivering an event for workspace B into
+   * workspace A would start a run on the wrong bot with the wrong allowlist. The
+   * scan is a primary-key lookup per workspace and there are a handful.
+   */
+  const ingresses = new Map<string, EventIngress>();
+  const ingressFor = (
+    triggerId: string,
+  ): { ingress: EventIngress; handle: ReturnType<typeof workspaces.active> } | null => {
+    for (const summary of workspaces.list()) {
+      const handle = workspaces.get(summary.id);
+      if (!handle?.store.triggers.get(triggerId)) continue;
+      let ingress = ingresses.get(summary.id);
+      if (!ingress) {
+        ingress = new EventIngress({
+          store: handle.store,
+          bus: handle.bus,
+          orchestrator: handle.orchestrator,
+          /* The secret never leaves the vault by any other route: `Trigger` has
+             no field for it, so `trigger.list` cannot carry one. */
+          secretFor: (trigger) => vault.get(trigger.secretRef).secret ?? null,
+        });
+        ingresses.set(summary.id, ingress);
+      }
+      return { ingress, handle };
+    }
+    return null;
+  };
+
   const http = createHttpServer({
     ...(config.uiDir ? { uiDir: config.uiDir } : {}),
+    deliverEvent: async (input) => {
+      const found = ingressFor(input.triggerId);
+      /* An unknown id is indistinguishable from one in a workspace this daemon
+         does not hold, and both are the same answer to the sender. */
+      if (!found) return 'not_found';
+      return found.ingress.deliver({
+        triggerId: input.triggerId,
+        body: input.body,
+        signature: input.signature,
+        eventName: input.eventName,
+        deliveryId: input.deliveryId,
+      });
+    },
     version: DAEMON_VERSION,
     isReady: () => ready,
     // Resolved per request against the ACTIVE workspace, like every other

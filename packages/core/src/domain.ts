@@ -141,6 +141,39 @@ export interface Bot {
 export type Initiator = 'person' | 'routine' | 'handoff' | 'dispatch' | 'event';
 
 /**
+ * The same values, at runtime, for narrowing a stored string.
+ *
+ * WHY THIS IS HERE AND NOT IN THE STORE. It was in the store, as its own literal
+ * array, and adding `'event'` to the union above did not add it there -- so an
+ * event run was written to the database correctly and read back as `'person'`,
+ * because `toInitiator` falls back rather than throwing. Silent, and it would
+ * have made "show me what happened while nobody was looking" quietly wrong about
+ * the one kind of run nobody is ever looking at.
+ *
+ * One declaration now, with the assertion below, so the next value added to the
+ * union cannot compile until this list has it too.
+ */
+export const INITIATORS = ['person', 'routine', 'handoff', 'dispatch', 'event'] as const;
+
+/*
+ * Both directions, deliberately. The first catches a value in the list that is
+ * not in the union; the second catches a value in the union that is missing from
+ * the list, which is the failure that actually happened.
+ */
+/** No value in the list that is not in the union. */
+const _initiatorsAreValid: readonly Initiator[] = INITIATORS;
+/**
+ * No value in the union that is missing from the list -- assigning the UNION to
+ * the list's member type, which is the direction that fails when the list is
+ * short. The obvious spelling is the other way round and proves nothing: a
+ * shorter list is still assignable to the wider union, which is why the first
+ * version of this assertion passed with `'event'` missing.
+ */
+const _initiatorsAreComplete: (typeof INITIATORS)[number] = null as unknown as Initiator;
+void _initiatorsAreValid;
+void _initiatorsAreComplete;
+
+/**
  * Was anybody actually there?
  *
  * Two ways to answer no, and both matter:

@@ -7,6 +7,10 @@ import {
   newId,
   PROTOCOL_VERSION,
   ProtocolError,
+  TRIGGER_CATALOG_INFO,
+  triggerEntry,
+  type Trigger,
+  type TriggerKind,
   type ProviderView,
   type Bootstrap,
   type Id,
@@ -37,9 +41,10 @@ import { git, type RepoManager } from './git.js';
 import type { Dispatcher } from './dispatch.js';
 import { resolveMentions } from './dispatch.js';
 import type { Orchestrator } from './orchestrator.js';
-import { assertValidCron, distilRoutine, nextRunAt, type Scheduler } from './routines.js';
+import { assertValidCron, distilRoutine, grantedToolNames, nextRunAt, type Scheduler } from './routines.js';
+import { mintTriggerSecret } from './events.js';
 import { distilSkill, MAX_SKILL_CHARS } from './skills-distill.js';
-import type { SecretVault } from './vault.js';
+import { rememberSecretForRedaction, type SecretVault } from './vault.js';
 import { log } from './logger.js';
 import { createRuntime } from '@harness/runtime';
 import {
@@ -1172,6 +1177,150 @@ export const handlers: HandlerMap = {
     return skill;
   },
 
+  /* ---------------- triggers (M3) ---------------- */
+
+  'trigger.list': (_p, deps) => deps.store.triggers.list(),
+  'trigger.catalog': () => TRIGGER_CATALOG_INFO,
+
+  /**
+   * Make a trigger.
+   *
+   * `requires` from the catalogue is enforced HERE and not only in the UI,
+   * because the socket does no runtime validation of params -- the types are
+   * erased -- and the field it guards is the one that decides whose issues a
+   * trigger answers to. A `review_requested` trigger with no `actorLogin` would
+   * match nothing (the matcher refuses a null rather than treating it as a
+   * wildcard), so creating one is a trigger that silently never fires.
+   */
+  'trigger.create': (p, deps) => {
+    const entry = triggerEntry(p.kind);
+    if (!entry) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'No such kind of trigger.');
+
+    const bot = deps.store.bots.get(p.botId);
+    if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such bot.');
+
+    const name = p.name.trim();
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A trigger needs a name.');
+
+    const actorLogin = cleanLogin(p.actorLogin);
+    const repoFilter = cleanRepo(p.repoFilter);
+    if (entry.requires.actorLogin && !actorLogin) {
+      throw new ProtocolError(
+        ErrorCodes.BAD_REQUEST,
+        `"${entry.title}" has to say whose it is: without a GitHub login it cannot tell ` +
+          `your issues from everybody else\'s, so it would never fire.`,
+      );
+    }
+    if (entry.requires.repoFilter && !repoFilter) {
+      throw new ProtocolError(
+        ErrorCodes.BAD_REQUEST,
+        `"${entry.title}" has to name a repository, as owner/name.`,
+      );
+    }
+
+    return makeTrigger(deps, {
+      botId: bot.id,
+      name,
+      kind: p.kind,
+      instructionMd: (p.instructionMd ?? entry.instructionMd).trim(),
+      repoFilter,
+      actorLogin,
+      toolAllowlist: [],
+      sourceThreadId: null,
+    });
+  },
+
+  'trigger.update': (p, deps) => {
+    const current = deps.store.triggers.require(p.triggerId);
+    const entry = triggerEntry(current.kind);
+
+    const patch: Parameters<typeof deps.store.triggers.update>[1] = {};
+    if (p.name !== undefined) {
+      const name = p.name.trim();
+      if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A trigger needs a name.');
+      patch.name = name;
+    }
+    if (p.instructionMd !== undefined) patch.instructionMd = p.instructionMd.trim();
+    if (p.enabled !== undefined) patch.enabled = p.enabled;
+    if (p.repoFilter !== undefined) patch.repoFilter = cleanRepo(p.repoFilter);
+    if (p.actorLogin !== undefined) patch.actorLogin = cleanLogin(p.actorLogin);
+
+    /* The same rule as on create, so an edit cannot reach a state create refuses. */
+    if (entry?.requires.actorLogin && patch.actorLogin === null) {
+      throw new ProtocolError(
+        ErrorCodes.BAD_REQUEST,
+        'This kind of trigger cannot tell whose it is without a GitHub login.',
+      );
+    }
+
+    const trigger = deps.store.triggers.update(current.id, patch);
+    deps.bus.emit('trigger.updated', { trigger });
+    return trigger;
+  },
+
+  'trigger.rotateSecret': (p, deps) => {
+    const trigger = deps.store.triggers.require(p.triggerId);
+    const secret = mintTriggerSecret();
+    deps.vault.put(trigger.secretRef, { secret });
+    rememberSecretForRedaction(secret);
+    return { secret };
+  },
+
+  'trigger.remove': (p, deps) => {
+    const trigger = deps.store.triggers.get(p.triggerId);
+    if (!trigger) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such trigger.');
+    /* The secret goes with it. A credential nothing points at is a credential
+       nobody will ever rotate. */
+    deps.vault.remove(trigger.secretRef);
+    deps.store.triggers.remove(trigger.id);
+    deps.bus.emit('trigger.removed', { triggerId: trigger.id });
+    return { ok: true as const };
+  },
+
+  'trigger.events': (p, deps) => {
+    deps.store.triggers.require(p.triggerId);
+    return deps.store.triggers.listEvents(p.triggerId, Math.min(Math.max(p.limit ?? 50, 1), 200));
+  },
+
+  /**
+   * Distil a trigger from a thread that already worked.
+   *
+   * THE ONLY WAY A TRIGGER EARNS AN ALLOWLIST. An event run is unattended, so
+   * `applyApprovalPolicy` auto-denies every non-read-only call and denies `shell`
+   * outright -- a trigger made from scratch can read and report and nothing else,
+   * which is the honest default and reads as broken unless the UI says so. A
+   * thread where the work already happened with a person watching is the evidence
+   * that earns more, and `grantedToolNames` takes only the calls that SUCCEEDED,
+   * so a call the human refused cannot arrive this way.
+   */
+  'trigger.saveFromThread': (p, deps) => {
+    const entry = triggerEntry(p.kind);
+    if (!entry) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'No such kind of trigger.');
+
+    const name = p.name.trim();
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A trigger needs a name.');
+
+    const thread = deps.store.threads.require(p.threadId);
+    const done = deps.store.runs.listByThread(p.threadId).filter((r) => r.status === 'done');
+    if (done.length === 0) {
+      throw new ProtocolError(
+        ErrorCodes.CONFLICT,
+        'Nothing in this thread finished successfully, so there is no trigger to save yet.',
+      );
+    }
+
+    return makeTrigger(deps, {
+      botId: thread.botId,
+      name,
+      kind: p.kind,
+      instructionMd: entry.instructionMd,
+      repoFilter: null,
+      actorLogin: null,
+      toolAllowlist: grantedToolNames(deps.store, p.threadId),
+      sourceThreadId: p.threadId,
+    });
+  },
+
   /* ---------------- routines ---------------- */
 
   'routine.list': (_p, deps) => deps.store.routines.list(),
@@ -1583,3 +1732,87 @@ export async function dispatch(
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ */
+/* Trigger helpers                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Create a trigger, mint its secret, and hand the secret back exactly once.
+ *
+ * Shared by `trigger.create` and `trigger.saveFromThread` so there is one place
+ * a secret is generated and one place it is returned. Two call sites minting
+ * their own would be two chances to forget `rememberSecretForRedaction`, and a
+ * secret that is not registered for redaction can appear in a log line or a
+ * stored model transcript.
+ */
+function makeTrigger(
+  deps: RpcDeps,
+  input: {
+    botId: Id;
+    name: string;
+    kind: TriggerKind;
+    instructionMd: string;
+    repoFilter: string | null;
+    actorLogin: string | null;
+    toolAllowlist: string[];
+    sourceThreadId: Id | null;
+  },
+): { trigger: Trigger; secret: string; url: string | null } {
+  const secret = mintTriggerSecret();
+  const trigger = deps.store.triggers.create({
+    botId: input.botId,
+    name: input.name,
+    kind: input.kind,
+    instructionMd: input.instructionMd,
+    /* The ref is derived from the id, so a trigger and its secret cannot be
+       matched up wrongly and a leftover entry is findable. */
+    secretRef: `trigger:${newId('tev')}`,
+    toolAllowlist: input.toolAllowlist,
+    sourceThreadId: input.sourceThreadId,
+    repoFilter: input.repoFilter,
+    actorLogin: input.actorLogin,
+  });
+  deps.vault.put(trigger.secretRef, { secret });
+  rememberSecretForRedaction(secret);
+  deps.bus.emit('trigger.updated', { trigger });
+
+  return { trigger, secret, url: eventUrl(deps, trigger.id) };
+}
+
+/**
+ * The URL a webhook should post to, or null when there cannot be one.
+ *
+ * Derived from the daemon's own config rather than stored, so it cannot drift
+ * from the route that actually serves it. Null when the daemon is on loopback:
+ * showing `http://127.0.0.1:8787/events/...` to somebody about to paste it into
+ * GitHub would be a URL that cannot work, offered as though it could, which is
+ * the one thing this product's copy is not allowed to do.
+ */
+function eventUrl(deps: RpcDeps, triggerId: Id): string | null {
+  const base = deps.config.publicUrl ?? (deps.config.remote ? `http://${deps.config.host}:${deps.config.port}` : null);
+  return base === null ? null : `${base.replace(/\/$/, '')}/events/${triggerId}`;
+}
+
+/** A GitHub login, or null. Shape-checked: it is compared against a payload. */
+function cleanLogin(raw: string | null | undefined): string | null {
+  const value = (raw ?? '').trim();
+  if (!value) return null;
+  if (!/^[A-Za-z0-9-]{1,39}$/.test(value)) {
+    throw new ProtocolError(ErrorCodes.BAD_REQUEST, `"${value}" is not a GitHub username.`);
+  }
+  return value;
+}
+
+/** `owner/name`, or null. */
+function cleanRepo(raw: string | null | undefined): string | null {
+  const value = (raw ?? '').trim();
+  if (!value) return null;
+  if (!/^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/.test(value)) {
+    throw new ProtocolError(
+      ErrorCodes.BAD_REQUEST,
+      `"${value}" is not a repository. Write it as owner/name.`,
+    );
+  }
+  return value;
+}

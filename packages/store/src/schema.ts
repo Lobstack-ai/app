@@ -657,6 +657,64 @@ ALTER TABLE repo ADD COLUMN network_allow TEXT;
 UPDATE repo SET network_allow = '${JSON.stringify(DEFAULT_SHELL_NETWORK_ALLOW)}';
 `;
 
+/*
+ * V21: triggers, and a record of every delivery.
+ *
+ * `trigger_event` is not a log for its own sake. Two jobs:
+ *
+ *   * The UNIQUE(trigger_id, delivery_id) index IS the de-duplication. GitHub
+ *     retries a delivery it did not get a 2xx for, and without this a retry is a
+ *     second run against one event -- two bots reviewing the same pull request,
+ *     billed twice.
+ *   * Attributability. "Every action is attributable, approvable and priced" has
+ *     to hold for the runs nobody started, or a webhook is unauditable magic.
+ *
+ * No payload is stored, anywhere. The extracted facts are on the run's own system
+ * message where a person reads them; keeping the body would mean a table full of
+ * attacker-written prose with no expiry and no reader.
+ */
+const V21 = `
+CREATE TABLE trigger (
+  id                TEXT PRIMARY KEY,
+  bot_id            TEXT NOT NULL REFERENCES bot(id) ON DELETE CASCADE,
+  name              TEXT NOT NULL,
+  kind              TEXT NOT NULL,
+  source            TEXT NOT NULL DEFAULT 'github',
+  instruction_md    TEXT NOT NULL DEFAULT '',
+  tool_allowlist    TEXT NOT NULL DEFAULT '[]',
+  source_thread_id  TEXT REFERENCES thread(id) ON DELETE SET NULL,
+  repo_filter       TEXT,
+  actor_login       TEXT,
+  secret_ref        TEXT NOT NULL,
+  enabled           INTEGER NOT NULL DEFAULT 1,
+  last_event_at     TEXT,
+  last_run_at       TEXT,
+  last_refusal_at   TEXT,
+  last_refusal      TEXT,
+  runs_today        INTEGER NOT NULL DEFAULT 0,
+  runs_today_date   TEXT,
+  created_at        TEXT NOT NULL
+);
+CREATE INDEX trigger_bot_idx ON trigger(bot_id);
+
+CREATE TABLE trigger_event (
+  id           TEXT PRIMARY KEY,
+  trigger_id   TEXT NOT NULL REFERENCES trigger(id) ON DELETE CASCADE,
+  delivery_id  TEXT NOT NULL,
+  event_name   TEXT NOT NULL,
+  outcome      TEXT NOT NULL,
+  run_id       TEXT REFERENCES run(id) ON DELETE SET NULL,
+  thread_id    TEXT REFERENCES thread(id) ON DELETE SET NULL,
+  injection_json TEXT,
+  received_at  TEXT NOT NULL
+);
+-- This index is the de-dup, not an optimisation. See the note above.
+CREATE UNIQUE INDEX trigger_event_delivery_idx
+  ON trigger_event(trigger_id, delivery_id);
+CREATE INDEX trigger_event_recent_idx
+  ON trigger_event(trigger_id, received_at DESC);
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -813,6 +871,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'repo_network_allow',
     up: (db) => {
       db.exec(V20);
+    },
+  },
+  {
+    version: 21,
+    name: 'triggers',
+    up: (db) => {
+      db.exec(V21);
     },
   },
 ];

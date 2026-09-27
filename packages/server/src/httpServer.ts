@@ -63,6 +63,73 @@ export interface HttpServerOptions {
    * the machine.
    */
   readVoiceFile?: (path: string) => Buffer | null;
+  /**
+   * Handle an inbound event delivery, for `POST /events/<triggerId>`. M3.1.
+   *
+   * A function rather than the ingress object itself, for the same reason
+   * `readAttachment` is one: this server outlives a workspace switch, and the
+   * ingress belongs to a workspace. Absent means the route answers 404, which is
+   * the honest answer on a daemon that has no workspace to deliver to.
+   */
+  deliverEvent?: (input: {
+    triggerId: string;
+    body: Buffer;
+    signature: unknown;
+    eventName: string;
+    deliveryId: string;
+  }) => Promise<
+    | { kind: 'ran' }
+    | { kind: 'refused'; reason: string }
+    | 'not_found'
+    | 'bad_signature'
+  >;
+}
+
+/**
+ * The largest event body accepted, in bytes.
+ *
+ * 1 MiB, argued against the payloads rather than chosen as a round number: the
+ * three events this acts on are 10-60 KB, and GitHub's own ceiling is 25 MB,
+ * which there is no reason to accept. The 30 MB in `wsServer.ts` is a different
+ * job -- it carries four 5 MB images -- and the two must not be "unified".
+ */
+const MAX_EVENT_BYTES = 1024 * 1024;
+
+/**
+ * Read a request body, with a hard ceiling.
+ *
+ * There was no body reader anywhere in this file until now, because every route
+ * was a read. The ceiling is checked twice on purpose: `content-length` first so
+ * an honest oversized request is refused before a byte is read, and then while
+ * accumulating, because that header is a claim and a chunked request has none at
+ * all. Without the second check a sender can stream gigabytes into a promise
+ * nobody is limiting.
+ */
+async function readBody(req: IncomingMessage, limit: number): Promise<Buffer | 'too_large'> {
+  const declared = Number(req.headers['content-length'] ?? '');
+  if (Number.isFinite(declared) && declared > limit) return 'too_large';
+
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on('data', (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > limit) {
+        resolve('too_large');
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+/** One header value, as a string, or ''. */
+function header(req: IncomingMessage, name: string): string {
+  const raw = req.headers[name];
+  return typeof raw === 'string' ? raw : '';
 }
 
 /**
@@ -143,7 +210,113 @@ export function createHttpServer(opts: HttpServerOptions): Server {  const uiRoo
   return createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
 
+    /*
+     * Inbound events. M3.1, and the first route here that takes a POST.
+     *
+     * FIRST IN THE CHAIN, for two reasons that are not about collisions. It has
+     * to be reached before the `if (!uiRoot)` bail further down -- an API-only
+     * daemon in a container is exactly where webhooks matter, which is the same
+     * argument the attachment route makes -- and before the blanket GET/HEAD 405
+     * that every other route shares.
+     *
+     * WHAT THE RESPONSE MUST NOT SAY. This body lands in GitHub's delivery log,
+     * which every admin of that repository can read. So: no payload, no trigger
+     * name, no bot name, no workspace name, no instruction, no extracted value,
+     * and above all NO runId or threadId -- those identify a private conversation
+     * and would sit in somebody else's database forever.
+     */
+    const event = /^\/events\/(trg_[0-9a-f]{20})$/.exec(url.pathname);
+    if (event) {
+      const triggerId = event[1] ?? '';
+      if (req.method !== 'POST') {
+        json(res, 405, { error: 'Send a POST.' });
+        return;
+      }
+      if (!opts.deliverEvent) {
+        json(res, 404, { error: 'No such event endpoint.' });
+        return;
+      }
+      /*
+       * `application/json` only. GitHub's other delivery format is
+       * `x-www-form-urlencoded` with the JSON inside a `payload=` field, and
+       * supporting both would be two parse paths into the one place untrusted
+       * bytes enter this process. Refused with the setting to change.
+       */
+      const contentType = header(req, 'content-type').split(';')[0]?.trim().toLowerCase();
+      if (contentType !== 'application/json') {
+        json(res, 415, {
+          error: 'Send application/json. Change the webhook’s content type setting.',
+        });
+        return;
+      }
+
+      void readBody(req, MAX_EVENT_BYTES)
+        .then(async (body) => {
+          if (body === 'too_large') {
+            json(res, 413, { error: 'Body too large.' });
+            return;
+          }
+          const outcome = await opts.deliverEvent!({
+            triggerId,
+            body,
+            /* The signature is over the RAW bytes. Any re-serialisation between
+               here and the check invalidates it. */
+            signature: req.headers['x-hub-signature-256'],
+            eventName: header(req, 'x-github-event').slice(0, 64),
+            deliveryId: header(req, 'x-github-delivery').slice(0, 128) || 'none',
+          });
+
+          if (outcome === 'not_found') {
+            /*
+             * Kept distinct from the 401 below, and the instinct to merge them
+             * will come back. It leaks nothing -- the id is in the URL, so anyone
+             * who can ask already read the hook's configuration, and twenty hex
+             * characters are not enumerable -- and merging them makes a typo
+             * undebuggable.
+             */
+            json(res, 404, { error: 'No such event endpoint.' });
+            return;
+          }
+          if (outcome === 'bad_signature') {
+            json(res, 401, { error: 'Signature did not verify.' });
+            return;
+          }
+          if (outcome.kind === 'ran') {
+            json(res, 202, { ok: true, accepted: true });
+            return;
+          }
+          if (outcome.reason === 'rate' || outcome.reason === 'daily') {
+            json(res, 429, { ok: false, reason: 'rate_limited' });
+            return;
+          }
+          /*
+           * 200 and not 503 for a refusal, deliberately: GitHub retries a
+           * non-2xx, and re-delivering an event that was refused for being a
+           * duplicate, or for a bot over its budget, would turn one dropped event
+           * into a retry loop. A person's billing state is also not something to
+           * report to a third party.
+           */
+          json(res, 200, { ok: true, accepted: false, reason: outcome.reason });
+        })
+        .catch(() => {
+          json(res, 400, { error: 'That request could not be read.' });
+        });
+      return;
+    }
+
     if (url.pathname === '/healthz') {
+      /*
+       * GET and HEAD, like every other route here.
+       *
+       * These two answered ANY method, including POST, until this file gained its
+       * first route that takes one. Two lines each, and they belong in this commit
+       * rather than a tidy-up: a reader needs the file to have one rule about
+       * methods now that it has a route where the rule matters.
+       */
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        json(res, 405, { error: 'This endpoint is read-only.' });
+        return;
+      }
       // Liveness: the process is up. Deliberately does not touch the database
       // or the engine -- an orchestrator restarting the container because a
       // model provider is slow would make an outage worse.
@@ -156,6 +329,10 @@ export function createHttpServer(opts: HttpServerOptions): Server {  const uiRoo
     }
 
     if (url.pathname === '/readyz') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        json(res, 405, { error: 'This endpoint is read-only.' });
+        return;
+      }
       // Readiness: it can actually serve. A load balancer should hold traffic
       // until this passes.
       const ready = opts.isReady();

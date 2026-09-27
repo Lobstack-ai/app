@@ -274,3 +274,202 @@ describe('serving the speech runtime', () => {
     }
   });
 });
+
+/**
+ * The first route in this file that takes a POST. M3.1.
+ *
+ * Everything else here is a read, so the pieces this needed did not exist: there
+ * was no body reader, no size ceiling, and `/healthz` and `/readyz` answered any
+ * method at all. These tests are about the HTTP shell -- what the route accepts
+ * and what its answers say -- and `events.test.ts` owns whether a delivery is
+ * authentic and what it starts.
+ */
+const TRG = `trg_${'a'.repeat(20)}`;
+
+async function serveEvents(
+  deliver: NonNullable<Parameters<typeof createHttpServer>[0]['deliverEvent']>,
+): Promise<string> {
+  const server = createHttpServer({ version: 'test', isReady: () => true, deliverEvent: deliver });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  servers.push({ close: () => server.close() });
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+const post = (base: string, body: string, headers: Record<string, string> = {}) =>
+  fetch(`${base}/events/${TRG}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body,
+  });
+
+describe('POST /events/<triggerId>', () => {
+  it('accepts a delivery and says nothing else', async () => {
+    /*
+     * THE RESPONSE BODY LANDS IN GITHUB'S DELIVERY LOG, which every admin of that
+     * repository can read. So it carries no runId, no threadId, no trigger name,
+     * no bot name, no extracted value -- a thread id in somebody else's database
+     * forever is a private conversation named to strangers.
+     */
+    const base = await serveEvents(async () => ({ kind: 'ran' }));
+    const res = await post(base, '{}');
+    expect(res.status).toBe(202);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ ok: true, accepted: true });
+    expect(text).not.toMatch(/run_|th_|trg_/);
+  });
+
+  it('refuses a body over the ceiling, and hands nothing downstream', async () => {
+    const base = await serveEvents(async () => ({ kind: 'ran' }));
+    const res = await fetch(`${base}/events/${TRG}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: 'x'.repeat(2_000_000),
+    });
+    expect(res.status).toBe(413);
+  });
+
+  it('refuses one with no content-length at all', async () => {
+    /*
+     * THE CASE THAT MATTERS, and the reason there are two.
+     *
+     * `content-length` is a claim. A chunked request does not make one, so a
+     * ceiling enforced only on the header is a ceiling an attacker opts out of by
+     * omitting it. This sends a stream, which has no content-length, so only the
+     * while-accumulating check can refuse it.
+     *
+     * What this test does NOT prove: that the refusal happens DURING the upload
+     * rather than after the last byte. `fetch` buffers a small stream before
+     * sending, so the client cannot observe the difference at any size worth
+     * testing. That property is held by `req.destroy()` and by review -- said here
+     * rather than left to a reader assuming the assertion covers it, the same way
+     * the constant-time note is handled in events.ts.
+     */
+    const base = await serveEvents(async () => ({ kind: 'ran' }));
+    const chunk = new TextEncoder().encode('x'.repeat(100_000));
+    let sent = 0;
+    const body = new ReadableStream({
+      pull(controller) {
+        if (sent >= 30) {
+          controller.close();
+          return;
+        }
+        sent += 1;
+        controller.enqueue(chunk);
+      },
+    });
+
+    /* 413 and then the socket is destroyed, so a streaming client may see the
+       upload cut off instead of a tidy response. Either is correct; being drained
+       and answered 202 is not. */
+    let status: number | 'cut';
+    try {
+      const res = await fetch(`${base}/events/${TRG}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+        duplex: 'half',
+      } as RequestInit & { duplex: string });
+      status = res.status;
+    } catch {
+      status = 'cut';
+    }
+    expect(status === 'cut' || status === 413).toBe(true);
+  });
+
+  it('refuses the other GitHub content type, naming the setting', async () => {
+    /* `x-www-form-urlencoded` puts the JSON inside a `payload=` field. Supporting
+       both would be two parse paths into the one place untrusted bytes enter. */
+    const base = await serveEvents(async () => ({ kind: 'ran' }));
+    const res = await fetch(`${base}/events/${TRG}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'payload=%7B%7D',
+    });
+    expect(res.status).toBe(415);
+    expect(await res.text()).toMatch(/content type/i);
+  });
+
+  it('accepts a charset parameter on the content type', async () => {
+    /* A real sender adds one. Refusing it would be a route that works against
+       curl and not against the thing it exists for. */
+    const base = await serveEvents(async () => ({ kind: 'ran' }));
+    const res = await post(base, '{}', { 'content-type': 'application/json; charset=utf-8' });
+    expect(res.status).toBe(202);
+  });
+
+  it('answers 401 for a bad signature and 404 for an unknown id, kept apart', async () => {
+    /*
+     * The instinct to merge these will come back. Distinct leaks nothing -- the id
+     * is in the URL, so anyone who can ask already read the hook's config, and 20
+     * hex characters are not enumerable -- and merging them makes a typo
+     * undebuggable.
+     */
+    const bad = await serveEvents(async () => 'bad_signature');
+    expect((await post(bad, '{}')).status).toBe(401);
+    const missing = await serveEvents(async () => 'not_found');
+    expect((await post(missing, '{}')).status).toBe(404);
+  });
+
+  it('answers 429 for a rate refusal and 200 for the rest', async () => {
+    /*
+     * 200 and not 503 for an ordinary refusal, deliberately: GitHub retries a
+     * non-2xx, so re-delivering an event refused for being a duplicate -- or for a
+     * bot over its budget -- turns one dropped event into a retry loop. A person's
+     * billing state is also not something to report to a third party.
+     */
+    const rated = await serveEvents(async () => ({ kind: 'refused', reason: 'rate' }));
+    expect((await post(rated, '{}')).status).toBe(429);
+    for (const reason of ['duplicate', 'unmatched', 'paused', 'disabled']) {
+      const s = await serveEvents(async () => ({ kind: 'refused', reason }));
+      expect((await post(s, '{}')).status, reason).toBe(200);
+    }
+  });
+
+  it('refuses a method that is not POST', async () => {
+    const base = await serveEvents(async () => ({ kind: 'ran' }));
+    const res = await fetch(`${base}/events/${TRG}`, { method: 'GET' });
+    expect(res.status).toBe(405);
+  });
+
+  it('is 404 on a daemon with nowhere to deliver', async () => {
+    const server = createHttpServer({ version: 'test', isReady: () => true });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    servers.push({ close: () => server.close() });
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    expect((await post(base, '{}')).status).toBe(404);
+  });
+
+  it('does not match a path that is not a trigger id', async () => {
+    const base = await serveEvents(async () => ({ kind: 'ran' }));
+    for (const path of ['/events/', '/events/nope', '/events/trg_short', '/events/../healthz']) {
+      const res = await fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      });
+      expect(res.status, path).not.toBe(202);
+    }
+  });
+});
+
+describe('the probes are reads, now that something here is not', () => {
+  it('refuses a POST to /healthz and /readyz', async () => {
+    /*
+     * Both answered ANY method, including POST, until this file gained its first
+     * route that takes one. Two lines each, and they belong with that change: a
+     * reader needs the file to have one rule about methods now that it has a route
+     * where the rule matters.
+     */
+    const base = await serveEvents(async () => ({ kind: 'ran' }));
+    for (const path of ['/healthz', '/readyz']) {
+      const res = await fetch(`${base}${path}`, { method: 'POST' });
+      expect(res.status, path).toBe(405);
+    }
+  });
+
+  it('still answers a GET', async () => {
+    const base = await serveEvents(async () => ({ kind: 'ran' }));
+    expect((await fetch(`${base}/healthz`)).status).toBe(200);
+    expect((await fetch(`${base}/readyz`)).status).toBe(200);
+  });
+});

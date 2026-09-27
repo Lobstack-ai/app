@@ -23,6 +23,8 @@ import type {
   Repo,
   RepoState,
   Routine,
+  Trigger,
+  TriggerEvent,
   RoutineMiss,
   Run,
   RunStatus,
@@ -276,6 +278,45 @@ export interface RepoRepo {
   remove(id: Id): void;
 }
 
+export interface TriggerRepo {
+  list(): Trigger[];
+  get(id: Id): Trigger | undefined;
+  require(id: Id): Trigger;
+  create(input: {
+    botId: Id;
+    name: string;
+    kind: Trigger['kind'];
+    instructionMd: string;
+    /** Vault key. The secret itself never reaches the store. */
+    secretRef: string;
+    toolAllowlist?: string[];
+    sourceThreadId?: Id | null;
+    repoFilter?: string | null;
+    actorLogin?: string | null;
+  }): Trigger;
+  update(
+    id: Id,
+    patch: Partial<Omit<Trigger, 'id' | 'botId' | 'source' | 'createdAt'>>,
+  ): Trigger;
+  remove(id: Id): void;
+  /** Cheap pre-check. The UNIQUE index is still the authority; see `recordEvent`. */
+  seenDelivery(triggerId: Id, deliveryId: string): boolean;
+  /**
+   * Record one delivery. Returns null when this delivery is already recorded,
+   * which is a retry rather than an error.
+   */
+  recordEvent(input: {
+    triggerId: Id;
+    deliveryId: string;
+    eventName: string;
+    outcome: TriggerEvent['outcome'];
+    runId?: Id | null;
+    threadId?: Id | null;
+    injectionJson?: string | null;
+  }): TriggerEvent | null;
+  listEvents(triggerId: Id, limit?: number): TriggerEvent[];
+}
+
 export interface SkillRepo {
   list(): Skill[];
   get(id: Id): Skill | undefined;
@@ -446,6 +487,7 @@ export interface Store {
   readonly approvals: ApprovalRepo;
   readonly connectors: ConnectorRepo;
   readonly repos: RepoRepo;
+  readonly triggers: TriggerRepo;
   readonly skills: SkillRepo;
   readonly routines: RoutineRepo;
   readonly routineMisses: RoutineMissRepo;

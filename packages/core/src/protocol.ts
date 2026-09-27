@@ -14,6 +14,7 @@
  *                    | { t: 'evt', event, data }
  */
 
+import type { TriggerCatalogInfo } from './triggers.js';
 import type {
   Approval,
   Artifact,
@@ -29,6 +30,9 @@ import type {
   Message,
   Routine,
   RoutineMiss,
+  Trigger,
+  TriggerEvent,
+  TriggerKind,
   Run,
   Repo,
   Skill,
@@ -437,6 +441,51 @@ export interface MethodParams {
    */
   'repo.setNetwork': { repoId: Id; allow: string[] | null };
 
+  /* ---------------- triggers (M3) ---------------- */
+
+  'trigger.list': Record<string, never>;
+  /** The catalogue, without its matchers. See `TRIGGER_CATALOG_INFO`. */
+  'trigger.catalog': Record<string, never>;
+  /**
+   * Make a trigger. The signing secret is returned ONCE and never again: it is
+   * not a field on `Trigger`, so no later read can carry it.
+   */
+  'trigger.create': {
+    botId: Id;
+    name: string;
+    kind: TriggerKind;
+    instructionMd?: string;
+    repoFilter?: string | null;
+    actorLogin?: string | null;
+  };
+  'trigger.update': {
+    triggerId: Id;
+    name?: string;
+    instructionMd?: string;
+    repoFilter?: string | null;
+    actorLogin?: string | null;
+    enabled?: boolean;
+  };
+  /**
+   * A new secret, returned once. The old one stops working immediately.
+   *
+   * No overlap window, deliberately: GitHub holds one secret per hook, so
+   * rotation is inherently a brief outage, and a dual-secret mechanism would buy
+   * a few seconds and leave a second valid credential in the system. The UI says
+   * the true thing instead.
+   */
+  'trigger.rotateSecret': { triggerId: Id };
+  'trigger.remove': { triggerId: Id };
+  /** Recent deliveries, so a webhook is not unauditable magic. */
+  'trigger.events': { triggerId: Id; limit?: number };
+  /**
+   * Distil a trigger from a thread that already worked -- `grantedToolNames`
+   * unchanged, exactly as `routine.saveFromThread` does it. The only way a
+   * trigger earns an allowlist, since an event run is unattended and therefore
+   * auto-denies everything it was not given.
+   */
+  'trigger.saveFromThread': { threadId: Id; name: string; kind: TriggerKind };
+
   'skill.list': Record<string, never>;
   /**
    * Add a skill from the text of a SKILL.md.
@@ -653,6 +702,16 @@ export interface MethodResults {
   'repo.initFolder': { name: string; remoteUrl: string; defaultBranch: string };
   'repo.setNetwork': Repo;
 
+  'trigger.list': Trigger[];
+  'trigger.catalog': TriggerCatalogInfo[];
+  /** `secret` is here and NOWHERE else. Shown once, then unreachable. */
+  'trigger.create': { trigger: Trigger; secret: string; url: string | null };
+  'trigger.update': Trigger;
+  'trigger.rotateSecret': { secret: string };
+  'trigger.remove': { ok: true };
+  'trigger.events': TriggerEvent[];
+  'trigger.saveFromThread': { trigger: Trigger; secret: string; url: string | null };
+
   'skill.list': Skill[];
   /** `replaced` distinguishes updating a skill you had from adding a new one. */
   'skill.add': { skill: Skill; replaced: boolean; warnings: string[] };
@@ -799,6 +858,8 @@ export interface EventPayloads {
   'connector.updated': { connector: Connector };
   /** A clone finished, failed, or was re-fetched. Carries the whole row. */
   'repo.updated': { repo: Repo };
+  'trigger.updated': { trigger: Trigger };
+  'trigger.removed': { triggerId: Id };
   'skill.updated': { skill: Skill };
   'skill.removed': { skillId: Id };
   'routine.updated': { routine: Routine };

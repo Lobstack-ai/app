@@ -22,6 +22,7 @@ import { makeBotRepo } from './repos/bots.js';
 import { makeChannelRepo } from './repos/channels.js';
 import { makeConnectorRepo } from './repos/connectors.js';
 import { makeRepoRepo } from './repos/gitRepos.js';
+import { makeTriggerRepo } from './repos/triggers.js';
 import { makeSkillRepo } from './repos/skills.js';
 import { makeAttachmentRepo } from './repos/attachments.js';
 import { makeMessageRepo } from './repos/messages.js';
@@ -78,6 +79,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const approvals = makeApprovalRepo(db);
   const connectors = makeConnectorRepo(db, workspaceId);
   const repos = makeRepoRepo(db, workspaceId);
+  const triggers = makeTriggerRepo(db, workspaceId);
   const skills = makeSkillRepo(db, workspaceId);
   const routines = makeRoutineRepo(db);
   const routineMisses = makeRoutineMissRepo(db, workspaceId);
@@ -173,6 +175,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     approvals,
     connectors,
     repos,
+    triggers,
     skills,
     routines,
     routineMisses,
