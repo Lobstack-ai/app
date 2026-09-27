@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MAX_MEMORY_BUDGET_CHARS, MIN_MEMORY_BUDGET_CHARS, formatUsd } from '@harness/core';
 import { applyTheme, readTheme, useActions, useAppState, type ThemeChoice } from '../state/app.js';
+import type { SettingsTab } from '../state/store.js';
 import { Check, Refresh, Spinner } from '../components/Icon.js';
 import { ProviderPanel } from '../components/ProviderPanel.js';
 import { Collapsible } from '../components/Collapsible.js';
@@ -218,7 +219,7 @@ function RunsOnSection(): JSX.Element | null {
 
   return (
     <section className="sect">
-      <h2 className="sect__title">Runs on</h2>
+      <h3 className="sect__title">Runs on</h3>
 
       <p className="hint hint--strong">
         {attached
@@ -330,16 +331,13 @@ function UpdateSection(): JSX.Element | null {
 
   return (
     <section className="sect">
-      <h2 className="sect__title">Updates</h2>
+      <h3 className="sect__title">Updates</h3>
       {/*
        * The version, said out loud. It has always arrived in the bootstrap and
        * was used for exactly one thing -- the protocol-mismatch sentence -- so
        * the app knew which build it was and never told anybody. It is the
        * first thing a person has to answer when something goes wrong.
        */}
-      {state0.daemonVersion ? (
-        <p className="hint hint--strong">You are on {state0.daemonVersion}.</p>
-      ) : null}
       <UnsignedNotice />
       <div className="gate__actions">
         <button
@@ -395,7 +393,75 @@ function UpdateSection(): JSX.Element | null {
   );
 }
 
+/*
+ * THE PARTS OF SETTINGS.
+ *
+ * It was one long page -- workspace, appearance, the engine, a price table,
+ * where the daemon runs, updates, data paths -- in the order each was added,
+ * which is the order nobody looks for anything in. "It's getting confusing"
+ * was the fair verdict. Five parts now, each answering one question, with a
+ * list on the left that says which question you are on.
+ */
+const TABS: Array<{ id: SettingsTab; label: string; blurb: string }> = [
+  { id: 'general', label: 'General', blurb: 'The workspace’s name and how the app looks.' },
+  { id: 'engine', label: 'AI engine', blurb: 'Which service answers your bots, and what each model costs.' },
+  { id: 'memory', label: 'Memory', blurb: 'What every bot is told on every turn, and how much of it.' },
+  { id: 'runs', label: 'Where it runs', blurb: 'This computer or a server, and where the data lives.' },
+  { id: 'about', label: 'About & updates', blurb: 'Which version this is, and getting the next one.' },
+];
+
 export function Settings(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const tab: SettingsTab = state.view.kind === 'settings' && state.view.tab ? state.view.tab : 'general';
+  const current = TABS.find((t) => t.id === tab) ?? TABS[0]!;
+
+  return (
+    <div className="page page--settings">
+      <header className="page__head">
+        <h1 className="page__title">Settings</h1>
+        <p className="page__sub">For the whole workspace. A bot’s own instructions, model and budget are on the bot.</p>
+      </header>
+
+      <div className="page__body">
+        <div className="settings">
+          <nav className="settings__nav" aria-label="Settings">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`settings__tab${t.id === tab ? ' is-on' : ''}`}
+                aria-current={t.id === tab ? 'page' : undefined}
+                onClick={() => actions.setView({ kind: 'settings', tab: t.id })}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="settings__panel">
+            <header className="settings__head">
+              <h2 className="settings__title">{current.label}</h2>
+              <p className="settings__blurb">{current.blurb}</p>
+            </header>
+            {tab === 'general' ? <GeneralTab /> : null}
+            {tab === 'engine' ? <EngineTab /> : null}
+            {tab === 'memory' ? <MemoryTab /> : null}
+            {tab === 'runs' ? (
+              <>
+                <RunsOnSection />
+                <DataSection />
+              </>
+            ) : null}
+            {tab === 'about' ? <AboutTab /> : null}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GeneralTab(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const workspace = state.workspace;
@@ -406,15 +472,131 @@ export function Settings(): JSX.Element {
    *
    * There is no Save button here -- a field saves when you leave it -- so
    * clearing this one and tabbing away wrote an empty string straight to the
-   * daemon. Nothing complained. Since workspaces the name is also what the
-   * directory is derived from, so the reported install ended up with its
-   * database at `workspaces/workspace/harness.db` and a switcher showing a
-   * chevron with no label beside it. The daemon refuses a blank name now; this
-   * puts the old one back rather than leaving an empty box and an error toast.
+   * daemon. The daemon refuses a blank name now; this puts the old one back
+   * rather than leaving an empty box and an error toast.
    */
-  const name = useSaveOnBlur(workspace?.name ?? '', (next) =>
-    actions.updateWorkspace({ name: next.trim() }),
+  const name = useSaveOnBlur(workspace?.name ?? '', (next) => actions.updateWorkspace({ name: next.trim() }));
+
+  return (
+    <>
+      <section className="sect">
+        <label className="stack">
+          <span className="label">
+            Workspace name
+            <Saved state={name.state} />
+          </span>
+          <input
+            className="field field--short"
+            value={name.draft}
+            onChange={(e) => name.setDraft(e.target.value)}
+            onBlur={() => {
+              if (!name.draft.trim()) {
+                name.setDraft(workspace?.name ?? '');
+                return;
+              }
+              name.commit();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            }}
+          />
+        </label>
+        <p className="hint">Saves when you click away.</p>
+      </section>
+
+      <section className="sect">
+        <span className="label">Appearance</span>
+        <div className="segmented" role="radiogroup" aria-label="Colour scheme">
+          {THEMES.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              role="radio"
+              aria-checked={theme === t.value}
+              className={`segmented__btn${theme === t.value ? ' is-on' : ''}`}
+              onClick={() => {
+                setTheme(t.value);
+                applyTheme(t.value);
+              }}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <p className="hint">System follows your computer. Kept on this device, not in the workspace.</p>
+      </section>
+    </>
   );
+}
+
+function EngineTab(): JSX.Element {
+  const state = useAppState();
+  return (
+    <>
+      {/* The one decision that determines who bills you. A control, open. */}
+      <ProviderPanel />
+
+      {/*
+        * Closed by default: a read-only price catalogue of unbounded height,
+        * and the count in the closed state is what most visits read it for.
+        */}
+      <Collapsible label="Models" count={state.models.length} summary="the prices Spend is worked out from">
+        <div className="table-scroll">
+          <table className="table table--dense">
+            <thead>
+              <tr>
+                <th scope="col">Model</th>
+                <th scope="col">Tier</th>
+                <th scope="col" className="table__right">
+                  In / Mtok
+                </th>
+                <th scope="col" className="table__right">
+                  Out / Mtok
+                </th>
+                <th scope="col" className="table__right">
+                  Cached in
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {state.models.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="table__empty">
+                    The engine hasn’t said which models it offers.
+                  </td>
+                </tr>
+              ) : (
+                state.models.map((model) => (
+                  <tr key={model.id}>
+                    <td>
+                      <span className="cell-model">{model.name}</span>
+                      <span className="cell-id mono">{model.id}</span>
+                    </td>
+                    <td>
+                      <span className="chip">{model.tier}</span>
+                    </td>
+                    <td className="table__right num">{formatUsd(model.inputUsdPerMTok)}</td>
+                    <td className="table__right num">{formatUsd(model.outputUsdPerMTok)}</td>
+                    <td className="table__right num">{formatUsd(model.cachedInputUsdPerMTok)}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        <p className="hint hint--strong">
+          Published prices per million tokens, applied as each step finishes. Cached input costs
+          about a tenth of fresh input.
+        </p>
+      </Collapsible>
+    </>
+  );
+}
+
+function MemoryTab(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const workspace = state.workspace;
   const knowledge = useSaveOnBlur(workspace?.knowledgeMd ?? '', (next) =>
     actions.updateWorkspace({ knowledgeMd: next }),
   );
@@ -422,281 +604,117 @@ export function Settings(): JSX.Element {
     actions.updateWorkspace({ memoryBudgetChars: Number(next) }),
   );
 
-  const storage = state.storage;
-
   return (
-    <div className="page page--narrow">
-      <header className="page__head">
-        <h1 className="page__title">Settings</h1>
-        <p className="page__sub">
-          Everything here is workspace-wide. A bot&rsquo;s own instructions, models and budget live
-          on the bot.
+    <>
+      <section className="sect">
+        <label className="stack">
+          <span className="label">
+            Shared knowledge
+            <Saved state={knowledge.state} />
+          </span>
+          <textarea
+            className="field field--measure field--knowledge"
+            rows={10}
+            spellCheck
+            value={knowledge.draft}
+            onChange={(e) => knowledge.setDraft(e.target.value)}
+            onBlur={knowledge.commit}
+          />
+        </label>
+        <p className="hint">
+          Read by every bot on every turn, so it is paid for on every turn. Facts only — what the
+          company does, who the customers are, how you like work reported. Markdown. Saves when you
+          click away.
         </p>
-      </header>
+      </section>
 
-      <div className="page__body page__body--narrow">
-        <section className="sect">
-          <h2 className="sect__title">Workspace</h2>
+      <section className="sect">
+        <label className="stack">
+          <span className="label">
+            Memory budget, in characters
+            <Saved state={budget.state} />
+          </span>
+          <input
+            className="field field--short"
+            type="number"
+            inputMode="numeric"
+            min={MIN_MEMORY_BUDGET_CHARS}
+            max={MAX_MEMORY_BUDGET_CHARS}
+            step={1000}
+            value={budget.draft}
+            onChange={(e) => budget.setDraft(e.target.value)}
+            onBlur={() => {
+              const n = Number(budget.draft);
+              if (!Number.isFinite(n) || n < MIN_MEMORY_BUDGET_CHARS || n > MAX_MEMORY_BUDGET_CHARS) {
+                budget.setDraft(String(workspace?.memoryBudgetChars ?? ''));
+                return;
+              }
+              budget.commit();
+            }}
+          />
+        </label>
+        <p className="hint">
+          The most of a bot’s notes plus the knowledge above sent on one turn (about four characters
+          a token). Past it the oldest lines are left out first; pinned notes are always kept. Each
+          bot’s profile shows exactly what would be sent.
+        </p>
+      </section>
+    </>
+  );
+}
 
-          <label className="stack">
-            <span className="label">
-              Name
-              <Saved state={name.state} />
-            </span>
-            <input
-              className="field field--short"
-              value={name.draft}
-              onChange={(e) => name.setDraft(e.target.value)}
-              onBlur={() => {
-                if (!name.draft.trim()) {
-                  name.setDraft(workspace?.name ?? '');
-                  return;
-                }
-                name.commit();
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-              }}
-            />
-          </label>
+/** Where the daemon keeps things, in words rather than keys. */
+function DataSection(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const storage = state.storage;
+  return (
+    <section className="sect">
+      <h3 className="sect__title">Where your data lives</h3>
+      {/* Paths are paths: mono, selectable, and the real ones. */}
+      <dl className="facts">
+        <dt>Database file</dt>
+        <dd className="mono">{storage?.dbFile ?? 'unknown'}</dd>
+        <dt>Data folder</dt>
+        <dd className="mono">{storage?.dataDir ?? 'unknown'}</dd>
+        <dt>Log file</dt>
+        <dd className={storage?.logFile ? 'mono' : undefined}>{storage?.logFile ?? 'Not writing to disk'}</dd>
+        <dt>Who can reach it</dt>
+        <dd>{storage?.remote ? 'Anyone on the network with the token' : 'This computer only'}</dd>
+        <dt>Connection</dt>
+        <dd>{actions.transport.status() === 'open' ? 'Connected' : actions.transport.status()}</dd>
+      </dl>
+      {/* Empty on every healthy install; what the daemon survived on its way up. */}
+      {storage?.problems.map((problem) => (
+        <p key={problem} className="hint err">
+          {problem}
+        </p>
+      ))}
+      {storage?.remote ? (
+        <p className="hint err">Anyone who can reach that address with the token can act as every bot.</p>
+      ) : null}
+      <p className="hint">Something wrong? Send the log file. It records what happened, never what was said.</p>
+    </section>
+  );
+}
 
-          <label className="stack">
-            <span className="label">
-              Shared knowledge
-              <Saved state={knowledge.state} />
-            </span>
-            <textarea
-              className="field field--measure field--knowledge"
-              rows={8}
-              spellCheck
-              value={knowledge.draft}
-              onChange={(e) => knowledge.setDraft(e.target.value)}
-              onBlur={knowledge.commit}
-            />
-          </label>
-          {/*
-            * One hint, not two. The pair said 53 words and then "Saves when
-            * you click away." underneath -- and the textarea was `rows={14}`,
-            * which put a 400px box between the top of the page and everything
-            * below it. The cost sentence is the part worth keeping, because
-            * it is the part that changes what somebody types in the box.
-            */}
-          <p className="hint hint--strong">
-            Markdown, prepended to every request every bot makes — so these tokens are paid for on
-            every turn of every thread. Keep it to facts, delete what stopped being true. Saves
-            when you click away.
-          </p>
-
-          <label className="stack">
-            <span className="label">
-              Memory budget, in characters
-              <Saved state={budget.state} />
-            </span>
-            <input
-              className="field field--short"
-              type="number"
-              inputMode="numeric"
-              min={MIN_MEMORY_BUDGET_CHARS}
-              max={MAX_MEMORY_BUDGET_CHARS}
-              step={1000}
-              value={budget.draft}
-              onChange={(e) => budget.setDraft(e.target.value)}
-              onBlur={() => {
-                const n = Number(budget.draft);
-                if (!Number.isFinite(n) || n < MIN_MEMORY_BUDGET_CHARS || n > MAX_MEMORY_BUDGET_CHARS) {
-                  budget.setDraft(String(workspace?.memoryBudgetChars ?? ''));
-                  return;
-                }
-                budget.commit();
-              }}
-            />
-          </label>
-          <p className="hint">
-            The most of a bot&rsquo;s notes plus this knowledge sent on one turn (about four
-            characters a token). Past it, the oldest lines are left out first and pinned notes are
-            always kept; each bot&rsquo;s drawer can show exactly what would be sent.
-          </p>
-        </section>
-
-        <section className="sect">
-          <h2 className="sect__title">Appearance</h2>
-          <div className="segmented" role="radiogroup" aria-label="Colour scheme">
-            {THEMES.map((t) => (
-              <button
-                key={t.value}
-                type="button"
-                role="radio"
-                aria-checked={theme === t.value}
-                className={`segmented__btn${theme === t.value ? ' is-on' : ''}`}
-                onClick={() => {
-                  setTheme(t.value);
-                  applyTheme(t.value);
-                }}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <p className="hint">
-            System follows your operating system. The choice is kept in this browser, not in the
-            workspace.
-          </p>
-        </section>
-
-        {/*
-          * The engine used to be four read-only rows here, which meant the one
-          * decision that determines who bills you for this product was the
-          * only thing on this page you could not change. It is a control now.
-          */}
-        <ProviderPanel collapsible />
-
-        {/*
-          * Closed by default, and this is the one section where that is not a
-          * judgement call. It is a read-only price catalogue of unbounded
-          * height -- n models at two lines each -- sitting between the engine
-          * control and the update button, both of which people actually came
-          * here to press. The count in the closed state is the only thing
-          * anyone reads it for most visits.
-          */}
-        <Collapsible
-          label="Models"
-          count={state.models.length}
-          summary="prices the Spend screen is computed from"
-        >
-          <div className="table-scroll">
-            <table className="table table--dense">
-              <thead>
-                <tr>
-                  <th scope="col">Model</th>
-                  <th scope="col">Tier</th>
-                  <th scope="col" className="table__right">
-                    In / Mtok
-                  </th>
-                  <th scope="col" className="table__right">
-                    Out / Mtok
-                  </th>
-                  <th scope="col" className="table__right">
-                    Cached in
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {state.models.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="table__empty">
-                      The engine has not reported a model catalogue.
-                    </td>
-                  </tr>
-                ) : (
-                  state.models.map((model) => (
-                    <tr key={model.id}>
-                      <td>
-                        <span className="cell-model">{model.name}</span>
-                        <span className="cell-id mono">{model.id}</span>
-                      </td>
-                      <td>
-                        <span className="chip">{model.tier}</span>
-                      </td>
-                      <td className="table__right num">{formatUsd(model.inputUsdPerMTok)}</td>
-                      <td className="table__right num">{formatUsd(model.outputUsdPerMTok)}</td>
-                      <td className="table__right num">{formatUsd(model.cachedInputUsdPerMTok)}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-          <p className="hint hint--strong">
-            Published prices per million tokens, applied as each step finishes. Cached input costs
-            about a tenth of fresh input.
-          </p>
-        </Collapsible>
-
-        <RunsOnSection />
+function AboutTab(): JSX.Element {
+  const state = useAppState();
+  return (
+    <>
+      <section className="sect">
+        <dl className="facts">
+          <dt>Version</dt>
+          <dd>{state.daemonVersion ?? 'unknown'}</dd>
+          <dt>Workspace</dt>
+          <dd>{state.workspace?.name ?? '—'}</dd>
+        </dl>
+      </section>
+      {isDesktopShell() ? (
         <UpdateSection />
-
-        <section className="sect">
-          <h2 className="sect__title">Data</h2>
-          {/* Paths are paths: mono, and the real ones. */}
-          <table className="args">
-            <tbody>
-              <tr>
-                <th scope="row">database</th>
-                <td>{storage?.dbFile ?? 'unknown'}</td>
-              </tr>
-              <tr>
-                <th scope="row">data directory</th>
-                <td>{storage?.dataDir ?? 'unknown'}</td>
-              </tr>
-              <tr>
-                <th scope="row">log file</th>
-                <td>{storage?.logFile ?? 'not writing to disk'}</td>
-              </tr>
-              <tr>
-                <th scope="row">reachable</th>
-                <td className="args__plain">
-                  {storage?.remote ? 'over the network' : 'this machine only'}
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">daemon</th>
-                <td className="args__plain">{actions.transport.status()}</td>
-              </tr>
-            </tbody>
-          </table>
-          {/*
-            * Anything the daemon survived on its way up, said where the paths
-            * it is about are already listed.
-            *
-            * This is empty on every healthy install. It exists because the
-            * alternative shipped: the workspaces open before the socket does,
-            * so anything that failed there took the daemon with it and the
-            * user's entire account of the problem was "can't reach the
-            * daemon". The daemon now comes up and tells them instead.
-            */}
-          {storage?.problems.map((problem) => (
-            <p key={problem} className="hint err">
-              {problem}
-            </p>
-          ))}
-
-          {/*
-            * This was four paragraphs and 172 words, the longest prose in the
-            * app, at the very bottom of the most-scrolled screen. Three of the
-            * four were explaining things rather than telling the reader
-            * something that changes what they do. One of them was also WRONG:
-            * an 85-word account of the vault ending "moving these into your
-            * operating system's own credential store is real remaining work",
-            * when `keyring::Entry` has been the happy path since
-            * apps/desktop/src-tauri/src/lib.rs:559 and vault.ts:15 says so.
-            * The copy outlived the shipping of the thing it apologised for,
-            * which is the strongest argument there is against explaining an
-            * implementation in a settings pane: the pane does not get updated
-            * when the implementation does. docs/THREAT-MODEL.md carries it
-            * instead, correctly, and is read by people who want it.
-            *
-            * What survives is the one fact with a consequence (who can reach
-            * this daemon) and the one instruction (what to send when it
-            * breaks).
-            */}
-          {/*
-            * Only in the remote case, and only because it says something the
-            * table above does not. The table already carries a `reachable`
-            * row -- restating "this machine only" underneath it was the same
-            * duplication this section was just cut for, one line further
-            * down. "Reachable from the network" has a consequence; "this
-            * machine only" is a fact already stated eight pixels up.
-            */}
-          {storage?.remote ? (
-            <p className="hint err">
-              Anyone who can reach that address with the token can act as every bot.
-            </p>
-          ) : null}
-          <p className="hint hint--strong">
-            Something wrong? Send the log file. It records what happened, never what was said.
-          </p>
-        </section>
-      </div>
-    </div>
+      ) : (
+        <p className="hint">Updates are installed by the desktop app. This window is a browser.</p>
+      )}
+    </>
   );
 }

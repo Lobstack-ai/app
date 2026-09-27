@@ -407,15 +407,21 @@ async function flowSpend() {
 }
 
 async function flowSettings() {
-  await beginFlow('settings', 'Settings', 'The workspace, the engine, the prices and where the data lives.');
+  await beginFlow('settings', 'Settings', 'Five parts, one at a time: the workspace, the engine, memory, where it runs, and the version.');
   await nav('Settings');
-  await shot('settings', 'Workspace knowledge is prepended to every request, so it costs on every turn.');
-  await page.mouse.wheel(0, 900);
-  await settle(500);
-  await shot('models', 'The model catalogue: the exact rates the cost estimates come from.');
-  await page.mouse.wheel(0, 900);
-  await settle(500);
-  await shot('data', 'Where the database is, and where the credentials are not.');
+  await shot('general', 'General: the name and the colour scheme, and nothing else.');
+  const tab = async (label) => {
+    await page.locator('.settings__tab', { hasText: label }).first().click();
+    await settle(450);
+  };
+  await tab('AI engine');
+  await shot('engine', 'The engine: who answers your bots, and the prices Spend is worked out from.');
+  await tab('Memory');
+  await shot('memory', 'What every bot is told on every turn, and the budget for it.');
+  await tab('Where it runs');
+  await shot('runs', 'This computer or a server, and where the data lives, in words.');
+  await tab('About');
+  await shot('about', 'The version, said out loud.');
 }
 
 async function flowBot() {
