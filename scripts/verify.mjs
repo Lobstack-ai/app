@@ -862,6 +862,40 @@ async function phaseShell() {
   );
 
   /*
+   * THE JAIL IS WIRED UP.
+   *
+   * `netjail.ts` was complete and tested -- including the `curl --noproxy '*'`
+   * bypass case -- and was never called in production, because `shellTool` only
+   * builds a jail when `allowNetwork` is passed and its one construction site did
+   * not pass it. There was no egress allowlist on any platform, Linux included,
+   * while `tasks/todo.md` ticked the item as done. A test could not catch it: both
+   * halves worked perfectly in isolation and nothing joined them.
+   */
+  const orchFile = readFileSync(join(ROOT, 'packages/server/src/orchestrator.ts'), 'utf8');
+  record(
+    'the shell is handed the repository’s network allowlist',
+    /allowNetwork: repo\.networkAllow/.test(orchFile),
+    'netjail was complete, tested, and called from nowhere for weeks',
+  );
+  record(
+    'and "no jail" stays distinct from "a jail permitting nothing"',
+    /repo\.networkAllow === null \? \{\}/.test(orchFile),
+    '`?? []` would make a repo somebody unjailed fail every command instead',
+  );
+  record(
+    'the container installs what the jail needs',
+    /bubblewrap/.test(readFileSync(join(ROOT, 'Dockerfile'), 'utf8')),
+    'without bwrap the allowlist silently does not exist, in the one place it matters most',
+  );
+  record(
+    'a command says when the machine could not build a jail',
+    /no network jail on this machine/.test(
+      readFileSync(join(ROOT, 'packages/ui/src/components/CommandOutput.tsx'), 'utf8'),
+    ),
+    'bwrap is Linux-only and this product’s biggest platform is Windows',
+  );
+
+  /*
    * A VERSION NUMBER NOBODY READS IS NOT A SAFEGUARD.
    *
    * `protocolVersion` shipped in the bootstrap from the first release, sent on

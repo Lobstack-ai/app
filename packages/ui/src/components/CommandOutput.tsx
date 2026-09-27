@@ -35,6 +35,20 @@ export interface ShellResult {
   stderr: string;
   truncated?: boolean;
   note?: string;
+  /**
+   * What network the command actually had. Three answers, kept apart.
+   *
+   * `allowlist` -- it ran with no network stack and one proxied route out to the
+   * hosts this repo permits. `open` -- no allowlist is configured, so it reached
+   * the network exactly as the signed-in user does. `unavailable` -- an allowlist
+   * IS configured and could not be enforced, because `netjail` needs bubblewrap
+   * and this is Windows, macOS, or a Linux without it.
+   *
+   * The third is the one worth rendering. It is the case where a person believes
+   * they have a boundary and does not, and until now it appeared only in a code
+   * comment.
+   */
+  network?: 'open' | 'allowlist' | 'unavailable';
 }
 
 /**
@@ -66,6 +80,9 @@ export function shellResultOf(call: ToolCall | undefined): ShellResult | null {
     stderr: typeof r.stderr === 'string' ? r.stderr : '',
     ...(r.truncated === true ? { truncated: true } : {}),
     ...(typeof r.note === 'string' ? { note: r.note } : {}),
+    ...(r.network === 'open' || r.network === 'allowlist' || r.network === 'unavailable'
+      ? { network: r.network }
+      : {}),
   };
 }
 
@@ -98,7 +115,34 @@ export function CommandOutput({ result }: { result: ShellResult }): JSX.Element 
         <Status result={result} />
       </div>
 
-      {result.branch ? <p className="cmdout__where">on {result.branch}</p> : null}
+      {result.branch || result.network ? (
+        <p className="cmdout__where">
+          {result.branch ? `on ${result.branch}` : null}
+          {result.branch && result.network ? ' · ' : null}
+          {/*
+            SAID ONLY WHEN IT CHANGES THE ANSWER.
+
+            `allowlist` is the configured state working, and announcing it on
+            every command would make the line noise people stop reading -- which
+            is exactly what would then happen to the line below it.
+
+            `unavailable` is the one that matters: an allowlist is configured and
+            could not be built, so the command had the machine's whole network.
+            That is most installs, because bubblewrap is Linux and this product's
+            biggest platform is Windows. Saying it here, next to the command that
+            ran, is the difference between an honest limitation and a claim in a
+            comment nobody reads.
+          */}
+          {result.network === 'unavailable' ? (
+            <span className="cmdout__nojail">
+              no network jail on this machine — the command had full network access
+            </span>
+          ) : null}
+          {result.network === 'open' ? (
+            <span className="cmdout__nojail">no network allowlist set for this repository</span>
+          ) : null}
+        </p>
+      ) : null}
 
       {empty ? (
         <p className="cmdout__empty">No output.</p>

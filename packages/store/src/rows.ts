@@ -806,6 +806,8 @@ export interface RepoRow {
   state: string;
   error: string | null;
   last_fetched_at: string | null;
+  /** JSON array of `host:port`, or NULL for no jail. See `Repo.networkAllow`. */
+  network_allow: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -822,9 +824,28 @@ export function toRepo(r: RepoRow): Repo {
     state: oneOf<RepoState>(r.state, REPO_STATES, 'pending'),
     error: r.error ? str(r.error) : null,
     lastFetchedAt: r.last_fetched_at ? str(r.last_fetched_at) : null,
+    /*
+     * NULL stays null -- it is "no jail" and is not the same as an empty
+     * allowlist. Unparseable JSON also becomes null rather than `[]`: a jail
+     * built from a corrupt row would block every host and look like a network
+     * outage, where no jail is what the shell did before this column existed.
+     * The honest failure here is the old behaviour, not the strictest one.
+     */
+    networkAllow: parseAllow(r.network_allow),
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
   };
+}
+
+function parseAllow(raw: string | null): string[] | null {
+  if (raw === null || raw === undefined) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter((v): v is string => typeof v === 'string');
+  } catch {
+    return null;
+  }
 }
 
 export function fromRepo(r: Repo): RepoRow {
@@ -839,6 +860,7 @@ export function fromRepo(r: Repo): RepoRow {
     state: r.state,
     error: r.error,
     last_fetched_at: r.lastFetchedAt,
+    network_allow: r.networkAllow === null ? null : JSON.stringify(r.networkAllow),
     created_at: r.createdAt,
     updated_at: r.updatedAt,
   };

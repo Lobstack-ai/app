@@ -1263,7 +1263,28 @@ export class Orchestrator {
         try {
           const wt = await this.opts.repos.ensureWorktree(repo.id, thread.id);
           workspaceDir = wt.path;
-          shellTool = buildShellTool({ repo, cwd: wt.path, branch: wt.branch });
+          /*
+           * THE LINE THAT MAKES `netjail` EXIST.
+           *
+           * `netjail.ts` was written, tested end to end -- including the
+           * `curl --noproxy '*'` bypass case -- and never once called in
+           * production, because `shellTool` only builds a jail when
+           * `allowNetwork` is passed and this, its only construction site, did
+           * not pass it. So there was no egress allowlist on ANY platform, Linux
+           * included, while `tasks/todo.md` ticked "network policy per repo,
+           * defaulting to deny" as done.
+           *
+           * `?? undefined` and not `?? []`: null on the repo means "no jail",
+           * and `[]` means "a jail that permits nothing". Collapsing them would
+           * turn a repo somebody deliberately unjailed into one whose every
+           * command fails, which reads as a network outage rather than a policy.
+           */
+          shellTool = buildShellTool({
+            repo,
+            cwd: wt.path,
+            branch: wt.branch,
+            ...(repo.networkAllow === null ? {} : { allowNetwork: repo.networkAllow }),
+          });
         } catch (err) {
           this.bus.emit('notice', {
             level: 'warn',

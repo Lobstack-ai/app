@@ -71,6 +71,18 @@
 }
 
 /*
+ * "No network jail on this machine."
+ *
+ * A shade up from `--text-faint` and no more. It is a real limitation and it is
+ * also the normal state on Windows and macOS, so a warning colour would put a
+ * permanent yellow flag on every command most users ever run -- which trains
+ * people to ignore the line, and the line is the only place this is said.
+ */
+.cmdout__nojail {
+  color: var(--text-muted);
+}
+
+/*
  * The output block.
  *
  * `pre` with its newlines intact, and a horizontal scrollbar rather than

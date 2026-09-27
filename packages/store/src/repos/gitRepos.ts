@@ -1,5 +1,12 @@
 import type { Database } from 'better-sqlite3';
-import { newId, nowIso, type Id, type Repo, type RepoState } from '@harness/core';
+import {
+  DEFAULT_SHELL_NETWORK_ALLOW,
+  newId,
+  nowIso,
+  type Id,
+  type Repo,
+  type RepoState,
+} from '@harness/core';
 import { fromRepo, toRepo, type RepoRow } from '../rows.js';
 import type { RepoRepo } from '../types.js';
 
@@ -21,14 +28,15 @@ export function makeRepoRepo(db: Database, workspaceId: string): RepoRepo {
   const selectByName = db.prepare('SELECT * FROM repo WHERE workspace_id = ? AND name = ?');
   const insert = db.prepare(
     `INSERT INTO repo (id, workspace_id, name, kind, remote_url, default_branch, credential_key,
-                       state, error, last_fetched_at, created_at, updated_at)
+                       state, error, last_fetched_at, network_allow, created_at, updated_at)
      VALUES (@id, @workspace_id, @name, @kind, @remote_url, @default_branch, @credential_key,
-             @state, @error, @last_fetched_at, @created_at, @updated_at)`,
+             @state, @error, @last_fetched_at, @network_allow, @created_at, @updated_at)`,
   );
   const updateStmt = db.prepare(
     `UPDATE repo SET name = @name, remote_url = @remote_url, default_branch = @default_branch,
                      credential_key = @credential_key, state = @state, error = @error,
-                     last_fetched_at = @last_fetched_at, updated_at = @updated_at
+                     last_fetched_at = @last_fetched_at, network_allow = @network_allow,
+                     updated_at = @updated_at
      WHERE id = @id RETURNING *`,
   );
   const removeStmt = db.prepare('DELETE FROM repo WHERE id = ?');
@@ -63,6 +71,16 @@ export function makeRepoRepo(db: Database, workspaceId: string): RepoRepo {
         state: 'pending',
         error: null,
         lastFetchedAt: null,
+        /*
+         * A new repo starts jailed, with the registries a build actually needs.
+         * `undefined` from the caller means "the default"; an explicit `null`
+         * means "no jail" and is respected, because a caller that says so is
+         * making a choice and `??` would silently overrule it.
+         */
+        networkAllow:
+          input.networkAllow === undefined
+            ? [...DEFAULT_SHELL_NETWORK_ALLOW]
+            : input.networkAllow,
         createdAt: now,
         updatedAt: now,
       };

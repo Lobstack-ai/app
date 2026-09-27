@@ -427,6 +427,15 @@ export interface MethodParams {
   'repo.detectLocal': { path: string };
   /** Make a plain folder into a repository Lob Bot can work in. */
   'repo.initFolder': { path: string; name?: string };
+  /**
+   * Set what this repository's shell may reach, as `host:port`.
+   *
+   * `null` means no jail -- the command gets the network exactly as the
+   * signed-in user has it, which is what every build did before `netjail` was
+   * wired up. An empty array is a jail that permits nothing, and is NOT the same
+   * thing; see `Repo.networkAllow`.
+   */
+  'repo.setNetwork': { repoId: Id; allow: string[] | null };
 
   'skill.list': Record<string, never>;
   /**
@@ -642,6 +651,7 @@ export interface MethodResults {
     fileCount?: number;
   };
   'repo.initFolder': { name: string; remoteUrl: string; defaultBranch: string };
+  'repo.setNetwork': Repo;
 
   'skill.list': Skill[];
   /** `replaced` distinguishes updating a skill you had from adding a new one. */

@@ -263,6 +263,12 @@ export interface RepoRepo {
     remoteUrl: string;
     defaultBranch?: string;
     credentialKey?: string | null;
+    /**
+     * Omitted means the default registry allowlist -- a new repo starts jailed.
+     * An explicit `null` means no jail and is respected: a caller saying so is
+     * making a choice, and defaulting over it would overrule them silently.
+     */
+    networkAllow?: string[] | null;
   }): Repo;
   update(id: Id, patch: Partial<Omit<Repo, 'id' | 'workspaceId' | 'createdAt'>>): Repo;
   /** Convenience for the clone path, which only ever moves the state. */

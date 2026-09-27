@@ -194,6 +194,37 @@ export type RepoKind = 'clone' | 'local';
 
 export const REPO_KINDS: readonly RepoKind[] = ['clone', 'local'];
 
+/**
+ * What a repo's shell may reach by default, as `host:port`.
+ *
+ * WHY THERE IS A DEFAULT AT ALL, AND WHY IT IS THIS ONE. A jail that starts
+ * empty is a repo whose `npm test` fails on the first install, so the first
+ * thing anybody does is turn it off -- and a security control everybody turns
+ * off is worse than none, because the setting then reads as optional. This is
+ * the set a build actually needs: the package registries and the two GitHub
+ * hosts a checkout fetches from. Nothing else.
+ *
+ * HOST AND PORT TOGETHER, ALWAYS. `github.com` on its own would permit 22 and
+ * 25 as readily as 443 -- ssh out and mail out from a machine running somebody
+ * else's postinstall script. `netjail` matches these exactly and does no
+ * wildcarding, which is deliberate and is why `DomainPolicy` from the browser
+ * package is NOT reused here: it normalises a port away, because a browser
+ * speaks https and a shell speaks anything.
+ */
+export const DEFAULT_SHELL_NETWORK_ALLOW: readonly string[] = [
+  'registry.npmjs.org:443',
+  'registry.yarnpkg.com:443',
+  'pypi.org:443',
+  'files.pythonhosted.org:443',
+  'crates.io:443',
+  'static.crates.io:443',
+  'proxy.golang.org:443',
+  'github.com:443',
+  'codeload.github.com:443',
+  'objects.githubusercontent.com:443',
+  'raw.githubusercontent.com:443',
+];
+
 export interface Repo {
   id: Id;
   workspaceId: Id;
@@ -208,6 +239,22 @@ export interface Repo {
   defaultBranch: string;
   /** Vault key holding the access token, or null for a public repo. */
   credentialKey: string | null;
+  /**
+   * Hosts this repo's shell may reach, as `host:port`. Null means NO JAIL.
+   *
+   * Null and `[]` are different and the difference is the whole point. Null is
+   * "the command gets the network exactly as the signed-in user has it", which
+   * is what every build did before this existed. `[]` is "a jail that permits
+   * nothing". Collapsing them would make an unconfigured repo silently
+   * unrestricted, which is how `allowNetwork` came to have no producer at all --
+   * `netjail.ts` was complete, tested, and never once called in production,
+   * while `tasks/todo.md` ticked "network policy per repo, defaulting to deny".
+   *
+   * Only enforced where `bwrap` exists, which is Linux. On Windows and macOS
+   * there is no jail to build and the shell result says `network: "unavailable"`
+   * rather than implying one. That is reported, never papered over.
+   */
+  networkAllow: string[] | null;
   state: RepoState;
   /** Why the clone failed, verbatim. Null unless `state` is `error`. */
   error: string | null;

@@ -1,3 +1,4 @@
+import { DEFAULT_SHELL_NETWORK_ALLOW } from '@harness/core';
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import { connect, type Socket } from 'node:net';
 import { execFileSync } from 'node:child_process';
@@ -56,19 +57,13 @@ import { join } from 'node:path';
  */
 
 /** Hosts a build legitimately needs. Ports are explicit; 443 is not assumed. */
-export const DEFAULT_ALLOW: readonly string[] = [
-  'registry.npmjs.org:443',
-  'registry.yarnpkg.com:443',
-  'pypi.org:443',
-  'files.pythonhosted.org:443',
-  'crates.io:443',
-  'static.crates.io:443',
-  'proxy.golang.org:443',
-  'github.com:443',
-  'codeload.github.com:443',
-  'objects.githubusercontent.com:443',
-  'raw.githubusercontent.com:443',
-];
+/*
+ * The list lives in `@harness/core` now, because three places need the same
+ * one: this jail, the store migration that gives an existing repo its first
+ * allowlist, and the screen a person edits it on. Re-exported here so the name
+ * this file's own comments and tests use still resolves.
+ */
+export const DEFAULT_ALLOW = DEFAULT_SHELL_NETWORK_ALLOW;
 
 export interface NetJail {
   /** Wrap a command so it runs with no network except the allowlist. */

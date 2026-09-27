@@ -799,6 +799,48 @@ export const handlers: HandlerMap = {
     return repo;
   },
 
+  /**
+   * What this repository's shell may reach.
+   *
+   * Validated here rather than trusted, because the socket does no runtime
+   * checking of params -- the types are erased -- and this list is handed
+   * straight to `netjail`'s matcher. An entry without a port would be dead
+   * weight that reads as permission: `allows()` compares `host:port` exactly, so
+   * `github.com` alone matches nothing at all while looking to a person like it
+   * matches everything on that host.
+   */
+  'repo.setNetwork': (p, deps) => {
+    if (!deps.store.repos.get(p.repoId)) {
+      throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such repository.');
+    }
+
+    let allow: string[] | null = null;
+    if (p.allow !== null && p.allow !== undefined) {
+      if (!Array.isArray(p.allow)) {
+        throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'An allowlist has to be a list of hosts.');
+      }
+      const cleaned: string[] = [];
+      for (const raw of p.allow) {
+        const entry = String(raw).trim().toLowerCase();
+        if (!entry) continue;
+        if (!/^[a-z0-9.-]+:\d{1,5}$/.test(entry)) {
+          throw new ProtocolError(
+            ErrorCodes.BAD_REQUEST,
+            `"${entry}" needs a port, as in "${entry.split(':')[0]}:443". A host on its own ` +
+              `matches nothing, because a port is what stops an allowance for a website also ` +
+              `permitting ssh and mail out of the same name.`,
+          );
+        }
+        if (!cleaned.includes(entry)) cleaned.push(entry);
+      }
+      allow = cleaned;
+    }
+
+    const repo = deps.store.repos.update(p.repoId, { networkAllow: allow });
+    deps.bus.emit('repo.updated', { repo });
+    return repo;
+  },
+
   'repo.remove': (p, deps) => {
     const repo = deps.store.repos.get(p.repoId);
     if (!repo) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such repository.');

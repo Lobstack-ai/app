@@ -28,7 +28,12 @@ import type {
   Workspace,
 } from '@harness/core';
 import { PROTOCOL_VERSION } from '@harness/core';
-import { MODEL_CATALOG, composeMemorySections, fitMemory } from '@harness/core';
+import {
+  DEFAULT_SHELL_NETWORK_ALLOW,
+  MODEL_CATALOG,
+  composeMemorySections,
+  fitMemory,
+} from '@harness/core';
 import productConfig from '../../../../product.config.json';
 import {
   RequestError,
@@ -1516,6 +1521,7 @@ const repos: Repo[] = [
     credentialKey: null,
     state: 'ready',
     error: null,
+    networkAllow: [...DEFAULT_SHELL_NETWORK_ALLOW],
     lastFetchedAt: '2026-09-21T09:00:00.000Z',
     createdAt: '2026-09-20T09:00:00.000Z',
     updatedAt: '2026-09-21T09:00:00.000Z',
@@ -2091,6 +2097,7 @@ export class FixtureTransport implements Transport {
       credentialKey: null,
       state: 'pending',
       error: null,
+      networkAllow: [...DEFAULT_SHELL_NETWORK_ALLOW],
       lastFetchedAt: null,
       createdAt: now,
       updatedAt: now,

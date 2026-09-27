@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openStore, type Store } from '@harness/store';
+import { DEFAULT_SHELL_NETWORK_ALLOW } from '@harness/core';
 import { RepoManager, git, cleanEnv, authedRemote } from './git.js';
 import { buildShellTool } from './shellTool.js';
 
@@ -323,5 +324,106 @@ describe('the shell tool', () => {
     expect(out.ok).toBe(true);
     expect(out.stdout.trim()).toBe('lob/th_a');
     expect(readFileSync(join(b.path, 'value.txt'), 'utf8')).toBe('one\n');
+  });
+});
+
+/**
+ * The jail is actually reachable now.
+ *
+ * WHAT WAS WRONG, and it is the largest single thing in this area: `netjail.ts`
+ * was complete and well tested -- including the `curl --noproxy '*'` bypass case
+ * -- and was never called in production. `buildShellTool` only builds a jail when
+ * `allowNetwork` is passed, and the one construction site in `orchestrator.ts`
+ * did not pass it. So there was no egress allowlist on ANY platform, Linux
+ * included, while `tasks/todo.md` ticked "Network policy per repo, defaulting to
+ * deny, reusing the DomainPolicy shape" as done.
+ *
+ * These are about the SEAM rather than about bubblewrap: whether a configured
+ * repo produces a jailed shell, and whether the three network states stay told
+ * apart. `netjail.test.ts` owns whether the jail itself holds, and gates itself
+ * on `haveBubblewrap()`.
+ */
+describe('a repo’s network policy reaches the shell', () => {
+  async function built(allowNetwork?: readonly string[]) {
+    const repo = await repos.clone(addRepo().id);
+    const wt = await repos.ensureWorktree(repo.id, 'th_net');
+    return buildShellTool({
+      repo,
+      cwd: wt.path,
+      branch: wt.branch,
+      ...(allowNetwork ? { allowNetwork } : {}),
+    });
+  }
+
+  it('reports `open` when the repo has no allowlist', async () => {
+    /* `undefined`, not `[]`. Null on the repo means no jail, and the
+       orchestrator spreads nothing in that case. */
+    const tool = await built();
+    const out = (await tool.handler({ command: 'echo hi' })) as { network?: string };
+    expect(out.network).toBe('open');
+  });
+
+  it('does not report `open` once an allowlist is configured', async () => {
+    /*
+     * The distinction that matters on most installs. With an allowlist set, the
+     * answer is `allowlist` where bubblewrap exists and `unavailable` where it
+     * does not -- and `unavailable` is an honest "you asked for a boundary and
+     * this machine cannot build one", which is Windows, macOS, and a Linux
+     * without bwrap. What it must never be is `open`, which would say no
+     * boundary was asked for.
+     */
+    const tool = await built(['registry.npmjs.org:443']);
+    const out = (await tool.handler({ command: 'echo hi' })) as { network?: string };
+    expect(out.network).not.toBe('open');
+    expect(['allowlist', 'unavailable']).toContain(out.network);
+  });
+
+  it('a new repo starts jailed, with the registries a build needs', () => {
+    /*
+     * A jail that starts empty is a repo whose first `npm install` fails, so the
+     * first thing anybody does is switch it off -- and a control everybody
+     * switches off is worse than none, because the setting then reads as
+     * optional.
+     */
+    const store = openStore({ file: ':memory:', workspaceName: 'Test' });
+    const made = store.repos.create({
+      name: 'fresh',
+      remoteUrl: 'https://github.com/acme/api.git',
+    });
+    expect(made.networkAllow).toEqual([...DEFAULT_SHELL_NETWORK_ALLOW]);
+    expect(made.networkAllow).toContain('registry.npmjs.org:443');
+  });
+
+  it('respects an explicit null, rather than defaulting over it', () => {
+    /* A caller saying "no jail" is making a choice, and `??` would overrule it
+       silently. */
+    const store = openStore({ file: ':memory:', workspaceName: 'Test' });
+    const made = store.repos.create({
+      name: 'unjailed',
+      remoteUrl: 'https://github.com/acme/api.git',
+      networkAllow: null,
+    });
+    expect(made.networkAllow).toBeNull();
+  });
+
+  it('keeps an empty allowlist distinct from no allowlist across a round trip', () => {
+    /*
+     * `[]` is a jail that permits nothing; `null` is no jail. Collapsing them in
+     * the row mapping would turn a repo somebody deliberately unjailed into one
+     * whose every command fails -- which reads as a network outage rather than a
+     * policy, and is how `allowNetwork` came to have no producer in the first
+     * place.
+     */
+    const store = openStore({ file: ':memory:', workspaceName: 'Test' });
+    const made = store.repos.create({
+      name: 'locked',
+      remoteUrl: 'https://github.com/acme/api.git',
+      networkAllow: [],
+    });
+    expect(store.repos.get(made.id)?.networkAllow).toEqual([]);
+
+    const open = store.repos.update(made.id, { networkAllow: null });
+    expect(open.networkAllow).toBeNull();
+    expect(store.repos.get(made.id)?.networkAllow).toBeNull();
   });
 });

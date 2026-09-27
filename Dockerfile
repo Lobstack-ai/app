@@ -69,12 +69,20 @@ FROM node:22-bookworm-slim AS runtime
 
 # Chromium for the browser connector (P4), plus the fonts and libraries a real
 # page needs to render. Without the fonts, every screenshot is boxes.
+#
+# And bubblewrap, which is the whole of `netjail`'s dependency list. Without it
+# `haveBubblewrap()` returns false, `netJail()` returns null, and a repo with an
+# egress allowlist configured runs its commands with the container's full
+# network while the shell result reports `network: "unavailable"`. Honest, and
+# not what anyone deploying this wants: a container is the one place where
+# running somebody else's postinstall script is most likely and least watched.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       chromium \
       ca-certificates \
       fonts-liberation \
       fonts-noto-color-emoji \
+      bubblewrap \
       tini \
  && rm -rf /var/lib/apt/lists/*
 

@@ -7,6 +7,7 @@
  * ships a bad migration fixes it with another migration, not a rollback.
  */
 
+import { DEFAULT_SHELL_NETWORK_ALLOW } from '@harness/core';
 import type { Database } from 'better-sqlite3';
 
 export interface Migration {
@@ -637,6 +638,25 @@ const V19 = `
 ALTER TABLE repo ADD COLUMN kind TEXT NOT NULL DEFAULT 'clone';
 `;
 
+/*
+ * V20: a repo's shell gets a network allowlist, and existing repos get one too.
+ *
+ * WHY EXISTING ROWS ARE MIGRATED RATHER THAN LEFT NULL. Null means "no jail",
+ * which is what every build has done until now -- so defaulting the column to
+ * null would ship the feature to nobody who already has a repo, which is
+ * everybody who would benefit. Tightening on upgrade is the right direction for
+ * a boundary, and the failure mode is loud: a blocked command names the host it
+ * could not reach, and the repo's own screen has the switch.
+ *
+ * It is also a smaller change than it looks. `netjail` needs `bwrap`, which is
+ * Linux -- on Windows and macOS this alters only what the shell result REPORTS,
+ * from "open" to "unavailable", and the command runs exactly as before.
+ */
+const V20 = `
+ALTER TABLE repo ADD COLUMN network_allow TEXT;
+UPDATE repo SET network_allow = '${JSON.stringify(DEFAULT_SHELL_NETWORK_ALLOW)}';
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -786,6 +806,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'repo_kind',
     up: (db) => {
       db.exec(V19);
+    },
+  },
+  {
+    version: 20,
+    name: 'repo_network_allow',
+    up: (db) => {
+      db.exec(V20);
     },
   },
 ];

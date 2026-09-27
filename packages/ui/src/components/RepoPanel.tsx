@@ -207,6 +207,26 @@ function RepoRow({
       {users.length > 0 ? (
         <p className="repo__bots">{users.map((b) => b.name).join(', ')} can run commands in it.</p>
       ) : null}
+
+      {/*
+        WHAT A COMMAND IN THIS REPOSITORY CAN REACH.
+        Said on the row rather than behind the overflow menu, because it is a
+        property of the repository a person should be able to read at a glance --
+        and because the state that matters is the unrestricted one, which used to
+        be the only state and was written down nowhere.
+      */}
+      {users.length > 0 ? (
+        <p className="repo__detail">
+          {repo.networkAllow === null
+            ? 'Commands can reach the whole network.'
+            : repo.networkAllow.length === 0
+              ? 'Commands cannot reach the network at all.'
+              : `Commands can reach ${repo.networkAllow.length} host(s): ` +
+                `${repo.networkAllow.slice(0, 3).join(', ')}` +
+                (repo.networkAllow.length > 3 ? ', …' : '') +
+                '.'}
+        </p>
+      ) : null}
     </li>
   );
 }

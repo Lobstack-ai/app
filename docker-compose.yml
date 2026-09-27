@@ -37,6 +37,16 @@ services:
     # Chromium needs more than the default 64MB of shared memory or it will
     # crash on any page with a few tabs' worth of content.
     shm_size: "1gb"
+    # Two things need this now, and it is worth saying which so nobody removes it
+    # for the one that has been fixed:
+    #   * Chromium's own sandbox, which is why it was added.
+    #   * bubblewrap, which `netjail` shells out to. It calls `unshare` to build
+    #     a network namespace, and Docker's default seccomp profile blocks that
+    #     -- so with the profile on, a repo's egress allowlist silently does not
+    #     exist and the shell result says `network: "unavailable"`.
+    #
+    # It is a real loosening and it buys a real boundary: without it the shell has
+    # the container's whole network, which is the thing the allowlist is for.
     security_opt:
       - seccomp:unconfined
 
