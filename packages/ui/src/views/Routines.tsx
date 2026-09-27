@@ -169,24 +169,16 @@ export function Routines(): JSX.Element {
           <div className="empty">
             <p className="empty__lead">No routines yet.</p>
             <p className="empty__note">
-              A routine is one instruction a bot carries out on a schedule — a morning sweep of the
-              inbox, a Friday summary, a nightly check that something is still true. It runs in a
-              thread of its own, under the same approval policy the bot has when you are talking to
-              it, so nothing happens behind your back.
+              A bot doing one job on a schedule — a morning inbox sweep, a Friday report, a nightly
+              check. It asks for approval the same way it does when you’re talking to it.
             </p>
-            <p className="empty__note">There are two ways to make one, and neither is the poor
-              relation.</p>
             <ol className="ways">
               <li>
-                <strong>Write one here.</strong> Press <em>New routine</em>: name it, pick the bot,
-                say what should happen and when. It can reach whatever that bot can reach.
+                <strong>Write one:</strong> press <em>New routine</em>, pick a bot, say what and when.
               </li>
               <li>
-                <strong>Save a thread that worked.</strong> When a conversation produced the
-                outcome you wanted, use <em>Save as routine</em> in its header. The instruction is
-                distilled from what actually happened, and the routine is held to the tools that
-                run actually used — narrower than the bot itself, which is the point of doing it
-                this way.
+                <strong>Or save a conversation that worked:</strong> <em>Save as routine</em> in its
+                header turns what actually happened into the instruction, limited to the tools it used.
               </li>
             </ol>
             <div className="row-gap">

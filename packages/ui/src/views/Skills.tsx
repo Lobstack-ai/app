@@ -134,13 +134,13 @@ function SkillRow({ skill }: { skill: Skill }): JSX.Element {
             });
           }}
         >
-          <label>
-            <span>Title</span>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} />
+          <label className="stack">
+            <span className="label">Title</span>
+            <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} />
           </label>
-          <label>
-            <span>Name</span>
-            <input value={slug} onChange={(e) => setSlug(e.target.value)} />
+          <label className="stack">
+            <span className="label">Name</span>
+            <input className="field field--mono" value={slug} onChange={(e) => setSlug(e.target.value)} />
           </label>
           <div className="skill__rename-actions">
             <button type="button" className="btn" onClick={() => setEditing(false)}>
@@ -358,7 +358,7 @@ function AddSkill(): JSX.Element {
       onDrop={(e) => void onDrop(e)}
     >
       <textarea
-        className="skill-add__text"
+        className="field skill-add__text"
         value={text}
         onChange={(e) => setText(e.target.value)}
         spellCheck={false}

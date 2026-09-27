@@ -122,15 +122,6 @@
 /* Form furniture, shared by the drawer and the settings views       */
 /* ---------------------------------------------------------------- */
 
-.stack {
-  display: block;
-  margin-bottom: var(--s-4);
-}
-
-.stack:last-child {
-  margin-bottom: 0;
-}
-
 .grid-2 {
   display: grid;
   grid-template-columns: 1fr 96px;

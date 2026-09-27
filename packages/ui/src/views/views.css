@@ -1756,16 +1756,10 @@
   flex-wrap: wrap;
 }
 
-.skill__rename label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-1);
-  font-size: var(--t-sm);
-  color: var(--text-faint);
-}
-
-.skill__rename input {
-  min-width: 200px;
+.skill__rename .stack {
+  flex: 1;
+  min-width: 12rem;
+  margin: 0;
 }
 
 .skill__rename-actions {
@@ -1818,10 +1812,11 @@
  * on a screen that is not empty.
  */
 .skill-add {
-  border: 1px solid var(--border-quiet);
-  border-radius: var(--r-md);
+  border: 1px solid transparent;
+  border-radius: var(--r-lg);
   padding: var(--s-3);
-  transition: border-color 120ms ease, background 120ms ease;
+  background: var(--surface-quiet);
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
 
 .skill-add.is-dragging {

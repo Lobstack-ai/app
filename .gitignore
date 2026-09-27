@@ -28,3 +28,6 @@ apps/desktop/src-tauri/resources/
 # committed: they are the product as it looked on a given day, and a film that
 # cannot be re-cut against the same frames is not reproducible.
 apps/desktop/promo/
+
+# Width variants from `record-flows.mjs --width=N` are for review, not history (about 10MB each).
+docs/flows/desktop-[0-9]*-*/

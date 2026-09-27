@@ -564,3 +564,10 @@
   max-width: 100%;
   margin-top: var(--s-2);
 }
+
+/* Can't do what it's set up for: a hollow red ring, distinct from the solid
+   dots that mean something is happening. */
+.pip--blocked {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--danger);
+}

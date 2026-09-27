@@ -25,6 +25,7 @@ import {
   Bolt,
 } from './Icon.js';
 import { BotSigil } from './Sigil.js';
+import { botReadiness, readinessLevel } from '@harness/core';
 import { ContextMenu, Confirm, type MenuItem } from './Menu.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
 import { DaemonWhy } from './DaemonWhy.js';
@@ -256,6 +257,18 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           ) : (
             bots.map((bot) => {
               const p = presenceFor(state, bot.id);
+              const notReady =
+                p.state === 'idle' &&
+                readinessLevel(
+                  botReadiness({
+                    bot,
+                    auth: state.auth,
+                    models: state.models,
+                    repos: state.repos,
+                    connectors: state.connectors,
+                    presence: p,
+                  }),
+                ) === 'block';
               const waiting = waitingCount(state, bot.id);
               return (
                 <RailRow
@@ -266,12 +279,26 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                 >
                   <BotSigil id={bot.id} name={bot.name} size={22} />
                   <span className="rail-row__name">{bot.name}</span>
-                  <PresencePip
-                    state={p.state}
-                    title={`${PRESENCE_LABEL[p.state]}${
-                      p.budgetPaused ? ' — paused, over budget' : ''
-                    }`}
-                  />
+                  {/*
+                    An idle bot that can't do what it's set up for says so here,
+                    before anybody asks it to and watches it fail. Working or
+                    waiting states still win: they are what is true right now.
+                  */}
+                  {notReady ? (
+                    <span
+                      className="pip pip--blocked"
+                      role="img"
+                      aria-label="Not ready"
+                      title="Not ready — open it to see what to fix"
+                    />
+                  ) : (
+                    <PresencePip
+                      state={p.state}
+                      title={`${PRESENCE_LABEL[p.state]}${
+                        p.budgetPaused ? ' — paused, over budget' : ''
+                      }`}
+                    />
+                  )}
                   {waiting > 0 ? (
                     <span className="badge" title={`${waiting} waiting on you`}>
                       {waiting}

@@ -431,7 +431,8 @@ async function flowBot() {
     'A new conversation opens on who the bot is, what it can do, and what to ask. Its profile starts with what is stopping it.',
   );
   await openRail();
-  await page.getByText('Research', { exact: true }).first().click();
+  // Triage: no earlier flow has talked to it, so its DM opens on the intro.
+  await page.getByText('Triage', { exact: true }).first().click();
   await settle(900);
   await shot('intro', 'A new conversation: what this bot can do, from how it is actually set up, and things to ask it.');
   await page.getByRole('button', { name: /^Edit$/ }).first().click();

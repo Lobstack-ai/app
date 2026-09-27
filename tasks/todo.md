@@ -318,6 +318,22 @@ Five asks in one pass. Each landed as its own commit; all six packages green at
       server-side PDF/docx extraction at intake so a bot can read a document
       without binary ever reaching a prompt.
 
+### 2026-09-27: the UI/UX overhaul ("it doesn't actually work")
+
+- [x] Repo binding persisted (bot.insert/updateAll never wrote repo_id); end-to-end test
+- [x] Readiness: per-bot check with one fix per gap (profile, empty DM, failed run, rail ring)
+- [x] New DM opens on what the bot can do and starter prompts from its real bindings
+- [x] Layout centres at any width; 900/1280/1920 recorded; control heights and radii unified
+- [x] Repository: one paste box, repo.probe (real default branch), borrow a GitHub connection's token
+- [x] Dropdowns: rounded, filterable past 8, no native <select> left (test)
+- [x] Settings in five parts with a side list
+- [x] Connectors: editable (connector.update), toggles, plain states with a fix, test on add
+- [x] Avatars: 24 stock characters + upload (V22, validated server-side)
+- [x] Documents: shared Markdown tree, typeset viewer, Word (.docx) and PDF (print), post_document
+- [ ] In-app connector sign-in (OAuth / browser button) -- see claude/2026-09-27-making-lob-bot-the-best-agent-workspace.md
+- [ ] Diff + pull-request view for coding bots
+- [ ] Home screen of live activity
+
 ## Review
 
 Three things worth keeping in view.

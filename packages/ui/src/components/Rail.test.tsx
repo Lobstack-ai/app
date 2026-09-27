@@ -133,3 +133,18 @@ describe('the rail, bots', () => {
     expect(html).toContain('Repo Watcher');
   });
 });
+
+describe('a bot that is not ready', () => {
+  /* Bound to a repository that is gone: it cannot run the commands it was set
+     up for, and the rail says so before anybody asks it to. */
+  it('shows a not-ready ring in the rail instead of the idle dot', () => {
+    const html = render([], [bot({ repoId: 'repo_gone' })]);
+    expect(html).toContain('pip--blocked');
+    expect(html).toContain('Not ready');
+  });
+
+  it('shows the ordinary idle dot for a bot with nothing wrong', () => {
+    const html = render([], [bot()]);
+    expect(html).not.toContain('pip--blocked');
+  });
+});

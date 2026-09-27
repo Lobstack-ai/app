@@ -384,6 +384,21 @@ kbd {
   line-height: 17px;
 }
 
+/*
+ * The one field convention: `label.stack > span.label + .field`, then a
+ * `p.hint`. The label is the words above the box and `.field` is only ever the
+ * box. Global, because every screen with a form uses it -- it lived in the
+ * drawer's stylesheet and only worked elsewhere because the bundle is one file.
+ */
+.stack {
+  display: block;
+  margin-bottom: var(--s-4);
+}
+
+.stack:last-child {
+  margin-bottom: 0;
+}
+
 /* Field labels and section headings: sentence case, quiet, sans. */
 .label {
   display: block;

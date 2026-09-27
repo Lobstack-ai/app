@@ -533,8 +533,9 @@ function EngineTab(): JSX.Element {
   const state = useAppState();
   return (
     <>
-      {/* The one decision that determines who bills you. A control, open. */}
-      <ProviderPanel />
+      {/* The one decision that determines who bills you. A control, open --
+          and untitled, because the part's own heading already says "AI engine". */}
+      <ProviderPanel title="" />
 
       {/*
         * Closed by default: a read-only price catalogue of unbounded height,

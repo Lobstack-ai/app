@@ -360,3 +360,33 @@ anybody would watch it on, and three separate checks said it was fine.
     where it arrives labelled untrusted, scanned, approved and recorded. Tested
     with a fixture whose title and body are injections, because that is what they
     would be.
+34. **A round-trip test that uses null cannot catch a dropped column.**
+    `writes every patchable bot field` existed precisely to catch an UPDATE that
+    forgets a column -- and set `repoId: null`, the one value a forgotten column
+    reads back. So `bot.insert` and `bot.updateAll` never wrote `repo_id`, every
+    coding bot anybody bound shipped without its repository, and the suite was
+    green. Four layers each looked right on its own (drawer, botPatch, RPC,
+    orchestrator); the chain was never tested. Rule: a round-trip value must be
+    distinguishable from the column's default, and a feature that crosses
+    layers gets one test that goes in through the protocol and out through the
+    behaviour a person would notice. Break-tested both.
+35. **A class that styles the box cannot also be the wrapper.** The repo form
+    used `<label class="field">` around a label, an input and a hint. `.field`
+    IS the input style -- border, padding, sunken ground -- so the whole group
+    rendered as one bordered slab with browser-default inputs inside it, inside
+    a card with its own border. Nobody noticed because nothing could: the
+    classes all existed. The convention is now written where `.stack` is
+    defined, and `.stack` moved to base.css, since a form rule that lives in
+    the drawer's stylesheet only works elsewhere by accident of bundling.
+36. **"Doesn't adjust to the window" was a max-width without a margin.** Pages
+    had `max-width: 1040px` and no auto margin on the element that also
+    scrolled, so at 1920 the content hugged the rail with the right half empty
+    and the scrollbar floated mid-screen. Only ever photographed at 1440, where
+    it looked deliberate. The recorder takes `--width` now; a layout is known
+    to work only at the widths it has been looked at.
+37. **An undefined CSS variable is not an error, so it needs a test.**
+    `--surface-wash` was used by two stylesheets and defined by none, for
+    months: two hovers painted nothing and nothing could say so, because CSS
+    resolves an unknown custom property to the initial value silently.
+    `styles/hygiene.test.ts` fails on it now, and on a colour literal outside
+    tokens.css.

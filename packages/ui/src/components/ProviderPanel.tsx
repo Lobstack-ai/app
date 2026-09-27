@@ -358,7 +358,7 @@ export function ProviderPanel({
 
   return (
     <section className="sect prov">
-      <h2 className="sect__title">{title}</h2>
+      {title ? <h2 className="sect__title">{title}</h2> : null}
       {body}
     </section>
   );
