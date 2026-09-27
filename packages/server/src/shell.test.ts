@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openStore, type Store } from '@harness/store';
 import { DEFAULT_SHELL_NETWORK_ALLOW } from '@harness/core';
-import { RepoManager, git, cleanEnv, authedRemote } from './git.js';
+import { RepoManager, git, cleanEnv, authedRemote, probeRemote, classifyProbeFailure } from './git.js';
 import { buildShellTool } from './shellTool.js';
 
 /**
@@ -144,6 +144,48 @@ describe('authedRemote', () => {
   /* ssh has no place to put one, and silently returning a broken url would hang a clone. */
   it('leaves a non-https url alone', () => {
     expect(authedRemote('git@github.com:o/r.git', 'ghp_x')).toBe('git@github.com:o/r.git');
+  });
+});
+
+describe('probing a remote before adding it', () => {
+  /*
+   * The add form assumed `main` and found out otherwise at clone time. A repo
+   * whose default is `master` is the case that matters, so the origin here is
+   * made with `master` on purpose.
+   */
+  it('reads the real default branch, without cloning anything', async () => {
+    const origin = join(dir, 'origin-master');
+    await git(['init', '-q', '-b', 'master', origin], { timeoutMs: 30_000 });
+    writeFileSync(join(origin, 'a.txt'), 'a');
+    const env = { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@e', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@e' };
+    await git(['add', '-A'], { cwd: origin, env });
+    await git(['commit', '-qm', 'x'], { cwd: origin, env });
+
+    const out = await probeRemote(origin, null);
+    expect(out).toMatchObject({ reachable: true, needsAuth: false, defaultBranch: 'master' });
+    expect(existsSync(join(dir, 'repos'))).toBe(false);
+  });
+
+  it('says a missing repository needs access or does not exist, not a stack trace', async () => {
+    const out = await probeRemote(join(dir, 'nothing-here'), null);
+    expect(out.reachable).toBe(false);
+    expect(out.message).not.toMatch(/^fatal/);
+  });
+
+  it.each([
+    ['remote: Repository not found.\nfatal: repository ... not found', false, true, /private/i],
+    ["fatal: could not read Username for 'https://github.com': terminal prompts disabled", false, true, /private/i],
+    ['fatal: Authentication failed for ...', true, true, /token was refused/i],
+    ["fatal: unable to access '...': Could not resolve host: githb.com", false, false, /can’t be found/],
+  ])('reads %j', (stderr, hadToken, needsAuth, message) => {
+    const out = classifyProbeFailure(stderr, false, hadToken);
+    expect(out.needsAuth).toBe(needsAuth);
+    expect(out.message).toMatch(message);
+  });
+
+  it('never repeats the token git was handed', async () => {
+    const out = await probeRemote('https://127.0.0.1:1/acme/app.git', 'ghp_secretsecret');
+    expect(JSON.stringify(out)).not.toContain('ghp_secretsecret');
   });
 });
 

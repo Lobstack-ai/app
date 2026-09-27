@@ -418,6 +418,45 @@ async function flowSettings() {
   await shot('data', 'Where the database is, and where the credentials are not.');
 }
 
+async function flowBot() {
+  await beginFlow(
+    'bot',
+    'A bot, and whether it can work',
+    'A new conversation opens on who the bot is, what it can do, and what to ask. Its profile starts with what is stopping it.',
+  );
+  await openRail();
+  await page.getByText('Research', { exact: true }).first().click();
+  await settle(900);
+  await shot('intro', 'A new conversation: what this bot can do, from how it is actually set up, and things to ask it.');
+  await page.getByRole('button', { name: /^Edit$/ }).first().click();
+  await settle(700);
+  await shot('profile', 'The profile opens on readiness: every gap, with the one button that fixes it.');
+}
+
+async function flowRepository() {
+  await beginFlow(
+    'repository',
+    'Adding a repository',
+    'One box. Paste a link, owner/repo, a git@ address or a folder; it shows what it understood and checks it before you add it.',
+  );
+  await openRail();
+  await page.getByText('Ops', { exact: true }).first().click();
+  await settle(900);
+  await page.locator('.thread-head__chip--repo').first().click();
+  await settle(700);
+  await shot('empty', 'One box, with examples of what it takes.');
+  const box = page.locator('.paste__input').first();
+  await box.fill('https://github.com/octocat/Hello-World');
+  await settle(2600);
+  await shot('found', 'Understood as owner / repository, checked against GitHub, default branch read from it.');
+  await box.fill('git@github.com:lobstack-ai/a-private-repository-that-is-not-there.git');
+  await settle(2800);
+  await shot('needs-access', 'An ssh address is read as https; private, so it asks for access, and only then.');
+  await box.fill('github.com/octocat');
+  await settle(400);
+  await shot('invalid', 'Not one repository: said in a sentence, before anything is fetched.');
+}
+
 const FLOWS = {
   conversation: flowConversation,
   approvals: flowApprovals,
@@ -425,6 +464,8 @@ const FLOWS = {
   connectors: flowConnectors,
   spend: flowSpend,
   settings: flowSettings,
+  bot: flowBot,
+  repository: flowRepository,
 };
 
 /* ------------------------------------------------------------------ */

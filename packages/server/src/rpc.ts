@@ -37,7 +37,7 @@ import type { EventBus } from './bus.js';
 import type { ServerConfig } from './config.js';
 import { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';
 import type { ConnectorManager } from './connectors/manager.js';
-import { git, type RepoManager } from './git.js';
+import { git, probeRemote, type RepoManager } from './git.js';
 import type { Dispatcher } from './dispatch.js';
 import { resolveMentions } from './dispatch.js';
 import type { Orchestrator } from './orchestrator.js';
@@ -774,7 +774,7 @@ export const handlers: HandlerMap = {
       );
     }
 
-    const token = p.token?.trim();
+    const token = p.token?.trim() || connectorToken(deps, p.useConnector);
     const credentialKey = token ? `repo:${name}` : null;
     if (token && credentialKey) deps.vault.put(credentialKey, { token });
 
@@ -798,6 +798,20 @@ export const handlers: HandlerMap = {
       });
 
     return repo;
+  },
+
+  'repo.probe': async (p, deps) => {
+    let url: URL;
+    try {
+      url = new URL(p.remoteUrl.trim());
+    } catch {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, `"${p.remoteUrl}" is not a URL.`);
+    }
+    if (url.protocol !== 'https:' || url.username || url.password) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Only a plain https address can be checked.');
+    }
+    const token = p.token?.trim() || connectorToken(deps, p.useConnector);
+    return probeRemote(url.toString(), token);
   },
 
   'repo.refresh': async (p, deps) => {
@@ -1712,6 +1726,28 @@ export const handlers: HandlerMap = {
 };
 
 /** The provider panel's data, assembled from settings + vault + live engine. */
+/**
+ * The token a connector holds, for a repository to borrow.
+ *
+ * Only the kinds whose token is a git credential: a GitHub or GitLab personal
+ * access token clones over https. A Slack token is not one, and lending it to
+ * git would put it in a remote URL for nothing. Unknown or tokenless is an
+ * error in words, never a silent public clone of a private repository.
+ */
+function connectorToken(deps: RpcDeps, connectorId: Id | undefined): string | null {
+  if (!connectorId) return null;
+  const connector = deps.store.connectors.get(connectorId);
+  if (!connector) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That connection has been removed.');
+  if (connector.kind !== 'github' && connector.kind !== 'gitlab') {
+    throw new ProtocolError(ErrorCodes.BAD_REQUEST, `A ${connector.label} connection can’t be used to clone.`);
+  }
+  const token = connector.credentialRef ? deps.vault.get(connector.credentialRef).token : undefined;
+  if (!token) {
+    throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${connector.label} has no token saved. Add one on its page.`);
+  }
+  return token;
+}
+
 function providerView(deps: RpcDeps): ProviderView {
   const settings = readProviderSettings(deps.config.providerFile);
   return describeProviders(

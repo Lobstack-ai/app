@@ -742,10 +742,6 @@
   color: var(--text-muted);
 }
 
-.field__hint.is-bad {
-  color: var(--danger);
-}
-
 /*
  * The `.repo-add*`, `.repo__url*` and `.field__optional` rules moved to
  * components/repo.css on 2026-09-25, with the Repositories screen they styled.

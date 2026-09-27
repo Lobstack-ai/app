@@ -979,6 +979,22 @@ export class Actions {
     }
   }
 
+  /** Ask a remote what it is before adding it. Failures come back, not toasted. */
+  async probeRepo(
+    input: MethodParams['repo.probe'],
+  ): Promise<MethodResults['repo.probe'] | { reachable: false; needsAuth: false; defaultBranch: null; message: string }> {
+    try {
+      return await this.transport.request('repo.probe', input);
+    } catch (err) {
+      return {
+        reachable: false,
+        needsAuth: false,
+        defaultBranch: null,
+        message: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
   /**
    * Read a folder's own git config, so a one-click "choose a folder" flow
    * never asks anyone to go find and paste in the URL and branch by hand.

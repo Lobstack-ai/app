@@ -416,7 +416,20 @@ export interface MethodParams {
     remoteUrl: string;
     defaultBranch?: string;
     token?: string;
+    /**
+     * Borrow the token of a connector the person already set up (GitHub,
+     * GitLab) instead of pasting it twice. The daemon copies it into this
+     * repository's own vault entry, so removing the connector later does not
+     * strand the repository -- and the token never passes through the window.
+     */
+    useConnector?: Id;
   };
+  /**
+   * Ask a remote what it is before adding it: reachable, private, and its
+   * default branch. Fetches nothing and writes nothing. `useConnector` as for
+   * `repo.add`.
+   */
+  'repo.probe': { remoteUrl: string; token?: string; useConnector?: Id };
   /** Re-run the clone or fetch. The way out of `error` without deleting anything. */
   'repo.refresh': { repoId: Id };
   'repo.remove': { repoId: Id };
@@ -676,6 +689,12 @@ export interface MethodResults {
 
   'repo.list': Repo[];
   'repo.add': Repo;
+  'repo.probe': {
+    reachable: boolean;
+    needsAuth: boolean;
+    defaultBranch: string | null;
+    message: string;
+  };
   'repo.refresh': Repo;
   'repo.remove': { ok: true };
   /**

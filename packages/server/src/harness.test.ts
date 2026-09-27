@@ -1017,6 +1017,47 @@ describe('connectors', () => {
     expect(everything).not.toMatch(/supersecret/);
   });
 
+  /*
+   * Pasting a GitHub token twice -- once for the connector, once for the
+   * repository -- was the form asking for something it already had. The
+   * repository borrows it, as a COPY in its own vault entry: removing the
+   * connector must not quietly turn a private clone into a failing one.
+   */
+  it('lends a GitHub connection’s token to a repository, as a copy', async () => {
+    h.deps.repos = { clone: () => new Promise(() => undefined) } as unknown as RpcDeps['repos'];
+    const connector = await h.call<{ id: Id; credentialRef: string }>('connector.add', {
+      kind: 'github',
+      config: {},
+      secrets: { token: 'ghp_borrowedtoken1234567890' },
+    });
+    const repo = await h.call<{ credentialKey: string | null }>('repo.add', {
+      name: 'borrowed',
+      remoteUrl: 'https://github.com/acme/app.git',
+      useConnector: connector.id,
+    });
+    expect(repo.credentialKey).toBe('repo:borrowed');
+    expect(h.deps.vault.get('repo:borrowed').token).toBe('ghp_borrowedtoken1234567890');
+
+    await h.call('connector.remove', { connectorId: connector.id });
+    expect(h.deps.vault.get('repo:borrowed').token).toBe('ghp_borrowedtoken1234567890');
+  });
+
+  it('will not lend a token that is not a git credential', async () => {
+    h.deps.repos = { clone: () => new Promise(() => undefined) } as unknown as RpcDeps['repos'];
+    const slack = await h.call<{ id: Id }>('connector.add', {
+      kind: 'slack',
+      config: { teamId: 'T123' },
+      secrets: { botToken: 'xoxb-notagitcredential' },
+    });
+    await expect(
+      h.call('repo.add', { name: 'nope', remoteUrl: 'https://github.com/a/b', useConnector: slack.id }),
+    ).rejects.toThrow(/can’t be used to clone/);
+    expect(h.store.repos.findByName('nope')).toBeUndefined();
+    await expect(
+      h.call('repo.probe', { remoteUrl: 'git@github.com:acme/app.git' }),
+    ).rejects.toThrow(/not a URL|https/);
+  });
+
   it('re-derives which fields are secret from the catalog, not the client', async () => {
     // A client that mislabels a token as ordinary config must not be believed.
     const connector = await h.call<{ configJson: string; credentialRef: string | null }>(

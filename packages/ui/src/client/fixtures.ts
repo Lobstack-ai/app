@@ -1652,6 +1652,15 @@ export class FixtureTransport implements Transport {
             String(p['remoteUrl']),
             p['defaultBranch'] as string | undefined,
           );
+        case 'repo.probe': {
+          /* Anything under a `private` owner reads as private, so the access
+             half of the form can be seen without a network. */
+          const url = String(p['remoteUrl'] ?? '');
+          const hidden = /\/private[-/]/.test(url) && !p['token'] && !p['useConnector'];
+          return hidden
+            ? { reachable: false, needsAuth: true, defaultBranch: null, message: 'Private, or it doesn’t exist. If it’s private, give Lob Bot access below.' }
+            : { reachable: true, needsAuth: false, defaultBranch: 'main', message: 'Found it. Default branch: main.' };
+        }
         case 'repo.refresh':
           return this.#touchRepo(String(p['repoId']));
         case 'repo.remove':

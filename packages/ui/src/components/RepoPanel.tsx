@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
-import type { Id, Repo } from '@harness/core';
+import { useEffect, useMemo, useState } from 'react';
+import { parseRepoInput, type Id, type MethodParams, type Repo } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { isDesktopShell, pickFolder } from '../lib/platform.js';
-import { Check, Cross, GitHubMark, Plus, Refresh, Spinner, Trash } from './Icon.js';
+import { Check, Cross, Folder, GitHubMark, LinkIcon, Refresh, Spinner, Trash } from './Icon.js';
 import { Confirm, OverflowMenu } from './Menu.js';
 import './repo.css';
 
@@ -246,296 +246,411 @@ function RepoRow({
  * to a screen that no longer exists.
  */
 export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.Element {
+  const state = useAppState();
   const actions = useActions();
-  const [open, setOpen] = useState(false);
+  const desktop = isDesktopShell();
+
+  /*
+   * ONE BOX.
+   *
+   * The form this replaces was a Name field, an "HTTPS address" field and a
+   * token field, in that order, before anything was known -- and it refused
+   * the address GitHub's own Code button copies for anyone with an ssh key.
+   * Now there is one box. Whatever goes in it (a link, `owner/repo`, a git@
+   * address, a `git clone` command, a folder path) is read as it is typed,
+   * shown back as what it was understood to be, and checked against the
+   * server before the Add button means anything. The name is derived; the
+   * token is asked for only if the server says it is needed.
+   */
+  const [input, setInput] = useState('');
+  const parsed = useMemo(() => parseRepoInput(input), [input]);
   const [name, setName] = useState('');
-  const [url, setUrl] = useState('');
+  const [nameTouched, setNameTouched] = useState(false);
+  const [access, setAccess] = useState<'none' | 'connector' | 'token'>('none');
   const [token, setToken] = useState('');
+  const [probe, setProbe] = useState<ProbeState>({ kind: 'idle' });
   const [busy, setBusy] = useState(false);
   const [detecting, setDetecting] = useState(false);
   const [detectError, setDetectError] = useState<string | null>(null);
+  /* A folder that is a repository on this machine: nothing to clone. */
+  const [folder, setFolder] = useState<{ path: string; name: string; branch: string } | null>(null);
   /* A folder that could become a repository, waiting on a yes. */
   const [offer, setOffer] = useState<{ path: string; name: string; fileCount: number } | null>(null);
-  /* True when the chosen folder is a repository on this machine rather than
-     something to clone: no URL to show, no token to ask for. */
-  const [local, setLocal] = useState(false);
-  // Set once a folder has been read successfully, so the form can say what it
-  // found instead of asking for a token nobody needs for a repo already
-  // cloned with its credential already configured.
-  const [fromFolder, setFromFolder] = useState(false);
+
+  const clone = parsed.kind === 'clone' ? parsed : null;
+  /* A connection whose token is a git credential for this host. */
+  const lender = useMemo(
+    () =>
+      clone
+        ? state.connectors.find(
+            (c) =>
+              c.credentialRef &&
+              ((c.kind === 'github' && clone.host === 'github') ||
+                (c.kind === 'gitlab' && clone.host === 'gitlab')),
+          )
+        : undefined,
+    [clone, state.connectors],
+  );
+
+  // The suggested name follows the input until the person types their own.
+  useEffect(() => {
+    if (nameTouched) return;
+    setName(clone ? clone.name : folder ? folder.name : '');
+  }, [clone?.name, folder?.name, nameTouched]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Ask the server, a beat after typing stops. Re-asked when access changes.
+  useEffect(() => {
+    if (!clone) {
+      setProbe({ kind: 'idle' });
+      return undefined;
+    }
+    if (access === 'token' && !token.trim()) return undefined;
+    let live = true;
+    setProbe({ kind: 'checking' });
+    const timer = setTimeout(() => {
+      void actions
+        .probeRepo({
+          remoteUrl: clone.httpsUrl,
+          ...(access === 'token' && token.trim() ? { token: token.trim() } : {}),
+          ...(access === 'connector' && lender ? { useConnector: lender.id } : {}),
+        })
+        .then((result) => {
+          if (!live) return;
+          setProbe({ kind: 'done', result });
+          // Private: use a connection that can open it, or ask for a token.
+          if (result.needsAuth && access === 'none') setAccess(lender ? 'connector' : 'token');
+        });
+    }, 450);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [clone?.httpsUrl, access, token, lender?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function reset(): void {
-    setOpen(false);
+    setInput('');
     setName('');
-    setUrl('');
+    setNameTouched(false);
+    setAccess('none');
     setToken('');
-    setFromFolder(false);
+    setProbe({ kind: 'idle' });
     setDetectError(null);
+    setFolder(null);
     setOffer(null);
-    setLocal(false);
   }
 
-  function submit(e: React.FormEvent): void {
-    e.preventDefault();
-    const n = name.trim();
-    const u = url.trim();
-    if (!n || !u) return;
-    setBusy(true);
-    void actions
-      .addRepo({
-        name: n,
-        remoteUrl: u,
-        ...(local ? { kind: 'local' as const } : {}),
-        /* A folder on this machine is never fetched, so a token would be a
-           credential stored for nothing. */
-        ...(!local && token.trim() ? { token: token.trim() } : {}),
-      })
-      .then((repo) => {
-        setBusy(false);
-        if (!repo) return;
-        reset();
-        /*
-         * Bind it straight away when the panel is binding. Adding a repository
-         * from inside a bot's own thread and then having to pick it from a list
-         * of one is the kind of step that only makes sense to whoever wrote the
-         * screen.
-         */
-        onAdded?.(repo);
-      });
-  }
-
-  /*
-   * The one-click path: pick a folder that is already a clone of something,
-   * read its own `origin` and current branch, and land in the same form
-   * pre-filled — reviewed and confirmed with one more click, never cloned
-   * sight unseen. `pickFolder` resolves to null both on cancel and outside
-   * the desktop shell, and either way there is nothing more to do here.
-   */
-  async function chooseFolder(): Promise<void> {
-    const path = await pickFolder();
-    if (!path) return;
+  /** A folder, picked or typed: read it, then show what it is. */
+  async function useFolder(path: string): Promise<void> {
     setDetecting(true);
     setDetectError(null);
     setOffer(null);
+    setFolder(null);
     const detected = await actions.detectLocalRepo(path);
     setDetecting(false);
     if (!detected.ok) {
       setDetectError(detected.message);
       return;
     }
-
-    /*
-     * A folder that is not a repository is not an error any more.
-     *
-     * It used to be: "has no origin remote git can read. It needs to be a
-     * clone of a repository that has one, not a fresh or bare working tree."
-     * A true sentence, in red, telling somebody their new project was the
-     * wrong shape. The requirement was ours, not theirs -- and `git init` is
-     * a thing we can offer rather than a thing they should have known.
-     *
-     * Offered, never done silently. It writes a `.git` into a directory they
-     * own, and a side effect they did not ask for is a side effect they find
-     * later with no idea where it came from.
-     */
+    // Not a repository yet: offered, never done silently. `git init` writes
+    // into a directory the person owns.
     if (detected.kind === 'plain') {
       setOffer({ path, name: detected.name, fileCount: detected.fileCount ?? 0 });
       return;
     }
-
-    setName(detected.name);
-    setUrl(detected.remoteUrl);
-    setLocal(detected.kind === 'local');
-    setFromFolder(true);
-    setOpen(true);
+    if (detected.kind === 'clone') {
+      // A clone of something with an https origin: add the origin, the way a
+      // pasted link would be -- and say where it came from.
+      setInput(detected.remoteUrl);
+      return;
+    }
+    setInput(path);
+    setFolder({ path, name: detected.name, branch: detected.defaultBranch });
   }
 
-  /** Accepted the offer: initialise the folder, then carry on as normal. */
+  async function chooseFolder(): Promise<void> {
+    const path = await pickFolder();
+    if (path) await useFolder(path);
+  }
+
   async function setUpFolder(): Promise<void> {
     if (!offer) return;
     setDetecting(true);
     const out = await actions.initRepoFolder(offer.path);
     setDetecting(false);
+    setOffer(null);
     if (!out.ok) {
-      setOffer(null);
       setDetectError(out.message);
       return;
     }
-    setOffer(null);
-    setName(out.name);
-    setUrl(out.remoteUrl);
-    setLocal(true);
-    setFromFolder(true);
-    setOpen(true);
+    setInput(offer.path);
+    setFolder({ path: offer.path, name: out.name, branch: out.defaultBranch });
   }
 
-  /*
-   * Asked once. It was called three times in one render -- driving the button
-   * set, which button is primary, and the lede copy, independently. Three
-   * calls that must agree, with nothing making them agree.
-   */
-  const desktop = isDesktopShell();
+  const probeResult = probe.kind === 'done' ? probe.result : null;
+  const blockedOnAccess = Boolean(clone && probeResult?.needsAuth && access === 'none');
+  const canAdd =
+    !busy &&
+    name.trim().length > 0 &&
+    ((clone && probeResult?.reachable) || (folder && parsed.kind === 'local'));
 
-  if (!open) {
-    return (
-      <div className="repo-add">
-        <div className="repo-add__choices">
-          {desktop ? (
-            <button
-              type="button"
-              className="btn btn--primary"
-              onClick={() => void chooseFolder()}
-              disabled={detecting}
-            >
-              {detecting ? <Spinner /> : <Plus />} Choose a folder…
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className={desktop ? 'btn' : 'btn btn--primary'}
-            onClick={() => setOpen(true)}
-          >
-            <GitHubMark /> Paste a URL
-          </button>
-        </div>
-        <p className="repo-add__lede">
-          {/* This used to say "pick a folder you have already cloned", which
-              was the sentence that made a new project look unsupported. Any
-              folder works now; one that is not a repository gets offered a
-              setup rather than a refusal. */}
-          {desktop
-            ? 'Pick any folder — a clone, or a project that is not in git yet. Lob Bot works on a branch of its own per conversation, so your working copy is never touched.'
-            : 'Paste the HTTPS address of a repository. Lob Bot clones a checkout of its own, so nothing you already have on disk is touched.'}
-        </p>
-        {detectError ? <p className="repo-add__error">{detectError}</p> : null}
-
-        {/*
-          * The offer. Where a refusal used to be.
-          *
-          * It says what it will do, in the folder's own name, before doing
-          * it -- `git init` in a directory somebody owns is a side effect,
-          * and one they should be able to see coming.
-          */}
-        {offer ? (
-          <div className="repo-offer">
-            <p className="repo-offer__what">
-              <strong>{offer.name}</strong> is not a git repository yet.
-              {offer.fileCount > 0
-                ? ` Lob Bot can set it up, keeping the ${offer.fileCount} ${
-                    offer.fileCount === 1 ? 'file' : 'files'
-                  } already in it.`
-                : ' Lob Bot can set it up so a bot has somewhere to build.'}
-            </p>
-            <p className="repo-offer__how">
-              This runs <code>git init</code> and makes one commit in that folder. Your work then
-              lives on a branch per conversation, which you can read and merge yourself.
-            </p>
-            <div className="repo-offer__actions">
-              <button
-                type="button"
-                className="btn btn--primary"
-                onClick={() => void setUpFolder()}
-                disabled={detecting}
-              >
-                {detecting ? <Spinner /> : null} Set it up
-              </button>
-              <button type="button" className="btn" onClick={() => setOffer(null)}>
-                Not now
-              </button>
-            </div>
-          </div>
-        ) : null}
-      </div>
-    );
+  function submit(e: React.FormEvent): void {
+    e.preventDefault();
+    if (parsed.kind === 'local' && !folder) {
+      void useFolder(parsed.path);
+      return;
+    }
+    if (!canAdd) return;
+    setBusy(true);
+    const input: MethodParams['repo.add'] = folder
+      ? { name: name.trim(), kind: 'local', remoteUrl: folder.path }
+      : {
+          name: name.trim(),
+          remoteUrl: clone!.httpsUrl,
+          ...(probeResult?.defaultBranch ? { defaultBranch: probeResult.defaultBranch } : {}),
+          ...(access === 'token' && token.trim() ? { token: token.trim() } : {}),
+          ...(access === 'connector' && lender ? { useConnector: lender.id } : {}),
+        };
+    void actions.addRepo(input).then((repo) => {
+      setBusy(false);
+      if (!repo) return;
+      reset();
+      onAdded?.(repo);
+    });
   }
 
   return (
-    <form className="repo-add__form" onSubmit={submit}>
-      <p className="repo-add__lede">
-        {local
-          ? 'A folder on this machine. Nothing is cloned — each conversation gets its own branch in it, and your working copy stays as it is.'
-          : fromFolder
-            ? 'Read from the folder you picked. Check it over, then add it.'
-            : 'Lob Bot clones its own checkout of this repository.'}
-      </p>
-
-      <label className="field" htmlFor="repo-name">
-        <span className="field__label">Name</span>
-        <input
-          id="repo-name"
-          className="input"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="checkout"
-          autoFocus={!fromFolder}
-        />
-        <span className="field__hint">What you will call it. Bots see this name.</span>
-      </label>
-
-      <label className="field" htmlFor="repo-url">
-        <span className="field__label">{local ? 'Folder' : 'HTTPS address'}</span>
-        <input
-          id="repo-url"
-          className="input"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder={local ? '' : 'https://github.com/you/your-repo.git'}
-          /* The path came from a native folder picker. Letting somebody
-             retype it can only turn a working path into a broken one. */
-          readOnly={local}
-        />
-        <span className="field__hint">
-          {local
-            ? 'The folder you picked. Bots work on a branch in it, never in your checkout.'
-            : fromFolder
-              ? 'Read from the folder’s own origin remote. Change it if that is the wrong one.'
-              : 'Must be https. An ssh address would sit waiting for a passphrase nobody can type.'}
-        </span>
-      </label>
-
-      {/* Nothing is fetched over the network for a folder on this machine, so
-          a token would be a credential stored for no reason. The server
-          refuses one rather than ignoring it; this is why it never asks. */}
-      {local ? null : (
-      <label className="field" htmlFor="repo-token">
-        <span className="field__label">
-          Access token <span className="field__optional">optional</span>
+    <form className="repo-add" onSubmit={submit}>
+      <div className="paste">
+        <span className="paste__icon" aria-hidden="true">
+          {clone?.host === 'github' ? <GitHubMark /> : parsed.kind === 'local' ? <Folder /> : <LinkIcon />}
         </span>
         <input
-          id="repo-token"
-          className="input"
-          type="password"
-          value={token}
-          onChange={(e) => setToken(e.target.value)}
-          placeholder="Leave empty for a public repository"
+          className="paste__input"
+          value={input}
+          onChange={(e) => {
+            setInput(e.target.value);
+            setFolder(null);
+            setOffer(null);
+            setDetectError(null);
+          }}
+          placeholder={desktop ? 'Paste a repository link, owner/repo, or a folder path' : 'Paste a repository link or owner/repo'}
+          aria-label="Repository link or folder"
+          spellCheck={false}
           autoComplete="off"
-          autoFocus={fromFolder}
         />
-        {/*
-          Said plainly, because it is a credential with write access to
-          somebody's code and because the provider panel once claimed an
-          encryption it did not have.
-        */}
-        <span className="field__hint">
-          Kept in this machine’s credential store, never on the repository record, and taken back
-          out of the clone’s config once cloning is done. It fetches and pushes, so give it the
-          access you want a bot to have.
-        </span>
-      </label>
-      )}
-
-      <div className="repo-add__foot">
-        <button type="button" className="btn" onClick={reset}>
-          Cancel
-        </button>
-        <button
-          type="submit"
-          className="btn btn--primary"
-          disabled={busy || !name.trim() || !url.trim()}
-        >
-          {busy ? <Spinner /> : null} Add and clone
-        </button>
+        {input ? (
+          <button type="button" className="paste__clear" onClick={reset} aria-label="Clear">
+            <Cross />
+          </button>
+        ) : null}
+        {desktop ? (
+          <button
+            type="button"
+            className="btn btn--sm paste__folder"
+            onClick={() => void chooseFolder()}
+            disabled={detecting}
+          >
+            {detecting ? <Spinner /> : <Folder />} Choose folder
+          </button>
+        ) : null}
       </div>
+
+      {parsed.kind === 'empty' && !offer && !detectError ? (
+        <p className="repo-add__lede">
+          Works with <code>github.com/acme/app</code>, <code>acme/app</code>,{' '}
+          <code>git@github.com:acme/app.git</code>
+          {desktop ? ', or a folder on this computer' : ''}. Lob Bot works on a branch of its own in
+          every conversation, so nothing you have is touched.
+        </p>
+      ) : null}
+      {parsed.kind === 'invalid' ? <p className="repo-add__error">{parsed.message}</p> : null}
+      {detectError ? <p className="repo-add__error">{detectError}</p> : null}
+
+      {offer ? (
+        <div className="repo-offer">
+          <p className="repo-offer__what">
+            <strong>{offer.name}</strong> isn’t a git repository yet.
+            {offer.fileCount > 0
+              ? ` Lob Bot can set it up, keeping the ${offer.fileCount} ${offer.fileCount === 1 ? 'file' : 'files'} in it.`
+              : ' Lob Bot can set it up so a bot has somewhere to build.'}
+          </p>
+          <p className="repo-offer__how">
+            This runs <code>git init</code> and makes one commit there. Each conversation then works on
+            its own branch, which you can read and merge yourself.
+          </p>
+          <div className="repo-offer__actions">
+            <button type="button" className="btn btn--primary" onClick={() => void setUpFolder()} disabled={detecting}>
+              {detecting ? <Spinner /> : null} Set it up
+            </button>
+            <button type="button" className="btn" onClick={() => setOffer(null)}>
+              Not now
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {parsed.kind === 'local' && !folder && !offer ? (
+        <div className="repo-add__foot">
+          <button type="submit" className="btn btn--primary" disabled={detecting}>
+            {detecting ? <Spinner /> : null} Use this folder
+          </button>
+        </div>
+      ) : null}
+
+      {clone || folder ? (
+        <div className="found">
+          <div className="found__head">
+            <span className="found__mark" aria-hidden="true">
+              {folder ? <Folder /> : clone?.host === 'github' ? <GitHubMark /> : <LinkIcon />}
+            </span>
+            <span className="found__id">
+              {folder ? (
+                <span className="found__name" title={folder.path}>
+                  {folder.path}
+                </span>
+              ) : (
+                <>
+                  <span className="found__owner">{clone!.owner} /</span>{' '}
+                  <span className="found__name">{clone!.name}</span>
+                  <span className="found__host">{clone!.hostname}</span>
+                </>
+              )}
+            </span>
+            <ProbeBadge probe={probe} folder={folder} />
+          </div>
+
+          {clone?.translatedFrom === 'ssh' ? (
+            <p className="found__note">Read as its https address — Lob Bot clones over https.</p>
+          ) : null}
+          {clone?.branch && probeResult?.defaultBranch && clone.branch !== probeResult.defaultBranch ? (
+            <p className="found__note">
+              The link names <code>{clone.branch}</code>; bots branch from the default,{' '}
+              <code>{probeResult.defaultBranch}</code>.
+            </p>
+          ) : null}
+          {probeResult && !probeResult.reachable ? (
+            <p className={probeResult.needsAuth ? 'found__note' : 'repo-add__error'}>{probeResult.message}</p>
+          ) : null}
+
+          {clone && (probeResult?.needsAuth || access !== 'none') ? (
+            <fieldset className="access">
+              <legend className="label">{lender ? 'Access' : 'Access token'}</legend>
+              {lender ? (
+                <label className={`access__opt${access === 'connector' ? ' is-on' : ''}`}>
+                  <input
+                    type="radio"
+                    name="repo-access"
+                    checked={access === 'connector'}
+                    onChange={() => setAccess('connector')}
+                  />
+                  <span>
+                    Use my {lender.label} connection
+                    <span className="access__sub">Its token is copied to this repository, not shared.</span>
+                  </span>
+                </label>
+              ) : null}
+              {/* A choice of one is not a choice: with no connection to borrow
+                  from, this is just the token field and what happens to it. */}
+              {lender ? (
+                <label className={`access__opt${access === 'token' ? ' is-on' : ''}`}>
+                  <input type="radio" name="repo-access" checked={access === 'token'} onChange={() => setAccess('token')} />
+                  <span>
+                    Paste a token
+                    <span className="access__sub">{TOKEN_NOTE}</span>
+                  </span>
+                </label>
+              ) : (
+                <p className="access__sub">{TOKEN_NOTE}</p>
+              )}
+              {access === 'token' ? (
+                <input
+                  className="field field--mono"
+                  type="password"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  placeholder={clone.host === 'gitlab' ? 'glpat-…' : 'ghp_… or github_pat_…'}
+                  aria-label="Access token"
+                  autoComplete="off"
+                  autoFocus
+                />
+              ) : null}
+            </fieldset>
+          ) : null}
+
+          <div className="found__foot">
+            <label className="found__named">
+              <span className="label">Call it</span>
+              <input
+                className="field"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setNameTouched(true);
+                }}
+                aria-label="Repository name"
+              />
+            </label>
+            <div className="found__actions">
+              <button type="button" className="btn btn--quiet" onClick={reset}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn--primary" disabled={!canAdd || blockedOnAccess}>
+                {busy ? <Spinner /> : null} {folder ? 'Add folder' : 'Add repository'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </form>
+  );
+}
+
+const TOKEN_NOTE =
+  'Kept in this computer’s credential store, never on the repository record. It clones and pushes, so give it the access you want a bot to have.';
+
+type ProbeState =
+  | { kind: 'idle' }
+  | { kind: 'checking' }
+  | { kind: 'done'; result: { reachable: boolean; needsAuth: boolean; defaultBranch: string | null; message: string } };
+
+/** What the server said, as a state: a dot and a word. */
+function ProbeBadge({
+  probe,
+  folder,
+}: {
+  probe: ProbeState;
+  folder: { branch: string } | null;
+}): JSX.Element | null {
+  if (folder) {
+    return (
+      <span className="state state--ok">
+        <span className="state__dot" aria-hidden="true" />
+        On this computer · {folder.branch}
+      </span>
+    );
+  }
+  if (probe.kind === 'checking') {
+    return (
+      <span className="state state--quiet">
+        <Spinner /> Checking…
+      </span>
+    );
+  }
+  if (probe.kind !== 'done') return null;
+  const r = probe.result;
+  if (r.reachable) {
+    return (
+      <span className="state state--ok">
+        <span className="state__dot" aria-hidden="true" />
+        Found{r.defaultBranch ? ` · ${r.defaultBranch}` : ''}
+      </span>
+    );
+  }
+  return (
+    <span className={`state ${r.needsAuth ? 'state--wait' : 'state--bad'}`}>
+      <span className="state__dot" aria-hidden="true" />
+      {r.needsAuth ? 'Needs access' : 'Not found'}
+    </span>
   );
 }
 

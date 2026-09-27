@@ -300,3 +300,16 @@ export const GitHubMark = ({ size = 14, ...rest }: Props): JSX.Element => (
   </svg>
 );
 
+
+export const Folder = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.4l1.5 1.5h5.1A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" />
+  </Svg>
+);
+
+export const LinkIcon = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M6.6 9.4a2.6 2.6 0 0 0 3.7 0l2.3-2.3a2.6 2.6 0 0 0-3.7-3.7l-.9.9" />
+    <path d="M9.4 6.6a2.6 2.6 0 0 0-3.7 0L3.4 8.9a2.6 2.6 0 0 0 3.7 3.7l.9-.9" />
+  </Svg>
+);

@@ -196,6 +196,73 @@ export async function hasGit(): Promise<boolean> {
  * https only. An ssh remote would need an agent and a key on disk, and there is
  * neither -- offering it would mean a clone that hangs on a passphrase prompt.
  */
+/**
+ * What a remote says before anything is cloned.
+ *
+ * `git ls-remote --symref <url> HEAD` is the smallest question git can ask a
+ * server: it fetches no objects, answers in well under a second, and tells us
+ * three things the add form needs -- is the address real, does it need a
+ * credential, and what is its default branch. The form used to assume `main`
+ * and find out at clone time, in red.
+ */
+export interface RemoteProbe {
+  reachable: boolean;
+  /** The server refused without credentials, or hid the repository (GitHub's "not found" for private). */
+  needsAuth: boolean;
+  defaultBranch: string | null;
+  /** One sentence, already safe to show: never the token. */
+  message: string;
+}
+
+const PROBE_TIMEOUT_MS = 20_000;
+
+export async function probeRemote(remoteUrl: string, token: string | null): Promise<RemoteProbe> {
+  const out = await git(['ls-remote', '--symref', authedRemote(remoteUrl, token), 'HEAD'], {
+    timeoutMs: PROBE_TIMEOUT_MS,
+  });
+  if (out.ok) {
+    const m = /^ref:\s+refs\/heads\/(\S+)\s+HEAD/m.exec(out.stdout);
+    const branch = m?.[1] ?? null;
+    return {
+      reachable: true,
+      needsAuth: false,
+      defaultBranch: branch,
+      message: branch ? `Found it. Default branch: ${branch}.` : 'Found it, but it has no commits yet.',
+    };
+  }
+  return classifyProbeFailure(trim(out.stderr, token), out.timedOut, Boolean(token));
+}
+
+/** Exported for tests: git's stderr, read into what a person can act on. */
+export function classifyProbeFailure(stderr: string, timedOut: boolean, hadToken: boolean): RemoteProbe {
+  const base = { reachable: false, defaultBranch: null };
+  if (timedOut) {
+    return { ...base, needsAuth: false, message: 'The server didn’t answer in time. Check the address and your connection.' };
+  }
+  if (/could not resolve host|name or service not known|couldn't resolve|no such host/i.test(stderr)) {
+    return { ...base, needsAuth: false, message: 'That host can’t be found. Check the address.' };
+  }
+  if (
+    /authentication failed|could not read username|terminal prompts disabled|invalid username or password|403|401|repository not found|not found|does not appear to be a git repository/i.test(
+      stderr,
+    )
+  ) {
+    return hadToken
+      ? {
+          ...base,
+          needsAuth: true,
+          message: 'The token was refused, or it can’t see this repository. Check its access.',
+        }
+      : {
+          ...base,
+          needsAuth: true,
+          message: 'Private, or it doesn’t exist. If it’s private, give Lob Bot access below.',
+        };
+  }
+  const line = stderr.split('\n').find((l) => l.trim()) ?? 'git could not read that address.';
+  return { ...base, needsAuth: false, message: line.replace(/^fatal:\s*/i, '') };
+}
+
 export function authedRemote(remoteUrl: string, token: string | null): string {
   if (!token) return remoteUrl;
   try {
