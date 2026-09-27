@@ -1174,7 +1174,9 @@ const connectors: Connector[] = [
     configJson: JSON.stringify({ url: 'https://api.githubcopilot.com/mcp/', org: 'northwind' }),
     credentialRef: 'keychain:harness/github/northwind',
     status: 'ready',
-    statusMessage: '31 tools, checked 12 minutes ago',
+    statusMessage: 'Connected. 31 tools. GitHub accepted the credentials.',
+    checkOutcome: 'reachable',
+    checkedAt: iso(12 * MIN),
     createdAt: iso(90 * DAY),
   },
   {
@@ -1189,7 +1191,9 @@ const connectors: Connector[] = [
     }),
     credentialRef: null,
     status: 'ready',
-    statusMessage: '6 tools, checked 12 minutes ago',
+    statusMessage: 'Connected. 6 tools.',
+    checkOutcome: 'reachable',
+    checkedAt: iso(12 * MIN),
     createdAt: iso(90 * DAY),
   },
   {
@@ -1201,7 +1205,9 @@ const connectors: Connector[] = [
     configJson: JSON.stringify({ url: 'https://mcp.northwind.dev/gmail', account: 'support@northwind.com' }),
     credentialRef: 'keychain:harness/gmail/support',
     status: 'error',
-    statusMessage: 'Token expired 2 days ago. Re-authorise to resume.',
+    statusMessage: 'The server refused the credentials: token expired (HTTP 401)',
+    checkOutcome: 'auth_failed',
+    checkedAt: iso(2 * DAY),
     createdAt: iso(60 * DAY),
   },
 ];
@@ -2123,7 +2129,9 @@ export class FixtureTransport implements Transport {
       configJson: '{}',
       credentialRef: `keychain:harness/${kind}`,
       status: 'ready',
-      statusMessage: 'Added just now',
+      statusMessage: 'Set up. Not checked yet.',
+      checkOutcome: null,
+      checkedAt: null,
       createdAt: new Date().toISOString(),
     };
     connectors.push(connector);
@@ -2131,7 +2139,7 @@ export class FixtureTransport implements Transport {
     return connector;
   }
 
-  #testConnector(connectorId: string): { ok: boolean; message: string; tools?: string[] } {
+  #testConnector(connectorId: string): MethodResults['connector.test'] {
     const connector = connectors.find((c) => c.id === connectorId);
     if (!connector) return { ok: false, message: 'No such connector.' };
     const ok = connector.status !== 'error';
@@ -2141,11 +2149,15 @@ export class FixtureTransport implements Transport {
     const tools = catalog.find((c) => c.kind === connector.kind)?.sampleTools ?? [];
     connector.statusMessage = ok
       ? `Connected. ${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}.`
-      : 'Token expired 2 days ago. Re-authorise to resume.';
-    this.#emit('connector.updated', { connector });
+      : 'The server refused the credentials: token expired (HTTP 401)';
+    connector.checkOutcome = ok ? 'reachable' : 'auth_failed';
+    connector.checkedAt = new Date().toISOString();
+    this.#emit('connector.updated', { connector: { ...connector } });
     return {
       ok,
-      message: ok ? `${connector.label} answered in 214ms.` : (connector.statusMessage ?? 'Failed.'),
+      message: connector.statusMessage,
+      outcome: connector.checkOutcome,
+      checkedAt: connector.checkedAt,
       ...(ok ? { tools } : {}),
     };
   }

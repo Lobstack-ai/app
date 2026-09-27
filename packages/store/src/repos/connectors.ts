@@ -10,12 +10,18 @@ export function makeConnectorRepo(db: Database, workspaceId: string): ConnectorR
   const selectOne = db.prepare('SELECT * FROM connector WHERE id = ?');
   const insert = db.prepare(
     `INSERT INTO connector (id, workspace_id, kind, label, transport, config_json,
-                            credential_ref, status, status_message, created_at)
+                            credential_ref, status, status_message, check_outcome,
+                            checked_at, created_at)
      VALUES (@id, @workspace_id, @kind, @label, @transport, @config_json,
-             @credential_ref, @status, @status_message, @created_at)`,
+             @credential_ref, @status, @status_message, @check_outcome,
+             @checked_at, @created_at)`,
   );
   const setStatusStmt = db.prepare(
     'UPDATE connector SET status = ?, status_message = ? WHERE id = ? RETURNING *',
+  );
+  const recordCheckStmt = db.prepare(
+    `UPDATE connector SET status = ?, status_message = ?, check_outcome = ?, checked_at = ?
+     WHERE id = ? RETURNING *`,
   );
   const removeStmt = db.prepare('DELETE FROM connector WHERE id = ?');
 
@@ -48,6 +54,8 @@ export function makeConnectorRepo(db: Database, workspaceId: string): ConnectorR
         // A fresh connector has no credential and no proven reachability yet.
         status: 'unconfigured',
         statusMessage: null,
+        checkOutcome: null,
+        checkedAt: null,
         createdAt: nowIso(),
       };
       insert.run(fromConnector(connector));
@@ -55,6 +63,17 @@ export function makeConnectorRepo(db: Database, workspaceId: string): ConnectorR
     },
     setStatus(id, status, message) {
       const row = setStatusStmt.get(status, message ?? null, id) as ConnectorRow | undefined;
+      if (!row) throw new Error(`connector not found: ${id}`);
+      return toConnector(row);
+    },
+    recordCheck(id, check) {
+      const row = recordCheckStmt.get(
+        check.status,
+        check.message,
+        check.outcome,
+        check.checkedAt ?? nowIso(),
+        id,
+      ) as ConnectorRow | undefined;
       if (!row) throw new Error(`connector not found: ${id}`);
       return toConnector(row);
     },

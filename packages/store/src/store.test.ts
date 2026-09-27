@@ -361,11 +361,45 @@ describe('thread lifecycle', () => {
           .join(' UNION ALL '),
     );
     expect(currentVersion(db)).toBe(13);
-    migrate(db);
-    expect(currentVersion(db)).toBe(14);
+    expect(migrate(db)).toContain(14);
+    const latest = MIGRATIONS[MIGRATIONS.length - 1]!.version;
+    expect(currentVersion(db)).toBe(latest);
     /* Idempotent: running it again is a no-op, not an error. */
-    migrate(db);
-    expect(currentVersion(db)).toBe(14);
+    expect(migrate(db)).toEqual([]);
+    expect(currentVersion(db)).toBe(latest);
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /*
+   * V15: a connector row from before the check outcome existed must read as
+   * "never checked" -- null, not a guessed verdict -- and a check written now
+   * must come back out through the mapper (lessons.md: a mapper is not a
+   * migration, and a column can typecheck and store nothing).
+   */
+  it('applies V15 to a database at 14, and existing connectors read as never checked', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'v15-'));
+    const file = join(dir, 'w.db');
+    const db = new Database(file);
+    applyPragmas(db);
+    for (const m of MIGRATIONS.filter((x) => x.version <= 14)) m.up(db);
+    currentVersion(db);
+    db.exec(
+      'INSERT INTO schema_migrations (version, name, applied_at) ' +
+        MIGRATIONS.filter((x) => x.version <= 14)
+          .map((x) => `SELECT ${x.version}, '${x.name}', '${nowIso()}'`)
+          .join(' UNION ALL '),
+    );
+    db.exec(
+      `INSERT INTO workspace (id, name, created_at, updated_at) VALUES ('ws_old', 'Old', '${nowIso()}', '${nowIso()}')`,
+    );
+    db.exec(
+      `INSERT INTO connector (id, workspace_id, kind, label, transport, status, status_message, created_at)
+       VALUES ('con_old', 'ws_old', 'github', 'GitHub', 'stdio', 'ready', 'Set up. Not contacted yet.', '${nowIso()}')`,
+    );
+    expect(migrate(db)).toContain(15);
+    const row = db.prepare('SELECT check_outcome, checked_at FROM connector WHERE id = ?').get('con_old');
+    expect(row).toEqual({ check_outcome: null, checked_at: null });
     db.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -774,6 +808,22 @@ describe('connectors', () => {
     expect(store.connectors.setStatus(connector.id, 'error', 'no token').statusMessage).toBe(
       'no token',
     );
+    expect(connector.checkOutcome).toBeNull();
+    expect(connector.checkedAt).toBeNull();
+    const checked = store.connectors.recordCheck(connector.id, {
+      status: 'error',
+      message: 'GitHub refused the credentials (HTTP 401).',
+      outcome: 'auth_failed',
+      checkedAt: '2026-09-27T10:00:00.000Z',
+    });
+    // Read back through the mapper, not just the value returned.
+    expect(store.connectors.require(connector.id)).toMatchObject({
+      status: 'error',
+      statusMessage: 'GitHub refused the credentials (HTTP 401).',
+      checkOutcome: 'auth_failed',
+      checkedAt: '2026-09-27T10:00:00.000Z',
+    });
+    expect(checked.checkOutcome).toBe('auth_failed');
     store.connectors.remove(connector.id);
     expect(store.connectors.list()).toHaveLength(0);
     expect(() => store.connectors.require(connector.id)).toThrow(/connector not found/);

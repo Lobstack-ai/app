@@ -201,24 +201,30 @@ export class McpPool {
   static async connect(
     specs: McpServerSpec[],
     onNote?: (message: string) => void,
+    opts: { timeoutMs?: number } = {},
   ): Promise<McpPool> {
     const pool = new McpPool();
+    const timeout = opts.timeoutMs ?? CONNECT_TIMEOUT_MS;
     // In parallel: a slow connector must not delay the others, and a stdio
     // server that never starts should cost one timeout, not N of them.
-    await Promise.all(specs.map((s) => pool.add(s, onNote)));
+    await Promise.all(specs.map((s) => pool.add(s, timeout, onNote)));
     return pool;
   }
 
-  private async add(spec: McpServerSpec, onNote?: (m: string) => void): Promise<void> {
+  private async add(
+    spec: McpServerSpec,
+    timeout: number,
+    onNote?: (m: string) => void,
+  ): Promise<void> {
     const name = safeName(spec.name);
     try {
       const client = new Client(
         { name: 'lob-bot', version: '1.0.0' },
         { capabilities: {} },
       );
-      await client.connect(await transportFor(spec), { timeout: CONNECT_TIMEOUT_MS });
+      await client.connect(await transportFor(spec), { timeout });
 
-      const listed = await client.listTools({}, { timeout: CONNECT_TIMEOUT_MS });
+      const listed = await client.listTools({}, { timeout });
       const allow = spec.tools ? new Set(spec.tools) : null;
 
       const tools: McpTool[] = (listed.tools ?? [])
@@ -239,7 +245,18 @@ export class McpPool {
 
       this.servers.set(name, { spec, client, tools });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      let message = err instanceof Error ? err.message : String(err);
+      // The HTTP transport carries the status on `code`, not in the message.
+      // Keep it: "refused the token" and "nothing there" need different fixes.
+      const code = (err as { code?: unknown })?.code;
+      if (typeof code === 'number' && code >= 400 && !message.includes(String(code))) {
+        message = `${message} (HTTP ${code})`;
+      }
+      // "fetch failed" alone does not say whether the host is missing or the
+      // port is closed; undici keeps that on `cause`.
+      const c = (err as { cause?: { code?: unknown; message?: unknown } })?.cause;
+      const cause = typeof c?.code === 'string' ? c.code : typeof c?.message === 'string' ? c.message : null;
+      if (cause && !message.includes(cause)) message = `${message} (${cause})`;
       this.failures.set(name, message);
       onNote?.(`connector "${name}" did not start: ${message}`);
     }
@@ -302,6 +319,45 @@ export class McpPool {
         text: `Error: ${err instanceof Error ? err.message : String(err)}`,
         images: [],
       };
+    }
+  }
+
+  /**
+   * Call a tool ONLY if its server annotated it read-only.
+   *
+   * For callers with no human in front of them and no business changing
+   * anything -- a connector check, today. It reads the same `readOnly` the
+   * approval gate reads, so "safe to call without asking" means exactly one
+   * thing in this codebase. An unannotated tool is refused here for the same
+   * reason the gate interrupts a person for it.
+   */
+  async callReadOnly(
+    wireName: string,
+    args: unknown,
+  ): Promise<{ ok: boolean; text: string; images: McpResultImage[] }> {
+    const tool = this.find(wireName);
+    if (tool && !tool.readOnly) {
+      return {
+        ok: false,
+        text: `Error: ${wireName} is not marked read-only by its server, so it was not called.`,
+        images: [],
+      };
+    }
+    return this.call(wireName, args);
+  }
+
+  /**
+   * `resources/list` on one server. A protocol read, not a tool call: there is
+   * no argument a model could steer and nothing it can change.
+   */
+  async listResources(server: string): Promise<{ ok: boolean; text: string }> {
+    const entry = this.servers.get(safeName(server));
+    if (!entry) return { ok: false, text: `Error: connector ${server} is not connected.` };
+    try {
+      const listed = await entry.client.listResources({}, { timeout: CONNECT_TIMEOUT_MS });
+      return { ok: true, text: `${listed.resources?.length ?? 0} resources` };
+    } catch (err) {
+      return { ok: false, text: `Error: ${err instanceof Error ? err.message : String(err)}` };
     }
   }
 

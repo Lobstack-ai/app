@@ -638,8 +638,9 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
           {reading.headline}
         </p>
         <p className={`hint hint--strong${reading.tone === 'bad' ? ' err' : ''}`} role="status">
-          {testing ? 'Starting the server and asking what it has…' : reading.detail}
+          {testing ? 'Checking the credentials and starting the server…' : reading.detail}
         </p>
+        <p className="hint">{reading.tested}</p>
         <div className="row-gap">
           <button type="button" className="btn" disabled={testing} onClick={() => void test()}>
             {testing ? <Spinner /> : <Refresh />}
@@ -647,8 +648,9 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
           </button>
         </div>
         <p className="hint">
-          Checking starts the server the way a run does and asks it for its tools. The first check
-          may fetch the server package, which needs a network.
+          Checking asks the service whether it accepts these credentials, with a read that
+          changes nothing, then starts the server the way a run does and asks it for its tools. The
+          first check may fetch the server package, which needs a network.
         </p>
       </Section>
 

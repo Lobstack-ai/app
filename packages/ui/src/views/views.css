@@ -709,6 +709,15 @@
   color: var(--danger);
 }
 
+/* How old the verdict above is. Always shown: a green with no age is the one
+   most likely to be read as current when it is not. */
+.conn__tested {
+  grid-column: 2 / -1;
+  margin: 0;
+  font-size: var(--t-xs);
+  color: var(--text-muted);
+}
+
 .field__hint.is-bad {
   color: var(--danger);
 }
@@ -1375,6 +1384,7 @@
   }
 
   .conn__detail,
+  .conn__tested,
   .conn__bots,
   .conn__tools {
     grid-column: 1 / -1;

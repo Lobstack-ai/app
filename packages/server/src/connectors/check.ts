@@ -1,0 +1,409 @@
+import type { ConnectorCheckOutcome, McpServerSpec } from '@harness/core';
+import { McpPool } from '@harness/runtime';
+import { redact } from '../vault.js';
+import { connectorSpec, validateConnectorConfig } from './manager.js';
+
+/**
+ * What pressing Check on a connector actually does.
+ *
+ * The old answer was a handshake and `tools/list`, which proves a server
+ * STARTS and says nothing about whether the credential it was handed works.
+ * Several servers build their tool list from a bundled schema and start fine
+ * with any token at all -- Notion is the one that shipped that way -- so
+ * "Connected. 24 tools." was printed beside a token the service would refuse on
+ * the first real call.
+ *
+ * So a check now asks three separate questions, cheapest first:
+ *
+ *   1. Is the configuration acceptable? The same `validate` a run uses. No I/O.
+ *   2. Does the service accept these credentials? The lightest authenticated
+ *      read the service has: a "who am I" request, straight to its API, with a
+ *      short timeout. Only for services that take a credential.
+ *   3. Does the server a run would spawn start and answer? The MCP handshake,
+ *      through the same client a run uses. For the two databases, which have
+ *      no HTTP API to ask, this is also where the credential is proven -- by a
+ *      protocol read or by a tool the server itself annotates read-only.
+ *
+ * NOTHING HERE CAN CHANGE ANYTHING. The service reads are fixed GETs (or a
+ * GraphQL query, or Slack's `auth.test`) written below, not tool calls. The one
+ * tool a check may call goes through `callReadOnly`, which refuses any tool its
+ * server did not annotate read-only -- the same flag the approval gate reads.
+ * If the annotation is missing, the check says the credentials were not
+ * verified rather than calling it anyway.
+ */
+
+export interface CheckResult {
+  outcome: ConnectorCheckOutcome;
+  message: string;
+  tools: string[];
+}
+
+/** The part of `McpPool` a check uses, so a test can stand in for it. */
+export interface CheckPool {
+  status(): Array<{ name: string; connected: boolean; error?: string }>;
+  tools(): Array<{ wireName: string; tool: string; readOnly: boolean }>;
+  callReadOnly(wireName: string, args: unknown): Promise<{ ok: boolean; text: string }>;
+  listResources(server: string): Promise<{ ok: boolean; text: string }>;
+  close(): Promise<void>;
+}
+
+export interface CheckDeps {
+  fetch?: typeof fetch;
+  connect?: (spec: McpServerSpec, timeoutMs: number) => Promise<CheckPool>;
+  /** For a service's API and for an http connector's handshake. */
+  httpTimeoutMs?: number;
+  /**
+   * For a stdio server's handshake. Longer, because the first start of an npx
+   * server includes fetching the package.
+   */
+  stdioTimeoutMs?: number;
+}
+
+export const HTTP_TIMEOUT_MS = 5_000;
+const STDIO_TIMEOUT_MS = 20_000;
+
+type Verdict = { outcome: ConnectorCheckOutcome; message: string };
+
+/* ------------------------------------------------------------------ */
+/* Classifying what came back                                          */
+/* ------------------------------------------------------------------ */
+
+const AUTH_WORDS =
+  /\b(401|403)\b|unauthori[sz]ed|forbidden|authentication failed|not authenticated|invalid[ _-]?(token|api[ _-]?key|auth|credentials)|bad credentials|password authentication|access denied/i;
+
+/** Did a failure come from the far end refusing us, or from not reaching it? */
+export function looksLikeAuthFailure(message: string): boolean {
+  return AUTH_WORDS.test(message);
+}
+
+/**
+ * Everything a check says passes through here. `redact` knows the secret
+ * patterns and the values the vault has handed out; this adds the two things
+ * a check can see that it may not: this row's own secret values, and a
+ * password sitting inside a URL in some server's error text.
+ */
+function scrubber(secrets: Record<string, string>): (text: string) => string {
+  const values = Object.values(secrets).filter((v) => v && v.length >= 4);
+  return (text) => {
+    let out = redact(text).replace(/:\/\/[^/@\s:]*:[^@\s]*@/g, '://[redacted]@');
+    for (const v of values) out = out.split(v).join('[redacted]');
+    return out;
+  };
+}
+
+function networkReason(err: unknown, timeoutMs: number): string {
+  const e = err as { name?: string; message?: string; cause?: { code?: string; message?: string } };
+  if (e?.name === 'TimeoutError' || e?.name === 'AbortError') {
+    return `it did not answer within ${Math.round(timeoutMs / 1000)}s`;
+  }
+  const code = e?.cause?.code;
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'the host name did not resolve';
+  if (code === 'ECONNREFUSED') return 'the connection was refused';
+  if (code) return `${code}${e.cause?.message ? `: ${e.cause.message}` : ''}`;
+  return e?.message ?? String(err);
+}
+
+/* ------------------------------------------------------------------ */
+/* Step 2: the service's own "who am I"                                */
+/* ------------------------------------------------------------------ */
+
+interface ServiceRequest {
+  service: string;
+  url: string;
+  init: RequestInit;
+  /** Read a 2xx body. Return a verdict to override "reachable". */
+  body?: (json: unknown) => Verdict | null;
+  /** Statuses that mean "the credential is not accepted here". */
+  authStatuses?: number[];
+}
+
+const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+const bearer = (token: string | undefined): Record<string, string> => ({
+  Authorization: `Bearer ${token ?? ''}`,
+});
+
+function withScheme(host: string, fallback: string): string {
+  const h = host || fallback;
+  return (/^https?:\/\//i.test(h) ? h : `https://${h}`).replace(/\/+$/, '');
+}
+
+/**
+ * One request per service, and each is a read of the caller's own identity or
+ * of the one resource the connector is scoped to. None of them lists data a
+ * run would use, and none takes an argument from anywhere but the stored row.
+ */
+const SERVICE_REQUESTS: Record<
+  string,
+  (config: Record<string, unknown>, secrets: Record<string, string>) => ServiceRequest
+> = {
+  github: (_c, s) => ({
+    service: 'GitHub',
+    url: 'https://api.github.com/user',
+    init: {
+      headers: {
+        ...bearer(s.token),
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'lob-bot-connector-check',
+      },
+    },
+  }),
+  gitlab: (c, s) => ({
+    service: 'GitLab',
+    url: `${withScheme(str(c.apiUrl), 'https://gitlab.com/api/v4')}/user`,
+    init: { headers: { 'PRIVATE-TOKEN': s.token ?? '' } },
+  }),
+  slack: (c, s) => ({
+    service: 'Slack',
+    url: 'https://slack.com/api/auth.test',
+    init: { method: 'POST', headers: bearer(s.botToken) },
+    // Slack answers 200 to everything and puts the verdict in the body.
+    body: (json) => {
+      const j = json as { ok?: boolean; error?: string; team_id?: string };
+      if (j?.ok !== true) {
+        const why = j?.error ?? 'unknown_error';
+        return /auth|token|revoked|inactive|expired/.test(why)
+          ? { outcome: 'auth_failed', message: `Slack refused the bot token (${why}).` }
+          : { outcome: 'unreachable', message: `Slack answered with an error (${why}).` };
+      }
+      const want = str(c.teamId);
+      if (want && j.team_id && j.team_id !== want) {
+        return {
+          outcome: 'misconfigured',
+          message: `The token belongs to workspace ${j.team_id}, not ${want}.`,
+        };
+      }
+      return null;
+    },
+  }),
+  linear: (_c, s) => ({
+    service: 'Linear',
+    url: 'https://api.linear.app/graphql',
+    init: {
+      method: 'POST',
+      // A Linear personal API key is sent bare; `Bearer` is for OAuth tokens.
+      headers: { Authorization: s.apiKey ?? '', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: '{ viewer { id } }' }),
+    },
+    // Linear reports a bad key as a 400 with a GraphQL error, not a 401.
+    authStatuses: [400, 401, 403],
+    body: (json) => {
+      const j = json as { errors?: Array<{ message?: string }>; data?: { viewer?: { id?: string } } };
+      if (j?.data?.viewer?.id) return null;
+      const why = j?.errors?.[0]?.message ?? 'no viewer in the answer';
+      return { outcome: 'auth_failed', message: `Linear refused the API key (${why}).` };
+    },
+  }),
+  notion: (_c, s) => ({
+    service: 'Notion',
+    url: 'https://api.notion.com/v1/users/me',
+    init: { headers: { ...bearer(s.apiKey), 'Notion-Version': '2022-06-28' } },
+  }),
+  stripe: (_c, s) => ({
+    service: 'Stripe',
+    url: 'https://api.stripe.com/v1/balance',
+    init: { headers: bearer(s.apiKey) },
+    // 403 is a restricted key that may not read the balance: the key itself
+    // was accepted, which is the question. Only 401 is a refused key.
+    authStatuses: [401],
+  }),
+  supabase: (c, s) => ({
+    service: 'Supabase',
+    url: `https://api.supabase.com/v1/projects/${encodeURIComponent(str(c.projectRef))}`,
+    init: { headers: bearer(s.accessToken) },
+    // 404 here is "this token cannot see that project", which is the same
+    // answer as a refused token for the purpose of this connector.
+    authStatuses: [401, 403, 404],
+  }),
+  sentry: (c, s) => ({
+    service: 'Sentry',
+    url: `${withScheme(str(c.host), 'sentry.io')}/api/0/organizations/`,
+    init: { headers: bearer(s.accessToken) },
+  }),
+  airtable: (_c, s) => ({
+    service: 'Airtable',
+    url: 'https://api.airtable.com/v0/meta/whoami',
+    init: { headers: bearer(s.apiKey) },
+  }),
+};
+
+async function checkService(
+  req: ServiceRequest,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<Verdict> {
+  let res: Response;
+  try {
+    res = await fetchImpl(req.url, {
+      ...req.init,
+      method: req.init.method ?? 'GET',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    return {
+      outcome: 'unreachable',
+      message: `Could not reach ${req.service}: ${redact(networkReason(err, timeoutMs))}.`,
+    };
+  }
+
+  const authStatuses = req.authStatuses ?? [401, 403];
+  let json: unknown = null;
+  try {
+    json = await res.json();
+  } catch {
+    json = null;
+  }
+
+  if (res.ok) {
+    const override = req.body?.(json);
+    return override ?? { outcome: 'reachable', message: `${req.service} accepted the credentials.` };
+  }
+  if (authStatuses.includes(res.status)) {
+    const special = req.body?.(json);
+    if (special && special.outcome !== 'reachable') return special;
+    return {
+      outcome: 'auth_failed',
+      message: `${req.service} refused the credentials (HTTP ${res.status}).`,
+    };
+  }
+  return {
+    outcome: 'unreachable',
+    message: `${req.service} answered HTTP ${res.status}, so the credentials could not be checked.`,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Step 3: the MCP server itself                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * For the databases, the server is the only thing that holds a driver, so the
+ * credential is proven through it -- by a request that cannot change anything.
+ *
+ * Postgres: `resources/list`, which `server-postgres` answers by querying
+ * `information_schema`. A protocol read, not a tool.
+ *
+ * MongoDB: `list-databases`, called through `callReadOnly`, so it is only
+ * called if the server annotates it read-only.
+ */
+const SERVER_READS: Record<
+  string,
+  (pool: CheckPool, server: string) => Promise<{ ok: boolean; text: string } | 'skipped'>
+> = {
+  postgres: (pool, server) => pool.listResources(server),
+  mongodb: async (pool, server) => {
+    const tool = pool.tools().find((t) => t.tool === 'list-databases');
+    if (!tool || !tool.readOnly) return 'skipped';
+    return pool.callReadOnly(tool.wireName, {});
+  },
+};
+
+const defaultConnect = async (spec: McpServerSpec, timeoutMs: number): Promise<CheckPool> =>
+  McpPool.connect([spec], undefined, { timeoutMs });
+
+/* ------------------------------------------------------------------ */
+/* The check                                                           */
+/* ------------------------------------------------------------------ */
+
+export async function checkConnector(
+  kind: string,
+  config: Record<string, unknown>,
+  secrets: Record<string, string>,
+  deps: CheckDeps = {},
+): Promise<CheckResult> {
+  const result = await runCheck(kind, config, secrets, deps);
+  return { ...result, message: scrubber(secrets)(result.message) };
+}
+
+async function runCheck(
+  kind: string,
+  config: Record<string, unknown>,
+  secrets: Record<string, string>,
+  deps: CheckDeps,
+): Promise<CheckResult> {
+  const fetchImpl = deps.fetch ?? fetch;
+  const connect = deps.connect ?? defaultConnect;
+  const httpTimeout = deps.httpTimeoutMs ?? HTTP_TIMEOUT_MS;
+  const stdioTimeout = deps.stdioTimeoutMs ?? STDIO_TIMEOUT_MS;
+
+  // 1. Configuration. Fails before any I/O at all.
+  const problem = validateConnectorConfig(kind, config, secrets);
+  if (problem) return { outcome: 'misconfigured', message: problem, tools: [] };
+  const spec = connectorSpec(kind, config, secrets);
+  if (!spec) return { outcome: 'misconfigured', message: 'Not configured.', tools: [] };
+
+  // 2. The service's own answer about the credential.
+  let credentialNote: string | null = null;
+  const request = SERVICE_REQUESTS[kind];
+  if (request) {
+    const verdict = await checkService(request(config, secrets), fetchImpl, httpTimeout);
+    if (verdict.outcome !== 'reachable') return { ...verdict, tools: [] };
+    credentialNote = verdict.message;
+  }
+
+  // 3. The server a run would start.
+  const timeout = spec.transport === 'http' ? httpTimeout : stdioTimeout;
+  let pool: CheckPool | null = null;
+  try {
+    pool = await connect(spec, timeout);
+    const status = pool.status().find((s) => s.name === spec.name) ?? pool.status()[0];
+    if (!status || !status.connected) {
+      const why = redact(status?.error ?? 'it did not answer');
+      if (spec.transport === 'http' && looksLikeAuthFailure(why)) {
+        return { outcome: 'auth_failed', message: `The server refused the credentials: ${why}`, tools: [] };
+      }
+      return {
+        outcome: 'unreachable',
+        message:
+          spec.transport === 'http' ? `Could not reach it: ${why}` : `Could not start it: ${why}`,
+        tools: [],
+      };
+    }
+
+    const tools = pool
+      .tools()
+      .map((t) => t.tool)
+      .sort((a, b) => a.localeCompare(b));
+    // A server that starts and offers nothing gives a bot nothing: usually an
+    // allowlist or a flag that filtered every tool away.
+    if (tools.length === 0) {
+      return { outcome: 'misconfigured', message: 'It started but offered no tools.', tools: [] };
+    }
+
+    const read = SERVER_READS[kind];
+    if (read) {
+      const result = await read(pool, spec.name);
+      if (result === 'skipped') {
+        credentialNote = 'Credentials not verified: the server offers no read it marks as safe.';
+      } else if (!result.ok) {
+        const why = redact(result.text.replace(/^Error:\s*/, ''));
+        return looksLikeAuthFailure(why)
+          ? { outcome: 'auth_failed', message: `The database refused the credentials: ${why}`, tools }
+          : { outcome: 'unreachable', message: `The server started but could not reach the database: ${why}`, tools };
+      } else {
+        credentialNote = 'The database accepted the credentials.';
+      }
+    }
+
+    const count = `${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}`;
+    return {
+      outcome: 'reachable',
+      message: credentialNote ? `Connected. ${count}. ${credentialNote}` : `Connected. ${count}.`,
+      tools,
+    };
+  } catch (err) {
+    const why = redact(err instanceof Error ? err.message : String(err));
+    if (spec.transport === 'http' && looksLikeAuthFailure(why)) {
+      return { outcome: 'auth_failed', message: `The server refused the credentials: ${why}`, tools: [] };
+    }
+    return { outcome: 'unreachable', message: `Could not start it: ${why}`, tools: [] };
+  } finally {
+    await pool?.close();
+  }
+}
+
+/** Every kind a check knows how to verify credentials for, for the tests. */
+export const CREDENTIAL_CHECKED_KINDS = [
+  ...Object.keys(SERVICE_REQUESTS),
+  ...Object.keys(SERVER_READS),
+];
+

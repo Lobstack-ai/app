@@ -22,6 +22,7 @@ import type {
   BotPresence,
   Channel,
   Connector,
+  ConnectorCheckOutcome,
   DispatchRefusal,
   Id,
   IsoDate,
@@ -550,7 +551,14 @@ export interface MethodResults {
    * these are its own tool names, not the catalogue's examples. Absent means
    * nobody asked, which is not the same as "none".
    */
-  'connector.test': { ok: boolean; message: string; tools?: string[] };
+  'connector.test': {
+    ok: boolean;
+    message: string;
+    tools?: string[];
+    /** Present when the check contacted something; null for the no-I/O check. */
+    outcome?: ConnectorCheckOutcome | null;
+    checkedAt?: IsoDate | null;
+  };
 
   'repo.list': Repo[];
   'repo.add': Repo;

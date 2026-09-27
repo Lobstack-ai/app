@@ -581,6 +581,22 @@ export interface Approval {
 export type ConnectorTransport = 'stdio' | 'http';
 export type ConnectorStatus = 'unconfigured' | 'ready' | 'error';
 
+/**
+ * What a connector check found, kept apart on purpose.
+ *
+ * - `reachable`: the service answered and, where it has credentials, accepted
+ *   them.
+ * - `auth_failed`: the service answered and refused the credentials.
+ * - `unreachable`: nothing answered -- network, timeout, or a server process
+ *   that would not start.
+ * - `misconfigured`: the stored configuration was refused before anything was
+ *   contacted.
+ *
+ * Collapsing these into pass/fail is how a wrong token and a dead host end up
+ * with the same red dot and the same useless advice.
+ */
+export type ConnectorCheckOutcome = 'reachable' | 'auth_failed' | 'unreachable' | 'misconfigured';
+
 export interface Connector {
   id: Id;
   workspaceId: Id;
@@ -597,6 +613,10 @@ export interface Connector {
   credentialRef: string | null;
   status: ConnectorStatus;
   statusMessage: string | null;
+  /** The last check's verdict. Null until somebody has checked it. */
+  checkOutcome: ConnectorCheckOutcome | null;
+  /** When that check ran, so a stale green is not read as a current one. */
+  checkedAt: IsoDate | null;
   createdAt: IsoDate;
 }
 

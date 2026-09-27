@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Connector, Id, McpServerSpec } from '@harness/core';
+import type { Connector, ConnectorCheckOutcome, Id, McpServerSpec } from '@harness/core';
 import type { Store } from '@harness/store';
-import { McpPool } from '@harness/runtime';
-import { redact, type SecretVault } from '../vault.js';
+import type { SecretVault } from '../vault.js';
 import { catalogEntry } from './catalog.js';
+import { checkConnector, type CheckDeps } from './check.js';
 import { loadProduct, resourceDir } from '../config.js';
 import {
   browsersPath,
@@ -588,10 +588,21 @@ const RECIPES: Record<string, Recipe> = {
   },
 };
 
+/** What a check reports back to whoever pressed the button. */
+export interface ConnectorCheckReport {
+  ok: boolean;
+  outcome: ConnectorCheckOutcome | null;
+  message: string;
+  tools: string[];
+  checkedAt: string | null;
+}
+
 export class ConnectorManager {
   constructor(
     private store: Store,
     private vault: SecretVault,
+    /** Network and process seams, for tests. Production passes nothing. */
+    private checkDeps: CheckDeps = {},
   ) {}
 
   /**
@@ -651,13 +662,10 @@ export class ConnectorManager {
     return { specs, skipped };
   }
 
-  buildSpec(
+  /** The stored config and its vaulted secrets, or why they cannot be read. */
+  private readRow(
     connector: Connector,
-    ctx: SpecContext = {},
-  ): { spec: McpServerSpec | null; error: string | null } {
-    const recipe = RECIPES[connector.kind];
-    if (!recipe) return { spec: null, error: `No recipe for connector kind "${connector.kind}".` };
-
+  ): { config: Record<string, unknown>; secrets: Record<string, string> } | { error: string } {
     let config: Record<string, unknown> = {};
     try {
       const parsed: unknown = JSON.parse(connector.configJson || '{}');
@@ -665,10 +673,22 @@ export class ConnectorManager {
         config = parsed as Record<string, unknown>;
       }
     } catch {
-      return { spec: null, error: 'Stored configuration is unreadable.' };
+      return { error: 'Stored configuration is unreadable.' };
     }
-
     const secrets = connector.credentialRef ? this.vault.get(connector.credentialRef) : {};
+    return { config, secrets };
+  }
+
+  buildSpec(
+    connector: Connector,
+    ctx: SpecContext = {},
+  ): { spec: McpServerSpec | null; error: string | null } {
+    const recipe = RECIPES[connector.kind];
+    if (!recipe) return { spec: null, error: `No recipe for connector kind "${connector.kind}".` };
+
+    const read = this.readRow(connector);
+    if ('error' in read) return { spec: null, error: read.error };
+    const { config, secrets } = read;
     const problem = recipe.validate?.(config, secrets) ?? null;
     if (problem) return { spec: null, error: problem };
 
@@ -683,14 +703,13 @@ export class ConnectorManager {
   }
 
   /**
-   * Check a connector without running a task through it.
-   * A configuration check, not a network round trip -- spawning every MCP
-   * server on a settings screen would be slow and occasionally destructive.
+   * The configuration half of a check, with no I/O. Runs when a connector is
+   * added, so adding one never waits on a network or an npx download.
    *
-   * What it can honestly say is "this is set up and here is what would run".
-   * It deliberately does not say "connected": nothing has been contacted, and
-   * the status message says so in as many words so that a row which has only
-   * ever been through this cannot read as a working connector.
+   * It can say "this configuration is refused" -- which is a real verdict and
+   * is recorded as one -- but it cannot say anything is reachable, so on a
+   * pass it leaves the check outcome empty. The screen reads an empty outcome
+   * as "not checked yet", never as green.
    */
   test(connectorId: Id): { ok: boolean; message: string } {
     const connector = this.store.connectors.require(connectorId);
@@ -698,8 +717,13 @@ export class ConnectorManager {
     const { spec, error } = this.buildSpec(connector);
 
     if (!spec) {
-      this.store.connectors.setStatus(connectorId, 'error', error);
-      return { ok: false, message: error ?? 'Not configured.' };
+      const message = error ?? 'Not configured.';
+      this.store.connectors.recordCheck(connectorId, {
+        status: 'error',
+        message,
+        outcome: 'misconfigured',
+      });
+      return { ok: false, message };
     }
 
     const detail =
@@ -710,24 +734,21 @@ export class ConnectorManager {
       ? ` Expected tools: ${entry.sampleTools.slice(0, 4).join(', ')}.`
       : '';
 
-    this.store.connectors.setStatus(connectorId, 'ready', 'Set up. Not contacted yet.');
+    this.store.connectors.setStatus(connectorId, 'ready', 'Set up. Not checked yet.');
     return { ok: true, message: `${detail}.${tools}` };
   }
 
   /**
-   * Start the server and ask it what it can do.
+   * Check the connector for real: configuration, then the service's own
+   * answer about the credential, then the server a run would start. See
+   * `check.ts` for what each step contacts and why none of it can write.
    *
-   * The expensive half of `test`, and the only one that can tell the truth
-   * about a connector: the catalogue's `sampleTools` are a guess written by us,
-   * while this is the server's own answer to `tools/list`. It costs a process
-   * spawn -- and, the first time, an npx download -- so it is never automatic:
-   * it runs when somebody presses the button, with the same MCP client a real
-   * run uses, so a connector that passes here is a connector that will work.
-   *
-   * The pool is always closed. A settings screen that leaks a child process per
-   * press is worse than one that never checked.
+   * It costs a process spawn -- and, the first time, an npx download -- so it
+   * is never automatic: it runs when somebody presses the button. The verdict
+   * and its time are written to the row together, so the screen can say how
+   * old a green is.
    */
-  async probe(connectorId: Id): Promise<{ ok: boolean; message: string; tools: string[] }> {
+  async probe(connectorId: Id): Promise<ConnectorCheckReport> {
     const connector = this.store.connectors.require(connectorId);
 
     /*
@@ -754,55 +775,32 @@ export class ConnectorManager {
         this.store.connectors.setStatus(connectorId, 'unconfigured', message);
       });
       if (!installed.ok) {
-        this.store.connectors.setStatus(connectorId, 'error', installed.message);
-        return { ok: false, message: installed.message, tools: [] };
+        return this.record(connectorId, 'unreachable', installed.message, []);
       }
     }
 
-    const { spec, error } = this.buildSpec(connector);
-
-    if (!spec) {
-      this.store.connectors.setStatus(connectorId, 'error', error);
-      return { ok: false, message: error ?? 'Not configured.', tools: [] };
+    if (!RECIPES[connector.kind]) {
+      return this.record(connectorId, 'misconfigured', `No recipe for connector kind "${connector.kind}".`, []);
     }
+    const read = this.readRow(connector);
+    if ('error' in read) return this.record(connectorId, 'misconfigured', read.error, []);
 
-    let pool: McpPool | null = null;
-    try {
-      pool = await McpPool.connect([spec]);
-      const [status] = pool.status();
+    const result = await checkConnector(connector.kind, read.config, read.secrets, this.checkDeps);
+    return this.record(connectorId, result.outcome, result.message, result.tools);
+  }
 
-      if (!status || !status.connected) {
-        // Redacted because a failing stdio server echoes its own command line,
-        // and a connection string is a positional argument.
-        const why = redact(status?.error ?? 'it did not answer');
-        const message = `Could not start it: ${why}`;
-        this.store.connectors.setStatus(connectorId, 'error', message);
-        return { ok: false, message, tools: [] };
-      }
-
-      const tools = pool
-        .tools()
-        .map((t) => t.tool)
-        .sort((a, b) => a.localeCompare(b));
-
-      // A server that starts and offers nothing is not a working connector --
-      // a bot given it gains no tools -- so it does not get to say "ready".
-      if (tools.length === 0) {
-        const message = 'It started but offered no tools.';
-        this.store.connectors.setStatus(connectorId, 'error', message);
-        return { ok: false, message, tools: [] };
-      }
-
-      const message = `Connected. ${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}.`;
-      this.store.connectors.setStatus(connectorId, 'ready', message);
-      return { ok: true, message, tools };
-    } catch (err) {
-      const message = `Could not start it: ${redact(err instanceof Error ? err.message : String(err))}`;
-      this.store.connectors.setStatus(connectorId, 'error', message);
-      return { ok: false, message, tools: [] };
-    } finally {
-      await pool?.close();
-    }
+  private record(
+    connectorId: Id,
+    outcome: ConnectorCheckOutcome,
+    message: string,
+    tools: string[],
+  ): ConnectorCheckReport {
+    const row = this.store.connectors.recordCheck(connectorId, {
+      status: outcome === 'reachable' ? 'ready' : 'error',
+      message,
+      outcome,
+    });
+    return { ok: outcome === 'reachable', outcome, message, tools, checkedAt: row.checkedAt };
   }
 }
 
