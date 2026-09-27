@@ -50,6 +50,8 @@ const EVENTS: EventName[] = [
   'connector.updated',
   'routine.updated',
   'routine.missed',
+  'trigger.updated',
+  'trigger.removed',
   'bot.updated',
   'thread.updated',
   'artifact.created',
@@ -312,6 +314,92 @@ export class Actions {
     }
   }
 
+  /* ---------------- triggers (M3) ---------------- */
+
+  async refreshTriggers(): Promise<void> {
+    try {
+      this.store.setTriggers(await this.transport.request('trigger.list', {}));
+    } catch (err) {
+      this.#fail(err);
+    }
+  }
+
+  async refreshTriggerCatalog(): Promise<void> {
+    /* Idempotent and cached in the store. The catalogue is fixed for the life of
+       a daemon, so this is one request a session at most. */
+    if (this.store.getSnapshot().triggerCatalog.length > 0) return;
+    try {
+      this.store.setTriggerCatalog(await this.transport.request('trigger.catalog', {}));
+    } catch (err) {
+      this.#fail(err);
+    }
+  }
+
+  /**
+   * Make a trigger, and hand back the secret ONCE.
+   *
+   * The secret is in this result and nowhere else: `Trigger` has no field for it,
+   * so no later `trigger.list` can carry it, and the store never holds it. The
+   * caller shows it and forgets it -- which is why this returns it rather than
+   * putting it into state where a re-render could keep it alive.
+   */
+  async createTrigger(
+    params: MethodParams['trigger.create'],
+  ): Promise<MethodResults['trigger.create'] | null> {
+    try {
+      const made = await this.transport.request('trigger.create', params);
+      this.store.handle('trigger.updated', { trigger: made.trigger });
+      return made;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  async updateTrigger(
+    triggerId: Id,
+    patch: Omit<MethodParams['trigger.update'], 'triggerId'>,
+  ): Promise<boolean> {
+    try {
+      const trigger = await this.transport.request('trigger.update', { triggerId, ...patch });
+      this.store.handle('trigger.updated', { trigger });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  async rotateTriggerSecret(triggerId: Id): Promise<string | null> {
+    try {
+      const { secret } = await this.transport.request('trigger.rotateSecret', { triggerId });
+      return secret;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  async removeTrigger(triggerId: Id): Promise<boolean> {
+    try {
+      await this.transport.request('trigger.remove', { triggerId });
+      this.store.handle('trigger.removed', { triggerId });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  async triggerEvents(triggerId: Id): Promise<MethodResults['trigger.events'] | null> {
+    try {
+      return await this.transport.request('trigger.events', { triggerId });
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
   async refreshConnectors(): Promise<void> {
     try {
       this.store.setConnectors(await this.transport.request('connector.list', {}));
@@ -406,6 +494,10 @@ export class Actions {
       void this.refreshCatalog();
     }
     if (view.kind === 'routines') void this.refreshRoutines();
+    if (view.kind === 'triggers') {
+      void this.refreshTriggers();
+      void this.refreshTriggerCatalog();
+    }
     if (view.kind === 'skills') void this.refreshSkills();
     }
 

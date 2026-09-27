@@ -22,6 +22,7 @@ import {
   Plug,
   Plus,
   Trash,
+  Bolt,
 } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 import { ContextMenu, Confirm, type MenuItem } from './Menu.js';
@@ -384,6 +385,21 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               <Clock />
             </span>
             <span className="rail-row__name">Routines</span>
+          </RailRow>
+          {/*
+            Next to Routines, because they are the same question with a different
+            answer: a routine fires on a clock, a trigger fires when something
+            happens somewhere else. Putting them apart would make a person look
+            for one in the place they found the other.
+          */}
+          <RailRow
+            active={state.view.kind === 'triggers'}
+            onClick={go(() => actions.setView({ kind: 'triggers' }))}
+          >
+            <span className="rail-row__glyph">
+              <Bolt />
+            </span>
+            <span className="rail-row__name">Triggers</span>
           </RailRow>
           <RailRow
             active={state.view.kind === 'connectors'}

@@ -81,6 +81,20 @@ export const Clock = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/**
+ * Triggers: a bolt.
+ *
+ * Deliberately not another clock. A routine and a trigger sit next to each other
+ * in the rail and answer the same question differently -- on a schedule, or when
+ * something happens -- so two timepieces would make the distinction invisible at
+ * the 16px this is read at.
+ */
+export const Bolt = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M9 2 4.5 9h3l-.5 5L11.5 7h-3z" />
+  </Svg>
+);
+
 /** Connectors: a plug. */
 export const Plug = (p: Props): JSX.Element => (
   <Svg {...p}>

@@ -303,3 +303,60 @@ anybody would watch it on, and three separate checks said it was fine.
     place binary could leak into a prompt. Two tables makes it structural:
     nothing in the prompt path reads `artifact`, so there is no code path to
     get wrong. Asserted as a test, not left as a comment.
+28. **A ticked box is not a shipped feature; a reachable call site is.**
+    `netjail.ts` was 285 complete, well-tested lines -- including the
+    `curl --noproxy '*'` bypass case, which is the hard one -- and had never
+    been called in production, because `buildShellTool` only builds a jail when
+    `allowNetwork` is passed and the one construction site did not pass it. So
+    there was no egress allowlist on any platform while `todo.md` recorded the
+    item as done. **No unit test could have caught it**: both halves worked
+    perfectly in isolation and nothing joined them. The guard for that shape of
+    bug is a wiring assertion -- verify reads the call site and checks the
+    argument is there -- and it is now the pattern for anything whose value
+    depends on being called from one specific place.
+29. **Two lists that must agree will stop agreeing.** `INITIATORS` lived in the
+    store as its own literal array, separate from the `Initiator` union in core,
+    so adding `'event'` to the type did not add it there: an event run was
+    written to the database correctly and read back as `'person'`, silently,
+    because `toInitiator` falls back rather than throwing. It would have made
+    "show me what happened while nobody was looking" quietly wrong about the one
+    kind of run nobody is EVER looking at. Fixed by one declaration plus a
+    compile-time assertion -- and the first version of that assertion was
+    backwards and proved nothing, because a short list is still assignable to
+    the wider union. The direction that works assigns the UNION to the list's
+    member type. An assertion is not a guard until removing what it guards
+    breaks the build.
+30. **Say what a test cannot prove, next to the test.** Two cases in the event
+    ingress: a test can prove a wrong signature is refused and cannot prove
+    constant-time comparison; and a body-size test can prove an oversized body
+    is refused with and without a `content-length` but cannot prove the refusal
+    lands DURING the upload, because `fetch` buffers a small stream. Both
+    properties are held by review. Writing that down beside the assertion is the
+    difference between a reader trusting the right thing and a reader trusting
+    the test name -- and it cost three attempts at a cleverer test to establish
+    that the honest note was the answer.
+31. **A stale doc is quoted back as fact, including by its own author.**
+    `README.md` and `docs/PRODUCTION.md` both said the container image had never
+    been built in CI, weeks after the `docker` job landed, and I repeated it in
+    an analysis as a finding. `verify.mjs` was worse: `record('container image
+    builds', false, ..., true)` -- hardcoded to skip on every machine forever,
+    standing in for a question nobody was answering. A check that can never fail
+    is not a check, and a claim about what CI does belongs in an assertion
+    against the workflow file rather than in prose.
+32. **Order of operations is a security property when the caller is a stranger.**
+    The event route verifies an HMAC before anything touches the database,
+    because that branch is reachable by anybody who can make a request -- so if
+    it could write, a stranger could inflate counters and amplify a few request
+    bytes into unbounded disk writes in somebody's workspace. Break-tested by
+    moving the recording above the check: 13 tests red, including one whose whole
+    assertion is "writes nothing at all". The same shape appears in
+    `prompt.ts`'s approval order, and both are asserted rather than commented.
+33. **An unattended path needs no attended mode, and adding one is the bug.**
+    `Trigger` has no `unattended` flag: an event run is always unattended, and a
+    switch to run one attended would be a button that turns off the safeguard the
+    rest of the design rests on. The same reasoning kept a payload out of the
+    prompt -- the ingress hands the bot an ADDRESS and never CONTENT, so an
+    issue's own text reaches the model only by being fetched through a connector,
+    where it arrives labelled untrusted, scanned, approved and recorded. Tested
+    with a fixture whose title and body are injections, because that is what they
+    would be.

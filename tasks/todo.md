@@ -29,7 +29,7 @@ rather than a chat app:
 | **No repo** | No clone, no checkout, no worktree, no git anywhere in the codebase. `workingDirectory` is an empty scratch dir at `dataDir/work`. | **Closed** — `git.ts`, M1.1/M1.2 |
 | **No feedback loop** | A bot can write a file and hope. It cannot run the tests, read the failure and try again. | **Closed** — shell + worktree + rendered output, M1.3/M1.6 |
 | **Memory is a notepad** | `profileMd` plus append-only one-liners from `remember`. No retrieval, no codebase understanding. | Open — M2 |
-| **Autonomy is cron-only** | Nothing can deliver an event. A bot cannot react to a failing CI run, a new issue, or a pushed commit. | Open — M3 |
+| **Autonomy is cron-only** | Nothing can deliver an event. A bot cannot react to a failing CI run, a new issue, or a pushed commit. | **Closed** — `events.ts`, M3.1–M3.4 |
 
 ### Where M1 leaves us
 
@@ -124,8 +124,14 @@ Everything below exists to make that one demo real.
         with a human watching.
       - Timeout and output cap per call, killed by process group so a
         grandchild cannot outlive the timeout (see `tasks/lessons.md`).
-      - Network policy per repo, defaulting to deny, reusing the `DomainPolicy`
-        shape the browser package already has.
+      - Network policy per repo, defaulting to deny. **This line was ticked for
+        weeks and had not shipped.** `netjail.ts` was complete and well tested --
+        including the `curl --noproxy '*'` bypass case -- and `orchestrator.ts`
+        never passed `allowNetwork`, so there was no egress allowlist on any
+        platform, Linux included. Wired up 2026-09-27, and NOT by reusing
+        `DomainPolicy` as this said: it normalises the port away, which is right
+        for a browser and wrong for a shell, where `github.com` alone would permit
+        ssh and mail out of the same name.
 - [x] **M1.4 — Let shell do git for now.** No typed git tool in v1: the approval
       card showing `git push origin feat/x` is more legible than a `git` tool
       with a `push` argument. Decided; revisit if the cards get noisy.
@@ -177,7 +183,7 @@ the allowlist.
 - [ ] **M2.3 — Repo knowledge.** A per-repo `knowledge.md` a bot appends to when
       it learns something durable about the codebase (how to run the tests, where
       the migrations live). Still a file a human can read and correct.
-- [ ] **M2.4 — Edit a skill's body in place.** The Skills screen renders
+- [x] **M2.4 — Edit a skill's body in place.** The Skills screen renders
       `skill.body` as a read-only `<pre>`, and the only way to change one is to
       copy the SKILL.md out, edit it, and paste it back so `upsert` replaces it
       by slug. That round trip is what M2.2 meant by the user editing the
@@ -194,19 +200,19 @@ being legible and editable is a differentiator, not a limitation.
 This is the step that turns a chat app into a teammate: today a bot only moves
 when a human messages it, another bot asks it, or cron fires.
 
-- [ ] **M3.1 — An inbound event route** on the daemon's HTTP server, which today
+- [x] **M3.1 — An inbound event route** on the daemon's HTTP server, which today
       serves only `/healthz`, `/readyz`, `/attachments/<sha256>`, `/voice/*` and
       the static UI.
-- [ ] **M3.2 — Events map to declared triggers, never to free-form prompts.**
+- [x] **M3.2 — Events map to declared triggers, never to free-form prompts.**
       A GitHub webhook body is **untrusted input**. The existing rule — *"prose
       does not dispatch, whatever names are in it"* — is exactly the right
       instinct and must extend here: an event matches a trigger the user
       configured, which carries its own tool allowlist and its own unattended
       semantics. An inbound payload must never become a prompt that can ask for
       tools.
-- [ ] **M3.3 — First three triggers:** CI run failed, issue assigned to the bot,
+- [x] **M3.3 — First three triggers:** CI run failed, issue assigned to the bot,
       PR review requested. These are the ones that make it feel alive.
-- [ ] **M3.4 — Rate limit and budget-check the ingress** before anything runs.
+- [x] **M3.4 — Rate limit and budget-check the ingress** before anything runs.
       The per-bot `budgetUsd` cap already exists; an event storm must hit it.
 
 ---

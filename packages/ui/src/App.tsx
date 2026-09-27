@@ -13,6 +13,7 @@ import { ApprovalInbox } from './views/ApprovalInbox.js';
 import { Connectors } from './views/Connectors.js';
 import { Skills } from './views/Skills.js';
 import { Routines } from './views/Routines.js';
+import { Triggers } from './views/Triggers.js';
 import { Spend } from './views/Spend.js';
 import { Settings } from './views/Settings.js';
 import { FirstBot } from './views/FirstBot.js';
@@ -153,6 +154,8 @@ function Centre(): JSX.Element {
       return <Skills />;
     case 'routines':
       return <Routines />;
+    case 'triggers':
+      return <Triggers />;
     case 'spend':
       return <Spend />;
     case 'settings':

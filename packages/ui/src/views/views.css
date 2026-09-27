@@ -1961,3 +1961,76 @@
   margin: var(--s-2) 0 0;
   max-width: var(--measure);
 }
+
+/* ------------------------------------------------------------------ */
+/* Triggers                                                            */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The secret, shown once.
+ *
+ * Boxed, because it is the one thing on this screen that cannot be recovered by
+ * coming back -- the visual weight is the warning. `--surface-sunken` rather than
+ * a border, per the house rule that a border is a last resort.
+ */
+.issued {
+  display: grid;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+}
+
+.issued input {
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+}
+
+/*
+ * What arrived.
+ *
+ * Reads as a log, not a table: one line each, the outcome first because that is
+ * what somebody is scanning for, and no column alignment to maintain against
+ * outcome strings that are whole phrases.
+ */
+.deliveries {
+  list-style: none;
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-1);
+}
+
+.deliveries__row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  font-size: var(--t-sm);
+}
+
+.deliveries__what {
+  color: var(--text-muted);
+}
+
+/* The one outcome that is not a refusal. */
+.deliveries__what.is-ran {
+  color: var(--text);
+}
+
+.deliveries__meta {
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+}
+
+/*
+ * A value in the event read like an instruction.
+ *
+ * The same weight the injection badge carries elsewhere: worth noticing, not
+ * worth alarming about. The value was still checked for shape and capped before
+ * it went anywhere.
+ */
+.deliveries__flag {
+  font-size: var(--t-xs);
+  color: var(--warn);
+}

@@ -14,6 +14,8 @@ import type {
   Message,
   ProviderView,
   Routine,
+  Trigger,
+  TriggerCatalogInfo,
   RoutineMiss,
   Run,
   RunDetail,
@@ -42,6 +44,7 @@ export type View =
   | { kind: 'new_workspace' }
   | { kind: 'approvals' }
   | { kind: 'routines' }
+  | { kind: 'triggers' }
   | { kind: 'connectors' }
   | { kind: 'skills' }
   | { kind: 'spend' }
@@ -103,6 +106,16 @@ export interface AppState {
   repos: Repo[];
   skills: Skill[];
   routines: Routine[];
+  /**
+   * Triggers, and the catalogue of kinds a trigger can be.
+   *
+   * The catalogue is fetched rather than imported from `@harness/core` for the
+   * same reason the connector catalogue is: what the DAEMON will accept is the
+   * only answer that matters, and a client that read its own copy would offer a
+   * kind an older daemon has never heard of.
+   */
+  triggers: Trigger[];
+  triggerCatalog: TriggerCatalogInfo[];
   /** Scheduled times missed while the app was closed. See MissedRoutines. */
   missedRoutines: RoutineMiss[];
   auth: Bootstrap['auth'] | null;
@@ -184,6 +197,8 @@ const EMPTY: AppState = {
   repos: [],
   skills: [],
   routines: [],
+  triggers: [],
+  triggerCatalog: [],
   missedRoutines: [],
   auth: null,
   models: [],
@@ -537,6 +552,14 @@ export class Store {
     this.set({ skills });
   }
 
+  setTriggers(triggers: Trigger[]): void {
+    this.set({ triggers });
+  }
+
+  setTriggerCatalog(triggerCatalog: TriggerCatalogInfo[]): void {
+    this.set({ triggerCatalog });
+  }
+
   setRoutines(routines: Routine[]): void {
     this.set({ routines });
   }
@@ -644,6 +667,16 @@ export class Store {
       case 'routine.updated': {
         const { routine } = data as EventPayloads['routine.updated'];
         this.set({ routines: upsert(this.#state.routines, routine) });
+        return;
+      }
+      case 'trigger.updated': {
+        const { trigger } = data as EventPayloads['trigger.updated'];
+        this.set({ triggers: upsert(this.#state.triggers, trigger) });
+        return;
+      }
+      case 'trigger.removed': {
+        const { triggerId } = data as EventPayloads['trigger.removed'];
+        this.set({ triggers: this.#state.triggers.filter((t) => t.id !== triggerId) });
         return;
       }
       case 'thread.updated': {
