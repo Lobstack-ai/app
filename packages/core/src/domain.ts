@@ -174,12 +174,36 @@ export type RepoState = 'pending' | 'cloning' | 'ready' | 'error';
  * the same reason connector secrets do — this row is read into memory, logged
  * around, and sent to the client.
  */
+/**
+ * Where a repository's history lives, and therefore how a checkout is made.
+ *
+ * `clone` — an https remote somewhere else. Lob Bot keeps its own bare clone
+ *   and cuts worktrees from that, so nothing it does can reach the copy on
+ *   your disk.
+ * `local` — a folder on this machine that IS a git repository. There is
+ *   nothing to clone: the worktree is cut from YOUR repository, so the
+ *   `lob/<thread>` branch appears in it and you can read, merge or delete it
+ *   with ordinary git. The worktree directory still lives in Lob Bot's data
+ *   dir, so your working copy is untouched exactly as before.
+ *
+ * Explicit rather than inferred from the shape of `remoteUrl`. The two are
+ * handled differently in four places, and "does this look like a path" is the
+ * kind of test that is right until somebody's directory is called `https:`.
+ */
+export type RepoKind = 'clone' | 'local';
+
+export const REPO_KINDS: readonly RepoKind[] = ['clone', 'local'];
+
 export interface Repo {
   id: Id;
   workspaceId: Id;
   /** Short name, unique per workspace. What a person calls it. */
   name: string;
-  /** The https remote. ssh is not supported: there is no agent to hold a key. */
+  kind: RepoKind;
+  /**
+   * The https remote for a `clone`, or the absolute folder path for a `local`.
+   * ssh is not supported for a remote: there is no agent to hold a key.
+   */
   remoteUrl: string;
   defaultBranch: string;
   /** Vault key holding the access token, or null for a public repo. */

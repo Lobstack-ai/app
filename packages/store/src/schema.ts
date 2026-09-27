@@ -618,6 +618,25 @@ const V18 = `
 ALTER TABLE tool_call ADD COLUMN injection_json TEXT;
 `;
 
+/*
+ * V19 -- a repository can be a folder on this machine.
+ *
+ * Until now every repository was an https clone, and `detectLocalRepo`
+ * refused anything without an `origin` remote: "It needs to be a clone of a
+ * repository that has one, not a fresh or bare working tree." So a person
+ * with a folder they wanted a bot to work in -- a new project, or anything
+ * never pushed anywhere -- had nowhere to start.
+ *
+ * `kind` decides where the checkout comes from. A `clone` cuts worktrees from
+ * Lob Bot's own bare copy; a `local` cuts them from the user's repository
+ * directly, so the branch is visible to them in ordinary git. Defaulting to
+ * 'clone' is correct for every row that already exists, because until this
+ * migration that was the only kind there was.
+ */
+const V19 = `
+ALTER TABLE repo ADD COLUMN kind TEXT NOT NULL DEFAULT 'clone';
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -760,6 +779,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'tool_call_injection',
     up: (db) => {
       db.exec(V18);
+    },
+  },
+  {
+    version: 19,
+    name: 'repo_kind',
+    up: (db) => {
+      db.exec(V19);
     },
   },
 ];

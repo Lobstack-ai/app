@@ -897,10 +897,41 @@ export class Actions {
    */
   async detectLocalRepo(
     path: string,
-  ): Promise<{ ok: true; name: string; remoteUrl: string; defaultBranch: string } | { ok: false; message: string }> {
+  ): Promise<
+    | {
+        ok: true;
+        kind: 'clone' | 'local' | 'plain';
+        name: string;
+        remoteUrl: string;
+        defaultBranch: string;
+        fileCount?: number;
+      }
+    | { ok: false; message: string }
+  > {
     try {
       const detected = await this.transport.request('repo.detectLocal', { path });
       return { ok: true, ...detected };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /**
+   * Make a plain folder into one a bot can work in.
+   *
+   * Separate from `detectLocalRepo` because it WRITES: `git init` and a first
+   * commit, in a directory the person owns. That is not something to do while
+   * they are still deciding, so detection reports and this acts, and nothing
+   * in between happens without a click.
+   */
+  async initRepoFolder(
+    path: string,
+  ): Promise<
+    { ok: true; name: string; remoteUrl: string; defaultBranch: string } | { ok: false; message: string }
+  > {
+    try {
+      const out = await this.transport.request('repo.initFolder', { path });
+      return { ok: true, ...out };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }

@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMockRuntime } from '@harness/runtime';
@@ -14,7 +14,7 @@ import { MAX_DISPATCHES_PER_RUN, MAX_TRIGGER_DEPTH, Orchestrator } from './orche
 import { Scheduler, distilRoutine } from './routines.js';
 import { distilSkill } from './skills-distill.js';
 import { dispatch, type RpcDeps } from './rpc.js';
-import { git } from './git.js';
+import { git, RepoManager } from './git.js';
 import { RuntimeHost } from './runtimeHost.js';
 import { memoryVault, redact, redactValue } from './vault.js';
 import { seedIfEmpty } from './seed.js';
@@ -3650,15 +3650,138 @@ describe('repo.detectLocal', () => {
     expect(detected.name).toBe(path.split(/[\\/]/).pop());
   });
 
-  it('refuses a folder whose origin is not https', async () => {
+  /*
+   * THESE TWO USED TO ASSERT A REFUSAL.
+   *
+   * "has no origin remote git can read. It needs to be a clone of a
+   * repository that has one, not a fresh or bare working tree." True, and the
+   * wrong answer: a folder with no origin is not a mistake, it is a new
+   * project or work never pushed anywhere. The requirement was an
+   * implementation detail -- Lob Bot clones what you give it -- leaking out
+   * as a rule about what you are allowed to own.
+   */
+  it('takes a folder whose origin is not https as a local repository', async () => {
     const path = await makeLocalClone('git@github.com:octo/widgets.git');
-    await expect(h.call('repo.detectLocal', { path })).rejects.toThrow(/https/);
+    const d = await h.call<{ kind: string; remoteUrl: string }>('repo.detectLocal', { path });
+    /* Lob Bot cannot CLONE an ssh remote -- no agent, no key on disk -- but
+       the repository is already on the disk in front of it. */
+    expect(d.kind).toBe('local');
+    expect(d.remoteUrl).toBe(path);
   });
 
-  it('refuses a folder with no origin at all', async () => {
+  it('takes a folder with no origin at all as a local repository', async () => {
     const path = mkdtempSync(join(tmpdir(), 'lobbot-bare-'));
     localDir = path;
     await git(['init', '-q', '-b', 'main', path], { timeoutMs: 30_000 });
-    await expect(h.call('repo.detectLocal', { path })).rejects.toThrow(/origin/);
+    const d = await h.call<{ kind: string; defaultBranch: string }>('repo.detectLocal', { path });
+    expect(d.kind).toBe('local');
+    expect(d.defaultBranch).toBe('main');
   });
+
+  it('calls a folder that is not a repository plain, and counts what is in it', async () => {
+    const path = mkdtempSync(join(tmpdir(), 'lobbot-plain-'));
+    localDir = path;
+    writeFileSync(join(path, 'notes.md'), '# a project that has not started');
+    const d = await h.call<{ kind: string; fileCount?: number; name: string }>(
+      'repo.detectLocal',
+      { path },
+    );
+    expect(d.kind).toBe('plain');
+    /* So the UI can tell an empty folder from one with work in it before
+       somebody agrees to `git init`. */
+    expect(d.fileCount).toBe(1);
+    expect(d.name).toBe(path.split(/[\\/]/).pop());
+  });
+
+  it('initialises a plain folder, keeping what is already in it', async () => {
+    const path = mkdtempSync(join(tmpdir(), 'lobbot-init-'));
+    localDir = path;
+    writeFileSync(join(path, 'notes.md'), 'existing work');
+
+    const out = await h.call<{ remoteUrl: string; defaultBranch: string }>('repo.initFolder', {
+      path,
+    });
+    expect(out.remoteUrl).toBe(path);
+    expect(out.defaultBranch).toBe('main');
+
+    /* The file that was there is in the first commit, not clobbered by it. */
+    const ls = await git(['ls-files'], { cwd: path });
+    expect(ls.stdout).toContain('notes.md');
+
+    /* And identity was passed per-command, never written into their config --
+       a `user.email` appearing in somebody's project is a side effect they
+       did not ask for and would find later with no idea where from. */
+    const cfg = await git(['config', '--local', '--get', 'user.email'], { cwd: path });
+    expect(cfg.ok).toBe(false);
+
+    /* It reads as a normal local repository afterwards. */
+    const d = await h.call<{ kind: string }>('repo.detectLocal', { path });
+    expect(d.kind).toBe('local');
+  });
+
+  it('initialises an EMPTY folder, because that is where a project starts', async () => {
+    const path = mkdtempSync(join(tmpdir(), 'lobbot-empty-'));
+    localDir = path;
+    const out = await h.call<{ defaultBranch: string }>('repo.initFolder', { path });
+    expect(out.defaultBranch).toBe('main');
+    /* --allow-empty. Refusing would send somebody off to create a placeholder
+       file before they were allowed to begin. */
+    const head = await git(['rev-parse', '--verify', 'HEAD'], { cwd: path });
+    expect(head.ok).toBe(true);
+  });
+
+  it('is safe to run twice, and does not make a second commit', async () => {
+    const path = mkdtempSync(join(tmpdir(), 'lobbot-twice-'));
+    localDir = path;
+    await h.call('repo.initFolder', { path });
+    const first = await git(['rev-list', '--count', 'HEAD'], { cwd: path });
+    await h.call('repo.initFolder', { path });
+    const second = await git(['rev-list', '--count', 'HEAD'], { cwd: path });
+    expect(second.stdout.trim()).toBe(first.stdout.trim());
+  });
+
+  /*
+   * THE POINT OF ALL OF IT: a bot gets a working directory, cut from the
+   * user's OWN repository, without their working copy being touched.
+   */
+  it('gives a bot a worktree from a local folder, leaving the folder alone', async () => {
+    const path = mkdtempSync(join(tmpdir(), 'lobbot-wt-'));
+    localDir = path;
+    writeFileSync(join(path, 'readme.md'), 'mine');
+    await h.call('repo.initFolder', { path });
+
+    /*
+     * A real RepoManager, built here rather than in the shared harness.
+     * Every other test in this file reaches the repo manager never, and its
+     * stand-in is `{}` on purpose -- wiring a live one into the harness would
+     * put git on the critical path of a hundred tests that do not use it.
+     */
+    const reposDir = mkdtempSync(join(tmpdir(), 'lobbot-repos-'));
+    const manager = new RepoManager(h.store, reposDir, () => null);
+
+    const repo = h.store.repos.create({
+      name: `folder-${Date.now()}`,
+      kind: 'local',
+      remoteUrl: path,
+    });
+    expect(repo.kind).toBe('local');
+
+    /* `clone` on a local repo checks the folder rather than transferring
+       anything, so it is ready without a network round trip. */
+    const ready = await manager.clone(repo.id);
+    expect(ready.state, ready.error ?? '').toBe('ready');
+
+    const wt = await manager.ensureWorktree(repo.id, 'th_00000000000000000001' as Id);
+    expect(existsSync(join(wt.path, 'readme.md'))).toBe(true);
+
+    /* The branch is in THEIR repository, where they can see and merge it. */
+    const branches = await git(['branch', '--list', wt.branch], { cwd: path });
+    expect(branches.stdout).toContain(wt.branch);
+
+    /* And their own checkout was not moved off its branch. */
+    const head = await git(['symbolic-ref', '--short', 'HEAD'], { cwd: path });
+    expect(head.stdout.trim()).toBe('main');
+
+    rmSync(reposDir, { recursive: true, force: true });
+  }, 40_000);
 });

@@ -258,6 +258,8 @@ export interface RepoRepo {
   findByName(name: string): Repo | undefined;
   create(input: {
     name: string;
+    /** Defaults to 'clone'. 'local' is a git repository already on this machine. */
+    kind?: Repo['kind'];
     remoteUrl: string;
     defaultBranch?: string;
     credentialKey?: string | null;

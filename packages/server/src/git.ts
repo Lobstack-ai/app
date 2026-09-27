@@ -222,8 +222,22 @@ export class RepoManager {
     return join(this.reposDir, repoId);
   }
 
-  /** The clone every worktree hangs off. */
+  /**
+   * The repository every worktree hangs off.
+   *
+   * For a `clone` that is Lob Bot's own bare copy. For a `local` it is the
+   * USER'S OWN folder -- there is nothing to clone, and cutting the worktree
+   * from their repository is what puts the `lob/<thread>` branch somewhere
+   * they can see it, merge it and delete it with ordinary git rather than
+   * inside a copy they never asked for.
+   *
+   * Their working copy is still never touched: the worktree DIRECTORY is
+   * `worktreePath` below, in Lob Bot's data dir, exactly as before. Only the
+   * branch and the object store are shared.
+   */
   gitDirFor(repoId: Id): string {
+    const repo = this.store.repos.get(repoId);
+    if (repo?.kind === 'local') return repo.remoteUrl;
     return join(this.dirFor(repoId), 'git');
   }
 
@@ -233,6 +247,11 @@ export class RepoManager {
   }
 
   isCloned(repoId: Id): boolean {
+    /* Both kinds answer the same question -- "is there a git repository at
+       the path worktrees are cut from" -- and for a local folder that is the
+       folder's own `.git`. A folder the user has since deleted or moved
+       answers false, which is the right answer and the one that makes
+       `ensureWorktree` refuse rather than produce an empty directory. */
     return existsSync(join(this.gitDirFor(repoId), '.git'));
   }
 
@@ -253,6 +272,14 @@ export class RepoManager {
         'git is not installed, or not on this machine’s PATH.',
       );
     }
+
+    /*
+     * A local folder has nothing to clone. Its history is already on this
+     * machine and Lob Bot works from it directly, so "ready" is a question
+     * about the folder rather than about a transfer: is it still there, is it
+     * still a git repository, and what does it call its default branch.
+     */
+    if (repo.kind === 'local') return this.readyLocal(repo);
 
     this.store.repos.setState(repoId, 'cloning');
     const token = repo.credentialKey ? this.secretFor(repo.credentialKey) : null;
@@ -296,6 +323,53 @@ export class RepoManager {
     }
   }
 
+  /**
+   * A folder on this machine, checked rather than cloned.
+   *
+   * Everything a clone gets from the network, a local repository already has.
+   * What can still be wrong is the folder: moved, deleted, or never a git
+   * repository in the first place -- and each of those is worth a different
+   * sentence, because "could not clone" tells somebody nothing about a folder
+   * they can see in Finder.
+   */
+  private async readyLocal(repo: Repo): Promise<Repo> {
+    if (!existsSync(repo.remoteUrl)) {
+      return this.store.repos.setState(
+        repo.id,
+        'error',
+        `That folder is no longer at ${repo.remoteUrl}. Move it back, or add it again from where it is now.`,
+      );
+    }
+    const inside = await git(['rev-parse', '--git-dir'], { cwd: repo.remoteUrl });
+    if (!inside.ok) {
+      return this.store.repos.setState(
+        repo.id,
+        'error',
+        `${repo.remoteUrl} is not a git repository any more.`,
+      );
+    }
+    /*
+     * A repository with no commits has no branch to cut a worktree from, and
+     * `git worktree add` fails with a message about an invalid reference that
+     * says nothing about the cause.
+     */
+    const head = await git(['rev-parse', '--verify', 'HEAD'], { cwd: repo.remoteUrl });
+    if (!head.ok) {
+      return this.store.repos.setState(
+        repo.id,
+        'error',
+        'That repository has no commits yet, so there is nothing to branch from.',
+      );
+    }
+    const branch = await git(['symbolic-ref', '--short', 'HEAD'], { cwd: repo.remoteUrl });
+    return this.store.repos.update(repo.id, {
+      state: 'ready',
+      error: null,
+      defaultBranch: branch.stdout.trim() || repo.defaultBranch || 'main',
+      lastFetchedAt: new Date().toISOString(),
+    });
+  }
+
   /** What the remote actually calls its default branch, falling back to what we were told. */
   private async detectDefaultBranch(repoId: Id, fallback: string): Promise<string> {
     const res = await git(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], {
@@ -325,7 +399,13 @@ export class RepoManager {
     if (existsSync(path)) return { path, branch };
 
     await mkdir(join(this.dirFor(repoId), 'wt'), { recursive: true });
-    const base = `origin/${repo.defaultBranch}`;
+    /*
+     * A clone branches from the REMOTE ref, so a worktree made an hour after
+     * the last fetch still starts from what origin had. A local folder has no
+     * remote -- that is the whole point of it -- so it branches from the
+     * user's own branch, which is also the thing they were last working on.
+     */
+    const base = repo.kind === 'local' ? repo.defaultBranch : `origin/${repo.defaultBranch}`;
     const res = await git(['worktree', 'add', '-b', branch, path, base], {
       cwd: this.gitDirFor(repoId),
       timeoutMs: CLONE_TIMEOUT_MS,

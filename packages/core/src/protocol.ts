@@ -403,6 +403,12 @@ export interface MethodParams {
    */
   'repo.add': {
     name: string;
+    /**
+     * `local` means `remoteUrl` is a folder on this machine that is already a
+     * git repository — nothing is cloned and no token applies. Defaults to
+     * `clone`, which is every caller that existed before folders did.
+     */
+    kind?: 'clone' | 'local';
     remoteUrl: string;
     defaultBranch?: string;
     token?: string;
@@ -419,6 +425,8 @@ export interface MethodParams {
    * find out what `git remote get-url origin` would have said.
    */
   'repo.detectLocal': { path: string };
+  /** Make a plain folder into a repository Lob Bot can work in. */
+  'repo.initFolder': { path: string; name?: string };
 
   'skill.list': Record<string, never>;
   /**
@@ -581,7 +589,28 @@ export interface MethodResults {
   'repo.add': Repo;
   'repo.refresh': Repo;
   'repo.remove': { ok: true };
-  'repo.detectLocal': { name: string; remoteUrl: string; defaultBranch: string };
+  /**
+   * What a chosen folder actually is.
+   *
+   * Three answers, not one, because "this is not a clone" was being reported
+   * as a failure when for two of the three it is simply a different starting
+   * point:
+   *
+   *   clone  a git repository with an https origin. Lob Bot clones it.
+   *   local  a git repository with no usable origin, or none at all. Lob Bot
+   *          works in it directly. Nothing to set up.
+   *   plain  not a git repository. Offer to make it one.
+   */
+  'repo.detectLocal': {
+    kind: 'clone' | 'local' | 'plain';
+    name: string;
+    /** The https origin for `clone`, the folder path otherwise. */
+    remoteUrl: string;
+    defaultBranch: string;
+    /** Set for `plain`: how many files are already in the folder. */
+    fileCount?: number;
+  };
+  'repo.initFolder': { name: string; remoteUrl: string; defaultBranch: string };
 
   'skill.list': Skill[];
   /** `replaced` distinguishes updating a skill you had from adding a new one. */

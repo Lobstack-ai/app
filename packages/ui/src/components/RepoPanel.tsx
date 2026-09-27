@@ -234,6 +234,11 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
   const [busy, setBusy] = useState(false);
   const [detecting, setDetecting] = useState(false);
   const [detectError, setDetectError] = useState<string | null>(null);
+  /* A folder that could become a repository, waiting on a yes. */
+  const [offer, setOffer] = useState<{ path: string; name: string; fileCount: number } | null>(null);
+  /* True when the chosen folder is a repository on this machine rather than
+     something to clone: no URL to show, no token to ask for. */
+  const [local, setLocal] = useState(false);
   // Set once a folder has been read successfully, so the form can say what it
   // found instead of asking for a token nobody needs for a repo already
   // cloned with its credential already configured.
@@ -246,6 +251,8 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
     setToken('');
     setFromFolder(false);
     setDetectError(null);
+    setOffer(null);
+    setLocal(false);
   }
 
   function submit(e: React.FormEvent): void {
@@ -255,7 +262,14 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
     if (!n || !u) return;
     setBusy(true);
     void actions
-      .addRepo({ name: n, remoteUrl: u, ...(token.trim() ? { token: token.trim() } : {}) })
+      .addRepo({
+        name: n,
+        remoteUrl: u,
+        ...(local ? { kind: 'local' as const } : {}),
+        /* A folder on this machine is never fetched, so a token would be a
+           credential stored for nothing. */
+        ...(!local && token.trim() ? { token: token.trim() } : {}),
+      })
       .then((repo) => {
         setBusy(false);
         if (!repo) return;
@@ -282,14 +296,54 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
     if (!path) return;
     setDetecting(true);
     setDetectError(null);
+    setOffer(null);
     const detected = await actions.detectLocalRepo(path);
     setDetecting(false);
     if (!detected.ok) {
       setDetectError(detected.message);
       return;
     }
+
+    /*
+     * A folder that is not a repository is not an error any more.
+     *
+     * It used to be: "has no origin remote git can read. It needs to be a
+     * clone of a repository that has one, not a fresh or bare working tree."
+     * A true sentence, in red, telling somebody their new project was the
+     * wrong shape. The requirement was ours, not theirs -- and `git init` is
+     * a thing we can offer rather than a thing they should have known.
+     *
+     * Offered, never done silently. It writes a `.git` into a directory they
+     * own, and a side effect they did not ask for is a side effect they find
+     * later with no idea where it came from.
+     */
+    if (detected.kind === 'plain') {
+      setOffer({ path, name: detected.name, fileCount: detected.fileCount ?? 0 });
+      return;
+    }
+
     setName(detected.name);
     setUrl(detected.remoteUrl);
+    setLocal(detected.kind === 'local');
+    setFromFolder(true);
+    setOpen(true);
+  }
+
+  /** Accepted the offer: initialise the folder, then carry on as normal. */
+  async function setUpFolder(): Promise<void> {
+    if (!offer) return;
+    setDetecting(true);
+    const out = await actions.initRepoFolder(offer.path);
+    setDetecting(false);
+    if (!out.ok) {
+      setOffer(null);
+      setDetectError(out.message);
+      return;
+    }
+    setOffer(null);
+    setName(out.name);
+    setUrl(out.remoteUrl);
+    setLocal(true);
     setFromFolder(true);
     setOpen(true);
   }
@@ -324,11 +378,52 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
           </button>
         </div>
         <p className="repo-add__lede">
+          {/* This used to say "pick a folder you have already cloned", which
+              was the sentence that made a new project look unsupported. Any
+              folder works now; one that is not a repository gets offered a
+              setup rather than a refusal. */}
           {desktop
-            ? 'Pick a folder you have already cloned and its address is read from the folder itself. Lob Bot keeps its own checkout either way, so your working copy is never touched.'
+            ? 'Pick any folder — a clone, or a project that is not in git yet. Lob Bot works on a branch of its own per conversation, so your working copy is never touched.'
             : 'Paste the HTTPS address of a repository. Lob Bot clones a checkout of its own, so nothing you already have on disk is touched.'}
         </p>
         {detectError ? <p className="repo-add__error">{detectError}</p> : null}
+
+        {/*
+          * The offer. Where a refusal used to be.
+          *
+          * It says what it will do, in the folder's own name, before doing
+          * it -- `git init` in a directory somebody owns is a side effect,
+          * and one they should be able to see coming.
+          */}
+        {offer ? (
+          <div className="repo-offer">
+            <p className="repo-offer__what">
+              <strong>{offer.name}</strong> is not a git repository yet.
+              {offer.fileCount > 0
+                ? ` Lob Bot can set it up, keeping the ${offer.fileCount} ${
+                    offer.fileCount === 1 ? 'file' : 'files'
+                  } already in it.`
+                : ' Lob Bot can set it up so a bot has somewhere to build.'}
+            </p>
+            <p className="repo-offer__how">
+              This runs <code>git init</code> and makes one commit in that folder. Your work then
+              lives on a branch per conversation, which you can read and merge yourself.
+            </p>
+            <div className="repo-offer__actions">
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={() => void setUpFolder()}
+                disabled={detecting}
+              >
+                {detecting ? <Spinner /> : null} Set it up
+              </button>
+              <button type="button" className="btn" onClick={() => setOffer(null)}>
+                Not now
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -336,9 +431,11 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
   return (
     <form className="repo-add__form" onSubmit={submit}>
       <p className="repo-add__lede">
-        {fromFolder
-          ? 'Read from the folder you picked. Check it over, then add it.'
-          : 'Lob Bot clones its own checkout of this repository.'}
+        {local
+          ? 'A folder on this machine. Nothing is cloned — each conversation gets its own branch in it, and your working copy stays as it is.'
+          : fromFolder
+            ? 'Read from the folder you picked. Check it over, then add it.'
+            : 'Lob Bot clones its own checkout of this repository.'}
       </p>
 
       <label className="field" htmlFor="repo-name">
@@ -355,21 +452,30 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
       </label>
 
       <label className="field" htmlFor="repo-url">
-        <span className="field__label">HTTPS address</span>
+        <span className="field__label">{local ? 'Folder' : 'HTTPS address'}</span>
         <input
           id="repo-url"
           className="input"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://github.com/you/your-repo.git"
+          placeholder={local ? '' : 'https://github.com/you/your-repo.git'}
+          /* The path came from a native folder picker. Letting somebody
+             retype it can only turn a working path into a broken one. */
+          readOnly={local}
         />
         <span className="field__hint">
-          {fromFolder
-            ? 'Read from the folder’s own origin remote. Change it if that is the wrong one.'
-            : 'Must be https. An ssh address would sit waiting for a passphrase nobody can type.'}
+          {local
+            ? 'The folder you picked. Bots work on a branch in it, never in your checkout.'
+            : fromFolder
+              ? 'Read from the folder’s own origin remote. Change it if that is the wrong one.'
+              : 'Must be https. An ssh address would sit waiting for a passphrase nobody can type.'}
         </span>
       </label>
 
+      {/* Nothing is fetched over the network for a folder on this machine, so
+          a token would be a credential stored for no reason. The server
+          refuses one rather than ignoring it; this is why it never asks. */}
+      {local ? null : (
       <label className="field" htmlFor="repo-token">
         <span className="field__label">
           Access token <span className="field__optional">optional</span>
@@ -395,6 +501,7 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
           access you want a bot to have.
         </span>
       </label>
+      )}
 
       <div className="repo-add__foot">
         <button type="button" className="btn" onClick={reset}>

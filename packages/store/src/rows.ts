@@ -799,6 +799,7 @@ export interface RepoRow {
   id: string;
   workspace_id: string;
   name: string;
+  kind: string;
   remote_url: string;
   default_branch: string;
   credential_key: string | null;
@@ -814,6 +815,7 @@ export function toRepo(r: RepoRow): Repo {
     id: str(r.id),
     workspaceId: str(r.workspace_id),
     name: str(r.name),
+    kind: oneOf<RepoKind>(r.kind, REPO_KINDS, 'clone'),
     remoteUrl: str(r.remote_url),
     defaultBranch: str(r.default_branch) || 'main',
     credentialKey: r.credential_key ? str(r.credential_key) : null,
@@ -830,6 +832,7 @@ export function fromRepo(r: Repo): RepoRow {
     id: r.id,
     workspace_id: r.workspaceId,
     name: r.name,
+    kind: r.kind,
     remote_url: r.remoteUrl,
     default_branch: r.defaultBranch,
     credential_key: r.credentialKey,
@@ -842,6 +845,8 @@ export function fromRepo(r: Repo): RepoRow {
 }
 
 const REPO_STATES = ['pending', 'cloning', 'ready', 'error'] as const;
+const REPO_KINDS = ['clone', 'local'] as const;
+type RepoKind = (typeof REPO_KINDS)[number];
 
 export function toSkill(r: SkillRow): Skill {
   return {

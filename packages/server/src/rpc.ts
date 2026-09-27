@@ -19,6 +19,8 @@ import {
   renderSkillFile,
   slugify,
 } from '@harness/core';
+import { existsSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import type { Store } from '@harness/store';
 import type { InboundAttachment } from '@harness/core';
 import {
@@ -697,6 +699,48 @@ export const handlers: HandlerMap = {
       throw new ProtocolError(ErrorCodes.CONFLICT, `There is already a repository called "${name}".`);
     }
 
+    /*
+     * A folder on this machine takes a different door.
+     *
+     * Everything below this block is about a URL: parsing it, refusing ssh,
+     * keeping a credential out of it. None of that means anything for a path,
+     * and running a path through `new URL()` produces "is not a URL" for a
+     * folder the person just picked in a native dialog.
+     */
+    if (p.kind === 'local') {
+      const path = p.remoteUrl.trim();
+      if (!existsSync(path)) {
+        throw new ProtocolError(ErrorCodes.BAD_REQUEST, `There is no folder at "${path}".`);
+      }
+      if (p.token) {
+        /* Refused rather than ignored. A token silently dropped is a token
+           the person believes is stored. */
+        throw new ProtocolError(
+          ErrorCodes.BAD_REQUEST,
+          'A folder on this machine needs no token — nothing is fetched over the network.',
+        );
+      }
+      const local = deps.store.repos.create({
+        name,
+        kind: 'local',
+        remoteUrl: path,
+        defaultBranch: p.defaultBranch?.trim() || 'main',
+        credentialKey: null,
+      });
+      void deps.repos
+        .clone(local.id)
+        .then((done) => deps.bus.emit('repo.updated', { repo: done }))
+        .catch((err: unknown) => {
+          const failed = deps.store.repos.setState(
+            local.id,
+            'error',
+            err instanceof Error ? err.message : String(err),
+          );
+          deps.bus.emit('repo.updated', { repo: failed });
+        });
+      return local;
+    }
+
     // https only, and checked here rather than at the clone: an ssh url fails
     // by hanging on a passphrase prompt, which is the worst way to find out.
     let url: URL;
@@ -810,31 +854,124 @@ export const handlers: HandlerMap = {
      * The repository's own answer does not vary by machine, so that is the one
      * both the check and the stored value use.
      */
-    const remote = await git(['config', '--get', 'remote.origin.url'], { cwd: path });
-    if (!remote.ok) {
-      throw new ProtocolError(
-        ErrorCodes.BAD_REQUEST,
-        `"${path}" has no "origin" remote git can read. It needs to be a clone of a repository ` +
-          'that has one, not a fresh or bare working tree.',
-      );
-    }
-    const remoteUrl = remote.stdout.trim();
-    if (!/^https:\/\//.test(remoteUrl)) {
-      throw new ProtocolError(
-        ErrorCodes.BAD_REQUEST,
-        `"${remoteUrl}" is not an https remote. Only https remotes can be cloned here — see ` +
-          '"Add a repository" for why.',
-      );
+    const name = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || 'repo';
+    const branch = await git(['symbolic-ref', '--short', 'HEAD'], { cwd: path });
+
+    /*
+     * THREE ANSWERS, NOT A REFUSAL.
+     *
+     * This used to throw: "has no origin remote git can read. It needs to be
+     * a clone of a repository that has one, not a fresh or bare working
+     * tree." Every word of that was true and it was still the wrong reply,
+     * because a folder with no origin is not a mistake -- it is a new
+     * project, or work that has never been pushed anywhere, and both are
+     * ordinary things to want a bot to work on. The requirement came from an
+     * implementation detail (Lob Bot clones what you give it) leaking out as
+     * a rule about what you are allowed to own.
+     */
+    const isRepo = await git(['rev-parse', '--git-dir'], { cwd: path });
+    if (!isRepo.ok) {
+      /* Counted, not listed: the UI says "12 files already in it" so somebody
+         can tell an empty folder from one with a project in it before they
+         agree to `git init`. Shallow, because a node_modules deep-walk on a
+         settings screen is a freeze. */
+      let fileCount = 0;
+      try {
+        fileCount = (await readdir(path)).filter((f) => !f.startsWith('.')).length;
+      } catch {
+        /* Unreadable is not fatal here; the count is a courtesy. */
+      }
+      return { kind: 'plain', name, remoteUrl: path, defaultBranch: 'main', fileCount };
     }
 
-    const branch = await git(['symbolic-ref', '--short', 'HEAD'], { cwd: path });
-    const name = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || 'repo';
+    const remote = await git(['config', '--get', 'remote.origin.url'], { cwd: path });
+    const remoteUrl = remote.ok ? remote.stdout.trim() : '';
+
+    /*
+     * An ssh or git:// origin lands here too, as `local`, which is a better
+     * outcome than the old refusal: Lob Bot cannot clone it (no agent, no key
+     * on disk) but it can work in the repository that is already on the disk
+     * in front of it.
+     */
+    if (!/^https:\/\//.test(remoteUrl)) {
+      return {
+        kind: 'local',
+        name,
+        remoteUrl: path,
+        defaultBranch: branch.ok ? branch.stdout.trim() : 'main',
+      };
+    }
 
     return {
+      kind: 'clone',
       name,
       remoteUrl,
       defaultBranch: branch.ok ? branch.stdout.trim() : 'main',
     };
+  },
+
+  /**
+   * Turn a plain folder into something a bot can work in.
+   *
+   * `git init` plus one commit, and nothing else. The commit is not
+   * ceremony: a repository with no commits has no branch, and a worktree
+   * cannot be cut from a branch that does not exist -- so without it the
+   * folder would be accepted here and fail later with a message about an
+   * invalid reference.
+   *
+   * Identity is passed per-command rather than written into the repository's
+   * config. Setting `user.email` in somebody's project is a side effect they
+   * did not ask for and would find later with no idea where it came from.
+   */
+  'repo.initFolder': async (p, deps) => {
+    const path = (p.path ?? '').trim();
+    if (!path) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'No folder was chosen.');
+    if (!existsSync(path)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, `There is no folder at "${path}".`);
+    }
+
+    const already = await git(['rev-parse', '--git-dir'], { cwd: path });
+    if (!already.ok) {
+      const init = await git(['init', '-b', 'main'], { cwd: path });
+      if (!init.ok) {
+        throw new ProtocolError(
+          ErrorCodes.BAD_REQUEST,
+          `Could not make "${path}" a git repository: ${init.stderr.trim()}`,
+        );
+      }
+    }
+
+    const head = await git(['rev-parse', '--verify', 'HEAD'], { cwd: path });
+    if (!head.ok) {
+      await git(['add', '-A'], { cwd: path });
+      const commit = await git(
+        [
+          '-c',
+          'user.name=Lob Bot',
+          '-c',
+          'user.email=lob-bot@localhost',
+          'commit',
+          /* `--allow-empty`, because an empty folder is a perfectly good place
+             to start a project and refusing it would send somebody off to
+             create a placeholder file before they were allowed to begin. */
+          '--allow-empty',
+          '-m',
+          'Start of history',
+        ],
+        { cwd: path },
+      );
+      if (!commit.ok) {
+        throw new ProtocolError(
+          ErrorCodes.BAD_REQUEST,
+          `Could not make the first commit in "${path}": ${commit.stderr.trim()}`,
+        );
+      }
+    }
+
+    const branch = await git(['symbolic-ref', '--short', 'HEAD'], { cwd: path });
+    const name = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || 'repo';
+    void deps;
+    return { name, remoteUrl: path, defaultBranch: branch.stdout.trim() || 'main' };
   },
 
   'skill.list': (_p, deps) => deps.store.skills.list(),

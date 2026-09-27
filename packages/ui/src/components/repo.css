@@ -352,3 +352,43 @@ button.repo__choose:disabled {
     max-width: 8rem;
   }
 }
+
+/* ── The offer to set a folder up ─────────────────────────────────────
+ *
+ * Where a red refusal used to be. A folder that is not a repository is not a
+ * mistake -- it is a new project -- so this reads as a next step rather than
+ * as a rejection, and says what it will write before it writes it.
+ */
+.repo-offer {
+  display: grid;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+  padding: var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+}
+
+.repo-offer__what {
+  margin: 0;
+  font-size: var(--t-ui);
+  color: var(--text);
+}
+
+.repo-offer__how {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  color: var(--text-faint);
+  max-width: var(--measure);
+}
+
+.repo-offer__how code {
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+}
+
+.repo-offer__actions {
+  display: flex;
+  gap: var(--s-2);
+  margin-top: var(--s-1);
+}

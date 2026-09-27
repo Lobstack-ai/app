@@ -20,9 +20,9 @@ export function makeRepoRepo(db: Database, workspaceId: string): RepoRepo {
   const selectOne = db.prepare('SELECT * FROM repo WHERE id = ?');
   const selectByName = db.prepare('SELECT * FROM repo WHERE workspace_id = ? AND name = ?');
   const insert = db.prepare(
-    `INSERT INTO repo (id, workspace_id, name, remote_url, default_branch, credential_key,
+    `INSERT INTO repo (id, workspace_id, name, kind, remote_url, default_branch, credential_key,
                        state, error, last_fetched_at, created_at, updated_at)
-     VALUES (@id, @workspace_id, @name, @remote_url, @default_branch, @credential_key,
+     VALUES (@id, @workspace_id, @name, @kind, @remote_url, @default_branch, @credential_key,
              @state, @error, @last_fetched_at, @created_at, @updated_at)`,
   );
   const updateStmt = db.prepare(
@@ -52,6 +52,8 @@ export function makeRepoRepo(db: Database, workspaceId: string): RepoRepo {
         id: newId('repo'),
         workspaceId,
         name: input.name,
+        /* Defaults to the only kind that existed before folders did. */
+        kind: input.kind ?? 'clone',
         remoteUrl: input.remoteUrl,
         defaultBranch: input.defaultBranch || 'main',
         credentialKey: input.credentialKey ?? null,

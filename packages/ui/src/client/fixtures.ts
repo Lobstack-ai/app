@@ -1510,6 +1510,7 @@ const repos: Repo[] = [
     id: 'repo_gateway',
     workspaceId: 'ws_demo',
     name: 'api-gateway',
+    kind: 'clone',
     remoteUrl: 'https://github.com/northwind/api-gateway.git',
     defaultBranch: 'main',
     credentialKey: null,
@@ -2078,12 +2079,13 @@ export class FixtureTransport implements Transport {
    * the fixtures window the only place the cloning state never appears -- and
    * that state is most of what the panel exists to show.
    */
-  #addRepo(name: string, remoteUrl: string, defaultBranch?: string): Repo {
+  #addRepo(name: string, remoteUrl: string, defaultBranch?: string, kind: Repo['kind'] = 'clone'): Repo {
     const now = new Date().toISOString();
     const repo: Repo = {
       id: `repo_${Math.random().toString(36).slice(2, 8)}`,
       workspaceId: 'ws_demo',
       name,
+      kind,
       remoteUrl,
       defaultBranch: defaultBranch ?? 'main',
       credentialKey: null,
