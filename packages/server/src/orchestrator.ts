@@ -1175,12 +1175,22 @@ export class Orchestrator {
       messageDepth: active.messageDepth,
       /* The same directory the engine is told is "here". */
       workingDir: workspaceDir,
-      publishArtifact: (file) =>
-        this.publishArtifact({
-          runId: active.runId,
-          messageId: active.messageId,
+      /*
+       * The run is looked up when the file is posted, not captured here.
+       *
+       * This session outlives the run that created it -- the next message in
+       * the thread reuses it -- so `active` is only the FIRST run. Captured,
+       * every later run's files were filed under the first run's bubble and
+       * counted against its cap.
+       */
+      publishArtifact: (file) => {
+        const current = this.currentRunFor(sessionKey(thread.id, bot.id)) ?? active;
+        return this.publishArtifact({
+          runId: current.runId,
+          messageId: current.messageId,
           ...file,
-        }),
+        });
+      },
       noteAskedHuman: (question: string) => {
         active.askedHuman = question;
       },

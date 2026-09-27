@@ -1136,6 +1136,57 @@ describe('protocol errors', () => {
   });
 });
 
+describe('artifacts', () => {
+  /** Send, approve whatever the run asks for, and wait for it to end. */
+  async function sendAndApprove(threadId: Id, body: string): Promise<Id> {
+    const { runId } = await h.call<{ runId: Id }>('message.send', { threadId, body });
+    for (;;) {
+      const run = h.store.runs.require(runId);
+      if (run.status === 'done' || run.status === 'failed' || run.status === 'cancelled') break;
+      const pending = h.store.approvals.listPending().filter((a) => a.runId === runId);
+      for (const a of pending) {
+        await h.call('approval.decide', { approvalId: a.id, decision: 'approve_once' });
+      }
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    return runId;
+  }
+
+  it('a run that posts a file surfaces it in the thread, under that run', async () => {
+    const { threadId } = await openThread('Research');
+    const runId = await sendAndApprove(
+      threadId,
+      'use:post_file {"filename":"notes.txt","content":"hello"}',
+    );
+    const view = await h.call<{ artifacts: Array<{ runId: Id; messageId: Id | null; name: string; bytes: number }> }>(
+      'thread.get',
+      { threadId },
+    );
+    const run = h.store.runs.require(runId);
+    expect(view.artifacts).toHaveLength(1);
+    expect(view.artifacts[0]).toMatchObject({ name: 'notes.txt', bytes: 5, runId });
+    expect(view.artifacts[0]!.messageId).toBe(run.messageId);
+    expect(eventsNamed('artifact.created')).toHaveLength(1);
+  });
+
+  /*
+   * A session outlives a run: the second message in a thread reuses the first
+   * run's session. The file a SECOND run posts has to land under the second
+   * run's bubble and count against the second run's cap -- not be filed under
+   * whichever run happened to create the session.
+   */
+  it('a later run in the same thread files its artifact under itself', async () => {
+    const { threadId } = await openThread('Research');
+    const first = await sendAndApprove(threadId, 'use:post_file {"filename":"a.txt","content":"one"}');
+    const second = await sendAndApprove(threadId, 'use:post_file {"filename":"b.txt","content":"two"}');
+
+    const b = h.store.artifacts.listByRun(second);
+    expect(b.map((x) => x.name)).toEqual(['b.txt']);
+    expect(b[0]!.messageId).toBe(h.store.runs.require(second).messageId);
+    expect(h.store.artifacts.listByRun(first).map((x) => x.name)).toEqual(['a.txt']);
+  });
+});
+
 describe('per-bot model', () => {
   /*
    * The model a bot is set to is the model the engine is asked for. Asserted at
