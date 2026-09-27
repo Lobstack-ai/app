@@ -168,6 +168,24 @@ no reason to accept the downgrade.
 and every installed copy stops accepting updates permanently; there is no
 recovery, only a new installer that everybody has to download by hand.
 
+## Code signing
+
+Operating-system signing: what makes SmartScreen and Gatekeeper accept an
+installer. Separate from the update signing above, which the app itself checks.
+
+### What happens while there are no certificates
+
+Nothing breaks, and nothing pretends. Every signing step is skipped when its
+secret is absent; `scripts/configure-signing.mjs` records the result as
+`VITE_CODE_SIGNED`, and the app built from that run says **"This build is not
+code-signed — see why"** under Settings → Updates, with the reason in plain
+words. `verify-release.mjs` prints the same fact on the run. The OS warning is
+never the only signal a person gets.
+
+Turning signing on is adding secrets. No file changes: the script writes
+the Windows signing config into `tauri.conf.json` on the runner, the same way
+`configure-updater.mjs` writes the update channel.
+
 ### Windows — SmartScreen
 
 Unsigned, SmartScreen shows "Windows protected your PC" and hides the run
@@ -177,14 +195,30 @@ button behind *More info*. Most people stop there.
   certificate accrues reputation, which takes downloads and time.
 - **EV certificate** — more expensive, no reputation period.
 
+**Identity validation.** The certificate authority validates the
+*organisation* before issuing: a registered legal entity (articles of
+incorporation or a government business registry entry), a verifiable physical
+address and phone number (a D-U-N-S number or equivalent listing is the usual
+way), and a callback to an officer of the company. EV adds stricter checks on
+the requester's authority. Budget one to three weeks; it blocks nothing else,
+so start it first.
+
 Both now require the private key on a hardware token or in a cloud HSM, which
 is why this is CI plumbing rather than a local build step. Issuers include
-DigiCert, Sectigo and SSL.com; validation of your identity is the slow part.
+DigiCert, Sectigo and SSL.com; Microsoft's Trusted Signing is a cloud-only
+alternative. Set **one** of the two options:
 
 | Secret | Value |
 | --- | --- |
-| `WINDOWS_CERTIFICATE` | the `.pfx`, base64-encoded |
+| `WINDOWS_SIGN_COMMAND` | **Cloud HSM / token (recommended).** A command Tauri runs once per file, with `%1` as the path — e.g. the issuer's signing CLI. Written to `bundle.windows.signCommand`. |
+| `WINDOWS_CERTIFICATE` | **Exportable certificate.** The `.pfx`, base64-encoded. Imported into the runner's user certificate store; its thumbprint is written to `bundle.windows.certificateThumbprint`. |
 | `WINDOWS_CERTIFICATE_PASSWORD` | its password |
+| `WINDOWS_TIMESTAMP_URL` | optional; default `http://timestamp.digicert.com`. A signature without a timestamp dies with the certificate. |
+
+Tauri v2 signs Windows builds **only** from those two `bundle.windows` fields.
+An earlier version of the workflow exported a certificate path in an
+environment variable, which Tauri v2 does not read — `verify.mjs --phase=shell`
+now checks the workflow does not regress to that.
 
 ### macOS — not a warning, a refusal
 
@@ -193,20 +227,34 @@ current macOS. It says the app is damaged and offers to move it to the bin.
 There is no *More info*. As far as the user is concerned you shipped a broken
 file.
 
-You need an Apple Developer account ($99/year), a **Developer ID Application**
-certificate, and notarization — Apple has to see the build, not just your
-signature on it.
+You need an Apple Developer Program membership ($99/year) **as an
+organisation** — which needs a D-U-N-S number for the legal entity and takes a
+few days to a couple of weeks for Apple to verify — a **Developer ID
+Application** certificate, and notarization: Apple has to see the build, not
+just your signature on it.
 
 | Secret | Value |
 | --- | --- |
 | `APPLE_CERTIFICATE` | the Developer ID `.p12`, base64-encoded |
 | `APPLE_CERTIFICATE_PASSWORD` | its password |
 | `APPLE_SIGNING_IDENTITY` | e.g. `Developer ID Application: Your Name (TEAMID)` |
-| `APPLE_ID` | the Apple ID that owns the account |
-| `APPLE_PASSWORD` | an **app-specific password**, not your Apple ID password |
-| `APPLE_TEAM_ID` | ten characters, from the developer portal |
 
-Tauri notarizes automatically once all four of the bottom rows are set.
+And notarization credentials, one of:
+
+| Option | Secrets |
+| --- | --- |
+| App Store Connect API key (recommended: not tied to a person) | `APPLE_API_KEY` (key id), `APPLE_API_ISSUER` (issuer id), `APPLE_API_KEY_P8` (the `.p8`, base64-encoded) |
+| Apple ID | `APPLE_ID`, `APPLE_PASSWORD` (an **app-specific password**, not the account password), `APPLE_TEAM_ID` |
+
+Tauri signs from the identity and notarizes when either set of notarization
+credentials is present. Signed without notarization is reported — by
+`configure-signing.mjs`, `verify-release.mjs` and the app — as *not* signed,
+because Gatekeeper treats it the same way.
+
+### Linux
+
+AppImage and `.deb` are not code-signed by this pipeline, and no desktop Linux
+refuses to run them for it; the app shows no notice there.
 
 ---
 

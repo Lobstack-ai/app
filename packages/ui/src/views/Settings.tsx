@@ -5,6 +5,7 @@ import { Check, Refresh, Spinner } from '../components/Icon.js';
 import { ProviderPanel } from '../components/ProviderPanel.js';
 import { Collapsible } from '../components/Collapsible.js';
 import {
+  codeSigning,
   runUpdate,
   updateChannel,
   type UpdateChannel,
@@ -97,6 +98,35 @@ function useSaveOnBlur(
 /* ------------------------------------------------------------------ */
 
 /**
+ * The build says it is unsigned, before the operating system does.
+ *
+ * SmartScreen's "Windows protected your PC" and Gatekeeper's "cannot be
+ * opened" read as verdicts on the app. They are verdicts on the absence of a
+ * certificate, and saying that here, in words, is the difference between a
+ * person who understands the warning and one who learns to click through all
+ * of them.
+ */
+export function UnsignedNotice({ signing = codeSigning() }: { signing?: ReturnType<typeof codeSigning> }): JSX.Element | null {
+  if (signing !== 'unsigned') return null;
+  return (
+    <details className="hint unsigned">
+      <summary>This build is not code-signed — see why</summary>
+      <p>
+        Windows SmartScreen warns when you install it (More info, then Run anyway), and macOS will
+        not open a downloaded copy until you right-click it and choose Open. That is what any
+        installer without a publisher certificate gets.
+      </p>
+      <p>
+        A certificate is issued to the publisher after the certificate authority, or Apple, has
+        checked who they are. That has not been done yet, so builds are unsigned. Signing proves
+        who published a file and that it has not been altered since; it says nothing about what
+        the app does. The release pipeline starts signing the moment the certificates exist.
+      </p>
+    </details>
+  );
+}
+
+/**
  * Updates.
  *
  * Absent in a browser tab, where there is no app to replace. Present in the
@@ -139,6 +169,7 @@ function UpdateSection(): JSX.Element | null {
       {state0.daemonVersion ? (
         <p className="hint hint--strong">You are on {state0.daemonVersion}.</p>
       ) : null}
+      <UnsignedNotice />
       <div className="gate__actions">
         <button
           type="button"

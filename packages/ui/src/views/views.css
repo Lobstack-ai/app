@@ -1926,3 +1926,15 @@
     grid-column: 1 / -1;
   }
 }
+
+/* "This build is not code-signed — see why". The summary is the sentence;
+   the reason is one click away and never hidden behind an icon. */
+.unsigned summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.unsigned p {
+  margin: var(--s-2) 0 0;
+  max-width: var(--measure);
+}
