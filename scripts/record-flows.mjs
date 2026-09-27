@@ -431,6 +431,15 @@ async function flowBot() {
   await page.getByRole('button', { name: /^Edit$/ }).first().click();
   await settle(700);
   await shot('profile', 'The profile opens on readiness: every gap, with the one button that fixes it.');
+  const model = page.locator('#bot-model .sel').first();
+  await model.scrollIntoViewIfNeeded();
+  await model.click();
+  await settle(400);
+  await shot('model-picker', 'A dropdown of our own: rounded, a tick on the choice, and a filter once the list is long.');
+  await page.keyboard.type('gpt');
+  await settle(300);
+  await shot('model-filter', 'Typing narrows the list; the arrows walk what is left.');
+  await page.keyboard.press('Escape');
 }
 
 async function flowRepository() {

@@ -42,7 +42,7 @@
 .sel.is-open {
   outline: none;
   border-color: var(--accent-key);
-  box-shadow: 0 0 0 2px var(--accent-quiet);
+  box-shadow: 0 0 0 3px var(--accent-quiet);
 }
 
 .sel:disabled {
@@ -66,12 +66,13 @@
    and it turns over so the open state is legible without reading the list. */
 .sel__caret {
   flex: none;
-  color: var(--text-faint);
+  margin-right: 2px;
+  color: var(--text-muted);
   transition: transform var(--dur) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .sel:hover .sel__caret {
-  color: var(--text-muted);
+  color: var(--text);
 }
 
 .sel.is-open .sel__caret {
@@ -99,8 +100,9 @@
 .sel__pop {
   position: fixed;
   z-index: 60;
-  padding: var(--s-1);
-  border-radius: var(--r-md);
+  /* 6px in from a 14px corner leaves 8 for the rows: concentric, not nested. */
+  padding: 6px;
+  border-radius: var(--r-lg);
   background: var(--surface-raised);
   box-shadow: var(--shadow-pop);
   /* Width is set inline: at least the trigger, at most what fits. `fit-content`
@@ -124,24 +126,61 @@
 @keyframes sel-in {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.985);
+    transform: translateY(-6px) scale(0.97);
   }
 }
 
 @keyframes sel-in-up {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.985);
+    transform: translateY(6px) scale(0.97);
   }
+}
+
+/* The filter box a long list gets, pinned while the rows scroll under it. */
+.sel__search {
+  position: sticky;
+  top: -6px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: -6px -6px 6px;
+  padding: 0 var(--s-3);
+  height: var(--h-md);
+  border-bottom: 1px solid var(--border-quiet);
+  background: var(--surface-raised);
+  color: var(--text-faint);
+}
+
+.sel__search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--t-ui);
+  outline: none;
+}
+
+.sel__search input::placeholder {
+  color: var(--text-faint);
+}
+
+.sel__none {
+  margin: 0;
+  padding: var(--s-3);
+  font-size: var(--t-sm);
+  color: var(--text-faint);
 }
 
 .sel__opt {
   display: flex;
   align-items: center;
-  gap: var(--s-2);
-  min-height: 32px;
-  padding: var(--s-1) var(--s-2);
-  border-radius: var(--r-sm);
+  gap: var(--s-3);
+  min-height: var(--h-md);
+  padding: 6px var(--s-3) 6px 10px;
+  border-radius: var(--r-md);
   color: var(--text);
   font-size: var(--t-ui);
   cursor: pointer;
@@ -155,15 +194,14 @@
  * bug every hand-rolled dropdown ships with.
  */
 .sel__opt.is-active {
-  background: var(--surface-hover);
+  background: var(--surface-active);
 }
 
-.sel__opt.is-on {
-  color: var(--accent-key);
-}
-
-.sel__opt.is-on.is-active {
-  background: var(--accent-quiet);
+/* The chosen row is told by its tick and its weight, not by recolouring the
+   text: the accent is ink and paper here, and "the one that's brighter" is
+   not a distinction anyone can read at a glance. */
+.sel__opt.is-on .sel__opt-label {
+  font-weight: var(--w-semi);
 }
 
 .sel__opt.is-off {
@@ -215,8 +253,9 @@
   display: flex;
   align-items: stretch;
   width: 100%;
+  min-height: var(--h-md);
   border: 1px solid var(--border);
-  border-radius: var(--r-md);
+  border-radius: var(--r-control);
   background: var(--surface-sunken);
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
@@ -233,7 +272,7 @@
 .num-field__input {
   flex: 1;
   min-width: 0;
-  padding: var(--s-3) 0 var(--s-3) var(--s-4);
+  padding: var(--s-2) 0 var(--s-2) var(--s-3);
   border: none;
   background: none;
   color: var(--text);
@@ -352,8 +391,9 @@
   display: flex;
   align-items: stretch;
   width: 100%;
+  min-height: var(--h-md);
   border: 1px solid var(--border);
-  border-radius: var(--r-md);
+  border-radius: var(--r-control);
   background: var(--surface-sunken);
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
@@ -370,7 +410,7 @@
 .time-field__input {
   flex: 1;
   min-width: 0;
-  padding: var(--s-3) 0 var(--s-3) var(--s-4);
+  padding: var(--s-2) 0 var(--s-2) var(--s-3);
   border: none;
   background: none;
   color: var(--text);

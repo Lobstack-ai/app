@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { typeahead, type TypeaheadState } from '../lib/typeahead.js';
-import { Check, ChevronDown } from './Icon.js';
+import { Check, ChevronDown, Search } from './Icon.js';
 import './select.css';
 
 /**
@@ -78,6 +78,8 @@ interface Anchor {
 
 const GAP = 6;
 const MIN_ROOM = 168;
+/** More options than this and the list gets a filter box. */
+const SEARCH_AFTER = 8;
 /** Room a popup is allowed to claim beyond its trigger before it wraps. */
 const MAX_WIDTH = 400;
 /** Keep this much clear of the window edge. */
@@ -105,7 +107,30 @@ export function Select<T extends string | number>({
 
   const trigger = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const typed = useRef<TypeaheadState>({ buffer: '', at: 0 });
+
+  /*
+   * A long list gets a filter box.
+   *
+   * Typeahead is right for eight weekdays and wrong for forty models, where
+   * the name you want starts with the same six letters as nine others. Past
+   * `SEARCH_AFTER` options, what you type goes into a box at the top of the
+   * list and narrows it; the arrows walk what is left.
+   */
+  const searchable = options.length > SEARCH_AFTER;
+  const [query, setQuery] = useState('');
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const all = options.map((_, i) => i);
+    if (!q) return all;
+    return all.filter((i) => {
+      const o = options[i]!;
+      return `${o.label} ${o.note ?? ''}`.toLowerCase().includes(q);
+    });
+  }, [options, query]);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
 
   const selectedIndex = useMemo(
     () => options.findIndex((o) => o.value === value),
@@ -172,6 +197,7 @@ export function Select<T extends string | number>({
 
   const openList = useCallback((): void => {
     if (disabled) return;
+    setQuery('');
     setActive(selectedIndex >= 0 ? selectedIndex : 0);
     setOpen(true);
   }, [disabled, selectedIndex]);
@@ -205,8 +231,17 @@ export function Select<T extends string | number>({
   // The popup takes focus so it can own the keyboard while it is up; closing
   // hands focus back to the trigger, so tabbing never lands somewhere strange.
   useEffect(() => {
-    if (open) pop.current?.focus();
-  }, [open]);
+    if (!open) return;
+    if (searchable) search.current?.focus();
+    else pop.current?.focus();
+  }, [open, searchable]);
+
+  // A narrower list keeps the highlight on something that is still in it.
+  useEffect(() => {
+    if (!open || !query) return;
+    const first = visible.find((i) => !options[i]?.disabled);
+    if (first !== undefined) setActive(first);
+  }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the active row in view when the arrow keys walk past the fold.
   useEffect(() => {
@@ -223,11 +258,15 @@ export function Select<T extends string | number>({
   /** The next selectable row in a direction, skipping disabled ones. */
   const step = useCallback(
     (from: number, delta: number): number => {
-      const n = options.length;
+      // Over what is showing, which is every option unless a filter is typed.
+      const rows = visibleRef.current;
+      const n = rows.length;
       if (n === 0) return from;
-      let i = from;
+      let at = rows.indexOf(from);
+      if (at < 0) at = delta > 0 ? -1 : n;
       for (let hop = 0; hop < n; hop += 1) {
-        i = (i + delta + n) % n;
+        at = (at + delta + n) % n;
+        const i = rows[at]!;
         if (!options[i]?.disabled) return i;
       }
       return from;
@@ -237,7 +276,8 @@ export function Select<T extends string | number>({
 
   const edge = useCallback(
     (end: 'first' | 'last'): number => {
-      const order = end === 'first' ? options.map((_, i) => i) : options.map((_, i) => i).reverse();
+      const rows = visibleRef.current;
+      const order = end === 'first' ? rows : [...rows].reverse();
       return order.find((i) => !options[i]?.disabled) ?? 0;
     },
     [options],
@@ -294,6 +334,11 @@ export function Select<T extends string | number>({
 
     const onKey = (e: KeyboardEvent): void => {
       const printable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
+      // With a filter box, letters, spaces and Backspace are the box's; Home
+      // and End move its caret.
+      if (searchable && (printable || ['Backspace', 'Delete', 'Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(e.key))) {
+        return;
+      }
       const known =
         printable ||
         ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ', 'Escape', 'Tab'].includes(e.key);
@@ -321,7 +366,7 @@ export function Select<T extends string | number>({
           break;
         case 'Enter':
         case ' ':
-          commit(activeRef.current);
+          if (visibleRef.current.includes(activeRef.current)) commit(activeRef.current);
           break;
         case 'Escape':
           close();
@@ -336,7 +381,7 @@ export function Select<T extends string | number>({
 
     globalThis.addEventListener('keydown', onKey, true);
     return () => globalThis.removeEventListener('keydown', onKey, true);
-  }, [open, step, edge, commit, close, runTypeahead]);
+  }, [open, searchable, step, edge, commit, close, runTypeahead]);
 
   /* ---------------------------------------------------------------- */
 
@@ -359,7 +404,7 @@ export function Select<T extends string | number>({
         <span className={`sel__value${selected ? '' : ' sel__value--empty'}`}>
           {selected?.label ?? placeholder}
         </span>
-        <ChevronDown className="sel__caret" size={13} />
+        <ChevronDown className="sel__caret" size={14} />
       </button>
 
       {open && anchor
@@ -382,7 +427,26 @@ export function Select<T extends string | number>({
               aria-activedescendant={`${baseId}-opt-${active}`}
               aria-labelledby={baseId}
             >
-              {options.map((option, i) => (
+              {searchable ? (
+                <div className="sel__search">
+                  <Search size={13} />
+                  <input
+                    ref={search}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Filter…"
+                    aria-label="Filter the list"
+                    aria-controls={`${baseId}-list`}
+                    aria-activedescendant={`${baseId}-opt-${active}`}
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </div>
+              ) : null}
+              {searchable && visible.length === 0 ? <p className="sel__none">Nothing matches “{query}”.</p> : null}
+              {visible.map((i) => options[i]!).map((option, n) => {
+                const i = visible[n]!;
+                return (
                 <div
                   key={String(option.value)}
                   id={`${baseId}-opt-${i}`}
@@ -405,10 +469,11 @@ export function Select<T extends string | number>({
                     {option.note ? <span className="sel__opt-note">{option.note}</span> : null}
                   </span>
                   <span className="sel__tick">
-                    {option.value === value ? <Check size={13} /> : null}
+                    {option.value === value ? <Check size={14} /> : null}
                   </span>
                 </div>
-              ))}
+                );
+              })}
             </div>,
             document.body,
           )

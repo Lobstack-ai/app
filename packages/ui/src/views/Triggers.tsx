@@ -8,6 +8,7 @@ import { Check, Plus, Spinner, Trash } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import { BotSigil } from '../components/Sigil.js';
 import { Collapsible } from '../components/Collapsible.js';
+import { Select } from '../components/Select.js';
 import './views.css';
 
 /**
@@ -359,14 +360,12 @@ function New({ onDone }: { onDone: () => void }): JSX.Element {
 
       <label className="stack">
         <span className="label">What should wake it</span>
-        <select className="field" value={kind} onChange={(e) => setKind(e.currentTarget.value)}>
-          <option value="">Choose…</option>
-          {state.triggerCatalog.map((e) => (
-            <option key={e.kind} value={e.kind}>
-              {e.title}
-            </option>
-          ))}
-        </select>
+        <Select<string>
+          value={kind}
+          onChange={setKind}
+          placeholder="Choose…"
+          options={state.triggerCatalog.map((e) => ({ value: e.kind, label: e.title }))}
+        />
       </label>
       {entry ? <p className="hint">{entry.blurb}</p> : null}
 
@@ -374,17 +373,16 @@ function New({ onDone }: { onDone: () => void }): JSX.Element {
         <>
           <label className="stack">
             <span className="label">Which bot</span>
-            <select
-              className="field"
+            <Select<string>
               value={botId}
-              onChange={(e) => setBotId(e.currentTarget.value)}
-            >
-              {bots.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
+              onChange={setBotId}
+              options={bots.map((b) => ({
+                value: b.id,
+                label: b.name,
+                glyph: <BotSigil id={b.id} name={b.name} size={16} />,
+                ...(b.role ? { note: b.role } : {}),
+              }))}
+            />
           </label>
 
           <label className="stack">
