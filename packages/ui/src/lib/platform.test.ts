@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { runUpdate, updateChannel, type UpdateState } from './platform.js';
+import { probeDaemon, runUpdate, updateChannel, type UpdateState } from './platform.js';
 
 /**
  * The update affordance has exactly one job: never finish quietly.
@@ -195,3 +195,131 @@ describe('codeSigning', () => {
   });
 });
 
+
+/**
+ * Proving a daemon before it is saved.
+ *
+ * WHY THESE EXIST. The setting this feeds is "where does this app connect", and
+ * it takes effect at the next launch. So a value that is accepted and wrong
+ * fails detached from the change that caused it -- a person types an address,
+ * sees it saved, quits, and reopens to a window that will not connect, with
+ * nothing on screen tying the two events together. `probeDaemon` is the thing
+ * that stops that, which makes it worth pinning.
+ *
+ * THE TWO STEPS ARE THE POINT. A browser WebSocket cannot read the HTTP status
+ * of a failed handshake -- it gets an error event and nothing else -- so a
+ * one-step probe can only ever say "could not connect" and send somebody to
+ * check the wrong thing. The HTTP call separates "nothing is there" from "it
+ * refused your token", and these tests assert the MESSAGES, not just the
+ * booleans, because the message is the entire value of the split.
+ */
+describe('probeDaemon', () => {
+  class FakeSocket {
+    static mode: 'open' | 'error' = 'open';
+    static built: string[] = [];
+    onopen: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onclose: (() => void) | null = null;
+    closed = false;
+    constructor(url: string) {
+      FakeSocket.built.push(url);
+      globalThis.setTimeout(() => {
+        if (FakeSocket.mode === 'open') this.onopen?.();
+        else this.onerror?.();
+      }, 0);
+    }
+    close(): void {
+      this.closed = true;
+      this.onclose?.();
+    }
+  }
+
+  const healthy = (version = '0.5.0') =>
+    vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true, version }) }));
+
+  function stub(fetchImpl: unknown, mode: 'open' | 'error' = 'open'): void {
+    FakeSocket.mode = mode;
+    FakeSocket.built = [];
+    vi.stubGlobal('fetch', fetchImpl);
+    vi.stubGlobal('WebSocket', FakeSocket);
+  }
+
+  it('refuses an address that is not a websocket URL before touching the network', async () => {
+    const fetchSpy = healthy();
+    stub(fetchSpy);
+    const result = await probeDaemon('https://bots.example.com', 'tok');
+    expect(result.ok).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('refuses an empty token before touching the network', async () => {
+    const fetchSpy = healthy();
+    stub(fetchSpy);
+    const result = await probeDaemon('wss://bots.example.com', '   ');
+    expect(result.ok).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('derives the http base from the socket scheme, and asks /healthz', async () => {
+    const fetchSpy = healthy();
+    stub(fetchSpy);
+    await probeDaemon('wss://bots.example.com', 'tok');
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://bots.example.com/healthz',
+      expect.anything(),
+    );
+
+    const plain = healthy();
+    stub(plain);
+    await probeDaemon('ws://192.168.1.40:8787', 'tok');
+    expect(plain).toHaveBeenCalledWith('http://192.168.1.40:8787/healthz', expect.anything());
+  });
+
+  it('blames the ADDRESS when nothing answers, and does not mention the token', async () => {
+    stub(vi.fn(async () => { throw new Error('ECONNREFUSED'); }));
+    const result = await probeDaemon('wss://nope.example.com', 'tok');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain('Nothing answered');
+    /* The whole reason for step one. A token complaint here sends a person to
+       re-read a secret that was never the problem. */
+    expect(result.error.toLowerCase()).not.toContain('token');
+  });
+
+  it('blames the TOKEN when the daemon answers but the socket is refused', async () => {
+    stub(healthy(), 'error');
+    const result = await probeDaemon('wss://bots.example.com', 'wrong');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain('refused this token');
+  });
+
+  it('passes when the socket opens, and reports the version it found', async () => {
+    stub(healthy('0.6.1'));
+    const result = await probeDaemon('wss://bots.example.com', 'tok');
+    expect(result).toEqual({ ok: true, version: '0.6.1' });
+  });
+
+  it('puts the token on the socket URL, encoded, since a browser cannot send a header', async () => {
+    stub(healthy());
+    await probeDaemon('wss://bots.example.com', 'a/b+c=');
+    expect(FakeSocket.built).toHaveLength(1);
+    expect(FakeSocket.built[0]).toBe(
+      'wss://bots.example.com?token=a%2Fb%2Bc%3D',
+    );
+  });
+
+  it('keeps an existing query string instead of overwriting it', async () => {
+    stub(healthy());
+    await probeDaemon('wss://bots.example.com/?ws=1', 'tok');
+    expect(FakeSocket.built[0]).toBe('wss://bots.example.com/?ws=1&token=tok');
+  });
+
+  it('does not let a non-200 count as a daemon', async () => {
+    stub(vi.fn(async () => ({ ok: false, status: 502, json: async () => ({}) })));
+    const result = await probeDaemon('wss://proxy.example.com', 'tok');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain('502');
+  });
+});

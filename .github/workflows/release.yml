@@ -389,6 +389,125 @@ jobs:
           # storage pool with no quota of ours on it.
           retention-days: 7
 
+  # The container image, which is the only always-on deployment there is.
+  #
+  # WHY THIS EXISTS. The daemon has been able to run headless for months —
+  # `--host`, `--ui-dir`, `--public-url`, a token required off loopback, and a
+  # client that resolves whatever daemon serves it. CI has built and health-
+  # checked the image on every commit since 2026-09-26. Nothing ever published
+  # it, so the only way to get one was to clone the repo and `docker build`,
+  # which means the answer to "how do I keep my bots running with the laptop
+  # shut" was a build step. A routine that only fires while an app is open is
+  # the single largest gap between this and what it is compared to, and an
+  # unpublished image is that gap left open for the sake of one job.
+  #
+  # IN PARALLEL WITH `build`, AND `publish` WAITS FOR BOTH. Two orderings were
+  # wrong. Downstream of `build` adds twenty minutes of desktop compilation to
+  # an image that shares none of it. Independent of `publish` means a failed
+  # image build is a warning nobody reads while the release goes out without the
+  # thing half its story depends on — the exact shape the comment in `publish`
+  # calls a leak rather than a gate. So it runs alongside, and a failure here
+  # stops the release being published at all.
+  #
+  # The cost of that choice, stated rather than discovered: the push happens
+  # before `publish` runs, so a `publish` that fails leaves an image tagged for
+  # a release that is still a draft. That is visible, recoverable by deleting
+  # one tag, and strictly better than the reverse.
+  image:
+    name: Container image
+    needs: draft
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      # Narrower than the workflow's `contents: write`, and declared here rather
+      # than at the top so no other job gets the registry.
+      packages: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+
+      # The tag is `v0.5.1`; an image tag is `0.5.1`. And `latest` is only moved
+      # by a real release: the same `*-*` test `publish` uses to decide
+      # prerelease, because `ghcr.io/…:latest` pointing at an rc is the registry
+      # equivalent of offering a prerelease as an update.
+      - name: What this publishes
+        id: what
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          repo="ghcr.io/${GITHUB_REPOSITORY}"
+
+          # Built here, as a string, rather than with a `&& ... || ''` expression
+          # in the `tags:` list. That form emits an empty line when the condition
+          # is false, and a list of image tags with a blank in it is a thing to
+          # find out about from a release, not from a unit of this size.
+          tags="${repo}:${version}"$'\n'"harness-release:local"
+          case "$tag" in
+            *-*) echo "  $version — a prerelease, so :latest is left where it is" ;;
+            *)   tags="${repo}:latest"$'\n'"${tags}"
+                 echo "  $version — :latest will point here" ;;
+          esac
+
+          {
+            echo "tags<<TAGS_EOF"
+            echo "$tags"
+            echo "TAGS_EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "$tags" | sed 's/^/  /'
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # `load: true` as well as `push: true`, because the next step runs it.
+      # Publishing an image nobody started is how the production-prune bug
+      # shipped: it built perfectly and died on boot.
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          load: true
+          tags: ${{ steps.what.outputs.tags }}
+          cache-from: type=gha
+          # mode=min, not max — see the same note in ci.yml. `max` caches every
+          # intermediate layer of a multi-stage build with a full pnpm install
+          # and a Node runtime in it, which is how Actions storage reached 3.8GB
+          # against a 500MB allowance.
+          cache-to: type=gha,mode=min
+
+      # The same assertion ci.yml makes, repeated here on the image that is
+      # actually being shipped rather than on one built from the same Dockerfile.
+      # They are not the same claim: this one has a registry push between the
+      # build and the start.
+      - name: It starts and answers
+        shell: bash
+        run: |
+          docker run -d --name harness -p 8787:8787 \
+            -e HARNESS_TOKEN=release-check-not-a-secret \
+            -e HARNESS_ENGINE=mock \
+            harness-release:local
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8787/healthz >/dev/null 2>&1; then
+              echo "healthy after ${i}s"
+              curl -fsS http://127.0.0.1:8787/readyz
+              docker rm -f harness
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::the published image never became healthy"
+          docker logs harness
+          docker rm -f harness
+          exit 1
+
   # The release is already assembled by the time this runs — each build job
   # attached its own installers. This exists to say so, and to fail loudly if a
   # tag produced a release with nothing on it.
@@ -396,7 +515,7 @@ jobs:
   # It no longer downloads artifacts. That round trip was the whole problem: it
   # made the account's Actions storage quota a hard dependency of shipping.
   publish:
-    needs: build
+    needs: [build, image]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

@@ -234,10 +234,18 @@ permanently.
 uploaded, and a **draft** release so somebody installs one before the world
 can.
 
-Also still true from the README: **the container image has never been built.**
-The Dockerfile is written and the failure mode that would have broken it is
-fixed and verified against the dependency closure, but no Docker daemon was
-available in the sandbox to prove it. First `docker build` is the real test.
+**The container image builds, starts and answers on every commit** —
+`.github/workflows/ci.yml`, the `docker` job: it builds the image, runs it with
+the mock engine, and polls `/healthz` and `/readyz` for 45 seconds before
+passing. That claim used to read "has never been built", which stayed here long
+after the job landed and was quoted back as fact more than once. A release also
+builds and pushes the image to GHCR and starts the pushed copy, which is a
+second and different assertion: there is a registry round trip between that
+build and that start.
+
+What is still not proved anywhere: a real `0.4.11 → 0.5.0` upgrade walked by a
+person, and the container running for long enough to fire a routine nobody was
+watching.
 
 ---
 

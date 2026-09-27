@@ -550,9 +550,9 @@ Honestly, and in roughly the order you will hit it:
   to the first except by closing the second.
 - **Sessions are evicted on archive and shutdown, but not on idle.** A long-lived
   workspace with many active threads holds more MCP processes than it needs.
-- **The container image has not been built in CI.** The Dockerfile is written and
-  the failure mode that would have broken it is fixed and verified against the
-  dependency closure, but treat the first `docker build` as the real test.
+- **One daemon per data directory.** A container daemon and a desktop daemon
+  cannot share one workspace, so "always on" means the container holds the
+  workspace and the app attaches to it — not two copies syncing.
 - **Single user.** The token is the whole authentication story.
 - **Prompt injection reaching tools a bot already has is real and unsolved.** The
   approval gate reduces it. It does not eliminate it. Tool output reaches the

@@ -119,6 +119,174 @@ export async function shellDaemonInfo(): Promise<ShellDaemonInfo | null> {
   }
 }
 
+/* ================================================================ *
+ *  Where the daemon runs
+ * ================================================================ */
+
+/**
+ * Where this app is pointed, as the Settings screen needs it.
+ *
+ * `url` is null when this machine runs its own daemon, which is the default and
+ * is not a problem to be reported. The token is deliberately NOT here: the
+ * screen has to say whether one is stored, and has no use for its value.
+ */
+export interface RemoteDaemon {
+  url: string | null;
+  hasToken: boolean;
+}
+
+export async function shellRemoteDaemon(): Promise<RemoteDaemon | null> {
+  const invoke = (await waitForBridge())?.invoke;
+  if (typeof invoke !== 'function') return null;
+  try {
+    const info = (await invoke('remote_daemon')) as
+      | { url?: unknown; has_token?: unknown }
+      | null;
+    return {
+      url: info && typeof info.url === 'string' ? info.url : null,
+      hasToken: Boolean(info && info.has_token),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function shellSetRemoteDaemon(url: string, token: string): Promise<void> {
+  const invoke = (await waitForBridge())?.invoke;
+  if (typeof invoke !== 'function') {
+    throw new Error('Only the desktop app can be pointed at another daemon.');
+  }
+  await invoke('set_remote_daemon', { url, token });
+}
+
+export async function shellClearRemoteDaemon(): Promise<void> {
+  const invoke = (await waitForBridge())?.invoke;
+  if (typeof invoke !== 'function') {
+    throw new Error('Only the desktop app can be pointed at another daemon.');
+  }
+  await invoke('clear_remote_daemon');
+}
+
+/** How long to give a daemon to answer before calling it unreachable. */
+const PROBE_TIMEOUT_MS = 6000;
+
+/**
+ * Prove a daemon is there and will accept this token, BEFORE it is saved.
+ *
+ * WHY THIS IS HERE AND NOT IN THE SHELL. The shell could open a TCP connection
+ * -- `port_is_open` already does -- and that proves something is listening,
+ * which is exactly the check that lets a typo'd port be saved and then fail at
+ * every launch afterwards. The thing worth proving is "a socket at this address
+ * admits this token", and the only honest test of that is opening one. The
+ * client can; Rust would need a WebSocket stack to.
+ *
+ * TWO STEPS, BECAUSE THEY FAIL DIFFERENTLY and a person can only fix what they
+ * are told:
+ *
+ *   1. `GET /healthz` over HTTP. A failure here is the address -- wrong host,
+ *      wrong port, nothing running, no route to it. The token is irrelevant and
+ *      saying "bad token" would send somebody to check the wrong thing.
+ *   2. Open the socket with the token. A failure here, given step one passed,
+ *      is the token or the origin: `verifyClient` answers 401 for a missing or
+ *      wrong token and 403 for an origin it does not know.
+ *
+ * A browser WebSocket cannot read the HTTP status of a failed handshake -- it
+ * gets an error event and nothing else -- which is the other reason step one
+ * exists. Without it, every failure would be one indistinguishable "could not
+ * connect".
+ */
+export async function probeDaemon(
+  url: string,
+  token: string,
+): Promise<{ ok: true; version: string | null } | { ok: false; error: string }> {
+  const trimmed = url.trim();
+  if (!/^wss?:\/\//.test(trimmed)) {
+    return { ok: false, error: 'The address has to start with ws:// or wss://.' };
+  }
+  if (!token.trim()) {
+    return { ok: false, error: 'A remote daemon requires its token.' };
+  }
+
+  let httpBase: string;
+  try {
+    const u = new URL(trimmed);
+    u.protocol = u.protocol === 'wss:' ? 'https:' : 'http:';
+    u.search = '';
+    httpBase = u.toString().replace(/\/$/, '');
+  } catch {
+    return { ok: false, error: `"${trimmed}" is not a URL.` };
+  }
+
+  /* Step one: is anything there? */
+  let version: string | null = null;
+  try {
+    const controller = new AbortController();
+    const timer = globalThis.setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+    const res = await fetch(`${httpBase}/healthz`, { signal: controller.signal });
+    globalThis.clearTimeout(timer);
+    if (!res.ok) {
+      return { ok: false, error: `${httpBase} answered ${res.status}, which is not a daemon.` };
+    }
+    const body = (await res.json()) as { version?: unknown };
+    version = typeof body.version === 'string' ? body.version : null;
+  } catch {
+    return {
+      ok: false,
+      error: `Nothing answered at ${httpBase}. Check the address, and that the daemon was started with --host.`,
+    };
+  }
+
+  /* Step two: will it let us in? */
+  const sep = trimmed.includes('?') ? '&' : '?';
+  const socketUrl = `${trimmed}${sep}token=${encodeURIComponent(token.trim())}`;
+  const admitted = await new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (value: boolean): void => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(socketUrl);
+    } catch {
+      finish(false);
+      return;
+    }
+    const timer = globalThis.setTimeout(() => {
+      finish(false);
+      socket.close();
+    }, PROBE_TIMEOUT_MS);
+    socket.onopen = () => {
+      globalThis.clearTimeout(timer);
+      /*
+       * Opened is the whole answer. `finish` BEFORE `close`, deliberately:
+       * closing fires `onclose`, which resolves false, and relying on
+       * `close()` not dispatching synchronously would make the result depend on
+       * event-loop timing. The `settled` latch makes the order decide instead.
+       */
+      finish(true);
+      socket.close();
+    };
+    socket.onerror = () => {
+      globalThis.clearTimeout(timer);
+      finish(false);
+    };
+    socket.onclose = () => {
+      globalThis.clearTimeout(timer);
+      finish(false);
+    };
+  });
+
+  if (!admitted) {
+    return {
+      ok: false,
+      error: `${httpBase} is running, but it refused this token. Check the token the daemon printed on startup.`,
+    };
+  }
+  return { ok: true, version };
+}
+
 /**
  * What kind of update story does this window have?
  *

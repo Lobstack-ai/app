@@ -65,16 +65,197 @@ struct DaemonInfo {
 const DAEMON_HOST: &str = "127.0.0.1";
 const DAEMON_PORT: u16 = 8787;
 
-/// The UI asks for this on boot instead of hardcoding a URL, so a future
-/// remote runner is a config change rather than a code change.
+/*
+ * RUNNING SOMEWHERE ELSE.
+ *
+ * `daemon_info` has carried the comment "so a future remote runner is a config
+ * change rather than a code change" since it was written, and the config did
+ * not exist: the URL was a literal two lines above it. So the answer to "how do
+ * I keep my bots working with the laptop shut" was to open the container's web
+ * UI in a browser and leave the app behind, which is the same app with none of
+ * the tray, the updater or the file dialogs.
+ *
+ * WHAT IS AND IS NOT POSSIBLE HERE. One daemon per data directory -- see the
+ * non-goal in `tasks/2026-09-multi-workspace.md`: "Concurrent daemons over one
+ * data directory. That was already unsupported and still is." So this is not
+ * two daemons syncing. It is one daemon, in the container, holding the
+ * workspace, and this app attaching to it instead of starting its own. The
+ * Settings copy says exactly that, because a reader who assumes sync will
+ * assume their local threads are being uploaded.
+ *
+ * THE SPLIT BETWEEN HERE AND THE UI. The shell stores and reads; the UI is what
+ * proves a URL works before the shell is asked to keep it. That is not laziness
+ * about writing Rust -- the thing worth proving is "a socket at this address
+ * accepts this token", and the only honest test of that is opening one. A TCP
+ * connect from here (what `port_is_open` does) proves something is listening,
+ * which is the check that would let a typo'd port be saved and then fail at
+ * every launch afterwards.
+ *
+ * THE TOKEN IS A CREDENTIAL AND GOES IN THE KEYRING, next to the vault key and
+ * for the same reasons. The URL is not, and goes in a plain file -- keeping the
+ * two together would mean a keychain prompt to answer "where does this app
+ * connect", and a URL is not a secret.
+ */
+
+/// The file holding the remote daemon's URL, or `None` if there is nowhere to
+/// put one.
+///
+/// Under `data_root()/data_dir_name()`, the same way `log_dir` does it and for
+/// the same reason recorded there: Tauri's own app-data directory is keyed on
+/// the bundle identifier, the daemon keys its directory on `dataDirName`, and
+/// two answers to "where is my data" is how one of them goes stale.
+fn remote_config_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    Some(data_root()?.join(data_dir_name(app)).join("remote.json"))
+}
+
+/// The configured remote daemon URL, if this install has one.
+///
+/// Validated on the way out as well as on the way in. A file on disk is not an
+/// input this process controls -- an edit by hand, a half-written file, a synced
+/// copy from another machine -- and the URL ends up in `new WebSocket(...)`, so
+/// the scheme check happens at every read rather than once at the write.
+fn remote_url(app: &tauri::AppHandle) -> Option<String> {
+    let path = remote_config_path(app)?;
+    let text = std::fs::read_to_string(path).ok()?;
+    let parsed: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let url = parsed.get("url")?.as_str()?.trim().to_string();
+    if url.starts_with("ws://") || url.starts_with("wss://") {
+        Some(url)
+    } else {
+        eprintln!("[shell] ignoring remote.json: {url:?} is not a ws:// or wss:// URL");
+        None
+    }
+}
+
+/// The remote daemon's token, from the OS credential store.
+fn remote_token(app: &tauri::AppHandle) -> Option<String> {
+    let entry = keyring::Entry::new(&data_dir_name(app), "remote-token").ok()?;
+    match entry.get_password() {
+        Ok(token) if !token.trim().is_empty() => Some(token.trim().to_string()),
+        _ => None,
+    }
+}
+
+/// The UI asks for this on boot instead of hardcoding a URL.
 #[tauri::command]
 fn daemon_info(app: tauri::AppHandle, state: tauri::State<'_, DaemonProcess>) -> DaemonInfo {
+    /*
+     * The token rides on the URL as `?token=`, which is the only place a
+     * browser WebSocket can carry one -- `new WebSocket()` cannot set a header,
+     * which is why `wsServer.verifyClient` accepts the query param at all and
+     * why `printBanner` prints a URL with one in it for exactly this case.
+     *
+     * `resolveDaemonHttpUrl` in the client strips it before deriving the HTTP
+     * base, so it never reaches an `<img src>`. That is existing behaviour this
+     * relies on rather than new behaviour: see the comment on it.
+     */
+    let remote = remote_url(&app).map(|url| match remote_token(&app) {
+        Some(token) => {
+            let sep = if url.contains('?') { '&' } else { '?' };
+            format!("{url}{sep}token={token}")
+        }
+        None => url,
+    });
+
     DaemonInfo {
-        url: format!("ws://{DAEMON_HOST}:{DAEMON_PORT}"),
+        url: remote.unwrap_or_else(|| format!("ws://{DAEMON_HOST}:{DAEMON_PORT}")),
         spawned: state.0.lock().map(|g| g.is_some()).unwrap_or(false),
         log_dir: log_dir(&app).map(|p| p.display().to_string()),
         last_output: last_daemon_output(&app),
     }
+}
+
+/// Where this app is pointed, for the Settings screen to render.
+///
+/// Separate from `daemon_info` because that one carries a token and this one
+/// must not: it feeds a screen, and the screen has no use for the secret. The
+/// UI can say "a token is stored" without being handed it, which is the same
+/// rule the daemon follows for connector credentials.
+#[derive(serde::Serialize)]
+struct RemoteInfo {
+    /// The stored URL without its token, or `None` when this app runs its own.
+    url: Option<String>,
+    has_token: bool,
+}
+
+#[tauri::command]
+fn remote_daemon(app: tauri::AppHandle) -> RemoteInfo {
+    RemoteInfo {
+        url: remote_url(&app),
+        has_token: remote_token(&app).is_some(),
+    }
+}
+
+/// Point this app at a daemon somewhere else.
+///
+/// The UI has already opened a socket to this URL with this token before
+/// calling here; this only persists what was proved. Returns an error string
+/// rather than panicking on a failed write, because "could not save" is
+/// something the screen has to be able to say.
+#[tauri::command]
+fn set_remote_daemon(app: tauri::AppHandle, url: String, token: String) -> Result<(), String> {
+    let url = url.trim().to_string();
+    if !(url.starts_with("ws://") || url.starts_with("wss://")) {
+        return Err("A daemon URL has to start with ws:// or wss://.".into());
+    }
+    if url.contains("token=") {
+        // The token has its own field and its own storage. Accepting one in the
+        // URL would write a credential into a plaintext file whose whole design
+        // note says it holds no credential.
+        return Err("Put the token in its own field, not in the URL.".into());
+    }
+    if token.trim().is_empty() {
+        return Err("A remote daemon requires a token.".into());
+    }
+
+    let entry = keyring::Entry::new(&data_dir_name(&app), "remote-token")
+        .map_err(|err| format!("This machine's credential store is unavailable ({err}), so the token cannot be stored."))?;
+    entry
+        .set_password(token.trim())
+        .map_err(|err| format!("The token could not be stored ({err})."))?;
+
+    let path = remote_config_path(&app).ok_or("There is nowhere to store this setting.")?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+    }
+    std::fs::write(&path, serde_json::json!({ "url": url }).to_string())
+        .map_err(|err| format!("{}: {err}", path.display()))?;
+
+    /*
+     * Stop the daemon this app started, if it started one.
+     *
+     * Not tidiness. It holds the local workspace's SQLite file and goes on
+     * running its own routines -- so leaving it up means two daemons firing two
+     * copies of the same schedule from two workspaces, while the window shows
+     * only one of them. The one nobody is watching is the one that surprises
+     * somebody.
+     */
+    stop_daemon_now(&app);
+    Ok(())
+}
+
+/// Go back to running the daemon on this machine.
+///
+/// Deletes the URL and the token. It takes effect on the next launch, like
+/// setting one does, because `spawn_daemon` runs at startup -- the screen says
+/// so rather than leaving a person to notice.
+#[tauri::command]
+fn clear_remote_daemon(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(path) = remote_config_path(&app) {
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(format!("{}: {err}", path.display())),
+        }
+    }
+    // A leftover token is a credential with nothing pointing at it, so it goes
+    // even though nothing would read it. A failure here is not worth refusing
+    // the change for -- the URL is gone, which is what decides where the app
+    // connects.
+    if let Ok(entry) = keyring::Entry::new(&data_dir_name(&app), "remote-token") {
+        let _ = entry.delete_credential();
+    }
+    Ok(())
 }
 
 /// The tail of the daemon's output, for showing in the window.
@@ -367,6 +548,20 @@ fn daemon_output(app: &tauri::AppHandle, command: &Command) -> Option<(std::fs::
 /// spawning a second one would fight over the same SQLite file. Checking the
 /// port first is cruder than a lockfile and much harder to get wrong.
 fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
+    /*
+     * A configured remote means this machine does not run one at all.
+     *
+     * Checked before the port, because the two answers are different: the port
+     * check means "something is already here, attach to it", and this means
+     * "the workspace is not here". Starting a local daemon anyway would open
+     * the local SQLite file and run the local copy of every routine, on a
+     * schedule nobody is looking at, while the window shows the remote.
+     */
+    if let Some(url) = remote_url(app) {
+        println!("[shell] configured to use the daemon at {url}; not starting one here");
+        return None;
+    }
+
     if port_is_open() {
         println!("[shell] a daemon is already listening on {DAEMON_PORT}; attaching to it");
         return None;
@@ -1090,6 +1285,9 @@ pub fn run() {
         .manage(DaemonProcess(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             daemon_info,
+            remote_daemon,
+            set_remote_daemon,
+            clear_remote_daemon,
             update_channel,
             stop_daemon_for_update,
             open_artifact,

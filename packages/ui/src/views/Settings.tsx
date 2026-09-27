@@ -6,8 +6,14 @@ import { ProviderPanel } from '../components/ProviderPanel.js';
 import { Collapsible } from '../components/Collapsible.js';
 import {
   codeSigning,
+  isDesktopShell,
+  probeDaemon,
   runUpdate,
+  shellClearRemoteDaemon,
+  shellRemoteDaemon,
+  shellSetRemoteDaemon,
   updateChannel,
+  type RemoteDaemon,
   type UpdateChannel,
   type UpdateState,
 } from '../lib/platform.js';
@@ -123,6 +129,171 @@ export function UnsignedNotice({ signing = codeSigning() }: { signing?: ReturnTy
         the app does. The release pipeline starts signing the moment the certificates exist.
       </p>
     </details>
+  );
+}
+
+/**
+ * Where the daemon runs.
+ *
+ * WHAT THIS IS FOR. Routines fire while a daemon is running, and until now the
+ * only daemon this app could talk to was the one on this machine -- so a
+ * schedule and a closed laptop were mutually exclusive, and the workaround was
+ * to leave the app behind and open the container's web UI in a browser.
+ *
+ * WHAT IT IS NOT. Not sync. One daemon per data directory is a standing
+ * constraint, not an oversight, so pointing this app at a container means the
+ * container holds the workspace and this machine's own workspace is simply not
+ * the one being shown. That sentence is in the copy below, because a reader who
+ * assumes sync will assume their local threads are being uploaded.
+ *
+ * NOTHING IS SAVED UNTIL IT IS PROVED. `probeDaemon` opens a real socket with
+ * the real token first. A settings field that accepts an address and fails
+ * silently at the next launch is worse than no field: the failure arrives
+ * detached from the change that caused it.
+ */
+function RunsOnSection(): JSX.Element | null {
+  const actions = useActions();
+  /* `undefined` is "still asking" and `null` is "not the desktop app". */
+  const [remote, setRemote] = useState<RemoteDaemon | null | undefined>(undefined);
+  const [url, setUrl] = useState('');
+  const [token, setToken] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    void shellRemoteDaemon().then((info) => {
+      setRemote(info);
+      if (info?.url) setUrl(info.url);
+    });
+  }, []);
+
+  /* A browser tab has no shell to store anything in, and the daemon it is
+     talking to is whichever one served it. There is nothing to choose. */
+  if (!isDesktopShell() || remote === undefined || remote === null) return null;
+
+  const attached = Boolean(remote.url);
+
+  const connect = (): void => {
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    void probeDaemon(url, token)
+      .then(async (result) => {
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+        await shellSetRemoteDaemon(url.trim(), token.trim());
+        setRemote({ url: url.trim(), hasToken: true });
+        /* The token is out of this component's hands now, and holding it in a
+           React state that survives navigation buys nothing. */
+        setToken('');
+        setSaved(true);
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : 'That could not be saved.');
+      })
+      .finally(() => setBusy(false));
+  };
+
+  const disconnect = (): void => {
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    void shellClearRemoteDaemon()
+      .then(() => {
+        setRemote({ url: null, hasToken: false });
+        setUrl('');
+        setSaved(true);
+      })
+      .catch((err: unknown) => {
+        actions.store.toast(
+          'error',
+          err instanceof Error ? err.message : 'That could not be changed.',
+        );
+      })
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <section className="sect">
+      <h2 className="sect__title">Runs on</h2>
+
+      <p className="hint hint--strong">
+        {attached
+          ? `This app is showing the workspace at ${remote.url}.`
+          : 'This machine. Routines fire only while the app is open.'}
+      </p>
+
+      {attached ? (
+        <>
+          <p className="hint">
+            That daemon holds the workspace, so it keeps working when this machine sleeps. Nothing
+            is copied in either direction — this machine&rsquo;s own workspace is still there, and
+            is simply not the one on screen.
+          </p>
+          <div className="gate__actions">
+            <button type="button" className="btn" disabled={busy} onClick={disconnect}>
+              {busy ? <Spinner /> : null}
+              Use this machine instead
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <Collapsible label="Point it at another daemon" summary="to keep routines firing">
+            <p className="hint">
+              A daemon started with <code>--host</code> prints its address and token when it
+              launches. Both are checked here before anything is saved.
+            </p>
+            <label className="stack">
+              <span className="label">Address</span>
+              <input
+                className="field"
+                value={url}
+                placeholder="wss://bots.example.com"
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => setUrl(e.currentTarget.value)}
+              />
+            </label>
+            <label className="stack">
+              <span className="label">Token</span>
+              <input
+                className="field"
+                type="password"
+                value={token}
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => setToken(e.currentTarget.value)}
+              />
+            </label>
+            <div className="gate__actions">
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={busy || !url.trim() || !token.trim()}
+                onClick={connect}
+              >
+                {busy ? <Spinner /> : null}
+                {busy ? 'Checking…' : 'Connect'}
+              </button>
+            </div>
+            <p className="hint">
+              The token is kept in this machine&rsquo;s credential store, not in a file.
+            </p>
+          </Collapsible>
+        </>
+      )}
+
+      {error ? <p className="hint err">{error}</p> : null}
+      {saved ? (
+        <p className="hint hint--strong">
+          Saved. Close and reopen the app to connect{attached ? '' : ' to this machine'}.
+        </p>
+      ) : null}
+    </section>
   );
 }
 
@@ -441,6 +612,7 @@ export function Settings(): JSX.Element {
           </p>
         </Collapsible>
 
+        <RunsOnSection />
         <UpdateSection />
 
         <section className="sect">

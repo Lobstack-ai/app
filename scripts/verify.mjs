@@ -288,8 +288,66 @@ async function phase3() {
     const closure = run('pnpm', ['--filter', '@harness/server', 'list', '--prod', '--depth=0']);
     record('the container entrypoint survives a production prune', /tsx/.test(closure.stdout));
 
-    const docker = run('docker', ['info'], { timeout: 12_000 });
-    record('container image builds', false, docker.ok ? 'run: pnpm docker:build' : 'no docker daemon here', true);
+    /*
+     * This used to be `record('container image builds', false, …, true)` — a
+     * check hardcoded to skip, on every machine, forever. It was read as
+     * "nobody has built this image", which by then was false: ci.yml has built
+     * it and started it on every commit since 2026-09-26, and README and
+     * PRODUCTION.md both still said otherwise for weeks afterwards.
+     *
+     * Verify is not the place to build a 25-minute image. So it asserts the
+     * thing it can actually assert from here — that the two workflows carry the
+     * jobs that do — and a green line now means something instead of standing in
+     * for a question nobody was answering.
+     */
+    const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+    record(
+      'CI builds the image and proves it starts',
+      /docker\/build-push-action/.test(ci) && /healthz/.test(ci) && /docker run/.test(ci),
+      'an image that builds and dies on boot has shipped once already',
+    );
+
+    const rel = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8');
+    record(
+      'a release pushes it and starts the pushed copy',
+      /ghcr\.io/.test(rel) && /packages: write/.test(rel) && /the published image never became healthy/.test(rel),
+      'building an image nobody can pull is the gap left open',
+    );
+    record(
+      'and a failed image stops the release being published',
+      /needs: \[build, image\]/.test(rel),
+      'a gate whose failure mode is silence is not a gate',
+    );
+
+    /*
+     * The other half of "always on": something to run, and a way to reach it
+     * from the app rather than from a browser tab that has none of the tray,
+     * the updater or the file dialogs.
+     */
+    const shell = readFileSync(join(ROOT, 'apps/desktop/src-tauri/src/lib.rs'), 'utf8');
+    record(
+      'the app can be pointed at a daemon somewhere else',
+      /fn set_remote_daemon/.test(shell) && /fn remote_url/.test(shell),
+      'daemon_info promised this was a config change for months while the URL was a literal',
+    );
+    /*
+     * Scoped to `spawn_daemon`'s own body. The first `if port_is_open()` in the
+     * file belongs to `wait_for_daemon`, several hundred lines earlier, so a
+     * whole-file `indexOf` compares the remote check against the wrong call and
+     * fails on correct code -- which is what it did when written that way.
+     */
+    const spawnBody = shell.slice(shell.indexOf('fn spawn_daemon'));
+    record(
+      'and does not start a local one when it is',
+      spawnBody.indexOf('remote_url(app)') > 0 &&
+        spawnBody.indexOf('remote_url(app)') < spawnBody.indexOf('if port_is_open()'),
+      'two daemons means two copies of every routine, one of them unwatched',
+    );
+    record(
+      'the remote token lives in the credential store, not in the config file',
+      /"remote-token"/.test(shell) && /Put the token in its own field, not in the URL/.test(shell),
+      'remote.json is documented as holding no credential',
+    );
   } finally {
     await stopAndWait(daemon);
   }
