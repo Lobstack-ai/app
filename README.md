@@ -34,7 +34,9 @@ Read this before anything else.
 - **It is not code-signed and not notarised.** Windows shows a SmartScreen
   warning and macOS needs a right-click → Open the first time. That is not a
   bug in the build; no certificate has been bought. The release workflow already
-  has the signing step and skips it while the certificate is absent.
+  has the signing step and skips it while the certificate is absent, and the
+  app says "This build is not code-signed" under Settings → Updates. What it
+  takes to turn signing on is in [docs/RELEASING.md](docs/RELEASING.md#code-signing).
 - **One person, one machine.** No accounts, no multi-user, no sharing.
 
 Everything below this line is implemented and covered by `pnpm verify`.
@@ -529,7 +531,9 @@ Honestly, and in roughly the order you will hit it:
 
 - **No signed installer.** Code signing and notarisation are not set up. Until
   they are, every install warns the person who runs it. The release workflow
-  already has the step and skips it while the certificate is absent.
+  already has the step and skips it while the certificate is absent; adding
+  the secrets in [docs/RELEASING.md](docs/RELEASING.md#code-signing) turns it
+  on with no code change.
 - **No Intel Mac build.** Apple Silicon only, and the updater tells an Intel Mac
   there is nothing for it rather than handing it a binary that will not launch.
 - **Routines need the app open**, unless you run the daemon as a container.

@@ -836,6 +836,65 @@ async function phaseShell() {
     /JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE/.test(shell) && /tie_to_this_process\(&child\)/.test(shell),
     'std::process::exit(0) in the updater never reaches RunEvent::Exit',
   );
+
+  /*
+   * CODE SIGNING TURNS ON WHEN THE CERTIFICATE ARRIVES, WITH NO EDIT.
+   *
+   * The workflow used to export WINDOWS_CERTIFICATE_PATH, a variable Tauri v2
+   * does not read, so a certificate landing in the secrets would have changed
+   * nothing and said nothing. These run the real script against each
+   * combination of secrets and read the plan it would apply.
+   */
+  const plan = (target, env) => {
+    const out = run(process.execPath, ['scripts/configure-signing.mjs', `--target=${target}`, '--dry-run'], {
+      // Every input blanked first, so a signing variable in the ambient
+      // environment cannot make a case pass that should not.
+      env: {
+        WINDOWS_SIGN_COMMAND: '',
+        WINDOWS_CERTIFICATE_THUMBPRINT: '',
+        APPLE_SIGNING_IDENTITY: '',
+        APPLE_ID: '',
+        APPLE_API_KEY: '',
+        ...env,
+      },
+    });
+    try {
+      return JSON.parse(out.stdout.trim());
+    } catch {
+      return { error: out.stderr || out.stdout };
+    }
+  };
+  const thumb = 'AB'.repeat(20);
+  const win = plan('windows', { WINDOWS_CERTIFICATE_THUMBPRINT: thumb });
+  record(
+    'a Windows certificate in the store becomes a thumbprint in the bundle config',
+    win.signed === 'yes' && win.windows?.certificateThumbprint === thumb && Boolean(win.windows?.timestampUrl),
+    'Tauri v2 signs from bundle.windows, not from an environment variable',
+  );
+  record(
+    'a cloud-HSM sign command is accepted instead, and never printed',
+    plan('windows', { WINDOWS_SIGN_COMMAND: 'signer --secret=x %1' }).windows?.signCommand === '[set]',
+  );
+  record(
+    'no certificate is an honest "not signed", not an error',
+    plan('windows', {}).signed === 'no' && plan('macos', {}).signed === 'no',
+  );
+  record(
+    'macOS signed without notarization is not called signed',
+    plan('macos', { APPLE_SIGNING_IDENTITY: 'Developer ID Application: X (T)' }).signed === 'not-notarized',
+    'Gatekeeper refuses it exactly as it refuses unsigned',
+  );
+  const release = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8');
+  record(
+    'the release workflow runs it on every leg, before the build',
+    /configure-signing\.mjs --target=\$\{\{ matrix\.target \}\}[\s\S]*name: Build the app/.test(release) &&
+      !/WINDOWS_CERTIFICATE_PATH/.test(release),
+  );
+  record(
+    'the app says it is unsigned when the build was not signed',
+    /VITE_CODE_SIGNED/.test(readFileSync(join(ROOT, 'packages/ui/src/lib/platform.ts'), 'utf8')) &&
+      /UnsignedNotice/.test(readFileSync(join(ROOT, 'packages/ui/src/views/Settings.tsx'), 'utf8')),
+  );
 }
 
 async function phasePackaged() {

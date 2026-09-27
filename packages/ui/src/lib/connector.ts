@@ -1,4 +1,5 @@
 import type { Connector, ConnectorCatalogEntry } from '@harness/core';
+import { formatRelative } from './format.js';
 
 /**
  * One reading of a connector's state, used everywhere it is shown.
@@ -21,16 +22,49 @@ export interface ConnectorReading {
   detail: string;
   /** Which of the shared `.state--*` tones this is. */
   tone: 'ok' | 'bad' | 'quiet';
+  /**
+   * "Last tested: 4 min ago", or "Never tested". Always present, because a
+   * green without an age is exactly the thing that gets mistaken for current.
+   */
+  tested: string;
 }
 
-export function readConnector(connector: Connector): ConnectorReading {
+const HEADLINES: Record<NonNullable<Connector['checkOutcome']>, ConnectorReading['headline']> = {
+  reachable: 'Reachable',
+  auth_failed: 'Auth failed',
+  unreachable: 'Unreachable',
+  misconfigured: 'Needs setup',
+};
+
+/**
+ * The headline comes from the last CHECK, not from `status`.
+ *
+ * `status: 'ready'` only ever meant "the configuration is accepted", and it
+ * used to be printed as a green "Ready" on connectors nothing had contacted.
+ * Only a check that reached the service turns this green now; a connector
+ * that has never been checked says so, in the quiet tone.
+ */
+export function readConnector(connector: Connector, now = Date.now()): ConnectorReading {
   const message = connector.statusMessage?.trim() ?? '';
+  const tested = connector.checkedAt
+    ? `Last tested: ${formatRelative(connector.checkedAt, now)}`
+    : 'Never tested';
+
+  if (connector.checkOutcome) {
+    return {
+      headline: HEADLINES[connector.checkOutcome],
+      detail: message || HEADLINES[connector.checkOutcome],
+      tone: connector.checkOutcome === 'reachable' ? 'ok' : 'bad',
+      tested,
+    };
+  }
 
   if (connector.status === 'error') {
     return {
       headline: 'Not working',
       detail: message || 'The daemon could not start it.',
       tone: 'bad',
+      tested,
     };
   }
 
@@ -39,13 +73,15 @@ export function readConnector(connector: Connector): ConnectorReading {
       headline: 'Needs setup',
       detail: message || 'Something it needs has not been filled in.',
       tone: 'quiet',
+      tested,
     };
   }
 
   return {
-    headline: 'Ready',
-    detail: message || 'Set up. Not contacted yet.',
-    tone: 'ok',
+    headline: 'Not checked yet',
+    detail: message || 'Set up. Not checked yet.',
+    tone: 'quiet',
+    tested,
   };
 }
 

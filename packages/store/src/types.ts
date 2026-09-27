@@ -300,6 +300,19 @@ export interface ConnectorRepo {
     credentialRef?: string | null;
   }): Connector;
   setStatus(id: Id, status: Connector['status'], message?: string | null): Connector;
+  /**
+   * Write a check's verdict: status, message, outcome and time together, so a
+   * row can never show a fresh outcome beside a stale message.
+   */
+  recordCheck(
+    id: Id,
+    check: {
+      status: Connector['status'];
+      message: string;
+      outcome: NonNullable<Connector['checkOutcome']>;
+      checkedAt?: string;
+    },
+  ): Connector;
   remove(id: Id): void;
 }
 

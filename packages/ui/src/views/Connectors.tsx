@@ -118,8 +118,9 @@ function InstalledRow({ connector }: { connector: Connector }): JSX.Element {
       </div>
 
       <p className={`conn__detail${reading.tone === 'bad' ? ' is-bad' : ''}`}>
-        {checking ? 'Starting the server and asking what it has…' : reading.detail}
+        {checking ? 'Checking the credentials and starting the server…' : reading.detail}
       </p>
+      <p className="conn__tested">{reading.tested}</p>
 
       <p className="conn__bots">
         {users.length === 0 ? (

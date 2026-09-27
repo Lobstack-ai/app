@@ -27,6 +27,7 @@ import {
   type ChannelKind,
   type Connector,
   type ConnectorStatus,
+  type ConnectorCheckOutcome,
   type Attachment,
   type AttachmentKind,
   type ConnectorTransport,
@@ -176,6 +177,7 @@ const APPROVAL_KINDS = [
 ] as const;
 const CONNECTOR_TRANSPORTS = ['stdio', 'http'] as const;
 const CONNECTOR_STATUSES = ['unconfigured', 'ready', 'error'] as const;
+const CONNECTOR_CHECK_OUTCOMES = ['reachable', 'auth_failed', 'unreachable', 'misconfigured'] as const;
 const ARTIFACT_KINDS = ['file', 'link', 'diff', 'table'] as const;
 
 /* ------------------------------------------------------------------ */
@@ -354,6 +356,8 @@ export interface ConnectorRow {
   credential_ref: string | null;
   status: string;
   status_message: string | null;
+  check_outcome: string | null;
+  checked_at: string | null;
   created_at: string;
 }
 
@@ -868,6 +872,11 @@ export function toConnector(r: ConnectorRow): Connector {
     credentialRef: nullableStr(r.credential_ref),
     status: oneOf<ConnectorStatus>(r.status, CONNECTOR_STATUSES, 'unconfigured'),
     statusMessage: nullableStr(r.status_message),
+    checkOutcome:
+      r.check_outcome === null || r.check_outcome === undefined
+        ? null
+        : oneOf<ConnectorCheckOutcome>(r.check_outcome, CONNECTOR_CHECK_OUTCOMES, 'unreachable'),
+    checkedAt: nullableStr(r.checked_at),
     createdAt: str(r.created_at),
   };
 }
@@ -883,6 +892,8 @@ export function fromConnector(c: Connector): ConnectorRow {
     credential_ref: c.credentialRef,
     status: c.status,
     status_message: c.statusMessage,
+    check_outcome: c.checkOutcome,
+    checked_at: c.checkedAt,
     created_at: c.createdAt,
   };
 }

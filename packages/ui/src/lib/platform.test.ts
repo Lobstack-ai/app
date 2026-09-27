@@ -181,3 +181,17 @@ describe('runUpdate', () => {
     expect(seen.at(-1)).toEqual({ kind: 'restart' });
   });
 });
+
+describe('codeSigning', () => {
+  it('is signed only when the release build said so', async () => {
+    const { codeSigning } = await import('./platform.js');
+    expect(codeSigning('true')).toBe('signed');
+    expect(codeSigning('n/a')).toBe('not-applicable');
+    /* A local build, and a release cut before the certificates, set nothing
+       or 'false'. Both are unsigned, and both must say so. */
+    expect(codeSigning('false')).toBe('unsigned');
+    expect(codeSigning(undefined)).toBe('unsigned');
+    expect(codeSigning('')).toBe('unsigned');
+  });
+});
+

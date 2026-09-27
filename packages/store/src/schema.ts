@@ -554,6 +554,22 @@ CREATE INDEX artifact_message_idx ON artifact(message_id);
 CREATE INDEX artifact_sha_idx     ON artifact(sha256);
 `;
 
+/**
+ * V15 -- what the last connector check actually found, and when.
+ *
+ * `status` answers "can this be used" and was the only thing a row carried, so
+ * a connector that had never been contacted read "Ready" in green beside one
+ * that answered a handshake a minute ago. The outcome keeps the three answers a
+ * check can give apart -- reachable, credentials refused, not reachable at all
+ * -- and `checked_at` is what lets the screen say how old that answer is.
+ *
+ * Both nullable: null is "never checked", which is true of every existing row.
+ */
+const V15 = `
+ALTER TABLE connector ADD COLUMN check_outcome TEXT;
+ALTER TABLE connector ADD COLUMN checked_at    TEXT;
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -668,6 +684,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'artifact_files',
     up: (db) => {
       db.exec(V14);
+    },
+  },
+  {
+    version: 15,
+    name: 'connector_check',
+    up: (db) => {
+      db.exec(V15);
     },
   },
 ];

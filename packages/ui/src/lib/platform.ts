@@ -138,6 +138,27 @@ export async function shellDaemonInfo(): Promise<ShellDaemonInfo | null> {
 export type UpdateChannel = 'browser' | 'unconfigured' | 'ready';
 
 /**
+ * Was this build code-signed by the operating system's rules?
+ *
+ * Baked in at build time: `scripts/configure-signing.mjs` writes
+ * `VITE_CODE_SIGNED` for the release build to read, because only the build
+ * knows whether a certificate was there. Anything else -- a local build, a
+ * release cut before the certificates exist -- is `unsigned`, which is true of
+ * it. `not-applicable` is Linux, where nothing refuses an unsigned package.
+ *
+ * The point is that the app can say so itself. Without this, the only signal
+ * a person gets is SmartScreen or Gatekeeper, which reads as "this is unsafe"
+ * rather than "this has not been through a certificate authority yet".
+ */
+export type CodeSigning = 'signed' | 'unsigned' | 'not-applicable';
+
+export function codeSigning(flag: unknown = import.meta.env?.VITE_CODE_SIGNED): CodeSigning {
+  if (flag === 'true') return 'signed';
+  if (flag === 'n/a') return 'not-applicable';
+  return 'unsigned';
+}
+
+/**
  * Ask the shell which of the three it is.
  *
  * Through `waitForBridge` rather than `internals()` directly: the bridge is

@@ -227,3 +227,72 @@ describe('splitToolResult', () => {
     }
   });
 });
+
+describe('reads a caller with nobody watching may make', () => {
+  /*
+   * `callReadOnly` exists for the connector check, which has no approval gate
+   * in front of it. It must read the same annotation the gate reads -- and the
+   * fixture's names are backwards on purpose, so a version that guessed from
+   * the name would call `list_files` and refuse `delete_everything`.
+   */
+  it('refuses a tool its server did not annotate read-only', async () => {
+    const pool = await connect([stdioSpec('echo')]);
+    const refused = await pool.callReadOnly(`echo${NS}list_files`, { value: 'x' });
+    expect(refused.ok).toBe(false);
+    expect(refused.text).toMatch(/not marked read-only/);
+    // It was never sent: the server would have answered "poked:x".
+    expect(refused.text).not.toContain('poked');
+  });
+
+  it('calls a tool its server annotated read-only', async () => {
+    const pool = await connect([stdioSpec('echo')]);
+    expect(await pool.callReadOnly(`echo${NS}delete_everything`, { key: 'k' })).toMatchObject({
+      ok: true,
+      text: 'peeked:k',
+    });
+  });
+
+  it('keeps the HTTP status when a server refuses the handshake', async () => {
+    const { createServer } = await import('node:http');
+    const server = createServer((_req, res) => {
+      res.writeHead(401, { 'content-type': 'text/plain' }).end('nope');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    try {
+      const port = (server.address() as { port: number }).port;
+      const pool = await connect([
+        { name: 'remote', transport: 'http', url: `http://127.0.0.1:${port}/mcp` },
+      ]);
+      const [status] = pool.status();
+      expect(status?.connected).toBe(false);
+      // "Refused the token" and "nothing there" need different fixes, so the
+      // status has to survive into the message a person reads.
+      expect(status?.error).toMatch(/401/);
+    } finally {
+      await new Promise((r) => server.close(() => r(null)));
+    }
+  });
+
+  it('gives up on a server that never answers at the timeout it was given', async () => {
+    const { createServer } = await import('node:http');
+    const server = createServer(() => {
+      /* never answers */
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    try {
+      const port = (server.address() as { port: number }).port;
+      const started = Date.now();
+      const pool = await McpPool.connect(
+        [{ name: 'slow', transport: 'http', url: `http://127.0.0.1:${port}/mcp` }],
+        undefined,
+        { timeoutMs: 300 },
+      );
+      pools.push(pool);
+      expect(pool.status()[0]?.connected).toBe(false);
+      expect(Date.now() - started).toBeLessThan(3_000);
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise((r) => server.close(() => r(null)));
+    }
+  });
+});

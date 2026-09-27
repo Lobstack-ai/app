@@ -1136,6 +1136,94 @@ describe('protocol errors', () => {
   });
 });
 
+describe('artifacts', () => {
+  /** Send, approve whatever the run asks for, and wait for it to end. */
+  async function sendAndApprove(threadId: Id, body: string): Promise<Id> {
+    const { runId } = await h.call<{ runId: Id }>('message.send', { threadId, body });
+    for (;;) {
+      const run = h.store.runs.require(runId);
+      if (run.status === 'done' || run.status === 'failed' || run.status === 'cancelled') break;
+      const pending = h.store.approvals.listPending().filter((a) => a.runId === runId);
+      for (const a of pending) {
+        await h.call('approval.decide', { approvalId: a.id, decision: 'approve_once' });
+      }
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    return runId;
+  }
+
+  it('a run that posts a file surfaces it in the thread, under that run', async () => {
+    const { threadId } = await openThread('Research');
+    const runId = await sendAndApprove(
+      threadId,
+      'use:post_file {"filename":"notes.txt","content":"hello"}',
+    );
+    const view = await h.call<{ artifacts: Array<{ runId: Id; messageId: Id | null; name: string; bytes: number }> }>(
+      'thread.get',
+      { threadId },
+    );
+    const run = h.store.runs.require(runId);
+    expect(view.artifacts).toHaveLength(1);
+    expect(view.artifacts[0]).toMatchObject({ name: 'notes.txt', bytes: 5, runId });
+    expect(view.artifacts[0]!.messageId).toBe(run.messageId);
+    expect(eventsNamed('artifact.created')).toHaveLength(1);
+  });
+
+  /*
+   * A session outlives a run: the second message in a thread reuses the first
+   * run's session. The file a SECOND run posts has to land under the second
+   * run's bubble and count against the second run's cap -- not be filed under
+   * whichever run happened to create the session.
+   */
+  it('a later run in the same thread files its artifact under itself', async () => {
+    const { threadId } = await openThread('Research');
+    const first = await sendAndApprove(threadId, 'use:post_file {"filename":"a.txt","content":"one"}');
+    const second = await sendAndApprove(threadId, 'use:post_file {"filename":"b.txt","content":"two"}');
+
+    const b = h.store.artifacts.listByRun(second);
+    expect(b.map((x) => x.name)).toEqual(['b.txt']);
+    expect(b[0]!.messageId).toBe(h.store.runs.require(second).messageId);
+    expect(h.store.artifacts.listByRun(first).map((x) => x.name)).toEqual(['a.txt']);
+  });
+});
+
+describe('per-bot model', () => {
+  /*
+   * The model a bot is set to is the model the engine is asked for. Asserted at
+   * the seam -- the spec handed to `startSession` -- and again on what the
+   * engine reported back, so neither a default nor a cached session can stand
+   * in for the bot's own choice.
+   *
+   * Light and Heavy are deliberately distinct from Primary here: they are
+   * stored and not yet routed to, and this pins that a run does not quietly
+   * start using one of them without the settings screen being changed too.
+   */
+  it('asks the engine for the bot\'s primary model', async () => {
+    const { botId, threadId } = await openThread('Research');
+    await h.call('bot.update', {
+      botId,
+      patch: {
+        modelPolicy: { primary: 'gpt-5.6-luna', light: 'claude-haiku-4-5', heavy: 'claude-opus-5' },
+      },
+    });
+
+    const models: string[] = [];
+    const start = h.runtime.startSession.bind(h.runtime);
+    h.runtime.startSession = async (spec) => {
+      models.push(spec.model);
+      return start(spec);
+    };
+
+    const { runId } = await h.call<{ runId: Id }>('message.send', { threadId, body: 'hello' });
+    await h.orchestrator.waitFor(runId);
+
+    expect(models).toEqual(['gpt-5.6-luna']);
+    const served = h.store.steps.listByRun(runId).map((s) => s.model).filter(Boolean);
+    expect(served.length).toBeGreaterThan(0);
+    expect(new Set(served)).toEqual(new Set(['gpt-5.6-luna']));
+  });
+});
+
 describe('spend', () => {
   it('reports month-to-date spend by bot and by model', async () => {
     const { threadId } = await openThread('Research');

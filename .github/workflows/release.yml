@@ -19,11 +19,20 @@
 #   HARNESS_UPDATE_ENDPOINT
 #   WINDOWS_CERTIFICATE (base64 .pfx)   Windows build unsigned; SmartScreen warns
 #   WINDOWS_CERTIFICATE_PASSWORD
+#     -- or --
+#   WINDOWS_SIGN_COMMAND                for a certificate in a cloud HSM or on a token;
+#                                       Tauri runs it per file with %1 as the path
+#   WINDOWS_TIMESTAMP_URL (optional)
 #   APPLE_CERTIFICATE (base64 .p12)     macOS build unsigned and un-notarized,
 #   APPLE_CERTIFICATE_PASSWORD          which current macOS refuses to open without
 #                                       a right-click -> Open. It still builds.
 #   APPLE_SIGNING_IDENTITY
-#   APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID
+#   APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID       notarize with an Apple ID, or
+#   APPLE_API_KEY / APPLE_API_ISSUER /              with an App Store Connect API
+#     APPLE_API_KEY_P8 (base64 .p8)                 key. Either set; not both needed.
+#
+# Whichever of these are absent, the build still succeeds and the app says in
+# its own Settings that it is not code-signed (see configure-signing.mjs).
 #
 # See docs/RELEASING.md for how to obtain each one.
 
@@ -106,6 +115,7 @@ jobs:
     # means quietly shipping unsigned.
     env:
       HAVE_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+      HAVE_WINDOWS_SIGN_COMMAND: ${{ secrets.WINDOWS_SIGN_COMMAND != '' }}
       HAVE_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
       # The two halves of an update: somewhere to ask, and a key to sign what
       # comes back. Either one missing makes the release a dead end for every
@@ -180,18 +190,28 @@ jobs:
           echo "::warning title=No auto-update::${GITHUB_REF_NAME} is being built without ${missing[*]}. Installers work; nobody can be offered this version as an update, and this build will never ask for one. See docs/RELEASING.md."
 
       # ---- Windows signing -------------------------------------------------
-      # The certificate arrives as base64 in a secret and becomes a file only
-      # for the length of this job. Tauri picks it up through the two
-      # environment variables below; there is no config to change.
+      # The certificate arrives as base64 in a secret and goes into the user's
+      # certificate store for the length of this job. Tauri v2 signs from a
+      # THUMBPRINT in `bundle.windows`, not from a file path -- the previous
+      # version of this step exported a certificate FILE PATH, which Tauri
+      # never reads, so a certificate arriving would have changed nothing.
+      # `configure-signing.mjs` below writes the thumbprint into the config.
+      #
+      # Skipped when WINDOWS_SIGN_COMMAND is set: a cloud-HSM certificate has
+      # no .pfx to import, and the command does the signing instead.
       - name: Import the Windows certificate
-        if: matrix.target == 'windows' && env.HAVE_WINDOWS_CERT == 'true'
+        if: matrix.target == 'windows' && env.HAVE_WINDOWS_CERT == 'true' && env.HAVE_WINDOWS_SIGN_COMMAND != 'true'
         env:
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         shell: pwsh
         run: |
-          $bytes = [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE)
-          [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\signing.pfx", $bytes)
-          echo "WINDOWS_CERTIFICATE_PATH=$env:RUNNER_TEMP\signing.pfx" >> $env:GITHUB_ENV
+          $pfx = "$env:RUNNER_TEMP\signing.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $password = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item $pfx
+          echo "WINDOWS_CERTIFICATE_THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
 
       # ---- macOS signing ---------------------------------------------------
       - name: Import the Apple certificate
@@ -199,6 +219,15 @@ jobs:
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          # Step-local: they reach the build only through the exports below, and
+          # only when they have a value.
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
         run: |
           # A throwaway keychain, unlocked for this job only, so the certificate
           # never touches the runner's default keychain.
@@ -223,12 +252,33 @@ jobs:
           # to be a supported state; it was not, and nobody found out until a
           # tag was pushed. Set from here, the variables simply do not exist
           # when there is no certificate.
-          {
-            echo "APPLE_SIGNING_IDENTITY=${{ secrets.APPLE_SIGNING_IDENTITY }}"
-            echo "APPLE_ID=${{ secrets.APPLE_ID }}"
-            echo "APPLE_PASSWORD=${{ secrets.APPLE_PASSWORD }}"
-            echo "APPLE_TEAM_ID=${{ secrets.APPLE_TEAM_ID }}"
-          } >> "$GITHUB_ENV"
+          #
+          # The same rule holds for notarization: each variable is exported only
+          # if it has a value, so an unset APPLE_ID is absent rather than empty
+          # and Tauri does not attempt a notarization with blank credentials.
+          export_if_set() { if [ -n "$2" ]; then echo "$1=$2" >> "$GITHUB_ENV"; fi; }
+          export_if_set APPLE_SIGNING_IDENTITY "$APPLE_SIGNING_IDENTITY"
+          export_if_set APPLE_ID "$APPLE_ID"
+          export_if_set APPLE_PASSWORD "$APPLE_PASSWORD"
+          export_if_set APPLE_TEAM_ID "$APPLE_TEAM_ID"
+          # App Store Connect API key: the alternative to an Apple ID, and the
+          # one that survives somebody leaving the team. Tauri wants a path.
+          if [ -n "$APPLE_API_KEY_P8" ] && [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_ISSUER" ]; then
+            echo "$APPLE_API_KEY_P8" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+            export_if_set APPLE_API_KEY "$APPLE_API_KEY"
+            export_if_set APPLE_API_ISSUER "$APPLE_API_ISSUER"
+            export_if_set APPLE_API_KEY_PATH "$RUNNER_TEMP/AuthKey.p8"
+          fi
+
+      # Writes the Windows signing config from whatever the steps above found,
+      # and records VITE_CODE_SIGNED for the UI build, so an unsigned build says
+      # so in its own Settings. Runs on every leg: "not signed" is an answer too.
+      - name: Configure code signing
+        shell: bash
+        env:
+          WINDOWS_SIGN_COMMAND: ${{ secrets.WINDOWS_SIGN_COMMAND }}
+          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
+        run: node scripts/configure-signing.mjs --target=${{ matrix.target }}
 
       - name: Build the app
         env:
@@ -236,9 +286,9 @@ jobs:
           # payloads, which is a fine state to be in before the keys exist.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # Windows Authenticode. Tauri only reads this when it has also been
-          # given a certificate path, which the import step above sets.
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          # Windows Authenticode needs nothing here: the certificate is in the
+          # store and its thumbprint (or the sign command) is in tauri.conf.json,
+          # written by the step above.
           # The four Apple variables are deliberately NOT here. They are
           # exported by the certificate-import step so that they are absent,
           # rather than empty, when there is no certificate. See the note there.
