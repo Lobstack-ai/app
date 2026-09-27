@@ -1187,6 +1187,111 @@ describe('artifacts', () => {
   });
 });
 
+describe('a reused session acts for the run it is in', () => {
+  /*
+   * A session is per (thread, bot) and outlives the run that created it: the
+   * second message in a thread reuses it. Everything a local tool says about
+   * "the run doing this" has to be the CURRENT run -- the first run's message,
+   * depth and unattended flag were all captured when the session was built,
+   * which parented later questions to the wrong bubble, undercounted the
+   * trigger-depth loop cap, and let a handoff inherit a person's presence.
+   *
+   * Each case runs twice in one thread and makes the second run different in
+   * the one way that matters, so a captured value fails it.
+   */
+  type Second = Omit<Parameters<Harness['orchestrator']['startRun']>[0], 'threadId' | 'botId' | 'trigger'> & {
+    /** The depth of the message the second run answers. The first answers depth 0. */
+    triggerDepth: number;
+  };
+
+  async function twoRuns({ triggerDepth, ...second }: Second) {
+    const triage = named('Triage');
+    const { threadId } = await openChannelThread('Triage');
+    const said = (depth: number) =>
+      h.store.messages.create({
+        threadId,
+        authorKind: 'human',
+        authorId: 'user',
+        bodyMd: 'hello',
+        triggerDepth: depth,
+      });
+    const first = await h.orchestrator.startRun({
+      threadId,
+      botId: triage.id,
+      prompt: 'hello',
+      promptForModel: 'hello',
+      trigger: { messageId: said(0).id, depth: 0 },
+    });
+    await h.orchestrator.waitFor(first.runId);
+    const run = await h.orchestrator.startRun({
+      threadId,
+      botId: triage.id,
+      ...second,
+      trigger: { messageId: said(triggerDepth).id, depth: triggerDepth },
+    });
+    await h.orchestrator.waitFor(run.runId);
+    return { threadId, first, second: run };
+  }
+
+  it('ask_human parents the question to the current run, at its depth, and marks that run', async () => {
+    const { threadId: t, first, second } = await twoRuns({
+      prompt: 'ask',
+      promptForModel: 'Need a decision.\nuse:ask_human {"question":"Which region?"}',
+      // A deeper trigger than the first run's, so a captured depth shows.
+      triggerDepth: 3,
+    });
+
+    const question = h.store.messages.listByThread(t).find((m) => m.bodyMd.includes('Which region?'));
+    expect(question, 'ask_human posted its question').toBeDefined();
+    expect(question!.parentId).toBe(second.messageId);
+    expect(question!.parentId).not.toBe(first.messageId);
+    expect(question!.triggerDepth).toBe(4);
+
+    // The run that asked is the one that says so, not the first run.
+    expect(h.store.messages.get(second.messageId)?.bodyMd).not.toMatch(/_No reply\._/);
+  });
+
+  it('ask_teammate posts under the current run, at its depth', async () => {
+    const { threadId, first, second } = await twoRuns({
+      prompt: 'ask',
+      promptForModel: `Get a view.\nuse:ask_teammate ${JSON.stringify({ bot: 'Research', message: 'thoughts?' })}`,
+      triggerDepth: 2,
+    });
+    const asked = h.store.messages.listByThread(threadId).find((m) => m.bodyMd.startsWith('**@Research**'));
+    expect(asked, 'the question was posted').toBeDefined();
+    expect(asked!.parentId).toBe(second.messageId);
+    expect(asked!.parentId).not.toBe(first.messageId);
+    expect(asked!.triggerDepth).toBe(3);
+  });
+
+  it('a handoff carries the current run\'s unattended flag and depths', async () => {
+    const seen: Array<{ unattended: boolean; depth: number; messageDepth: number; fromMessageId: Id }> = [];
+    const orch = h.orchestrator as unknown as { handoff: (i: never) => Promise<unknown> };
+    const real = orch.handoff.bind(h.orchestrator);
+    orch.handoff = (input: never) => {
+      seen.push(input);
+      return real(input);
+    };
+
+    const { second } = await twoRuns({
+      prompt: 'handoff',
+      promptForModel: `Passing it on.\nuse:handoff_to_bot ${JSON.stringify({ bot: 'Research', task: 'look into it', context: '' })}`,
+      // The first run had a person watching; this one is a schedule.
+      unattended: true,
+      handoffDepth: 1,
+      triggerDepth: 2,
+    });
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      unattended: true,
+      depth: 2,
+      messageDepth: 3,
+      fromMessageId: second.messageId,
+    });
+  });
+});
+
 describe('per-bot model', () => {
   /*
    * The model a bot is set to is the model the engine is asked for. Asserted at

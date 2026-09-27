@@ -1165,48 +1165,62 @@ export class Orchestrator {
       }
     }
 
+    /*
+     * The run a tool call belongs to is looked up WHEN THE CALL HAPPENS.
+     *
+     * This session outlives the run that created it -- the next message in the
+     * thread reuses it -- so `active` is only the FIRST run. Everything below
+     * that is about "the run doing this" used to be captured from it, so on
+     * every later run: files were filed under the first run's bubble, a
+     * question to a teammate or a person was parented to the first run's
+     * message and stamped with its trigger depth (undercounting the loop cap),
+     * `ask_human` marked a run that had already finished, and a handoff
+     * inherited the first run's unattended flag and depths.
+     */
+    const current = (): ActiveRun => this.currentRunFor(sessionKey(thread.id, bot.id)) ?? active;
+
     const localTools = buildLocalTools({
       store: this.store,
       bus: this.bus,
       bot,
       threadId: thread.id,
-      runId: active.runId,
-      runMessageId: active.messageId,
-      messageDepth: active.messageDepth,
+      get runId() {
+        return current().runId;
+      },
+      get runMessageId() {
+        return current().messageId;
+      },
+      get messageDepth() {
+        return current().messageDepth;
+      },
       /* The same directory the engine is told is "here". */
       workingDir: workspaceDir,
-      /*
-       * The run is looked up when the file is posted, not captured here.
-       *
-       * This session outlives the run that created it -- the next message in
-       * the thread reuses it -- so `active` is only the FIRST run. Captured,
-       * every later run's files were filed under the first run's bubble and
-       * counted against its cap.
-       */
       publishArtifact: (file) => {
-        const current = this.currentRunFor(sessionKey(thread.id, bot.id)) ?? active;
+        const run = current();
         return this.publishArtifact({
-          runId: current.runId,
-          messageId: current.messageId,
+          runId: run.runId,
+          messageId: run.messageId,
           ...file,
         });
       },
       noteAskedHuman: (question: string) => {
-        active.askedHuman = question;
+        current().askedHuman = question;
       },
-      startHandoffRun: (h) =>
-        this.handoff({
+      startHandoffRun: (h) => {
+        const run = current();
+        return this.handoff({
           ...h,
           fromThreadId: thread.id,
-          fromMessageId: active.messageId,
-          unattended: active.unattended,
+          fromMessageId: run.messageId,
+          unattended: run.unattended,
           // One deeper than the run doing the handing over.
-          depth: active.handoffDepth + 1,
+          depth: run.handoffDepth + 1,
           // The conversation depth travels with the work, so a bot cannot
           // launder a deep exchange into a fresh allowance by handing it off.
-          messageDepth: active.messageDepth,
+          messageDepth: run.messageDepth,
           takeRunSlot,
-        }),
+        });
+      },
       // Withheld from an unattended run. The tool's whole premise is that it
       // speaks in front of a person who can read it and answer -- at 3am there
       // is nobody there, so every claim in its description is false and the only
@@ -1214,20 +1228,26 @@ export class Orchestrator {
       // what closes the `auto` approval-policy hole: a bot on `auto` is never
       // asked before a write, so policy could not have gated this, and gating it
       // here does not depend on what any particular engine chooses to ask about.
+      //
+      // The tool list is fixed when the session starts, so the flag is ALSO
+      // passed per call: a later unattended run reusing this session is refused
+      // by `Dispatcher.fromBot` rather than inheriting the first run's "yes".
       ...(dispatcher && !active.unattended
         ? {
-            dispatchToTeammate: (i: { message: Message; toBotId: Id }) =>
-              dispatcher.fromBot({
+            dispatchToTeammate: (i: { message: Message; toBotId: Id }) => {
+              const run = current();
+              return dispatcher.fromBot({
                 message: i.message,
                 fromBotId: bot.id,
                 toBotId: i.toBotId,
-                unattended: active.unattended,
+                unattended: run.unattended,
                 // Inherited, not reset. Without this every `ask_teammate` hop
                 // handed the next bot a fresh MAX_HANDOFF_DEPTH allowance, so
                 // alternating the two tools made the handoff cap unreachable.
-                handoffDepth: active.handoffDepth,
+                handoffDepth: run.handoffDepth,
                 takeRunSlot,
-              }),
+              });
+            },
           }
         : {}),
     });
