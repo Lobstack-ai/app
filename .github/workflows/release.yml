@@ -438,7 +438,14 @@ jobs:
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
           version="${tag#v}"
-          repo="ghcr.io/${GITHUB_REPOSITORY}"
+          # LOWERCASED, and this is not cosmetic: a Docker repository name must be
+          # lowercase, and `github.repository` is whatever case the org was
+          # registered in -- here `Lobstack-ai/lob-bot`. Passing it through
+          # verbatim failed the first real run of this job with "repository name
+          # must be lowercase", after the login step had already succeeded,
+          # because `docker/login-action` does not care about case and the tag
+          # does.
+          repo="ghcr.io/$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
 
           # Built here, as a string, rather than with a `&& ... || ''` expression
           # in the `tags:` list. That form emits an empty line when the condition

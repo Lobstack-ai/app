@@ -318,6 +318,11 @@ async function phase3() {
       /needs: \[build, image\]/.test(rel),
       'a gate whose failure mode is silence is not a gate',
     );
+    record(
+      'the image tag is lowercased',
+      /tr '\[:upper:\]' '\[:lower:\]'/.test(rel),
+      'a Docker repository name must be lowercase and github.repository is not: the first real run of this job died on "Lobstack-ai"',
+    );
 
     /*
      * The other half of "always on": something to run, and a way to reach it
