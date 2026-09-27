@@ -130,12 +130,15 @@ export interface Bot {
  *              chain hours ago and is not reading this one
  *   dispatch — a bot asked a colleague in the thread. Visible, but the turn was
  *              not started by a person
+ *   event    — something outside the workspace arrived: a webhook matched a
+ *              trigger the user declared. Nobody is there, ever -- see
+ *              `Trigger`, which has no attended mode and cannot be given one
  *
  * `unattended` is the narrower fact the approval policy turns on and is true
- * only for `routine`. This is the wider one, and it is what makes "show me what
+ * for `routine` and for `event`. This is the wider one, and it is what makes "show me what
  * happened while nobody was looking" answerable.
  */
-export type Initiator = 'person' | 'routine' | 'handoff' | 'dispatch';
+export type Initiator = 'person' | 'routine' | 'handoff' | 'dispatch' | 'event';
 
 /**
  * Was anybody actually there?
@@ -750,6 +753,159 @@ export interface RoutineMiss {
 
 /** Counting stops here: a `* * * * *` routine closed for a month is 43,200. */
 export const MISSED_COUNT_CAP = 10_000;
+
+/* ------------------------------------------------------------------ */
+/* Triggers                                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Something outside the workspace waking a bot. M3.1-M3.4.
+ *
+ * Until this existed, a bot moved only when a person messaged it, another bot
+ * asked it, or cron fired. `tasks/todo.md` carried the line for weeks: "Nothing
+ * can deliver an event. A bot cannot react to a failing CI run, a new issue, or
+ * a pushed commit."
+ *
+ * THE RULE THIS IS BUILT AROUND, and every field below follows from it:
+ *
+ *     THE INGRESS HANDS THE BOT AN ADDRESS, NEVER CONTENT.
+ *
+ * A webhook body is written by strangers. `issue.title` and `issue.body` are
+ * prose from whoever opened the issue, so they do NOT come through: the trigger
+ * passes the issue's number and URL, and the bot fetches the issue itself
+ * through its github connector -- where the text arrives labelled
+ * `trust="untrusted"`, is scanned for injection, needs an approval, and lands in
+ * the step trace. Attacker prose can only reach a model down a path that already
+ * labels and records it, which is a structural version of the rule rather than a
+ * filter somebody has to remember to apply.
+ *
+ * WHAT IS DELIBERATELY ABSENT, each because its presence would undo that:
+ *
+ *   - No prompt template, and no interpolation of event values into
+ *     `instructionMd`. The moment a payload value can be placed anywhere in the
+ *     instruction, the instruction's shape is partly attacker-chosen.
+ *   - No `unattended` flag. An event run is unattended, always. A switch to run
+ *     one attended would be a button that turns the safeguard off, and the
+ *     safeguard is what makes the rest of this defensible.
+ *   - No URL. It is derived from the daemon's config and this id, so it cannot
+ *     drift from the route that actually serves it.
+ *   - No secret. It lives in the vault under `trigger:<id>`, so `trigger.list`
+ *     and `system.bootstrap` structurally cannot carry one.
+ */
+
+/** Which catalogue entry decides what counts as a match. See `triggers.ts`. */
+export type TriggerKind = 'ci_failed' | 'issue_assigned' | 'review_requested';
+
+/** Where a delivery may come from. One value today, and saying so is honest. */
+export type TriggerSource = 'github';
+
+/**
+ * Why a delivery did not start a run.
+ *
+ * Shown to the person, never to the sender: the HTTP response goes into a third
+ * party's delivery log, readable by every admin of that repository.
+ */
+export type TriggerRefusal =
+  | 'signature'
+  | 'malformed'
+  | 'unmatched'
+  | 'duplicate'
+  | 'rate'
+  | 'daily'
+  | 'paused'
+  | 'disabled';
+
+export const TRIGGER_REFUSALS: readonly TriggerRefusal[] = [
+  'signature',
+  'malformed',
+  'unmatched',
+  'duplicate',
+  'rate',
+  'daily',
+  'paused',
+  'disabled',
+];
+
+export interface Trigger {
+  id: Id;
+  botId: Id;
+  /** What a person calls it. */
+  name: string;
+  kind: TriggerKind;
+  source: TriggerSource;
+  /**
+   * The instruction, FIXED. A payload never becomes this and never edits it.
+   * Same role as `Routine.instructionMd`, and editable by the user for the same
+   * reason: a memory nobody can correct is not one.
+   */
+  instructionMd: string;
+  /**
+   * Same semantics as `Routine.toolAllowlist`, and never widened by an event.
+   *
+   * Empty is the honest default and it is restrictive: an event run is
+   * unattended, so `applyApprovalPolicy` auto-denies every non-read-only call
+   * and denies `shell` outright. A trigger saved from a thread inherits what
+   * that thread's calls actually succeeded at, which is the only way to earn
+   * more.
+   */
+  toolAllowlist: string[];
+  /** Provenance, when it was distilled from a thread. */
+  sourceThreadId: Id | null;
+  /** `owner/name` the event must be on, or null for any. */
+  repoFilter: string | null;
+  /**
+   * The GitHub login this trigger is about -- the assignee, the requested
+   * reviewer.
+   *
+   * A bot has no identity on GitHub, so this is configured and never derived.
+   * `issue_assigned` and `review_requested` cannot be created without it: a
+   * trigger that cannot tell whose issue it is fires on everybody's.
+   */
+  actorLogin: string | null;
+  /** Vault key holding the signing secret. Mirrors `Repo.credentialKey`. */
+  secretRef: string;
+  enabled: boolean;
+  lastEventAt: IsoDate | null;
+  lastRunAt: IsoDate | null;
+  lastRefusalAt: IsoDate | null;
+  lastRefusal: TriggerRefusal | null;
+  /**
+   * The daily ceiling's counter, in the DATABASE rather than in memory.
+   *
+   * The same split `dispatch.ts` argues for: a minute window lives in memory
+   * because a restart is also a minute of silence, but a day outlives any
+   * restart, and an in-memory daily counter is a ceiling a crash loop removes.
+   */
+  runsToday: number;
+  /** `YYYY-MM-DD`, UTC. The day `runsToday` counts. */
+  runsTodayDate: string | null;
+  createdAt: IsoDate;
+}
+
+/**
+ * One delivery, recorded.
+ *
+ * Exists so a webhook is not unauditable magic -- "every action is
+ * attributable, approvable and priced" has to hold for the ones nobody started
+ * -- and so a GitHub retry is structurally a no-op rather than a second run.
+ */
+export interface TriggerEvent {
+  id: Id;
+  triggerId: Id;
+  /**
+   * `X-GitHub-Delivery`. UNIQUE with `triggerId`, and that index IS the de-dup:
+   * GitHub retries, and without it a retry is a second run against one event.
+   */
+  deliveryId: string;
+  /** `X-GitHub-Event`, as delivered. Length-capped and character-restricted. */
+  eventName: string;
+  outcome: 'ran' | TriggerRefusal;
+  runId: Id | null;
+  threadId: Id | null;
+  /** Which injection rules the EXTRACTED values tripped, if any. */
+  injectionJson: string | null;
+  receivedAt: IsoDate;
+}
 
 /* ------------------------------------------------------------------ */
 /* Artifacts                                                           */

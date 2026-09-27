@@ -56,6 +56,7 @@ const INITIATOR_LABEL: Record<Approval['initiator'], string> = {
   routine: 'on a schedule',
   handoff: 'handed over',
   dispatch: 'a bot asked',
+  event: 'something arrived',
 };
 
 /** The long version, for the title attribute. Says which half of it applied. */

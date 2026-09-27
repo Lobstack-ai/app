@@ -7,6 +7,7 @@ export * from './skills.js';
 export * from './skill-hint.js';
 export * from './skill-templates.js';
 export * from './templates.js';
+export * from './triggers.js';
 export * from './ids.js';
 export * from './injection.js';
 export * from './novelty.js';
