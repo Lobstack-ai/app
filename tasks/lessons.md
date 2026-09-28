@@ -390,3 +390,22 @@ anybody would watch it on, and three separate checks said it was fine.
     resolves an unknown custom property to the initial value silently.
     `styles/hygiene.test.ts` fails on it now, and on a colour literal outside
     tokens.css.
+38. **`--accent-ink` is text ON the accent, not text IN the accent colour.**
+    Home's "All in Library" link and its "Working" status used it and rendered
+    invisible on the page ground. The hygiene test cannot see this, because the
+    token exists. The rule: before using a token, read its comment in
+    tokens.css. The only way to catch this kind of bug was a screenshot in both
+    themes.
+39. **A layer above a layer needs a z-index above it.** The Select popover was
+    at 60 and the file viewer at 80, so a select inside the viewer opened
+    behind it: clickable, invisible, and no error anywhere. Every overlay that
+    can contain a Select now sits under 100.
+40. **Printing inherits the screen's colour scheme.** Charts and muted text
+    printed in dark-theme colours, and the page margins were the dark canvas,
+    because `color-scheme: dark` paints the canvas. The print root now pins
+    paper tokens and `color-scheme: light`. To find this, render a real PDF and
+    look at it.
+41. **A migration test must pin the version it tests.** The v22 tests called
+    `migrate(db)` and asserted `[22]`, so they broke the moment V23 existed.
+    Write `migrate(db, MIGRATIONS.filter(m => m.version <= N))`.
+

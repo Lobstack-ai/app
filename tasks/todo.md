@@ -330,9 +330,31 @@ Five asks in one pass. Each landed as its own commit; all six packages green at
 - [x] Connectors: editable (connector.update), toggles, plain states with a fix, test on add
 - [x] Avatars: 24 stock characters + upload (V22, validated server-side)
 - [x] Documents: shared Markdown tree, typeset viewer, Word (.docx) and PDF (print), post_document
-- [ ] In-app connector sign-in (OAuth / browser button) -- see claude/2026-09-27-making-lob-bot-the-best-agent-workspace.md
-- [ ] Diff + pull-request view for coding bots
-- [ ] Home screen of live activity
+- [x] In-app connector sign-in (OAuth / browser button) -- 2026-09-28 below
+- [x] Diff + pull-request view for coding bots -- 2026-09-28 below
+- [x] Home screen of live activity -- 2026-09-28 below
+
+### 2026-09-28: the top five from the ideas list
+
+Plan: `/root/.claude/plans/rustling-chasing-raccoon.md`. One commit per phase, `pnpm verify` clean at each.
+
+- [x] **Home + guided first run** (`d365ffa`). Opens on Home. "Real task" = person-started, done, used a tool or made a file (break-tested).
+- [x] **Library with versions** (`8360629`). Same name + same bot = one row; a same-run Word copy folds into its page.
+- [x] **Changes panel + pull request** (`85ec0ae`). Commit, push (never forced, token never written), and open a PR (a 422 returns the existing PR). Private-clone refresh fixed.
+- [x] **Charts + letterhead** (`91b85d3`). A ```chart fence renders as SVG on screen and in PDF, and as a native Word chart with an embedded workbook. Adds Workspace.logo (V23).
+- [x] **In-app sign-in** (`d575064`). Relay client, GitHub CLI login, and a browser-connector Sign in window. Linear Bearer.
+- [x] **OAuth relay** (lobstack branch `oauth-relay`, PR not opened from here; see Needs Brandon).
+
+**Needs Brandon**
+- [ ] Open the lobstack PR: https://github.com/Lobstack-ai/lobstack/compare/main...oauth-relay?expand=1 (this session's GitHub API access couldn't create it)
+- [ ] `OAUTH_RELAY_KEY`, register the four apps, and set `<P>_OAUTH_CLIENT_ID/_SECRET` (`docs/oauth-relay-setup.md` in lobstack)
+- [ ] Apply `20260928_oauth_relay_claims.sql`
+- [ ] Decide whether to cut a Lob Bot release with these
+
+**Open**
+- [ ] Refresh tokens: passed through by the relay, not stored or used. This matters if Linear's app issues expiring tokens.
+- [ ] The Changes panel has no recorder flow, because it needs a daemon repo with edits. It is screenshotted on fixtures instead.
+- [ ] The thread header crowds at 900px: the title truncates before the chips do. This predates this work, and the Changes chip is compact there.
 
 ## Review
 
