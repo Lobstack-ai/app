@@ -84,6 +84,16 @@ export const Library = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/** A branch: what a coding bot's conversation works on. */
+export const Branch = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <circle cx="4.5" cy="3.5" r="1.5" />
+    <circle cx="4.5" cy="12.5" r="1.5" />
+    <circle cx="11.5" cy="5.5" r="1.5" />
+    <path d="M4.5 5v6M11.5 7c0 2.5-2 3-5.4 4.4" />
+  </Svg>
+);
+
 /** Approvals: a tray with something waiting in it. */
 export const Inbox = (p: Props): JSX.Element => (
   <Svg {...p}>

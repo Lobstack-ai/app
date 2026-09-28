@@ -45,6 +45,7 @@ import type { ServerConfig } from './config.js';
 import { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';
 import type { ConnectorManager } from './connectors/manager.js';
 import { git, probeRemote, type RepoManager } from './git.js';
+import { ChangesError, commitAll, openPullRequest, pushBranch, readChanges, type ChangesDeps } from './changes.js';
 import { documentSlug, markdownToDocx } from './docx.js';
 import type { Dispatcher } from './dispatch.js';
 import { resolveMentions } from './dispatch.js';
@@ -969,6 +970,25 @@ export const handlers: HandlerMap = {
     return repo;
   },
 
+  /*
+   * A thread's branch: what changed, and sending it on. See changes.ts.
+   * Started by the person, so these do not queue for approval.
+   */
+  'repo.changes': (p, deps) => changesCall(() => readChanges(changesDeps(deps), p.threadId, p.repoId)),
+  'repo.commit': (p, deps) =>
+    changesCall(() => commitAll(changesDeps(deps), p.threadId, p.repoId, String(p.message ?? ''))),
+  'repo.push': (p, deps) => changesCall(() => pushBranch(changesDeps(deps), p.threadId, p.repoId)),
+  'repo.openPullRequest': (p, deps) =>
+    changesCall(() =>
+      openPullRequest(changesDeps(deps), {
+        threadId: p.threadId,
+        repoId: p.repoId,
+        title: String(p.title ?? ''),
+        body: String(p.body ?? ''),
+        ...(p.draft ? { draft: true } : {}),
+      }),
+    ),
+
   'repo.remove': (p, deps) => {
     const repo = deps.store.repos.get(p.repoId);
     if (!repo) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such repository.');
@@ -1880,6 +1900,38 @@ function uniqueConnectorLabel(deps: RpcDeps, wanted: string): string {
   for (let n = 2; ; n += 1) {
     const next = `${wanted} ${n}`;
     if (!taken.has(next.toLowerCase())) return next;
+  }
+}
+
+function changesDeps(deps: RpcDeps): ChangesDeps {
+  return {
+    store: deps.store,
+    repos: deps.repos,
+    /*
+     * The repository's own token first -- it is the one somebody chose for
+     * this repository. Else a GitHub connection's, which is how a public
+     * clone added without a token can still be pushed and PR'd.
+     */
+    tokenFor: (repo) => {
+      const own = repo.credentialKey ? deps.vault.get(repo.credentialKey).token : undefined;
+      if (own) return own;
+      for (const c of deps.store.connectors.list()) {
+        if (c.kind !== 'github' || !c.credentialRef) continue;
+        const token = deps.vault.get(c.credentialRef).token;
+        if (token) return token;
+      }
+      return null;
+    },
+  };
+}
+
+/** A ChangesError is the person's to read; anything else is ours. */
+async function changesCall<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof ChangesError) throw new ProtocolError(ErrorCodes.BAD_REQUEST, err.message);
+    throw err;
   }
 }
 

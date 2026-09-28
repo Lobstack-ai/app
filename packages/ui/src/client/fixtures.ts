@@ -1773,6 +1773,24 @@ export class FixtureTransport implements Transport {
           return spend;
         case 'home.overview':
           return homeOverview();
+        case 'repo.changes':
+          return p['threadId'] === 'th_fastify' ? fixtureChanges : null;
+        case 'repo.commit':
+          fixtureChanges = {
+            ...fixtureChanges,
+            uncommitted: false,
+            commits: [
+              { sha: 'b7e1c2d'.padEnd(40, '0'), subject: String(p['message']), author: 'You', date: new Date().toISOString() },
+              ...fixtureChanges.commits,
+            ],
+          };
+          return fixtureChanges;
+        case 'repo.push':
+          fixtureChanges = { ...fixtureChanges, pushed: 'current' };
+          return fixtureChanges;
+        case 'repo.openPullRequest':
+          fixtureChanges = { ...fixtureChanges, pushed: 'current' };
+          return { url: 'https://github.com/northwind/api-gateway/pull/412', number: 412, created: true, manual: false };
         case 'artifact.list':
           return libraryList(p as MethodParams['artifact.list']);
         case 'provider.get':
@@ -2677,6 +2695,73 @@ function homeOverview(): MethodResults['home.overview'] {
     firstRun: fresh ? { realTasks: 0, documents: 0 } : { realTasks: 3, documents: 4 },
   };
 }
+
+/*
+ * The Fastify thread's branch: the four call-site changes it proposed, one
+ * committed and the rest still in the worktree -- so the changes panel opens
+ * on step one, as it would mid-task.
+ */
+const FASTIFY_DIFF = [
+  'diff --git a/package.json b/package.json',
+  'index 3f2a1c0..9b8d7e1 100644',
+  '--- a/package.json',
+  '+++ b/package.json',
+  '@@ -14,7 +14,7 @@',
+  '   "dependencies": {',
+  '-    "fastify": "^4.28.1",',
+  '+    "fastify": "^5.2.0",',
+  '     "@fastify/cors": "^9.0.1",',
+  'diff --git a/src/server.ts b/src/server.ts',
+  'index 81c0a2e..4d1f9b3 100644',
+  '--- a/src/server.ts',
+  '+++ b/src/server.ts',
+  '@@ -22,11 +22,11 @@ export async function build() {',
+  '   const app = Fastify({ logger });',
+  '-  app.register(cors, { origin: true });',
+  '+  await app.register(cors, { origin: true });',
+  '-  app.setErrorHandler((err, req, reply) => {',
+  '-    reply.code(err.statusCode || 500).send({ error: err.message });',
+  '+  app.setErrorHandler((err, _req, reply) => {',
+  '+    reply.code(err.statusCode ?? 500).send({ error: err.message });',
+  '   });',
+  'diff --git a/src/routes/health.ts b/src/routes/health.ts',
+  'new file mode 100644',
+  'index 0000000..e69de29',
+  '--- /dev/null',
+  '+++ b/src/routes/health.ts',
+  '@@ -0,0 +1,6 @@',
+  "+import type { FastifyInstance } from 'fastify';",
+  '+',
+  '+export async function health(app: FastifyInstance): Promise<void> {',
+  "+  app.get('/health', async () => ({ ok: true }));",
+  '+}',
+  '+',
+  '',
+].join('\n');
+
+let fixtureChanges: NonNullable<MethodResults['repo.changes']> = {
+  repoId: 'repo_gateway',
+  repoName: 'api-gateway',
+  kind: 'clone',
+  branch: 'lob/th_fastify',
+  base: 'origin/main',
+  baseBranch: 'main',
+  files: [
+    { path: 'package.json', status: 'modified', additions: 1, deletions: 1 },
+    { path: 'src/routes/health.ts', status: 'added', additions: 6, deletions: 0 },
+    { path: 'src/server.ts', status: 'modified', additions: 3, deletions: 3 },
+  ],
+  additions: 10,
+  deletions: 4,
+  commits: [
+    { sha: 'a41f09e'.padEnd(40, '0'), subject: 'Bump fastify to 5', author: 'Repo Watcher', date: iso(46 * MIN) },
+  ],
+  uncommitted: true,
+  pushed: 'none',
+  remote: { host: 'github', slug: 'northwind/api-gateway', webUrl: 'https://github.com/northwind/api-gateway' },
+  diff: FASTIFY_DIFF,
+  truncated: false,
+};
 
 /** True when the URL asks for the in-memory daemon. */
 export function fixturesRequested(search = globalThis.location?.search ?? ''): boolean {

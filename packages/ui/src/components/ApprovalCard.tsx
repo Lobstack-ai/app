@@ -4,43 +4,8 @@ import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
 import { ArrowOut, Check, Spinner } from './Icon.js';
+import { DiffView } from './DiffView.js';
 import './approval.css';
-
-function DiffView({ detail }: { detail: string }): JSX.Element {
-  // A unified diff ends with a newline, which would otherwise render as a
-  // blank row of context tacked onto the end of the hunk.
-  const lines = detail.replace(/\n+$/, '').split('\n');
-  return (
-    <div className="diff" role="group" aria-label="Proposed change">
-      {lines.map((line, i) => {
-        const isFile = line.startsWith('+++') || line.startsWith('---');
-        const isHunk = line.startsWith('@@');
-        const isAdd = !isFile && line.startsWith('+');
-        const isDel = !isFile && line.startsWith('-');
-        const cls = isFile
-          ? 'diff__file'
-          : isHunk
-            ? 'diff__hunk'
-            : isAdd
-              ? 'diff__add'
-              : isDel
-                ? 'diff__del'
-                : 'diff__ctx';
-        // The marker moves into the gutter so the code itself stays aligned.
-        const body = isAdd || isDel ? line.slice(1) : line;
-        return (
-          // eslint-disable-next-line react/no-array-index-key
-          <div key={i} className={`diff__line ${cls}`}>
-            <span className="diff__gutter" aria-hidden="true">
-              {isAdd ? '+' : isDel ? '\u2212' : ''}
-            </span>
-            <code>{body || ' '}</code>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 
 function ArgsTable({ rows }: { rows: Record<string, unknown> }): JSX.Element {
   return (

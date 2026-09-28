@@ -463,6 +463,24 @@ async fn open_artifact(app: tauri::AppHandle, name: String, data: Vec<u8>) -> Re
         .map_err(|e| format!("could not open it: {e}"))
 }
 
+/// Open a web page in the person's browser -- a pull request, say.
+///
+/// https only, checked here rather than trusted from the page: this is the one
+/// command that hands a string from the webview to the operating system's
+/// "open", and a `file:` or custom-scheme URL through it would launch whatever
+/// the OS maps that to.
+#[tauri::command]
+async fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let lower = url.trim().to_ascii_lowercase();
+    if !lower.starts_with("https://") || url.chars().any(|c| c.is_control() || c == ' ') {
+        return Err("only https links can be opened".into());
+    }
+    app.opener()
+        .open_url(url.trim(), None::<&str>)
+        .map_err(|e| format!("could not open it: {e}"))
+}
+
 /// Ask where to keep it, then write it there.
 ///
 /// `Ok(false)` is a cancelled dialog, which is not an error and must not be
@@ -1304,6 +1322,7 @@ pub fn run() {
             stop_daemon_for_update,
             open_artifact,
             save_artifact,
+            open_url,
             print_page
         ])
         .setup(|app| {

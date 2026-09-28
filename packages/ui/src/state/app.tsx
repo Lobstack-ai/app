@@ -1017,6 +1017,46 @@ export class Actions {
     }
   }
 
+  /*
+   * A thread's branch. Each returns null (with a toast) when the daemon says
+   * no -- the reason is the person's to read, it is written for them.
+   */
+  async repoChanges(threadId: Id, repoId?: Id): Promise<MethodResults['repo.changes'] | undefined> {
+    try {
+      return await this.transport.request('repo.changes', { threadId, ...(repoId ? { repoId } : {}) });
+    } catch (err) {
+      this.#fail(err);
+      return undefined;
+    }
+  }
+
+  async repoCommit(threadId: Id, repoId: Id, message: string): Promise<MethodResults['repo.commit'] | null> {
+    try {
+      return await this.transport.request('repo.commit', { threadId, repoId, message });
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  async repoPush(threadId: Id, repoId: Id): Promise<MethodResults['repo.push'] | null> {
+    try {
+      return await this.transport.request('repo.push', { threadId, repoId });
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  async openPullRequest(params: MethodParams['repo.openPullRequest']): Promise<MethodResults['repo.openPullRequest'] | null> {
+    try {
+      return await this.transport.request('repo.openPullRequest', params);
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
   /**
    * Open a bot's conversation with a message ready to send -- a starter from
    * Home, say. Ready, not sent: the person sees what the bot will be asked.

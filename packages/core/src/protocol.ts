@@ -44,6 +44,7 @@ import type {
 } from './domain.js';
 import type { AuthStatus, ModelDescriptor } from './runtime.js';
 import type { HomeOverview, LibraryEntry } from './library.js';
+import type { PullRequestResult, ThreadChanges } from './changes.js';
 
 /**
  * The shape of this wire protocol. Bump it when a client and a daemon of
@@ -485,6 +486,14 @@ export interface MethodParams {
    * thing; see `Repo.networkAllow`.
    */
   'repo.setNetwork': { repoId: Id; allow: string[] | null };
+  /** A thread's branch read back. Null when the thread has not worked in a repository. */
+  'repo.changes': { threadId: Id; repoId?: Id };
+  /** Commit everything uncommitted on the thread's branch. Started by a person, so no approval. */
+  'repo.commit': { threadId: Id; repoId: Id; message: string };
+  /** Push the thread's branch. Never a force-push. */
+  'repo.push': { threadId: Id; repoId: Id };
+  /** Push if needed, then open a pull request for the thread's branch. */
+  'repo.openPullRequest': { threadId: Id; repoId: Id; title: string; body: string; draft?: boolean };
 
   /* ---------------- triggers (M3) ---------------- */
 
@@ -756,6 +765,10 @@ export interface MethodResults {
   };
   'repo.initFolder': { name: string; remoteUrl: string; defaultBranch: string };
   'repo.setNetwork': Repo;
+  'repo.changes': ThreadChanges | null;
+  'repo.commit': ThreadChanges;
+  'repo.push': ThreadChanges;
+  'repo.openPullRequest': PullRequestResult;
 
   'trigger.list': Trigger[];
   'trigger.catalog': TriggerCatalogInfo[];

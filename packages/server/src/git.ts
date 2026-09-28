@@ -355,10 +355,19 @@ export class RepoManager {
 
     try {
       if (this.isCloned(repoId)) {
-        const fetched = await git(['fetch', '--prune', 'origin'], {
-          cwd: gitDir,
-          timeoutMs: CLONE_TIMEOUT_MS,
-        });
+        /*
+         * `origin` has no credential in it (see below), so fetching from it by
+         * name only ever worked for a public repository: a private clone went
+         * to `error` on its first refresh. The authenticated URL is passed as
+         * an argument with an explicit refspec -- a fetch from a URL updates
+         * no tracking refs unless told which -- and is never written down.
+         */
+        const fetched = await git(
+          token
+            ? ['fetch', '--prune', remote, '+refs/heads/*:refs/remotes/origin/*']
+            : ['fetch', '--prune', 'origin'],
+          { cwd: gitDir, timeoutMs: CLONE_TIMEOUT_MS },
+        );
         if (!fetched.ok) {
           return this.store.repos.setState(repoId, 'error', trim(fetched.stderr, token));
         }
@@ -520,6 +529,10 @@ export class RepoManager {
  * it. This message goes to `repo.error`, which is rendered in the UI and
  * returned over RPC.
  */
+export function trimGitError(message: string, token: string | null): string {
+  return trim(message, token);
+}
+
 function trim(message: string, token: string | null): string {
   let out = message.trim();
   if (token && token.length > 6) out = out.split(token).join('***');

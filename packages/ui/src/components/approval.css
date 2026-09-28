@@ -198,59 +198,6 @@
 /* Evidence                                                          */
 /* ---------------------------------------------------------------- */
 
-.diff {
-  border-radius: var(--r-md);
-  overflow: auto;
-  max-height: 320px;
-  background: var(--surface-sunken);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--t-sm);
-  line-height: 1.65;
-  padding: var(--s-2) 0;
-}
-
-.diff__line {
-  display: flex;
-  gap: var(--s-2);
-  padding: 0 var(--s-3) 0 0;
-  white-space: pre;
-  color: var(--text);
-}
-
-.diff__gutter {
-  width: 20px;
-  text-align: center;
-  flex: none;
-  color: var(--text-faint);
-  user-select: none;
-}
-
-.diff__ctx {
-  color: var(--text-muted);
-}
-
-.diff__add {
-  background: var(--diff-add);
-}
-
-.diff__add .diff__gutter {
-  color: var(--diff-add-ink);
-}
-
-.diff__del {
-  background: var(--diff-del);
-}
-
-.diff__del .diff__gutter {
-  color: var(--diff-del-ink);
-}
-
-.diff__file,
-.diff__hunk {
-  color: var(--text-faint);
-}
-
 .cmd {
   display: flex;
   gap: var(--s-3);
@@ -349,9 +296,6 @@
     margin-left: 0;
   }
 
-  .diff {
-    max-height: 240px;
-  }
 }
 
 /* ── The decided trail ──────────────────────────────────────────────

@@ -16,3 +16,4 @@ export * from './repoInput.js';
 export * from './avatars.js';
 export * from './markdown.js';
 export * from './library.js';
+export * from './changes.js';

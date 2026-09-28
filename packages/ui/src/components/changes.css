@@ -1,0 +1,375 @@
+/*
+ * The changes panel: a layer like the file viewer, wider, with the files and
+ * the three steps on the left and the diff filling the rest.
+ */
+
+.chg {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-6);
+}
+
+.chg__scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--overlay);
+  cursor: default;
+}
+
+.chg__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(90rem, 100%);
+  height: min(56rem, 100%);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+  animation: artv-in var(--dur) var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chg__panel {
+    animation: none;
+  }
+}
+
+.chg__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  flex: none;
+  padding: var(--s-4) var(--s-5);
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.chg__id {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.chg__title {
+  font-size: var(--t-body);
+  font-weight: var(--w-semi);
+}
+
+.chg__branch {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chg__branch code,
+.chg-step__note code {
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+  color: var(--text);
+}
+
+.chg-add {
+  color: var(--diff-add-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.chg-del {
+  color: var(--diff-del-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.chg__body {
+  display: grid;
+  grid-template-columns: 20rem minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.chg__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s-3);
+  border-right: 1px solid var(--border-quiet);
+  background: var(--surface-quiet);
+}
+
+.chg__diff {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--s-2) 0;
+}
+
+.chg__empty {
+  margin: 0;
+  padding: var(--s-6);
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  max-width: var(--measure);
+}
+
+/* ---- Files ------------------------------------------------------- */
+
+.chg__files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.chg-file {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-sm);
+  font-size: var(--t-sm);
+  text-align: left;
+  color: var(--text-muted);
+}
+
+.chg-file:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.chg-file.is-active {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.chg-file--all {
+  font-weight: var(--w-medium);
+}
+
+.chg-file__mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: var(--w-semi);
+  background: var(--surface-sunken);
+}
+
+.chg-file__mark--added {
+  color: var(--diff-add-ink);
+  background: var(--diff-add);
+}
+
+.chg-file__mark--deleted {
+  color: var(--diff-del-ink);
+  background: var(--diff-del);
+}
+
+.chg-file__path {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* The directory gives way first, so the file name is what stays readable. */
+.chg-file__dir {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-faint);
+}
+
+.chg-file__base {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chg-file__nums {
+  display: flex;
+  gap: 6px;
+  flex: none;
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+/* ---- Steps ------------------------------------------------------- */
+
+.chg__steps {
+  list-style: none;
+  margin: 0;
+  padding: var(--s-3) var(--s-2) var(--s-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+  border-top: 1px solid var(--border-quiet);
+}
+
+.chg-step {
+  display: flex;
+  gap: var(--s-3);
+  opacity: 0.55;
+}
+
+.chg-step.is-now,
+.chg-step.is-done {
+  opacity: 1;
+}
+
+.chg-step__mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--r-full);
+  font-size: var(--t-xs);
+  font-weight: var(--w-semi);
+  color: var(--text-muted);
+}
+
+.chg-step.is-done .chg-step__mark {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.chg-step__body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-2);
+  flex: 1;
+  min-width: 0;
+}
+
+.chg-step__title {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  line-height: 20px;
+}
+
+.chg-step__note {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  line-height: var(--lh-body);
+}
+
+.chg-step__input {
+  font-size: var(--t-sm);
+}
+
+.chg-step__textarea {
+  resize: vertical;
+  min-height: 4.5rem;
+}
+
+.chg-step__check {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.chg__commits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.chg__commits li {
+  display: flex;
+  gap: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.chg__commit-subject {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chg__commit-when {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.chg-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.chg-link:hover {
+  text-decoration: underline;
+}
+
+/* The chip in the thread header that opens all this. The header is already
+   full at a laptop width, so there the chip is just the line counts. */
+@media (max-width: 1200px) {
+  .chg-chip__files {
+    display: none;
+  }
+}
+
+.thread-head__chip--changes .chg-add,
+.thread-head__chip--changes .chg-del {
+  font-size: var(--t-xs);
+}
+
+@media (max-width: 900px) {
+  .chg {
+    padding: 0;
+  }
+  .chg__panel {
+    height: 100%;
+    border-radius: 0;
+  }
+  .chg__body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow-y: auto;
+  }
+  .chg__side {
+    border-right: 0;
+    border-bottom: 1px solid var(--border-quiet);
+    overflow: visible;
+  }
+  .chg__diff {
+    overflow: visible;
+  }
+}

@@ -3,6 +3,7 @@ import type { Approval, Run } from '@harness/core';
 import { useActions, useAppState, useSkillHint } from '../state/app.js';
 import { botById, channelById } from '../state/store.js';
 import { RepoPanel, repoChipLabel } from './RepoPanel.js';
+import { ChangesPanel, changesSummary, useThreadChanges } from './ChangesPanel.js';
 import { displayChannelName } from '../lib/channel.js';
 import { ApprovalTrail } from './ApprovalTrail.js';
 import { Composer } from './Composer.js';
@@ -10,7 +11,7 @@ import { MessageRow } from './MessageRow.js';
 import { RunCard } from './RunCard.js';
 import { BotSigil } from './Sigil.js';
 import { BotIntro } from './Readiness.js';
-import { Bookmark, Hash, Page, Spark } from './Icon.js';
+import { Bookmark, Branch, Hash, Page, Spark } from './Icon.js';
 import './thread.css';
 
 function SaveAsRoutine({ threadId, title }: { threadId: string; title: string }): JSX.Element {
@@ -232,6 +233,9 @@ export function ThreadView(): JSX.Element {
   // Before the early return below: this is a hook, and a thread that is still
   // opening must not change how many of them run.
   const offerSkill = useSkillHint();
+  const branch = useThreadChanges(thread?.id ?? null, thread !== null);
+  const [changesOpen, setChangesOpen] = useState(false);
+  useEffect(() => setChangesOpen(false), [thread?.id]);
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' });
@@ -436,6 +440,29 @@ export function ThreadView(): JSX.Element {
               <span className="thread-head__chip-name">{repoChip.text}</span>
             </button>
           ) : null}
+          {/*
+            What the bot changed on this thread's branch, once it has changed
+            anything. Absent otherwise: a chip reading "0 files" on every
+            conversation would be noise on the ones that never touch code.
+          */}
+          {changesSummary(branch.changes) ? (
+            <button
+              type="button"
+              className="thread-head__chip thread-head__chip--changes"
+              onClick={() => setChangesOpen(true)}
+              title={`What changed on ${branch.changes!.branch}, and a pull request`}
+              aria-label={`Changes: ${changesSummary(branch.changes)}`}
+            >
+              <Branch />
+              <span className="thread-head__chip-name">
+                <span className="chg-chip__files">
+                  {branch.changes!.files.length} file{branch.changes!.files.length === 1 ? '' : 's'}{' '}
+                </span>
+                <span className="chg-add">+{branch.changes!.additions}</span>{' '}
+                <span className="chg-del">{'\u2212'}{branch.changes!.deletions}</span>
+              </span>
+            </button>
+          ) : null}
           <span className="thread-head__spacer" />
           {/* Keyed: the name field seeds from the thread's title, and a title
               that arrives later (or a switch to another thread) must reseed it. */}
@@ -455,6 +482,16 @@ export function ThreadView(): JSX.Element {
         <div className="thread-repo" id={REPO_PANEL_ID} hidden={!repoOpen}>
           {repoOpen ? <RepoPanel botId={bot.id} onClose={() => setRepoOpen(false)} /> : null}
         </div>
+      ) : null}
+
+      {changesOpen && branch.changes ? (
+        <ChangesPanel
+          threadId={thread.id}
+          threadTitle={title}
+          changes={branch.changes}
+          onChanged={branch.set}
+          onClose={() => setChangesOpen(false)}
+        />
       ) : null}
 
       <div className="thread-scroll" ref={scroller}>
