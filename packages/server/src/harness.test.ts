@@ -18,6 +18,7 @@ import { git, RepoManager } from './git.js';
 import { RuntimeHost } from './runtimeHost.js';
 import { memoryVault, redact, redactValue } from './vault.js';
 import { seedIfEmpty } from './seed.js';
+import { RelaySignIn } from './connectors/signIn.js';
 import { loadConfig } from './config.js';
 
 /**
@@ -1385,6 +1386,51 @@ describe('artifacts', () => {
     expect(files.map((f) => f.artifact.name)).toEqual(['data.csv']);
     const found = await h.call<unknown[]>('artifact.list', { query: 'WEEK' });
     expect(found).toHaveLength(1);
+  });
+
+  /*
+   * One-click sign-in, end to end on this side of the relay: the token that
+   * comes back lands in the vault through the same path as a pasted one, and
+   * the window hears how it ended. Signing in again on an existing connector
+   * replaces the token and leaves the person's own settings alone.
+   */
+  it('saves a signed-in token as a connector, and re-signing keeps its settings', async () => {
+    let ready = false;
+    h.deps.signIn = new RelaySignIn({
+      relay: 'https://relay.test',
+      pollMs: 20,
+      fetch: (async () =>
+        new Response(
+          JSON.stringify(ready ? { status: 'ready', token: { access_token: 'xoxb-new', team_id: 'T9' } } : { status: 'pending' }),
+          { status: 200 },
+        )) as typeof fetch,
+    });
+    const started = await h.call<{ claimId: string; url: string; code: string }>('connector.signIn', { kind: 'slack' });
+    expect(started.code).toMatch(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/);
+    ready = true;
+    await vi.waitFor(() => expect(h.events.some((e) => e.event === 'connector.signInResult')).toBe(true));
+    const result = h.events.find((e) => e.event === 'connector.signInResult')!.data as { status: string; connectorId: string };
+    expect(result.status).toBe('done');
+    const connector = h.store.connectors.require(result.connectorId);
+    expect(connector.kind).toBe('slack');
+    expect(JSON.parse(connector.configJson).teamId).toBe('T9');
+    expect(h.deps.vault.get(connector.credentialRef!)).toEqual({ botToken: 'xoxb-new' });
+    // The token is in the vault, never the row.
+    expect(connector.configJson).not.toContain('xoxb');
+
+    // Someone set the workspace by hand; a re-sign-in must not undo it.
+    await h.call('connector.update', { connectorId: connector.id, config: { teamId: 'T-mine' } });
+    h.events.length = 0;
+    await h.call('connector.signIn', { kind: 'slack', connectorId: connector.id });
+    await vi.waitFor(() => expect(h.events.some((e) => e.event === 'connector.signInResult')).toBe(true));
+    expect(JSON.parse(h.store.connectors.require(connector.id).configJson).teamId).toBe('T-mine');
+    expect(h.store.connectors.list().filter((c) => c.kind === 'slack')).toHaveLength(1);
+    h.deps.signIn.stopAll();
+  });
+
+  it('refuses one-click sign-in for a kind the relay does not handle', async () => {
+    h.deps.signIn = new RelaySignIn({ relay: 'https://relay.test' });
+    await expect(h.call('connector.signIn', { kind: 'stripe' })).rejects.toThrow(/isn’t available/);
   });
 
   it('turns any Markdown into a Word file on request, named for its heading', async () => {

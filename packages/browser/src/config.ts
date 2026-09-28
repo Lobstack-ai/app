@@ -28,6 +28,8 @@ export interface BrowserConfig {
   maxTextChars: number;
   /** Explicit Chromium binary, when the image ships one Playwright did not download. */
   executablePath: string | undefined;
+  /** `--signin=<url>`: open a headed window for a person to sign in, instead of serving tools. */
+  signinUrl: string | null;
 }
 
 const DEFAULTS = {
@@ -69,6 +71,9 @@ export function parseArgs(
     actionTimeoutMs: intOr(flags.get('action-timeout'), DEFAULTS.actionTimeoutMs),
     maxTextChars: intOr(flags.get('max-chars'), DEFAULTS.maxTextChars),
     executablePath: resolveExecutablePath(flags.get('executable'), env),
+    // Set when the daemon starts this process to open a sign-in window
+    // rather than serve tools. See `openSignInWindow`.
+    signinUrl: flags.get('signin') ?? null,
   };
 }
 

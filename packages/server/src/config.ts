@@ -26,6 +26,8 @@ export interface ProductConfig {
   accentColorDark?: string;
   dataDirName: string;
   bundleIdentifier: string;
+  /** The OAuth relay's origin, or null for a build with no one-click sign-in. */
+  oauthRelay: string | null;
 }
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -71,6 +73,10 @@ export function loadProduct(): ProductConfig {
         accentColorDark: raw.accentColorDark,
         dataDirName: raw.dataDirName ?? 'agent-harness',
         bundleIdentifier: raw.bundleIdentifier ?? 'com.example.agent-harness',
+        oauthRelay:
+          typeof raw.oauthRelay === 'string' && /^https:\/\/[^/\s]+$/.test(raw.oauthRelay.replace(/\/+$/, ''))
+            ? raw.oauthRelay.replace(/\/+$/, '')
+            : null,
       };
     } catch {
       // try the next candidate

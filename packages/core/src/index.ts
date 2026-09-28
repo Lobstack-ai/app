@@ -19,3 +19,4 @@ export * from './library.js';
 export * from './changes.js';
 export * from './chart.js';
 export * from './logo.js';
+export * from './oauth.js';

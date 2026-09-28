@@ -13,6 +13,7 @@ import {
   installBrowserEngine,
   installedServerPath,
 } from './browserEngine.js';
+import { linearAuthorization } from './signIn.js';
 
 /**
  * Turns a stored connector row plus its vaulted secrets into the MCP server
@@ -298,7 +299,10 @@ const RECIPES: Record<string, Recipe> = {
       transport: 'stdio',
       command: npxCommand(),
       args: ['-y', 'mcp-linear'],
-      env: { LINEAR_API_KEY: s.apiKey ?? '' },
+      // mcp-linear hands this to the Linear SDK as `apiKey`, which the SDK
+      // sends as the Authorization header verbatim -- so an OAuth token goes
+      // in already prefixed. (Checked against @linear/sdk's client source.)
+      env: { LINEAR_API_KEY: linearAuthorization(s.apiKey ?? '') },
     }),
   },
   notion: {

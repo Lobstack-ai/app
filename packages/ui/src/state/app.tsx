@@ -1018,6 +1018,57 @@ export class Actions {
   }
 
   /*
+   * Signing in to connectors from the app. See server/connectors/signIn.ts.
+   */
+  #signInOptions: Promise<MethodResults['connector.signInOptions']> | null = null;
+
+  /** Which one-click sign-ins are on offer. Asked once per window; a failure asks again next time. */
+  signInOptions(): Promise<MethodResults['connector.signInOptions']> {
+    this.#signInOptions ??= this.transport.request('connector.signInOptions', {}).catch(() => {
+      this.#signInOptions = null;
+      return { providers: [], relay: null };
+    });
+    return this.#signInOptions;
+  }
+
+  async signInStart(params: MethodParams['connector.signIn']): Promise<MethodResults['connector.signIn'] | null> {
+    try {
+      return await this.transport.request('connector.signIn', params);
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  signInCancel(claimId: string): void {
+    void this.transport.request('connector.signInCancel', { claimId }).catch(() => undefined);
+  }
+
+  /** How a sign-in ended, for the drawer that started it. */
+  onSignInResult(handler: (result: EventPayloads['connector.signInResult']) => void): () => void {
+    return this.transport.on('connector.signInResult', handler);
+  }
+
+  async connectorFromGhCli(connectorId?: Id): Promise<Connector | null> {
+    try {
+      return await this.transport.request('connector.fromGhCli', connectorId ? { connectorId } : {});
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  async browserSignIn(connectorId: Id, botId: Id, url: string): Promise<boolean> {
+    try {
+      await this.transport.request('connector.browserSignIn', { connectorId, botId, url });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  /*
    * A thread's branch. Each returns null (with a toast) when the daemon says
    * no -- the reason is the person's to read, it is written for them.
    */

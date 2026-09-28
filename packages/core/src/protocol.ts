@@ -45,6 +45,7 @@ import type {
 import type { AuthStatus, ModelDescriptor } from './runtime.js';
 import type { HomeOverview, LibraryEntry } from './library.js';
 import type { PullRequestResult, ThreadChanges } from './changes.js';
+import type { OAuthProvider } from './oauth.js';
 
 /**
  * The shape of this wire protocol. Bump it when a client and a daemon of
@@ -384,6 +385,19 @@ export interface MethodParams {
 
   'connector.list': Record<string, never>;
   'connector.catalog': Record<string, never>;
+  /** Which one-click sign-ins this build and its relay offer. */
+  'connector.signInOptions': Record<string, never>;
+  /**
+   * Start a one-click sign-in. The result arrives later as
+   * `connector.signInResult`. With `connectorId`, the token replaces that
+   * connector's; without, a new connector is added.
+   */
+  'connector.signIn': { kind: OAuthProvider; connectorId?: Id };
+  'connector.signInCancel': { claimId: string };
+  /** Use the GitHub CLI's login for a GitHub connector. */
+  'connector.fromGhCli': { connectorId?: Id };
+  /** Open a real browser window on one bot's profile of a browser connector, for a person to sign in. */
+  'connector.browserSignIn': { connectorId: Id; botId: Id; url: string };
   'connector.add': {
     kind: string;
     label?: string;
@@ -712,6 +726,11 @@ export interface MethodResults {
 
   'connector.list': Connector[];
   'connector.catalog': ConnectorCatalogEntry[];
+  'connector.signInOptions': { providers: OAuthProvider[]; relay: string | null };
+  'connector.signIn': { claimId: string; url: string; code: string; expiresAt: string };
+  'connector.signInCancel': { ok: true };
+  'connector.fromGhCli': Connector;
+  'connector.browserSignIn': { ok: true };
   'connector.add': Connector;
   'connector.update': Connector;
   'connector.remove': { ok: true };
@@ -930,6 +949,13 @@ export interface EventPayloads {
    */
   'workspace.updated': { workspaces: WorkspaceSummary[]; activeId: string };
   'connector.updated': { connector: Connector };
+  /** How a one-click sign-in ended. `connectorId` is set when it made or updated one. */
+  'connector.signInResult': {
+    claimId: string;
+    status: 'done' | 'error' | 'expired';
+    connectorId?: Id;
+    message?: string;
+  };
   /** A clone finished, failed, or was re-fetched. Carries the whole row. */
   'repo.updated': { repo: Repo };
   'trigger.updated': { trigger: Trigger };

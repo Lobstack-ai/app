@@ -8,5 +8,7 @@
   "bundleIdentifier": "ai.lobstack.lobbot",
   "_accent": "Unset on purpose. Lobstack's accent is ink on the light ground and paper on the dark one, which tokens.css defines per theme; a product that wants its own may add accentColor (and accentColorDark) here and it wins.",
   "supportUrl": "https://lobstack.ai/docs/lob-bot",
+  "_oauthRelay": "Where one-click sign-in for GitHub, Slack, Notion and Linear goes: a small service that holds the OAuth app secrets, which a desktop app cannot. A white-label build points this at its own, or removes it to leave only token fields.",
+  "oauthRelay": "https://www.lobstack.ai",
   "dataDirName": "agent-harness"
 }

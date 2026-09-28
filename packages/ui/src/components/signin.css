@@ -1,0 +1,71 @@
+/* Signing in to a connector from its drawer. */
+
+.signin {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin-bottom: var(--s-4);
+}
+
+.signin__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.signin--waiting {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--s-3);
+  padding: var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-quiet);
+}
+
+.signin__wait {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.signin__lead {
+  margin: 0;
+  font-weight: var(--w-semi);
+}
+
+.signin__note {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+}
+
+/* Read off one screen and compared with another: big, spaced, monospaced. */
+.signin__code {
+  font-family: var(--font-mono);
+  font-size: var(--t-body);
+  letter-spacing: 0.08em;
+  color: var(--text);
+}
+
+.signin__browser {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.signin__bot {
+  flex: 0 0 10rem;
+}
+
+.signin__url {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.signin__fallback {
+  margin-top: var(--s-2);
+}

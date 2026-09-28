@@ -27,8 +27,8 @@
 
 import { createInterface } from 'node:readline';
 import { mkdirSync } from 'node:fs';
-import { chromium } from 'playwright';
-import { parseArgs, positionalArgs } from './config.js';
+import { chromium, type BrowserContext } from 'playwright';
+import { parseArgs, positionalArgs, type BrowserConfig } from './config.js';
 
 export async function signin(argv = process.argv.slice(2)): Promise<number> {
   const config = parseArgs(argv);
@@ -77,6 +77,31 @@ export async function signin(argv = process.argv.slice(2)): Promise<number> {
         'running as you on this machine can still use it.',
   );
 
+  await openSignInWindow(config, target, (context) => waitForFinish(context));
+
+  console.log('');
+  console.log(`Session saved to ${config.userDataDir}.`);
+  console.log('Nothing you typed was shown to, or stored by, any agent.');
+  return 0;
+}
+
+/**
+ * A headed window on the profile, for a person to sign in; resolves once it
+ * has been closed and the profile flushed.
+ *
+ * Shared by the terminal command above and by the app's "Sign in" button,
+ * which starts the bundled browser server with `--signin=<url>` -- the
+ * packaged app ships only that one file, so the window has to live in it.
+ * `until` decides when the person is done: the window closing, and for the
+ * terminal also Enter.
+ */
+export async function openSignInWindow(
+  config: Pick<BrowserConfig, 'userDataDir' | 'executablePath' | 'navigationTimeoutMs'>,
+  target: string,
+  until: (context: BrowserContext) => Promise<void> = (context) =>
+    new Promise((resolve) => context.on('close', () => resolve())),
+): Promise<void> {
+  mkdirSync(config.userDataDir, { recursive: true });
   const context = await chromium.launchPersistentContext(config.userDataDir, {
     headless: false,
     viewport: null,
@@ -93,7 +118,7 @@ export async function signin(argv = process.argv.slice(2)): Promise<number> {
     console.error(`Could not open ${target}: ${(error as Error).message.split('\n')[0]}`);
   }
 
-  await waitForFinish(context);
+  await until(context);
 
   // The close has to complete before we exit, or Chromium is killed mid-write
   // and the profile -- which is now the user's saved login -- is left corrupt.
@@ -102,11 +127,6 @@ export async function signin(argv = process.argv.slice(2)): Promise<number> {
   } catch {
     // Already closed by the user. That is the expected path.
   }
-
-  console.log('');
-  console.log(`Session saved to ${config.userDataDir}.`);
-  console.log('Nothing you typed was shown to, or stored by, any agent.');
-  return 0;
 }
 
 /** Resolve when the human closes the window, or presses Enter in the terminal. */

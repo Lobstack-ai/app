@@ -558,8 +558,10 @@ export class BrowserSession {
     return {
       text:
         `Stop here and tell the person you are working for that this needs a human sign-in.\n\n` +
-        `They should run, on the machine this browser is running on:\n\n` +
-        `    pnpm --filter @harness/browser signin -- ${url} --profile=${profile}\n\n` +
+        `In Lob Bot they open the Browser connector and press "Sign in", with this address:\n\n` +
+        `    ${url}\n\n` +
+        `(From a terminal on the machine this browser runs on, the same thing is:\n` +
+        `    pnpm --filter @harness/browser signin -- ${url} --profile=${profile} )\n\n` +
         /*
          * `--profile` was missing, and the sentence after it has always
          * claimed "the same profile".

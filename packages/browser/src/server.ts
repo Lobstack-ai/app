@@ -19,9 +19,25 @@ import { parseArgs } from './config.js';
 import { DomainPolicy } from './policy.js';
 import { BrowserSession } from './session.js';
 import { registerTools } from './tools.js';
+import { openSignInWindow } from './signin.js';
 
 export async function main(argv = process.argv.slice(2)): Promise<void> {
   const config = parseArgs(argv);
+
+  /*
+   * The app's "Sign in" button. Same process, same profile resolution as the
+   * tool server -- which is the invariant that matters: the window a person
+   * signs in through must be the directory the bot reads. No domain policy:
+   * the person is driving, and SSO bounces through hosts nobody listed.
+   */
+  if (config.signinUrl) {
+    const target = /^[a-z][a-z0-9+.-]*:/i.test(config.signinUrl) ? config.signinUrl : `https://${config.signinUrl}`;
+    console.error(`[harness-browser] sign-in window for profile "${config.profile}" at ${target}`);
+    await openSignInWindow(config, target);
+    console.error('[harness-browser] sign-in window closed; session saved');
+    process.exit(0);
+  }
+
   const policy = new DomainPolicy(config.allow);
 
   const session = new BrowserSession({

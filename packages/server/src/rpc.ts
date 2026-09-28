@@ -30,6 +30,10 @@ import {
   type Run,
   parseMarkdown,
   logoProblem,
+  isOAuthProvider,
+  type Connector,
+  type OAuthProvider,
+  type RelayToken,
 } from '@harness/core';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -42,10 +46,11 @@ import {
 } from './attachments.js';
 import { ExtractionFailed, extractDocument, extractableKindFor } from './extract.js';
 import type { EventBus } from './bus.js';
-import type { ServerConfig } from './config.js';
+import { loadProduct, type ServerConfig } from './config.js';
 import { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';
 import type { ConnectorManager } from './connectors/manager.js';
 import { git, probeRemote, type RepoManager } from './git.js';
+import { RelaySignIn, fieldsForToken, ghCliToken, openBrowserSignIn, relayOrigin } from './connectors/signIn.js';
 import { ChangesError, commitAll, openPullRequest, pushBranch, readChanges, type ChangesDeps } from './changes.js';
 import { documentSlug, docxLogo, markdownToDocx } from './docx.js';
 import type { Dispatcher } from './dispatch.js';
@@ -111,6 +116,8 @@ export interface RpcDeps {
   connectors: ConnectorManager;
   /** Clones and worktrees for this workspace. */
   repos: RepoManager;
+  /** One-click sign-in. Injected by tests; otherwise one per daemon, on the product's relay. */
+  signIn?: RelaySignIn;
   scheduler: Scheduler;
   vault: SecretVault;
   config: ServerConfig;
@@ -622,6 +629,97 @@ export const handlers: HandlerMap = {
   'connector.list': (_p, deps) => deps.store.connectors.list(),
 
   'connector.catalog': () => CONNECTOR_CATALOG,
+
+  /*
+   * Signing in from the app. See connectors/signIn.ts.
+   */
+  'connector.signInOptions': async (_p, deps) => {
+    const relay = signInFor(deps);
+    return { providers: await relay.providers(), relay: relay.relay };
+  },
+
+  'connector.signIn': (p, deps) => {
+    if (!isOAuthProvider(String(p.kind))) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, `One-click sign-in isn’t available for “${p.kind}”.`);
+    }
+    const kind = p.kind;
+    if (p.connectorId) {
+      const existing = deps.store.connectors.get(p.connectorId);
+      if (!existing) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That connector has been removed.');
+      if (existing.kind !== kind) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That connector is a different kind.');
+    }
+    const relay = signInFor(deps);
+    if (!relay.relay) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'One-click sign-in isn’t available in this build.');
+    let claimId = '';
+    const started = relay.start(kind, async (outcome) => {
+      if (outcome.status !== 'ready') {
+        deps.bus.emit('connector.signInResult', {
+          claimId,
+          status: outcome.status === 'error' ? 'error' : 'expired',
+          message: outcome.status === 'error' ? outcome.message : 'The sign-in took too long and was abandoned. Try again.',
+        });
+        return;
+      }
+      try {
+        const connector = await applyToken(deps, kind, p.connectorId, outcome.token);
+        deps.bus.emit('connector.signInResult', { claimId, status: 'done', connectorId: connector.id });
+      } catch (err) {
+        deps.bus.emit('connector.signInResult', {
+          claimId,
+          status: 'error',
+          message: err instanceof Error ? err.message : 'The token could not be saved.',
+        });
+      }
+    });
+    claimId = started.claimId;
+    return started;
+  },
+
+  'connector.signInCancel': (p, deps) => {
+    signInFor(deps).cancel(String(p.claimId ?? ''));
+    return { ok: true };
+  },
+
+  'connector.fromGhCli': async (p, deps) => {
+    if (p.connectorId) {
+      const existing = deps.store.connectors.get(p.connectorId);
+      if (!existing) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That connector has been removed.');
+      if (existing.kind !== 'github') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That is not a GitHub connector.');
+    }
+    const gh = await ghCliToken();
+    if (!gh.ok) throw new ProtocolError(ErrorCodes.BAD_REQUEST, gh.message);
+    return applyToken(deps, 'github', p.connectorId, { access_token: gh.token });
+  },
+
+  'connector.browserSignIn': (p, deps) => {
+    const connector = deps.store.connectors.get(p.connectorId);
+    if (!connector || connector.kind !== 'browser') {
+      throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That browser connector has been removed.');
+    }
+    const bot = deps.store.bots.get(p.botId);
+    if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot no longer exists.');
+    const built = deps.connectors.buildSpec(connector, { botId: bot.id });
+    if (!built.spec || built.spec.transport !== 'stdio' || !built.spec.command) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, built.error ?? 'This browser connector can’t start yet.');
+    }
+    try {
+      openBrowserSignIn(
+        { command: built.spec.command, args: built.spec.args ?? [], env: built.spec.env ?? {} },
+        `${connector.id}:${bot.id}`,
+        p.url,
+        (ok, detail) =>
+          deps.bus.emit(
+            'notice',
+            ok
+              ? { level: 'info', message: `${bot.name}’s browser session is saved. It is signed in from its next run.` }
+              : { level: 'warn', message: `${bot.name}’s sign-in window: ${detail}` },
+          ),
+      );
+    } catch (err) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, err instanceof Error ? err.message : String(err));
+    }
+    return { ok: true };
+  },
 
   'connector.add': (p, deps) => {
     const entry = catalogEntry(p.kind);
@@ -1911,6 +2009,32 @@ function uniqueConnectorLabel(deps: RpcDeps, wanted: string): string {
     const next = `${wanted} ${n}`;
     if (!taken.has(next.toLowerCase())) return next;
   }
+}
+
+/* One relay client per daemon: the pending claims outlive any one request. */
+let defaultSignIn: RelaySignIn | null = null;
+
+function signInFor(deps: RpcDeps): RelaySignIn {
+  if (deps.signIn) return deps.signIn;
+  defaultSignIn ??= new RelaySignIn({ relay: relayOrigin(loadProduct().oauthRelay) });
+  return defaultSignIn;
+}
+
+/**
+ * A signed-in token, through the same path as a pasted one: `connector.add`
+ * or `connector.update`, which vault the secret, test the connection and
+ * emit `connector.updated`. Updating keeps the settings a person already
+ * chose -- only fields they had left empty are filled in.
+ */
+async function applyToken(deps: RpcDeps, kind: OAuthProvider, connectorId: Id | undefined, token: RelayToken): Promise<Connector> {
+  const fields = await fieldsForToken(kind, token);
+  if (connectorId) {
+    const current = deps.store.connectors.require(connectorId);
+    const stored = storedConfig(current.configJson);
+    const config = Object.fromEntries(Object.entries(fields.config).filter(([k]) => !stored[k]));
+    return handlers['connector.update']({ connectorId, config, secrets: fields.secrets }, deps) as Connector;
+  }
+  return handlers['connector.add']({ kind, config: fields.config, secrets: fields.secrets }, deps) as Connector;
 }
 
 function changesDeps(deps: RpcDeps): ChangesDeps {

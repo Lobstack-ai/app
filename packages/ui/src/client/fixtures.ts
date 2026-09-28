@@ -1782,6 +1782,16 @@ export class FixtureTransport implements Transport {
           return spend;
         case 'home.overview':
           return homeOverview();
+        case 'connector.signInOptions':
+          return { providers: ['github', 'slack', 'notion', 'linear'], relay: 'https://www.lobstack.ai' };
+        case 'connector.signIn':
+          // Waits forever: the demo has no relay to finish against.
+          return {
+            claimId: 'sgn_demo',
+            url: `https://www.lobstack.ai/api/oauth/${String(p['kind'])}/start?claim=demo`,
+            code: 'K7F-2QD',
+            expiresAt: new Date(Date.now() + 600_000).toISOString(),
+          };
         case 'repo.changes':
           return p['threadId'] === 'th_fastify' ? fixtureChanges : null;
         case 'repo.commit':

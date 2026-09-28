@@ -36,6 +36,8 @@ import { BotSigil } from './Sigil.js';
 import { ReadinessList } from './Readiness.js';
 import { ConnectorTile } from './ConnectorIcon.js';
 import './drawer.css';
+import { BrowserSignIn, ConnectorSignIn, useSignInAvailable } from './ConnectorSignIn.js';
+import { Collapsible } from './Collapsible.js';
 
 
 /** Why the Light and Heavy model controls are disabled. Shown as a tooltip. */
@@ -940,7 +942,14 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
         </p>
       </Section>
 
+      {connector.kind === 'browser' ? (
+        <Section title="Sign in">
+          <BrowserSignIn connectorId={connector.id} bots={users} />
+        </Section>
+      ) : null}
+
       <Section title="Settings">
+        <ConnectorSignIn kind={connector.kind} connectorId={connector.id} again onDone={() => void test()} />
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -1047,6 +1056,23 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
   const [tools, setTools] = useState<string[] | null>(null);
 
   const incomplete = entry.fields.some((f) => f.required && !(values[f.key] ?? '').trim());
+  const relayOffers = useSignInAvailable(entry.kind);
+  const canSignIn = relayOffers === true || entry.kind === 'github';
+
+  /** A deep test, as a pasted token gets: the one question anyone has is "does it work". */
+  const verify = async (connector: Connector): Promise<void> => {
+    setResult(connector);
+    setChecking(true);
+    const tested = await actions.testConnector(connector.id, { deep: true });
+    setChecking(false);
+    setChecked(true);
+    setTools(tested?.tools ?? null);
+  };
+
+  const signedIn = (connectorId: Id): void => {
+    const connector = actions.store.getSnapshot().connectors.find((c) => c.id === connectorId);
+    if (connector) void verify(connector);
+  };
 
   const submit = async (): Promise<void> => {
     if (incomplete || working) {
@@ -1065,17 +1091,12 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
     const connector = await actions.addConnector(entry.kind, config, secrets, entry.label);
     setWorking(false);
     if (!connector) return;
-    setResult(connector);
     /*
      * Tested straight away, all the way: adding used to stop at "Set up. Not
      * checked yet." and leave the one question anyone has -- does it work --
      * to a second button most people never pressed.
      */
-    setChecking(true);
-    const tested = await actions.testConnector(connector.id, { deep: true });
-    setChecking(false);
-    setChecked(true);
-    setTools(tested?.tools ?? null);
+    await verify(connector);
   };
 
   if (result) {
@@ -1168,36 +1189,56 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
         <ToolsBlock tools={null} samples={entry.sampleTools} checked={false} />
       </Section>
 
-      <Section title="Settings">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submit();
-          }}
-        >
-          <ConnectorFields
-            entry={entry}
-            values={values}
-            setValue={(key, value) => setValues((v) => ({ ...v, [key]: value }))}
-            touched={touched}
-            touch={(key) => setTouched((t) => ({ ...t, [key]: true }))}
-          />
-          <button type="submit" className="sr-only">
-            Add
-          </button>
-        </form>
-      </Section>
+      {canSignIn ? (
+        <Section title="Connect">
+          <ConnectorSignIn kind={entry.kind} onDone={signedIn} />
+        </Section>
+      ) : null}
+
+      {(() => {
+        const form = (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+          >
+            <ConnectorFields
+              entry={entry}
+              values={values}
+              setValue={(key, value) => setValues((v) => ({ ...v, [key]: value }))}
+              touched={touched}
+              touch={(key) => setTouched((t) => ({ ...t, [key]: true }))}
+            />
+            <button type="submit" className="sr-only">
+              Add
+            </button>
+          </form>
+        );
+        // With a sign-in button above, the token form is the fallback, folded.
+        return canSignIn ? (
+          <Collapsible label="Paste a token instead" className="collapse--sub signin__fallback">
+            {form}
+          </Collapsible>
+        ) : (
+          <Section title="Settings">{form}</Section>
+        );
+      })()}
 
       <footer className="drawer__foot">
-        <button
-          type="button"
-          className="btn btn--primary btn--tall"
-          disabled={working || incomplete}
-          onClick={() => void submit()}
-        >
-          {working ? <Spinner /> : null}
-          {working ? 'Testing…' : `Add ${entry.label}`}
-        </button>
+        {/* With a sign-in button, "Add" appears once a token is being typed:
+            a disabled primary under a folded form reads as the wrong way in. */}
+        {!canSignIn || Object.values(values).some((v) => v.trim()) ? (
+          <button
+            type="button"
+            className="btn btn--primary btn--tall"
+            disabled={working || incomplete}
+            onClick={() => void submit()}
+          >
+            {working ? <Spinner /> : null}
+            {working ? 'Testing…' : canSignIn ? 'Add with this token' : `Add ${entry.label}`}
+          </button>
+        ) : null}
         <button
           type="button"
           className="btn btn--tall"

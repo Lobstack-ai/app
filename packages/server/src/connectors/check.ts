@@ -2,6 +2,7 @@ import type { ConnectorCheckOutcome, McpServerSpec } from '@harness/core';
 import { McpPool } from '@harness/runtime';
 import { redact } from '../vault.js';
 import { connectorSpec, validateConnectorConfig } from './manager.js';
+import { linearAuthorization } from './signIn.js';
 
 /**
  * What pressing Check on a connector actually does.
@@ -180,8 +181,9 @@ const SERVICE_REQUESTS: Record<
     url: 'https://api.linear.app/graphql',
     init: {
       method: 'POST',
-      // A Linear personal API key is sent bare; `Bearer` is for OAuth tokens.
-      headers: { Authorization: s.apiKey ?? '', 'Content-Type': 'application/json' },
+      // A Linear personal API key is sent bare; `Bearer` is for OAuth tokens,
+      // which one-click sign-in now produces (`lin_oauth_…`).
+      headers: { Authorization: linearAuthorization(s.apiKey ?? ''), 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: '{ viewer { id } }' }),
     },
     // Linear reports a bad key as a 400 with a GraphQL error, not a 401.
