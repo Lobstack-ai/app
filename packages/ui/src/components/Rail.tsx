@@ -202,9 +202,20 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
         text used to say.
       */}
       <header className="rail-head">
+        {/* Two cuts of one mark, and CSS shows the one for the theme; see
+            `.mark` in rail.css. Only one is ever displayed, so only one is
+            ever read out -- `display: none` takes the other out of the
+            accessibility tree along with the page. */}
         <img
-          className="mark"
-          src="/brand/lobbot-mark-128.png"
+          className="mark mark--on-dark"
+          src="/brand/lobstack-mark-light-128.png"
+          alt={state.product?.displayName ?? ''}
+          width={24}
+          height={24}
+        />
+        <img
+          className="mark mark--on-light"
+          src="/brand/lobstack-mark-128.png"
           alt={state.product?.displayName ?? ''}
           width={24}
           height={24}

@@ -369,20 +369,26 @@ export function settleDefaultEngine(file: string, existingInstall: boolean): Sel
 }
 
 /**
- * The `x-lobstack-client` value: `lob-bot/0.7.0`.
+ * The `x-lobstack-client` value: `lobstack-app/0.8.0`.
  *
- * From the product's display name rather than its id, because the id is
- * `agent-harness` for the data directory's sake and the Gateway should see the
- * name people know. A white-label build reports its own name the same way.
+ * `gatewayClient` from product.config.json when it is set, which Lobstack's is:
+ * the app shares its name with the company, and a plain `lobstack/…` would be
+ * taken for the website's own traffic. Otherwise the display name as a slug --
+ * never the id, which is `agent-harness` for the data directory's sake -- so a
+ * white-label build reports the name its people know without configuring
+ * anything. 0.7.0 and earlier sent `lob-bot/…`; the site counts both as the app.
  */
-export function gatewayClientId(displayName: string, version: string): string {
-  const slug = displayName
+export function gatewayClientId(
+  product: { displayName: string; gatewayClient?: string },
+  version: string,
+): string {
+  const slug = (product.gatewayClient?.trim() || product.displayName)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40);
   const v = version.trim().replace(/[^0-9A-Za-z.+-]/g, '') || '0.0.0';
-  return `${slug || 'lob-bot'}/${v}`;
+  return `${slug || 'lobstack-app'}/${v}`;
 }
 
 /* ------------------------------------------------------------------ */

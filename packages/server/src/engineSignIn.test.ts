@@ -88,6 +88,17 @@ describe('Sign in with Lobstack', () => {
     device.stopAll();
   });
 
+  it('still calls itself lob-bot to the site after the rename to Lobstack', async () => {
+    // `client` is the site's DEVICE_CLIENTS key, a wire contract since 0.7.0 --
+    // not the display name, which is now "Lobstack". See engineSignIn.ts.
+    vi.useFakeTimers();
+    const s = site(() => json({ status: 'pending' }));
+    const device = signIn(s);
+    await device.start({ baseUrl: BASE, deviceName: 'Studio' }, () => undefined);
+    expect(s.started[0]!.client).toBe('lob-bot');
+    device.stopAll();
+  });
+
   it('pins the contract’s test vector for the code', () => {
     expect(oauthConfirmCode('00ff7a1b9c3de45f' + '0'.repeat(48))).toBe('26D-ZK8');
   });

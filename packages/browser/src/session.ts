@@ -558,7 +558,7 @@ export class BrowserSession {
     return {
       text:
         `Stop here and tell the person you are working for that this needs a human sign-in.\n\n` +
-        `In Lob Bot they open the Browser connector and press "Sign in", with this address:\n\n` +
+        `In the Lobstack app they open the Browser connector and press "Sign in", with this address:\n\n` +
         `    ${url}\n\n` +
         `(From a terminal on the machine this browser runs on, the same thing is:\n` +
         `    pnpm --filter @harness/browser signin -- ${url} --profile=${profile} )\n\n` +

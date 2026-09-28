@@ -46,7 +46,7 @@ import { join } from 'node:path';
  *
  * ── WHAT IT IS NOT ───────────────────────────────────────────────────────
  *
- * LINUX ONLY. It needs `bwrap`, which is Linux, and Lob Bot's biggest platform
+ * LINUX ONLY. It needs `bwrap`, which is Linux, and the app's biggest platform
  * is Windows. `netJail()` returns null everywhere else and on any Linux without
  * bubblewrap, and the caller runs the command exactly as it did before. That is
  * stated rather than papered over, because a jail that silently does not exist
@@ -227,7 +227,7 @@ function startProxy(sock: string, allow: ReadonlySet<string>, denied: string[]):
     if (!allows(allow, host, port)) {
       denied.push(`${host}:${port}`);
       client.end(
-        `HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nX-Lobbot-Denied: ${host}:${port}\r\n\r\n`,
+        `HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nX-Lobstack-Denied: ${host}:${port}\r\n\r\n`,
       );
       return;
     }
@@ -254,7 +254,7 @@ function startProxy(sock: string, allow: ReadonlySet<string>, denied: string[]):
     }
     if (!allows(allow, host, port)) {
       denied.push(`${host}:${port}`);
-      res.writeHead(403, { 'content-length': '0', 'x-lobbot-denied': `${host}:${port}` });
+      res.writeHead(403, { 'content-length': '0', 'x-lobstack-denied': `${host}:${port}` });
       res.end();
       return;
     }

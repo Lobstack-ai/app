@@ -223,13 +223,13 @@ export type RepoState = 'pending' | 'cloning' | 'ready' | 'error';
 /**
  * Where a repository's history lives, and therefore how a checkout is made.
  *
- * `clone` — an https remote somewhere else. Lob Bot keeps its own bare clone
+ * `clone` — an https remote somewhere else. The app keeps its own bare clone
  *   and cuts worktrees from that, so nothing it does can reach the copy on
  *   your disk.
  * `local` — a folder on this machine that IS a git repository. There is
  *   nothing to clone: the worktree is cut from YOUR repository, so the
  *   `lob/<thread>` branch appears in it and you can read, merge or delete it
- *   with ordinary git. The worktree directory still lives in Lob Bot's data
+ *   with ordinary git. The worktree directory still lives in the app's data
  *   dir, so your working copy is untouched exactly as before.
  *
  * Explicit rather than inferred from the shape of `remoteUrl`. The two are

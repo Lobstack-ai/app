@@ -97,7 +97,7 @@ export function deviceBaseUrl(raw: string): string | null {
  * What the site shows as "the device": this computer's name, tidied.
  *
  * The hostname, because that is the name a person recognises their machine by
- * in a list of keys ("Lob Bot — Brandons-MacBook-Pro"). Never a username or an
+ * in a list of keys ("Lobstack app — Brandons-MacBook-Pro"). Never a username or an
  * email: a hostname that IS the login name is swapped for the platform's name,
  * anything with an `@` is dropped, and the domain part of a fully qualified
  * name is cut. At most 64 characters, as the contract allows.
@@ -177,6 +177,11 @@ export class DeviceSignIn {
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({
           claim_hash: claimHash,
+          // A wire value, not the display name, and it stays `lob-bot` after
+          // the rename to Lobstack. It is the `DEVICE_CLIENTS` key the site
+          // looks this client up by, fixed by the sign-in contract that 0.7.0
+          // shipped. Changing it here breaks sign-in unless the site learned
+          // the new key first; engineSignIn.test.ts pins it.
           client: 'lob-bot',
           client_version: this.opts.clientVersion,
           device_name: input.deviceName.slice(0, 64),

@@ -35,8 +35,8 @@ import { authedRemote, git, trimGitError, type RepoManager } from './git.js';
 /** The diff is shown, not stored: past this it is cut, and the file list says what was left out. */
 export const DIFF_CAP_BYTES = 256 * 1024;
 const MAX_UNTRACKED_DIFFS = 200;
-const FALLBACK_NAME = 'Lob Bot';
-const FALLBACK_EMAIL = 'lob-bot@users.noreply.lobstack.ai';
+const FALLBACK_NAME = 'Lobstack';
+const FALLBACK_EMAIL = 'app@users.noreply.lobstack.ai';
 
 export class ChangesError extends Error {}
 
@@ -328,7 +328,7 @@ export async function openPullRequest(
     accept: 'application/vnd.github+json',
     'x-github-api-version': '2022-11-28',
     'content-type': 'application/json',
-    'user-agent': 'lob-bot',
+    'user-agent': 'lobstack-app',
   };
   const res = await doFetch(`${api}/pulls`, {
     method: 'POST',

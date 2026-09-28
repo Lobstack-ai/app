@@ -34,7 +34,7 @@ import { WorkspaceManager } from './workspaces/manager.js';
  * `scripts/check-versions.mjs` now fails CI when it disagrees with the
  * workspace version.
  */
-const DAEMON_VERSION = '0.7.0';
+const DAEMON_VERSION = '0.8.0';
 
 /**
  * The daemon.
@@ -158,7 +158,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     createRuntime(resolved.engine, {
       persistDir: config.sessionDir,
       clientName: config.product.id,
-      gatewayClient: gatewayClientId(config.product.displayName, DAEMON_VERSION),
+      gatewayClient: gatewayClientId(config.product, DAEMON_VERSION),
       // Each adapter reads only what it understands and ignores the rest.
       apiKey: resolved.apiKey,
       baseUrl: resolved.baseUrl,

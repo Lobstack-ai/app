@@ -28,6 +28,13 @@ export interface ProductConfig {
   bundleIdentifier: string;
   /** The OAuth relay's origin, or null for a build with no one-click sign-in. */
   oauthRelay: string | null;
+  /**
+   * The name the Gateway is told in `x-lobstack-client`, before the `/version`.
+   * Unset, it is the display name as a slug. Lobstack sets it because its
+   * display name is also the company's: a bare `lobstack/0.8.0` would read as
+   * the website's own traffic, not the app's.
+   */
+  gatewayClient?: string;
 }
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -77,6 +84,8 @@ export function loadProduct(): ProductConfig {
           typeof raw.oauthRelay === 'string' && /^https:\/\/[^/\s]+$/.test(raw.oauthRelay.replace(/\/+$/, ''))
             ? raw.oauthRelay.replace(/\/+$/, '')
             : null,
+        gatewayClient:
+          typeof raw.gatewayClient === 'string' && raw.gatewayClient.trim() ? raw.gatewayClient.trim() : undefined,
       };
     } catch {
       // try the next candidate

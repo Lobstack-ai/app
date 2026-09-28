@@ -554,7 +554,7 @@ describe('the Lobstack Gateway adapter', () => {
     const rt = createLobstackRuntime({
       apiKey: 'lsk_live_good',
       clientName: 'agent-harness',
-      gatewayClient: 'lob-bot/0.6.0',
+      gatewayClient: 'lobstack-app/0.8.0',
       fetchImpl: async (_url, init) => {
         seen.push(String((init?.headers as Record<string, string>)['x-lobstack-client']));
         return new Response(JSON.stringify({ totals: {} }), { status: 200 });
@@ -562,7 +562,7 @@ describe('the Lobstack Gateway adapter', () => {
     });
     await rt.auth();
     // The product id is the Copilot SDK's name for us, not the Gateway's.
-    expect(seen).toEqual(['lob-bot/0.6.0']);
+    expect(seen).toEqual(['lobstack-app/0.8.0']);
   });
 
   it('points a missing key at the sign-in, not at an environment variable', async () => {

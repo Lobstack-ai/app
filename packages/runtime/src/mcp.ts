@@ -219,7 +219,7 @@ export class McpPool {
     const name = safeName(spec.name);
     try {
       const client = new Client(
-        { name: 'lob-bot', version: '1.0.0' },
+        { name: 'lobstack', version: '1.0.0' },
         { capabilities: {} },
       );
       await client.connect(await transportFor(spec), { timeout });

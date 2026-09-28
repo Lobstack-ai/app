@@ -464,7 +464,7 @@ button.repo__choose:disabled {
   margin-left: auto;
 }
 
-/* How Lob Bot gets in, asked only when the server said it must. */
+/* How the app gets in, asked only when the server said it must. */
 .access {
   display: flex;
   flex-direction: column;

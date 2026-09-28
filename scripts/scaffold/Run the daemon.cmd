@@ -19,7 +19,8 @@ rem Close the app first, or the port is already taken.
 
 rem Named after tauri.conf.json's productName; old names are still checked so
 rem pre-rename installs keep working.
-set "D=%LOCALAPPDATA%\LOB\daemon"
+set "D=%LOCALAPPDATA%\Lobstack\daemon"
+if not exist "%D%" set "D=%LOCALAPPDATA%\LOB\daemon"
 if not exist "%D%" set "D=%LOCALAPPDATA%\Lob Bot\daemon"
 if not exist "%D%" set "D=%LOCALAPPDATA%\Workspace\daemon"
 set "OUT=%~dp0Claude outputs\daemon-output.txt"

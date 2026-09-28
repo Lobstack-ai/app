@@ -459,7 +459,7 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
         <p className="repo-add__lede">
           Works with <code>github.com/acme/app</code>, <code>acme/app</code>,{' '}
           <code>git@github.com:acme/app.git</code>
-          {desktop ? ', or a folder on this computer' : ''}. Lob Bot works on a branch of its own in
+          {desktop ? ', or a folder on this computer' : ''}. Lobstack works on a branch of its own in
           every conversation, so nothing you have is touched.
         </p>
       ) : null}
@@ -471,8 +471,8 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
           <p className="repo-offer__what">
             <strong>{offer.name}</strong> isn’t a git repository yet.
             {offer.fileCount > 0
-              ? ` Lob Bot can set it up, keeping the ${offer.fileCount} ${offer.fileCount === 1 ? 'file' : 'files'} in it.`
-              : ' Lob Bot can set it up so a bot has somewhere to build.'}
+              ? ` Lobstack can set it up, keeping the ${offer.fileCount} ${offer.fileCount === 1 ? 'file' : 'files'} in it.`
+              : ' Lobstack can set it up so a bot has somewhere to build.'}
           </p>
           <p className="repo-offer__how">
             This runs <code>git init</code> and makes one commit there. Each conversation then works on
@@ -520,7 +520,7 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
           </div>
 
           {clone?.translatedFrom === 'ssh' ? (
-            <p className="found__note">Read as its https address — Lob Bot clones over https.</p>
+            <p className="found__note">Read as its https address — Lobstack clones over https.</p>
           ) : null}
           {clone?.branch && probeResult?.defaultBranch && clone.branch !== probeResult.defaultBranch ? (
             <p className="found__note">

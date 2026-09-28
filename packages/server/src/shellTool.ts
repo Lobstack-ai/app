@@ -46,7 +46,7 @@ import { redact } from './vault.js';
  *
  * Everywhere else -- Windows, macOS, a Linux without bubblewrap -- there is no
  * jail, the command runs as it always did, and the result says `network:
- * "unavailable"` rather than pretending. Lob Bot's biggest platform is Windows,
+ * "unavailable"` rather than pretending. The app's biggest platform is Windows,
  * so that is most installs. A caller that believes it has an allowlist and does
  * not is worse off than one that knows it has none.
  */

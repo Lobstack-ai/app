@@ -1670,9 +1670,44 @@ describe('migration v23 -- workspace.logo', () => {
     db.prepare(
       `INSERT INTO workspace (id, name, knowledge_md, created_at, updated_at) VALUES ('ws_a', 'A', '', ?, ?)`,
     ).run(now, now);
-    expect(migrate(db)).toEqual([23]);
+    expect(migrate(db, MIGRATIONS.filter((m) => m.version <= 23))).toEqual([23]);
     const row = db.prepare('SELECT logo FROM workspace WHERE id = ?').get('ws_a') as { logo: string | null };
     expect(row.logo).toBeNull();
+    db.close();
+  });
+});
+
+describe('migration v24 -- the default workspace follows the app to "Lobstack"', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-store-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  function atV23(file: string, names: string[]): Database.Database {
+    const db = new Database(file);
+    applyPragmas(db);
+    migrate(db, MIGRATIONS.filter((m) => m.version <= 23));
+    const now = nowIso();
+    names.forEach((name, i) =>
+      db
+        .prepare(`INSERT INTO workspace (id, name, knowledge_md, created_at, updated_at) VALUES (?, ?, '', ?, ?)`)
+        .run(`ws_${i}`, name, now, now),
+    );
+    return db;
+  }
+
+  const names = (db: Database.Database) =>
+    (db.prepare('SELECT name FROM workspace ORDER BY id').all() as Array<{ name: string }>).map((r) => r.name);
+
+  it('renames the default the app seeded, "Lob Bot", to "Lobstack"', () => {
+    const db = atV23(join(dir, 'default.sqlite'), ['Lob Bot']);
+    expect(migrate(db)).toEqual([24]);
+    expect(names(db)).toEqual(['Lobstack']);
+    db.close();
+  });
+
+  it('leaves every other name alone, near-misses included', () => {
+    const db = atV23(join(dir, 'custom.sqlite'), ['Marketing', 'lob bot', 'Lob Bot 2', ' Lob Bot', 'Workspace']);
+    expect(migrate(db)).toEqual([24]);
+    expect(names(db)).toEqual(['Marketing', 'lob bot', 'Lob Bot 2', ' Lob Bot', 'Workspace']);
     db.close();
   });
 });

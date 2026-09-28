@@ -14,7 +14,7 @@ import { dispatch, type RpcDeps } from './rpc.js';
 import { RuntimeHost } from './runtimeHost.js';
 import { openFileVault } from './vault.js';
 import { seedIfEmpty } from './seed.js';
-import { loadConfig } from './config.js';
+import { loadConfig, loadProduct } from './config.js';
 import {
   DEFAULT_LOBSTACK_BASE_URL,
   defaultProviderSettings,
@@ -425,13 +425,19 @@ describe('the default engine, and the installs from before it changed', () => {
 });
 
 describe('what the Gateway is told about who is calling', () => {
-  it('is lob-bot/<version>', () => {
-    expect(gatewayClientId('Lob Bot', '0.6.0')).toBe('lob-bot/0.6.0');
+  it('is lobstack-app/<version>, from the gatewayClient in product.config.json', () => {
+    const shipped = loadProduct();
+    expect(shipped.displayName).toBe('Lobstack');
+    expect(shipped.gatewayClient).toBe('lobstack-app');
+    expect(gatewayClientId(shipped, '0.8.0')).toBe('lobstack-app/0.8.0');
+    // Not the display name: `lobstack/…` would read as the website's traffic.
+    expect(gatewayClientId({ displayName: 'Lobstack', gatewayClient: 'lobstack-app' }, '0.8.0')).toBe('lobstack-app/0.8.0');
   });
 
-  it('follows a white-label name, and survives an empty one', () => {
-    expect(gatewayClientId('Acme Agents!', '1.2.3')).toBe('acme-agents/1.2.3');
-    expect(gatewayClientId('', '')).toBe('lob-bot/0.0.0');
+  it('follows a white-label name when no gatewayClient is set, and survives an empty one', () => {
+    expect(gatewayClientId({ displayName: 'Acme Agents!' }, '1.2.3')).toBe('acme-agents/1.2.3');
+    expect(gatewayClientId({ displayName: 'Acme', gatewayClient: '  ' }, '1.2.3')).toBe('acme/1.2.3');
+    expect(gatewayClientId({ displayName: '' }, '')).toBe('lobstack-app/0.0.0');
   });
 });
 

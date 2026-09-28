@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Lob Bot",
-  "version": "0.7.0",
+  "productName": "Lobstack",
+  "version": "0.8.0",
   "identifier": "ai.lobstack.lobbot",
   "build": {
     "beforeDevCommand": "pnpm --filter @harness/ui dev",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Lob Bot",
+        "title": "Lobstack",
         "width": 1280,
         "height": 820,
         "minWidth": 900,
@@ -27,7 +27,7 @@
       "id": "main",
       "iconPath": "icons/trayTemplate.png",
       "iconAsTemplate": true,
-      "tooltip": "Lob Bot"
+      "tooltip": "Lobstack"
     },
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ws://127.0.0.1:8787 ws://localhost:8787 http://127.0.0.1:8787 http://localhost:8787; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:"
@@ -66,14 +66,16 @@
     },
     "linux": {
       "deb": {
-        "depends": []
+        "depends": [],
+        "conflicts": ["lob-bot"],
+        "replaces": ["lob-bot"]
       }
     },
     "publisher": "Lobstack",
     "copyright": "\u00a9 2026 Lobstack",
     "category": "DeveloperTool",
-    "homepage": "https://www.lobstack.ai/lob-bot",
+    "homepage": "https://www.lobstack.ai/download",
     "shortDescription": "A desktop home for your AI agents.",
-    "longDescription": "Lob Bot is a desktop app for running and managing AI agents: a workspace with skills, connectors and a shared history, talking to models through the Lobstack Gateway or your own provider key."
+    "longDescription": "Lobstack is a desktop app for running and managing AI agents: a workspace with skills, connectors and a shared history, talking to models through the Lobstack Gateway or your own provider key."
   }
 }

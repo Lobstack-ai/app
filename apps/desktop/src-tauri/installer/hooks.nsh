@@ -9,8 +9,8 @@
 ;     Click Abort to stop the installation, Retry to try again, or
 ;     Ignore to skip this file.
 ;
-; Windows will not overwrite an image that is mapped into a live process. Lob
-; Bot is three kinds of process -- the shell `Lob Bot.exe`, the daemon
+; Windows will not overwrite an image that is mapped into a live process. The
+; app is three kinds of process -- the shell `Lobstack.exe`, the daemon
 ; `daemon\runtime\node.exe`, and the connector MCP servers launched from that
 ; same runtime -- and the template checks only the first:
 ;
@@ -27,7 +27,7 @@
 ; same dialog came back on the same file.
 ;
 ; RmGetList discovers processes as *applications*: ones that registered with the
-; Restart Manager, own a top-level window, or run as a service. `Lob Bot.exe` is
+; Restart Manager, own a top-level window, or run as a service. `Lobstack.exe` is
 ; discoverable because a Tauri window is. The daemon is a console-less node.exe
 ; that registers nothing and owns no window, so RmGetList answered
 ; ERROR_SUCCESS -- "nothing is using this file" -- and the install walked into
@@ -116,7 +116,8 @@
 ; "LOB" and shipped no release under that name before the rename was reverted
 ; pending a trademark search -- so the only machines carrying it are the ones
 ; that built from main during that window, which is to say the people who work
-; on this.
+; on this. Then in 0.8.0 it happened for real: "Lob Bot", which every release
+; up to 0.7.0 shipped as, became "Lobstack".
 ;
 ; That is exactly the shape of thing a constant loses. A name gets added, the
 ; rename gets reverted, somebody deletes the now-pointless line, and the next
@@ -242,6 +243,30 @@
     Delete "$DESKTOP\${OldName}.lnk"
     DeleteRegKey SHCTX "${LOBBOT_LEGACY_UNINST_ROOT}\${OldName}"
   ${EndIf}
+
+  ; Two things the old uninstaller leaves behind even when it runs, done outside
+  ; the block above so that they are also tidied on a machine whose directory
+  ; was already gone. Both are keyed on the name alone, so the same guard as
+  ; above applies in its other form: never the name being installed now, whose
+  ; key this install is about to write and whose pin is the user's.
+  ${If} "${OldName}" != "${PRODUCTNAME}"
+    ; The taskbar pin. The template unpins the Start Menu and desktop shortcuts
+    ; it created, but a pin the USER made lives here, as its own copy of the
+    ; shortcut, and still points into the directory that was just removed.
+    ; Left alone it is the silent no-op update again, one click away.
+    Delete "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${OldName}.lnk"
+
+    ; The template's MANUPRODUCTKEY, `Software\<publisher>\<name>`: where the
+    ; previous install location is remembered, and the installer language under
+    ; HKCU. The uninstaller removes it only when "delete app data" is ticked,
+    ; which a silent run never is. Spelled out rather than taken from the
+    ; template's MANUKEY, because the key belongs to the publisher that
+    ; installed the OLD name, and every old name here was published as Lobstack.
+    ; Only the product's own subkey: `Software\Lobstack` is about to hold the
+    ; new name's key.
+    DeleteRegKey SHCTX "Software\Lobstack\${OldName}"
+    DeleteRegKey HKCU "Software\Lobstack\${OldName}"
+  ${EndIf}
 !macroend
 
 /*
@@ -249,6 +274,7 @@
  * Names are added here and never removed. See the reasoning above.
  */
 !macro LobBotRetireEveryPreviousName
+  !insertmacro LobBotRetireInstallNamed "Lob Bot"
   !insertmacro LobBotRetireInstallNamed "LOB"
 !macroend
 
@@ -266,7 +292,7 @@
 !macroend
 
 ; The uninstaller has the identical gap: it removes $INSTDIR after checking only
-; `Lob Bot.exe`, so a running daemon leaves its own directory behind -- and the
+; `Lobstack.exe`, so a running daemon leaves its own directory behind -- and the
 ; next install then writes into the wreckage, which is a worse bug than this one
 ; because it presents as a fresh install that does not work.
 !macro NSIS_HOOK_PREUNINSTALL

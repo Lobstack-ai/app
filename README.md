@@ -1,4 +1,4 @@
-# Lob Bot
+# Lobstack
 
 **Bots you can give real work to.**
 
@@ -14,7 +14,7 @@ Reads run. Writes gate. That asymmetry is what makes an agent something you can
 leave running instead of something you have to watch.
 
 It runs on your machine, against your files and your credentials. There is no
-Lob Bot account, no sync, and nothing phones home.
+account for the app itself, no sync, and nothing phones home.
 
 ---
 
@@ -25,7 +25,7 @@ Read this before anything else.
 - **There are installers.** Windows `.exe`, macOS `.dmg` and Linux
   `.AppImage`/`.deb`, built on their own runners and attached to every tagged
   release. Get them from
-  [lobstack.ai/lob-bot](https://www.lobstack.ai/lob-bot), which streams the
+  [lobstack.ai/download](https://www.lobstack.ai/download), which streams the
   asset for whichever platform you are on.
 - **It updates itself.** Windows, Linux and Apple Silicon Macs check
   `lobstack.ai` on launch and install in place; there is no reinstall. Intel
@@ -46,7 +46,7 @@ Everything below this line is implemented and covered by `pnpm verify`.
 ## What it does that other agent tools do not
 
 **The approval is the product, not a setting.** Most agent tools ask you to
-choose between watching every step and trusting the whole run. Lob Bot splits
+choose between watching every step and trusting the whole run. Lobstack splits
 the difference at the only place it can be split honestly: whether the call
 changes anything. Reading a file, searching a repo, querying a database
 read-only — those never interrupt you. Writing, executing, spending, posting —
@@ -75,7 +75,7 @@ test for exactly this — see `pnpm spike`.
 ## Install
 
 **If you just want to run it**, take an installer from
-[lobstack.ai/lob-bot](https://www.lobstack.ai/lob-bot) — Windows `.exe`, macOS
+[lobstack.ai/download](https://www.lobstack.ai/download) — Windows `.exe`, macOS
 `.dmg`, Linux `.AppImage` or `.deb`. It updates itself after that.
 
 The rest of this section is for building from source.
@@ -160,7 +160,7 @@ deny with feedback the bot has to work around.
 
 ## The three engines
 
-Lob Bot speaks to models through one interface with six methods. Three real
+The app speaks to models through one interface with six methods. Three real
 engines implement it, and no vendor type crosses the seam: the **Lobstack
 Gateway**, **GitHub Copilot**, and **BYOK** — your own OpenAI or Anthropic key,
 called directly.
@@ -183,15 +183,15 @@ LOBSTACK_API_KEY=lsk_live_… pnpm daemon --engine=lobstack
 
 Every turn is an ordinary Gateway call, so it is billed to your Lobstack org,
 metered, and visible in the Console the moment it happens. Calls carry
-`x-lobstack-client: lob-bot/<version>`, so the Console can tell the app's usage
-from your own SDK's.
+`x-lobstack-client: lobstack-app/<version>` (`lob-bot/<version>` before 0.8.0),
+so the Console can tell the app's usage from your own SDK's.
 
 What it buys you that Copilot cannot: **a per-call receipt.** The Gateway
 returns what the request actually cost alongside the answer, so the number in
 the Spend view is the seller's own figure rather than a local guess against a
 rate card that drifts. When the router served something cheaper than what was
 asked for, the receipt also says what the comparison was measured against — and
-Lob Bot renders those two cases differently on purpose:
+the app renders those two cases differently on purpose:
 
 - You named a model and got a cheaper one. Like for like. That is **"saved"**.
 - You sent `auto`, which names no model, and the Gateway measured against the

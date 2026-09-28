@@ -108,7 +108,17 @@ export class WorkspaceManager {
     const registry = opts.registry;
     for (const entry of registry.list()) {
       try {
-        this.openOne(entry.id, entry.name);
+        const handle = this.openOne(entry.id, entry.name);
+        /*
+         * The index caches each database's name, and the database is the
+         * authority. A migration can rename a workspace underneath the cache
+         * -- v24 did, when the app's default "Lob Bot" became "Lobstack" -- so
+         * the cache is brought back into line here, where every store has
+         * just been opened and migrated, rather than left for a workspace that
+         * later fails to open to be listed under a name it no longer has.
+         */
+        const current = handle.store.workspace.get().name;
+        if (current !== entry.name) registry.rename(entry.id, current);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         this.failures.push({ id: entry.id, scope: 'open', message });

@@ -1704,7 +1704,7 @@ export class FixtureTransport implements Transport {
           const url = String(p['remoteUrl'] ?? '');
           const hidden = /\/private[-/]/.test(url) && !p['token'] && !p['useConnector'];
           return hidden
-            ? { reachable: false, needsAuth: true, defaultBranch: null, message: 'Private, or it doesn’t exist. If it’s private, give Lob Bot access below.' }
+            ? { reachable: false, needsAuth: true, defaultBranch: null, message: 'Private, or it doesn’t exist. If it’s private, give Lobstack access below.' }
             : { reachable: true, needsAuth: false, defaultBranch: 'main', message: 'Found it. Default branch: main.' };
         }
         case 'repo.refresh':

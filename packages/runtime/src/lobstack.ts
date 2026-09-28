@@ -7,7 +7,7 @@
  *
  * WHAT IT BUYS
  *
- * Lob Bot ran entirely on GitHub's subscription. Every token a bot spent was
+ * The app ran entirely on GitHub's subscription. Every token a bot spent was
  * billed by GitHub, metered by GitHub, and invisible to the Console — the
  * desktop product of an inference company never touched that company's
  * inference. Through this adapter every request is an ordinary Gateway call, so
@@ -96,7 +96,7 @@ export interface LobstackRuntimeOptions {
   persistDir?: string;
   clientName?: string;
   /**
-   * What every Gateway call carries as `x-lobstack-client`: `lob-bot/0.7.0`.
+   * What every Gateway call carries as `x-lobstack-client`: `lobstack-app/0.8.0`.
    *
    * Separate from `clientName`, which the daemon sets to the product id for
    * the Copilot SDK's benefit (`agent-harness`, kept for the data directory's
@@ -112,7 +112,7 @@ export interface LobstackRuntimeOptions {
 }
 
 const DEFAULT_BASE_URL = 'https://lobstack.ai';
-const DEFAULT_CLIENT_NAME = 'lob-bot';
+const DEFAULT_CLIENT_NAME = 'lobstack-app';
 const DEFAULT_MAX_TOOL_ROUNDS = 12;
 
 /* ------------------------------------------------------------------ */

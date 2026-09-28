@@ -14,7 +14,8 @@ rem The install directory is tauri.conf.json's productName, so it changed
 rem when the app was branded. Both are checked: a machine that installed
 rem before the rename still has the old one, and a diagnostic that reports
 rem "not installed" about the wrong directory is worse than no diagnostic.
-set "DIR=%LOCALAPPDATA%\LOB"
+set "DIR=%LOCALAPPDATA%\Lobstack"
+if not exist "%DIR%" set "DIR=%LOCALAPPDATA%\LOB"
 if not exist "%DIR%" set "DIR=%LOCALAPPDATA%\Lob Bot"
 if not exist "%DIR%" set "DIR=%LOCALAPPDATA%\Workspace"
 set "APP=%DIR%\harness-desktop.exe"

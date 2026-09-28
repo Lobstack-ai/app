@@ -489,7 +489,7 @@ export interface MethodParams {
    * find out what `git remote get-url origin` would have said.
    */
   'repo.detectLocal': { path: string };
-  /** Make a plain folder into a repository Lob Bot can work in. */
+  /** Make a plain folder into a repository the app can work in. */
   'repo.initFolder': { path: string; name?: string };
   /**
    * Set what this repository's shell may reach, as `host:port`.
@@ -776,8 +776,8 @@ export interface MethodResults {
    * as a failure when for two of the three it is simply a different starting
    * point:
    *
-   *   clone  a git repository with an https origin. Lob Bot clones it.
-   *   local  a git repository with no usable origin, or none at all. Lob Bot
+   *   clone  a git repository with an https origin. The app clones it.
+   *   local  a git repository with no usable origin, or none at all. The app
    *          works in it directly. Nothing to set up.
    *   plain  not a git repository. Offer to make it one.
    */

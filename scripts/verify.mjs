@@ -664,8 +664,8 @@ async function phaseShell() {
   /*
    * AN UPDATE HAS TO BE ABLE TO OVERWRITE THE FILES THE APP IS HOLDING OPEN.
    *
-   * Lob Bot is three kinds of process and the installer only ever knew about
-   * one. The shell is `Lob Bot.exe`; the daemon is `daemon\runtime\node.exe`
+   * The app is three kinds of process and the installer only ever knew about
+   * one. The shell is `Lobstack.exe`; the daemon is `daemon\runtime\node.exe`
    * with the SQLite native module mapped into it; the connector MCP servers are
    * launched from that same runtime. Anything still running left NSIS unable to
    * overwrite the directory, and the user got a dialog offering to Abort the
@@ -705,7 +705,7 @@ async function phaseShell() {
   record(
     'and it runs on uninstall too, so a removal cannot leave the directory behind',
     /!macro NSIS_HOOK_PREUNINSTALL/.test(hookSrc),
-    'the uninstaller checks only Lob Bot.exe as well',
+    'the uninstaller checks only Lobstack.exe as well',
   );
   record(
     'the hook ships the sweep next to itself and extracts it by __FILEDIR__',
@@ -724,7 +724,7 @@ async function phaseShell() {
   record(
     'and the path it compares against ends in a separator',
     /EndsWith\(\[System\.IO\.Path\]::DirectorySeparatorChar\)/.test(sweepSrc),
-    '"Lob Bot" would otherwise prefix-match "Lob Bot Nightly"',
+    '"Lobstack" would otherwise prefix-match "Lobstack Nightly"',
   );
   record(
     'the sweep waits for the kernel to release the mapped section',
@@ -761,6 +761,23 @@ async function phaseShell() {
       hookSrc,
     ),
     'names are added to that list and never removed — "LOB" is in it for a reason',
+  );
+  {
+    const names = (/!macro LobBotRetireEveryPreviousName([\s\S]*?)!macroend/.exec(hookSrc)?.[1] ?? '')
+      .matchAll(/LobBotRetireInstallNamed "([^"]+)"/g);
+    const retired = [...names].map((m) => m[1]);
+    record(
+      'every name this app has shipped under is retired, "Lob Bot" and "LOB" included',
+      retired.includes('Lob Bot') && retired.includes('LOB'),
+      'every release up to 0.7.0 installed as "Lob Bot"; without it 0.8.0 installs beside it',
+    );
+  }
+  record(
+    'and the old taskbar pin and manufacturer key go too, never the current name’s',
+    /\$\{If\} "\$\{OldName\}" != "\$\{PRODUCTNAME\}"[\s\S]{0,1600}User Pinned\\TaskBar\\\$\{OldName\}\.lnk[\s\S]{0,1600}DeleteRegKey SHCTX "Software\\Lobstack\\\$\{OldName\}"/.test(
+      hookSrc,
+    ),
+    'a pin left behind points into the removed directory; the key remembers the old location',
   );
   record(
     'the retirement macro refuses to act on the directory being installed into',

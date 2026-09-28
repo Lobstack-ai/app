@@ -156,7 +156,7 @@ function SkillHint({ threadId, title }: { threadId: string; title: string }): JS
         <div className="skill-hint__say">
           <p className="skill-hint__lede">Keep how this was done?</p>
           <p className="skill-hint__blurb">
-            Lob Bot can save the steps from this thread as a skill, and read them the next
+            Lobstack can save the steps from this thread as a skill, and read them the next
             time work like it comes up.
           </p>
         </div>

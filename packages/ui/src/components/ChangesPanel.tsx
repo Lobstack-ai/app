@@ -126,10 +126,10 @@ export function ChangesPanel({
   const pieces = useMemo(() => splitDiff(changes.diff), [changes.diff]);
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
-  const [message, setMessage] = useState(threadTitle || 'Changes from Lob Bot');
-  const [prTitle, setPrTitle] = useState(threadTitle || changes.commits[0]?.subject || 'Changes from Lob Bot');
+  const [message, setMessage] = useState(threadTitle || 'Changes from Lobstack');
+  const [prTitle, setPrTitle] = useState(threadTitle || changes.commits[0]?.subject || 'Changes from Lobstack');
   const [prBody, setPrBody] = useState(
-    `Opened from the Lob Bot conversation “${threadTitle || 'Untitled'}”.`,
+    `Opened from “${threadTitle || 'Untitled'}”, a conversation in the Lobstack app.`,
   );
   const [draft, setDraft] = useState(false);
   const [pr, setPr] = useState<{ url: string; number: number | null; manual: boolean } | null>(null);

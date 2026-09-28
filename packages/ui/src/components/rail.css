@@ -33,21 +33,37 @@
  * the widest row in the rail on the one fact nobody in the window is unsure
  * about.
  *
- * One file, not two. The previous mark was a rendered form with a gradient
- * across a fold, so it needed a light and a dark cut -- `invert()` turned the
- * gradient inside out. This one is a silver head with a dark faceplate: the
- * bright parts read on the dark ground and the dark faceplate reads on the
- * light one, so the same PNG is correct on both and there is nothing for CSS
- * to choose between.
+ * Two files, one shown. The Lobstack mark is a rendered fold with a gradient
+ * across it, so it needs a light cut for the dark theme and a dark cut for the
+ * light one -- `invert()` would turn the gradient inside out. (The Lob Bot head
+ * it replaced in 0.8.0 read on both grounds, and was one file.) The theme is
+ * decided here by the same three rules tokens.css uses, so the mark can never
+ * disagree with the ground it sits on.
  *
- * Square, and sized a little larger than the old mark, because it is now the
- * only thing in the header saying which application this is.
+ * Square, because the header's box is; the PNG centres the portrait mark in it.
  */
 .mark {
   display: block;
   width: 24px;
   height: 24px;
   flex: none;
+}
+.mark--on-light {
+  display: none;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .mark--on-dark {
+    display: none;
+  }
+  :root:not([data-theme="dark"]) .mark--on-light {
+    display: block;
+  }
+}
+:root[data-theme="light"] .mark--on-dark {
+  display: none;
+}
+:root[data-theme="light"] .mark--on-light {
+  display: block;
 }
 
 /* The key was pushed right by the wordmark's `flex: 1`. With the wordmark gone

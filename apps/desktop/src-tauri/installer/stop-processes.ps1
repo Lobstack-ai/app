@@ -4,7 +4,7 @@
 
   ── WHAT THIS IS FOR ──────────────────────────────────────────────────────────
 
-  Lob Bot is not one process. The shell is `Lob Bot.exe`; the daemon is
+  The app is not one process. The shell is `Lobstack.exe`; the daemon is
   `daemon\runtime\node.exe` running `daemon.mjs`, with the SQLite native module
   mapped into it; and the connector MCP servers are further processes launched
   from that same `node.exe`. Windows will not let anybody overwrite an
@@ -47,7 +47,7 @@
 
   RmGetList reports processes it can discover as *applications*: ones that
   registered with the Restart Manager, or that own a top-level window, or that
-  run as a service. That is why registering `Lob Bot.exe` works -- a Tauri
+  run as a service. That is why registering `Lobstack.exe` works -- a Tauri
   window is discoverable. The daemon is a console-less `node.exe` that
   registered nothing and owns no window, so RmGetList returns ERROR_SUCCESS --
   "nothing is using this file" -- and the installer proceeds into the failure.
@@ -97,7 +97,7 @@ $ProgressPreference = 'SilentlyContinue'
 # A prefix test is only sound against a normalised path. $INSTDIR arrives in
 # whatever spelling the registry or the directory page had -- possibly with a
 # trailing separator, possibly without -- and the separator matters: without it,
-# "C:\...\Lob Bot" would also match "C:\...\Lob Bot Nightly".
+# "C:\...\Lobstack" would also match "C:\...\Lobstack Nightly".
 $root = [System.IO.Path]::GetFullPath($Dir)
 if (-not $root.EndsWith([System.IO.Path]::DirectorySeparatorChar)) {
   $root += [System.IO.Path]::DirectorySeparatorChar

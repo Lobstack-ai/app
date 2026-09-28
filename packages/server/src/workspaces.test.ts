@@ -723,6 +723,39 @@ describe('adoption, when the disk is not cooperating', () => {
   });
 });
 
+describe('the index’s cached names', () => {
+  /*
+   * v24 renames the default workspace "Lob Bot" to "Lobstack" inside the
+   * database. The index keeps its own copy of the name, and on an install
+   * from before 0.8.0 that copy still says "Lob Bot" -- so opening has to
+   * bring it into line, or a workspace that later fails to open is listed
+   * under the old name.
+   */
+  it('follow the database after a migration renamed it, and nothing else changes', async () => {
+    const dir = tempDir();
+    const first = await rig(dir);
+    const main = first.manager.activeId;
+    const other = first.manager.create('Marketing');
+    for (const close of closers.splice(0)) await close();
+
+    const indexFile = join(dir, 'workspaces', 'index.json');
+    const index = JSON.parse(readFileSync(indexFile, 'utf8')) as {
+      workspaces: Array<{ id: string; name: string }>;
+    };
+    for (const w of index.workspaces) if (w.id === main) w.name = 'Lob Bot';
+    writeFileSync(indexFile, JSON.stringify(index, null, 2));
+
+    const again = await rig(dir);
+    const cached = (id: string) => again.manager.registry.get(id)?.name;
+    expect(cached(main)).toBe('Lobstack');
+    expect(cached(other.id)).toBe('Marketing');
+    const onDisk = JSON.parse(readFileSync(indexFile, 'utf8')) as typeof index;
+    expect(onDisk.workspaces.map((w) => w.name).sort()).toEqual(['Lobstack', 'Marketing']);
+    // The id is the directory and never moves with the name.
+    expect(onDisk.workspaces.some((w) => w.id === main)).toBe(true);
+  });
+});
+
 describe('one workspace that will not open', () => {
   /*
    * The constructor used to be an unguarded loop over every workspace, and it

@@ -190,7 +190,7 @@ export async function fieldsForToken(
       let owner: string | undefined;
       try {
         const res = await doFetch('https://api.github.com/user', {
-          headers: { authorization: `Bearer ${token.access_token}`, accept: 'application/vnd.github+json', 'user-agent': 'lob-bot' },
+          headers: { authorization: `Bearer ${token.access_token}`, accept: 'application/vnd.github+json', 'user-agent': 'lobstack-app' },
           signal: AbortSignal.timeout(10_000),
         });
         if (res.ok) owner = ((await res.json()) as { login?: string }).login;
@@ -243,7 +243,7 @@ export async function ghCliToken(doFetch: typeof fetch = fetch): Promise<GhToken
   }
   try {
     const check = await doFetch('https://api.github.com/user', {
-      headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'lob-bot' },
+      headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'lobstack-app' },
       signal: AbortSignal.timeout(10_000),
     });
     if (!check.ok) return { ok: false, reason: 'signed_out', message: 'GitHub refused the CLI’s token. Run `gh auth login` again.' };

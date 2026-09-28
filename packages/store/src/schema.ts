@@ -629,7 +629,7 @@ ALTER TABLE tool_call ADD COLUMN injection_json TEXT;
  * never pushed anywhere -- had nowhere to start.
  *
  * `kind` decides where the checkout comes from. A `clone` cuts worktrees from
- * Lob Bot's own bare copy; a `local` cuts them from the user's repository
+ * the app's own bare copy; a `local` cuts them from the user's repository
  * directly, so the branch is visible to them in ordinary git. Defaulting to
  * 'clone' is correct for every row that already exists, because until this
  * migration that was the only kind there was.
@@ -905,6 +905,22 @@ export const MIGRATIONS: Migration[] = [
     /* The letterhead on exported documents. Nullable: most workspaces have none. */
     up: (db) => {
       db.exec('ALTER TABLE workspace ADD COLUMN logo TEXT');
+    },
+  },
+  {
+    version: 24,
+    name: 'workspace_named_lobstack',
+    /*
+     * The app was called Lob Bot until 0.8.0, and a first run named its
+     * workspace after the app. So every install carries a workspace called
+     * "Lob Bot" that nobody chose -- that is the one renamed. A name somebody
+     * typed is theirs, including "Lob Bot" typed on purpose, but the two cannot
+     * be told apart and the default is overwhelmingly the likelier; anything
+     * else is left exactly as it is. The registry's index caches this name and
+     * the workspace manager refreshes it from here on open.
+     */
+    up: (db) => {
+      db.prepare('UPDATE workspace SET name = ? WHERE name = ?').run('Lobstack', 'Lob Bot');
     },
   },
 ];

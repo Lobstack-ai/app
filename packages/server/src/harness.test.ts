@@ -4225,13 +4225,13 @@ describe('repo.detectLocal', () => {
    * repository that has one, not a fresh or bare working tree." True, and the
    * wrong answer: a folder with no origin is not a mistake, it is a new
    * project or work never pushed anywhere. The requirement was an
-   * implementation detail -- Lob Bot clones what you give it -- leaking out
+   * implementation detail -- the app clones what you give it -- leaking out
    * as a rule about what you are allowed to own.
    */
   it('takes a folder whose origin is not https as a local repository', async () => {
     const path = await makeLocalClone('git@github.com:octo/widgets.git');
     const d = await h.call<{ kind: string; remoteUrl: string }>('repo.detectLocal', { path });
-    /* Lob Bot cannot CLONE an ssh remote -- no agent, no key on disk -- but
+    /* The app cannot CLONE an ssh remote -- no agent, no key on disk -- but
        the repository is already on the disk in front of it. */
     expect(d.kind).toBe('local');
     expect(d.remoteUrl).toBe(path);

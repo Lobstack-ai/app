@@ -144,7 +144,7 @@ const SERVICE_REQUESTS: Record<
       headers: {
         ...bearer(s.token),
         Accept: 'application/vnd.github+json',
-        'User-Agent': 'lob-bot-connector-check',
+        'User-Agent': 'lobstack-connector-check',
       },
     },
   }),

@@ -1169,7 +1169,7 @@ export const handlers: HandlerMap = {
      * because a folder with no origin is not a mistake -- it is a new
      * project, or work that has never been pushed anywhere, and both are
      * ordinary things to want a bot to work on. The requirement came from an
-     * implementation detail (Lob Bot clones what you give it) leaking out as
+     * implementation detail (the app clones what you give it) leaking out as
      * a rule about what you are allowed to own.
      */
     const isRepo = await git(['rev-parse', '--git-dir'], { cwd: path });
@@ -1192,7 +1192,7 @@ export const handlers: HandlerMap = {
 
     /*
      * An ssh or git:// origin lands here too, as `local`, which is a better
-     * outcome than the old refusal: Lob Bot cannot clone it (no agent, no key
+     * outcome than the old refusal: the app cannot clone it (no agent, no key
      * on disk) but it can work in the repository that is already on the disk
      * in front of it.
      */
@@ -1250,9 +1250,9 @@ export const handlers: HandlerMap = {
       const commit = await git(
         [
           '-c',
-          'user.name=Lob Bot',
+          'user.name=Lobstack',
           '-c',
-          'user.email=lob-bot@localhost',
+          'user.email=app@users.noreply.lobstack.ai',
           'commit',
           /* `--allow-empty`, because an empty folder is a perfectly good place
              to start a project and refusing it would send somebody off to
@@ -2046,7 +2046,7 @@ async function swapEngine(deps: RpcDeps, resolved: ResolvedProvider): Promise<Pr
     createRuntime(resolved.engine, {
       persistDir: deps.config.sessionDir,
       clientName: deps.config.product.id,
-      gatewayClient: gatewayClientId(deps.config.product.displayName, deps.daemonVersion),
+      gatewayClient: gatewayClientId(deps.config.product, deps.daemonVersion),
       apiKey: resolved.apiKey,
       baseUrl: resolved.baseUrl,
       vendor: resolved.vendor,

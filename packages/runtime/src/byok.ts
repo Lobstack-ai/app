@@ -116,7 +116,7 @@ const VENDOR_BASE_URL: Record<ByokVendor, string> = {
   anthropic: 'https://api.anthropic.com',
 };
 
-const DEFAULT_CLIENT_NAME = 'lob-bot';
+const DEFAULT_CLIENT_NAME = 'lobstack-app';
 const DEFAULT_MAX_TOOL_ROUNDS = 12;
 
 /**

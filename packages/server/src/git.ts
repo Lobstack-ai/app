@@ -256,7 +256,7 @@ export function classifyProbeFailure(stderr: string, timedOut: boolean, hadToken
       : {
           ...base,
           needsAuth: true,
-          message: 'Private, or it doesn’t exist. If it’s private, give Lob Bot access below.',
+          message: 'Private, or it doesn’t exist. If it’s private, give Lobstack access below.',
         };
   }
   const line = stderr.split('\n').find((l) => l.trim()) ?? 'git could not read that address.';
@@ -292,14 +292,14 @@ export class RepoManager {
   /**
    * The repository every worktree hangs off.
    *
-   * For a `clone` that is Lob Bot's own bare copy. For a `local` it is the
+   * For a `clone` that is the app's own bare copy. For a `local` it is the
    * USER'S OWN folder -- there is nothing to clone, and cutting the worktree
    * from their repository is what puts the `lob/<thread>` branch somewhere
    * they can see it, merge it and delete it with ordinary git rather than
    * inside a copy they never asked for.
    *
    * Their working copy is still never touched: the worktree DIRECTORY is
-   * `worktreePath` below, in Lob Bot's data dir, exactly as before. Only the
+   * `worktreePath` below, in the app's data dir, exactly as before. Only the
    * branch and the object store are shared.
    */
   gitDirFor(repoId: Id): string {
@@ -342,7 +342,7 @@ export class RepoManager {
 
     /*
      * A local folder has nothing to clone. Its history is already on this
-     * machine and Lob Bot works from it directly, so "ready" is a question
+     * machine and the app works from it directly, so "ready" is a question
      * about the folder rather than about a transfer: is it still there, is it
      * still a git repository, and what does it call its default branch.
      */
