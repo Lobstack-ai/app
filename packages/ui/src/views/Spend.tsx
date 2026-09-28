@@ -195,6 +195,7 @@ export function Spend(): JSX.Element {
     year: 'numeric',
   });
   const nothing = spend.totalUsd <= 0 && spend.byBot.length === 0;
+  const metered = state.engine === 'lobstack';
 
   return (
     <div className="page">
@@ -230,7 +231,7 @@ export function Spend(): JSX.Element {
             <section className="total">
               <span className="total__usd">{formatUsd(spend.totalUsd)}</span>
               <span className="total__credits">{usdToCredits(spend.totalUsd)} credits</span>
-              <span className="total__caveat">estimated, not a bill</span>
+              <span className="total__caveat">{metered ? 'metered by the Lobstack Gateway' : 'estimated, not a bill'}</span>
             </section>
 
             <section className="block">
@@ -273,9 +274,14 @@ export function Spend(): JSX.Element {
           </>
         )}
 
+        {/* Who is counting decides what this line may claim. On the Gateway the
+            count is ours and it is the one the Console bills from; on Copilot or
+            a vendor key it is our arithmetic on published rates, and saying
+            more than that would be claiming someone else's invoice. */}
         <p className="hint hint--strong">
-          Every figure here is an estimate, computed from published per-token rates at the time of
-          the call. It is not a bill.
+          {metered
+            ? 'Metered by the Lobstack Gateway; the same figures are in your Console.'
+            : 'Every figure here is an estimate, computed from published per-token rates at the time of the call. It is not a bill.'}
         </p>
       </div>
     </div>

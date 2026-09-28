@@ -161,34 +161,30 @@ deny with feedback the bot has to work around.
 ## The three engines
 
 Lob Bot speaks to models through one interface with six methods. Three real
-engines implement it, and no vendor type crosses the seam: **GitHub Copilot**,
-the **Lobstack Gateway**, and **BYOK** — your own OpenAI or Anthropic key,
+engines implement it, and no vendor type crosses the seam: the **Lobstack
+Gateway**, **GitHub Copilot**, and **BYOK** — your own OpenAI or Anthropic key,
 called directly.
 
-### GitHub Copilot — the default
+### The Lobstack Gateway — the default
 
-```bash
-pnpm daemon --engine=copilot
-```
+A new install opens on one button: **Sign in with Lobstack.** Your browser opens
+on lobstack.ai, you sign in or sign up, check that the code on the page matches
+the one in the app, and press Connect. The app collects a key made for this
+computer, keeps it in its encrypted vault, and switches to the Gateway — there
+is nothing to install and no key to paste. New accounts get $5 of AI credit for
+30 days, then the free plan's monthly allowance.
 
-Runs on **your** Copilot subscription. Every prompt counts against your GitHub
-allowance; you are not paying us for inference and there is no inference margin
-in this path. Sign in once with the Copilot CLI (`npm install -g @github/copilot`,
-then `copilot`); the app reads the credential that stores and never sees your
-token.
-
-> The Copilot SDK is MIT, which covers the code and not the service. GitHub's
-> terms for building a product on other people's Copilot subscriptions are a
-> real open question, and it is why the engine sits behind an interface.
-
-### The Lobstack Gateway — priced, metered, and itemised
+A key minted by hand in the Console still works — paste it under Settings →
+Engine — and so does the environment, for a container or a script:
 
 ```bash
 LOBSTACK_API_KEY=lsk_live_… pnpm daemon --engine=lobstack
 ```
 
 Every turn is an ordinary Gateway call, so it is billed to your Lobstack org,
-metered, and visible in the Console the moment it happens.
+metered, and visible in the Console the moment it happens. Calls carry
+`x-lobstack-client: lob-bot/<version>`, so the Console can tell the app's usage
+from your own SDK's.
 
 What it buys you that Copilot cannot: **a per-call receipt.** The Gateway
 returns what the request actually cost alongside the answer, so the number in
@@ -210,13 +206,39 @@ A turn the Gateway could not price is reported as **unpriced**, never as $0.00.
 Zero is a number a UI renders as free, and writing off a real charge is the most
 expensive way to be wrong here.
 
+### GitHub Copilot
+
+```bash
+pnpm daemon --engine=copilot
+```
+
+Runs on **your** Copilot subscription. Every prompt counts against your GitHub
+allowance; you are not paying us for inference and there is no inference margin
+in this path. Sign in once with the Copilot CLI (`npm install -g @github/copilot`,
+then `copilot`); the app reads the credential that stores and never sees your
+token.
+
+> The Copilot SDK is MIT, which covers the code and not the service. GitHub's
+> terms for building a product on other people's Copilot subscriptions are a
+> real open question, and it is why the engine sits behind an interface.
+
+### Installs from before 0.7 stay where they were
+
+Copilot was the default until 0.7. An install that never chose an engine has
+been running on that default without a settings file, so on its first start
+after the upgrade the daemon writes `engine: copilot` into `provider.json`
+rather than moving it — nobody is signed out of a working setup by an update.
+Switching to the Gateway is one press of **Sign in with Lobstack** in
+Settings → AI engine.
+
 ### Choosing one
 
-**Settings → Provider.** Pick the engine, paste the key, press Test. The key
-field is write-only: once saved you see four characters of it and never the
-rest, because a field that renders a secret back is a secret on a screenshot.
-The same panel is what the sign-in gate shows a new workspace, so the first run
-and the tenth change it the same way.
+**Settings → AI engine.** Sign in with Lobstack, or pick another engine, paste its
+key and press Test. The key field is write-only: once saved you see four
+characters of it and never the rest, because a field that renders a secret back
+is a secret on a screenshot. The same panel sits under "Other ways to run your
+bots" on the sign-in gate, so the first run and the tenth change it the same
+way.
 
 A flag still wins, for a container or a scripted start:
 

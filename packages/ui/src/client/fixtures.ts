@@ -1605,6 +1605,39 @@ export class FixtureTransport implements Transport {
     this.#timers.push(setTimeout(fn, ms));
   }
 
+  #cancelledSignIns = new Set<string>();
+  #signIns = 0;
+
+  /**
+   * "Sign in with Lobstack", finished by an imaginary browser two seconds in.
+   *
+   * Long enough for a screenshot or a film to catch the waiting state with its
+   * code, short enough that a demo does not stall. Completes the way the daemon
+   * does: the key is stored and the engine switched (through the same
+   * `#setProvider`, so `provider.changed` fires first), then the result.
+   */
+  #engineSignIn(): MethodResults['provider.signIn'] {
+    this.#signIns += 1;
+    const claimId = `dev_demo_${this.#signIns}`;
+    this.#later(2000, () => {
+      if (this.#cancelledSignIns.has(claimId)) return;
+      this.#setProvider({ engine: 'lobstack', apiKey: 'lsk_live_demo_signed_in_7c1e' });
+      this.#emit('provider.signInResult', {
+        claimId,
+        status: 'ready',
+        orgName: 'Northwind',
+        credit: { usd: 5, expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString() },
+        switched: true,
+      });
+    });
+    return {
+      claimId,
+      url: 'https://www.lobstack.ai/device?claim=demo',
+      code: 'K7F-2QD',
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+  }
+
   // eslint-disable-next-line complexity
   async request<M extends MethodName>(
     method: M,
@@ -1818,6 +1851,11 @@ export class FixtureTransport implements Transport {
           return this.#setProvider(p as unknown as MethodParams['provider.set']);
         case 'provider.test':
           return { provider: providerView(), auth: providerAuth(), models };
+        case 'provider.signIn':
+          return this.#engineSignIn();
+        case 'provider.signInCancel':
+          this.#cancelledSignIns.add(String(p['claimId']));
+          return { ok: true };
         default:
           return { ok: true };
       }
@@ -2502,13 +2540,13 @@ function providerAuth(): Bootstrap['auth'] {
       method: 'none',
       detail:
         providerState.configured === 'lobstack'
-          ? 'No API key for the Lobstack Gateway. Mint one in the Console and add it here.'
+          ? 'Not signed in to Lobstack yet. Use Sign in with Lobstack, or paste an API key from the Console.'
           : 'No vendor API key on this machine.',
     };
   }
   return {
     authenticated: true,
-    method: 'byok',
+    method: providerState.configured === 'lobstack' ? 'lobstack' : 'byok',
     detail:
       providerState.configured === 'lobstack'
         ? `Lobstack Gateway, key ${hint(side.key)}, org Northwind`

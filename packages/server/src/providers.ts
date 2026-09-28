@@ -43,7 +43,22 @@
  * enforces that they do. Stored settings sit between that override and the
  * shipped default. So:
  *
- *     --engine=X  >  HARNESS_ENGINE  >  provider.json  >  'copilot'
+ *     --engine=X  >  HARNESS_ENGINE  >  provider.json  >  'lobstack'
+ *
+ * THE DEFAULT, AND THE INSTALLS THAT PREDATE IT
+ *
+ * A new install runs on the Lobstack Gateway, reached by "Sign in with
+ * Lobstack" (see engineSignIn.ts). Until 0.7 the default was Copilot, and an
+ * install that never opened the picker has no `provider.json` at all -- it has
+ * been running on the implicit default the whole time. Changing the default
+ * must not move those people: one morning their bots would stop answering and
+ * the app would ask them to sign in to something they never chose.
+ *
+ * So the default is written down the first time a daemon starts without a
+ * settings file (`settleDefaultEngine`): Copilot when this data directory
+ * already held an install, the Gateway when it did not. Written in BOTH cases,
+ * because the second start of a fresh install also finds a workspace on disk
+ * and must not mistake itself for an upgrade.
  *
  * `mock` is reachable only from the override. A stored setting cannot select
  * it, because a settings file that quietly makes a product fake its answers is
@@ -51,7 +66,7 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import type { RuntimeEngine } from '@harness/core';
 
@@ -160,9 +175,15 @@ export function normaliseGatewayBaseUrl(raw: string): string {
   return `${url.origin}${path}`.replace(/\/+$/, '');
 }
 
+/** What a new install runs on. See "THE DEFAULT" in the header. */
+export const DEFAULT_ENGINE: SelectableEngine = 'lobstack';
+
+/** What an install from before 0.7 was running on without saying so. */
+export const LEGACY_DEFAULT_ENGINE: SelectableEngine = 'copilot';
+
 export function defaultProviderSettings(): ProviderSettings {
   return {
-    engine: 'copilot',
+    engine: DEFAULT_ENGINE,
     lobstack: { baseUrl: DEFAULT_LOBSTACK_BASE_URL },
     byok: { vendor: 'anthropic', baseUrl: '' },
   };
@@ -269,13 +290,23 @@ function sanitise(raw: unknown): ProviderSettings {
 
 export function readProviderSettings(file: string): ProviderSettings {
   if (!existsSync(file)) return defaultProviderSettings();
+  /* A settings file that EXISTS belongs to an install that has run before.
+     If it is corrupt or names no engine, the engine it was running on is
+     unknown — and before 2026-09-28 the unnamed default was Copilot. Falling
+     back to the new default here would quietly move an existing user onto a
+     sign-in screen, which is the one thing the upgrade guard exists to
+     prevent. So an unreadable file means Copilot, not the new default. */
+  const legacy = (): ProviderSettings => ({ ...defaultProviderSettings(), engine: LEGACY_DEFAULT_ENGINE });
   try {
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as ProviderFile;
-    return sanitise(parsed?.settings);
+    const raw = parsed?.settings as unknown as Record<string, unknown> | undefined;
+    const clean = sanitise(raw);
+    if (!raw || !isSelectableEngine(raw.engine)) clean.engine = LEGACY_DEFAULT_ENGINE;
+    return clean;
   } catch {
     // A corrupt file is not worth a crash and not worth silently rewriting:
-    // the user gets defaults, and the file stays put for them to look at.
-    return defaultProviderSettings();
+    // the user gets the legacy default, and the file stays put to look at.
+    return legacy();
   }
 }
 
@@ -285,6 +316,73 @@ export function writeProviderSettings(file: string, settings: ProviderSettings):
   const body: ProviderFile = { version: 1, settings: clean };
   writeFileSync(file, `${JSON.stringify(body, null, 2)}\n`, 'utf8');
   return clean;
+}
+
+/* ------------------------------------------------------------------ */
+/* The default, written down once                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Whether this data directory already held an install before this start.
+ *
+ * Must be asked BEFORE anything this start creates is on disk: `loadConfig`
+ * makes the data directory, `sessions/`, `work/` and the socket token, and
+ * opening the vault writes `vault.key`, so none of those can tell a first
+ * start from the hundredth. What only a previous run leaves behind:
+ *
+ *   workspaces/   the registry, created on every start since 0.5 -- the
+ *                 signal nearly every real install has
+ *   the database  `harness.db`, the single database from before
+ *                 workspaces not yet adopted into the registry -- or the
+ *                 file `--db=` pins, when it already exists
+ *   vault.json    written on the first stored secret, by any version
+ *
+ * Any one is enough. A false "existing" costs a fresh install the new default
+ * (it gets Copilot, and the gate offers Lobstack sign-in anyway); a false
+ * "fresh" would silently move a working install onto an engine it never
+ * chose, which is the failure this exists to prevent. So it leans "existing".
+ */
+export function isExistingInstall(paths: {
+  dataDir: string;
+  vaultFile: string;
+  dbFile: string;
+}): boolean {
+  return (
+    existsSync(join(paths.dataDir, 'workspaces')) ||
+    existsSync(paths.dbFile) ||
+    existsSync(paths.vaultFile)
+  );
+}
+
+/**
+ * Write `provider.json` if there is none, and say which engine it chose.
+ *
+ * Returns null when a settings file was already there (it is never touched --
+ * not even a corrupt one, which the user may want to look at).
+ */
+export function settleDefaultEngine(file: string, existingInstall: boolean): SelectableEngine | null {
+  if (existsSync(file)) return null;
+  const settings = defaultProviderSettings();
+  settings.engine = existingInstall ? LEGACY_DEFAULT_ENGINE : DEFAULT_ENGINE;
+  writeProviderSettings(file, settings);
+  return settings.engine;
+}
+
+/**
+ * The `x-lobstack-client` value: `lob-bot/0.7.0`.
+ *
+ * From the product's display name rather than its id, because the id is
+ * `agent-harness` for the data directory's sake and the Gateway should see the
+ * name people know. A white-label build reports its own name the same way.
+ */
+export function gatewayClientId(displayName: string, version: string): string {
+  const slug = displayName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  const v = version.trim().replace(/[^0-9A-Za-z.+-]/g, '') || '0.0.0';
+  return `${slug || 'lob-bot'}/${v}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -325,7 +423,8 @@ export function resolveProvider(
   // through its own CLI, and mock authenticates against nothing.
   const credentialEngine = engine === 'lobstack' || engine === 'byok' ? engine : null;
   const stored = credentialEngine ? readCredential(vault, credentialEngine) : '';
-  const apiKey = (keyOverride.trim() || stored) ?? '';
+  // The legacy key flag is a LOBSTACK key; it must never become a BYOK one.
+  const apiKey = ((engine === 'lobstack' ? keyOverride.trim() : '') || stored) ?? '';
   if (apiKey) rememberSecretForRedaction(apiKey);
 
   const baseUrl =

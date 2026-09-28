@@ -18,7 +18,7 @@
 [CmdletBinding()]
 param(
     [int]$Port = 8787,
-    [ValidateSet('mock', 'copilot')] [string]$Engine = 'mock',
+    [ValidateSet('mock', 'lobstack', 'copilot')] [string]$Engine = 'mock',
     [switch]$SkipInstall
 )
 

@@ -74,7 +74,7 @@ function view(patch: Partial<ProviderView> = {}): ProviderView {
 function render(
   provider: ProviderView,
   auth: MethodResults['system.auth'],
-  props: { collapsible?: boolean } = {},
+  props: { collapsible?: boolean; signIn?: boolean } = {},
 ): string {
   const store = new Store();
   const transport = new SilentTransport();
@@ -129,6 +129,34 @@ describe('ProviderPanel', () => {
     expect(html).toContain('Your own key');
     expect(html).toContain('Billed by GitHub');
     expect(html).toContain('Billed by the vendor');
+  });
+
+  it('lists the Lobstack Gateway first, as the default', () => {
+    const html = render(view(), signedIn);
+    const names = [...html.matchAll(/prov-choice__name">([^<]+)/g)].map((m) => m[1]);
+    expect(names).toEqual(['Lobstack Gateway', 'GitHub Copilot', 'Your own key']);
+  });
+
+  it('offers Sign in with Lobstack above the key field for the Gateway', () => {
+    const html = render(view({ lobstack: { baseUrl: '', hasKey: false, keyHint: '' } }), {
+      authenticated: false,
+      method: 'none',
+      detail: 'Not signed in to Lobstack yet.',
+    });
+    const button = html.indexOf('Sign in with Lobstack</button>');
+    expect(button).toBeGreaterThan(-1);
+    expect(html.indexOf('Or paste a Lobstack API key')).toBeGreaterThan(button);
+  });
+
+  it('leaves the sign-in to the gate’s own button when asked to', () => {
+    const html = render(view(), signedIn, { signIn: false });
+    expect(html).not.toContain('Sign in with Lobstack</button>');
+    expect(html).toContain('Lobstack API key');
+  });
+
+  it('offers no sign-in for an engine that is not the Gateway', () => {
+    const html = render(view({ configured: 'byok', engine: 'byok' }), signedIn);
+    expect(html).not.toContain('Sign in with Lobstack</button>');
   });
 
   it('leaves the picker pressable when nothing is pinning the engine', () => {

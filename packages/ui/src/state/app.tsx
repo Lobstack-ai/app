@@ -36,6 +36,7 @@ import type {
 import type { Transport } from '../client/transport.js';
 import { readableOn } from '../lib/format.js';
 import { queueComposerFill } from '../lib/composerFill.js';
+import { connectedLine } from '../lib/lobstackSignIn.js';
 import { Store, activeBotId, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
 
 const EVENTS: EventName[] = [
@@ -476,6 +477,32 @@ export class Actions {
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
+  }
+
+  /*
+   * "Sign in with Lobstack". The daemon holds the claim, stores the key and
+   * switches engines itself; the window only opens the page, shows the code
+   * and hears how it ended. See server/engineSignIn.ts.
+   *
+   * The start's failure is returned rather than toasted, like `setProvider`:
+   * "cannot reach Lobstack" is a sentence about the button just pressed.
+   */
+  async engineSignInStart(): Promise<
+    { ok: true; started: MethodResults['provider.signIn'] } | { ok: false; message: string }
+  > {
+    try {
+      return { ok: true, started: await this.transport.request('provider.signIn', {}) };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  engineSignInCancel(claimId: string): void {
+    void this.transport.request('provider.signInCancel', { claimId }).catch(() => undefined);
+  }
+
+  onEngineSignInResult(handler: (result: EventPayloads['provider.signInResult']) => void): () => void {
+    return this.transport.on('provider.signInResult', handler);
   }
 
   /** The registry of connectors that can be added. Static; fetched once. */
@@ -1550,6 +1577,21 @@ export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
   // re-reads it. Otherwise its picker keeps offering the old choice as current.
   transport.on('provider.changed', () => {
     void actions.refreshProvider();
+  });
+
+  /*
+   * A finished "Sign in with Lobstack", announced here rather than by the
+   * button that started it -- because success takes that button away. The
+   * daemon switches engines before it reports, so the sign-in gate has usually
+   * gone by the time this arrives, and the only place left to say "Connected
+   * to Northwind" is a toast. Re-reading the provider also brings the new
+   * engine's models, which `provider.changed` does not carry.
+   */
+  transport.on('provider.signInResult', (r) => {
+    if (r.status !== 'ready') return;
+    store.toast('info', connectedLine(r.orgName ?? '', r.credit ?? null));
+    if (r.switched === false && r.message) store.toast('warn', r.message);
+    void actions.testProvider();
   });
 
   // One path fills the app with data, and it runs again on every reconnect.

@@ -12,6 +12,7 @@ import {
   type Trigger,
   type TriggerKind,
   type ProviderView,
+  type ProviderResult,
   type Bootstrap,
   type Id,
   type MethodName,
@@ -32,6 +33,7 @@ import {
   logoProblem,
   isOAuthProvider,
   type Connector,
+  type EventPayloads,
   type OAuthProvider,
   type RelayToken,
 } from '@harness/core';
@@ -63,14 +65,19 @@ import { rememberSecretForRedaction, type SecretVault } from './vault.js';
 import { log } from './logger.js';
 import { createRuntime } from '@harness/runtime';
 import {
+  DEFAULT_LOBSTACK_BASE_URL,
   describeProviders,
+  gatewayClientId,
   isByokVendor,
   isSelectableEngine,
+  normaliseGatewayBaseUrl,
   readProviderSettings,
   resolveProvider,
   writeCredential,
   writeProviderSettings,
+  type ResolvedProvider,
 } from './providers.js';
+import { DeviceSignIn, friendlyDeviceName, type DeviceOutcome } from './engineSignIn.js';
 import type { RuntimeHost } from './runtimeHost.js';
 import type { WorkspaceManager } from './workspaces/manager.js';
 
@@ -118,6 +125,8 @@ export interface RpcDeps {
   repos: RepoManager;
   /** One-click sign-in. Injected by tests; otherwise one per daemon, on the product's relay. */
   signIn?: RelaySignIn;
+  /** "Sign in with Lobstack" for the engine. Injected by tests; otherwise one per daemon. */
+  engineSignIn?: DeviceSignIn;
   scheduler: Scheduler;
   vault: SecretVault;
   config: ServerConfig;
@@ -1859,34 +1868,7 @@ export const handlers: HandlerMap = {
       );
     }
 
-    /*
-     * Never swap out from under live work.
-     *
-     * A run mid-turn holds an open HTTP stream and a half-written message.
-     * Swapping would strand both, and the transcript would keep the fragment
-     * forever. Refusing is a sentence the UI can render; the alternative is a
-     * corrupted thread.
-     */
-    // Both sources, because neither alone is the whole answer: the store knows
-    // about runs that outlived a restart (`awaiting_approval`), and the
-    // orchestrator knows about the ones it is holding right now, including the
-    // `queued` moment the store's query deliberately does not count.
-    //
-    // Across EVERY workspace, not just the one on screen. The engine belongs
-    // to the install -- one provider setting, one credential, one RuntimeHost
-    // shared by all of them -- so a swap that only checked here would strand a
-    // run mid-turn in a workspace whose scheduler fired while nobody watched.
-    const busy = deps.workspaces
-      ? deps.workspaces.busyRuns()
-      : Math.max(deps.store.runs.active().length, deps.orchestrator.inFlight);
-    if (busy > 0) {
-      throw new ProtocolError(
-        ErrorCodes.CONFLICT,
-        busy === 1
-          ? 'A bot is working right now. Wait for it to finish, then switch.'
-          : `${busy} bots are working right now. Wait for them to finish, then switch.`,
-      );
-    }
+    refuseWhileBusy(deps);
 
     const settings = readProviderSettings(deps.config.providerFile);
     settings.engine = p.engine;
@@ -1906,44 +1888,51 @@ export const handlers: HandlerMap = {
     }
 
     const saved = writeProviderSettings(deps.config.providerFile, settings);
-    const resolved = resolveProvider(saved, deps.vault, null);
-
-    const auth = await deps.runtime.swap(
-      createRuntime(resolved.engine, {
-        persistDir: deps.config.sessionDir,
-        clientName: deps.config.product.id,
-        apiKey: resolved.apiKey,
-        baseUrl: resolved.baseUrl,
-        vendor: resolved.vendor,
-      }),
-      async () => {
-        /*
-         * A session id belongs to the engine that minted it.
-         *
-         * Copilot's id means nothing to the Gateway. Left on the thread, the
-         * next message would resume against an engine that never saw it —
-         * which throws on a strict engine and, on a lenient one, silently
-         * opens an EMPTY session, so the bot answers with no memory of the
-         * conversation it is visibly part of. Our transcript is ours and
-         * survives; the engine's hidden state does not and cannot.
-         *
-         * Every workspace's, for the same reason the busy check above counts
-         * every workspace: the stale ids are stale everywhere.
-         */
-        if (deps.workspaces) {
-          await deps.workspaces.releaseEngineSessions();
-        } else {
-          await deps.orchestrator.closeAllSessions();
-          for (const thread of deps.store.threads.withRuntimeSessions()) {
-            deps.store.threads.setRuntimeSession(thread.id, null);
-          }
-        }
-      },
+    // The same legacy flags main.ts starts the engine with, so a daemon pointed
+    // at staging stays on staging when the engine is switched here.
+    return swapEngine(
+      deps,
+      resolveProvider(saved, deps.vault, null, deps.config.lobstackApiKey, deps.config.lobstackBaseUrl),
     );
+  },
 
-    const models = await deps.runtime.models().catch(() => []);
-    deps.bus.emit('provider.changed', { engine: deps.runtime.engine, auth });
-    return { provider: providerView(deps), auth, models };
+  /*
+   * "Sign in with Lobstack". See engineSignIn.ts for the flow and the
+   * contract it implements.
+   *
+   * Allowed whatever engine is running, including one a flag pins: the key is
+   * worth having either way, and the switch that follows is refused -- in the
+   * same words `provider.set` uses -- only when switching would be.
+   */
+  'provider.signIn': async (_p, deps) => {
+    const signIn = engineSignInFor(deps);
+    const joined = signIn.inFlight();
+    if (joined) return joined;
+
+    const settings = readProviderSettings(deps.config.providerFile);
+    // The same host the Gateway engine will use: the legacy flag first, as in
+    // main.ts, so a daemon pointed at staging signs in to staging.
+    const baseUrl =
+      normaliseGatewayBaseUrl(deps.config.lobstackBaseUrl) || settings.lobstack.baseUrl || DEFAULT_LOBSTACK_BASE_URL;
+    // What the person was running when they pressed Sign in. If they choose a
+    // different engine while the browser is open, the sign-in keeps the key
+    // but does not overrule that choice.
+    const engineAtStart = settings.engine;
+    let claimId = '';
+    const started = await signIn
+      .start({ baseUrl, deviceName: friendlyDeviceName() }, async (outcome) => {
+        deps.bus.emit('provider.signInResult', await settleEngineSignIn(deps, claimId, outcome, engineAtStart));
+      })
+      .catch((err: unknown) => {
+        throw new ProtocolError(ErrorCodes.BAD_REQUEST, err instanceof Error ? err.message : String(err));
+      });
+    claimId = started.claimId;
+    return started;
+  },
+
+  'provider.signInCancel': (p, deps) => {
+    engineSignInFor(deps).cancel(String(p.claimId ?? ''));
+    return { ok: true };
   },
 
   'provider.test': async (_p, deps) => {
@@ -2008,6 +1997,169 @@ function uniqueConnectorLabel(deps: RpcDeps, wanted: string): string {
   for (let n = 2; ; n += 1) {
     const next = `${wanted} ${n}`;
     if (!taken.has(next.toLowerCase())) return next;
+  }
+}
+
+/**
+ * Refuse, in words, while any bot on this install is mid-turn. Shared by
+ * `provider.set` and the sign-in that switches engines on success.
+ */
+function refuseWhileBusy(deps: RpcDeps): void {
+  /*
+   * Never swap out from under live work.
+   *
+   * A run mid-turn holds an open HTTP stream and a half-written message.
+   * Swapping would strand both, and the transcript would keep the fragment
+   * forever. Refusing is a sentence the UI can render; the alternative is a
+   * corrupted thread.
+   */
+  // Both sources, because neither alone is the whole answer: the store knows
+  // about runs that outlived a restart (`awaiting_approval`), and the
+  // orchestrator knows about the ones it is holding right now, including the
+  // `queued` moment the store's query deliberately does not count.
+  //
+  // Across EVERY workspace, not just the one on screen. The engine belongs
+  // to the install -- one provider setting, one credential, one RuntimeHost
+  // shared by all of them -- so a swap that only checked here would strand a
+  // run mid-turn in a workspace whose scheduler fired while nobody watched.
+  const busy = deps.workspaces
+    ? deps.workspaces.busyRuns()
+    : Math.max(deps.store.runs.active().length, deps.orchestrator.inFlight);
+  if (busy > 0) {
+    throw new ProtocolError(
+      ErrorCodes.CONFLICT,
+      busy === 1
+        ? 'A bot is working right now. Wait for it to finish, then switch.'
+        : `${busy} bots are working right now. Wait for them to finish, then switch.`,
+    );
+  }
+}
+
+/**
+ * Rebuild the engine from what is resolved and tell every window. The part of
+ * `provider.set` after its refusals and its settings write, shared with a
+ * sign-in on a daemon a flag already holds on the Gateway -- there the engine
+ * does not change, but the key it was built with did.
+ */
+async function swapEngine(deps: RpcDeps, resolved: ResolvedProvider): Promise<ProviderResult> {
+  const auth = await deps.runtime.swap(
+    createRuntime(resolved.engine, {
+      persistDir: deps.config.sessionDir,
+      clientName: deps.config.product.id,
+      gatewayClient: gatewayClientId(deps.config.product.displayName, deps.daemonVersion),
+      apiKey: resolved.apiKey,
+      baseUrl: resolved.baseUrl,
+      vendor: resolved.vendor,
+    }),
+    async () => {
+      /*
+       * A session id belongs to the engine that minted it.
+       *
+       * Copilot's id means nothing to the Gateway. Left on the thread, the
+       * next message would resume against an engine that never saw it —
+       * which throws on a strict engine and, on a lenient one, silently
+       * opens an EMPTY session, so the bot answers with no memory of the
+       * conversation it is visibly part of. Our transcript is ours and
+       * survives; the engine's hidden state does not and cannot.
+       *
+       * Every workspace's, for the same reason the busy check above counts
+       * every workspace: the stale ids are stale everywhere.
+       */
+      if (deps.workspaces) {
+        await deps.workspaces.releaseEngineSessions();
+      } else {
+        await deps.orchestrator.closeAllSessions();
+        for (const thread of deps.store.threads.withRuntimeSessions()) {
+          deps.store.threads.setRuntimeSession(thread.id, null);
+        }
+      }
+    },
+  );
+
+  const models = await deps.runtime.models().catch(() => []);
+  deps.bus.emit('provider.changed', { engine: deps.runtime.engine, auth });
+  return { provider: providerView(deps), auth, models };
+}
+
+/* One device sign-in per daemon, for the same reason as the relay below. */
+let defaultEngineSignIn: DeviceSignIn | null = null;
+
+function engineSignInFor(deps: RpcDeps): DeviceSignIn {
+  if (deps.engineSignIn) return deps.engineSignIn;
+  defaultEngineSignIn ??= new DeviceSignIn({ clientVersion: deps.daemonVersion });
+  return defaultEngineSignIn;
+}
+
+/**
+ * A finished "Sign in with Lobstack", turned into what the window is told.
+ *
+ * On `ready` the key goes into the vault FIRST, on its own, and only then is
+ * the engine switched through `provider.set` -- the path a pasted key takes,
+ * with its refusals intact. So a sign-in that finishes while a bot is working
+ * still keeps the key; the person is told why the switch waited, and switching
+ * later needs no second sign-in. The key is never on the event and never in a
+ * log line.
+ */
+async function settleEngineSignIn(
+  deps: RpcDeps,
+  claimId: string,
+  outcome: DeviceOutcome,
+  engineAtStart: string,
+): Promise<EventPayloads['provider.signInResult']> {
+  switch (outcome.status) {
+    case 'denied':
+      return { claimId, status: 'denied', message: 'The sign-in was cancelled in the browser. Nothing was changed.' };
+    case 'expired':
+      return { claimId, status: 'expired', message: 'The sign-in took too long and was abandoned. Try again.' };
+    case 'error':
+      return { claimId, status: 'error', message: outcome.message };
+    case 'ready':
+      break;
+  }
+  const done = { claimId, status: 'ready' as const, orgName: outcome.orgName, credit: outcome.credit };
+  try {
+    writeCredential(deps.vault, 'lobstack', outcome.apiKey);
+  } catch (err) {
+    log().error('engine-sign-in', 'the key could not be stored', { err });
+    return { claimId, status: 'error', message: 'Lobstack issued a key, but it could not be saved on this computer. Try again.' };
+  }
+  const engineNow = readProviderSettings(deps.config.providerFile).engine;
+  if (engineNow !== engineAtStart && engineNow !== 'lobstack') {
+    log().info('engine-sign-in', 'signed in; key stored, engine changed meanwhile so left as chosen', { engineNow });
+    return {
+      ...done,
+      switched: false,
+      message: 'Your Lobstack key is saved. You picked another engine while signing in, so that choice was kept — choose the Lobstack Gateway in Settings › AI engine to use it.',
+    };
+  }
+  try {
+    if (deps.config.engineOverride === 'lobstack') {
+      /*
+       * A flag already holds this daemon on the Gateway, so there is no
+       * engine to switch -- but the one running was built without this key.
+       * Rebuild it with the same flags in force, rather than refusing a
+       * switch that nobody asked for and leaving the sign-in to do nothing
+       * until a restart.
+       */
+      refuseWhileBusy(deps);
+      const settings = readProviderSettings(deps.config.providerFile);
+      await swapEngine(
+        deps,
+        resolveProvider(settings, deps.vault, 'lobstack', deps.config.lobstackApiKey, deps.config.lobstackBaseUrl),
+      );
+    } else {
+      await handlers['provider.set']({ engine: 'lobstack' }, deps);
+    }
+    log().info('engine-sign-in', 'signed in; now on the Lobstack Gateway', { org: outcome.orgName });
+    return { ...done, switched: true };
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    log().info('engine-sign-in', 'signed in; key stored, switch refused', { reason: why });
+    return {
+      ...done,
+      switched: false,
+      message: `${why} Your Lobstack key is saved — choose the Lobstack Gateway in Settings › AI engine once you can.`,
+    };
   }
 }
 

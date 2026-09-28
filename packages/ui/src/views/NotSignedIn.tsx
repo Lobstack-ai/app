@@ -1,8 +1,23 @@
 import { useState } from 'react';
+import type { AuthStatus } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { Refresh, Spinner } from '../components/Icon.js';
+import { Collapsible } from '../components/Collapsible.js';
+import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { ProviderPanel } from '../components/ProviderPanel.js';
+import { engineLabel } from '../lib/provider.js';
 import './views.css';
+
+/**
+ * Whether the sign-in gate stands in front of the workspace.
+ *
+ * Only on a definite "no": before the first answer (`auth` null) the app shows
+ * the workspace rather than flashing the gate, and the mock engine reports
+ * itself signed in, so a demo or a test never meets this screen.
+ */
+export function needsSignIn(auth: AuthStatus | null | undefined): boolean {
+  return auth != null && !auth.authenticated;
+}
 
 /**
  * The first screen on a machine that has never signed in.
@@ -10,44 +25,23 @@ import './views.css';
  * Before this, a workspace with no credential looked completely normal. You
  * could open a bot, type a message, and watch the run fail with whatever the
  * engine said — which reads as "this app is broken", not as "you need to sign
- * in". The one place that knew the truth was a row in Settings, four clicks
- * away, that nobody would think to look at.
+ * in". So this stands in front of the workspace instead.
  *
- * So this stands in front of the workspace instead. Three things it has to do,
- * in order of how often they are got wrong:
+ * ONE BUTTON FIRST
  *
- *   1. Say what is actually needed, including the part that costs money. A
- *      Copilot subscription is a real precondition and finding that out after
- *      installing is a bad way to find out.
- *   2. Let you fix it from here. This is the change: the picker is on this
- *      screen, not behind it.
- *   3. Show what the engine actually said. `auth.detail` is the difference
- *      between "not signed in" and "your token expired" and "this host is
- *      unreachable", and hiding it behind a generic message helps nobody. The
- *      panel quotes it, so the quote and the control that answers it are one
- *      block rather than two.
+ * The Lobstack Gateway is the default engine, and "Sign in with Lobstack" is
+ * the whole of setting it up: the browser opens, the person signs in or signs
+ * up, compares a code, and presses Connect. Nothing to install, no key to
+ * mint. So that button leads, alone, with the one line about what it costs.
  *
- * IT MUST NOT BE A DEAD END
+ * THE OTHER WAYS ARE STILL HERE
  *
- * This screen gates the whole app — Settings included. So for as long as the
- * only way to choose an engine was a launch flag, everything it said was
- * advice about a terminal: install a CLI, export a variable, restart the
- * daemon. Someone running a packaged build has no terminal in the story and no
- * flag to pass; the honest reading of the old screen was "you cannot fix this
- * from here", and it was correct. `provider.set` is what made it wrong, and
- * the picker below is what makes it visibly wrong.
- *
- * IT MUST MATCH THE ENGINE THAT IS ACTUALLY RUNNING
- *
- * There are three now. This screen said "Your bots run on GitHub Copilot" and
- * gave the Copilot CLI's login regardless, so a daemon started with
- * `--engine=lobstack` and no key put up a page of instructions that could not
- * possibly fix it. A gate that sends you somewhere irrelevant is worse than no
- * gate, because you believe you followed it.
- *
- * `engine` comes from the same bootstrap payload as `auth`, so the copy below
- * is chosen by what the daemon is really running. An unknown engine falls back
- * to Copilot's wording, which is the default.
+ * GitHub Copilot and your own vendor key remain real choices, and the gate
+ * gates Settings too — so the full picker is on this screen, folded under
+ * "Other ways to run your bots". It opens by itself when this install is
+ * already on one of those engines (an install from before 0.7 stays on
+ * Copilot), because then the panel is where the engine's own words about what
+ * went wrong are quoted, and folding them away would hide the answer.
  *
  * It is deliberately not dismissable. Everything past this point needs a model.
  */
@@ -56,109 +50,50 @@ export function NotSignedIn(): JSX.Element {
   const actions = useActions();
   const [checking, setChecking] = useState(false);
   const engine = state.engine;
+  const onOther = engine === 'copilot' || engine === 'byok';
 
   return (
     <div className="page page--narrow">
       <header className="page__head">
-        <h1 className="page__title">Pick an engine to continue</h1>
+        <h1 className="page__title">Sign in to start</h1>
         <p className="page__sub">
-          {engine === 'lobstack'
-            ? 'Your bots run on the Lobstack Gateway, and this machine has no key for it yet. Nothing else here works until it does — but you can change that, or change engines, right here.'
-            : engine === 'byok'
-              ? 'Your bots run on your own vendor key, and this machine has no working one yet. Nothing else here works until it does — but you can fix that, or change engines, right here.'
-              : 'Your bots run on GitHub Copilot, and this machine is not signed in to it yet. Nothing else here works until it is — but you can fix that, or choose a different engine, right here.'}
+          Your bots need an AI engine to think with. Sign in with Lobstack and they run on the Lobstack Gateway, with
+          every turn metered on your account and itemised in the Console.
         </p>
       </header>
 
       <div className="page__body page__body--narrow">
-        {/* The way out, first. Everything below it is context for the choice. */}
-        <ProviderPanel title="Choose how your bots run" />
+        <LobstackSignIn variant="hero" />
 
-        <section className="block">
-          <h2 className="sect-title block__title">
-            {engine === 'copilot' || engine === '' || engine === 'mock'
-              ? 'Signing in to Copilot'
-              : 'If you are staying on this engine'}
-          </h2>
-          {engine === 'lobstack' ? (
-            <ol className="gate__steps">
-              <li>
-                <strong>A Lobstack account with a payment method.</strong> This is the part that
-                costs money, and unlike the Copilot engine it is ours: every turn your bots take is
-                an ordinary Gateway call, priced and metered on your org and itemised in the
-                Console.
-              </li>
-              <li>
-                <strong>An API key.</strong> Mint one in the Console under API keys. Inference is
-                the only scope it needs; add <code>usage:read</code> if you also want this app to
-                read your usage.
-              </li>
-              <li>
-                <strong>Paste it above and save.</strong> The key is encrypted into this
-                install&rsquo;s vault, not written to the workspace database, and this window can
-                never read it back — only the last four characters, so you can tell which key is in
-                there.
-              </li>
-            </ol>
-          ) : engine === 'byok' ? (
-            <ol className="gate__steps">
-              <li>
-                <strong>An account with the vendor, with billing on.</strong> This is the part that
-                costs money, and it is not ours: OpenAI or Anthropic bills you directly, and
-                nothing about these turns reaches the Console.
-              </li>
-              <li>
-                <strong>A key, and a base URL if you are not using the vendor&rsquo;s own host.</strong>{' '}
-                Azure, OpenRouter, Together, Groq and a local Ollama or LM Studio all speak the
-                OpenAI API — choose OpenAI above and give the endpoint.
-              </li>
-              <li>
-                <strong>Paste it above and save.</strong> The key is encrypted into this
-                install&rsquo;s vault and never comes back out of it.
-              </li>
-            </ol>
-          ) : (
-            <ol className="gate__steps">
-              <li>
-                <strong>A GitHub Copilot subscription.</strong> Individual, Business or Enterprise —
-                any of them. This is the part that costs money, and it is not ours: you are billed by
-                GitHub, and what you spend here comes out of that allowance.
-              </li>
-              <li>
-                <strong>The Copilot CLI, signed in.</strong> Install it and run its login once:
-                <code className="gate__cmd">npm install -g @github/copilot</code>
-                <code className="gate__cmd">copilot</code>
-                Sign in when it asks. The credential it stores is the one this app reads — there is no
-                second login, and this window never sees your password or your token.
-              </li>
-              <li>
-                <strong>Come back here and check again.</strong> Or pick one of the other two
-                engines above, which take a key in this window and need no CLI at all.
-              </li>
-            </ol>
-          )}
-        </section>
+        {onOther ? (
+          <p className="hint hint--strong">
+            This install runs on {engineLabel(engine)}, and it isn’t signed in yet. Fix that below, or sign in with
+            Lobstack to switch to the Gateway.
+          </p>
+        ) : null}
 
-        <div className="gate__actions">
-          <button
-            type="button"
-            className="btn btn--tall"
-            disabled={checking}
-            onClick={() => {
-              setChecking(true);
-              void actions.refreshAuth().finally(() => setChecking(false));
-            }}
-          >
-            {checking ? <Spinner /> : <Refresh />}
-            {checking ? 'Checking…' : 'Check again'}
-          </button>
-        </div>
-
-        <p className="hint">
-          Want to look around first? Start the daemon with <code>--engine=mock</code> and everything
-          works without a credential and without charges — the same product, with a local engine
-          that behaves like the real one but does not call a model.
-        </p>
+        <Collapsible label="Other ways to run your bots" summary="GitHub Copilot, your own key" defaultOpen={onOther}>
+          <ProviderPanel title="" signIn={false} />
+          <div className="gate__actions">
+            <button
+              type="button"
+              className="btn"
+              disabled={checking}
+              onClick={() => {
+                setChecking(true);
+                void actions.refreshAuth().finally(() => setChecking(false));
+              }}
+            >
+              {checking ? <Spinner /> : <Refresh />}
+              {checking ? 'Checking…' : 'Check again'}
+            </button>
+          </div>
+          <p className="hint">
+            Want to look around first? Start the daemon with <code>--engine=mock</code> and everything works without a
+            credential and without charges — the same product, with a local engine that behaves like the real one but
+            does not call a model.
+          </p>
+        </Collapsible>
       </div>
     </div>
   );

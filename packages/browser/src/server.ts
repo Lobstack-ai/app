@@ -50,7 +50,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     executablePath: config.executablePath,
   });
 
-  const server = new McpServer({ name: 'harness-browser', version: '0.6.0' });
+  const server = new McpServer({ name: 'harness-browser', version: '0.7.0' });
   registerTools(server, session, {
     profile: config.profile,
     policyDescription: policy.describe(),

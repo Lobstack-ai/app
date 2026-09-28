@@ -317,8 +317,11 @@ export interface ModelDescriptor {
 
 export interface AuthStatus {
   authenticated: boolean;
-  /** 'copilot' when signed in with GitHub, 'byok' for a direct provider key. */
-  method: 'copilot' | 'byok' | 'none';
+  /**
+   * 'copilot' when signed in with GitHub, 'lobstack' for a Gateway key,
+   * 'byok' for a direct vendor key (and the mock, which needs none).
+   */
+  method: 'copilot' | 'lobstack' | 'byok' | 'none';
   detail: string;
 }
 

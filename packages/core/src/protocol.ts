@@ -678,6 +678,14 @@ export interface MethodParams {
   };
   /** Re-ask the current engine whether its credential works. Changes nothing. */
   'provider.test': Record<string, never>;
+  /**
+   * "Sign in with Lobstack": start a device sign-in against the Gateway's
+   * site. The result arrives later as `provider.signInResult`; on success the
+   * daemon stores the key and switches to the Gateway itself, through the same
+   * path as `provider.set`.
+   */
+  'provider.signIn': Record<string, never>;
+  'provider.signInCancel': { claimId: string };
 }
 
 export interface MethodResults {
@@ -835,6 +843,9 @@ export interface MethodResults {
   'provider.get': ProviderView;
   'provider.set': ProviderResult;
   'provider.test': ProviderResult;
+  /** The page to open and the code both screens show. The claim itself never leaves the daemon. */
+  'provider.signIn': { claimId: string; url: string; code: string; expiresAt: string };
+  'provider.signInCancel': { ok: true };
   'spend.summary': SpendSummary;
 }
 
@@ -979,6 +990,25 @@ export interface EventPayloads {
    * whose user clicked.
    */
   'provider.changed': { engine: string; auth: AuthStatus };
+
+  /**
+   * How a "Sign in with Lobstack" ended. Emitted once per claim.
+   *
+   * `ready` means a key was issued and stored. `switched` says whether the
+   * daemon could also move to the Gateway: it cannot while a bot is working or
+   * a launch flag pins the engine, and then `message` says so and the key waits
+   * in the vault for the person to switch when they can. The key itself is
+   * never on this event.
+   */
+  'provider.signInResult': {
+    claimId: string;
+    status: 'ready' | 'denied' | 'expired' | 'error';
+    message?: string;
+    orgName?: string;
+    /** The welcome credit, when this sign-in granted one. Null past the daily cap. */
+    credit?: { usd: number; expiresAt: string } | null;
+    switched?: boolean;
+  };
 
   /** Non-fatal, user-visible. Rendered as a toast. */
   'notice': { level: 'info' | 'warn' | 'error'; message: string };

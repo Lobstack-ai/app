@@ -33,14 +33,22 @@ at something hostile.
 ## What leaves your machine
 
 - **Your prompts, your bots' instructions, workspace knowledge, and the
-  contents of anything a tool reads**, to GitHub Copilot, because that is the
-  engine. This is the big one and it is inherent: an agent that never sends
-  anything anywhere cannot think.
+  contents of anything a tool reads**, to the engine — the Lobstack Gateway by
+  default (and through it to the model vendor that serves each call), GitHub
+  Copilot, or your own vendor, whichever this install runs on. This is the big
+  one and it is inherent: an agent that never sends anything anywhere cannot
+  think.
+- **Sign in with Lobstack**, only when you press it: the SHA-256 of a one-time
+  claim, this computer's name (its hostname, tidied — never a username or an
+  email) and the app's version, to lobstack.ai. The claim itself goes only in
+  the body of the poll that collects the key, and the key comes back once and
+  lives in the vault.
 - **Whatever a connector sends**, to that connector's service.
 - **A notification**, if you configure a webhook — title and one line, no
   thread content.
 - **Nothing else.** No telemetry, no analytics, no crash reports, no update
-  check unless the build has a channel. There is no server of ours to phone.
+  check unless the build has a channel. Beyond the engine and the sign-in
+  above, there is no server of ours to phone.
 
 The log file never leaves your machine unless you send it, and does not contain
 message bodies, instructions, memory or tool arguments.
@@ -186,7 +194,8 @@ Being explicit, because a threat model that claims everything is not one.
   why the card shows the exact call. This is a real and unsolved class of
   attack; the gate and the mitigations below reduce it, and do not eliminate
   it. See [Prompt injection: what is in place](#prompt-injection-what-is-in-place).
-- **A compromised engine.** Everything you send goes to Copilot.
+- **A compromised engine.** Everything you send goes to the engine: the
+  Gateway, Copilot, or your own vendor.
 - **Your model's judgment.** It will sometimes be wrong. The premise is that
   you see what it is about to do and can say no.
 - **A stolen backup, before you have a credential store.** See the vault key.

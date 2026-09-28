@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMockRuntime } from '@harness/runtime';
@@ -15,7 +15,18 @@ import { RuntimeHost } from './runtimeHost.js';
 import { openFileVault } from './vault.js';
 import { seedIfEmpty } from './seed.js';
 import { loadConfig } from './config.js';
-import { DEFAULT_LOBSTACK_BASE_URL, readProviderSettings } from './providers.js';
+import {
+  DEFAULT_LOBSTACK_BASE_URL,
+  defaultProviderSettings,
+  gatewayClientId,
+  isExistingInstall,
+  readCredential,
+  readProviderSettings,
+  settleDefaultEngine,
+  writeProviderSettings,
+} from './providers.js';
+import { DeviceSignIn } from './engineSignIn.js';
+import { oauthConfirmCode } from '@harness/core';
 
 /**
  * Choosing an engine, driven through the protocol.
@@ -109,6 +120,8 @@ afterEach(async () => {
   await h.orchestrator.shutdown();
   h.store.close();
   rmSync(h.dir, { recursive: true, force: true });
+  // The describes below that need no harness must not tear this one down twice.
+  h = undefined as unknown as Harness;
 });
 
 /* ------------------------------------------------------------------ */
@@ -122,7 +135,7 @@ describe('provider selection', () => {
     const view = await h.call<{ configured: string; overridden: boolean; lobstack: { hasKey: boolean } }>(
       'provider.get',
     );
-    expect(view.configured).toBe('copilot');
+    expect(view.configured).toBe('lobstack');
     expect(view.overridden).toBe(false);
     expect(view.lobstack.hasKey).toBe(false);
   });
@@ -335,5 +348,314 @@ describe('the Gateway base URL accepts what people actually paste', () => {
       baseUrl: 'not a url',
     });
     expect(res.provider.lobstack.baseUrl).toBe(DEFAULT_LOBSTACK_BASE_URL);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+
+describe('the default engine, and the installs from before it changed', () => {
+  let dir: string;
+  const paths = (): { dataDir: string; vaultFile: string; dbFile: string; providerFile: string } => ({
+    dataDir: dir,
+    vaultFile: join(dir, 'vault.json'),
+    dbFile: join(dir, 'harness.db'),
+    providerFile: join(dir, 'provider.json'),
+  });
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'provider-default-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('is the Lobstack Gateway', () => {
+    expect(defaultProviderSettings().engine).toBe('lobstack');
+  });
+
+  it('a fresh install gets the Gateway, written down', () => {
+    // What loadConfig and the vault create on every start, first or not.
+    mkdirSync(join(dir, 'sessions'));
+    mkdirSync(join(dir, 'work'));
+    writeFileSync(join(dir, 'token'), 'x'.repeat(43));
+    writeFileSync(join(dir, 'vault.key'), 'k');
+
+    expect(isExistingInstall(paths())).toBe(false);
+    expect(settleDefaultEngine(paths().providerFile, false)).toBe('lobstack');
+    expect(readProviderSettings(paths().providerFile).engine).toBe('lobstack');
+  });
+
+  it('an install from before 0.6 stays on Copilot', () => {
+    mkdirSync(join(dir, 'workspaces', 'default'), { recursive: true });
+    const existing = isExistingInstall(paths());
+    expect(existing).toBe(true);
+    expect(settleDefaultEngine(paths().providerFile, existing)).toBe('copilot');
+    expect(readProviderSettings(paths().providerFile).engine).toBe('copilot');
+  });
+
+  it.each([
+    ['a single database not yet adopted', (d: string) => writeFileSync(join(d, 'harness.db'), '')],
+    ['a vault with a secret in it', (d: string) => writeFileSync(join(d, 'vault.json'), '{}')],
+    ['a workspace registry', (d: string) => mkdirSync(join(d, 'workspaces'))],
+  ])('recognises an existing install by %s', (_what, make) => {
+    make(dir);
+    expect(isExistingInstall(paths())).toBe(true);
+  });
+
+  it('recognises a pinned database that already exists', () => {
+    const pinned = join(dir, 'elsewhere.db');
+    writeFileSync(pinned, '');
+    expect(isExistingInstall({ ...paths(), dbFile: pinned })).toBe(true);
+  });
+
+  it('never touches a settings file that is already there', () => {
+    writeProviderSettings(paths().providerFile, { ...defaultProviderSettings(), engine: 'byok' });
+    expect(settleDefaultEngine(paths().providerFile, false)).toBeNull();
+    expect(settleDefaultEngine(paths().providerFile, true)).toBeNull();
+    expect(readProviderSettings(paths().providerFile).engine).toBe('byok');
+  });
+
+  it('a fresh install’s second start is not mistaken for an upgrade', () => {
+    settleDefaultEngine(paths().providerFile, isExistingInstall(paths()));
+    // The first start made a workspace; the second finds one.
+    mkdirSync(join(dir, 'workspaces'));
+    expect(settleDefaultEngine(paths().providerFile, isExistingInstall(paths()))).toBeNull();
+    expect(readProviderSettings(paths().providerFile).engine).toBe('lobstack');
+  });
+});
+
+describe('what the Gateway is told about who is calling', () => {
+  it('is lob-bot/<version>', () => {
+    expect(gatewayClientId('Lob Bot', '0.6.0')).toBe('lob-bot/0.6.0');
+  });
+
+  it('follows a white-label name, and survives an empty one', () => {
+    expect(gatewayClientId('Acme Agents!', '1.2.3')).toBe('acme-agents/1.2.3');
+    expect(gatewayClientId('', '')).toBe('lob-bot/0.0.0');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+
+describe('Sign in with Lobstack, through the protocol', () => {
+  const KEY = 'lsk_live_minted_for_this_device';
+
+  /** A site that approves on the second poll, or answers `final` then. */
+  function fakeSite(final: Record<string, unknown>): { fetch: typeof fetch; started: Array<Record<string, unknown>> } {
+    let polls = 0;
+    const started: Array<Record<string, unknown>> = [];
+    const f = (async (url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      if (url.endsWith('/api/device/start')) {
+        started.push(body);
+        const hash = String(body.claim_hash);
+        return Response.json({
+          user_code: oauthConfirmCode(hash),
+          verification_url: `${REFUSED}/device?claim=${hash}`,
+          expires_in: 600,
+          interval: 0.01,
+        });
+      }
+      polls += 1;
+      return Response.json(polls < 2 ? { status: 'pending' } : final);
+    }) as typeof fetch;
+    return { fetch: f, started };
+  }
+
+  async function resultOf(claimId: string): Promise<Record<string, unknown>> {
+    for (let i = 0; i < 200; i += 1) {
+      const hit = h.events.find(
+        (e) => e.event === 'provider.signInResult' && (e.data as { claimId: string }).claimId === claimId,
+      );
+      if (hit) return hit.data as Record<string, unknown>;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error('no provider.signInResult');
+  }
+
+  beforeEach(async () => {
+    h = await makeHarness();
+    // Point the Gateway at nothing, so the switch's credential check fails
+    // fast at the network rather than calling the real site.
+    const settings = defaultProviderSettings();
+    settings.engine = 'copilot';
+    settings.lobstack.baseUrl = REFUSED;
+    writeProviderSettings(h.deps.config.providerFile, settings);
+  });
+
+  it('stores the key, switches to the Gateway, and never says the key', async () => {
+    const site = fakeSite({
+      status: 'ready',
+      api_key: KEY,
+      org_name: 'Northwind',
+      credit: { usd: 5, expires_at: '2026-10-28T00:00:00.000Z' },
+    });
+    h.deps.engineSignIn = new DeviceSignIn({ clientVersion: '0.6.0', fetch: site.fetch, minIntervalMs: 10 });
+
+    const started = await h.call<{ claimId: string; url: string; code: string }>('provider.signIn');
+    expect(started.url.startsWith(`${REFUSED}/device?claim=`)).toBe(true);
+    expect(site.started[0]).toMatchObject({ client: 'lob-bot', client_version: '0.6.0' });
+
+    const result = await resultOf(started.claimId);
+    expect(result).toMatchObject({
+      status: 'ready',
+      orgName: 'Northwind',
+      credit: { usd: 5, expiresAt: '2026-10-28T00:00:00.000Z' },
+      switched: true,
+    });
+    expect(readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
+    expect(readProviderSettings(h.deps.config.providerFile).engine).toBe('lobstack');
+    expect(h.deps.runtime.engine).toBe('lobstack');
+    expect(JSON.stringify(h.events)).not.toContain(KEY);
+  });
+
+  it('keeps the key and explains when a bot is working', async () => {
+    const bot = h.store.bots.list()[0]!;
+    const dm = h.store.channels.dmFor(bot.id, bot.name);
+    const thread = h.store.threads.create({ channelId: dm.id, botId: bot.id, title: 't' });
+    const message = h.store.messages.create({ threadId: thread.id, authorKind: 'bot', authorId: bot.id, bodyMd: '' });
+    const run = h.store.runs.create({
+      threadId: thread.id,
+      botId: bot.id,
+      messageId: message.id,
+      prompt: 'busy',
+      initiator: 'person',
+    });
+    h.store.runs.setStatus(run.id, 'awaiting_approval');
+
+    const site = fakeSite({ status: 'ready', api_key: KEY, org_name: 'Northwind', credit: null });
+    h.deps.engineSignIn = new DeviceSignIn({ clientVersion: '0.6.0', fetch: site.fetch, minIntervalMs: 10 });
+    const started = await h.call<{ claimId: string }>('provider.signIn');
+    const result = await resultOf(started.claimId);
+
+    expect(result).toMatchObject({ status: 'ready', switched: false, credit: null });
+    expect(String(result.message)).toMatch(/working right now/);
+    expect(readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
+    expect(readProviderSettings(h.deps.config.providerFile).engine).toBe('copilot');
+  });
+
+  it('changes nothing when the browser says no', async () => {
+    const site = fakeSite({ status: 'denied' });
+    h.deps.engineSignIn = new DeviceSignIn({ clientVersion: '0.6.0', fetch: site.fetch, minIntervalMs: 10 });
+    const started = await h.call<{ claimId: string }>('provider.signIn');
+    const result = await resultOf(started.claimId);
+
+    expect(result.status).toBe('denied');
+    expect(readCredential(h.deps.vault, 'lobstack')).toBe('');
+    expect(readProviderSettings(h.deps.config.providerFile).engine).toBe('copilot');
+  });
+
+  it('keeps the key but does not switch when a flag holds another engine', async () => {
+    await h.orchestrator.shutdown();
+    h.scheduler.stop();
+    h.store.close();
+    rmSync(h.dir, { recursive: true, force: true });
+    h = await makeHarness(['--engine=mock']);
+    const site = fakeSite({ status: 'ready', api_key: KEY, org_name: 'Northwind', credit: null });
+    h.deps.engineSignIn = new DeviceSignIn({ clientVersion: '0.6.0', fetch: site.fetch, minIntervalMs: 10 });
+    const started = await h.call<{ claimId: string }>('provider.signIn');
+    const result = await resultOf(started.claimId);
+
+    expect(result).toMatchObject({ status: 'ready', switched: false });
+    expect(String(result.message)).toMatch(/launch flag/);
+    expect(readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
+    expect(h.deps.runtime.engine).toBe('mock');
+  });
+
+  it('rebuilds the Gateway with the new key when a flag already holds it there', async () => {
+    await h.orchestrator.shutdown();
+    h.scheduler.stop();
+    h.store.close();
+    rmSync(h.dir, { recursive: true, force: true });
+    h = await makeHarness(['--engine=lobstack', `--lobstack-url=${REFUSED}`]);
+    const site = fakeSite({ status: 'ready', api_key: KEY, org_name: 'Northwind', credit: null });
+    h.deps.engineSignIn = new DeviceSignIn({ clientVersion: '0.6.0', fetch: site.fetch, minIntervalMs: 10 });
+    const started = await h.call<{ claimId: string }>('provider.signIn');
+    const result = await resultOf(started.claimId);
+
+    expect(result).toMatchObject({ status: 'ready', switched: true });
+    expect(h.deps.runtime.engine).toBe('lobstack');
+    expect(readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
+    expect(h.events.some((e) => e.event === 'provider.changed')).toBe(true);
+  });
+
+  it('joins a sign-in already waiting rather than starting a second', async () => {
+    const site = fakeSite({ status: 'pending' });
+    const signIn = new DeviceSignIn({ clientVersion: '0.6.0', fetch: site.fetch, minIntervalMs: 10 });
+    h.deps.engineSignIn = signIn;
+    const first = await h.call<{ claimId: string; code: string }>('provider.signIn');
+    const second = await h.call<{ claimId: string; code: string }>('provider.signIn');
+    signIn.stopAll();
+
+    expect(second).toEqual(first);
+    expect(site.started).toHaveLength(1);
+  });
+
+  it('keeps the key but not the switch when another engine was chosen meanwhile', async () => {
+    let approve = false;
+    const site = fakeSite({ status: 'pending' });
+    const gated = (async (url: string, init?: RequestInit) =>
+      approve && url.endsWith('/api/device/poll')
+        ? Response.json({ status: 'ready', api_key: KEY, org_name: 'Northwind', credit: null })
+        : site.fetch(url, init)) as typeof fetch;
+    h.deps.engineSignIn = new DeviceSignIn({ clientVersion: '0.6.0', fetch: gated, minIntervalMs: 10 });
+    const started = await h.call<{ claimId: string }>('provider.signIn');
+
+    // While the browser is open, the person picks BYOK in Settings.
+    const chosen = readProviderSettings(h.deps.config.providerFile);
+    chosen.engine = 'byok';
+    writeProviderSettings(h.deps.config.providerFile, chosen);
+    approve = true;
+    const result = await resultOf(started.claimId);
+
+    expect(result).toMatchObject({ status: 'ready', switched: false });
+    expect(String(result.message)).toMatch(/picked another engine/);
+    expect(readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
+    expect(readProviderSettings(h.deps.config.providerFile).engine).toBe('byok');
+  });
+
+  it('refuses in words when the site cannot be reached', async () => {
+    h.deps.engineSignIn = new DeviceSignIn({
+      clientVersion: '0.6.0',
+      fetch: (async () => {
+        throw new Error('ECONNREFUSED');
+      }) as typeof fetch,
+    });
+    await expect(h.call('provider.signIn')).rejects.toThrow(/Could not reach Lobstack/);
+  });
+});
+
+describe('an existing settings file that names no engine', () => {
+  it('keeps the install on Copilot rather than moving it to the new default', async () => {
+    const { mkdtempSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { readProviderSettings } = await import('./providers.js');
+    const dir = mkdtempSync(join(tmpdir(), 'prov-'));
+    const corrupt = join(dir, 'corrupt.json');
+    writeFileSync(corrupt, '{ not json');
+    expect(readProviderSettings(corrupt).engine).toBe('copilot');
+    const engineless = join(dir, 'engineless.json');
+    writeFileSync(engineless, JSON.stringify({ version: 1, settings: { lobstack: {} } }));
+    expect(readProviderSettings(engineless).engine).toBe('copilot');
+    const named = join(dir, 'named.json');
+    writeFileSync(named, JSON.stringify({ version: 1, settings: { engine: 'lobstack' } }));
+    expect(readProviderSettings(named).engine).toBe('lobstack');
+  });
+});
+
+describe('the legacy Lobstack key flag', () => {
+  it('is used for the Gateway and never as a BYOK key', async () => {
+    const { resolveProvider, writeCredential } = await import('./providers.js');
+    const dir = mkdtempSync(join(tmpdir(), 'prov-flag-'));
+    const vault = openFileVault(join(dir, 'vault.json'));
+    writeCredential(vault, 'byok', 'sk-byok-own');
+    const settings = defaultProviderSettings();
+
+    settings.engine = 'byok';
+    expect(resolveProvider(settings, vault, null, 'lsk_from_flag').apiKey).toBe('sk-byok-own');
+    settings.engine = 'lobstack';
+    expect(resolveProvider(settings, vault, null, 'lsk_from_flag').apiKey).toBe('lsk_from_flag');
+    rmSync(dir, { recursive: true, force: true });
   });
 });

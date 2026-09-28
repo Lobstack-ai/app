@@ -95,6 +95,16 @@ export interface LobstackRuntimeOptions {
   /** Where session transcripts are kept, so a thread survives a restart. */
   persistDir?: string;
   clientName?: string;
+  /**
+   * What every Gateway call carries as `x-lobstack-client`: `lob-bot/0.7.0`.
+   *
+   * Separate from `clientName`, which the daemon sets to the product id for
+   * the Copilot SDK's benefit (`agent-harness`, kept for the data directory's
+   * sake). The Gateway attributes usage by this header -- the sign-in
+   * contract fixes its shape as `<client>/<version>` -- so it gets its own
+   * field rather than inheriting a name chosen for a different reader.
+   */
+  gatewayClient?: string;
   /** Stop a runaway loop. Each round trip is one model call. */
   maxToolRounds?: number;
   /** Test seam. */
@@ -839,7 +849,7 @@ class LobstackSession implements RuntimeSession {
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
         'Content-Type': 'application/json',
-        'x-lobstack-client': this.opts.clientName ?? DEFAULT_CLIENT_NAME,
+        'x-lobstack-client': this.opts.gatewayClient ?? DEFAULT_CLIENT_NAME,
       },
       body: JSON.stringify(body),
       signal: this.controller.signal,
@@ -1050,7 +1060,7 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
       signal: controlSignal(),
       headers: {
         Authorization: `Bearer ${apiKey}`,
-        'x-lobstack-client': opts.clientName ?? DEFAULT_CLIENT_NAME,
+        'x-lobstack-client': opts.gatewayClient ?? DEFAULT_CLIENT_NAME,
       },
     });
   }
@@ -1088,7 +1098,7 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
       signal: controlSignal(),
       headers: {
         Authorization: `Bearer ${apiKey}`,
-        'x-lobstack-client': opts.clientName ?? DEFAULT_CLIENT_NAME,
+        'x-lobstack-client': opts.gatewayClient ?? DEFAULT_CLIENT_NAME,
       },
     });
   }
@@ -1120,14 +1130,14 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
         return {
           authenticated: false,
           method: 'none',
-          detail: 'No Lobstack API key. Create one in the Console under API keys and set LOBSTACK_API_KEY.',
+          detail: 'Not signed in to Lobstack yet. Use Sign in with Lobstack, or paste an API key from the Console.',
         };
       }
       try {
         const res = await probeCredential();
         // A real key, whether or not it may also read usage. See probeCredential.
         if (res.ok || res.status === 403) {
-          return { authenticated: true, method: 'byok', detail: `Signed in to Lobstack Gateway at ${baseUrl}` };
+          return { authenticated: true, method: 'lobstack', detail: `Signed in to Lobstack Gateway at ${baseUrl}` };
         }
         if (res.status === 401) {
           return {

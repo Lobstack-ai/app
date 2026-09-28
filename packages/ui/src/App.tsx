@@ -22,7 +22,7 @@ import { FirstBot } from './views/FirstBot.js';
 import { NewChannel } from './views/NewChannel.js';
 import { NewWorkspace } from './views/NewWorkspace.js';
 import { ChannelPage } from './views/ChannelPage.js';
-import { NotSignedIn } from './views/NotSignedIn.js';
+import { NotSignedIn, needsSignIn } from './views/NotSignedIn.js';
 import { DaemonWhy, useInShell } from './components/DaemonWhy.js';
 import { displayChannelName } from './lib/channel.js';
 import './App.css';
@@ -145,7 +145,7 @@ function Centre(): JSX.Element {
    * missing. The mock engine reports itself authenticated, so this never
    * appears in a demo or a test.
    */
-  if (state.auth && !state.auth.authenticated) return <NotSignedIn />;
+  if (needsSignIn(state.auth)) return <NotSignedIn />;
 
   switch (state.view.kind) {
     case 'home':

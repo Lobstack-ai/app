@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRuntime } from '@harness/runtime';
 import { loadConfig, type ServerConfig } from './config.js';
@@ -11,7 +12,14 @@ import { readRuntimeFile } from './voice/runtime.js';
 import type { RpcDeps } from './rpc.js';
 import { startWsServer } from './wsServer.js';
 import { openFileVault } from './vault.js';
-import { readProviderSettings, resolveProvider } from './providers.js';
+import {
+  gatewayClientId,
+  isExistingInstall,
+  readProviderSettings,
+  resolveProvider,
+  LEGACY_DEFAULT_ENGINE,
+  settleDefaultEngine,
+} from './providers.js';
 import { RuntimeHost } from './runtimeHost.js';
 import { WorkspaceRegistry } from './workspaces/registry.js';
 import { WorkspaceManager } from './workspaces/manager.js';
@@ -26,7 +34,7 @@ import { WorkspaceManager } from './workspaces/manager.js';
  * `scripts/check-versions.mjs` now fails CI when it disagrees with the
  * workspace version.
  */
-const DAEMON_VERSION = '0.6.0';
+const DAEMON_VERSION = '0.7.0';
 
 /**
  * The daemon.
@@ -104,6 +112,11 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * keyed by engine session id and are scratch; a deleted workspace leaves its
    * own behind, orphaned and never read again.
    */
+  /*
+   * Asked before the vault is opened, because opening it writes `vault.key`
+   * and a first start would then look like an old install. See providers.ts.
+   */
+  const existingInstall = isExistingInstall(config);
   const vault = openFileVault(config.vaultFile);
 
   /*
@@ -115,7 +128,24 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * restarting this process. The daemon is a child of the window; restarting it
    * to act on a dropdown would drop the socket and every live session with it.
    */
+  /*
+   * The default engine changed in 0.7, from Copilot to the Gateway. An install
+   * with no settings file has been running on the old default, so it gets
+   * that written down now; a new one gets the new default written down, so
+   * that its own second start is not mistaken for an upgrade.
+   */
+  try {
+    const settled = settleDefaultEngine(config.providerFile, existingInstall);
+    if (settled) {
+      log().info('daemon', 'no engine was stored; wrote the default', { engine: settled, existingInstall });
+    }
+  } catch (err) {
+    // An unwritable data directory must not stop the daemon (see below).
+    log().warn('daemon', 'could not write the default engine', { err });
+  }
   const providerSettings = readProviderSettings(config.providerFile);
+  // ...nor, if the write failed, move an existing install onto the new default.
+  if (existingInstall && !existsSync(config.providerFile)) providerSettings.engine = LEGACY_DEFAULT_ENGINE;
   const resolved = resolveProvider(
     providerSettings,
     vault,
@@ -128,6 +158,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     createRuntime(resolved.engine, {
       persistDir: config.sessionDir,
       clientName: config.product.id,
+      gatewayClient: gatewayClientId(config.product.displayName, DAEMON_VERSION),
       // Each adapter reads only what it understands and ignores the rest.
       apiKey: resolved.apiKey,
       baseUrl: resolved.baseUrl,

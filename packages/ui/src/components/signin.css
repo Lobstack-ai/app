@@ -69,3 +69,31 @@
 .signin__fallback {
   margin-top: var(--s-2);
 }
+
+/* "Sign in with Lobstack" (LobstackSignIn.tsx): the engine's own sign-in. */
+
+.lsi--hero {
+  margin-bottom: var(--s-6);
+}
+
+.lsi--hero .signin__row {
+  justify-content: flex-start;
+}
+
+/* The one button on the gate. Wide enough to be the obvious next step. */
+.lsi__main {
+  min-width: 16rem;
+}
+
+/*
+ * The code, large: it is read off this screen and compared with the page, and
+ * the gate has nothing else competing for the eye.
+ */
+.lsi__code {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--t-xl);
+  font-weight: var(--w-semi);
+  letter-spacing: 0.12em;
+  color: var(--text);
+}

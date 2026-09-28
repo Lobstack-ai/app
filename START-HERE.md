@@ -36,7 +36,9 @@ Then look at **Approvals** (`j`/`k` to move, `a` to approve, `d` to deny),
 
 The engine is a local mock, so no credentials and no charges. It behaves like
 the real one — including suspending on approvals — but it does not call a model.
-Add `-Engine copilot` to use your actual Copilot subscription.
+Add `-Engine lobstack` to run on the Lobstack Gateway — the app shows **Sign in
+with Lobstack**, and one click in your browser connects it — or `-Engine copilot`
+to use your own Copilot subscription.
 
 ---
 

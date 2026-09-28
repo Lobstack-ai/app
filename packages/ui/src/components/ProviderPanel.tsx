@@ -15,6 +15,7 @@ import {
   type Vendor,
 } from '../lib/provider.js';
 import { Collapsible } from './Collapsible.js';
+import { LobstackSignIn } from './LobstackSignIn.js';
 import './provider.css';
 
 /**
@@ -43,26 +44,33 @@ import './provider.css';
  *
  * This panel is rendered in two places: inside Settings, where it is the
  * tallest thing on the page and the reader has usually come for something
- * else -- and on the sign-in gate (views/NotSignedIn.tsx), where it is the
- * ONLY thing on the page and the reader cannot get past it without using it.
- * A disclosure that defaulted to collapsed would put a chevron between a
- * locked-out user and the control that unlocks them.
+ * else -- and on the sign-in gate (views/NotSignedIn.tsx), under "Other ways
+ * to run your bots", where a reader on Copilot or their own key cannot get
+ * past it without using it. The gate owns that disclosure (and opens it for
+ * exactly those readers); a second chevron inside it would put one more click
+ * between a locked-out user and the control that unlocks them.
  *
- * So Settings passes `collapsible`, the gate does not, and the default is the
- * safe one.
+ * So nothing passes `collapsible` today but a caller that wants it, and the
+ * default is the safe one.
  */
 export function ProviderPanel({
   title = 'Engine',
   collapsible = false,
+  signIn = true,
 }: {
   title?: string;
   collapsible?: boolean;
+  /**
+   * Offer "Sign in with Lobstack" above the Gateway's key field. The sign-in
+   * gate turns it off: its own, larger button already leads that page.
+   */
+  signIn?: boolean;
 }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const view = state.provider;
 
-  const [choice, setChoice] = useState<Engine>(view?.configured ?? 'copilot');
+  const [choice, setChoice] = useState<Engine>(view?.configured ?? 'lobstack');
   const [draft, setDraft] = useState<ProviderDraft>(() => draftFrom(view));
   const [busy, setBusy] = useState<'idle' | 'saving' | 'testing'>('idle');
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -237,9 +245,12 @@ export function ProviderPanel({
         </p>
       ) : (
         <>
+          {/* The Gateway's key without the Console: the same button as the
+              gate's. Pasting stays below for a key minted by hand. */}
+          {choice === 'lobstack' && signIn && !locked ? <LobstackSignIn /> : null}
           <label className="stack">
             <span className="label">
-              {choice === 'lobstack' ? 'Lobstack API key' : 'Vendor API key'}
+              {choice === 'lobstack' ? (signIn && !locked ? 'Or paste a Lobstack API key' : 'Lobstack API key') : 'Vendor API key'}
             </span>
             <input
               className="field field--mono"

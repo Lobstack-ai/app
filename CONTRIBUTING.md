@@ -11,9 +11,11 @@ pnpm install
 pnpm dev        # daemon on :8787, client on :5173
 ```
 
-The default engine is a local mock that needs no credentials and behaves like
-the real one, including suspending on approvals. You can build and test the
-whole product without a GitHub Copilot subscription.
+A fresh data directory starts on the Lobstack Gateway and shows **Sign in with
+Lobstack** (an install from before 0.6 stays on Copilot — see the README). To
+work without any account, start it as `HARNESS_ENGINE=mock pnpm dev`: a local
+engine that needs no credentials and behaves like the real one, including
+suspending on approvals. Every test and script already asks for it.
 
 ## Before you open a pull request
 

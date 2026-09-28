@@ -133,20 +133,25 @@ can walk:
 **Done:**
 
 - A sign-in gate stands in front of the workspace whenever the engine reports
-  no credential. It names the Copilot subscription as a real precondition,
-  gives the two commands, quotes what the engine actually said (the difference
-  between "not signed in", "token expired" and "host unreachable" is the whole
-  value of that line), and offers a re-check that does not throw away the
-  session. The mock engine reports itself authenticated, so it never appears in
-  a demo.
+  no credential. Since 0.7 a new install defaults to the Lobstack Gateway, and
+  the gate leads with one button, **Sign in with Lobstack** — a device sign-in
+  in the person's own browser, with a code on both screens to compare, that
+  stores a key made for this computer and switches engines. Copilot and your own
+  key sit under "Other ways to run your bots", where the panel quotes what the
+  engine actually said (the difference between "not signed in", "token expired"
+  and "host unreachable" is the whole value of that line). An install from
+  before 0.7 with no stored choice is kept on Copilot, written down on its first
+  start. The mock engine reports itself authenticated, so the gate never
+  appears in a demo.
 - The boot-failure screen no longer says "start the daemon" to somebody who has
   no daemon to start. Inside the packaged app it says the workspace did not
   start and names the log directory, which the Rust shell computes the same way
   the daemon does — from `dataDirName`, not from Tauri's own app-data path, so
   the two cannot drift.
 
-**Still open:** nobody has walked this on a genuinely clean machine with no
-Copilot subscription. The screens are right; the flow is untested by a stranger.
+**Still open:** nobody has walked this on a genuinely clean machine yet —
+Sign in with Lobstack from a brand-new account, end to end against the live
+site. The screens are right; the flow is untested by a stranger.
 
 ---
 

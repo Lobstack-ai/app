@@ -555,8 +555,24 @@ async function phaseShell() {
   const cfg = readFileSync(join(ROOT, 'packages/server/src/config.ts'), 'utf8');
   record(
     'the daemon defaults to the real engine',
-    /pick\('engine', 'HARNESS_ENGINE', 'copilot'\)/.test(cfg),
+    /pick\('engine', 'HARNESS_ENGINE', 'lobstack'\)/.test(cfg),
     'a default of mock is a product that fakes its answers',
+  );
+  /*
+   * ...and the default changed in 0.6, from Copilot to the Gateway. An install
+   * that never chose had been running on the old default without a settings
+   * file; the daemon writes Copilot down for it on first start rather than
+   * moving it. Both halves are checked, because either alone is a silent switch.
+   */
+  const prov = readFileSync(join(ROOT, 'packages/server/src/providers.ts'), 'utf8');
+  const daemonMain = readFileSync(join(ROOT, 'packages/server/src/main.ts'), 'utf8');
+  record(
+    'new installs default to the Lobstack Gateway, and older installs stay on Copilot',
+    /DEFAULT_ENGINE: SelectableEngine = 'lobstack'/.test(prov) &&
+      /LEGACY_DEFAULT_ENGINE: SelectableEngine = 'copilot'/.test(prov) &&
+      /settleDefaultEngine\(/.test(daemonMain) &&
+      /isExistingInstall\(/.test(daemonMain),
+    'an upgrade must not move an install onto an engine it never chose',
   );
 
   const mustAskForMock = [

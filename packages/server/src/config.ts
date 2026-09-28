@@ -268,13 +268,18 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
    * window looks identical, the run succeeds, the cost line even shows a
    * number. Nothing tells you no model was called.
    *
-   * With `copilot` as the default, a machine without a credential gets the
-   * sign-in gate instead -- which is the truth, and is already built. Every
+   * With a real engine as the default, a machine without a credential gets
+   * the sign-in gate instead -- which is the truth, and is already built. Every
    * test, script and CI path passes `--engine=mock` explicitly (there is a
    * check in `pnpm verify` that keeps it that way), so nothing that used to run
    * against the mock has quietly started spending money.
+   *
+   * The Lobstack Gateway since 0.7, reached by "Sign in with Lobstack". This
+   * value is only the record of the fallback; the engine a fresh install runs
+   * is written into `provider.json` on its first start, and an install from
+   * before 0.7 gets Copilot written there instead -- see providers.ts.
    */
-  const engineRaw = pick('engine', 'HARNESS_ENGINE', 'copilot');
+  const engineRaw = pick('engine', 'HARNESS_ENGINE', 'lobstack');
   if (
     engineRaw !== 'copilot' &&
     engineRaw !== 'lobstack' &&

@@ -16,6 +16,7 @@ import { formatRelative } from '../lib/format.js';
 import { useReadinessFix } from '../components/Readiness.js';
 import { ArtifactViewer, type ViewerTarget } from '../components/ArtifactViewer.js';
 import { BotSigil } from '../components/Sigil.js';
+import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { entryTarget } from './Library.js';
 import { ArrowOut, Check, Page } from '../components/Icon.js';
 import './views.css';
@@ -179,13 +180,19 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
           title="Sign in to an AI engine"
           detail={engine ? 'Your bots have a model to think with.' : 'Nothing can run until an engine answers.'}
         >
-          <button
-            type="button"
-            className="btn btn--sm"
-            onClick={() => actions.setView({ kind: 'settings', tab: 'engine' })}
-          >
-            Set up engine
-          </button>
+          {/* On the Gateway, setting up is signing in -- the same button as
+              the gate's, right here. Anything else goes to its settings. */}
+          {!engine && state.engine === 'lobstack' ? (
+            <LobstackSignIn />
+          ) : (
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={() => actions.setView({ kind: 'settings', tab: 'engine' })}
+            >
+              Set up engine
+            </button>
+          )}
         </Step>
         <Step
           done={tooled}

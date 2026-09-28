@@ -14,7 +14,7 @@ labels: bug
 2.
 
 **Environment**
-- Engine: mock / copilot / byok
+- Engine: lobstack / copilot / byok / mock
 - Running as: desktop app / `pnpm dev` / container
 - OS:
 
