@@ -58,6 +58,7 @@ export function CommandPalette(): JSX.Element | null {
     }
     const views: Array<[string, string, () => void]> = [
       ['Home', 'What is running and what needs you', () => actions.setView({ kind: 'home' })],
+      ['Library', 'Every document your bots have written', () => actions.setView({ kind: 'library' })],
       ['Approvals', 'Everything waiting on you', () => actions.setView({ kind: 'approvals' })],
       ['Routines', 'Scheduled work', () => actions.setView({ kind: 'routines' })],
       ['Connectors', 'Tools your bots can reach', () => actions.setView({ kind: 'connectors' })],

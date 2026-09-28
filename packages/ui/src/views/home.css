@@ -68,6 +68,11 @@
   max-width: var(--measure);
 }
 
+.hsect__more {
+  margin-left: auto;
+  font-weight: var(--w-normal);
+}
+
 /* ---- Rows -------------------------------------------------------- */
 
 .hlist {
@@ -147,7 +152,7 @@
 
 .hstatus--running,
 .hstatus--awaiting_approval {
-  color: var(--accent-ink);
+  color: var(--text);
 }
 
 .hstatus__pulse {
@@ -183,7 +188,7 @@
   align-items: center;
   gap: 6px;
   padding: 0;
-  color: var(--accent-ink);
+  color: var(--text);
   font-size: var(--t-sm);
   font-weight: var(--w-medium);
 }

@@ -11,6 +11,7 @@ import { CommandPalette } from './components/CommandPalette.js';
 import { Menu } from './components/Icon.js';
 import { ApprovalInbox } from './views/ApprovalInbox.js';
 import { Home } from './views/Home.js';
+import { Library } from './views/Library.js';
 import { Connectors } from './views/Connectors.js';
 import { Skills } from './views/Skills.js';
 import { Routines } from './views/Routines.js';
@@ -149,6 +150,8 @@ function Centre(): JSX.Element {
   switch (state.view.kind) {
     case 'home':
       return <Home />;
+    case 'library':
+      return <Library />;
     case 'approvals':
       return <ApprovalInbox />;
     case 'connectors':

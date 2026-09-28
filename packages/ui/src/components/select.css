@@ -99,7 +99,10 @@
  */
 .sel__pop {
   position: fixed;
-  z-index: 60;
+  /* Above every layer a select can sit in: the drawer (31), the file viewer
+     (80), the phone drawer (90). At 60 it opened BEHIND the viewer's version
+     menu -- a menu you could click and never see. */
+  z-index: 100;
   /* 6px in from a 14px corner leaves 8 for the rows: concentric, not nested. */
   padding: 6px;
   border-radius: var(--r-lg);

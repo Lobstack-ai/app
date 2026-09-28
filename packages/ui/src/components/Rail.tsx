@@ -24,6 +24,7 @@ import {
   Trash,
   Bolt,
   Home as HomeIcon,
+  Library as LibraryIcon,
 } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 import { botReadiness, readinessLevel } from '@harness/core';
@@ -249,6 +250,12 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               <HomeIcon />
             </span>
             <span className="rail-row__name">Home</span>
+          </RailRow>
+          <RailRow active={state.view.kind === 'library'} onClick={go(() => actions.setView({ kind: 'library' }))}>
+            <span className="rail-row__glyph">
+              <LibraryIcon />
+            </span>
+            <span className="rail-row__name">Library</span>
           </RailRow>
         </nav>
 

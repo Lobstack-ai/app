@@ -1,0 +1,274 @@
+/* The library: a toolbar, then rows that line up as a table. */
+
+.lib-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+  margin-bottom: var(--s-5);
+}
+
+.lib-search {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: 1 1 14rem;
+  min-width: 0;
+  height: var(--h-md);
+  padding: 0 var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--text-faint);
+}
+
+.lib-search:focus-within {
+  border-color: var(--accent-line);
+}
+
+.lib-search__input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--t-ui);
+  outline: none;
+}
+
+.lib-tools__bot {
+  flex: none;
+  width: 12rem;
+}
+
+/* ---- Rows -------------------------------------------------------- */
+
+.lib {
+  display: flex;
+  flex-direction: column;
+}
+
+.lib__row {
+  display: grid;
+  grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1.4fr) 6.5rem 5rem;
+  grid-template-areas: 'name bot thread when size';
+  align-items: center;
+  gap: var(--s-4);
+  min-height: 60px;
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.lib__row--head {
+  min-height: 36px;
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: var(--text-faint);
+  border-bottom-color: var(--border);
+}
+
+.lib__num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.lib__name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-width: 0;
+  padding: var(--s-2);
+  margin-left: calc(-1 * var(--s-2));
+  border-radius: var(--r-md);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.lib__name:hover {
+  background: var(--surface-hover);
+}
+
+.lib__icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 40px;
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+}
+
+.lib__type {
+  position: absolute;
+  bottom: 2px;
+  left: 0;
+  right: 0;
+  font-size: 8.5px;
+  font-weight: var(--w-semi);
+  letter-spacing: 0.02em;
+  text-align: center;
+  color: var(--text-faint);
+}
+
+.lib__icon svg {
+  margin-top: -8px;
+}
+
+.lib__names {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.lib__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.lib__file {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.lib__versions {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--r-full);
+  background: var(--accent-quiet);
+  color: var(--text);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  line-height: 18px;
+}
+
+.lib__bot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  font-size: var(--t-sm);
+  color: var(--hue, var(--text-muted));
+}
+
+.lib__bot > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib__thread {
+  min-width: 0;
+}
+
+.lib__link {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.lib__link:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.lib__when,
+.lib__size {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+@media (max-width: 900px) {
+  .lib__row {
+    grid-template-columns: minmax(0, 1fr) 6rem;
+    row-gap: 0;
+  }
+  .lib__row--head,
+  .lib__bot,
+  .lib__thread,
+  .lib__size {
+    display: none;
+  }
+  .lib-tools__bot {
+    width: 100%;
+  }
+}
+
+/*
+ * The name cell holds the row's button and, beside it, the same document in
+ * other formats. Both live in the first column; the formats sit over the
+ * button's right edge so the row stays one line.
+ */
+.lib__name {
+  grid-area: name;
+}
+
+.lib__exports {
+  grid-area: name;
+  justify-self: end;
+  display: flex;
+  gap: 4px;
+  margin-right: var(--s-2);
+}
+
+.lib__export {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+}
+
+.lib__export:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.lib__bot {
+  grid-area: bot;
+}
+
+.lib__thread {
+  grid-area: thread;
+}
+
+.lib__when {
+  grid-area: when;
+}
+
+.lib__size {
+  grid-area: size;
+}
+
+@media (max-width: 900px) {
+  .lib__row {
+    grid-template-areas: 'name when';
+  }
+}
+
+/* Room for the format buttons, so a long title ellipsises before them. */
+.lib__row:has(.lib__exports) .lib__name {
+  padding-right: 6rem;
+}

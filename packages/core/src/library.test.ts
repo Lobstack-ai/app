@@ -27,4 +27,23 @@ describe('groupVersions', () => {
     ]);
     expect(out).toHaveLength(4);
   });
+
+  /*
+   * post_document writes the page and a Word copy in the same run. Listed as
+   * two documents, the library doubles; folded, the Word file is a button on
+   * the page's row. A .docx from a different run is its own document.
+   */
+  it('folds a Word copy made by the same run into the page it copies', () => {
+    const withRun = (a: Artifact, runId: string): Artifact => ({ ...a, runId });
+    const out = groupVersions([
+      { artifact: withRun(art('md2', 'plan.md', '4'), 'r2'), botId: 'b1', threadId: 't', threadTitle: '' },
+      { artifact: withRun(art('dx2', 'plan.docx', '4'), 'r2'), botId: 'b1', threadId: 't', threadTitle: '' },
+      { artifact: withRun(art('md1', 'plan.md', '2'), 'r1'), botId: 'b1', threadId: 't', threadTitle: '' },
+      { artifact: withRun(art('dx1', 'plan.docx', '2'), 'r1'), botId: 'b1', threadId: 't', threadTitle: '' },
+      { artifact: withRun(art('other', 'memo.docx', '1'), 'r0'), botId: 'b1', threadId: 't', threadTitle: '' },
+    ]);
+    expect(out.map((e) => e.artifact.id)).toEqual(['md2', 'other']);
+    expect(out[0]!.exports.map((a) => a.id)).toEqual(['dx2']);
+    expect(out[0]!.versions.map((a) => a.id)).toEqual(['md1']);
+  });
 });

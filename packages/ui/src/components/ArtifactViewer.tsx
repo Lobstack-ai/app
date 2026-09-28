@@ -9,7 +9,8 @@ import {
   saveArtifactAs,
   typeLabelFor,
 } from '../lib/attachmentUrl.js';
-import { formatBytes } from '../lib/format.js';
+import { formatBytes, formatRelative } from '../lib/format.js';
+import { Select } from './Select.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { Cross, Page, Spinner } from './Icon.js';
 import './artifactviewer.css';
@@ -47,16 +48,29 @@ export interface ViewerTarget {
   mediaType: string;
   bytes: number;
   title?: string;
+  /** When it was written; shown beside each version. */
+  createdAt?: string;
+  /**
+   * Earlier versions of the same document, newest first -- a routine that
+   * rewrites the weekly report every Monday. The viewer opens on the target
+   * and offers these in a menu.
+   */
+  versions?: ViewerTarget[];
 }
 
 export function ArtifactViewer({
-  target,
+  target: latest,
   onClose,
 }: {
   target: ViewerTarget;
   onClose: () => void;
 }): JSX.Element {
   const actions = useActions();
+  /* Which version is on screen. The latest unless someone picked another. */
+  const [picked, setPicked] = useState(latest.sha256);
+  useEffect(() => setPicked(latest.sha256), [latest.sha256]);
+  const all = useMemo(() => [latest, ...(latest.versions ?? [])], [latest]);
+  const target = all.find((v) => v.sha256 === picked) ?? latest;
   const kind = previewKindFor(target.mediaType);
   const [text, setText] = useState<string | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -158,6 +172,19 @@ export function ArtifactViewer({
               {formatBytes(target.bytes)}
             </span>
           </span>
+          {all.length > 1 ? (
+            <Select
+              className="artv__versions"
+              ariaLabel="Version"
+              value={target.sha256}
+              onChange={setPicked}
+              options={all.map((v, i) => ({
+                value: v.sha256,
+                label: i === 0 ? 'Latest' : `Version ${all.length - i}`,
+                ...(v.createdAt ? { note: formatRelative(v.createdAt) } : {}),
+              }))}
+            />
+          ) : null}
           <button type="button" className="artv__close" onClick={onClose} title="Close">
             <Cross />
           </button>

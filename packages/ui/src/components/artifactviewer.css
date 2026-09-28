@@ -340,3 +340,10 @@
     background: black;
   }
 }
+
+/* The versions menu sits between the name and the close button. */
+.artv__versions {
+  flex: none;
+  width: auto;
+  min-width: 9rem;
+}

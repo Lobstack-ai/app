@@ -1,0 +1,247 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Artifact, LibraryEntry, MethodParams } from '@harness/core';
+import { useActions, useAppState } from '../state/app.js';
+import { botById } from '../state/store.js';
+import { botHueStyle } from '../lib/botColor.js';
+import { formatBytes, formatRelative } from '../lib/format.js';
+import { ArtifactViewer, type ViewerTarget } from '../components/ArtifactViewer.js';
+import { BotSigil } from '../components/Sigil.js';
+import { Select } from '../components/Select.js';
+import { Page, Search } from '../components/Icon.js';
+import './views.css';
+import './library.css';
+
+/*
+ * THE LIBRARY.
+ *
+ * Every file any bot has made, in one place, newest first. Before this, a
+ * report lived only under the message that produced it -- so finding last
+ * Monday's digest meant remembering which conversation it was in and
+ * scrolling to it.
+ *
+ * Versions are the one idea here: the same name from the same bot is one row
+ * with its history behind it, so a routine that rewrites a report every
+ * morning is one line, not thirty.
+ */
+
+type Kind = NonNullable<MethodParams['artifact.list']['kind']>;
+
+const KINDS: Array<[Kind, string]> = [
+  ['documents', 'Documents'],
+  ['files', 'Other files'],
+  ['all', 'Everything'],
+];
+
+function toTarget(a: Artifact): ViewerTarget {
+  return {
+    sha256: a.sha256,
+    name: a.name,
+    mediaType: a.mediaType,
+    bytes: a.bytes,
+    title: a.title,
+    createdAt: a.createdAt,
+  };
+}
+
+export function entryTarget(e: LibraryEntry): ViewerTarget {
+  return { ...toTarget(e.artifact), versions: e.versions.map(toTarget) };
+}
+
+/** What kind of file, in a word, for the icon's caption. */
+function typeWord(a: Artifact): string {
+  const n = a.name.toLowerCase();
+  if (/markdown/.test(a.mediaType) || n.endsWith('.md')) return 'Page';
+  if (/wordprocessingml/.test(a.mediaType) || n.endsWith('.docx')) return 'Word';
+  if (/pdf/.test(a.mediaType) || n.endsWith('.pdf')) return 'PDF';
+  if (/csv/.test(a.mediaType) || n.endsWith('.csv')) return 'CSV';
+  if (a.mediaType.startsWith('image/')) return 'Image';
+  const ext = n.includes('.') ? n.slice(n.lastIndexOf('.') + 1) : '';
+  return ext ? ext.toUpperCase().slice(0, 4) : 'File';
+}
+
+export function LibraryRows({
+  entries,
+  onOpen,
+  onOpenFile,
+}: {
+  entries: LibraryEntry[];
+  onOpen: (e: LibraryEntry) => void;
+  onOpenFile?: (t: ViewerTarget) => void;
+}): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  return (
+    <div className="lib" role="table" aria-label="Library">
+      <div className="lib__row lib__row--head" role="row">
+        <span role="columnheader">Name</span>
+        <span role="columnheader">Bot</span>
+        <span role="columnheader">Conversation</span>
+        <span role="columnheader" className="lib__num">Updated</span>
+        <span role="columnheader" className="lib__num">Size</span>
+      </div>
+      {entries.map((e) => {
+        const a = e.artifact;
+        const bot = botById(state, e.botId);
+        return (
+          <div key={a.id} className="lib__row" role="row">
+            <button type="button" className="lib__name" role="cell" onClick={() => onOpen(e)}>
+              <span className="lib__icon" aria-hidden="true">
+                <Page size={15} />
+                <span className="lib__type">{typeWord(a)}</span>
+              </span>
+              <span className="lib__names">
+                <span className="lib__title">{a.title || a.name}</span>
+                <span className="lib__file">
+                  {a.title ? a.name : `${typeWord(a)} file`}
+                  {e.versions.length > 0 ? (
+                    <span className="lib__versions">{e.versions.length + 1} versions</span>
+                  ) : null}
+                </span>
+              </span>
+            </button>
+            {e.exports.length > 0 ? (
+              <span className="lib__exports">
+                {e.exports.map((x) => (
+                  <button
+                    key={x.id}
+                    type="button"
+                    className="lib__export"
+                    title={`Open ${x.name}`}
+                    onClick={() => onOpenFile?.(toTarget(x))}
+                  >
+                    {typeWord(x)}
+                  </button>
+                ))}
+              </span>
+            ) : null}
+            <span className="lib__bot" role="cell" style={botHueStyle(e.botId)}>
+              <BotSigil id={e.botId} name={bot?.name} size={18} />
+              <span>{bot?.name ?? 'A bot'}</span>
+            </span>
+            <span role="cell" className="lib__thread">
+              <button
+                type="button"
+                className="lib__link"
+                title={e.threadTitle}
+                onClick={() => void actions.openThread(e.threadId)}
+              >
+                {e.threadTitle || 'Untitled conversation'}
+              </button>
+            </span>
+            <span role="cell" className="lib__num lib__when">
+              {formatRelative(a.createdAt)}
+            </span>
+            <span role="cell" className="lib__num lib__size">
+              {formatBytes(a.bytes)}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Library(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const [kind, setKind] = useState<Kind>('documents');
+  const [query, setQuery] = useState('');
+  const [botId, setBotId] = useState('');
+  const [entries, setEntries] = useState<LibraryEntry[] | null>(null);
+  const [viewing, setViewing] = useState<ViewerTarget | null>(null);
+  const seq = useRef(0);
+
+  useEffect(() => {
+    const mine = ++seq.current;
+    // Typing is debounced; a filter click is not worth waiting for.
+    const t = setTimeout(
+      () => {
+        void actions
+          .library({ kind, limit: 300, ...(query.trim() ? { query: query.trim() } : {}), ...(botId ? { botId } : {}) })
+          .then((list) => {
+            if (list && mine === seq.current) setEntries(list);
+          });
+      },
+      query ? 220 : 0,
+    );
+    return () => clearTimeout(t);
+    // Presence moves when a run ends, which is when a new file can exist.
+  }, [actions, kind, query, botId, state.presence, state.workspace?.id]);
+
+  const bots = useMemo(() => state.bots.filter((b) => !b.archived), [state.bots]);
+  const filtered = query.trim() !== '' || botId !== '';
+
+  return (
+    <div className="page">
+      <header className="page__head">
+        <h1 className="page__title">Library</h1>
+        <p className="page__sub">
+          Every document and file your bots have made, newest first. A report a bot rewrites keeps its earlier
+          versions behind it.
+        </p>
+      </header>
+
+      <div className="page__body">
+        <div className="lib-tools">
+          <div className="segmented" role="radiogroup" aria-label="Show">
+            {KINDS.map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={kind === k}
+                className={`segmented__btn${kind === k ? ' is-on' : ''}`}
+                onClick={() => setKind(k)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="lib-search">
+            <Search size={14} />
+            <input
+              className="lib-search__input"
+              type="search"
+              placeholder="Search by name"
+              aria-label="Search the library"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          <Select
+            className="lib-tools__bot"
+            ariaLabel="Bot"
+            value={botId}
+            onChange={setBotId}
+            options={[{ value: '', label: 'All bots' }, ...bots.map((b) => ({ value: b.id, label: b.name }))]}
+          />
+        </div>
+
+        {entries === null ? (
+          <p className="hint">Loading…</p>
+        ) : entries.length === 0 ? (
+          <div className="empty empty--tight">
+            {filtered ? (
+              <p className="empty__lead">Nothing matches.</p>
+            ) : (
+              <>
+                <p className="empty__lead">
+                  {kind === 'files' ? 'No other files yet.' : 'No documents yet.'}
+                </p>
+                <p className="empty__note">
+                  Ask any bot for something “as a document” — a brief, a report, meeting notes — and it lands
+                  here as a page you can export to Word or PDF. Routines that write a report on a schedule keep
+                  every version.
+                </p>
+              </>
+            )}
+          </div>
+        ) : (
+          <LibraryRows entries={entries} onOpen={(e) => setViewing(entryTarget(e))} onOpenFile={setViewing} />
+        )}
+      </div>
+
+      {viewing ? <ArtifactViewer target={viewing} onClose={() => setViewing(null)} /> : null}
+    </div>
+  );
+}

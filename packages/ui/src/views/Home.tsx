@@ -16,6 +16,7 @@ import { formatRelative } from '../lib/format.js';
 import { useReadinessFix } from '../components/Readiness.js';
 import { ArtifactViewer, type ViewerTarget } from '../components/ArtifactViewer.js';
 import { BotSigil } from '../components/Sigil.js';
+import { entryTarget } from './Library.js';
 import { ArrowOut, Check, Page } from '../components/Icon.js';
 import './views.css';
 import './home.css';
@@ -480,9 +481,15 @@ function RunList({
 
 function Documents({ docs, onOpen }: { docs: LibraryEntry[] | undefined; onOpen: (t: ViewerTarget) => void }): JSX.Element {
   const state = useAppState();
+  const actions = useActions();
   return (
     <section className="hsect" aria-label="Recent documents">
-      <h2 className="sect__title">Recent documents</h2>
+      <h2 className="sect__title">
+        Recent documents
+        <button type="button" className="hlink hsect__more" onClick={() => actions.setView({ kind: 'library' })}>
+          All in Library
+        </button>
+      </h2>
       {docs === undefined ? (
         <p className="hsect__empty">Loading…</p>
       ) : docs.length === 0 ? (
@@ -497,9 +504,7 @@ function Documents({ docs, onOpen }: { docs: LibraryEntry[] | undefined; onOpen:
                 <button
                   type="button"
                   className="hdoc"
-                  onClick={() =>
-                    onOpen({ sha256: a.sha256, name: a.name, mediaType: a.mediaType, bytes: a.bytes, title: a.title })
-                  }
+                  onClick={() => onOpen(entryTarget(d))}
                 >
                   <span className="hdoc__icon">
                     <Page size={16} />
