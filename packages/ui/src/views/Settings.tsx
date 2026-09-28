@@ -5,6 +5,7 @@ import type { SettingsTab } from '../state/store.js';
 import { Check, Refresh, Spinner } from '../components/Icon.js';
 import { ProviderPanel } from '../components/ProviderPanel.js';
 import { Collapsible } from '../components/Collapsible.js';
+import { imageToLogo } from '../lib/avatarImage.js';
 import {
   codeSigning,
   isDesktopShell,
@@ -504,6 +505,8 @@ function GeneralTab(): JSX.Element {
         <p className="hint">Saves when you click away.</p>
       </section>
 
+      <LogoField />
+
       <section className="sect">
         <span className="label">Appearance</span>
         <div className="segmented" role="radiogroup" aria-label="Colour scheme">
@@ -526,6 +529,75 @@ function GeneralTab(): JSX.Element {
         <p className="hint">System follows your computer. Kept on this device, not in the workspace.</p>
       </section>
     </>
+  );
+}
+
+/**
+ * The letterhead. One image, set at the top of every document a bot exports:
+ * the first page's header in Word, above the title in a PDF.
+ */
+function LogoField(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const logo = state.workspace?.logo ?? null;
+
+  async function pick(file: File | undefined): Promise<void> {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await actions.updateWorkspace({ logo: await imageToLogo(file) });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = '';
+    }
+  }
+
+  return (
+    <section className="sect">
+      <span className="label">Your logo</span>
+      <div className="logo-field">
+        <div className={`logo-field__preview${logo ? '' : ' is-empty'}`}>
+          {logo ? <img src={logo} alt="Workspace logo" /> : <span>No logo</span>}
+        </div>
+        <div className="logo-field__actions">
+          <button type="button" className="btn btn--sm" disabled={busy} onClick={() => input.current?.click()}>
+            {busy ? <Spinner /> : null}
+            {logo ? 'Replace' : 'Upload a logo'}
+          </button>
+          {logo ? (
+            <button
+              type="button"
+              className="btn btn--sm btn--quiet"
+              disabled={busy}
+              onClick={() => void actions.updateWorkspace({ logo: null })}
+            >
+              Remove
+            </button>
+          ) : null}
+        </div>
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        hidden
+        onChange={(e) => void pick(e.target.files?.[0])}
+      />
+      {error ? (
+        <p className="err">{error}</p>
+      ) : (
+        <p className="hint">
+          Put at the top of every document your bots export, in Word and in PDF. A wide logo on a transparent
+          background looks best.
+        </p>
+      )}
+    </section>
   );
 }
 

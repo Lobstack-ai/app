@@ -382,6 +382,7 @@ export function worthKeeping(markdown: string): boolean {
  */
 function KeepAs({ markdown, html, author }: { markdown: string; html: string; author: string | undefined }): JSX.Element {
   const actions = useActions();
+  const state = useAppState();
   const [busy, setBusy] = useState<'word' | 'pdf' | null>(null);
   const title = firstHeading(parseMarkdown(markdown)) ?? 'Document';
 
@@ -420,7 +421,7 @@ function KeepAs({ markdown, html, author }: { markdown: string; html: string; au
         disabled={busy !== null}
         onClick={() => {
           setBusy('pdf');
-          void printDocument(html, title).finally(() => setBusy(null));
+          void printDocument(html, title, state.workspace?.logo).finally(() => setBusy(null));
         }}
       >
         <Page size={13} /> PDF

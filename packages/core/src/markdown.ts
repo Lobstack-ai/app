@@ -20,6 +20,7 @@
  * task-list items, and images (as a block when alone on a line).
  */
 
+import { parseChart, type ChartSpec } from './chart.js';
 export type MdAlign = 'left' | 'center' | 'right' | null;
 
 export type MdBlock =
@@ -31,7 +32,9 @@ export type MdBlock =
   | { type: 'hr' }
   | { type: 'table'; align: MdAlign[]; head: string[]; rows: string[][] }
   | { type: 'list'; ordered: boolean; start: number; items: MdListItem[] }
-  | { type: 'image'; alt: string; src: string };
+  | { type: 'image'; alt: string; src: string }
+  /** A ```chart fence that parsed. One that did not stays a `code` block. */
+  | { type: 'chart'; spec: ChartSpec; source: string };
 
 export interface MdListItem {
   blocks: MdBlock[];
@@ -134,7 +137,10 @@ function parseBlocks(lines: string[]): MdBlock[] {
         body.push(stripIndent(l, indent));
         i += 1;
       }
-      out.push({ type: 'code', lang: fence[3] ?? '', text: body.join('\n') });
+      const lang = fence[3] ?? '';
+      const text = body.join('\n');
+      const spec = lang.trim().toLowerCase() === 'chart' ? parseChart(text) : null;
+      out.push(spec ? { type: 'chart', spec, source: text } : { type: 'code', lang, text });
       continue;
     }
 

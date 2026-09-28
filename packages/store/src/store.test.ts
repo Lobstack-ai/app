@@ -785,6 +785,7 @@ describe('patch updates round-trip every field the type admits', () => {
       name: 'Renamed Workspace',
       knowledgeMd: '# Facts\n\nWe refund within 30 days.',
       memoryBudgetChars: 12_000,
+      logo: 'data:image/png;base64,iVBORw0KGgo=',
     };
 
     const returned = store.workspace.update(patch);
@@ -798,6 +799,9 @@ describe('patch updates round-trip every field the type admits', () => {
       updatedAt: reread.updatedAt,
     });
     expect(reread.updatedAt >= before.updatedAt).toBe(true);
+    // null is "remove the logo", not "leave it alone".
+    expect(store.workspace.update({ logo: null }).logo).toBeNull();
+    expect(store.workspace.update({ name: 'Again' }).logo).toBeNull();
 
     // A partial patch leaves the other field alone.
     expect(store.workspace.update({ name: 'Third Name' }).knowledgeMd).toBe(patch.knowledgeMd);
@@ -1635,7 +1639,7 @@ describe('migration v22 -- bot.avatar', () => {
 
   it('adds the column, and an existing bot keeps its generated mark', () => {
     const db = atV21(join(dir, 'fresh.sqlite'));
-    expect(migrate(db)).toEqual([22]);
+    expect(migrate(db, MIGRATIONS.filter((m) => m.version <= 22))).toEqual([22]);
     const row = db.prepare('SELECT avatar FROM bot WHERE id = ?').get('bot_a') as { avatar: string | null };
     expect(row.avatar).toBeNull();
     db.close();
@@ -1646,9 +1650,29 @@ describe('migration v22 -- bot.avatar', () => {
   it('clears a v1 monogram column that v3 could not drop, instead of failing', () => {
     const db = atV21(join(dir, 'undropped.sqlite'));
     db.exec(`ALTER TABLE bot ADD COLUMN avatar TEXT; UPDATE bot SET avatar = 'AB';`);
-    expect(migrate(db)).toEqual([22]);
+    expect(migrate(db, MIGRATIONS.filter((m) => m.version <= 22))).toEqual([22]);
     const row = db.prepare('SELECT avatar FROM bot WHERE id = ?').get('bot_a') as { avatar: string | null };
     expect(row.avatar).toBeNull();
+    db.close();
+  });
+});
+
+describe('migration v23 -- workspace.logo', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-store-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('adds an empty logo to an existing workspace', () => {
+    const file = join(dir, 'v22.sqlite');
+    const db = new Database(file);
+    applyPragmas(db);
+    migrate(db, MIGRATIONS.filter((m) => m.version <= 22));
+    const now = nowIso();
+    db.prepare(
+      `INSERT INTO workspace (id, name, knowledge_md, created_at, updated_at) VALUES ('ws_a', 'A', '', ?, ?)`,
+    ).run(now, now);
+    expect(migrate(db)).toEqual([23]);
+    const row = db.prepare('SELECT logo FROM workspace WHERE id = ?').get('ws_a') as { logo: string | null };
+    expect(row.logo).toBeNull();
     db.close();
   });
 });

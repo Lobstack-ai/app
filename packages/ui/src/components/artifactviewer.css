@@ -294,11 +294,24 @@
     display: none !important;
   }
 
+  /* Paper, even where the engine prints backgrounds: the app's dark ground
+     is not part of the document. */
+  html.is-printing,
+  html.is-printing body {
+    background: white !important;
+  }
+
+  /* The page margins are the canvas, which `color-scheme: dark` paints dark. */
+  html.is-printing {
+    color-scheme: light;
+  }
+
   #print-root {
     display: block;
     max-width: none;
     margin: 0;
     padding: 0;
+    border-radius: 0;
     box-shadow: none;
     background: white;
     color: black;
@@ -308,6 +321,17 @@
 
   #print-root :is(h1, h2, h3, h4, th, strong) {
     color: black;
+  }
+
+  #print-root .print-logo {
+    display: block;
+    max-height: 13mm;
+    max-width: 64mm;
+    margin: 0 0 8mm;
+  }
+
+  #print-root .chart {
+    break-inside: avoid;
   }
 
   #print-root :is(h1, h2, h3, h4) {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useActions } from '../state/app.js';
+import { useActions, useAppState } from '../state/app.js';
 import {
   artifactText,
   loadAttachmentUrl,
@@ -66,6 +66,7 @@ export function ArtifactViewer({
   onClose: () => void;
 }): JSX.Element {
   const actions = useActions();
+  const state = useAppState();
   /* Which version is on screen. The latest unless someone picked another. */
   const [picked, setPicked] = useState(latest.sha256);
   useEffect(() => setPicked(latest.sha256), [latest.sha256]);
@@ -259,7 +260,7 @@ export function ArtifactViewer({
                 disabled={busy !== null}
                 onClick={() => {
                   setBusy('print');
-                  void printDocument(docHtml, target.title || target.name.replace(/\.md$/i, ''))
+                  void printDocument(docHtml, target.title || target.name.replace(/\.md$/i, ''), state.workspace?.logo)
                     .catch((err: unknown) =>
                       actions.store.toast('error', err instanceof Error ? err.message : 'Could not print it.'),
                     )

@@ -29,6 +29,7 @@ import {
   type RunSummary,
   type Run,
   parseMarkdown,
+  logoProblem,
 } from '@harness/core';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -46,7 +47,7 @@ import { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';
 import type { ConnectorManager } from './connectors/manager.js';
 import { git, probeRemote, type RepoManager } from './git.js';
 import { ChangesError, commitAll, openPullRequest, pushBranch, readChanges, type ChangesDeps } from './changes.js';
-import { documentSlug, markdownToDocx } from './docx.js';
+import { documentSlug, docxLogo, markdownToDocx } from './docx.js';
 import type { Dispatcher } from './dispatch.js';
 import { resolveMentions } from './dispatch.js';
 import type { Orchestrator } from './orchestrator.js';
@@ -895,13 +896,18 @@ export const handlers: HandlerMap = {
       limit: Math.max(1, Math.min(500, p.limit ?? 300)),
     }),
 
-  'document.docx': (p) => {
+  'document.docx': (p, deps) => {
     const markdown = typeof p.markdown === 'string' ? p.markdown : '';
     if (!markdown.trim()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'There is nothing to put in the document.');
     // A reply, not a library: well past any real document and short of a DoS.
     if (markdown.length > 2_000_000) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That is too long for one document.');
     const title = p.title?.trim() || firstHeading(parseMarkdown(markdown)) || 'Document';
-    const bytes = markdownToDocx({ markdown, title, ...(p.author ? { author: p.author } : {}) });
+    const bytes = markdownToDocx({
+      markdown,
+      title,
+      ...(p.author ? { author: p.author } : {}),
+      logo: docxLogo(deps.store.workspace.get().logo),
+    });
     return { name: `${documentSlug(title)}.docx`, base64: Buffer.from(bytes).toString('base64') };
   },
 
@@ -1591,6 +1597,10 @@ export const handlers: HandlerMap = {
         );
       }
       patch.memoryBudgetChars = n;
+    }
+    if (patch.logo !== undefined) {
+      const problem = logoProblem(patch.logo);
+      if (problem) throw new ProtocolError(ErrorCodes.BAD_REQUEST, problem);
     }
     const workspace = deps.store.workspace.update(patch);
     if (patch.name !== undefined && deps.workspaces) {

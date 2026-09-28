@@ -619,7 +619,7 @@ export interface MethodParams {
    */
   'bot.memoryPreview': { botId: Id };
   'workspace.update': {
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars'>>;
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo'>>;
   };
 
   /** Every workspace on this install, with what each one is waiting on. */

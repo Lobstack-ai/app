@@ -26,6 +26,11 @@ export interface Workspace {
    * system prompt may carry, in characters. See `fitMemory` in prompt.ts.
    */
   memoryBudgetChars: number;
+  /**
+   * A PNG or JPEG data URL, or null. Set at the top of every exported
+   * document. See logo.ts.
+   */
+  logo: string | null;
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }

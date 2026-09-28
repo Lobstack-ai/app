@@ -1,14 +1,17 @@
 import { strToU8, zipSync } from 'fflate';
 import {
+  decodeLogo,
   firstHeading,
   inlineText,
   parseInline,
   parseMarkdown,
   safeHref,
+  type ChartSpec,
   type MdAlign,
   type MdBlock,
   type MdSpan,
 } from '@harness/core';
+import { chartDrawing, chartWorkbook, chartXml } from './docxChart.js';
 
 /**
  * Markdown into a Word document that looks like somebody made it on purpose.
@@ -33,6 +36,16 @@ export interface DocxInput {
   /** Used for the document properties, and as a title when the text has no heading. */
   title?: string;
   author?: string;
+  /** The workspace's logo, set in the first page's header: a letterhead. */
+  logo?: DocxLogo | null;
+}
+
+export interface DocxLogo {
+  data: Uint8Array;
+  type: 'png' | 'jpeg';
+  /** Pixels, for the aspect ratio. */
+  width: number;
+  height: number;
 }
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -54,6 +67,8 @@ export function xml(text: string): string {
 class Body {
   parts: string[] = [];
   links: string[] = [];
+  /** Native charts, in order: chart N is `word/charts/chartN.xml`. */
+  charts: ChartSpec[] = [];
   /** One numbering instance per ordered list, so each restarts at its own start. */
   nums: Array<{ abstract: 0 | 1; start: number }> = [];
 
@@ -131,6 +146,11 @@ function block(body: Body, b: MdBlock, depth: number, quote: boolean): void {
     case 'hr':
       body.parts.push(para('Rule', ''));
       return;
+    case 'chart': {
+      const n = body.charts.push(b.spec);
+      body.parts.push(chartDrawing(`rChart${n}`, n, b.spec.title || 'Chart'));
+      return;
+    }
     case 'image': {
       const href = safeHref(b.src);
       const label = `${b.alt || 'Image'}`;
@@ -243,6 +263,8 @@ function styles(): string {
     code('CodeLast', 'Code Last', false, true) +
     code('CodeOnly', 'Code Only', true, true) +
     `<w:style w:type="paragraph" w:styleId="Rule"><w:name w:val="Rule"/><w:basedOn w:val="Normal"/><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="${RULE}"/></w:pBdr><w:spacing w:before="120" w:after="240"/></w:pPr></w:style>` +
+    `<w:style w:type="paragraph" w:styleId="Figure"><w:name w:val="Figure"/><w:basedOn w:val="Normal"/><w:pPr><w:keepLines/><w:spacing w:before="160" w:after="240"/><w:jc w:val="center"/></w:pPr></w:style>` +
+    `<w:style w:type="paragraph" w:styleId="Header"><w:name w:val="header"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/></w:pPr></w:style>` +
     `<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:i/><w:color w:val="${MUTED}"/><w:sz w:val="20"/></w:rPr></w:style>` +
     `<w:style w:type="paragraph" w:styleId="TableText"><w:name w:val="Table Text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="40" w:after="40" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style>` +
     `<w:style w:type="paragraph" w:styleId="TableAfter"><w:name w:val="Table After"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="120" w:line="120" w:lineRule="exact"/></w:pPr><w:rPr><w:sz w:val="8"/></w:rPr></w:style>` +
@@ -298,12 +320,20 @@ export function markdownToDocx(input: DocxInput, now = new Date()): Uint8Array {
   }
   blocks(body, rest);
 
+  const logo = input.logo ?? null;
+  /*
+   * A letterhead is the first page's header, and only the first page's:
+   * `titlePg` gives page one its own header, and no default header means the
+   * pages after it have none -- a logo on every page is a template, not a
+   * letter.
+   */
   const sect =
-    `<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>` +
-    `<w:pgMar w:top="1296" w:right="1296" w:bottom="1296" w:left="1296" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`;
+    `<w:sectPr>${logo ? '<w:headerReference w:type="first" r:id="rHeader"/>' : ''}<w:pgSz w:w="12240" w:h="15840"/>` +
+    `<w:pgMar w:top="1296" w:right="1296" w:bottom="1296" w:left="1296" w:header="576" w:footer="720" w:gutter="0"/>` +
+    `${logo ? '<w:titlePg/>' : ''}</w:sectPr>`;
   const document =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-    `<w:document xmlns:w="${W}" xmlns:r="${R}"><w:body>${body.parts.join('')}${sect}</w:body></w:document>`;
+    `<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:wp="${WP}"><w:body>${body.parts.join('')}${sect}</w:body></w:document>`;
 
   const rels =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
@@ -313,6 +343,8 @@ export function markdownToDocx(input: DocxInput, now = new Date()): Uint8Array {
     body.links
       .map((href, i) => `<Relationship Id="rLink${i + 1}" Type="${R}/hyperlink" Target="${xml(href)}" TargetMode="External"/>`)
       .join('') +
+    body.charts.map((_, i) => `<Relationship Id="rChart${i + 1}" Type="${R}/chart" Target="charts/chart${i + 1}.xml"/>`).join('') +
+    (logo ? `<Relationship Id="rHeader" Type="${R}/header" Target="header1.xml"/>` : '') +
     `</Relationships>`;
 
   const iso = now.toISOString().replace(/\.\d+Z$/, 'Z');
@@ -334,6 +366,16 @@ export function markdownToDocx(input: DocxInput, now = new Date()): Uint8Array {
         `<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>` +
         `<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>` +
         `<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>` +
+        (body.charts.length
+          ? `<Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>` +
+            body.charts
+              .map((_, i) => `<Override PartName="/word/charts/chart${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`)
+              .join('')
+          : '') +
+        (logo
+          ? `<Default Extension="${logo.type === 'png' ? 'png' : 'jpeg'}" ContentType="image/${logo.type}"/>` +
+            `<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>`
+          : '') +
         `</Types>`,
     ),
     '_rels/.rels': strToU8(
@@ -349,7 +391,68 @@ export function markdownToDocx(input: DocxInput, now = new Date()): Uint8Array {
     'word/_rels/document.xml.rels': strToU8(rels),
     'docProps/core.xml': strToU8(core),
   };
+  body.charts.forEach((spec, i) => {
+    const n = i + 1;
+    files[`word/charts/chart${n}.xml`] = strToU8(chartXml(spec, 'rWorkbook'));
+    files[`word/charts/_rels/chart${n}.xml.rels`] = strToU8(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+        `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+        `<Relationship Id="rWorkbook" Type="${R}/package" Target="../embeddings/Microsoft_Excel_Worksheet${n}.xlsx"/>` +
+        `</Relationships>`,
+    );
+    files[`word/embeddings/Microsoft_Excel_Worksheet${n}.xlsx`] = chartWorkbook(spec);
+  });
+  if (logo) {
+    const ext = logo.type === 'png' ? 'png' : 'jpeg';
+    files['word/header1.xml'] = strToU8(headerXml(logo, ext));
+    files['word/_rels/header1.xml.rels'] = strToU8(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+        `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+        `<Relationship Id="rLogo" Type="${R}/image" Target="media/logo.${ext}"/></Relationships>`,
+    );
+    files[`word/media/logo.${ext}`] = logo.data;
+  }
   return zipSync(files, { level: 6 });
+}
+
+const WP = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
+const DML = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+const PIC = 'http://schemas.openxmlformats.org/drawingml/2006/picture';
+
+/** The logo at letterhead size: half an inch tall, never wider than two and a half. */
+export function logoExtent(width: number, height: number): { cx: number; cy: number } {
+  const EMU = 914400;
+  let cy = Math.round(EMU * 0.5);
+  let cx = Math.round((cy * Math.max(1, width)) / Math.max(1, height));
+  const maxW = Math.round(EMU * 2.5);
+  if (cx > maxW) {
+    cy = Math.round((cy * maxW) / cx);
+    cx = maxW;
+  }
+  return { cx, cy };
+}
+
+function headerXml(logo: DocxLogo, ext: string): string {
+  const { cx, cy } = logoExtent(logo.width, logo.height);
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<w:hdr xmlns:w="${W}" xmlns:r="${R}" xmlns:wp="${WP}">` +
+    `<w:p><w:pPr><w:pStyle w:val="Header"/><w:spacing w:after="240"/></w:pPr><w:r><w:drawing>` +
+    `<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
+    `<wp:docPr id="900" name="Logo" descr="Logo"/>` +
+    `<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${DML}" noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
+    `<a:graphic xmlns:a="${DML}"><a:graphicData uri="${PIC}"><pic:pic xmlns:pic="${PIC}">` +
+    `<pic:nvPicPr><pic:cNvPr id="0" name="logo.${ext}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    `<pic:blipFill><a:blip r:embed="rLogo"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+    `</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p></w:hdr>`
+  );
+}
+
+/** The workspace's stored logo as the writer wants it, or null. */
+export function docxLogo(value: string | null | undefined): DocxLogo | null {
+  const logo = decodeLogo(value);
+  return logo ? { data: logo.bytes, type: logo.type, width: logo.width, height: logo.height } : null;
 }
 
 /** A file name from a title: lower-case words joined by hyphens, never empty. */

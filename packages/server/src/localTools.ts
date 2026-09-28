@@ -5,7 +5,7 @@ import type { EventBus } from './bus.js';
 import type { DispatchOutcome } from './dispatch.js';
 import { grantedToolNames, assertValidCron, nextRunAt } from './routines.js';
 import { mediaTypeFor, readInside } from './artifacts.js';
-import { documentSlug, markdownToDocx } from './docx.js';
+import { documentSlug, docxLogo, markdownToDocx } from './docx.js';
 import { redact } from './vault.js';
 
 /**
@@ -364,7 +364,9 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
           const data =
             format === 'md'
               ? Buffer.from(body, 'utf8')
-              : Buffer.from(markdownToDocx({ markdown: body, title, author: ctx.bot.name }));
+              : Buffer.from(
+                  markdownToDocx({ markdown: body, title, author: ctx.bot.name, logo: docxLogo(ctx.store.workspace.get().logo) }),
+                );
           const out = await publishArtifact({ name, title: format === 'md' ? title : '', mediaType: mediaTypeFor(name), data });
           if (!out.ok) return { ok: false, error: out.error, posted };
           posted.push(name);

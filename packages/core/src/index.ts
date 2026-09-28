@@ -17,3 +17,5 @@ export * from './avatars.js';
 export * from './markdown.js';
 export * from './library.js';
 export * from './changes.js';
+export * from './chart.js';
+export * from './logo.js';

@@ -190,6 +190,7 @@ export interface WorkspaceRow {
   name: string;
   knowledge_md: string;
   memory_budget_chars: number;
+  logo: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -407,6 +408,7 @@ export function toWorkspace(r: WorkspaceRow): Workspace {
       typeof r.memory_budget_chars === 'number' && r.memory_budget_chars > 0
         ? r.memory_budget_chars
         : DEFAULT_MEMORY_BUDGET_CHARS,
+    logo: typeof r.logo === 'string' && r.logo ? r.logo : null,
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
   };
@@ -418,6 +420,7 @@ export function fromWorkspace(w: Workspace): WorkspaceRow {
     name: w.name,
     knowledge_md: w.knowledgeMd,
     memory_budget_chars: w.memoryBudgetChars,
+    logo: w.logo,
     created_at: w.createdAt,
     updated_at: w.updatedAt,
   };

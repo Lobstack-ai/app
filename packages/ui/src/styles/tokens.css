@@ -106,6 +106,22 @@
   --bot-9: #db9257;
   --bot-10: #71a7e6;
 
+  /* --- charts ------------------------------------------------------
+     A document's ```chart series, in order. Drawn from the bot hues so
+     they follow the theme, picked for distance from each other: blue,
+     amber, teal, coral, violet, green. Six, because a seventh series is
+     a table's job.                                                      */
+  --chart-1: var(--bot-10);
+  --chart-2: var(--bot-3);
+  --chart-3: var(--bot-1);
+  --chart-4: var(--bot-4);
+  --chart-5: var(--bot-5);
+  --chart-6: var(--bot-8);
+
+  /* The page a document is printed on, in both themes: a logo preview sits
+     on it because that is where the logo will actually appear. */
+  --paper: #ffffff;
+
   /* --- on a saturated fill ------------------------------------------
      Text and edges that sit on a bot's hue or on the danger red. Same in
      both themes: the fill underneath is what changes, and it is always
@@ -464,5 +480,29 @@
   :root {
     --dur: 0ms;
     --dur-fast: 0ms;
+  }
+}
+
+/*
+ * Paper. A printed document is dark ink on white whatever the screen theme,
+ * so the tokens a document's content reads -- chart series, muted text,
+ * rules -- take their light values inside the print root.
+ */
+@media print {
+  #print-root {
+    --text: #1f2328;
+    --text-muted: #57606a;
+    --text-faint: #6e7781;
+    --border: #d0d7de;
+    --border-quiet: #e3e7eb;
+    --border-strong: #8c959f;
+    --surface: #ffffff;
+    --surface-raised: #ffffff;
+    --chart-1: #2c6bb0;
+    --chart-2: #876216;
+    --chart-3: #17766a;
+    --chart-4: #b5544b;
+    --chart-5: #764fb0;
+    --chart-6: #547520;
   }
 }

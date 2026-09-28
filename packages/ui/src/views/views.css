@@ -2172,3 +2172,41 @@
     margin-top: var(--s-3);
   }
 }
+
+/* Settings › General › Your logo */
+.logo-field {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  flex-wrap: wrap;
+}
+
+.logo-field__preview {
+  display: grid;
+  place-items: center;
+  width: 15rem;
+  height: 5rem;
+  padding: var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  /* Paper, because that is where the logo will sit. */
+  background: var(--paper);
+}
+
+.logo-field__preview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.logo-field__preview.is-empty {
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+}
+
+.logo-field__actions {
+  display: flex;
+  gap: var(--s-2);
+}

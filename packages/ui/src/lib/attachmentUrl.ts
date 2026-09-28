@@ -1,3 +1,4 @@
+import { logoProblem } from '@harness/core';
 import { resolveDaemonHttpUrl } from '../client/connection.js';
 import { waitForBridge } from './platform.js';
 
@@ -249,12 +250,21 @@ export async function saveBytesAs(name: string, data: Uint8Array, mediaType: str
  *
  * `html` must already be safe: it is what `renderMarkdown` produced.
  */
-export async function printDocument(html: string, title: string): Promise<void> {
+export async function printDocument(html: string, title: string, logo?: string | null): Promise<void> {
   document.getElementById('print-root')?.remove();
   const root = document.createElement('div');
   root.id = 'print-root';
   root.className = 'doc prose';
   root.innerHTML = html;
+  /* The letterhead: the workspace logo above the title. Built as a node, not
+     spliced into the HTML string, so its value is never parsed as markup. */
+  if (logo && logoProblem(logo) === null) {
+    const img = document.createElement('img');
+    img.className = 'print-logo';
+    img.alt = '';
+    img.src = logo;
+    root.prepend(img);
+  }
   document.body.appendChild(root);
   document.documentElement.classList.add('is-printing');
   const previousTitle = document.title;

@@ -13,7 +13,8 @@
  * ordered lists, links.
  */
 
-import { parseMarkdown, safeHref as safeTarget, type MdAlign, type MdBlock } from '@harness/core';
+import '../components/chart.css';
+import { chartSvg, parseMarkdown, safeHref as safeTarget, type MdAlign, type MdBlock } from '@harness/core';
 
 const SAFE_SCHEME = /^(https?:|mailto:|#|\/)/i;
 
@@ -302,6 +303,11 @@ function renderBlocks(blocks: MdBlock[]): string {
         out += `</${tag}>`;
         break;
       }
+      case 'chart':
+        // Built as a string in core with every text node escaped; the same
+        // SVG prints into the PDF.
+        out += chartSvg(b.spec);
+        break;
       case 'image': {
         /*
          * A link, not an <img>. The app's CSP loads images only from itself,

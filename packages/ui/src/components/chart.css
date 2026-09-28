@@ -1,0 +1,113 @@
+/*
+ * Charts in documents (core/chart.ts draws them; this colours them).
+ *
+ * Quiet axes, no chart junk: gridlines barely there, the zero line firmer,
+ * numbers tabular. Colours come from --chart-N so a chart follows the theme
+ * and prints legibly.
+ */
+
+.chart {
+  margin: var(--s-4) 0 var(--s-5);
+  max-width: 44rem;
+}
+
+.chart__title {
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
+  color: var(--text);
+}
+
+.chart__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart__grid {
+  stroke: var(--border-quiet);
+  stroke-width: 1;
+}
+
+.chart__zero {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.chart__tick,
+.chart__cat,
+.chart__legend,
+.chart__pct {
+  font-size: 12px;
+  fill: var(--text-muted);
+}
+
+.chart__legend {
+  fill: var(--text);
+}
+
+.chart__value {
+  font-size: 11px;
+  font-weight: var(--w-medium);
+  fill: var(--text-muted);
+}
+
+.chart__total {
+  font-size: 20px;
+  font-weight: var(--w-semi);
+  fill: var(--text);
+}
+
+.chart__end {
+  font-size: 12px;
+  font-weight: var(--w-medium);
+}
+
+.chart__hole {
+  fill: var(--surface);
+}
+
+.chart__line {
+  fill: none;
+  stroke-width: 2.25;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chart__slice {
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.chart__s1 { fill: var(--chart-1); stroke: var(--chart-1); }
+.chart__s2 { fill: var(--chart-2); stroke: var(--chart-2); }
+.chart__s3 { fill: var(--chart-3); stroke: var(--chart-3); }
+.chart__s4 { fill: var(--chart-4); stroke: var(--chart-4); }
+.chart__s5 { fill: var(--chart-5); stroke: var(--chart-5); }
+.chart__s6 { fill: var(--chart-6); stroke: var(--chart-6); }
+
+/* A bar or a dot is a fill; a line is a stroke. The series class sets both,
+   so the shape decides which one it shows. */
+rect.chart__s1, rect.chart__s2, rect.chart__s3, rect.chart__s4, rect.chart__s5, rect.chart__s6 {
+  stroke: none;
+}
+
+.chart__line.chart__s1, .chart__line.chart__s2, .chart__line.chart__s3,
+.chart__line.chart__s4, .chart__line.chart__s5, .chart__line.chart__s6 {
+  fill: none;
+}
+
+circle.chart__s1, circle.chart__s2, circle.chart__s3, circle.chart__s4, circle.chart__s5, circle.chart__s6 {
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+
+.chart__s1-text { fill: var(--chart-1); stroke: none; }
+.chart__s2-text { fill: var(--chart-2); stroke: none; }
+.chart__s3-text { fill: var(--chart-3); stroke: none; }
+.chart__s4-text { fill: var(--chart-4); stroke: none; }
+.chart__s5-text { fill: var(--chart-5); stroke: none; }
+.chart__s6-text { fill: var(--chart-6); stroke: none; }

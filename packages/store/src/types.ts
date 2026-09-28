@@ -38,7 +38,7 @@ import type {
 
 export interface WorkspaceRepo {
   get(): Workspace;
-  update(patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars'>>): Workspace;
+  update(patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo'>>): Workspace;
 }
 
 export interface BotRepo {

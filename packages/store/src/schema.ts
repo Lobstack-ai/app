@@ -899,6 +899,14 @@ export const MIGRATIONS: Migration[] = [
       else db.exec('ALTER TABLE bot ADD COLUMN avatar TEXT');
     },
   },
+  {
+    version: 23,
+    name: 'workspace_logo',
+    /* The letterhead on exported documents. Nullable: most workspaces have none. */
+    up: (db) => {
+      db.exec('ALTER TABLE workspace ADD COLUMN logo TEXT');
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */
