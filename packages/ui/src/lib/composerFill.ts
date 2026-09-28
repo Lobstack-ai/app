@@ -19,3 +19,25 @@ export function onComposerFill(handler: (text: string) => void): () => void {
   window.addEventListener(EVENT, listener);
   return () => window.removeEventListener(EVENT, listener);
 }
+
+/*
+ * A fill for a composer that does not exist yet.
+ *
+ * Home opens a bot's conversation and wants a starter in its box, but the
+ * composer mounts only once the thread view does -- after the event would have
+ * fired into nothing. So the text waits here and the composer takes it when it
+ * next restores a draft.
+ */
+let queued: string | null = null;
+
+export function queueComposerFill(text: string): void {
+  queued = text;
+  fillComposer(text);
+}
+
+/** The queued fill, once. */
+export function takeQueuedFill(): string | null {
+  const text = queued;
+  queued = null;
+  return text;
+}

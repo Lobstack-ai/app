@@ -35,6 +35,7 @@ import type {
 } from '@harness/core';
 import type { Transport } from '../client/transport.js';
 import { readableOn } from '../lib/format.js';
+import { queueComposerFill } from '../lib/composerFill.js';
 import { Store, activeBotId, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
 
 const EVENTS: EventName[] = [
@@ -258,10 +259,13 @@ export class Actions {
       // whose thread was just dropped with the workspace it belonged to, which
       // would otherwise leave an empty centre with nothing to open it.
       if (state.view.kind !== 'first_bot' && state.view.kind !== 'thread') return;
-      const needy =
-        state.bots.find((bot) => (state.presence[bot.id]?.pendingApprovals ?? 0) > 0) ??
-        state.bots[0];
-      if (needy) await this.openBot(needy.id);
+      /*
+       * Launch lands on Home, not in whichever bot happened to be first.
+       * Opening a DM said "talk to this bot" when the question on opening the
+       * app is "what is going on" -- and the bot that needed you was only
+       * chosen if it had an approval, never if it had failed overnight.
+       */
+      this.store.setView({ kind: 'home' });
     } catch (err) {
       /*
        * Keep it, do not only toast it.
@@ -764,7 +768,7 @@ export class Actions {
       const state = this.store.getSnapshot();
       const bot = state.bots.find((b) => b.id === botId);
       if (bot) this.store.handle('bot.updated', { bot: { ...bot, archived: true } });
-      if (activeBotId(state) === botId) this.store.setView({ kind: 'first_bot' });
+      if (activeBotId(state) === botId) this.store.setView({ kind: 'home' });
     } catch (err) {
       this.#fail(err);
     }
@@ -788,7 +792,7 @@ export class Actions {
       const onIt =
         (state.view.kind === 'channel' && state.view.channelId === channelId) ||
         (state.view.kind === 'thread' && state.thread?.channelId === channelId);
-      if (onIt) this.store.setView({ kind: 'first_bot' });
+      if (onIt) this.store.setView({ kind: 'home' });
     } catch (err) {
       this.#fail(err);
     }
@@ -991,6 +995,35 @@ export class Actions {
       this.#fail(err);
       return null;
     }
+  }
+
+  /** The Home screen's data. Null (and a toast) when the daemon cannot answer. */
+  async homeOverview(): Promise<MethodResults['home.overview'] | null> {
+    try {
+      return await this.transport.request('home.overview', {});
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  /** The library, grouped into versions. */
+  async library(params: MethodParams['artifact.list']): Promise<MethodResults['artifact.list'] | null> {
+    try {
+      return await this.transport.request('artifact.list', params);
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  /**
+   * Open a bot's conversation with a message ready to send -- a starter from
+   * Home, say. Ready, not sent: the person sees what the bot will be asked.
+   */
+  async openBotWith(botId: Id, text: string): Promise<void> {
+    queueComposerFill(text);
+    await this.openBot(botId);
   }
 
   /** A Word file of some Markdown, as bytes and a file name. Null (and a toast) on failure. */
@@ -1302,10 +1335,8 @@ export class Actions {
     this.store.applyBootstrap(result.bootstrap);
     await Promise.all([this.refreshApprovals(), this.refreshSpend(), this.refreshProvider()]);
 
-    const state = this.store.getSnapshot();
-    const first = state.bots[0];
-    if (first) await this.openBot(first.id);
-    else this.store.setView({ kind: 'first_bot' });
+    // Another workspace opens on its own Home, like launch does.
+    this.store.setView({ kind: this.store.getSnapshot().bots.length > 0 ? 'home' : 'first_bot' });
   }
 
   async refreshWorkspaces(): Promise<void> {

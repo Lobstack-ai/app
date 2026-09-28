@@ -1,0 +1,625 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  botReadiness,
+  formatUsd,
+  readinessLevel,
+  type Bot,
+  type HomeOverview,
+  type LibraryEntry,
+  type ReadinessItem,
+  type RunSummary,
+} from '@harness/core';
+import { useActions, useAppState } from '../state/app.js';
+import { botById, presenceFor, type AppState } from '../state/store.js';
+import { botHueStyle } from '../lib/botColor.js';
+import { formatRelative } from '../lib/format.js';
+import { useReadinessFix } from '../components/Readiness.js';
+import { ArtifactViewer, type ViewerTarget } from '../components/ArtifactViewer.js';
+import { BotSigil } from '../components/Sigil.js';
+import { ArrowOut, Check, Page } from '../components/Icon.js';
+import './views.css';
+import './home.css';
+
+/*
+ * HOME.
+ *
+ * The first screen of a workspace, as opposed to the last conversation you
+ * happened to have open. It answers three questions in the order a person
+ * asks them on sitting down: does anything need me, what is running, and what
+ * happened while I was gone. Everything on it is a way into somewhere else --
+ * Home owns no data and edits nothing.
+ *
+ * Approvals, routines and presence are live client state already; the runs
+ * across every thread, the documents and today's spend come from one
+ * `home.overview` call, refetched when that live state moves.
+ */
+
+const HIDE_KEY = 'lob.home.gettingStarted.hidden';
+
+function readHidden(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(HIDE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeHidden(hidden: boolean): void {
+  try {
+    if (hidden) globalThis.localStorage?.setItem(HIDE_KEY, '1');
+    else globalThis.localStorage?.removeItem(HIDE_KEY);
+  } catch {
+    /* A private window: the card comes back next launch, which is fine. */
+  }
+}
+
+/** The overview, refetched shortly after anything live changes. */
+function useOverview(): HomeOverview | null {
+  const state = useAppState();
+  const actions = useActions();
+  const [data, setData] = useState<HomeOverview | null>(null);
+  const seq = useRef(0);
+
+  useEffect(() => {
+    const mine = ++seq.current;
+    // Debounced: a run finishing moves presence, approvals and artifacts in
+    // one burst, and one fetch after the burst is the same answer as five.
+    const t = setTimeout(
+      () => {
+        void actions.homeOverview().then((d) => {
+          if (d && mine === seq.current) setData(d);
+        });
+      },
+      data ? 400 : 0,
+    );
+    return () => clearTimeout(t);
+    // `data` is read only to skip the delay on the first fetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actions, state.presence, state.pendingApprovals, state.routines, state.missedRoutines, state.workspace?.id]);
+
+  return data;
+}
+
+function liveBots(state: AppState): Bot[] {
+  return state.bots.filter((b) => !b.archived);
+}
+
+function readinessOf(state: AppState, bot: Bot): ReadinessItem[] {
+  return botReadiness({
+    bot,
+    auth: state.auth,
+    models: state.models,
+    repos: state.repos,
+    connectors: state.connectors,
+    presence: presenceFor(state, bot.id),
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Getting started                                                     */
+/* ------------------------------------------------------------------ */
+
+const BRIEF_PROMPT =
+  'Write a one-page brief on how a small team could put AI agents to work this quarter: three concrete uses, what each needs, and the first step for each. Format it as a document I can share.';
+
+function Step({
+  done,
+  optional,
+  title,
+  detail,
+  children,
+}: {
+  done: boolean;
+  optional?: boolean;
+  title: string;
+  detail: string;
+  children?: React.ReactNode;
+}): JSX.Element {
+  return (
+    <li className={`gs__step${done ? ' is-done' : ''}`}>
+      <span className="gs__mark" aria-label={done ? 'Done' : 'Not yet'}>
+        {done ? <Check size={12} /> : null}
+      </span>
+      <span className="gs__text">
+        <span className="gs__title">
+          {title}
+          {optional && !done ? <span className="gs__opt">optional</span> : null}
+        </span>
+        <span className="gs__detail">{detail}</span>
+        {!done && children ? <span className="gs__actions">{children}</span> : null}
+      </span>
+    </li>
+  );
+}
+
+/**
+ * A first run that is not over until a bot has done real work.
+ *
+ * "Real" is decided by the daemon, not by this card: a run you started that
+ * finished having used a tool or written a file. A chat reply does not tick
+ * step three, because "it answered me" is not the same as "it did something",
+ * and the second is what makes a person come back.
+ */
+function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; onHide: () => void }): JSX.Element | null {
+  const state = useAppState();
+  const actions = useActions();
+  const bots = liveBots(state);
+
+  const engine = state.auth?.authenticated === true;
+  const tooled = bots.some((b) => b.repoId !== null || b.connectorIds.length > 0);
+  const worked = first.realTasks > 0;
+  const documented = first.documents > 0;
+
+  // The bot a "Try" button hands the task to: the first one that can work.
+  const ready = bots.find((b) => readinessLevel(readinessOf(state, b)) !== 'block');
+  const withRepo = bots
+    .map((b) => ({ bot: b, repo: state.repos.find((r) => r.id === b.repoId && r.state === 'ready') }))
+    .find((x) => x.repo);
+
+  if (worked && documented) return null;
+  const done = [engine, worked, documented].filter(Boolean).length;
+
+  return (
+    <section className="gs" aria-label="Getting started">
+      <header className="gs__head">
+        <div>
+          <h2 className="gs__heading">Get your first real piece of work done</h2>
+          <p className="gs__sub">
+            {done} of 3 done. Setup ends when a bot has finished a task with its tools — not when it has said hello.
+          </p>
+        </div>
+        <button type="button" className="btn btn--quiet btn--sm" onClick={onHide}>
+          Hide
+        </button>
+      </header>
+      <ol className="gs__steps">
+        <Step
+          done={engine}
+          title="Sign in to an AI engine"
+          detail={engine ? 'Your bots have a model to think with.' : 'Nothing can run until an engine answers.'}
+        >
+          <button
+            type="button"
+            className="btn btn--sm"
+            onClick={() => actions.setView({ kind: 'settings', tab: 'engine' })}
+          >
+            Set up engine
+          </button>
+        </Step>
+        <Step
+          done={tooled}
+          optional
+          title="Give a bot something to work with"
+          detail={
+            tooled
+              ? 'At least one bot has a repository or a connector.'
+              : 'A repository, a folder or a connector like GitHub. A bot with nothing can still write.'
+          }
+        >
+          {bots[0] ? (
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={() => actions.setDrawer({ kind: 'bot', botId: bots[0]!.id, focus: 'repo' })}
+            >
+              Give {bots[0].name} a repository
+            </button>
+          ) : null}
+          <button type="button" className="btn btn--sm btn--quiet" onClick={() => actions.setView({ kind: 'connectors' })}>
+            Add a connector
+          </button>
+        </Step>
+        <Step
+          done={worked}
+          title="Have a bot finish a real task"
+          detail={
+            worked
+              ? `${first.realTasks} task${first.realTasks === 1 ? '' : 's'} done with tools.`
+              : 'Pick one. It opens in the bot’s conversation, ready to send — you see exactly what it will be asked.'
+          }
+        >
+          {ready ? (
+            <button
+              type="button"
+              className="btn btn--primary btn--sm"
+              onClick={() => void actions.openBotWith(ready.id, BRIEF_PROMPT)}
+            >
+              Try: write a one-page brief
+            </button>
+          ) : bots.length === 0 ? (
+            <button
+              type="button"
+              className="btn btn--primary btn--sm"
+              onClick={() => actions.setView({ kind: 'first_bot' })}
+            >
+              Make your first bot
+            </button>
+          ) : null}
+          {withRepo ? (
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={() =>
+                void actions.openBotWith(
+                  withRepo.bot.id,
+                  `Review ${withRepo.repo!.name}: how it is organised, what looks risky, and the three things you would fix first. Write it up as a document.`,
+                )
+              }
+            >
+              Try: review {withRepo.repo!.name}
+            </button>
+          ) : null}
+        </Step>
+        <Step
+          done={documented}
+          title="Get the result as a document"
+          detail={
+            documented
+              ? 'It is in Recent documents, ready to export to Word or PDF.'
+              : 'Ask for it “as a document” and it arrives as a file you can export to Word or PDF.'
+          }
+        />
+      </ol>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Needs you                                                           */
+/* ------------------------------------------------------------------ */
+
+function BlockedBot({ bot, item }: { bot: Bot; item: ReadinessItem }): JSX.Element {
+  const fix = useReadinessFix(bot.id);
+  const actions = useActions();
+  return (
+    <li className="hrow">
+      <BotSigil id={bot.id} name={bot.name} size={22} />
+      <span className="hrow__main">
+        <span className="hrow__title">{bot.name} can’t do its job</span>
+        <span className="hrow__meta">{item.detail}</span>
+      </span>
+      {item.fix && item.fixLabel ? (
+        <button type="button" className="btn btn--sm" onClick={() => fix(item.fix!)}>
+          {item.fixLabel}
+        </button>
+      ) : (
+        <button type="button" className="btn btn--sm" onClick={() => void actions.openBot(bot.id)}>
+          Open
+        </button>
+      )}
+    </li>
+  );
+}
+
+function NeedsYou(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const approvals = useMemo(
+    () => [...state.pendingApprovals].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+    [state.pendingApprovals],
+  );
+  const blocked = useMemo(
+    () =>
+      liveBots(state)
+        .map((bot) => ({ bot, item: readinessOf(state, bot).find((i) => i.level === 'block') }))
+        .filter((x): x is { bot: Bot; item: ReadinessItem } => x.item !== undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.bots, state.auth, state.models, state.repos, state.connectors, state.presence],
+  );
+  const paused = liveBots(state).filter((b) => presenceFor(state, b.id).budgetPaused);
+  const missed = state.missedRoutines;
+  const shown = approvals.slice(0, 4);
+  const total = approvals.length + blocked.length + paused.length + missed.length;
+
+  return (
+    <section className="hsect" aria-label="Needs you">
+      <h2 className="sect__title">
+        Needs you
+        {total > 0 ? <span className="hsect__count hsect__count--hot">{total}</span> : null}
+      </h2>
+      {total === 0 ? (
+        <p className="hsect__empty">Nothing. Your bots are either working or waiting for you to ask.</p>
+      ) : (
+        <ul className="hlist">
+          {shown.map((a) => {
+            const bot = botById(state, a.botId);
+            return (
+              <li key={a.id} className="hrow">
+                <BotSigil id={a.botId} name={bot?.name} size={22} />
+                <span className="hrow__main">
+                  <span className="hrow__title" title={a.intention}>
+                    {a.intention}
+                  </span>
+                  <span className="hrow__meta">
+                    <span style={botHueStyle(a.botId)} className="hrow__bot">
+                      {bot?.name ?? 'A bot'}
+                    </span>{' '}
+                    is waiting for your answer · {formatRelative(a.createdAt)}
+                  </span>
+                </span>
+                <button type="button" className="btn btn--sm btn--primary" onClick={() => void actions.openThread(a.threadId)}>
+                  Review
+                </button>
+              </li>
+            );
+          })}
+          {approvals.length > shown.length ? (
+            <li className="hrow hrow--more">
+              <button type="button" className="hlink" onClick={() => actions.setView({ kind: 'approvals' })}>
+                {approvals.length - shown.length} more waiting in Approvals
+                <ArrowOut size={11} />
+              </button>
+            </li>
+          ) : null}
+          {blocked.map(({ bot, item }) => (
+            <BlockedBot key={bot.id} bot={bot} item={item} />
+          ))}
+          {paused.map((bot) => (
+            <li key={`paused-${bot.id}`} className="hrow">
+              <BotSigil id={bot.id} name={bot.name} size={22} />
+              <span className="hrow__main">
+                <span className="hrow__title">{bot.name} is paused at its budget</span>
+                <span className="hrow__meta">
+                  {formatUsd(presenceFor(state, bot.id).spendMtdUsd)} spent this month. Raise the budget to let it work.
+                </span>
+              </span>
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'budget' })}
+              >
+                Change budget
+              </button>
+            </li>
+          ))}
+          {missed.map((m) => {
+            const routine = state.routines.find((r) => r.id === m.routineId);
+            return (
+              <li key={m.id} className="hrow">
+                {routine ? <BotSigil id={routine.botId} size={22} /> : <span className="hrow__dot" />}
+                <span className="hrow__main">
+                  <span className="hrow__title">{routine?.name ?? 'A routine'} didn’t run</span>
+                  <span className="hrow__meta">
+                    Missed {m.occurrences} time{m.occurrences === 1 ? '' : 's'} while the app was closed · last{' '}
+                    {formatRelative(m.lastAt)}
+                  </span>
+                </span>
+                <button type="button" className="btn btn--sm" onClick={() => actions.setView({ kind: 'routines' })}>
+                  Decide
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Runs                                                                */
+/* ------------------------------------------------------------------ */
+
+const OUTCOME: Record<string, string> = {
+  done: 'Finished',
+  failed: 'Failed',
+  cancelled: 'Stopped',
+  blocked: 'Blocked',
+  running: 'Working',
+  queued: 'Queued',
+  awaiting_approval: 'Needs you',
+};
+
+function RunRow({ summary, live }: { summary: RunSummary; live?: boolean }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const { run, threadTitle } = summary;
+  const bot = botById(state, run.botId);
+  const when = live ? `started ${formatRelative(run.startedAt)}` : formatRelative(run.endedAt ?? run.startedAt);
+  return (
+    <li className="hrow">
+      <BotSigil id={run.botId} name={bot?.name} size={22} />
+      <span className="hrow__main">
+        <span className="hrow__title" title={run.prompt}>
+          {threadTitle || run.prompt || 'Untitled conversation'}
+        </span>
+        <span className="hrow__meta">
+          <span style={botHueStyle(run.botId)} className="hrow__bot">
+            {bot?.name ?? 'A bot'}
+          </span>
+          {run.routineId ? ' · on a schedule' : run.initiator === 'person' ? '' : ' · started by a bot'} · {when}
+          {!live && run.costUsd > 0 ? ` · ${formatUsd(run.costUsd)}` : ''}
+        </span>
+      </span>
+      <span className={`hstatus hstatus--${run.status}`}>
+        {live ? <span className="hstatus__pulse" aria-hidden="true" /> : null}
+        {OUTCOME[run.status] ?? run.status}
+      </span>
+      <button type="button" className="btn btn--sm btn--quiet" onClick={() => void actions.openThread(run.threadId)}>
+        Open
+      </button>
+    </li>
+  );
+}
+
+function RunList({
+  title,
+  runs,
+  live,
+  empty,
+}: {
+  title: string;
+  runs: RunSummary[] | undefined;
+  live?: boolean;
+  empty: string;
+}): JSX.Element {
+  return (
+    <section className="hsect" aria-label={title}>
+      <h2 className="sect__title">
+        {title}
+        {runs && runs.length > 0 ? <span className="hsect__count">{runs.length}</span> : null}
+      </h2>
+      {runs === undefined ? (
+        <p className="hsect__empty">Loading…</p>
+      ) : runs.length === 0 ? (
+        <p className="hsect__empty">{empty}</p>
+      ) : (
+        <ul className="hlist">
+          {runs.map((r) => (
+            <RunRow key={r.run.id} summary={r} live={live} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Aside: documents and what's next                                    */
+/* ------------------------------------------------------------------ */
+
+function Documents({ docs, onOpen }: { docs: LibraryEntry[] | undefined; onOpen: (t: ViewerTarget) => void }): JSX.Element {
+  const state = useAppState();
+  return (
+    <section className="hsect" aria-label="Recent documents">
+      <h2 className="sect__title">Recent documents</h2>
+      {docs === undefined ? (
+        <p className="hsect__empty">Loading…</p>
+      ) : docs.length === 0 ? (
+        <p className="hsect__empty">Nothing yet. Ask any bot for something “as a document” and it lands here.</p>
+      ) : (
+        <ul className="hdocs">
+          {docs.map((d) => {
+            const a = d.artifact;
+            const bot = botById(state, d.botId);
+            return (
+              <li key={a.id}>
+                <button
+                  type="button"
+                  className="hdoc"
+                  onClick={() =>
+                    onOpen({ sha256: a.sha256, name: a.name, mediaType: a.mediaType, bytes: a.bytes, title: a.title })
+                  }
+                >
+                  <span className="hdoc__icon">
+                    <Page size={16} />
+                  </span>
+                  <span className="hdoc__main">
+                    <span className="hdoc__name">{a.title || a.name}</span>
+                    <span className="hdoc__meta">
+                      {bot?.name ?? 'A bot'} · {formatRelative(a.createdAt)}
+                      {d.versions.length > 0 ? ` · ${d.versions.length + 1} versions` : ''}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ComingUp(): JSX.Element | null {
+  const state = useAppState();
+  const next = state.routines
+    .filter((r) => r.enabled && r.nextRunAt)
+    .sort((a, b) => Date.parse(a.nextRunAt!) - Date.parse(b.nextRunAt!))
+    .slice(0, 4);
+  if (next.length === 0) return null;
+  return (
+    <section className="hsect" aria-label="Coming up">
+      <h2 className="sect__title">Coming up</h2>
+      <ul className="hnext">
+        {next.map((r) => {
+          const bot = botById(state, r.botId);
+          return (
+            <li key={r.id} className="hnext__row">
+              <span className="hnext__when">{formatRelative(r.nextRunAt)}</span>
+              <span className="hnext__what">
+                {r.name}
+                <span className="hnext__bot" style={botHueStyle(r.botId)}>
+                  {bot?.name ?? ''}
+                </span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* The page                                                            */
+/* ------------------------------------------------------------------ */
+
+export function Home(): JSX.Element {
+  return <HomePage data={useOverview()} />;
+}
+
+/** The page for a given overview. Separate so a test can hand it one. */
+export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
+  const state = useAppState();
+  const [hidden, setHidden] = useState(readHidden);
+  const [viewing, setViewing] = useState<ViewerTarget | null>(null);
+
+  const working = data?.working.length ?? 0;
+  const waiting = state.pendingApprovals.length;
+  const parts: string[] = [];
+  parts.push(working === 0 ? 'No bot is working' : `${working} bot${working === 1 ? ' is' : 's are'} working`);
+  if (waiting > 0) parts.push(`${waiting} waiting on you`);
+  if (data) parts.push(`${formatUsd(data.spendTodayUsd)} spent today`);
+
+  return (
+    <div className="page">
+      <header className="page__head">
+        <h1 className="page__title">{state.workspace?.name ?? 'Home'}</h1>
+        <p className="page__sub">{parts.join(' · ')}.</p>
+      </header>
+
+      <div className="page__body">
+        {data && !hidden ? (
+          <GettingStarted
+            first={data.firstRun}
+            onHide={() => {
+              writeHidden(true);
+              setHidden(true);
+            }}
+          />
+        ) : null}
+
+        <div className="home">
+          <div className="home__main">
+            <NeedsYou />
+            <RunList title="Working now" runs={data?.working} live empty="No bot is working right now." />
+            <RunList
+              title="Since you were away"
+              runs={data?.recent}
+              empty="Nothing finished in the last day. Routines you schedule show up here with what they made."
+            />
+          </div>
+          <aside className="home__aside">
+            <Documents docs={data?.documents} onOpen={setViewing} />
+            <ComingUp />
+            {hidden && data && !(data.firstRun.realTasks > 0 && data.firstRun.documents > 0) ? (
+              <button
+                type="button"
+                className="hlink"
+                onClick={() => {
+                  writeHidden(false);
+                  setHidden(false);
+                }}
+              >
+                Show getting started
+              </button>
+            ) : null}
+          </aside>
+        </div>
+      </div>
+
+      {viewing ? <ArtifactViewer target={viewing} onClose={() => setViewing(null)} /> : null}
+    </div>
+  );
+}

@@ -510,6 +510,24 @@ async function flowDocuments() {
   await page.keyboard.press('Escape');
 }
 
+async function flowHome() {
+  await beginFlow(
+    'home',
+    'Home',
+    'Where the app opens: what needs you, what is running, what happened while you were away, and what got written.',
+  );
+  await nav('Home');
+  await settle(900);
+  await shot('home', 'Home. Needs you first, then live runs, then the last day, with documents beside them.');
+  const tryBrief = page.getByRole('button', { name: /Try: write a one-page brief/ }).first();
+  if (await tryBrief.count()) {
+    await shot('getting-started', 'A new workspace: setup is not done until a bot has finished a real task.');
+    await tryBrief.click();
+    await settle(900);
+    await shot('try-brief', 'The task opens in the bot’s conversation, written out and ready to send.');
+  }
+}
+
 const DOC_SAMPLE = "# Competitive landscape: AI agent workspaces\n\nA one-page brief for the leadership offsite. **Bottom line:** Lob Bot's advantage is that bots do real work on your own machine, with every action approved and priced.\n\n## Who we compete with\n\n| Product | Where it runs | Pricing | Strength |\n|:--|:--|--:|:--|\n| Lob Bot | Your computer | $0 + model cost | Real tools, approvals |\n| Hosted agent A | Their cloud | $30 / seat | Polish |\n| Hosted agent B | Their cloud | $20 / seat | Integrations |\n\n## What we heard from customers\n\n1. **Trust is the purchase decision.** Every buyer asked who sees their data.\n   - Local-first answers this in one sentence.\n   - Approvals make the demo land.\n2. **Setup time kills trials.** Anything over ten minutes loses half.\n\n> \"I don't need another chat window. I need something that finishes the task.\" \u2014 design partner\n\n## Next steps\n\n- [x] Ship document export\n- [ ] Publish the comparison page\n- [ ] Book three reference calls\n\n```bash\npnpm verify && git tag v0.7.0\n```\n\n---\n\nPrepared by Research. Sources: [pricing pages](https://example.com), customer interviews.";
 
 const FLOWS = {
@@ -522,6 +540,7 @@ const FLOWS = {
   bot: flowBot,
   repository: flowRepository,
   documents: flowDocuments,
+  home: flowHome,
 };
 
 /* ------------------------------------------------------------------ */

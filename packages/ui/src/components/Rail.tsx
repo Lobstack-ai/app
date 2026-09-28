@@ -23,6 +23,7 @@ import {
   Plus,
   Trash,
   Bolt,
+  Home as HomeIcon,
 } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 import { botReadiness, readinessLevel } from '@harness/core';
@@ -239,6 +240,17 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
         {/* Above Bots, because every list below it belongs to the workspace
             this names -- and to no other. */}
         <WorkspaceSwitcher onNavigate={onNavigate} />
+
+        {/* Home sits above the lists because it is about all of them: what
+            every bot is doing, and what any of them needs from you. */}
+        <nav className="rail-section rail-section--top" aria-label="Workspace">
+          <RailRow active={state.view.kind === 'home'} onClick={go(() => actions.setView({ kind: 'home' }))}>
+            <span className="rail-row__glyph">
+              <HomeIcon />
+            </span>
+            <span className="rail-row__name">Home</span>
+          </RailRow>
+        </nav>
 
         <section className="rail-section">
           <SectionHead

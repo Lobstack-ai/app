@@ -24,6 +24,10 @@ import {
   slugify,
   avatarProblem,
   firstHeading,
+  groupVersions,
+  type LibraryEntry,
+  type RunSummary,
+  type Run,
   parseMarkdown,
 } from '@harness/core';
 import { existsSync } from 'node:fs';
@@ -861,6 +865,34 @@ export const handlers: HandlerMap = {
 
     return repo;
   },
+
+  'home.overview': (_p, deps) => {
+    const titled = (run: Run): RunSummary => ({
+      run,
+      threadTitle: deps.store.threads.get(run.threadId)?.title ?? '',
+    });
+    const now = new Date();
+    const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+    const since = new Date(now.getTime() - 24 * 3600_000).toISOString();
+    return {
+      working: deps.store.runs.active().map(titled),
+      recent: deps.store.runs.finishedSince(since, 12).map(titled),
+      documents: library(deps, { kind: 'documents', limit: 60 }).slice(0, 5),
+      spendTodayUsd: deps.store.runs.spendSince(dayStart),
+      firstRun: {
+        realTasks: deps.store.runs.realTaskCount(),
+        documents: deps.store.artifacts.listAll({ kind: 'documents', limit: 1 }).length,
+      },
+    };
+  },
+
+  'artifact.list': (p, deps) =>
+    library(deps, {
+      kind: p.kind ?? 'all',
+      ...(p.query ? { query: p.query } : {}),
+      ...(p.botId ? { botId: p.botId } : {}),
+      limit: Math.max(1, Math.min(500, p.limit ?? 300)),
+    }),
 
   'document.docx': (p) => {
     const markdown = typeof p.markdown === 'string' ? p.markdown : '';
@@ -1806,6 +1838,21 @@ export const handlers: HandlerMap = {
  * git would put it in a remote URL for nothing. Unknown or tokenless is an
  * error in words, never a silent public clone of a private repository.
  */
+/** The library, grouped: see `groupVersions`. */
+function library(
+  deps: RpcDeps,
+  opts: { kind: 'documents' | 'files' | 'all'; query?: string; botId?: Id; limit: number },
+): LibraryEntry[] {
+  const titles = new Map<Id, string>();
+  const title = (threadId: Id): string => {
+    if (!titles.has(threadId)) titles.set(threadId, deps.store.threads.get(threadId)?.title ?? '');
+    return titles.get(threadId)!;
+  };
+  return groupVersions(
+    deps.store.artifacts.listAll(opts).map((row) => ({ ...row, threadTitle: title(row.threadId) })),
+  );
+}
+
 /**
  * An avatar is rendered as `<img src>` by every client, so it is checked here,
  * where the write happens, rather than trusted from the window that sent it.

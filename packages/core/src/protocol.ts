@@ -43,6 +43,7 @@ import type {
   Workspace,
 } from './domain.js';
 import type { AuthStatus, ModelDescriptor } from './runtime.js';
+import type { HomeOverview, LibraryEntry } from './library.js';
 
 /**
  * The shape of this wire protocol. Bump it when a client and a daemon of
@@ -453,6 +454,14 @@ export interface MethodParams {
    * window can save it without the text ever becoming an artifact.
    */
   'document.docx': { markdown: string; title?: string; author?: string };
+  /** The Home screen's data: runs across every thread, recent documents, first-run counts. */
+  'home.overview': Record<string, never>;
+  /**
+   * The library: every file bots have made, newest first, grouped so a report
+   * rewritten weekly is one entry with versions. `limit` caps rows fetched
+   * before grouping.
+   */
+  'artifact.list': { kind?: 'documents' | 'files' | 'all'; query?: string; botId?: Id; limit?: number };
   /** Re-run the clone or fetch. The way out of `error` without deleting anything. */
   'repo.refresh': { repoId: Id };
   'repo.remove': { repoId: Id };
@@ -714,6 +723,8 @@ export interface MethodResults {
   'repo.list': Repo[];
   'repo.add': Repo;
   'document.docx': { name: string; base64: string };
+  'home.overview': HomeOverview;
+  'artifact.list': LibraryEntry[];
   'repo.probe': {
     reachable: boolean;
     needsAuth: boolean;

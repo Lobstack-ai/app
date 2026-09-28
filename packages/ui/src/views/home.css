@@ -1,0 +1,405 @@
+/*
+ * Home.
+ *
+ * Rows, not cards, like every other page -- with one exception: the
+ * getting-started card is a card on purpose, because it is temporary and
+ * should look like something that will go away.
+ */
+
+.home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-8);
+}
+
+@media (min-width: 1100px) {
+  .home {
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
+    gap: var(--s-10);
+  }
+}
+
+.home__main,
+.home__aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-8);
+  min-width: 0;
+}
+
+.home__aside > .hlink {
+  align-self: flex-start;
+}
+
+/* ---- Sections ---------------------------------------------------- */
+
+.hsect > .sect__title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-bottom: var(--s-3);
+}
+
+.hsect__count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--r-full);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.hsect__count--hot {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.hsect__empty {
+  margin: 0;
+  padding: var(--s-3) 0;
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  line-height: var(--lh-body);
+  max-width: var(--measure);
+}
+
+/* ---- Rows -------------------------------------------------------- */
+
+.hlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border-quiet);
+}
+
+.hrow {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 56px;
+  padding: var(--s-2) 0;
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.hrow--more {
+  min-height: 40px;
+}
+
+.hrow__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.hrow__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.hrow__meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.hrow__bot {
+  color: var(--hue, var(--text-muted));
+  font-weight: var(--w-medium);
+}
+
+.hrow__dot {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-full);
+  background: var(--surface-sunken);
+  flex: none;
+}
+
+/* ---- Run status -------------------------------------------------- */
+
+.hstatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
+}
+
+.hstatus--failed,
+.hstatus--blocked {
+  color: var(--danger);
+}
+
+.hstatus--running,
+.hstatus--awaiting_approval {
+  color: var(--accent-ink);
+}
+
+.hstatus__pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  animation: hpulse 1.6s var(--ease) infinite;
+}
+
+@keyframes hpulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hstatus__pulse {
+    animation: none;
+  }
+}
+
+/* ---- A text link that is a button -------------------------------- */
+
+.hlink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  color: var(--accent-ink);
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+}
+
+.hlink:hover {
+  text-decoration: underline;
+}
+
+/* ---- Documents --------------------------------------------------- */
+
+.hdocs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hdoc {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  padding: var(--s-2);
+  margin: 0 calc(-1 * var(--s-2));
+  border-radius: var(--r-md);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.hdoc:hover {
+  background: var(--surface-hover);
+}
+
+.hdoc__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 36px;
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+}
+
+.hdoc__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hdoc__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.hdoc__meta {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+/* ---- Coming up --------------------------------------------------- */
+
+.hnext {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.hnext__row {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: var(--s-3);
+  font-size: var(--t-ui);
+}
+
+.hnext__when {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hnext__what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--text);
+}
+
+.hnext__bot {
+  font-size: var(--t-sm);
+  color: var(--hue, var(--text-muted));
+}
+
+/* ---- Getting started --------------------------------------------- */
+
+.gs {
+  margin-bottom: var(--s-8);
+  padding: var(--s-5) var(--s-6);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-lg);
+  background: var(--accent-wash);
+}
+
+.gs__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-4);
+  margin-bottom: var(--s-4);
+}
+
+.gs__heading {
+  margin: 0;
+  font-size: var(--t-lg);
+  font-weight: var(--w-semi);
+  letter-spacing: -0.01em;
+}
+
+.gs__sub {
+  margin: var(--s-1) 0 0;
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  line-height: var(--lh-body);
+  max-width: var(--measure);
+}
+
+.gs__steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+
+.gs__step {
+  display: flex;
+  gap: var(--s-3);
+}
+
+.gs__mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--r-full);
+  color: var(--accent-fg);
+}
+
+.gs__step.is-done .gs__mark {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.gs__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gs__title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.gs__step.is-done .gs__title {
+  color: var(--text-muted);
+}
+
+.gs__opt {
+  font-size: var(--t-xs);
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+}
+
+.gs__detail {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  line-height: var(--lh-body);
+}
+
+.gs__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+
+@media (max-width: 760px) {
+  .gs {
+    padding: var(--s-4);
+  }
+  .hrow {
+    flex-wrap: wrap;
+  }
+  .hrow__main {
+    flex-basis: calc(100% - 40px);
+  }
+  .hstatus {
+    margin-left: 34px;
+  }
+}

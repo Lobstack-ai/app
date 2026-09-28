@@ -150,6 +150,16 @@ export interface RunRepo {
   active(): Run[];
   /** Month-to-date spend by bot. */
   spendByBot(sinceIso: string): Array<{ botId: Id; usd: number; runs: number }>;
+  /** Total spend on runs started since this instant. */
+  spendSince(sinceIso: string): number;
+  /** Runs that ended since this instant, newest first. */
+  finishedSince(sinceIso: string, limit: number): Run[];
+  /**
+   * Finished runs a PERSON started that did real work: called at least one
+   * tool or produced a file. "It answered me" is not "it did something", and
+   * the first-run checklist is only done when something was done.
+   */
+  realTaskCount(): number;
 }
 
 export interface StepRepo {
@@ -466,6 +476,17 @@ export interface ArtifactRepo {
    * `Store.blobReferences` rather than this directly.
    */
   referenceCount(sha256: string): number;
+  /**
+   * Every artifact in the workspace, newest first, with the bot and thread it
+   * came from -- the library. `kind` narrows by what the file is, `query`
+   * matches name or title, case-insensitively.
+   */
+  listAll(opts: {
+    kind?: 'documents' | 'files' | 'all';
+    query?: string;
+    botId?: Id;
+    limit: number;
+  }): Array<{ artifact: Artifact; botId: Id; threadId: Id }>;
   create(input: {
     runId: Id;
     messageId?: Id | null;

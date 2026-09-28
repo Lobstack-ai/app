@@ -9,7 +9,7 @@ import { ArrowUp, Cross, Mic, Paperclip } from './Icon.js';
 import { createDictation, withTranscript, type DictationState } from '../lib/dictation.js';
 import { startRecording } from '../lib/record.js';
 import { transcribe } from '../lib/transcribe.js';
-import { onComposerFill } from '../lib/composerFill.js';
+import { onComposerFill, takeQueuedFill } from '../lib/composerFill.js';
 import './composer.css';
 
 const LINE_HEIGHT = 25;
@@ -159,7 +159,9 @@ export function Composer(): JSX.Element {
    * under the *outgoing* thread's id.
    */
   useEffect(() => {
-    setText(threadId ? drafts.get(threadId) ?? '' : '');
+    // A starter queued from another screen wins over an old draft.
+    const queued = threadId ? takeQueuedFill() : null;
+    setText(queued ?? (threadId ? drafts.get(threadId) ?? '' : ''));
     setMention(null);
     setRefusals([]);
     setAttachments((prev) => {

@@ -42,6 +42,10 @@ export type SettingsTab = 'general' | 'engine' | 'memory' | 'runs' | 'about';
 export type BotFocus = 'budget' | 'repo' | 'model';
 
 export type View =
+  /** Where the app opens: what is happening, what needs you, what was made. */
+  | { kind: 'home' }
+  /** Every document and file bots have made. */
+  | { kind: 'library' }
   | { kind: 'thread'; threadId: Id }
   /** A channel's own page: who is in it, and every thread in it. */
   | { kind: 'channel'; channelId: Id }
@@ -213,7 +217,7 @@ const EMPTY: AppState = {
   daemonVersion: null,
   provider: null,
   storage: null,
-  view: { kind: 'first_bot' },
+  view: { kind: 'home' },
   drawer: null,
   paletteOpen: false,
   thread: null,

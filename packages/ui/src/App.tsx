@@ -10,6 +10,7 @@ import { MissedRoutines } from './components/MissedRoutines.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { Menu } from './components/Icon.js';
 import { ApprovalInbox } from './views/ApprovalInbox.js';
+import { Home } from './views/Home.js';
 import { Connectors } from './views/Connectors.js';
 import { Skills } from './views/Skills.js';
 import { Routines } from './views/Routines.js';
@@ -146,6 +147,8 @@ function Centre(): JSX.Element {
   if (state.auth && !state.auth.authenticated) return <NotSignedIn />;
 
   switch (state.view.kind) {
+    case 'home':
+      return <Home />;
     case 'approvals':
       return <ApprovalInbox />;
     case 'connectors':
@@ -175,6 +178,8 @@ function Centre(): JSX.Element {
 }
 
 const VIEW_LABEL: Record<string, string> = {
+  home: 'Home',
+  library: 'Library',
   thread: 'Thread',
   approvals: 'Approvals',
   routines: 'Routines',

@@ -42,6 +42,21 @@ export function makeRunRepo(db: Database): RunRepo {
       GROUP BY bot_id ORDER BY usd DESC`,
   );
 
+  const spendSinceStmt = db.prepare(
+    'SELECT COALESCE(SUM(cost_usd), 0) AS usd FROM run WHERE started_at >= ?',
+  );
+  const finishedSinceStmt = db.prepare(
+    `SELECT * FROM run
+      WHERE ended_at IS NOT NULL AND ended_at >= ? AND status IN ('done', 'failed', 'cancelled', 'blocked')
+      ORDER BY ended_at DESC, rowid DESC LIMIT ?`,
+  );
+  const realTaskStmt = db.prepare(
+    `SELECT COUNT(*) AS n FROM run r
+      WHERE r.status = 'done' AND r.initiator = 'person'
+        AND (EXISTS (SELECT 1 FROM tool_call c WHERE c.run_id = r.id)
+          OR EXISTS (SELECT 1 FROM artifact a WHERE a.run_id = r.id))`,
+  );
+
   function get(id: Id): Run | undefined {
     const row = selectOne.get(id) as RunRow | undefined;
     return row ? toRun(row) : undefined;
@@ -117,6 +132,15 @@ export function makeRunRepo(db: Database): RunRepo {
     },
     active() {
       return (selectActive.all() as RunRow[]).map(toRun);
+    },
+    spendSince(sinceIso) {
+      return (spendSinceStmt.get(sinceIso) as { usd: number }).usd ?? 0;
+    },
+    finishedSince(sinceIso, limit) {
+      return (finishedSinceStmt.all(sinceIso, limit) as RunRow[]).map(toRun);
+    },
+    realTaskCount() {
+      return (realTaskStmt.get() as { n: number }).n;
     },
     spendByBot(sinceIso) {
       const rows = spendByBotStmt.all(sinceIso) as Array<{

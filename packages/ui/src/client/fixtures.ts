@@ -11,6 +11,7 @@ import type {
   ConnectorCatalogEntry,
   EventName,
   EventPayloads,
+  LibraryEntry,
   Message,
   MethodName,
   MethodParams,
@@ -27,7 +28,7 @@ import type {
   ToolCall,
   Workspace,
 } from '@harness/core';
-import { PROTOCOL_VERSION } from '@harness/core';
+import { PROTOCOL_VERSION, groupVersions } from '@harness/core';
 import {
   DEFAULT_SHELL_NETWORK_ALLOW,
   MODEL_CATALOG,
@@ -1770,6 +1771,10 @@ export class FixtureTransport implements Transport {
           throw new Error('Workspaces need a running daemon; this is the fixture demo.');
         case 'spend.summary':
           return spend;
+        case 'home.overview':
+          return homeOverview();
+        case 'artifact.list':
+          return libraryList(p as MethodParams['artifact.list']);
         case 'provider.get':
           return providerView();
         case 'provider.set':
@@ -2535,6 +2540,143 @@ const DEMO_ATTACHMENTS: Attachment[] = [
     createdAt: iso(10 * MIN),
   },
 ];
+
+/*
+ * The library and Home.
+ *
+ * Documents from across the workspace, including one a routine rewrites every
+ * morning -- so the versions grouping is on screen in a demo, not only in a
+ * test. The thread-attached PDF above is in here too: the library is every
+ * file a bot made, wherever it made it.
+ */
+const LIBRARY_ARTIFACTS: Array<{ artifact: Artifact; botId: string; threadId: string }> = [
+  ...[0, 1, 2].map((n) => ({
+    artifact: {
+      id: `art_digest_${n}`,
+      runId: `run_digest_${n}`,
+      messageId: null,
+      kind: 'file' as const,
+      title: 'Morning inbox digest',
+      uri: '',
+      name: 'morning-digest.md',
+      mediaType: 'text/markdown',
+      bytes: 3_412 - n * 120,
+      sha256: String(n + 1).repeat(64),
+      metaJson: '{}',
+      createdAt: iso(7 * HOUR + n * 24 * HOUR),
+    },
+    botId: 'bot_triage',
+    threadId: 'th_triage_morning',
+  })),
+  {
+    artifact: {
+      id: 'art_brief',
+      runId: 'run_1',
+      messageId: null,
+      kind: 'file',
+      title: 'Fastify 5 upgrade: risk brief',
+      uri: '',
+      name: 'fastify-5-risk-brief.docx',
+      mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      bytes: 18_944,
+      sha256: 'd'.repeat(64),
+      metaJson: '{}',
+      createdAt: iso(47 * MIN),
+    },
+    botId: 'bot_repo',
+    threadId: 'th_fastify',
+  },
+  { artifact: DEMO_ARTIFACTS[0]!, botId: 'bot_repo', threadId: 'th_fastify' },
+  {
+    artifact: {
+      id: 'art_payout',
+      runId: 'run_ledger',
+      messageId: null,
+      kind: 'file',
+      title: 'September payout reconciliation',
+      uri: '',
+      name: 'payout-reconciliation.md',
+      mediaType: 'text/markdown',
+      bytes: 6_120,
+      sha256: 'e'.repeat(64),
+      metaJson: '{}',
+      createdAt: iso(25 * HOUR),
+    },
+    botId: 'bot_ledger',
+    threadId: 'th_ledger_payout',
+  },
+  {
+    artifact: {
+      id: 'art_csv',
+      runId: 'run_ledger',
+      messageId: null,
+      kind: 'file',
+      title: 'Unmatched transfers',
+      uri: '',
+      name: 'unmatched-transfers.csv',
+      mediaType: 'text/csv',
+      bytes: 1_204,
+      sha256: 'f'.repeat(64),
+      metaJson: '{}',
+      createdAt: iso(25 * HOUR),
+    },
+    botId: 'bot_ledger',
+    threadId: 'th_ledger_payout',
+  },
+];
+
+function isDocument(a: Artifact): boolean {
+  return /markdown|pdf|wordprocessingml/i.test(a.mediaType) || /\.(md|docx|pdf)$/i.test(a.name);
+}
+
+function libraryList(p: MethodParams['artifact.list']): LibraryEntry[] {
+  const q = (p.query ?? '').trim().toLowerCase();
+  const rows = LIBRARY_ARTIFACTS.filter(({ artifact: a, botId }) => {
+    if (p.kind === 'documents' && !isDocument(a)) return false;
+    if (p.kind === 'files' && isDocument(a)) return false;
+    if (p.botId && botId !== p.botId) return false;
+    if (q && !a.name.toLowerCase().includes(q) && !a.title.toLowerCase().includes(q)) return false;
+    return true;
+  })
+    .sort((x, y) => Date.parse(y.artifact.createdAt) - Date.parse(x.artifact.createdAt))
+    .map((r) => ({ ...r, threadTitle: threads.find((t) => t.id === r.threadId)?.title ?? '' }));
+  return groupVersions(rows).slice(0, p.limit ?? 300);
+}
+
+/*
+ * `?firstrun=0` shows Home as a brand-new workspace sees it, so the
+ * getting-started card can be photographed without a second set of fixtures.
+ */
+function freshWorkspace(): boolean {
+  return new URLSearchParams(globalThis.location?.search ?? '').get('firstrun') === '0';
+}
+
+function homeOverview(): MethodResults['home.overview'] {
+  const title = (id: string): string => threads.find((t) => t.id === id)?.title ?? '';
+  const summary = (run: Run) => ({ run, threadTitle: title(run.threadId) });
+  const overnight: Run = {
+    ...runs[0]!,
+    id: 'run_digest_0',
+    threadId: 'th_triage_morning',
+    botId: 'bot_triage',
+    prompt: 'Morning inbox sweep',
+    costUsd: 0.0412,
+    startedAt: iso(7 * HOUR + 3 * MIN),
+    endedAt: iso(7 * HOUR),
+    routineId: 'rtn_sweep',
+    initiator: 'routine',
+  };
+  const fresh = freshWorkspace();
+  return {
+    working: runs.filter((r) => r.status === 'running' || r.status === 'awaiting_approval').map(summary),
+    recent: [...runs.filter((r) => r.endedAt && Date.now() - Date.parse(r.endedAt) < 24 * HOUR), overnight]
+      .sort((a, b) => Date.parse(b.endedAt!) - Date.parse(a.endedAt!))
+      .map(summary),
+    documents: libraryList({ kind: 'documents' }).slice(0, 5),
+    spendTodayUsd: 1.84,
+    firstRun: fresh ? { realTasks: 0, documents: 0 } : { realTasks: 3, documents: 4 },
+  };
+}
 
 /** True when the URL asks for the in-memory daemon. */
 export function fixturesRequested(search = globalThis.location?.search ?? ''): boolean {

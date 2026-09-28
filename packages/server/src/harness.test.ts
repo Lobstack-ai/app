@@ -1345,6 +1345,48 @@ describe('artifacts', () => {
     expect(docx.subarray(0, 2).toString('latin1')).toBe('PK');
   });
 
+  /*
+   * THE FIRST-RUN CHECKLIST IS ONLY DONE WHEN SOMETHING WAS DONE.
+   *
+   * A reply is not a task: the getting-started card stays up after a chat and
+   * comes down after a run that used a tool or made a file.
+   */
+  it('counts a real task only when a run used a tool or made a file', async () => {
+    const { threadId } = await openThread('Research');
+    await sendAndApprove(threadId, 'hello there');
+    const chatOnly = await h.call<{ firstRun: { realTasks: number; documents: number } }>('home.overview');
+    expect(chatOnly.firstRun.realTasks).toBe(0);
+    expect(chatOnly.firstRun.documents).toBe(0);
+
+    await sendAndApprove(threadId, `use:post_document ${JSON.stringify({ title: 'Brief', markdown: 'x' })}`);
+    const after = await h.call<{
+      firstRun: { realTasks: number; documents: number };
+      recent: Array<{ threadTitle: string; run: { status: string } }>;
+      documents: Array<{ artifact: { name: string } }>;
+    }>('home.overview');
+    expect(after.firstRun.realTasks).toBe(1);
+    expect(after.firstRun.documents).toBe(1);
+    expect(after.recent.length).toBeGreaterThanOrEqual(2);
+    expect(after.documents.map((d) => d.artifact.name)).toContain('brief.md');
+  });
+
+  it('lists the library newest first, grouping a rewritten document into versions', async () => {
+    const { threadId } = await openThread('Research');
+    for (const n of [1, 2, 3]) {
+      await sendAndApprove(threadId, `use:post_document ${JSON.stringify({ title: 'Weekly', markdown: `v${n}`, formats: ['md'] })}`);
+    }
+    await sendAndApprove(threadId, 'use:post_file {"filename":"data.csv","content":"a,b"}');
+    const docs = await h.call<Array<{ artifact: { name: string }; versions: unknown[] }>>('artifact.list', {
+      kind: 'documents',
+    });
+    expect(docs.map((d) => d.artifact.name)).toEqual(['weekly.md']);
+    expect(docs[0]!.versions).toHaveLength(2);
+    const files = await h.call<Array<{ artifact: { name: string } }>>('artifact.list', { kind: 'files' });
+    expect(files.map((f) => f.artifact.name)).toEqual(['data.csv']);
+    const found = await h.call<unknown[]>('artifact.list', { query: 'WEEK' });
+    expect(found).toHaveLength(1);
+  });
+
   it('turns any Markdown into a Word file on request, named for its heading', async () => {
     const out = await h.call<{ name: string; base64: string }>('document.docx', {
       markdown: '# Launch plan\n\n- one\n- two',

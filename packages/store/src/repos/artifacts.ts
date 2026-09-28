@@ -26,7 +26,46 @@ export function makeArtifactRepo(db: Database): ArtifactRepo {
         @meta_json, @created_at)`,
   );
 
+  /*
+   * What a document is, by what the file is. Markdown, Word and PDF are things
+   * people read and send on; everything else a bot posts (a CSV, an image, a
+   * zip) is a file. Decided here once so Home and the library agree.
+   */
+  const DOCUMENT_TYPES = `(a.media_type IN ('text/markdown', 'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+      OR lower(a.name) LIKE '%.md' OR lower(a.name) LIKE '%.docx' OR lower(a.name) LIKE '%.pdf')`;
+
   return {
+    listAll({ kind = 'all', query, botId, limit }) {
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (kind === 'documents') where.push(DOCUMENT_TYPES);
+      if (kind === 'files') where.push(`NOT ${DOCUMENT_TYPES}`);
+      if (botId) {
+        where.push('r.bot_id = ?');
+        params.push(botId);
+      }
+      const q = query?.trim().toLowerCase();
+      if (q) {
+        where.push("(instr(lower(a.name), ?) > 0 OR instr(lower(a.title), ?) > 0)");
+        params.push(q, q);
+      }
+      params.push(Math.max(1, Math.min(500, limit)));
+      const rows = db
+        .prepare(
+          `SELECT a.*, r.bot_id AS lib_bot_id, r.thread_id AS lib_thread_id
+             FROM artifact a JOIN run r ON r.id = a.run_id
+            ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+            ORDER BY a.created_at DESC, a.rowid DESC
+            LIMIT ?`,
+        )
+        .all(...params) as Array<ArtifactRow & { lib_bot_id: string; lib_thread_id: string }>;
+      return rows.map((row) => ({
+        artifact: toArtifact(row),
+        botId: row.lib_bot_id,
+        threadId: row.lib_thread_id,
+      }));
+    },
     listByRun(runId) {
       return (selectByRun.all(runId) as ArtifactRow[]).map(toArtifact);
     },

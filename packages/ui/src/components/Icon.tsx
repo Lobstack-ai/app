@@ -66,6 +66,24 @@ export const Plus = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/** Home: a house, because every app you have ever used draws it this way. */
+export const Home = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M2.5 7.2 8 2.8l5.5 4.4" />
+    <path d="M4 6v7h8V6" />
+    <path d="M6.6 13V9.6h2.8V13" />
+  </Svg>
+);
+
+/** The library: books on a shelf, one leaning. */
+export const Library = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M3 2.8v10.4M5.8 2.8v10.4" />
+    <path d="M8.6 3.6l2.9-.8 2.6 9.8-2.9.8z" />
+    <path d="M2 13.2h12" />
+  </Svg>
+);
+
 /** Approvals: a tray with something waiting in it. */
 export const Inbox = (p: Props): JSX.Element => (
   <Svg {...p}>
