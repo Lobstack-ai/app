@@ -297,6 +297,18 @@ async function main() {
      "No routines yet." Thirty seconds of a modal covering an empty state, and
      nothing said a word. A recorder that does not check its own setup films
      whatever it happens to produce. */
+  /* The app opens on Home now (2026-09-28), which has no composer. Open the
+     first bot's thread the way a person would, from the Bots section of the
+     rail, and say so loudly if there is none. */
+  const firstBot = page
+    .locator('.rail-section')
+    .filter({ has: page.locator('.rail-section__title', { hasText: /^Bots$/ }) })
+    .locator('.rail-row')
+    .first();
+  await expect(firstBot, 'a bot in the rail — the seed created none, so there is nobody to ask');
+  await firstBot.click();
+  await settle(900);
+
   await say('write this week’s gateway changes to notes.md');
   await settle(5200);
 
@@ -400,9 +412,17 @@ async function main() {
   }
 
   /* ── THE FILM STARTS HERE ─────────────────────────────────────────────── */
-  await nav('Approvals');
+  /* 0 — Home, where the app opens (2026-09-28): what is running, what needs
+         you, what was written. The write set up above is already listed under
+         "Needs you", so the film opens on the question before it opens on the
+         diff. */
+  await nav('Home');
   await settle(960);
   trimAt = Date.now() - started;
+  await settle(4000);
+
+  await nav('Approvals');
+  await settle(960);
 
   /* 1 — the approval, and the diff it is asking about. */
   await settle(4160);
@@ -488,9 +508,13 @@ async function main() {
     '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4,
   ]);
   /* The poster is the approval with its diff open — the one frame that makes the
-     case on its own. Not frame zero, which is a list still settling. */
+     case on its own. Not frame zero, which is Home, and not a moment later:
+     the approval opens itself, so the diff is on screen from about +3s to +9s
+     and the approve lands just after. Measured on the 2026-09-28 take; the
+     previous +7 had drifted past the decision and shipped a poster of
+     "Nothing needs you". */
   await run('ffmpeg', [
-    '-y', '-ss', String(TRIM_MS / 1000 + 7), '-i', src,
+    '-y', '-ss', String(TRIM_MS / 1000 + 5.5), '-i', src,
     '-frames:v', '1', '-q:v', '3', poster,
   ]);
 
