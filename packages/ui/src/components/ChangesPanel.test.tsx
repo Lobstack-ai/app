@@ -5,7 +5,7 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { ChangesPanel, changesSummary } from './ChangesPanel.js';
-import { splitDiff } from './DiffView.js';
+import { DiffView, splitDiff } from './DiffView.js';
 
 async function render(edit?: (c: ThreadChanges) => ThreadChanges): Promise<string> {
   const store = new Store();
@@ -70,5 +70,25 @@ describe('splitDiff', () => {
     const pieces = splitDiff(c.diff);
     expect([...pieces.keys()]).toEqual(['package.json', 'src/server.ts', 'src/routes/health.ts']);
     expect(pieces.get('src/routes/health.ts')).toContain('new file mode');
+  });
+});
+
+describe('DiffView', () => {
+  /*
+   * The marker column is the gutter, for every kind of line. A context line
+   * kept its leading space, so `## License` sat one column right of the
+   * `## Competitor brief` added above it -- in the one card a person reads
+   * most closely.
+   */
+  it('keeps unchanged lines in the same column as added and removed ones', () => {
+    const html = renderToStaticMarkup(
+      <DiffView detail={['--- a/R.md', '+++ b/R.md', '@@ -1,2 +1,3 @@', ' ## A', '+## B', '-## C', ' ', ''].join('\n')} />,
+    );
+    expect(html).toContain('<code>## A</code>');
+    expect(html).toContain('<code>## B</code>');
+    expect(html).toContain('<code>## C</code>');
+    // The headers are not context and keep their text.
+    expect(html).toContain('<code>--- a/R.md</code>');
+    expect(html).toContain('aria-label="Proposed change"');
   });
 });

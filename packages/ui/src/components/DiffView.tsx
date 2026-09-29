@@ -55,8 +55,11 @@ export function DiffView({
                 : isDel
                   ? 'diff__del'
                   : 'diff__ctx';
-        // The marker moves into the gutter so the code itself stays aligned.
-        const body = isAdd || isDel ? line.slice(1) : line;
+        // The marker moves into the gutter so the code itself stays aligned --
+        // a context line's marker is a space, and leaving it in pushed every
+        // unchanged line one column right of the lines around it.
+        const isCtx = cls === 'diff__ctx' && line.startsWith(' ');
+        const body = isAdd || isDel || isCtx ? line.slice(1) : line;
         return (
           // eslint-disable-next-line react/no-array-index-key
           <div key={i} className={`diff__line ${cls}`}>
