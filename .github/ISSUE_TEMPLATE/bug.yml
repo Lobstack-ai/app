@@ -1,0 +1,58 @@
+name: Bug
+description: Something in the Lobstack app is broken or behaves differently from how it should.
+title: "Bug: "
+type: Bug
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: One or two sentences. Screenshots welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+  - type: input
+    id: version
+    attributes:
+      label: App version and OS
+      description: Settings › Updates shows the version.
+      placeholder: "0.9.1 on Windows 11"
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Engine
+      options:
+        - Lobstack API (Sign in with Lobstack)
+        - GitHub Copilot
+        - Your own key
+        - mock (development)
+  - type: dropdown
+    id: running
+    attributes:
+      label: Running as
+      options:
+        - Desktop app
+        - pnpm dev
+        - Container
+  - type: textarea
+    id: logs
+    attributes:
+      label: Daemon output
+      description: The banner and anything logged around the failure. Remove tokens and keys first.
+      render: text
