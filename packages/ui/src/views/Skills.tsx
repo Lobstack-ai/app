@@ -508,7 +508,13 @@ export function SkillShelves({
 export function Skills(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const [tab, setTab] = useState<'installed' | 'library'>('installed');
+  const asked = state.view.kind === 'skills' ? state.view.tab : undefined;
+  const [tab, setTab] = useState<'installed' | 'library'>(asked ?? 'installed');
+  // Asked for a tab while already here (⌘K's "Browse skills" from Skills):
+  // every `setView` is a new object, so this runs once per ask.
+  useEffect(() => {
+    if (state.view.kind === 'skills' && state.view.tab) setTab(state.view.tab);
+  }, [state.view]);
   const tabSeg = useSlidingIndicator<HTMLDivElement>(tab);
 
   useEffect(() => {

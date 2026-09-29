@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Actions, RuntimeProvider } from '../state/app.js';
+import { Store } from '../state/store.js';
+import { FixtureTransport } from '../client/fixtures.js';
+import { NavHistory, placeKey } from '../lib/navHistory.js';
+import { paletteGroups } from './CommandPalette.js';
+import { TopBarActions } from './TopBar.js';
+
+async function setup(): Promise<{ store: Store; actions: Actions; history: NavHistory }> {
+  const store = new Store();
+  const actions = new Actions(store, new FixtureTransport());
+  await actions.boot();
+  return { store, actions, history: new NavHistory() };
+}
+
+const wide = { band: 'wide' as const, collapsed: false };
+
+describe('the palette', () => {
+  /* Triggers was reachable only through the rail's fold. */
+  it('lists Triggers, with the rest of the views', async () => {
+    const { store, actions, history } = await setup();
+    const groups = paletteGroups(store.getSnapshot(), actions, history, wide, '');
+    const goTo = groups.find((g) => g.heading === 'Go to')!.entries.map((e) => e.label);
+    expect(goTo).toEqual([
+      'Home',
+      'Library',
+      'Approvals',
+      'Routines',
+      'Triggers',
+      'Connectors',
+      'Skills',
+      'Spend',
+      'Settings',
+    ]);
+  });
+
+  it('offers the actions, with their keys where they have one', async () => {
+    const { store, actions, history } = await setup();
+    const groups = paletteGroups(store.getSnapshot(), actions, history, wide, '');
+    const doable = groups.find((g) => g.heading === 'Actions')!.entries;
+    expect(doable.map((e) => e.label)).toEqual([
+      'New bot',
+      'New channel',
+      'Add connector',
+      'Browse skills',
+      'Open settings',
+      'Collapse sidebar',
+    ]);
+    expect(doable.find((e) => e.label === 'Collapse sidebar')!.kbd).toBe('rail');
+    const views = groups.find((g) => g.heading === 'Go to')!.entries;
+    expect(views.find((e) => e.label === 'Home')!.kbd).toBe('home');
+    expect(views.find((e) => e.label === 'Approvals')!.kbd).toBe('approvals');
+  });
+
+  it('opens Skills on its Library tab for "Browse skills"', async () => {
+    const { store, actions, history } = await setup();
+    const groups = paletteGroups(store.getSnapshot(), actions, history, wide, 'browse');
+    groups.find((g) => g.heading === 'Actions')!.entries[0]!.run();
+    expect(store.getSnapshot().view).toEqual({ kind: 'skills', tab: 'library' });
+  });
+
+  it('has no sidebar toggle on a phone, where there is no icon rail', async () => {
+    const { store, actions, history } = await setup();
+    const groups = paletteGroups(store.getSnapshot(), actions, history, { band: 'phone', collapsed: false }, '');
+    const labels = groups.flatMap((g) => g.entries.map((e) => e.label));
+    expect(labels.some((l) => /sidebar/i.test(l))).toBe(false);
+  });
+
+  it('puts the last places first, without the one you are on, and offers back once there is one', async () => {
+    const { store, actions, history } = await setup();
+    for (const view of [{ kind: 'library' }, { kind: 'skills' }, { kind: 'spend' }] as const) {
+      history.visit({ key: placeKey(view), view, label: view.kind });
+    }
+    store.setView({ kind: 'spend' });
+    const groups = paletteGroups(store.getSnapshot(), actions, history, wide, '');
+    expect(groups[0]!.heading).toBe('Recent');
+    expect(groups[0]!.entries.map((e) => e.label)).toEqual(['skills', 'library']);
+    const doable = groups.find((g) => g.heading === 'Actions')!.entries.map((e) => e.label);
+    expect(doable).toContain('Go back');
+    expect(doable).not.toContain('Go forward');
+  });
+
+  it('drops Recent once something is typed, and filters the rest', async () => {
+    const { store, actions, history } = await setup();
+    history.visit({ key: 'library', view: { kind: 'library' }, label: 'Library' });
+    store.setView({ kind: 'home' });
+    const groups = paletteGroups(store.getSnapshot(), actions, history, wide, 'trig');
+    expect(groups.map((g) => g.heading)).toEqual(['Go to']);
+    expect(groups[0]!.entries.map((e) => e.label)).toEqual(['Triggers']);
+  });
+});
+
+describe('the top bar’s actions slot', () => {
+  /* A view rendered on its own, with no bar to hand its buttons to, keeps them. */
+  it('renders a view’s actions in place when there is no bar', async () => {
+    const { store, actions } = await setup();
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport: actions.transport }}>
+        <TopBarActions>
+          <button type="button">New routine</button>
+        </TopBarActions>
+      </RuntimeProvider>,
+    );
+    expect(html).toContain('New routine');
+  });
+});

@@ -74,6 +74,33 @@
   overflow-y: auto;
 }
 
+/* Groups (ReUI c-command-8): a quiet heading, then its rows. The first sits
+   close under the field; each later one has air above it. */
+.palette__section {
+  list-style: none;
+}
+
+.palette__section + .palette__section {
+  margin-top: var(--s-2);
+}
+
+.palette__group {
+  padding: var(--s-2) var(--s-2) var(--s-1);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: var(--text-faint);
+}
+
+.palette__items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.palette__kbd {
+  flex: none;
+}
+
 .palette__row {
   display: flex;
   align-items: center;

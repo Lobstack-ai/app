@@ -38,6 +38,9 @@ import type { ConnectionStatus } from '../client/transport.js';
 /** The parts of Settings, in the order its sub-navigation lists them. */
 export type SettingsTab = 'general' | 'engine' | 'memory' | 'runs' | 'about';
 
+/** The two halves of Skills: what is installed, and what can be. */
+export type SkillsTab = 'installed' | 'library';
+
 /** A field of the bot profile a link can open straight to. */
 export type BotFocus = 'budget' | 'repo' | 'model';
 
@@ -56,7 +59,8 @@ export type View =
   | { kind: 'routines' }
   | { kind: 'triggers' }
   | { kind: 'connectors' }
-  | { kind: 'skills' }
+  /** `tab` opens the Library tab directly -- ⌘K's "Browse skills". */
+  | { kind: 'skills'; tab?: SkillsTab }
   | { kind: 'spend' }
   /** `tab` opens one part of Settings directly -- a readiness fix, say. */
   | { kind: 'settings'; tab?: SettingsTab }
