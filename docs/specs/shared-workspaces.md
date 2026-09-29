@@ -1,6 +1,6 @@
 # Spec: Shared workspaces
 
-Draft for Brandon · 2026-09-29 · nothing is built
+Approved by Brandon · 2026-09-29 · being built
 
 ## The short version
 
@@ -129,26 +129,9 @@ The Readiness checklist then says what's missing: "3 bots need GitHub: connect y
 | Git/folder sync in the app | 5 |
 | Full conversation sync | 20–40 (not recommended) |
 
-## 10. Decisions for Brandon
+## 10. Decisions (approved by Brandon, 2026-09-29)
 
-1. **Where shared bots live.**
-   - (a) lobstack.ai, under your team;
-   - (b) a git repo;
-   - (c) both.
-
-   **Recommend (a)**, with file export as the escape hatch. The trade-off: prompts and skill text sit on lobstack.ai, locked to your team but not sealed.
-2. **Can a teammate make your bots stop asking you?**
-   - (a) no, it's a suggestion;
-   - (b) yes.
-
-   **Recommend (a).**
-3. **Who approves on the shared server?**
-   - (a) only the person who started the run; admins can stop but not approve;
-   - (b) anyone.
-
-   **Recommend (a).**
-4. **Whose bill?**
-   - (a) each person's own sign-in;
-   - (b) the team org.
-
-   **Recommend (a) for v1**, and (b) when there's a Team plan.
+1. **Where shared bots live:** on lobstack.ai, under your team. File export stays as the escape hatch.
+2. **Loosening approvals:** a teammate's change can never make a bot on your machine ask you less. It arrives as a suggestion.
+3. **Approving on a shared server:** only the person who started the run can approve it. Admins can stop or deny, not approve.
+4. **Billing:** each person pays with their own sign-in for now. Team billing waits for a Team plan.

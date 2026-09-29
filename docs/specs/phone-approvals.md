@@ -1,6 +1,6 @@
 # Spec: Approve from your phone
 
-Draft for Brandon · 2026-09-29 · nothing is built
+Approved by Brandon · 2026-09-29 · being built
 
 ## The short version
 
@@ -193,26 +193,9 @@ Then it calls the existing `decideApproval(..., via)`, and the trail reads "Appr
 | Native app | 15–20 |
 | Supabase Realtime | 3 |
 
-## 8. Decisions for Brandon
+## 8. Decisions (approved by Brandon, 2026-09-29)
 
-1. **Payments from the phone?**
-   - (a) view only;
-   - (b) approve with Face ID / fingerprint;
-   - (c) approve like anything else.
-
-   **Recommend (a) now, (b) next.**
-2. **What the lock screen shows.**
-   - (a) "A bot needs a decision";
-   - (b) the bot name and one line, opened on the phone.
-
-   **Recommend (b)**, with a per-phone switch to hide it.
-3. **Should scheduled runs ask your phone instead of refusing?**
-   - (a) no;
-   - (b) opt-in per routine, never for commands or payments.
-
-   **Recommend (a) for v1.**
-4. **Who gets it?**
-   - (a) free for anyone signed in with Lobstack;
-   - (b) paid plans only.
-
-   **Recommend (a).**
+1. **Payments:** the phone shows them but can't approve them. They're approved at the computer. (Face ID / fingerprint approval may come later.)
+2. **Lock screen:** shows the bot's name and one line. The phone opens the sealed card to write it; Apple and Google still only carry an opaque id. Each phone has a switch to hide it.
+3. **Scheduled runs:** never ask the phone. They refuse risky steps on their own, as today.
+4. **Who gets it:** free for anyone signed in with Lobstack.
