@@ -27,6 +27,10 @@ services:
       HARNESS_ENGINE: ${HARNESS_ENGINE:-copilot}
       # Required off loopback. Generate one with: openssl rand -base64 32
       HARNESS_TOKEN: ${HARNESS_TOKEN:?set HARNESS_TOKEN in .env}
+      # What the trail calls whoever holds HARNESS_TOKEN, once other people have
+      # their own (`docker compose exec harness lobstack-server token add maaz`).
+      HARNESS_OWNER_NAME: ${HARNESS_OWNER_NAME:-}
+      HARNESS_TRUST_PROXY: ${HARNESS_TRUST_PROXY:-false}
       HARNESS_PUBLIC_URL: ${HARNESS_PUBLIC_URL:-}
       HARNESS_NOTIFY_WEBHOOK: ${HARNESS_NOTIFY_WEBHOOK:-}
       HARNESS_NOTIFY_HEADERS: ${HARNESS_NOTIFY_HEADERS:-}
