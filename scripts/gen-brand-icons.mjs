@@ -68,6 +68,9 @@ const DEV_ICONS = {
   vercel: 'vercelDark',
   mongodb: 'mongoDB',
   gitlab: 'gitLab',
+  atlassian: 'atlassian',
+  miro: 'miro',
+  canva: 'canva',
 };
 
 /** Connector kind -> simple-icons export, for brands developer-icons lacks. */
@@ -79,6 +82,33 @@ const SIMPLE_ICONS = {
   sentry: 'siSentry',
   asana: 'siAsana',
   airtable: 'siAirtable',
+  webflow: 'siWebflow',
+  dropbox: 'siDropbox',
+  zapier: 'siZapier',
+  intercom: 'siIntercom',
+  todoist: 'siTodoist',
+  // developer-icons has Brave, drawn with elements the extractor does not read.
+  'brave-search': 'siBrave',
+  gmail: 'siGmail',
+  'google-calendar': 'siGooglecalendar',
+  'google-drive': 'siGoogledrive',
+};
+
+/*
+ * Kinds that are the same brand as another kind: the hosted server that
+ * replaced a local package, and Figma's desktop app. One mark, looked up
+ * through here, so a rebrand is one line and not two.
+ *
+ * monday.com is in neither source, and keeps the drawn plug.
+ */
+const ALIASES = {
+  'linear-hosted': 'linear',
+  'notion-hosted': 'notion',
+  'supabase-hosted': 'supabase',
+  'sentry-hosted': 'sentry',
+  'stripe-hosted': 'stripe',
+  'airtable-hosted': 'airtable',
+  'figma-desktop': 'figma',
 };
 
 const BUNDLE = require.resolve('developer-icons/dist/main.js');
@@ -211,7 +241,7 @@ const body = entries
           ` },`,
       )
       .join('\n');
-    return `  ${e.kind}: {\n    viewBox: ${JSON.stringify(e.viewBox)},\n    paths: [\n${paths}\n    ],\n  },`;
+    return `  ${JSON.stringify(e.kind).replace(/^"([a-z]+)"$/, '$1')}: {\n    viewBox: ${JSON.stringify(e.viewBox)},\n    paths: [\n${paths}\n    ],\n  },`;
   })
   .join('\n');
 
@@ -253,9 +283,12 @@ export const BRAND_MARKS: Record<string, BrandMark> = {
 ${body}
 };
 
+/** Kinds drawn with another kind's mark: the same brand, a different server. */
+const ALIASES: Record<string, string> = ${JSON.stringify(ALIASES, null, 2).replace(/"([a-z]+)":/g, '$1:').replace(/"/g, "'")};
+
 /** The mark for a connector kind, or undefined when it has none. */
 export function brandMark(kind: string): BrandMark | undefined {
-  return BRAND_MARKS[kind];
+  return BRAND_MARKS[kind] ?? BRAND_MARKS[ALIASES[kind] ?? ''];
 }
 `;
 

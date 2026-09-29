@@ -1172,6 +1172,9 @@ export class Orchestrator {
       });
     }
 
+    // A hosted connector's sign-in is renewed here if it is close to expiry;
+    // one that cannot be renewed is skipped below with the reason, not fatal.
+    await this.connectors.refreshSignIns(bot.connectorIds);
     const { specs, skipped } = this.connectors.specsFor(bot.connectorIds, {
       ...(toolAllowlist?.length ? { toolAllowlist } : {}),
       /* Which bot is about to browse. A browser connector derives its profile

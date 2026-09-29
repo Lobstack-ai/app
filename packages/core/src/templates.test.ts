@@ -6,7 +6,7 @@ import {
   botTemplate,
   botTemplatesInGroup,
 } from './templates.js';
-import { SEED_SKILL_SLUGS } from './skill-templates.js';
+import { STARTER_SKILLS } from './skill-templates.js';
 import { composeSystemPrompt } from './prompt.js';
 
 /**
@@ -129,7 +129,8 @@ describe('a template’s starter skills', () => {
      * skills and a miss is skipped silently -- which is right for a workspace
      * that removed one, and would also silently swallow a typo here forever.
      */
-    const shipped = new Set(SEED_SKILL_SLUGS);
+    // Every starter, not only the seeded few: the library ships the rest.
+    const shipped = new Set(STARTER_SKILLS.map((s) => s.slug));
     for (const t of BOT_TEMPLATES) {
       for (const slug of t.skillSlugs) {
         expect(shipped.has(slug), `${t.id} wants "${slug}", which no starter skill provides`).toBe(
@@ -142,10 +143,12 @@ describe('a template’s starter skills', () => {
   it('gives the code templates the code skills, and leaves the rest alone', () => {
     expect(botTemplate('pr-review')?.skillSlugs).toContain('code-review');
     expect(botTemplate('changelog')?.skillSlugs).toContain('release-notes');
-    /* Not everything is a code job, and a skill bound to a bot that has no use
-       for it is billed on every turn of every run. */
-    expect(botTemplate('research')?.skillSlugs).toEqual([]);
-    expect(botTemplate('meeting-notes')?.skillSlugs).toEqual([]);
+    /* Since the library, the non-code jobs have skills of their own -- and a
+       job with no matching skill still gets none, because a skill bound to a
+       bot that has no use for it is billed on every turn of every run. */
+    expect(botTemplate('research')?.skillSlugs).toEqual(['research-brief']);
+    expect(botTemplate('meeting-notes')?.skillSlugs).toEqual(['meeting-notes-to-actions']);
+    expect(botTemplate('watchdog')?.skillSlugs).toEqual([]);
   });
 
   it('does not bind so many that a bot starts out expensive', () => {

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   SEED_SKILL_SLUGS,
+  SKILL_CATEGORIES,
   STARTER_SKILLS,
+  skillLibrary,
   starterSkill,
   type StarterSkill,
 } from './skill-templates.js';
@@ -129,5 +131,54 @@ describe('the starter skill catalogue', () => {
 
   it('answers with undefined for a slug it does not have', () => {
     expect(starterSkill('not-a-starter-skill')).toBeUndefined();
+  });
+
+  it('shelves every entry under a category the library has', () => {
+    // The category rides in the file's own frontmatter, so it survives an
+    // export. One outside the list would land on the wrong shelf.
+    for (const s of STARTER_SKILLS) {
+      expect(SKILL_CATEGORIES, s.slug).toContain(parsed(s).category);
+    }
+  });
+
+  it('seeds a handful, not the whole library', () => {
+    /*
+     * A new workspace gets the original four plus at most two more. Sixteen
+     * arriving unasked would make the Skills screen a catalogue to wade through
+     * before it is a list of your own; the rest are one click away.
+     */
+    expect(SEED_SKILL_SLUGS.length).toBeLessThanOrEqual(6);
+    expect(new Set(SEED_SKILL_SLUGS).size).toBe(SEED_SKILL_SLUGS.length);
+    for (const slug of ['commit-message', 'failing-build', 'code-review', 'release-notes']) {
+      expect(SEED_SKILL_SLUGS).toContain(slug);
+    }
+    expect(SEED_SKILL_SLUGS.length).toBeLessThan(STARTER_SKILLS.length);
+  });
+});
+
+describe('the skill library', () => {
+  it('lists every starter once, with the title and description installing would store', () => {
+    const lib = skillLibrary([]);
+    expect(lib.map((e) => e.slug).sort()).toEqual(STARTER_SKILLS.map((s) => s.slug).sort());
+    for (const e of lib) {
+      const p = parseSkillFile(starterSkill(e.slug)!.file, e.slug);
+      expect(e.title, e.slug).toBe(p.title);
+      expect(e.description, e.slug).toBe(p.description);
+      expect(e.installed, e.slug).toBe(false);
+    }
+  });
+
+  it('marks what the workspace already has, by slug', () => {
+    const lib = skillLibrary(['code-review', 'something-pasted']);
+    expect(lib.filter((e) => e.installed).map((e) => e.slug)).toEqual(['code-review']);
+  });
+
+  it('is ordered by shelf', () => {
+    const ranks = skillLibrary([]).map((e) => SKILL_CATEGORIES.indexOf(e.category));
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+    // Every shelf has something on it; an empty heading is a promise with nothing behind it.
+    for (const c of SKILL_CATEGORIES) {
+      expect(skillLibrary([]).some((e) => e.category === c), c).toBe(true);
+    }
   });
 });

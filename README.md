@@ -258,11 +258,35 @@ goes inert rather than pretending to offer a choice the daemon will ignore.
 A new workspace can think and write text. It cannot read a file, run a command
 or open a page until you connect something.
 
-Fifteen kinds ship. Thirteen name a service — **Files** (one folder you
-choose), **GitHub**, **GitLab**, **Postgres**, **MongoDB**, **Slack**,
-**Linear**, **Notion**, **Stripe**, **Supabase**, **Sentry**, **Airtable**, and
-a **Browser** — and two name none: any **MCP server over HTTP**, and any **MCP
-server you launch as a command**.
+Twenty-five kinds can be added. Twenty-three name a service or a thing on this
+computer, and two name none: any **MCP server over HTTP**, and any **MCP server
+you launch as a command**.
+
+- **Sign in with a button** — the vendor's own hosted MCP server, reached with
+  standard MCP sign-in (OAuth 2.1, dynamic client registration, PKCE; nothing
+  to paste): **Linear**, **Notion**, **Jira and Confluence**, **monday.com**,
+  **Todoist**, **Zapier** (Gmail, Calendar, Drive and the rest), **Miro**,
+  **Webflow**, **Supabase**, **Airtable**, **Sentry**, **Cloudflare**,
+  **Stripe** and **Intercom**.
+- **Paste a token** — **GitHub**, **GitLab**, **Slack**, **Postgres**,
+  **MongoDB** and **Brave Search**.
+- **On this computer** — **Files** (one folder you choose), a **Browser**, and
+  **Figma (desktop app)**.
+
+Seven more are listed as waiting on their vendor and cannot be added yet:
+Gmail, Google Calendar, Google Drive, Canva, Figma's hosted server, Vercel and
+Dropbox. Each says what is pending. Which vendors accept a sign-in from an app
+like this one was checked live, not read off a page: `docs/connector-probe.md`
+has the results and `scripts/probe-mcp-servers.mjs` re-runs them.
+
+The sign-in comes back to `http://127.0.0.1:<port>/oauth/mcp/callback` on the
+daemon. The tokens live in the vault beside the connector's other secrets, are
+renewed before a run when they are close to expiry, and never reach the
+database, a log line or an event. A connector whose sign-in the service stops
+accepting says "Sign in again" and is left out of runs until you do.
+
+`pnpm export-catalogs` prints the connector and skill catalogues as JSON; the
+website's library pages are generated from it.
 
 Google Drive is deliberately not among them. The entry was labelled "Gmail" and
 ran a server that reaches Drive, Calendar and Contacts, which is not a mistake

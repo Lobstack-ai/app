@@ -1,4 +1,4 @@
-import type { Connector, ConnectorCatalogEntry } from '@harness/core';
+import type { Connector, ConnectorAuth, ConnectorCatalogEntry } from '@harness/core';
 import { formatRelative } from './format.js';
 
 /**
@@ -64,7 +64,7 @@ const FIXES: Record<Exclude<NonNullable<Connector['checkOutcome']>, 'reachable'>
  * Only a check that reached the service turns this green now; a connector
  * that has never been checked says so, in the quiet tone.
  */
-export function readConnector(connector: Connector, now = Date.now()): ConnectorReading {
+export function readConnector(connector: Connector, now = Date.now(), auth?: ConnectorAuth): ConnectorReading {
   const message = connector.statusMessage?.trim() ?? '';
   const tested = connector.checkedAt
     ? `Last tested: ${formatRelative(connector.checkedAt, now)}`
@@ -75,7 +75,12 @@ export function readConnector(connector: Connector, now = Date.now()): Connector
       headline: HEADLINES[connector.checkOutcome],
       detail: message || HEADLINES[connector.checkOutcome],
       tone: connector.checkOutcome === 'reachable' ? 'ok' : 'bad',
-      fix: connector.checkOutcome === 'reachable' ? null : FIXES[connector.checkOutcome],
+      fix:
+        connector.checkOutcome === 'reachable'
+          ? null
+          : connector.checkOutcome === 'auth_failed' && auth === 'signin'
+            ? 'The service no longer accepts this sign-in. Sign in again under Settings below.'
+            : FIXES[connector.checkOutcome],
       tested,
     };
   }
@@ -141,4 +146,27 @@ export function toolLabel(name: string): string {
   if (words.length === 0) return name;
   const text = words.join(' ').replace(/\bpr\b/g, 'PR').replace(/\bsql\b/g, 'SQL').replace(/\bapi\b/g, 'API');
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * The entry to offer for a kind a template or an old row names.
+ *
+ * The local Linear, Notion, Supabase, Sentry, Stripe and Airtable packages were
+ * replaced by the vendors' hosted servers (`linear-hosted`, ...). They stay in
+ * the catalogue, marked `legacy`, so old rows open -- but a suggestion should
+ * point at what can be added today.
+ */
+export function offeredEntry(
+  catalog: readonly ConnectorCatalogEntry[],
+  kind: string,
+): ConnectorCatalogEntry | undefined {
+  const entry = catalog.find((e) => e.kind === kind);
+  if (!entry?.legacy) return entry;
+  return catalog.find((e) => e.kind === `${kind}-hosted`) ?? entry;
+}
+
+/** Does a connected kind count as this service? A hosted replacement counts for its legacy kind and back. */
+export function sameService(a: string, b: string): boolean {
+  const base = (k: string): string => k.replace(/-hosted$/, '');
+  return base(a) === base(b);
 }

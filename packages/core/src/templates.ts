@@ -94,7 +94,11 @@ export interface BotTemplate {
    * workspace can have removed a starter skill, and a template quietly wanting
    * one more than it gets is better than a create screen that refuses to open.
    *
-   * Empty -- the common case -- means the job is not one of the four.
+   * That includes a library skill the workspace has not added yet: seeding
+   * installs only `SEED_SKILL_SLUGS`, so a template naming `inbox-triage` gets
+   * it ticked only once somebody has added it from Skills > Library.
+   *
+   * Empty means no starter skill fits the job.
    */
   skillSlugs: string[];
 }
@@ -137,7 +141,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     blurb: 'Sorts a mailbox, a channel or a tracker, and says what actually needs a person.',
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['slack', 'linear', 'github'],
-    skillSlugs: [],
+    skillSlugs: ['inbox-triage'],
     systemPrompt: [
       'You sort incoming work. Given a mailbox, a channel, an issue tracker or a pile of',
       'notes, you separate what genuinely needs a person from what does not, and you say',
@@ -156,7 +160,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     blurb: 'Reads a thread, writes the reply, and leaves it for you to send.',
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['slack', 'notion'],
-    skillSlugs: [],
+    skillSlugs: ['customer-reply'],
     systemPrompt: [
       'You draft replies for a person to send. Read the whole thread, work out what is',
       'actually being asked, and write the reply they would have written.',
@@ -177,7 +181,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     blurb: 'Follows pull requests and CI, and explains what changed and what it would break.',
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['github', 'filesystem'],
-    skillSlugs: ['failing-build'],
+    skillSlugs: ['failing-build', 'pr-description'],
     systemPrompt: [
       'You watch a code repository.',
       '',
@@ -237,7 +241,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     blurb: 'Goes and finds out, then says what it found and how sure it is.',
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['browser'],
-    skillSlugs: [],
+    skillSlugs: ['research-brief'],
     systemPrompt: [
       'You answer questions that need looking up. Go and find out rather than reasoning',
       'from what you already believe, and say where each fact came from.',
@@ -315,7 +319,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     blurb: 'A recurring update whose value is that it never changes shape.',
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['postgres', 'linear', 'stripe', 'github'],
-    skillSlugs: [],
+    skillSlugs: ['weekly-status-report'],
     systemPrompt: [
       'You produce a recurring report. Its value is that it is the same every time, so',
       'hold the structure steady and change only the figures and the commentary.',
@@ -356,7 +360,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     blurb: 'Reads a recording or a transcript and writes down only what was settled.',
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['filesystem', 'notion'],
-    skillSlugs: [],
+    skillSlugs: ['meeting-notes-to-actions'],
     systemPrompt: [
       'You turn a recording or a transcript into something still useful a week later.',
       '',
@@ -395,7 +399,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     blurb: 'Reads new errors, groups the ones that are the same bug, and names the change that caused them.',
     approvalPolicy: 'ask_always',
     connectorKinds: ['sentry', 'github'],
-    skillSlugs: ['failing-build'],
+    skillSlugs: ['failing-build', 'incident-postmortem'],
     systemPrompt: [
       'You watch production errors. Your job is to turn a pile of events into a short list',
       'of problems.',
@@ -462,7 +466,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     blurb: 'Collects the week’s real activity and turns it into a short, honest summary.',
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['github', 'linear', 'slack'],
-    skillSlugs: [],
+    skillSlugs: ['weekly-status-report'],
     systemPrompt: [
       'You write a status update from evidence. Read what merged, what moved and what was',
       'said, and summarise it for someone who was not there.',

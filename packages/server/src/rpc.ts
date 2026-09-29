@@ -22,6 +22,7 @@ import {
   type WorkspaceSwitch,
   parseSkillFile,
   renderSkillFile,
+  skillLibrary,
   slugify,
   avatarProblem,
   firstHeading,
@@ -31,8 +32,9 @@ import {
   type Run,
   parseMarkdown,
   logoProblem,
-  isOAuthProvider,
+  relayProviderFor,
   type Connector,
+  type ConnectorCatalogEntry,
   type EventPayloads,
   type OAuthProvider,
   type RelayToken,
@@ -53,9 +55,11 @@ import { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';
 import type { ConnectorManager } from './connectors/manager.js';
 import { git, probeRemote, type RepoManager } from './git.js';
 import { RelaySignIn, fieldsForToken, ghCliToken, openBrowserSignIn, relayOrigin } from './connectors/signIn.js';
+import { MCP_OAUTH_KEY, readStoredOAuth, writeStoredOAuth, type McpSignIn, type StoredOAuth } from './connectors/mcpAuth.js';
 import { ChangesError, commitAll, openPullRequest, pushBranch, readChanges, type ChangesDeps } from './changes.js';
 import { documentSlug, docxLogo, markdownToDocx } from './docx.js';
 import type { Dispatcher } from './dispatch.js';
+import { installStarterSkill } from './seed.js';
 import { resolveMentions } from './dispatch.js';
 import type { Orchestrator } from './orchestrator.js';
 import { assertValidCron, distilRoutine, grantedToolNames, nextRunAt, type Scheduler } from './routines.js';
@@ -125,6 +129,12 @@ export interface RpcDeps {
   repos: RepoManager;
   /** One-click sign-in. Injected by tests; otherwise one per daemon, on the product's relay. */
   signIn?: RelaySignIn;
+  /**
+   * Standard MCP sign-in for hosted connectors. Made by main.ts, which knows
+   * the port the callback comes back to; absent (a test that does not need
+   * it) means the button answers that sign-in is not available.
+   */
+  mcpSignIn?: McpSignIn;
   /** "Sign in with Lobstack" for the engine. Injected by tests; otherwise one per daemon. */
   engineSignIn?: DeviceSignIn;
   scheduler: Scheduler;
@@ -647,45 +657,111 @@ export const handlers: HandlerMap = {
     return { providers: await relay.providers(), relay: relay.relay };
   },
 
-  'connector.signIn': (p, deps) => {
-    if (!isOAuthProvider(String(p.kind))) {
-      throw new ProtocolError(ErrorCodes.BAD_REQUEST, `One-click sign-in isn’t available for “${p.kind}”.`);
-    }
-    const kind = p.kind;
+  'connector.signIn': async (p, deps) => {
+    const kind = String(p.kind ?? '');
+    const entry = catalogEntry(kind);
+    if (!entry) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown connector "${kind}".`);
     if (p.connectorId) {
       const existing = deps.store.connectors.get(p.connectorId);
       if (!existing) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That connector has been removed.');
       if (existing.kind !== kind) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That connector is a different kind.');
     }
+
+    /*
+     * Which way in. A kind with a relay provider goes through the relay; a
+     * hosted server with an address goes straight to the service with
+     * standard MCP sign-in. Nothing else signs in.
+     */
+    const provider = relayProviderFor(kind);
     const relay = signInFor(deps);
-    if (!relay.relay) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'One-click sign-in isn’t available in this build.');
+    if (provider) {
+      if (!relay.relay) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'One-click sign-in isn’t available in this build.');
+      // A kind waiting on its vendor signs in only once the relay has an app for it.
+      if (entry.status === 'requested' && !(await relay.providers()).includes(provider)) {
+        throw new ProtocolError(ErrorCodes.BAD_REQUEST, entry.pendingNote ?? `${entry.label} isn’t available yet.`);
+      }
+      let claimId = '';
+      const started = relay.start(provider, async (outcome) => {
+        if (outcome.status !== 'ready') {
+          deps.bus.emit('connector.signInResult', {
+            claimId,
+            status: outcome.status === 'error' ? 'error' : 'expired',
+            message: outcome.status === 'error' ? outcome.message : 'The sign-in took too long and was abandoned. Try again.',
+          });
+          return;
+        }
+        try {
+          const connector = await applyToken(deps, kind, provider, p.connectorId, outcome.token);
+          deps.bus.emit('connector.signInResult', { claimId, status: 'done', connectorId: connector.id });
+        } catch (err) {
+          deps.bus.emit('connector.signInResult', {
+            claimId,
+            status: 'error',
+            message: err instanceof Error ? err.message : 'The token could not be saved.',
+          });
+        }
+      });
+      claimId = started.claimId;
+      return { ...started, mode: 'relay' as const };
+    }
+
+    if (entry.auth !== 'signin' || entry.transport !== 'http' || !entry.url) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, `One-click sign-in isn’t available for “${entry.label}”.`);
+    }
+    if (entry.status === 'requested') {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, entry.pendingNote ?? `${entry.label} isn’t available yet.`);
+    }
+    const mcp = deps.mcpSignIn;
+    if (!mcp) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Sign-in isn’t available in this build.');
+
+    // Settings for a NEW connector are checked before a browser opens, not after
+    // somebody has clicked through a consent screen.
+    const newConfig = p.connectorId ? {} : publicConfig(entry, p.config ?? {});
+    if (!p.connectorId) {
+      for (const field of entry.fields) {
+        if (field.required && !field.secret && !newConfig[field.key]) {
+          throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${field.label} is required.`);
+        }
+      }
+    }
+    const current = p.connectorId ? deps.store.connectors.get(p.connectorId) : undefined;
+    const previous = current?.credentialRef ? readStoredOAuth(deps.vault.get(current.credentialRef)) : null;
+
     let claimId = '';
-    const started = relay.start(kind, async (outcome) => {
-      if (outcome.status !== 'ready') {
-        deps.bus.emit('connector.signInResult', {
-          claimId,
-          status: outcome.status === 'error' ? 'error' : 'expired',
-          message: outcome.status === 'error' ? outcome.message : 'The sign-in took too long and was abandoned. Try again.',
-        });
-        return;
-      }
-      try {
-        const connector = await applyToken(deps, kind, p.connectorId, outcome.token);
-        deps.bus.emit('connector.signInResult', { claimId, status: 'done', connectorId: connector.id });
-      } catch (err) {
-        deps.bus.emit('connector.signInResult', {
-          claimId,
-          status: 'error',
-          message: err instanceof Error ? err.message : 'The token could not be saved.',
-        });
-      }
-    });
+    let started: { claimId: string; url: string; expiresAt: string };
+    try {
+      started = await mcp.start({ serverUrl: entry.url, label: entry.label, previous }, async (outcome) => {
+        if (outcome.status !== 'ready') {
+          const message =
+            outcome.status === 'error' ? outcome.message : 'The sign-in took too long and was abandoned. Try again.';
+          deps.bus.emit('connector.signInResult', {
+            claimId,
+            status: outcome.status === 'error' ? 'error' : 'expired',
+            message,
+          });
+          return { ok: false, message };
+        }
+        try {
+          const connector = saveMcpSignIn(deps, entry.kind, p.connectorId, newConfig, outcome.oauth);
+          deps.bus.emit('connector.signInResult', { claimId, status: 'done', connectorId: connector.id });
+          return { ok: true };
+        } catch (err) {
+          const message = err instanceof Error ? err.message : 'The sign-in could not be saved.';
+          deps.bus.emit('connector.signInResult', { claimId, status: 'error', message });
+          return { ok: false, message };
+        }
+      });
+    } catch (err) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, err instanceof Error ? err.message : String(err));
+    }
     claimId = started.claimId;
-    return started;
+    return { ...started, code: '', mode: 'mcp' as const };
   },
 
   'connector.signInCancel': (p, deps) => {
-    signInFor(deps).cancel(String(p.claimId ?? ''));
+    const claimId = String(p.claimId ?? '');
+    signInFor(deps).cancel(claimId);
+    deps.mcpSignIn?.cancel(claimId);
     return { ok: true };
   },
 
@@ -697,7 +773,7 @@ export const handlers: HandlerMap = {
     }
     const gh = await ghCliToken();
     if (!gh.ok) throw new ProtocolError(ErrorCodes.BAD_REQUEST, gh.message);
-    return applyToken(deps, 'github', p.connectorId, { access_token: gh.token });
+    return applyToken(deps, 'github', 'github', p.connectorId, { access_token: gh.token });
   },
 
   'connector.browserSignIn': (p, deps) => {
@@ -730,48 +806,7 @@ export const handlers: HandlerMap = {
     return { ok: true };
   },
 
-  'connector.add': (p, deps) => {
-    const entry = catalogEntry(p.kind);
-    if (!entry) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown connector "${p.kind}".`);
-
-    // Trust the catalog, not the client, about which fields are secret. The
-    // client proposes the split; we re-derive it, so a mislabelled field cannot
-    // put a token in the database.
-    const secretKeys = new Set(entry.fields.filter((f) => f.secret).map((f) => f.key));
-    const config: Record<string, unknown> = {};
-    const secrets: Record<string, string> = {};
-    for (const [key, value] of Object.entries({ ...p.config, ...(p.secrets ?? {}) })) {
-      if (secretKeys.has(key)) secrets[key] = String(value ?? '');
-      else config[key] = value;
-    }
-
-    for (const field of entry.fields) {
-      if (!field.required) continue;
-      const present = field.secret ? Boolean(secrets[field.key]) : Boolean(config[field.key]);
-      if (!present) {
-        throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${field.label} is required.`);
-      }
-    }
-
-    const credentialRef = Object.keys(secrets).length > 0 ? newId('con') : null;
-    if (credentialRef) deps.vault.put(credentialRef, secrets);
-
-    const connector = deps.store.connectors.create({
-      kind: p.kind,
-      label: uniqueConnectorLabel(deps, p.label?.trim() || entry.label),
-      transport: entry.transport,
-      config,
-      credentialRef,
-    });
-
-    const test = deps.connectors.test(connector.id);
-    const settled = deps.store.connectors.require(connector.id);
-    deps.bus.emit('connector.updated', { connector: settled });
-    if (!test.ok) {
-      deps.bus.emit('notice', { level: 'warn', message: `${settled.label}: ${test.message}` });
-    }
-    return settled;
-  },
+  'connector.add': (p, deps) => addConnector(deps, p),
 
   'connector.update': (p, deps) => {
     const current = deps.store.connectors.get(p.connectorId);
@@ -1431,6 +1466,34 @@ export const handlers: HandlerMap = {
     const skill = distilSkill(deps.store, p.threadId, name);
     deps.bus.emit('skill.updated', { skill });
     return skill;
+  },
+
+  /**
+   * The starter skills, marked against this workspace by slug.
+   *
+   * Seeding installs a few, once, so without this a workspace created before a
+   * release never sees the skills that release added.
+   */
+  'skill.library': (_p, deps) => skillLibrary(deps.store.skills.list().map((s) => s.slug)),
+
+  /**
+   * Install one from the library, through the seeder's own path.
+   *
+   * Idempotent: a slug already here is handed back untouched and nothing is
+   * announced, since nothing changed. An unknown slug is refused by name rather
+   * than turned into an empty skill.
+   */
+  'skill.addFromLibrary': (p, deps) => {
+    const slug = String(p.slug ?? '').trim();
+    const result = slug ? installStarterSkill(deps.store, slug) : undefined;
+    if (!result) {
+      throw new ProtocolError(
+        ErrorCodes.NOT_FOUND,
+        slug ? `There is no skill called "${slug}" in the library.` : 'Say which skill to add.',
+      );
+    }
+    if (result.added) deps.bus.emit('skill.updated', { skill: result.skill });
+    return result;
   },
 
   /* ---------------- triggers (M3) ---------------- */
@@ -2163,6 +2226,106 @@ async function settleEngineSignIn(
   }
 }
 
+/**
+ * Add a connector: the body of `connector.add`, reachable from the sign-in
+ * paths with two things a client must never be able to ask for.
+ *
+ * `extraSecrets` are vault values that are not form fields -- a sign-in
+ * record under `mcpOAuth` -- and go straight to the vault. `viaSignIn` lets a
+ * kind still waiting on its vendor be added, because the only way that
+ * happens is the relay having an app for it (checked by the caller).
+ */
+function addConnector(
+  deps: RpcDeps,
+  p: MethodParams['connector.add'],
+  opts: { extraSecrets?: Record<string, string>; viaSignIn?: boolean } = {},
+): Connector {
+  const entry = catalogEntry(p.kind);
+  if (!entry) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown connector "${p.kind}".`);
+  if (entry.status === 'requested' && !opts.viaSignIn) {
+    throw new ProtocolError(ErrorCodes.BAD_REQUEST, entry.pendingNote ?? `${entry.label} isn’t available yet.`);
+  }
+
+  // Trust the catalog, not the client, about which fields are secret. The
+  // client proposes the split; we re-derive it, so a mislabelled field cannot
+  // put a token in the database.
+  const secretKeys = new Set(entry.fields.filter((f) => f.secret).map((f) => f.key));
+  const config: Record<string, unknown> = {};
+  const secrets: Record<string, string> = {};
+  for (const [key, value] of Object.entries({ ...p.config, ...(p.secrets ?? {}) })) {
+    if (secretKeys.has(key)) secrets[key] = String(value ?? '');
+    else config[key] = value;
+  }
+
+  for (const field of entry.fields) {
+    if (!field.required) continue;
+    const present = field.secret ? Boolean(secrets[field.key]) : Boolean(config[field.key]);
+    if (!present) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${field.label} is required.`);
+    }
+  }
+
+  // A reserved vault key is never taken from a client: only the sign-in paths set it.
+  delete secrets[MCP_OAUTH_KEY];
+  delete config[MCP_OAUTH_KEY];
+  Object.assign(secrets, opts.extraSecrets ?? {});
+
+  const credentialRef = Object.keys(secrets).length > 0 ? newId('con') : null;
+  if (credentialRef) deps.vault.put(credentialRef, secrets);
+
+  const connector = deps.store.connectors.create({
+    kind: p.kind,
+    label: uniqueConnectorLabel(deps, p.label?.trim() || entry.label),
+    transport: entry.transport,
+    config,
+    credentialRef,
+  });
+
+  const test = deps.connectors.test(connector.id);
+  const settled = deps.store.connectors.require(connector.id);
+  deps.bus.emit('connector.updated', { connector: settled });
+  if (!test.ok) {
+    deps.bus.emit('notice', { level: 'warn', message: `${settled.label}: ${test.message}` });
+  }
+  return settled;
+}
+
+/** The non-secret fields a catalogue entry knows, from what a client sent. */
+function publicConfig(entry: ConnectorCatalogEntry, raw: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const field of entry.fields) {
+    if (field.secret) continue;
+    const v = raw[field.key];
+    if (v !== undefined && v !== null && v !== '') out[field.key] = v;
+  }
+  return out;
+}
+
+/**
+ * A finished standard MCP sign-in, saved: a new connector with the settings
+ * given at the start, or the existing one with its sign-in replaced. The
+ * record goes to the vault under the connector's own credential ref, beside
+ * any token it also has, so removing the connector removes it.
+ */
+function saveMcpSignIn(
+  deps: RpcDeps,
+  kind: string,
+  connectorId: Id | undefined,
+  config: Record<string, unknown>,
+  oauth: StoredOAuth,
+): Connector {
+  const record = writeStoredOAuth(oauth);
+  if (!connectorId) {
+    return addConnector(deps, { kind, config }, { extraSecrets: { [MCP_OAUTH_KEY]: record }, viaSignIn: true });
+  }
+  const current = deps.store.connectors.require(connectorId);
+  const ref = current.credentialRef ?? newId('con');
+  deps.vault.put(ref, { ...(current.credentialRef ? deps.vault.get(ref) : {}), [MCP_OAUTH_KEY]: record });
+  if (!current.credentialRef) deps.store.connectors.update(current.id, { credentialRef: ref });
+  // Through update, for the test it runs and the event it emits.
+  return handlers['connector.update']({ connectorId, config: {}, secrets: {} }, deps) as Connector;
+}
+
 /* One relay client per daemon: the pending claims outlive any one request. */
 let defaultSignIn: RelaySignIn | null = null;
 
@@ -2178,15 +2341,32 @@ function signInFor(deps: RpcDeps): RelaySignIn {
  * emit `connector.updated`. Updating keeps the settings a person already
  * chose -- only fields they had left empty are filled in.
  */
-async function applyToken(deps: RpcDeps, kind: OAuthProvider, connectorId: Id | undefined, token: RelayToken): Promise<Connector> {
-  const fields = await fieldsForToken(kind, token);
+async function applyToken(
+  deps: RpcDeps,
+  kind: string,
+  provider: OAuthProvider,
+  connectorId: Id | undefined,
+  token: RelayToken,
+): Promise<Connector> {
+  const fields = await fieldsForToken(provider, token);
+  // A sign-in record is not a form field: it goes to the vault by the reserved path.
+  const { [MCP_OAUTH_KEY]: record, ...secrets } = fields.secrets;
   if (connectorId) {
     const current = deps.store.connectors.require(connectorId);
+    if (record) {
+      const ref = current.credentialRef ?? newId('con');
+      deps.vault.put(ref, { ...(current.credentialRef ? deps.vault.get(ref) : {}), [MCP_OAUTH_KEY]: record });
+      if (!current.credentialRef) deps.store.connectors.update(current.id, { credentialRef: ref });
+    }
     const stored = storedConfig(current.configJson);
     const config = Object.fromEntries(Object.entries(fields.config).filter(([k]) => !stored[k]));
-    return handlers['connector.update']({ connectorId, config, secrets: fields.secrets }, deps) as Connector;
+    return handlers['connector.update']({ connectorId, config, secrets }, deps) as Connector;
   }
-  return handlers['connector.add']({ kind, config: fields.config, secrets: fields.secrets }, deps) as Connector;
+  return addConnector(
+    deps,
+    { kind, config: fields.config, secrets },
+    { ...(record ? { extraSecrets: { [MCP_OAUTH_KEY]: record } } : {}), viaSignIn: true },
+  );
 }
 
 function changesDeps(deps: RpcDeps): ChangesDeps {

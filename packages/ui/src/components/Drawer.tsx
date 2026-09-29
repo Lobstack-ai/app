@@ -36,7 +36,7 @@ import { BotSigil } from './Sigil.js';
 import { ReadinessList } from './Readiness.js';
 import { ConnectorTile } from './ConnectorIcon.js';
 import './drawer.css';
-import { BrowserSignIn, ConnectorSignIn, useSignInAvailable } from './ConnectorSignIn.js';
+import { BrowserSignIn, ConnectorSignIn, signsInDirectly, useSignInAvailable } from './ConnectorSignIn.js';
 import { Collapsible } from './Collapsible.js';
 
 
@@ -836,7 +836,7 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
   const [removing, setRemoving] = useState(false);
   const users = botsUsingConnector(state, connector.id);
   const entry = state.catalog.find((c) => c.kind === connector.kind);
-  const reading = readConnector(connector);
+  const reading = readConnector(connector, Date.now(), entry?.auth);
 
   /*
    * THE SETTINGS ARE EDITABLE NOW.
@@ -1058,6 +1058,19 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
   const incomplete = entry.fields.some((f) => f.required && !(values[f.key] ?? '').trim());
   const relayOffers = useSignInAvailable(entry.kind);
   const canSignIn = relayOffers === true || entry.kind === 'github';
+  /*
+   * A hosted server with standard sign-in. Its plain settings (a Supabase
+   * project ref) are needed BEFORE the button, so they stay open above it;
+   * only a pasted token -- the alternative to signing in -- is folded.
+   */
+  const direct = signsInDirectly(entry);
+  const settingsFields = direct ? entry.fields.filter((f) => !f.secret) : [];
+  const tokenFields = direct ? entry.fields.filter((f) => f.secret) : entry.fields;
+  const settingsMissing = settingsFields.find((f) => f.required && !(values[f.key] ?? '').trim());
+  const signInConfig = Object.fromEntries(
+    settingsFields.map((f) => [f.key, (values[f.key] ?? '').trim()]).filter(([, v]) => v),
+  );
+  const tokenTyped = tokenFields.some((f) => f.secret && (values[f.key] ?? '').trim());
 
   /** A deep test, as a pasted token gets: the one question anyone has is "does it work". */
   const verify = async (connector: Connector): Promise<void> => {
@@ -1189,13 +1202,36 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
         <ToolsBlock tools={null} samples={entry.sampleTools} checked={false} />
       </Section>
 
-      {canSignIn ? (
-        <Section title="Connect">
-          <ConnectorSignIn kind={entry.kind} onDone={signedIn} />
+      {entry.status === 'requested' ? (
+        <Section title="Not available yet">
+          <p className="hint hint--strong">{entry.pendingNote ?? `${entry.label} can’t be added yet.`}</p>
         </Section>
       ) : null}
 
-      {(() => {
+      {settingsFields.length > 0 ? (
+        <Section title="Settings">
+          <ConnectorFields
+            entry={{ ...entry, fields: settingsFields }}
+            values={values}
+            setValue={(key, value) => setValues((v) => ({ ...v, [key]: value }))}
+            touched={touched}
+            touch={(key) => setTouched((t) => ({ ...t, [key]: true }))}
+          />
+        </Section>
+      ) : null}
+
+      {canSignIn ? (
+        <Section title="Connect">
+          <ConnectorSignIn
+            kind={entry.kind}
+            onDone={signedIn}
+            {...(direct ? { config: signInConfig } : {})}
+            blocked={settingsMissing ? `Fill in ${settingsMissing.label} first.` : null}
+          />
+        </Section>
+      ) : null}
+
+      {entry.status === 'requested' || (direct && tokenFields.length === 0) ? null : (() => {
         const form = (
           <form
             onSubmit={(e) => {
@@ -1204,7 +1240,7 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
             }}
           >
             <ConnectorFields
-              entry={entry}
+              entry={direct ? { ...entry, fields: tokenFields } : entry}
               values={values}
               setValue={(key, value) => setValues((v) => ({ ...v, [key]: value }))}
               touched={touched}
@@ -1228,7 +1264,7 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
       <footer className="drawer__foot">
         {/* With a sign-in button, "Add" appears once a token is being typed:
             a disabled primary under a folded form reads as the wrong way in. */}
-        {!canSignIn || Object.values(values).some((v) => v.trim()) ? (
+        {entry.status === 'requested' || (direct && !tokenTyped) ? null : !canSignIn || Object.values(values).some((v) => v.trim()) ? (
           <button
             type="button"
             className="btn btn--primary btn--tall"

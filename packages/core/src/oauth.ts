@@ -19,11 +19,43 @@
  * each side pins the same vector.
  */
 
-export const OAUTH_PROVIDERS = ['github', 'slack', 'notion', 'linear'] as const;
+export const OAUTH_PROVIDERS = ['github', 'slack', 'notion', 'linear', 'google', 'canva'] as const;
 export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
 
 export function isOAuthProvider(kind: string): kind is OAuthProvider {
   return (OAUTH_PROVIDERS as readonly string[]).includes(kind);
+}
+
+/*
+ * WHICH RELAY PROVIDER SIGNS A CONNECTOR KIND IN.
+ *
+ * These used to be the same word -- the provider `github` made a `github`
+ * connector -- and for the first four they still are. Google broke the
+ * pattern: one Google sign-in, three MCP servers (Gmail, Calendar, Drive),
+ * each its own connector kind. And the kind `google` is taken, by the retired
+ * Drive recipe that exists only to explain itself to old rows.
+ *
+ * So the relay is asked by PROVIDER and the result is saved by KIND, and this
+ * table is the only place the two meet. Google and Canva are listed here and
+ * still invisible: a button appears only when the relay's
+ * `/api/oauth/providers` says it has an app for that provider.
+ */
+export const RELAY_PROVIDER_FOR_KIND: Readonly<Record<string, OAuthProvider>> = {
+  github: 'github',
+  slack: 'slack',
+  notion: 'notion',
+  linear: 'linear',
+  gmail: 'google',
+  'google-calendar': 'google',
+  'google-drive': 'google',
+  canva: 'canva',
+};
+
+/** The relay provider for a connector kind, or null when the relay has none. */
+export function relayProviderFor(kind: string): OAuthProvider | null {
+  return Object.prototype.hasOwnProperty.call(RELAY_PROVIDER_FOR_KIND, kind)
+    ? (RELAY_PROVIDER_FOR_KIND[kind] ?? null)
+    : null;
 }
 
 /* No 0/O, 1/I/L, 5/S, U: the code is read off one screen and compared with another. */

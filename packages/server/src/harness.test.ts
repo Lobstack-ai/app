@@ -6,7 +6,7 @@ import { createMockRuntime } from '@harness/runtime';
 import { read as readAttachment } from './attachments.js';
 import { openStore, type Store } from '@harness/store';
 import type { AgentRuntime, Approval, EventName, Id, Run, Skill } from '@harness/core';
-import { SEED_SKILL_SLUGS } from '@harness/core';
+import { SEED_SKILL_SLUGS, STARTER_SKILLS } from '@harness/core';
 import { EventBus } from './bus.js';
 import { ConnectorManager } from './connectors/manager.js';
 import { Dispatcher, resolveMentions } from './dispatch.js';
@@ -255,6 +255,64 @@ describe('the skills a fresh workspace starts with', () => {
     h.store.skills.remove(before[0]!);
     expect(seedIfEmpty(h.store, h.bus)).toBe(false);
     expect(h.store.skills.list()).toHaveLength(before.length - 1);
+  });
+});
+
+/*
+ * The library is how every starter that seeding did not install -- and every one
+ * a later release adds -- reaches a workspace that already exists.
+ */
+describe('the skill library', () => {
+  type Entry = { slug: string; installed: boolean; category: string; title: string };
+
+  it('lists every starter and marks the ones this workspace has', async () => {
+    const lib = await h.call<Entry[]>('skill.library');
+    expect(lib.map((e) => e.slug).sort()).toEqual(STARTER_SKILLS.map((s) => s.slug).sort());
+    const installed = lib.filter((e) => e.installed).map((e) => e.slug);
+    expect(installed.sort()).toEqual([...SEED_SKILL_SLUGS].sort());
+    for (const e of lib) expect(e.title, e.slug).not.toBe(e.slug);
+  });
+
+  it('adds one through the seeder path, announces it, and then lists it as installed', async () => {
+    const slug = STARTER_SKILLS.map((s) => s.slug).find((s) => !SEED_SKILL_SLUGS.includes(s))!;
+    const before = h.events.length;
+    const res = await h.call<{ skill: Skill; added: boolean }>('skill.addFromLibrary', { slug });
+    expect(res.added).toBe(true);
+    expect(res.skill.slug).toBe(slug);
+    expect(res.skill.source).toBe('starter');
+    expect(res.skill.body).toContain('## When to use this');
+    const announced = h.events
+      .slice(before)
+      .filter((e) => e.event === 'skill.updated')
+      .map((e) => (e.data as { skill: Skill }).skill.slug);
+    expect(announced).toEqual([slug]);
+
+    const lib = await h.call<Entry[]>('skill.library');
+    expect(lib.find((e) => e.slug === slug)?.installed).toBe(true);
+  });
+
+  it('is idempotent: a second add returns the same skill, keeps edits, and duplicates nothing', async () => {
+    const slug = 'decision-memo';
+    const first = await h.call<{ skill: Skill; added: boolean }>('skill.addFromLibrary', { slug });
+    await h.call('skill.update', { skillId: first.skill.id, description: 'edited by hand' });
+    const count = h.store.skills.list().length;
+    const before = h.events.length;
+
+    const again = await h.call<{ skill: Skill; added: boolean }>('skill.addFromLibrary', { slug });
+    expect(again.added).toBe(false);
+    expect(again.skill.id).toBe(first.skill.id);
+    expect(again.skill.description).toBe('edited by hand');
+    expect(h.store.skills.list()).toHaveLength(count);
+    expect(h.events.slice(before).filter((e) => e.event === 'skill.updated')).toEqual([]);
+  });
+
+  it('refuses a slug the library does not have', async () => {
+    const count = h.store.skills.list().length;
+    await expect(h.call('skill.addFromLibrary', { slug: 'not-a-real-skill' })).rejects.toThrow(
+      /no skill called "not-a-real-skill"/,
+    );
+    await expect(h.call('skill.addFromLibrary', { slug: '' })).rejects.toThrow();
+    expect(h.store.skills.list()).toHaveLength(count);
   });
 });
 

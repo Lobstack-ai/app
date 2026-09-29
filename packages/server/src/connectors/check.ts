@@ -226,7 +226,55 @@ const SERVICE_REQUESTS: Record<
     url: 'https://api.airtable.com/v0/meta/whoami',
     init: { headers: bearer(s.apiKey) },
   }),
+  /*
+   * Brave's server starts with any key at all and answers tools/list, so the
+   * handshake proves nothing -- the Notion lesson again. The lightest
+   * authenticated read Brave has is one search for one result. It counts
+   * against the plan's quota as a single query.
+   */
+  'brave-search': (_c, s) => ({
+    service: 'Brave Search',
+    url: 'https://api.search.brave.com/res/v1/web/search?q=lobstack&count=1',
+    init: { headers: { 'X-Subscription-Token': s.apiKey ?? '', Accept: 'application/json' } },
+    // Brave answers an unknown key with 422 SUBSCRIPTION_TOKEN_INVALID.
+    authStatuses: [401, 403, 422],
+  }),
 };
+
+/*
+ * HOSTED SERVERS PROVE THEIR OWN CREDENTIALS.
+ *
+ * A vendor's hosted MCP server refuses the MCP handshake itself without a
+ * valid bearer token -- every one of these answered an unauthenticated
+ * `initialize` with 401 when probed (docs/connector-probe.md). So for them the
+ * handshake in step 3 IS the credential check, and a separate "who am I"
+ * would be worse: a token minted by the MCP server's own authorization server
+ * is often not accepted by the vendor's REST API at all, and would read as a
+ * refusal of a token that works.
+ */
+export const HANDSHAKE_CHECKED_KINDS = [
+  'linear-hosted',
+  'notion-hosted',
+  'atlassian',
+  'monday',
+  'todoist',
+  'zapier',
+  'miro',
+  'webflow',
+  'supabase-hosted',
+  'airtable-hosted',
+  'sentry-hosted',
+  'cloudflare',
+  'stripe-hosted',
+  'intercom',
+  'gmail',
+  'google-calendar',
+  'google-drive',
+  'canva',
+  'figma',
+  'vercel',
+  'dropbox',
+];
 
 async function checkService(
   req: ServiceRequest,
@@ -353,6 +401,15 @@ async function runCheck(
       if (spec.transport === 'http' && looksLikeAuthFailure(why)) {
         return { outcome: 'auth_failed', message: `The server refused the credentials: ${why}`, tools: [] };
       }
+      if (kind === 'figma-desktop') {
+        return {
+          outcome: 'unreachable',
+          message:
+            'Figma’s desktop app is not answering on this computer. Open it, turn on its MCP server in ' +
+            'Preferences, then test again.',
+          tools: [],
+        };
+      }
       return {
         outcome: 'unreachable',
         message:
@@ -396,6 +453,13 @@ async function runCheck(
     const why = redact(err instanceof Error ? err.message : String(err));
     if (spec.transport === 'http' && looksLikeAuthFailure(why)) {
       return { outcome: 'auth_failed', message: `The server refused the credentials: ${why}`, tools: [] };
+    }
+    if (kind === 'figma-desktop') {
+      return {
+        outcome: 'unreachable',
+        message: 'Figma’s desktop app is not answering on this computer. Open it, turn on its MCP server in Preferences, then test again.',
+        tools: [],
+      };
     }
     return { outcome: 'unreachable', message: `Could not start it: ${why}`, tools: [] };
   } finally {

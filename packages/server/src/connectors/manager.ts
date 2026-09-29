@@ -14,6 +14,15 @@ import {
   installedServerPath,
 } from './browserEngine.js';
 import { linearAuthorization } from './signIn.js';
+import {
+  MCP_OAUTH_KEY,
+  bearer,
+  needsRefresh,
+  readStoredOAuth,
+  refreshStoredOAuth,
+  signInProblem,
+  writeStoredOAuth,
+} from './mcpAuth.js';
 
 /**
  * Turns a stored connector row plus its vaulted secrets into the MCP server
@@ -205,6 +214,59 @@ export function npxCommand(): string {
     if (existsSync(local)) return local;
   }
   return 'npx';
+}
+
+/**
+ * A vendor's hosted MCP server, reached over HTTPS with a bearer token.
+ *
+ * The token is the connector's standard MCP sign-in (mcpAuth.ts), or -- for
+ * the few services that also issue one -- a token pasted into `tokenKey`,
+ * which wins when present. The address is the catalogue entry's `url`, so the
+ * list a person reads and the server a bot reaches cannot disagree.
+ *
+ * It is a header and not an SDK auth hook on purpose: the Copilot engine takes
+ * an http server as a URL and headers and nothing else, and one spec has to
+ * work for both engines. Renewal therefore happens before the spec is built
+ * (`refreshSignIns`), not during a call.
+ *
+ * A row that is not signed in, or whose sign-in has lapsed, fails `validate`
+ * with a sentence saying to sign in again -- so a run starts without it and
+ * says why, rather than failing on a 401 halfway through.
+ */
+function hostedRecipe(
+  kind: string,
+  opts: { tokenKey?: string; query?: (config: Record<string, unknown>) => Record<string, string> } = {},
+): Recipe {
+  const entry = () => catalogEntry(kind);
+  const pasted = (s: Record<string, string>): string => (opts.tokenKey ? (s[opts.tokenKey] ?? '').trim() : '');
+  return {
+    validate: (_c, s) => {
+      const e = entry();
+      if (!e?.url) return `No address is known for "${kind}".`;
+      if (pasted(s)) return null;
+      return signInProblem(readStoredOAuth(s), e.label);
+    },
+    toSpec: (name, c, s) => {
+      const url = new URL(entry()?.url ?? '');
+      for (const [k, v] of Object.entries(opts.query?.(c) ?? {})) url.searchParams.set(k, v);
+      const token = pasted(s);
+      const oauth = token ? null : readStoredOAuth(s);
+      const authorization = token ? `Bearer ${token}` : oauth ? bearer(oauth) : '';
+      return {
+        name,
+        transport: 'http',
+        url: url.href,
+        headers: authorization ? { Authorization: authorization } : ({} as Record<string, string>),
+      };
+    },
+  };
+}
+
+/** A server on this computer that asks for nothing: Figma's desktop app. */
+function localHttpRecipe(kind: string): Recipe {
+  return {
+    toSpec: (name) => ({ name, transport: 'http', url: catalogEntry(kind)?.url ?? '', headers: {} }),
+  };
 }
 
 const RECIPES: Record<string, Recipe> = {
@@ -572,6 +634,64 @@ const RECIPES: Record<string, Recipe> = {
       };
     },
   },
+  /*
+   * The hosted servers. See `hostedRecipe` above and catalog.ts for how each
+   * was checked. Supabase keeps the two settings its local package had --
+   * one project, read-only unless you say otherwise -- as the query options
+   * its hosted server documents.
+   */
+  'linear-hosted': hostedRecipe('linear-hosted'),
+  'notion-hosted': hostedRecipe('notion-hosted'),
+  atlassian: hostedRecipe('atlassian'),
+  monday: hostedRecipe('monday'),
+  todoist: hostedRecipe('todoist'),
+  zapier: hostedRecipe('zapier'),
+  miro: hostedRecipe('miro'),
+  webflow: hostedRecipe('webflow'),
+  'supabase-hosted': {
+    validate: (c, s) => {
+      const ref = str(c.projectRef).trim();
+      if (!ref) return 'A project ref is required, so this connector reaches one project and not every project you own.';
+      if (!/^[a-z0-9]{16,24}$/i.test(ref)) return 'That does not look like a project ref — it is the id in your project URL.';
+      return hostedRecipe('supabase-hosted').validate!(c, s);
+    },
+    toSpec: hostedRecipe('supabase-hosted', {
+      query: (c) => ({
+        project_ref: str(c.projectRef).trim(),
+        ...(allowsWrites(c) ? {} : { read_only: 'true' }),
+      }),
+    }).toSpec,
+  },
+  'airtable-hosted': hostedRecipe('airtable-hosted', { tokenKey: 'token' }),
+  'sentry-hosted': hostedRecipe('sentry-hosted'),
+  cloudflare: hostedRecipe('cloudflare'),
+  'stripe-hosted': hostedRecipe('stripe-hosted', { tokenKey: 'token' }),
+  intercom: hostedRecipe('intercom'),
+  'figma-desktop': localHttpRecipe('figma-desktop'),
+  'brave-search': {
+    validate: (_c, s) => (s.apiKey ? null : 'An API key is required.'),
+    toSpec: (name, _c, s) => ({
+      name,
+      transport: 'stdio',
+      command: npxCommand(),
+      args: ['-y', '@brave/brave-search-mcp-server'],
+      // BRAVE_API_KEY, per the package's README; watched answering tools/list.
+      env: { BRAVE_API_KEY: s.apiKey ?? '' },
+    }),
+  },
+  /*
+   * Waiting on the vendor (catalog.ts says what for). `connector.add` refuses
+   * them while `status` is `requested`; the recipes are ready for the day it
+   * is not. The Google three and Canva are signed in through the relay, which
+   * stores the same kind of sign-in record a standard sign-in does.
+   */
+  gmail: hostedRecipe('gmail'),
+  'google-calendar': hostedRecipe('google-calendar'),
+  'google-drive': hostedRecipe('google-drive'),
+  canva: hostedRecipe('canva'),
+  figma: hostedRecipe('figma'),
+  vercel: hostedRecipe('vercel'),
+  dropbox: hostedRecipe('dropbox'),
   'http-mcp': {
     validate: (c) => (/^https?:\/\//.test(str(c.url)) ? null : 'A http(s) URL is required.'),
     toSpec: (name, c, s) => ({
@@ -664,6 +784,63 @@ export class ConnectorManager {
       specs.push(built.spec);
     }
     return { specs, skipped };
+  }
+
+  /** One renewal per connector at a time: two runs starting together share it. */
+  private readonly refreshing = new Map<Id, Promise<void>>();
+
+  /**
+   * Renew any standard MCP sign-in among these connectors that is expired or
+   * about to be, before their specs are built.
+   *
+   * `specsFor` is synchronous and reads the token straight out of the vault,
+   * so this runs first, on the run path and before a check. Two runs starting
+   * at once share one renewal: a refresh token is often single-use, and the
+   * second request with the same one would be refused and read as "signed
+   * out" when nothing was wrong.
+   *
+   * A refusal (the refresh token was revoked, the client was deleted) marks
+   * the connector as refusing its sign-in, with the sentence to sign in again,
+   * and `validate` then skips it. Anything else -- no network, a 500 -- keeps
+   * the tokens for next time; if the old token has lapsed meanwhile, the
+   * connector is skipped for this run with the reason.
+   */
+  async refreshSignIns(connectorIds: readonly Id[]): Promise<void> {
+    await Promise.all(connectorIds.map((id) => this.refreshOne(id)));
+  }
+
+  private refreshOne(id: Id): Promise<void> {
+    const inFlight = this.refreshing.get(id);
+    if (inFlight) return inFlight;
+    const job = this.refreshNow(id)
+      .catch(() => undefined)
+      .finally(() => this.refreshing.delete(id));
+    this.refreshing.set(id, job);
+    return job;
+  }
+
+  private async refreshNow(id: Id): Promise<void> {
+    const connector = this.store.connectors.get(id);
+    if (!connector?.credentialRef) return;
+    const ref = connector.credentialRef;
+    const secrets = this.vault.get(ref);
+    const oauth = readStoredOAuth(secrets);
+    if (!oauth || !needsRefresh(oauth)) return;
+
+    const result = await refreshStoredOAuth(oauth, this.checkDeps.fetch ? { fetch: this.checkDeps.fetch } : {});
+    // Signed in again while this was in flight: that sign-in wins.
+    const latest = this.vault.get(ref);
+    if (latest[MCP_OAUTH_KEY] !== secrets[MCP_OAUTH_KEY]) return;
+    this.vault.put(ref, { ...latest, [MCP_OAUTH_KEY]: writeStoredOAuth(result.oauth) });
+
+    if (!result.ok && result.permanent) {
+      const label = catalogEntry(connector.kind)?.label ?? connector.label;
+      this.store.connectors.recordCheck(id, {
+        status: 'error',
+        message: signInProblem(result.oauth, label) ?? `Sign in to ${label} again.`,
+        outcome: 'auth_failed',
+      });
+    }
   }
 
   /** The stored config and its vaulted secrets, or why they cannot be read. */
@@ -786,6 +963,8 @@ export class ConnectorManager {
     if (!RECIPES[connector.kind]) {
       return this.record(connectorId, 'misconfigured', `No recipe for connector kind "${connector.kind}".`, []);
     }
+    // A sign-in close to expiry is renewed first, so the check tests the token a run would get.
+    await this.refreshSignIns([connectorId]);
     const read = this.readRow(connector);
     if ('error' in read) return this.record(connectorId, 'misconfigured', read.error, []);
 

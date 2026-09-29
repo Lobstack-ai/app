@@ -83,6 +83,16 @@ export interface HttpServerOptions {
     | 'not_found'
     | 'bad_signature'
   >;
+  /**
+   * Where a browser comes back to after standard MCP sign-in, for
+   * `GET /oauth/mcp/callback?code=...&state=...`. Answers with the status and
+   * the small page to show. See connectors/mcpAuth.ts.
+   *
+   * On this server rather than a port of its own because this is the port
+   * that is already listening, on loopback, for as long as the app runs --
+   * and a redirect URI registered with a vendor has to stay the same.
+   */
+  mcpCallback?: (params: URLSearchParams) => Promise<{ status: number; html: string }>;
 }
 
 /**
@@ -300,6 +310,40 @@ export function createHttpServer(opts: HttpServerOptions): Server {  const uiRoo
         })
         .catch(() => {
           json(res, 400, { error: 'That request could not be read.' });
+        });
+      return;
+    }
+
+    /*
+     * The end of a standard MCP sign-in. Before the `uiRoot` bail for the same
+     * reason events are: an API-only daemon signs in too.
+     *
+     * The query carries a one-time code, so the page is `no-store` and sends
+     * no referrer, and it loads nothing: its CSP allows only its own inline
+     * style. The state in the query is checked by the handler (single use,
+     * ten minutes, started by this daemon); this route only carries it there.
+     */
+    if (url.pathname === '/oauth/mcp/callback') {
+      if (req.method !== 'GET') {
+        json(res, 405, { error: 'Method not allowed.' });
+        return;
+      }
+      if (!opts.mcpCallback) {
+        json(res, 404, { error: 'No sign-in is waiting here.' });
+        return;
+      }
+      void opts
+        .mcpCallback(url.searchParams)
+        .catch(() => ({ status: 500, html: '<!doctype html><title>Not connected</title><p>The sign-in could not be finished.</p>' }))
+        .then(({ status, html }) => {
+          res.writeHead(status, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Referrer-Policy': 'no-referrer',
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+          });
+          res.end(html);
         });
       return;
     }

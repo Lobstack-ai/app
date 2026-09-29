@@ -1,0 +1,524 @@
+import { randomBytes } from 'node:crypto';
+import {
+  auth,
+  discoverOAuthServerInfo,
+  refreshAuthorization,
+  type OAuthClientProvider,
+  type OAuthDiscoveryState,
+} from '@modelcontextprotocol/sdk/client/auth.js';
+import type {
+  OAuthClientInformationMixed,
+  OAuthClientMetadata,
+  OAuthTokens,
+} from '@modelcontextprotocol/sdk/shared/auth.js';
+import {
+  InvalidClientError,
+  InvalidGrantError,
+  OAuthError,
+  UnauthorizedClientError,
+} from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { redact, rememberSecretForRedaction } from '../vault.js';
+
+/*
+ * STANDARD MCP SIGN-IN.
+ *
+ * Most hosted MCP servers now protect themselves with OAuth 2.1 the way the
+ * MCP spec describes: a 401 names the server's protected-resource metadata,
+ * that names an authorization server, and the authorization server lets any
+ * client register itself (dynamic client registration) and sign a person in
+ * with PKCE. No client secret exists anywhere, which is what makes it safe for
+ * a desktop app -- unlike the relay flow in signIn.ts, which exists because
+ * GitHub, Slack and friends only issue tokens to a client that keeps a secret.
+ *
+ * The SDK does the protocol (`auth()`: discovery, registration, PKCE, the code
+ * exchange). This file does the three things it leaves to its caller:
+ *
+ *   - Where the state lives. During a sign-in, in memory, keyed by a random
+ *     `state` that is single-use and dies after ten minutes. After it, in the
+ *     vault, as one JSON value under the connector's own credential ref -- so
+ *     removing the connector removes its tokens with no second sweep.
+ *   - Where the browser comes back to: `http://127.0.0.1:<port>/oauth/mcp/callback`
+ *     on this daemon (httpServer.ts). A loopback redirect is what RFC 8252
+ *     prescribes for a native app, and it means the code never leaves this
+ *     machine.
+ *   - Keeping a token fresh. The runtime and the Copilot engine both take an
+ *     http server as a URL plus headers, so the token is handed over as a
+ *     plain `Authorization: Bearer` header, renewed before a run when it is
+ *     close to expiry (manager.ts, `refreshSignIns`).
+ *
+ * Tokens pass through `rememberSecretForRedaction` every time they are read or
+ * written, so a log line or an error that happens to contain one is scrubbed.
+ * Nothing here logs, and nothing here emits a token on the bus.
+ */
+
+/** The vault key a connector's sign-in lives under, beside its other secrets. */
+export const MCP_OAUTH_KEY = 'mcpOAuth';
+export const MCP_CALLBACK_PATH = '/oauth/mcp/callback';
+export const MCP_SIGNIN_TTL_MS = 10 * 60_000;
+/** Renew this long before expiry, so a token does not lapse halfway into a run's first call. */
+export const REFRESH_SKEW_MS = 2 * 60_000;
+
+/** What is kept for one signed-in connector. */
+export interface StoredOAuth {
+  v: 1;
+  /** `mcp`: standard sign-in, renewable here. `relay`: tokens from lobstack.ai, not renewable here. */
+  via: 'mcp' | 'relay';
+  /** The MCP server the tokens are for (without per-connector query options). */
+  serverUrl?: string;
+  /** The registered client, and the redirect it was registered with. */
+  client?: OAuthClientInformationMixed;
+  redirectUri?: string;
+  discovery?: OAuthDiscoveryState;
+  tokens: OAuthTokens;
+  /** Epoch ms, or null when the server did not say. */
+  expiresAt: number | null;
+  /** Set when a renewal was refused for good: the person has to sign in again. */
+  signedOut?: boolean;
+  /** Why the last renewal failed, for the connector's own message. */
+  refreshError?: string;
+}
+
+function remember(tokens: OAuthTokens | undefined): void {
+  if (!tokens) return;
+  if (tokens.access_token) rememberSecretForRedaction(tokens.access_token);
+  if (tokens.refresh_token) rememberSecretForRedaction(tokens.refresh_token);
+  if (tokens.id_token) rememberSecretForRedaction(tokens.id_token);
+}
+
+/** The stored sign-in in a connector's secrets, or null. Every read registers the tokens for redaction. */
+export function readStoredOAuth(secrets: Record<string, string>): StoredOAuth | null {
+  const raw = secrets[MCP_OAUTH_KEY];
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as StoredOAuth;
+    if (!parsed || parsed.v !== 1 || !parsed.tokens) return null;
+    remember(parsed.tokens);
+    if (parsed.client && 'client_secret' in parsed.client && parsed.client.client_secret) {
+      rememberSecretForRedaction(parsed.client.client_secret);
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredOAuth(oauth: StoredOAuth): string {
+  remember(oauth.tokens);
+  return JSON.stringify(oauth);
+}
+
+export function expiresAtFor(tokens: OAuthTokens, now: number): number | null {
+  return typeof tokens.expires_in === 'number' && tokens.expires_in > 0 ? now + tokens.expires_in * 1000 : null;
+}
+
+/**
+ * Why this sign-in cannot be used right now, in a sentence for the connector's
+ * row, or null when it can. Used by the recipes' `validate`, so a connector in
+ * this state is skipped with the sentence instead of failing a run.
+ */
+export function signInProblem(oauth: StoredOAuth | null, label: string, now = Date.now()): string | null {
+  if (!oauth || !oauth.tokens?.access_token) return `Not signed in to ${label} yet. Press Sign in.`;
+  if (oauth.signedOut) {
+    return `The sign-in to ${label} has ended${oauth.refreshError ? ` (${oauth.refreshError})` : ''}. Press Sign in again.`;
+  }
+  if (oauth.expiresAt !== null && now >= oauth.expiresAt) {
+    return oauth.refreshError
+      ? `The sign-in to ${label} expired and could not be renewed just now (${oauth.refreshError}). Try again, or press Sign in again.`
+      : `The sign-in to ${label} has expired. Press Sign in again.`;
+  }
+  return null;
+}
+
+/** Should this sign-in be renewed before use? Only a standard sign-in with a refresh token can be. */
+export function needsRefresh(oauth: StoredOAuth, now = Date.now()): boolean {
+  return (
+    oauth.via === 'mcp' &&
+    !oauth.signedOut &&
+    Boolean(oauth.tokens.refresh_token) &&
+    oauth.expiresAt !== null &&
+    now >= oauth.expiresAt - REFRESH_SKEW_MS
+  );
+}
+
+export function bearer(oauth: StoredOAuth): string {
+  return `Bearer ${oauth.tokens.access_token}`;
+}
+
+function describe(err: unknown): string {
+  const text = err instanceof Error ? err.message : String(err);
+  return redact(text).replace(/\s+/g, ' ').slice(0, 200);
+}
+
+/**
+ * Renew a standard sign-in with its refresh token.
+ *
+ * Straight to `refreshAuthorization`, not through `auth()`: when a refresh
+ * fails, `auth()` falls through to starting a NEW authorization, which here
+ * would mean opening a browser nobody asked for from inside a scheduled run.
+ * A refusal (`invalid_grant`, a revoked client) is permanent and the person
+ * has to sign in again; anything else -- a network blip, a 500 -- keeps the
+ * tokens and is tried again next time.
+ */
+export async function refreshStoredOAuth(
+  oauth: StoredOAuth,
+  opts: { fetch?: FetchLike; now?: () => number } = {},
+): Promise<{ ok: true; oauth: StoredOAuth } | { ok: false; permanent: boolean; message: string; oauth: StoredOAuth }> {
+  const now = opts.now ?? Date.now;
+  const refreshToken = oauth.tokens.refresh_token;
+  if (oauth.via !== 'mcp' || !refreshToken || !oauth.client || !oauth.serverUrl) {
+    const message = 'it cannot be renewed from this app';
+    return { ok: false, permanent: true, message, oauth: { ...oauth, signedOut: true, refreshError: message } };
+  }
+  try {
+    const discovery =
+      oauth.discovery?.authorizationServerUrl
+        ? oauth.discovery
+        : await discoverOAuthServerInfo(oauth.serverUrl, opts.fetch ? { fetchFn: opts.fetch } : {});
+    const resource = discovery.resourceMetadata?.resource ? new URL(discovery.resourceMetadata.resource) : undefined;
+    const tokens = await refreshAuthorization(discovery.authorizationServerUrl, {
+      ...(discovery.authorizationServerMetadata ? { metadata: discovery.authorizationServerMetadata } : {}),
+      clientInformation: oauth.client,
+      refreshToken,
+      ...(resource ? { resource } : {}),
+      ...(opts.fetch ? { fetchFn: opts.fetch } : {}),
+    });
+    remember(tokens);
+    const next: StoredOAuth = {
+      ...oauth,
+      discovery,
+      tokens,
+      expiresAt: expiresAtFor(tokens, now()),
+    };
+    delete next.refreshError;
+    delete next.signedOut;
+    return { ok: true, oauth: next };
+  } catch (err) {
+    const permanent =
+      err instanceof InvalidGrantError || err instanceof InvalidClientError || err instanceof UnauthorizedClientError;
+    const message = permanent
+      ? `${err instanceof OAuthError ? err.errorCode : 'refused'}: the service no longer accepts it`
+      : describe(err);
+    return {
+      ok: false,
+      permanent,
+      message,
+      oauth: { ...oauth, refreshError: message, ...(permanent ? { signedOut: true } : {}) },
+    };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Signing in                                                          */
+/* ------------------------------------------------------------------ */
+
+interface Session {
+  client?: OAuthClientInformationMixed;
+  tokens?: OAuthTokens;
+  verifier?: string;
+  discovery?: OAuthDiscoveryState;
+}
+
+/**
+ * The SDK's view of one sign-in in progress. Everything it saves lands in the
+ * in-memory session; only a finished sign-in is written anywhere durable.
+ */
+class SessionProvider implements OAuthClientProvider {
+  constructor(
+    private readonly session: Session,
+    private readonly redirect: string,
+    private readonly stateValue: string,
+    private readonly onRedirect: (url: URL) => void,
+  ) {}
+
+  get redirectUrl(): string {
+    return this.redirect;
+  }
+
+  get clientMetadata(): OAuthClientMetadata {
+    return {
+      client_name: 'Lobstack',
+      redirect_uris: [this.redirect],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    };
+  }
+
+  state(): string {
+    return this.stateValue;
+  }
+
+  clientInformation(): OAuthClientInformationMixed | undefined {
+    return this.session.client;
+  }
+
+  saveClientInformation(info: OAuthClientInformationMixed): void {
+    this.session.client = info;
+  }
+
+  tokens(): OAuthTokens | undefined {
+    return this.session.tokens;
+  }
+
+  saveTokens(tokens: OAuthTokens): void {
+    remember(tokens);
+    this.session.tokens = tokens;
+  }
+
+  redirectToAuthorization(url: URL): void {
+    this.onRedirect(url);
+  }
+
+  saveCodeVerifier(verifier: string): void {
+    this.session.verifier = verifier;
+  }
+
+  codeVerifier(): string {
+    if (!this.session.verifier) throw new Error('No sign-in in progress.');
+    return this.session.verifier;
+  }
+
+  saveDiscoveryState(state: OAuthDiscoveryState): void {
+    this.session.discovery = state;
+  }
+
+  discoveryState(): OAuthDiscoveryState | undefined {
+    return this.session.discovery;
+  }
+
+  invalidateCredentials(scope: 'all' | 'client' | 'tokens' | 'verifier' | 'discovery'): void {
+    if (scope === 'all' || scope === 'client') delete this.session.client;
+    if (scope === 'all' || scope === 'tokens') delete this.session.tokens;
+    if (scope === 'all' || scope === 'verifier') delete this.session.verifier;
+    if (scope === 'all' || scope === 'discovery') delete this.session.discovery;
+  }
+}
+
+export type McpSignInOutcome =
+  | { status: 'ready'; oauth: StoredOAuth }
+  | { status: 'error'; message: string }
+  | { status: 'expired' };
+
+/** What the callback page says. Plain text in, escaped on the way out. */
+export interface CallbackPage {
+  status: number;
+  title: string;
+  message: string;
+}
+
+interface Pending {
+  claimId: string;
+  state: string;
+  serverUrl: string;
+  label: string;
+  session: Session;
+  provider: SessionProvider;
+  expiresAt: number;
+  timer: ReturnType<typeof setTimeout> | null;
+  done: boolean;
+  onResult: (outcome: McpSignInOutcome) => Promise<{ ok: boolean; message?: string } | void> | void;
+}
+
+export interface McpSignInOptions {
+  /** Where the browser comes back to. A function, because the daemon's port is known only once it listens. */
+  redirectUri: string | (() => string);
+  fetch?: FetchLike;
+  now?: () => number;
+  ttlMs?: number;
+}
+
+/** Only an https page is opened in somebody's browser -- or plain http on this machine, for a local server. */
+function openable(url: URL): boolean {
+  if (url.protocol === 'https:') return true;
+  return url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]');
+}
+
+export class McpSignIn {
+  /** Keyed by `state`: the one thing the callback carries back. */
+  private readonly pending = new Map<string, Pending>();
+  private readonly now: () => number;
+
+  constructor(private readonly opts: McpSignInOptions) {
+    this.now = opts.now ?? Date.now;
+  }
+
+  get redirectUri(): string {
+    return typeof this.opts.redirectUri === 'function' ? this.opts.redirectUri() : this.opts.redirectUri;
+  }
+
+  /**
+   * Discover, register if needed, and build the authorization URL.
+   *
+   * `previous` is the connector's current sign-in, if it has one: its client
+   * registration is reused when it was made for this server and this
+   * redirect, so signing in again does not pile up registrations. Its tokens
+   * are NOT reused -- "sign in again" means a fresh consent.
+   */
+  async start(
+    input: { serverUrl: string; label: string; previous?: StoredOAuth | null },
+    onResult: Pending['onResult'],
+  ): Promise<{ claimId: string; url: string; expiresAt: string }> {
+    const redirect = this.redirectUri;
+    const state = randomBytes(32).toString('base64url');
+    const claimId = `mcp_${randomBytes(9).toString('base64url')}`;
+    const session: Session = {};
+    const prev = input.previous;
+    if (prev?.via === 'mcp' && prev.serverUrl === input.serverUrl && prev.redirectUri === redirect && prev.client) {
+      session.client = prev.client;
+      if (prev.discovery) session.discovery = prev.discovery;
+    }
+
+    let authorizationUrl: URL | null = null;
+    const provider = new SessionProvider(session, redirect, state, (url) => {
+      authorizationUrl = url;
+    });
+    try {
+      await auth(provider, { serverUrl: input.serverUrl, ...(this.opts.fetch ? { fetchFn: this.opts.fetch } : {}) });
+    } catch (err) {
+      throw new Error(`${input.label} did not offer a sign-in this app can use: ${describe(err)}`);
+    }
+    const url = authorizationUrl as URL | null;
+    if (!url) throw new Error(`${input.label} did not send a sign-in page.`);
+    if (!openable(url)) throw new Error(`${input.label} sent a sign-in page that is not https.`);
+
+    const entry: Pending = {
+      claimId,
+      state,
+      serverUrl: input.serverUrl,
+      label: input.label,
+      session,
+      provider,
+      expiresAt: this.now() + (this.opts.ttlMs ?? MCP_SIGNIN_TTL_MS),
+      timer: null,
+      done: false,
+      onResult,
+    };
+    entry.timer = setTimeout(() => {
+      if (this.pending.get(state) !== entry) return;
+      this.pending.delete(state);
+      void this.finish(entry, { status: 'expired' });
+    }, this.opts.ttlMs ?? MCP_SIGNIN_TTL_MS);
+    entry.timer.unref?.();
+    this.pending.set(state, entry);
+    return { claimId, url: url.href, expiresAt: new Date(entry.expiresAt).toISOString() };
+  }
+
+  /**
+   * The browser came back. Answers with the page to show it.
+   *
+   * The state is taken out of the table BEFORE anything else happens, so a
+   * second request with the same state -- a reload, a replay, a link somebody
+   * forwarded -- finds nothing, whatever the first one's outcome.
+   */
+  async callback(params: URLSearchParams): Promise<CallbackPage> {
+    const state = params.get('state') ?? '';
+    const entry = state ? this.pending.get(state) : undefined;
+    if (!entry) {
+      return {
+        status: 400,
+        title: 'This sign-in link is not active',
+        message: 'It has already been used, it expired, or it was not started from this app. Start again from Lobstack.',
+      };
+    }
+    this.pending.delete(state);
+    if (entry.timer) clearTimeout(entry.timer);
+
+    if (this.now() >= entry.expiresAt) {
+      await this.finish(entry, { status: 'expired' });
+      return { status: 400, title: 'This sign-in took too long', message: 'Start it again from Lobstack.' };
+    }
+
+    const denied = params.get('error');
+    if (denied) {
+      const why = (params.get('error_description') ?? denied).replace(/\s+/g, ' ').slice(0, 200);
+      await this.finish(entry, { status: 'error', message: `${entry.label} did not grant access (${why}).` });
+      return { status: 400, title: 'Not connected', message: `${entry.label} did not grant access. You can close this tab.` };
+    }
+    const code = params.get('code');
+    if (!code) {
+      await this.finish(entry, { status: 'error', message: `${entry.label} came back without a code.` });
+      return { status: 400, title: 'Not connected', message: 'The sign-in came back incomplete. Start it again from Lobstack.' };
+    }
+
+    try {
+      await auth(entry.provider, {
+        serverUrl: entry.serverUrl,
+        authorizationCode: code,
+        ...(this.opts.fetch ? { fetchFn: this.opts.fetch } : {}),
+      });
+    } catch (err) {
+      const message = `${entry.label} refused the sign-in: ${describe(err)}`;
+      await this.finish(entry, { status: 'error', message });
+      return { status: 400, title: 'Not connected', message };
+    }
+    const tokens = entry.session.tokens;
+    if (!tokens?.access_token) {
+      await this.finish(entry, { status: 'error', message: `${entry.label} sent no access token.` });
+      return { status: 400, title: 'Not connected', message: `${entry.label} sent no access token.` };
+    }
+    const oauth: StoredOAuth = {
+      v: 1,
+      via: 'mcp',
+      serverUrl: entry.serverUrl,
+      ...(entry.session.client ? { client: entry.session.client } : {}),
+      redirectUri: this.redirectUri,
+      ...(entry.session.discovery ? { discovery: entry.session.discovery } : {}),
+      tokens,
+      expiresAt: expiresAtFor(tokens, this.now()),
+    };
+    const saved = await this.finish(entry, { status: 'ready', oauth });
+    if (saved && saved.ok === false) {
+      return { status: 500, title: 'Not connected', message: saved.message ?? 'The sign-in could not be saved.' };
+    }
+    return { status: 200, title: `Connected to ${entry.label}`, message: 'Connected. You can close this tab.' };
+  }
+
+  cancel(claimId: string): boolean {
+    for (const [state, entry] of this.pending) {
+      if (entry.claimId !== claimId) continue;
+      this.pending.delete(state);
+      entry.done = true;
+      if (entry.timer) clearTimeout(entry.timer);
+      return true;
+    }
+    return false;
+  }
+
+  stopAll(): void {
+    for (const entry of [...this.pending.values()]) this.cancel(entry.claimId);
+  }
+
+  /** How many are waiting. For tests. */
+  get inFlight(): number {
+    return this.pending.size;
+  }
+
+  private async finish(entry: Pending, outcome: McpSignInOutcome): Promise<{ ok: boolean; message?: string } | void> {
+    if (entry.done) return;
+    entry.done = true;
+    try {
+      return (await entry.onResult(outcome)) ?? undefined;
+    } catch (err) {
+      return { ok: false, message: describe(err) };
+    }
+  }
+}
+
+/** The callback page. Tiny, self-contained, and escaped. */
+export function callbackHtml(page: CallbackPage): string {
+  const esc = (s: string): string =>
+    s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(page.title)} — Lobstack</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: #fafafa; color: #111; }
+  @media (prefers-color-scheme: dark) { body { background: #111; color: #eee; } }
+  main { max-width: 26rem; padding: 2rem 1.25rem; text-align: center; }
+  h1 { font-size: 1.25rem; margin: 0 0 .5rem; }
+  p { margin: 0; opacity: .75; }
+</style></head>
+<body><main><h1>${esc(page.title)}</h1><p>${esc(page.message)}</p></main></body></html>`;
+}

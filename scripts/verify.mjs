@@ -185,6 +185,34 @@ async function phase1() {
     'branding lives in exactly one file',
     existsSync(join(ROOT, 'product.config.json')),
   );
+
+  /*
+   * The catalogues the website is generated from. The site reads this output
+   * (lobstack's sync-app-catalogs), so a connector missing its shelf, its way
+   * in or its examples would reach the site as a hole rather than an error.
+   */
+  const exported = run('node', ['scripts/export-catalogs.mjs'], { timeout: 60_000 });
+  let catalogs = null;
+  try {
+    catalogs = exported.ok ? JSON.parse(exported.stdout) : null;
+  } catch {
+    catalogs = null;
+  }
+  const connectorsOk =
+    Array.isArray(catalogs?.connectors) &&
+    catalogs.connectors.length > 0 &&
+    catalogs.connectors.every(
+      (e) =>
+        e.kind && e.label && e.category && e.auth && e.status && e.examples?.length === 3 &&
+        (e.status !== 'requested' || e.pendingNote),
+    );
+  const skillsOk =
+    Array.isArray(catalogs?.skills) && catalogs.skills.length > 0 && catalogs.skills.every((s) => s.slug && s.title && s.body);
+  record(
+    'the app catalogues export for the website',
+    connectorsOk && skillsOk,
+    catalogs ? `${catalogs.connectors?.length ?? 0} connectors, ${catalogs.skills?.length ?? 0} skills` : 'no output',
+  );
 }
 
 async function phase2() {
@@ -203,6 +231,7 @@ async function phase2() {
   record('routines distil from a thread and fire on a schedule', has(/routine/i));
   record('a routine never inherits a refused tool', has(/refused tool/i));
   record('an unattended run refuses rather than guesses', has(/unattended|nobody is watching/i));
+  record('a hosted connector signs in with standard MCP sign-in and renews itself', has(/mcpAuth\.test/));
 }
 
 /**

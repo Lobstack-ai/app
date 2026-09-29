@@ -46,6 +46,7 @@ import type { AuthStatus, ModelDescriptor } from './runtime.js';
 import type { HomeOverview, LibraryEntry } from './library.js';
 import type { PullRequestResult, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
+import type { SkillLibraryEntry } from './skill-templates.js';
 
 /**
  * The shape of this wire protocol. Bump it when a client and a daemon of
@@ -391,8 +392,15 @@ export interface MethodParams {
    * Start a one-click sign-in. The result arrives later as
    * `connector.signInResult`. With `connectorId`, the token replaces that
    * connector's; without, a new connector is added.
+   *
+   * `kind` is the CONNECTOR kind. The daemon picks the way in from the
+   * catalogue: the lobstack.ai relay for a kind with a relay provider, or
+   * standard MCP sign-in (OAuth 2.1 with client registration and PKCE,
+   * straight to the service) for a hosted connector whose `auth` is
+   * `signin`. `config` carries the non-secret settings a new connector should
+   * be saved with (a Supabase project ref, say); secrets never ride here.
    */
-  'connector.signIn': { kind: OAuthProvider; connectorId?: Id };
+  'connector.signIn': { kind: string; connectorId?: Id; config?: Record<string, unknown> };
   'connector.signInCancel': { claimId: string };
   /** Use the GitHub CLI's login for a GitHub connector. */
   'connector.fromGhCli': { connectorId?: Id };
@@ -608,6 +616,18 @@ export interface MethodParams {
    * user to write afterwards; see the note on `distilSkill` for why.
    */
   'skill.saveFromThread': { threadId: Id; name: string };
+  /**
+   * The starter skills that ship with the app, marked against this workspace.
+   * Seeding installs only a few of them, and only once; this is how the rest --
+   * and every starter added in a later version -- reach a workspace.
+   */
+  'skill.library': Record<string, never>;
+  /**
+   * Install one starter by slug, through the same parser and store call the
+   * seeder uses. Idempotent: a slug already here comes back as it is, with
+   * `added: false`, and is not overwritten -- it may have been edited since.
+   */
+  'skill.addFromLibrary': { slug: string };
 
   'routine.list': Record<string, never>;
   /** Write a routine from scratch, without a source thread to distil. */
@@ -735,7 +755,12 @@ export interface MethodResults {
   'connector.list': Connector[];
   'connector.catalog': ConnectorCatalogEntry[];
   'connector.signInOptions': { providers: OAuthProvider[]; relay: string | null };
-  'connector.signIn': { claimId: string; url: string; code: string; expiresAt: string };
+  /**
+   * `mode` says which way in was taken. `code` is the relay's comparison code;
+   * standard MCP sign-in has none (the redirect comes straight back to this
+   * machine, so there is nothing for a person to compare) and sends ''.
+   */
+  'connector.signIn': { claimId: string; url: string; code: string; expiresAt: string; mode: 'relay' | 'mcp' };
   'connector.signInCancel': { ok: true };
   'connector.fromGhCli': Connector;
   'connector.browserSignIn': { ok: true };
@@ -815,6 +840,8 @@ export interface MethodResults {
   'skill.update': Skill;
   'skill.export': { filename: string; text: string };
   'skill.saveFromThread': Skill;
+  'skill.library': SkillLibraryEntry[];
+  'skill.addFromLibrary': { skill: Skill; added: boolean };
 
   'routine.list': Routine[];
   'routine.create': Routine;
@@ -895,7 +922,53 @@ export interface ConnectorCatalogEntry {
    * searches for the word "transport".
    */
   custom?: boolean;
+  /** Which shelf of the library it sits on. */
+  category: ConnectorCategory;
+  /**
+   * How a person connects it, in one word, for a library tile:
+   *
+   * - `signin`: a button that opens the service's own consent page. For a
+   *   hosted server that is standard MCP sign-in; for a few it is the relay.
+   * - `token`: paste a key or token the service issues.
+   * - `local`: something on this computer (a folder, a desktop app).
+   * - `none`: nothing to fill in beyond an address.
+   */
+  auth: ConnectorAuth;
+  /** Three short things you could ask a bot to do with it, true to its tools. */
+  examples: string[];
+  /**
+   * `requested` is listed so people can see it is coming, and cannot be
+   * added: something only the vendor can do is still outstanding, and
+   * `pendingNote` says what. Nothing is shown as working until it works.
+   */
+  status: 'available' | 'requested';
+  pendingNote?: string;
+  /** The hosted MCP endpoint, for an http connector with a fixed address. */
+  url?: string;
+  /** The npm package a stdio connector runs, for the record. */
+  package?: string;
+  /**
+   * Kept only so connectors added before a replacement arrived still open,
+   * edit and run. Never offered in the list: the hosted Linear, Notion,
+   * Supabase, Sentry, Stripe and Airtable replaced the local packages these
+   * describe.
+   */
+  legacy?: boolean;
 }
+
+export type ConnectorCategory = 'work' | 'code' | 'data' | 'design' | 'sales' | 'search' | 'other';
+export type ConnectorAuth = 'signin' | 'token' | 'local' | 'none';
+
+/** The shelf names, in the order the library shows them. */
+export const CONNECTOR_CATEGORIES: ReadonlyArray<{ id: ConnectorCategory; label: string }> = [
+  { id: 'work', label: 'Work & docs' },
+  { id: 'code', label: 'Code & deploy' },
+  { id: 'data', label: 'Data' },
+  { id: 'design', label: 'Design' },
+  { id: 'sales', label: 'Payments & sales' },
+  { id: 'search', label: 'Search & web' },
+  { id: 'other', label: 'Anything else' },
+];
 
 /* ------------------------------------------------------------------ */
 /* Events                                                              */

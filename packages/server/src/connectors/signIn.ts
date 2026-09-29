@@ -8,6 +8,7 @@ import {
   type RelayToken,
 } from '@harness/core';
 import { cleanEnv, run } from '../git.js';
+import { MCP_OAUTH_KEY, expiresAtFor, writeStoredOAuth } from './mcpAuth.js';
 
 /*
  * SIGNING IN TO A CONNECTOR FROM THE APP.
@@ -205,7 +206,30 @@ export async function fieldsForToken(
       return { config: {}, secrets: { apiKey: token.access_token } };
     case 'linear':
       return { config: {}, secrets: { apiKey: token.access_token } };
+    /*
+     * Google and Canva go to hosted MCP servers, not to a package reading an
+     * environment variable, so their token is stored the way a standard MCP
+     * sign-in is: one sign-in record under `mcpOAuth`, read by the same
+     * recipe (manager.ts `hostedRecipe`) that sends it as a bearer token.
+     * `via: 'relay'` because only the relay holds the client secret needed to
+     * renew it; when it lapses, the connector says to sign in again.
+     */
+    case 'google':
+    case 'canva':
+      return { config: {}, secrets: { [MCP_OAUTH_KEY]: relayOAuth(token) } };
   }
+}
+
+/** A relay token as a stored sign-in record. */
+export function relayOAuth(token: RelayToken, now = Date.now()): string {
+  const tokens = {
+    access_token: token.access_token,
+    token_type: 'Bearer',
+    ...(token.refresh_token ? { refresh_token: token.refresh_token } : {}),
+    ...(typeof token.expires_in === 'number' ? { expires_in: token.expires_in } : {}),
+    ...(token.scope ? { scope: token.scope } : {}),
+  };
+  return writeStoredOAuth({ v: 1, via: 'relay', tokens, expiresAt: expiresAtFor(tokens, now) });
 }
 
 /** Linear takes a personal key bare and an OAuth token as `Bearer`. */

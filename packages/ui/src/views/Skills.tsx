@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import type { Skill } from '@harness/core';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Skill, SkillLibraryEntry } from '@harness/core';
+import { SKILL_CATEGORIES, SKILL_CATEGORY_LABELS } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
-import { Plus, Spinner, Trash, Pencil, ArrowOut } from '../components/Icon.js';
+import { Check, Plus, Spinner, Trash, Pencil, ArrowOut } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import './views.css';
 
@@ -396,12 +397,115 @@ function AddSkill(): JSX.Element {
 }
 
 /* ------------------------------------------------------------------ */
+/* The library                                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The skills that ship with the app, on shelves.
+ *
+ * A new workspace is seeded with a few of these, once; this is where the rest
+ * live, and the only way a workspace made before a release gets the skills
+ * that release added. Whether each one is "Added" is read from the skills
+ * already on screen rather than from the daemon's flag, so removing one on the
+ * other tab puts its Add button back without a refetch.
+ */
+function SkillLibrary(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const [entries, setEntries] = useState<SkillLibraryEntry[] | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void actions.skillLibrary().then((list) => {
+      if (live) setEntries(list ?? []);
+    });
+    return () => {
+      live = false;
+    };
+  }, [actions]);
+
+  const have = useMemo(() => new Set(state.skills.map((s) => s.slug)), [state.skills]);
+
+  if (entries === null) return <p className="empty__note">Reading the library…</p>;
+
+  const add = (entry: SkillLibraryEntry): void => {
+    setAdding(entry.slug);
+    void actions.addSkillFromLibrary(entry.slug).then((skill) => {
+      setAdding(null);
+      if (skill) {
+        actions.store.toast('info', `${skill.title} added. Give it to a bot in that bot’s settings.`);
+      }
+    });
+  };
+
+  return <SkillShelves entries={entries} have={have} adding={adding} onAdd={add} />;
+}
+
+/** The shelves themselves, without the fetching -- so a test can render them. */
+export function SkillShelves({
+  entries,
+  have,
+  adding,
+  onAdd,
+}: {
+  entries: SkillLibraryEntry[];
+  have: ReadonlySet<string>;
+  adding: string | null;
+  onAdd: (entry: SkillLibraryEntry) => void;
+}): JSX.Element {
+  return (
+    <>
+      <p className="empty__note skills__lede">
+        {entries.length} procedures that ship with the app. Add one here, then give it to the bots
+        that do that kind of work.
+      </p>
+      {SKILL_CATEGORIES.map((category) => {
+        const shelf = entries.filter((e) => e.category === category);
+        if (shelf.length === 0) return null;
+        return (
+          <section key={category} className="block" aria-label={SKILL_CATEGORY_LABELS[category]}>
+            <h2 className="sect-title block__title">
+              {SKILL_CATEGORY_LABELS[category]}
+              <span className="block__count">{shelf.length}</span>
+            </h2>
+            <ul className="skill-shelf">
+              {shelf.map((entry) => {
+                const added = have.has(entry.slug);
+                const busy = adding === entry.slug;
+                return (
+                  <li key={entry.slug} className="skill-card">
+                    <span className="skill-card__title">{entry.title}</span>
+                    <span className="skill-card__desc">{entry.description}</span>
+                    <button
+                      type="button"
+                      className="btn btn--sm skill-card__add"
+                      disabled={added || busy}
+                      aria-label={added ? `${entry.title} added` : `Add ${entry.title}`}
+                      onClick={() => onAdd(entry)}
+                    >
+                      {busy ? <Spinner /> : added ? <Check /> : <Plus />}
+                      {added ? 'Added' : busy ? 'Adding…' : 'Add'}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* The view                                                            */
 /* ------------------------------------------------------------------ */
 
 export function Skills(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  const [tab, setTab] = useState<'installed' | 'library'>('installed');
 
   useEffect(() => {
     void actions.refreshSkills();
@@ -421,30 +525,68 @@ export function Skills(): JSX.Element {
       </header>
 
       <div className="page__body">
-        <section className="block">
-          <h2 className="sect-title block__title">Add a skill</h2>
-          <AddSkill />
-        </section>
+        <div className="segmented skills__tabs" role="radiogroup" aria-label="Show">
+          {(
+            [
+              ['installed', none ? 'Installed' : `Installed (${state.skills.length})`],
+              ['library', 'Library'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={tab === id}
+              className={`segmented__btn${tab === id ? ' is-on' : ''}`}
+              onClick={() => setTab(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
 
-        <section className="block">
-          <h2 className="sect-title block__title">{none ? 'Installed' : `Installed (${state.skills.length})`}</h2>
-          {none ? (
-            <div className="empty empty--tight">
-              <p className="empty__lead">No skills yet.</p>
-              <p className="empty__note">
-                Skills are how a bot learns a procedure you would otherwise explain every time.
-                Paste one above — the archive at lobstack.ai/skills hands you the file, and the
-                copy is the install.
-              </p>
-            </div>
-          ) : (
-            <ul className="conn-list">
-              {state.skills.map((skill) => (
-                <SkillRow key={skill.id} skill={skill} />
-              ))}
-            </ul>
-          )}
-        </section>
+        {tab === 'library' ? (
+          <SkillLibrary />
+        ) : (
+          <>
+            <section className="block">
+              <h2 className="sect-title block__title">Add a skill</h2>
+              <AddSkill />
+            </section>
+
+            <section className="block">
+              <h2 className="sect-title block__title">
+                {none ? 'Installed' : `Installed (${state.skills.length})`}
+              </h2>
+              {none ? (
+                <div className="empty empty--tight">
+                  <p className="empty__lead">No skills yet.</p>
+                  <p className="empty__note">
+                    Skills are how a bot learns a procedure you would otherwise explain every
+                    time. Paste one above, or add one that ships with the app.
+                  </p>
+                  <button type="button" className="btn btn--sm" onClick={() => setTab('library')}>
+                    Browse the library
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <ul className="conn-list">
+                    {state.skills.map((skill) => (
+                      <SkillRow key={skill.id} skill={skill} />
+                    ))}
+                  </ul>
+                  <p className="hint">
+                    More ship with the app.{' '}
+                    <button type="button" className="linkish" onClick={() => setTab('library')}>
+                      Browse the library
+                    </button>
+                  </p>
+                </>
+              )}
+            </section>
+          </>
+        )}
       </div>
     </div>
   );

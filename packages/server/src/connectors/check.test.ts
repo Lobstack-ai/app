@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { McpServerSpec } from '@harness/core';
 import { openStore } from '@harness/store';
 
-import { CREDENTIAL_CHECKED_KINDS, checkConnector, type CheckPool, type CheckDeps } from './check.js';
+import { CREDENTIAL_CHECKED_KINDS, HANDSHAKE_CHECKED_KINDS, checkConnector, type CheckPool, type CheckDeps } from './check.js';
 import { CONNECTOR_CATALOG } from './catalog.js';
 import { ConnectorManager } from './manager.js';
 import { memoryVault } from '../vault.js';
@@ -517,13 +517,42 @@ describe('ConnectorManager records what a check found, and when', () => {
 /*
  * A connector added to the catalogue with a secret field and no credential
  * check would go back to reporting "Connected" for a token nobody verified --
- * the exact bug this file exists for. The one exception is the generic URL
- * connector, whose credential is proven by its own handshake.
+ * the exact bug this file exists for. The exceptions prove the credential by
+ * their own handshake: the generic URL connector, and the vendors' hosted
+ * servers, each of which refuses an unauthenticated `initialize` with 401
+ * (docs/connector-probe.md).
  */
 it('every catalogued connector that takes a credential has a way to verify it', () => {
-  const withSecrets = CONNECTOR_CATALOG.filter((e) => e.fields.some((f) => f.secret)).map((e) => e.kind);
-  const unverified = withSecrets.filter(
-    (kind) => kind !== 'http-mcp' && !CREDENTIAL_CHECKED_KINDS.includes(kind),
+  const withCredential = CONNECTOR_CATALOG.filter((e) => e.fields.some((f) => f.secret) || e.auth === 'signin').map(
+    (e) => e.kind,
+  );
+  const unverified = withCredential.filter(
+    (kind) => kind !== 'http-mcp' && !CREDENTIAL_CHECKED_KINDS.includes(kind) && !HANDSHAKE_CHECKED_KINDS.includes(kind),
   );
   expect(unverified).toEqual([]);
+});
+
+it('only a hosted server over HTTPS is trusted to prove a credential by its handshake', () => {
+  for (const kind of HANDSHAKE_CHECKED_KINDS) {
+    const entry = CONNECTOR_CATALOG.find((e) => e.kind === kind);
+    expect(entry, kind).toBeDefined();
+    expect(entry?.transport, kind).toBe('http');
+    expect(entry?.url, kind).toMatch(/^https:\/\//);
+  }
+});
+
+describe('Brave Search', () => {
+  it('checks the key with one search, and reads 422 as a refused key', async () => {
+    const seen: string[] = [];
+    const result = await checkConnector('brave-search', {}, { apiKey: 'BSAnotreal' }, {
+      fetch: (async (url: string | URL, init?: RequestInit) => {
+        seen.push(`${String(url)} ${JSON.stringify(init?.headers)}`);
+        return new Response(JSON.stringify({ error: { code: 'SUBSCRIPTION_TOKEN_INVALID' } }), { status: 422 });
+      }) as typeof fetch,
+    });
+    expect(result.outcome).toBe('auth_failed');
+    expect(seen[0]).toContain('api.search.brave.com/res/v1/web/search');
+    expect(seen[0]).toContain('X-Subscription-Token');
+    expect(result.message).not.toContain('BSAnotreal');
+  });
 });

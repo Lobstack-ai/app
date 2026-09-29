@@ -29,6 +29,15 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['read_file', 'write_file', 'list_directory', 'search_files', 'move_file'],
+    category: 'other',
+    auth: 'local',
+    status: 'available',
+    package: '@modelcontextprotocol/server-filesystem',
+    examples: [
+      'Summarise every PDF in my Contracts folder',
+      'Find the file that mentions the Q3 budget',
+      'Move last month’s screenshots into an Archive folder',
+    ],
   },
   {
     kind: 'github',
@@ -66,6 +75,15 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['search_issues', 'get_issue', 'create_issue', 'list_pull_requests', 'get_file_contents'],
+    category: 'code',
+    auth: 'token',
+    status: 'available',
+    package: '@modelcontextprotocol/server-github',
+    examples: [
+      'List the open issues labelled bug',
+      'Summarise what pull request #42 changes',
+      'Find where we call the payments API in our repo',
+    ],
   },
   {
     kind: 'postgres',
@@ -83,6 +101,15 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['query', 'list_schemas', 'describe_table'],
+    category: 'data',
+    auth: 'token',
+    status: 'available',
+    package: '@modelcontextprotocol/server-postgres',
+    examples: [
+      'How many people signed up last week?',
+      'Describe the orders table',
+      'Find customers who have never placed an order',
+    ],
   },
   {
     kind: 'slack',
@@ -112,6 +139,15 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['list_channels', 'post_message', 'get_thread_replies', 'search_messages'],
+    category: 'work',
+    auth: 'token',
+    status: 'available',
+    package: '@modelcontextprotocol/server-slack',
+    examples: [
+      'Summarise #launch since Monday',
+      'Post the release notes in #general',
+      'Find the thread where we agreed on pricing',
+    ],
   },
   /*
    * GOOGLE DRIVE IS NOT HERE ANY MORE, AND THAT IS THE FIX.
@@ -156,6 +192,12 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['list_issues', 'create_issue', 'update_issue', 'list_projects'],
+    category: 'work',
+    auth: 'token',
+    status: 'available',
+    package: 'mcp-linear',
+    legacy: true,
+    examples: ['List my issues due this week', 'File a bug in the Web team', 'Move ENG-123 to In Progress'],
   },
   {
     kind: 'notion',
@@ -176,6 +218,12 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['search', 'get_page', 'update_page', 'query_database'],
+    category: 'work',
+    auth: 'token',
+    status: 'available',
+    package: '@notionhq/notion-mcp-server',
+    legacy: true,
+    examples: ['Find the onboarding doc and summarise it', 'Add a page with these notes', 'Query the roadmap database'],
   },
   {
     kind: 'stripe',
@@ -196,6 +244,12 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['list_customers', 'get_customer', 'list_subscriptions', 'list_invoices'],
+    category: 'sales',
+    auth: 'token',
+    status: 'available',
+    package: '@stripe/mcp',
+    legacy: true,
+    examples: ['List this month’s invoices', 'Find the customer with this email', 'Which subscriptions renew this week?'],
   },
   /*
    * The three below were added together, and each one was checked by running
@@ -246,6 +300,12 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['list_tables', 'execute_sql', 'get_logs', 'list_projects'],
+    category: 'data',
+    auth: 'token',
+    status: 'available',
+    package: '@supabase/mcp-server-supabase',
+    legacy: true,
+    examples: ['List the tables in this project', 'Count today’s new rows in profiles', 'Show the last hour of API errors'],
   },
   {
     kind: 'sentry',
@@ -272,6 +332,12 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['find_issues', 'get_issue_details', 'search_events', 'find_organizations'],
+    category: 'code',
+    auth: 'token',
+    status: 'available',
+    package: '@sentry/mcp-server',
+    legacy: true,
+    examples: ['What are the top unresolved issues?', 'Explain the stack trace in this issue', 'Find events for this user'],
   },
   /*
    * GitLab and MongoDB were added together, and both were run before they were
@@ -339,6 +405,15 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['search_repositories', 'get_merge_request', 'list_issues', 'get_file_contents'],
+    category: 'code',
+    auth: 'token',
+    status: 'available',
+    package: '@zereight/mcp-gitlab',
+    examples: [
+      'List the merge requests waiting on my review',
+      'Summarise the failing pipeline on main',
+      'Open an issue for this bug',
+    ],
   },
   {
     kind: 'mongodb',
@@ -370,6 +445,15 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['find', 'aggregate', 'list-collections', 'collection-schema'],
+    category: 'data',
+    auth: 'token',
+    status: 'available',
+    package: 'mongodb-mcp-server',
+    examples: [
+      'How many orders came in yesterday?',
+      'Show me the shape of the users collection',
+      'Explain why this query is slow',
+    ],
   },
   {
     kind: 'airtable',
@@ -390,6 +474,416 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['list_bases', 'list_tables', 'list_records', 'search_records'],
+    category: 'data',
+    auth: 'token',
+    status: 'available',
+    package: 'airtable-mcp-server',
+    legacy: true,
+    examples: ['List the records in the Leads table', 'Find the row for Acme', 'Which bases can you see?'],
+  },
+  /*
+   * HOSTED SERVERS, SIGNED IN TO WITH A BUTTON.
+   *
+   * Everything below with `auth: 'signin'` and a `url` is a vendor's own MCP
+   * server, reached over HTTPS and signed in to with standard MCP sign-in
+   * (OAuth 2.1, dynamic client registration, PKCE -- see mcpAuth.ts). None of
+   * them needs a token pasted, and none needs Node on the machine.
+   *
+   * Each one was checked live before it went in, and the check is in the repo:
+   * `scripts/probe-mcp-servers.mjs --register` registers a client exactly as
+   * the app does and follows the authorization URL to the vendor's login page.
+   * The results, and the vendors that refused, are in docs/connector-probe.md.
+   *
+   * The hosted Linear, Notion, Supabase, Sentry, Stripe and Airtable replace
+   * the local packages above, which stay (marked `legacy`) only so rows added
+   * before this still open and run. A new kind rather than a changed one,
+   * because a kind is also the server name every approval and every routine's
+   * tool allowlist was written against.
+   */
+  {
+    kind: 'linear-hosted',
+    label: 'Linear',
+    blurb: 'Issues, projects and cycles. Sign in with Linear; nothing to paste.',
+    transport: 'http',
+    url: 'https://mcp.linear.app/mcp',
+    fields: [],
+    sampleTools: ['list_issues', 'get_issue', 'create_issue', 'update_issue', 'list_projects'],
+    category: 'work',
+    auth: 'signin',
+    status: 'available',
+    examples: ['List my issues due this week', 'File a bug in the Web team from this report', 'Move ENG-123 to In Progress'],
+  },
+  {
+    kind: 'notion-hosted',
+    label: 'Notion',
+    blurb: 'Search, read and write pages and databases. Sign in with Notion and pick what it can see.',
+    transport: 'http',
+    url: 'https://mcp.notion.com/mcp',
+    fields: [],
+    sampleTools: ['notion-search', 'notion-fetch', 'notion-create-pages', 'notion-update-page'],
+    category: 'work',
+    auth: 'signin',
+    status: 'available',
+    examples: ['Find the onboarding doc and summarise it', 'Turn these meeting notes into a Notion page', 'Update the status on the roadmap page'],
+  },
+  {
+    kind: 'atlassian',
+    label: 'Jira and Confluence',
+    blurb: 'Atlassian’s own server: Jira issues and Confluence pages, as you, after you sign in.',
+    transport: 'http',
+    url: 'https://mcp.atlassian.com/v1/mcp',
+    fields: [],
+    sampleTools: ['searchJiraIssuesUsingJql', 'getJiraIssue', 'createJiraIssue', 'getConfluencePage', 'searchConfluenceUsingCql'],
+    category: 'work',
+    auth: 'signin',
+    status: 'available',
+    examples: ['List my open Jira issues in this sprint', 'Create a Jira ticket for this bug', 'Summarise the Confluence page on our release process'],
+  },
+  {
+    kind: 'monday',
+    label: 'monday.com',
+    blurb: 'Boards, items and updates on monday.com.',
+    transport: 'http',
+    url: 'https://mcp.monday.com/mcp',
+    fields: [],
+    sampleTools: ['get_board_schema', 'get_board_items_by_name', 'create_item', 'change_item_column_values', 'create_update'],
+    category: 'work',
+    auth: 'signin',
+    status: 'available',
+    examples: ['Add “Launch video” to the Marketing board', 'Mark the “Pricing page” item as Done', 'Post an update on this item with today’s progress'],
+  },
+  {
+    kind: 'todoist',
+    label: 'Todoist',
+    blurb: 'Your tasks and projects in Todoist, through Doist’s own server.',
+    transport: 'http',
+    url: 'https://ai.todoist.net/mcp',
+    fields: [],
+    sampleTools: ['find-tasks', 'find-tasks-by-date', 'add-tasks', 'complete-tasks', 'find-projects'],
+    category: 'work',
+    auth: 'signin',
+    status: 'available',
+    examples: ['What’s on my list for today?', 'Add “Send the invoice” for Friday', 'Complete every task tagged errands'],
+  },
+  {
+    kind: 'zapier',
+    label: 'Zapier',
+    blurb:
+      'Gmail, Google Calendar, Google Drive and thousands more apps, through the actions you switch on in ' +
+      'Zapier’s MCP settings. The quickest way to reach Google today.',
+    transport: 'http',
+    url: 'https://mcp.zapier.com/api/v1/connect',
+    fields: [],
+    // Zapier's tools are the actions you enable, so there is no fixed list.
+    sampleTools: [],
+    category: 'work',
+    auth: 'signin',
+    status: 'available',
+    examples: ['Draft a reply to Dana’s last email in Gmail', 'Put a call with Sam on my calendar tomorrow at 3pm', 'Save this summary as a doc in Google Drive'],
+  },
+  {
+    kind: 'miro',
+    label: 'Miro',
+    blurb: 'Read Miro boards and draw on them: diagrams, docs and tables from what you give it.',
+    transport: 'http',
+    url: 'https://mcp.miro.com/',
+    fields: [],
+    sampleTools: [],
+    category: 'design',
+    auth: 'signin',
+    status: 'available',
+    examples: ['Summarise the sticky notes on this board', 'Draw this process as a flowchart on a board', 'Turn this outline into a doc on the board'],
+  },
+  {
+    kind: 'webflow',
+    label: 'Webflow',
+    blurb: 'Sites, pages and CMS collections in Webflow.',
+    transport: 'http',
+    url: 'https://mcp.webflow.com/mcp',
+    fields: [],
+    sampleTools: ['data_sites_tool', 'data_pages_tool', 'data_cms_tool'],
+    category: 'design',
+    auth: 'signin',
+    status: 'available',
+    examples: ['List the posts in the Blog collection', 'Draft a new blog post in the CMS', 'Update the SEO title on the pricing page'],
+  },
+  {
+    kind: 'figma-desktop',
+    label: 'Figma (desktop app)',
+    blurb:
+      'The design you have selected in Figma, read by the server Figma’s own desktop app runs on this ' +
+      'computer. Figma must be open, with its MCP server turned on in Preferences. Nothing to sign in to.',
+    transport: 'http',
+    url: 'http://127.0.0.1:3845/mcp',
+    fields: [],
+    sampleTools: ['get_design_context', 'get_screenshot', 'get_metadata', 'get_variable_defs'],
+    category: 'design',
+    auth: 'local',
+    status: 'available',
+    examples: ['Build this selected frame as a React component', 'List the colour and spacing variables this design uses', 'Take a screenshot of the selection and describe it'],
+  },
+  {
+    kind: 'supabase-hosted',
+    label: 'Supabase',
+    blurb: 'Tables, SQL, migrations and logs for one project. Sign in with Supabase; read-only unless you allow changes.',
+    transport: 'http',
+    url: 'https://mcp.supabase.com/mcp',
+    fields: [
+      {
+        key: 'projectRef',
+        label: 'Project ref',
+        placeholder: 'abcdefghijklmnop',
+        secret: false,
+        required: true,
+        help:
+          'The twenty-character id in your project URL. Required: without it, one bot reaches every ' +
+          'project your account can see.',
+      },
+      {
+        key: 'writes',
+        label: 'Allow changes',
+        input: 'toggle',
+        secret: false,
+        required: false,
+        help: 'Off, a bot can only read. On, it can insert, update and run migrations.',
+      },
+    ],
+    sampleTools: ['list_tables', 'execute_sql', 'apply_migration', 'get_logs', 'get_advisors'],
+    category: 'data',
+    auth: 'signin',
+    status: 'available',
+    examples: ['List the tables in this project', 'How many rows were added to profiles today?', 'Show me the last hour of API errors'],
+  },
+  {
+    kind: 'airtable-hosted',
+    label: 'Airtable',
+    blurb: 'Bases, tables and records, through Airtable’s own server. Sign in, or paste a personal access token.',
+    transport: 'http',
+    url: 'https://mcp.airtable.com/mcp',
+    fields: [
+      {
+        key: 'token',
+        label: 'Personal access token (instead of signing in)',
+        placeholder: 'pat...',
+        secret: true,
+        required: false,
+        help:
+          'Only if you would rather not sign in. Grant it only the bases a bot should reach; when set it ' +
+          'is used instead of the sign-in.',
+        link: { url: 'https://airtable.com/create/tokens/new', label: 'Create an Airtable token' },
+      },
+    ],
+    sampleTools: ['search_bases', 'list_tables_for_base', 'list_records_for_table', 'search_records', 'create_records_for_table'],
+    category: 'data',
+    auth: 'signin',
+    status: 'available',
+    examples: ['List the records in the Leads table added this week', 'Find the row for Acme and summarise it', 'Add these three contacts to the CRM base'],
+  },
+  {
+    kind: 'sentry-hosted',
+    label: 'Sentry',
+    blurb: 'Issues, events and stack traces from your projects, through Sentry’s own server.',
+    transport: 'http',
+    url: 'https://mcp.sentry.dev/mcp',
+    fields: [],
+    sampleTools: ['find_issues', 'get_issue_details', 'search_events', 'find_organizations'],
+    category: 'code',
+    auth: 'signin',
+    status: 'available',
+    examples: ['What are the top unresolved issues this week?', 'Explain the stack trace in this issue', 'Which release started this error?'],
+  },
+  {
+    kind: 'cloudflare',
+    label: 'Cloudflare',
+    blurb: 'Your whole Cloudflare account — Workers, DNS, R2, D1 and the rest — through Cloudflare’s own server.',
+    transport: 'http',
+    url: 'https://mcp.cloudflare.com/mcp',
+    fields: [],
+    sampleTools: ['search', 'execute', 'docs'],
+    category: 'code',
+    auth: 'signin',
+    status: 'available',
+    examples: ['List my Workers and when each was last deployed', 'Show the DNS records for example.com', 'How do I bind a D1 database to a Worker?'],
+  },
+  {
+    kind: 'stripe-hosted',
+    label: 'Stripe',
+    blurb: 'Customers, payments, invoices and subscriptions, through Stripe’s own server. Sign in, or paste a restricted key.',
+    transport: 'http',
+    url: 'https://mcp.stripe.com',
+    fields: [
+      {
+        key: 'token',
+        label: 'Restricted API key (instead of signing in)',
+        placeholder: 'rk_live_...',
+        secret: true,
+        required: false,
+        help:
+          'Only if you would rather not sign in. A restricted key with read permissions is the safest way ' +
+          'to let a bot near payments; when set it is used instead of the sign-in.',
+        link: { url: 'https://dashboard.stripe.com/apikeys', label: 'Stripe API keys' },
+      },
+    ],
+    sampleTools: ['list_customers', 'list_invoices', 'list_subscriptions', 'retrieve_balance', 'create_payment_link'],
+    category: 'sales',
+    auth: 'signin',
+    status: 'available',
+    examples: ['List this month’s unpaid invoices', 'Find the customer with this email and their subscriptions', 'Create a payment link for the Pro plan'],
+  },
+  {
+    kind: 'intercom',
+    label: 'Intercom',
+    blurb: 'Conversations and contacts in your Intercom workspace, read-only.',
+    transport: 'http',
+    url: 'https://mcp.intercom.com/mcp',
+    fields: [],
+    sampleTools: ['search_conversations', 'get_conversation', 'search_contacts', 'get_contact'],
+    category: 'sales',
+    auth: 'signin',
+    status: 'available',
+    examples: ['Summarise today’s open conversations', 'Find every conversation with this customer', 'What plan is this contact’s company on?'],
+  },
+  {
+    kind: 'brave-search',
+    label: 'Brave Search',
+    blurb: 'Search the web, news, images and places, with Brave’s own index.',
+    transport: 'stdio',
+    package: '@brave/brave-search-mcp-server',
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'API key',
+        placeholder: 'BSA...',
+        secret: true,
+        required: true,
+        help: 'From the Brave Search API dashboard. The free plan is enough to start.',
+        link: { url: 'https://api-dashboard.search.brave.com/app/keys', label: 'Brave Search API keys' },
+      },
+    ],
+    sampleTools: ['brave_web_search', 'brave_news_search', 'brave_local_search', 'brave_image_search'],
+    category: 'search',
+    auth: 'token',
+    status: 'available',
+    examples: ['Search the web for this week’s news on our competitors', 'Find three coffee shops near the office', 'What are people saying about the new release?'],
+  },
+  /*
+   * WAITING ON THE VENDOR.
+   *
+   * Listed so nobody wonders whether they are coming, and refused by
+   * `connector.add` with the note below, because each needs something only
+   * the vendor (or Brandon, on the vendor's site) can do. Their recipes are
+   * written already: the day the note clears, `status` flips and that is the
+   * whole change.
+   *
+   * Gmail, Calendar, Drive and Canva sign in through the lobstack.ai relay
+   * (core/oauth.ts). Their Sign in button stays hidden until the relay says
+   * it has an app for them -- the same rule every relay provider follows.
+   */
+  {
+    kind: 'gmail',
+    label: 'Gmail',
+    blurb: 'Search, read, label and draft email, through Google’s own Gmail server.',
+    transport: 'http',
+    url: 'https://gmailmcp.googleapis.com/mcp/v1',
+    fields: [],
+    sampleTools: ['search_threads', 'get_thread', 'create_draft', 'list_labels', 'label_thread'],
+    category: 'work',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote:
+      'Google’s Workspace MCP servers are in developer preview and need Google to admit Lobstack. Until then, ' +
+      'Zapier reaches Gmail.',
+    examples: ['Summarise the unread email from this week', 'Draft a reply to Dana’s last message', 'Label everything from our accountant as Finance'],
+  },
+  {
+    kind: 'google-calendar',
+    label: 'Google Calendar',
+    blurb: 'Your calendars and events, through Google’s own Calendar server.',
+    transport: 'http',
+    url: 'https://calendarmcp.googleapis.com/mcp/v1',
+    fields: [],
+    sampleTools: ['list_events', 'search_events', 'suggest_time', 'create_event', 'update_event'],
+    category: 'work',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote:
+      'Google’s Workspace MCP servers are in developer preview and need Google to admit Lobstack. Until then, ' +
+      'Zapier reaches Google Calendar.',
+    examples: ['What’s on my calendar tomorrow?', 'Find a free hour with Sam next week', 'Move Friday’s standup to 10am'],
+  },
+  {
+    kind: 'google-drive',
+    label: 'Google Drive',
+    blurb: 'Search, read and create files in Drive, through Google’s own Drive server.',
+    transport: 'http',
+    url: 'https://drivemcp.googleapis.com/mcp/v1',
+    fields: [],
+    sampleTools: ['search_files', 'read_file_content', 'list_recent_files', 'create_file', 'get_file_metadata'],
+    category: 'work',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote:
+      'Google’s Workspace MCP servers are in developer preview and need Google to admit Lobstack. Until then, ' +
+      'Zapier reaches Google Drive.',
+    examples: ['Find the Q3 plan in Drive and summarise it', 'What did I edit this week?', 'Save these notes as a new doc'],
+  },
+  {
+    kind: 'canva',
+    label: 'Canva',
+    blurb: 'Search, create and export designs in Canva.',
+    transport: 'http',
+    url: 'https://mcp.canva.com/mcp',
+    fields: [],
+    sampleTools: [],
+    category: 'design',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote: 'Canva only lets registered apps sign in to its MCP server. Waiting on Canva to register Lobstack.',
+    examples: ['Find my presentation about the launch', 'Make an Instagram post from this announcement', 'Export this design as a PDF'],
+  },
+  {
+    kind: 'figma',
+    label: 'Figma',
+    blurb: 'Figma’s hosted server: any file you can open, without the desktop app.',
+    transport: 'http',
+    url: 'https://mcp.figma.com/mcp',
+    fields: [],
+    sampleTools: ['get_design_context', 'get_screenshot', 'get_metadata', 'get_variable_defs'],
+    category: 'design',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote:
+      'Figma’s hosted server accepts approved clients only, and refuses Lobstack’s registration today. ' +
+      'Figma (desktop app) works now.',
+    examples: ['Build this frame as a React component', 'List the variables this file uses', 'Describe the layout of this page'],
+  },
+  {
+    kind: 'vercel',
+    label: 'Vercel',
+    blurb: 'Projects, deployments and logs on Vercel, through Vercel’s own server.',
+    transport: 'http',
+    url: 'https://mcp.vercel.com',
+    fields: [],
+    sampleTools: ['list_projects', 'list_deployments', 'get_deployment', 'get_runtime_logs'],
+    category: 'code',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote: 'Vercel connects approved AI clients only. Waiting on Vercel to approve Lobstack.',
+    examples: ['Did the last deploy of the site succeed?', 'Show the errors from the last hour', 'List the preview deployments for this branch'],
+  },
+  {
+    kind: 'dropbox',
+    label: 'Dropbox',
+    blurb: 'Search and read the files in your Dropbox.',
+    transport: 'http',
+    url: 'https://mcp.dropbox.com/mcp',
+    fields: [],
+    sampleTools: [],
+    category: 'work',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote: 'Dropbox lets pre-registered partners sign in only. Waiting on Dropbox to register Lobstack.',
+    examples: ['Find the signed contract for Acme', 'Summarise the PDFs in the Research folder', 'What changed in Shared this week?'],
   },
   {
     kind: 'browser',
@@ -432,6 +926,14 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       'browser_screenshot',
       'browser_signin_required',
     ],
+    category: 'search',
+    auth: 'local',
+    status: 'available',
+    examples: [
+      'Check our dashboard and tell me yesterday’s numbers',
+      'Download this month’s invoice from the billing page',
+      'Read the latest post on our company intranet',
+    ],
   },
   {
     kind: 'http-mcp',
@@ -460,6 +962,14 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: [],
+    category: 'other',
+    auth: 'none',
+    status: 'available',
+    examples: [
+      'Connect a server your team runs',
+      'Use a hosted MCP server that is not listed here',
+      'Try a server you are building',
+    ],
   },
   {
     kind: 'stdio-mcp',
@@ -492,9 +1002,25 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: [],
+    category: 'other',
+    auth: 'local',
+    status: 'available',
+    examples: [
+      'Run any published MCP server by its command',
+      'Use a server that only runs on this computer',
+      'Try a server you are building',
+    ],
   },
 ];
 
 export function catalogEntry(kind: string): ConnectorCatalogEntry | undefined {
   return CONNECTOR_CATALOG.find((c) => c.kind === kind);
+}
+
+/**
+ * What the library offers: everything but the legacy kinds, which exist only
+ * so rows added before their replacement still open.
+ */
+export function offeredCatalog(): ConnectorCatalogEntry[] {
+  return CONNECTOR_CATALOG.filter((c) => !c.legacy);
 }

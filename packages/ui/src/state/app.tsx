@@ -1327,6 +1327,31 @@ export class Actions {
     }
   }
 
+  /** The starter skills that ship with the app. Null on failure, which is toasted. */
+  async skillLibrary(): Promise<MethodResults['skill.library'] | null> {
+    try {
+      return await this.transport.request('skill.library', {});
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  /**
+   * Add one starter from the library. Idempotent on the daemon, so a double
+   * click cannot install twice; the skill lands in the store either way.
+   */
+  async addSkillFromLibrary(slug: string): Promise<Skill | null> {
+    try {
+      const { skill } = await this.transport.request('skill.addFromLibrary', { slug });
+      this.store.handle('skill.updated', { skill });
+      return skill;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
   async removeSkill(skillId: Id): Promise<boolean> {
     try {
       await this.transport.request('skill.remove', { skillId });

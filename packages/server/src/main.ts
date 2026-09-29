@@ -12,6 +12,7 @@ import { readRuntimeFile } from './voice/runtime.js';
 import type { RpcDeps } from './rpc.js';
 import { startWsServer } from './wsServer.js';
 import { openFileVault } from './vault.js';
+import { MCP_CALLBACK_PATH, McpSignIn, callbackHtml } from './connectors/mcpAuth.js';
 import {
   gatewayClientId,
   isExistingInstall,
@@ -289,7 +290,18 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * workspace this call is about -- and not one line of the sixty-odd handlers
    * had to learn that there is more than one.
    */
+  /*
+   * Standard MCP sign-in comes back to this daemon's own HTTP port, on
+   * loopback. The port is read when a sign-in starts rather than now, because
+   * `--port=0` only has a number once the server is listening.
+   */
+  let listeningPort = (): number => config.port;
+  const mcpSignIn = new McpSignIn({
+    redirectUri: () => `http://127.0.0.1:${listeningPort()}${MCP_CALLBACK_PATH}`,
+  });
+
   const deps: RpcDeps = {
+    mcpSignIn,
     get store() {
       return workspaces.active().store;
     },
@@ -385,7 +397,15 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     // keeps its own allow-list beside its own file list — so neither can be
     // widened by a change to the other.
     readVoiceFile: (path) => readModelFile(path) ?? readRuntimeFile(path),
+    mcpCallback: async (params) => {
+      const page = await mcpSignIn.callback(params);
+      return { status: page.status, html: callbackHtml(page) };
+    },
   });
+  listeningPort = () => {
+    const address = http.address();
+    return address && typeof address === 'object' ? address.port : config.port;
+  };
 
   const server = await startWsServer({
     host: config.host,
@@ -443,6 +463,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     await server.close();
     await new Promise<void>((done) => http.close(() => done()));
     // Every workspace, not the active one: they have all been running.
+    mcpSignIn.stopAll();
     await workspaces.shutdown();
     await runtime.stop().catch(() => undefined);
     process.exit(code);

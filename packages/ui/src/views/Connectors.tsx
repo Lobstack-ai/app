@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Connector, ConnectorCatalogEntry } from '@harness/core';
+import { CONNECTOR_CATEGORIES, type Connector, type ConnectorCatalogEntry } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botsUsingConnector } from '../state/store.js';
 import { Plus, Refresh, Search, Spinner, Trash } from '../components/Icon.js';
@@ -166,6 +166,7 @@ function CatalogueRow({
 }): JSX.Element {
   const actions = useActions();
   const add = (): void => actions.setDrawer({ kind: 'connector_add', connectorKind: entry.kind });
+  const coming = entry.status === 'requested';
 
   return (
     <li className="cat">
@@ -174,6 +175,7 @@ function CatalogueRow({
         <span className="cat__head">
           <span className="cat__title">{entry.label}</span>
           {installed ? <span className="chip chip--ok">added</span> : null}
+          {coming ? <span className="chip">coming</span> : null}
         </span>
         <span className="cat__blurb">{entry.blurb}</span>
         {entry.sampleTools.length > 0 ? (
@@ -188,10 +190,16 @@ function CatalogueRow({
           </>
         ) : null}
       </button>
-      <button type="button" className="btn cat__add" onClick={add}>
-        <Plus />
-        {installed ? 'Add another' : 'Add'}
-      </button>
+      {coming ? (
+        <button type="button" className="btn btn--quiet cat__add" onClick={add}>
+          What’s pending
+        </button>
+      ) : (
+        <button type="button" className="btn cat__add" onClick={add}>
+          <Plus />
+          {installed ? 'Add another' : 'Add'}
+        </button>
+      )}
     </li>
   );
 }
@@ -223,7 +231,8 @@ export function Connectors(): JSX.Element {
    */
   const { services, custom } = useMemo(
     () => ({
-      services: state.catalog.filter((entry) => !entry.custom && matchesQuery(entry, query)),
+      // Legacy kinds are only for rows added before their replacement.
+      services: state.catalog.filter((entry) => !entry.custom && !entry.legacy && matchesQuery(entry, query)),
       // Never filtered. A search that finds nothing is the moment somebody most
       // needs the way out, and a section that disappears exactly then is worse
       // than one that was never there.
@@ -291,7 +300,7 @@ export function Connectors(): JSX.Element {
               Nothing matches “{query.trim()}”. If it isn’t listed, you can still connect it —
               see below.
             </p>
-          ) : (
+          ) : query.trim() ? (
             <ul className="cat-list">
               {services.map((entry) => (
                 <CatalogueRow
@@ -301,6 +310,28 @@ export function Connectors(): JSX.Element {
                 />
               ))}
             </ul>
+          ) : (
+            /* Shelves by category, available first on each, then what is coming. */
+            CONNECTOR_CATEGORIES.map((category) => {
+              const shelf = services
+                .filter((e) => (e.category ?? 'other') === category.id)
+                .sort((a, b) => Number(a.status === 'requested') - Number(b.status === 'requested'));
+              if (shelf.length === 0) return null;
+              return (
+                <div key={category.id} className="cat-shelf">
+                  <h3 className="label cat-shelf__title">{category.label}</h3>
+                  <ul className="cat-list">
+                    {shelf.map((entry) => (
+                      <CatalogueRow
+                        key={entry.kind}
+                        entry={entry}
+                        installed={installedKinds.has(entry.kind)}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              );
+            })
           )}
         </section>
 

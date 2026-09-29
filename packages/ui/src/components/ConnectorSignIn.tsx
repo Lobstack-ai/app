@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { isOAuthProvider, type Bot, type Connector, type Id, type OAuthProvider } from '@harness/core';
-import { useActions } from '../state/app.js';
+import { relayProviderFor, type Bot, type Connector, type ConnectorCatalogEntry, type Id } from '@harness/core';
+import { useActions, useAppState } from '../state/app.js';
 import { openUrl } from '../lib/openUrl.js';
 import { ArrowOut, GitHubMark, Spinner } from './Icon.js';
 import { Select } from './Select.js';
@@ -16,31 +16,47 @@ import './signin.css';
  * still there, folded, for anyone who would rather paste one.
  */
 
-const NAMES: Record<OAuthProvider, string> = {
-  github: 'GitHub',
-  slack: 'Slack',
-  notion: 'Notion',
-  linear: 'Linear',
-};
+/**
+ * Standard MCP sign-in: a hosted server the daemon signs in to directly.
+ * Available in every build -- there is no relay to ask -- once the vendor has
+ * nothing outstanding.
+ */
+export function signsInDirectly(entry: ConnectorCatalogEntry | undefined): boolean {
+  return Boolean(
+    entry &&
+      entry.auth === 'signin' &&
+      entry.transport === 'http' &&
+      entry.url &&
+      entry.status !== 'requested' &&
+      !relayProviderFor(entry.kind),
+  );
+}
 
-/** The sign-in options for one kind: whether the relay offers it. Null while asking. */
+/**
+ * The sign-in options for one kind: whether the relay offers it, or whether
+ * it is a hosted server with standard MCP sign-in. Null while asking.
+ */
 export function useSignInAvailable(kind: string): boolean | null {
   const actions = useActions();
-  const [available, setAvailable] = useState<boolean | null>(isOAuthProvider(kind) ? null : false);
+  const state = useAppState();
+  const entry = state.catalog.find((c) => c.kind === kind);
+  const direct = signsInDirectly(entry);
+  const provider = relayProviderFor(kind);
+  const [available, setAvailable] = useState<boolean | null>(provider ? null : false);
   useEffect(() => {
-    if (!isOAuthProvider(kind)) return;
+    if (!provider) return;
     let live = true;
     void actions.signInOptions().then((o) => {
-      if (live) setAvailable(o.providers.includes(kind));
+      if (live) setAvailable(o.providers.includes(provider));
     });
     return () => {
       live = false;
     };
-  }, [actions, kind]);
-  return available;
+  }, [actions, provider]);
+  return direct ? true : available;
 }
 
-type Waiting = { claimId: string; url: string; code: string };
+type Waiting = { claimId: string; url: string; code: string; mode: 'relay' | 'mcp' };
 
 /**
  * "Sign in with X", and for GitHub "Use my GitHub CLI login".
@@ -52,15 +68,23 @@ export function ConnectorSignIn({
   kind,
   connectorId,
   again = false,
+  config,
+  blocked,
   onDone,
 }: {
   kind: string;
   connectorId?: Id;
   /** On an existing connector: "Sign in again", quieter. */
   again?: boolean;
+  /** Settings a NEW connector is saved with once signed in (a Supabase project ref, say). */
+  config?: Record<string, unknown>;
+  /** Why the button cannot be pressed yet: a required setting is empty. */
+  blocked?: string | null;
   onDone: (connectorId: Id) => void;
 }): JSX.Element | null {
   const actions = useActions();
+  const state = useAppState();
+  const entry = state.catalog.find((c) => c.kind === kind);
   const available = useSignInAvailable(kind);
   const [waiting, setWaiting] = useState<Waiting | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -75,13 +99,13 @@ export function ConnectorSignIn({
         claim.current = null;
         setWaiting(null);
         if (r.status === 'done' && r.connectorId) {
-          actions.store.toast('info', `Signed in to ${NAMES[kind as OAuthProvider] ?? kind}.`);
+          actions.store.toast('info', `Signed in to ${entry?.label ?? kind}.`);
           onDone(r.connectorId);
         } else {
           setProblem(r.message ?? 'The sign-in did not finish.');
         }
       }),
-    [actions, kind, onDone],
+    [actions, kind, entry?.label, onDone],
   );
 
   // Leaving the drawer mid-sign-in stops the daemon polling for it.
@@ -92,15 +116,19 @@ export function ConnectorSignIn({
     [actions],
   );
 
-  if (!isOAuthProvider(kind)) return null;
-  const name = NAMES[kind];
+  if (!relayProviderFor(kind) && !signsInDirectly(entry)) return null;
+  const name = entry?.label ?? kind;
   const showRelay = available === true;
   const showGh = kind === 'github';
   if (!showRelay && !showGh) return null;
 
   const start = async (): Promise<void> => {
     setProblem(null);
-    const started = await actions.signInStart({ kind, ...(connectorId ? { connectorId } : {}) });
+    const started = await actions.signInStart({
+      kind,
+      ...(connectorId ? { connectorId } : {}),
+      ...(!connectorId && config ? { config } : {}),
+    });
     if (!started) return;
     claim.current = started.claimId;
     setWaiting(started);
@@ -130,10 +158,17 @@ export function ConnectorSignIn({
         <Spinner />
         <div className="signin__wait">
           <p className="signin__lead">Finish in your browser</p>
-          <p className="signin__note">
-            Check the page shows <strong className="signin__code">{waiting.code}</strong>. If it shows a different
-            code, close it: that sign-in is not yours.
-          </p>
+          {waiting.mode === 'relay' && waiting.code ? (
+            <p className="signin__note">
+              Check the page shows <strong className="signin__code">{waiting.code}</strong>. If it shows a different
+              code, close it: that sign-in is not yours.
+            </p>
+          ) : (
+            <p className="signin__note">
+              Approve access on {name}’s page. It sends you straight back to this computer, and this updates by
+              itself.
+            </p>
+          )}
           <div className="signin__row">
             <button type="button" className="btn btn--sm" onClick={() => void openUrl(waiting.url)}>
               Open the page again
@@ -155,6 +190,7 @@ export function ConnectorSignIn({
           <button
             type="button"
             className={`btn ${again ? '' : 'btn--primary btn--tall'} signin__main`}
+            disabled={Boolean(blocked)}
             onClick={() => void start()}
           >
             {kind === 'github' ? <GitHubMark /> : null}
@@ -170,6 +206,8 @@ export function ConnectorSignIn({
       </div>
       {problem ? (
         <p className="err">{problem}</p>
+      ) : blocked && !again ? (
+        <p className="hint">{blocked}</p>
       ) : again ? null : (
         <p className="hint">
           {showRelay

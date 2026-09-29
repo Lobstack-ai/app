@@ -3,6 +3,7 @@ import type { ApprovalPolicy, BotTemplate, ConnectorCatalogEntry, Id, Skill } fr
 import { BOT_TEMPLATES, BOT_TEMPLATE_GROUPS } from '@harness/core';
 import { BotSigil } from '../components/Sigil.js';
 import { APPROVAL_POLICIES } from '../lib/policy.js';
+import { offeredEntry, sameService } from '../lib/connector.js';
 import { useActions, useAppState } from '../state/app.js';
 import './views.css';
 
@@ -459,14 +460,14 @@ function Reach({ template }: { template: BotTemplate }): JSX.Element | null {
   const entries = useMemo(
     () =>
       template.connectorKinds
-        .map((kind) => state.catalog.find((e) => e.kind === kind))
+        .map((kind) => offeredEntry(state.catalog, kind))
         .filter((e): e is ConnectorCatalogEntry => e !== undefined),
     [template, state.catalog],
   );
   if (entries.length === 0) return null;
 
-  const have = new Set(state.connectors.map((c) => c.kind));
-  const missing = entries.filter((e) => !have.has(e.kind));
+  const have = state.connectors.map((c) => c.kind);
+  const missing = entries.filter((e) => !have.some((k) => sameService(k, e.kind)));
   const names = (list: ConnectorCatalogEntry[]): string =>
     list.map((e) => e.label).join(', ').replace(/, ([^,]*)$/, ' or $1');
 

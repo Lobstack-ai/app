@@ -7,6 +7,7 @@ import {
   starterSkill,
 } from '@harness/core';
 import type { Store } from '@harness/store';
+import type { Skill } from '@harness/core';
 import type { EventBus } from './bus.js';
 import { log } from './logger.js';
 
@@ -38,6 +39,48 @@ import { log } from './logger.js';
  * They are installed and left unbound -- see the note above `STARTER_SKILLS`
  * for why binding four skills to three bots is a cost nobody asked for.
  */
+
+/**
+ * Install one starter skill by slug: the seeder's path, and the library's.
+ *
+ * `skill.addFromLibrary` calls this rather than a copy of it, so a skill added
+ * from the library and one a new workspace was seeded with cannot differ in
+ * what got parsed or how it was labelled.
+ *
+ * Idempotent by slug. A skill already here -- seeded, pasted under the same
+ * name, or added from the library a moment ago -- is returned as it is and not
+ * overwritten, because it may have been edited since and `upsert` would put
+ * the shipped text back over those edits without a word.
+ *
+ * Undefined for a slug `core` does not have; the caller decides whether that
+ * is a thrown mistake (seeding) or a refused request (the library).
+ */
+export function installStarterSkill(
+  store: Store,
+  slug: string,
+): { skill: Skill; added: boolean } | undefined {
+  const starter = starterSkill(slug);
+  if (!starter) return undefined;
+
+  const existing = store.skills.bySlug(starter.slug);
+  if (existing) return { skill: existing, added: false };
+
+  const parsed = parseSkillFile(starter.file, starter.slug);
+  const { skill } = store.skills.upsert({
+    slug: parsed.slug,
+    title: parsed.title,
+    description: parsed.description,
+    body: parsed.body,
+    version: parsed.version,
+    author: parsed.author,
+    license: parsed.license,
+    category: parsed.category,
+    tags: parsed.tags,
+    source: 'starter',
+    sourcePath: null,
+  });
+  return { skill, added: true };
+}
 
 export function seedIfEmpty(store: Store, bus: EventBus): boolean {
   if (store.bots.list({ includeArchived: true }).length > 0) return false;
@@ -83,23 +126,7 @@ export function seedIfEmpty(store: Store, bus: EventBus): boolean {
       // Throw rather than skip, exactly as above: a slug with no file is a
       // mistake in core, and a workspace quietly starting with three skills
       // instead of four is the kind of thing nobody notices for a release.
-      const starter = starterSkill(slug);
-      if (!starter) throw new Error(`starter skill not found: ${slug}`);
-
-      const parsed = parseSkillFile(starter.file, slug);
-      store.skills.upsert({
-        slug: parsed.slug,
-        title: parsed.title,
-        description: parsed.description,
-        body: parsed.body,
-        version: parsed.version,
-        author: parsed.author,
-        license: parsed.license,
-        category: parsed.category,
-        tags: parsed.tags,
-        source: 'starter',
-        sourcePath: null,
-      });
+      if (!installStarterSkill(store, slug)) throw new Error(`starter skill not found: ${slug}`);
     }
 
     store.workspace.update({

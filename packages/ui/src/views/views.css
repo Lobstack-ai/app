@@ -2210,3 +2210,65 @@
   display: flex;
   gap: var(--s-2);
 }
+
+/* ---------------------------------------------------------------- */
+/* Skills: the library                                               */
+/* ---------------------------------------------------------------- */
+
+.skills__tabs {
+  margin-bottom: var(--s-6);
+}
+
+/*
+ * The one place skills are cards rather than rows. A shelf is browsed, not
+ * scanned for a name, and a grid lets a category be seen at a glance; the
+ * card itself is the add box's surface and a hairline, nothing new.
+ */
+.skill-shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: var(--s-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.skill-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-quiet);
+  box-shadow: inset 0 0 0 1px var(--border-quiet);
+}
+
+.skill-card__title {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.skill-card__desc {
+  flex: 1;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.skill-card__add {
+  align-self: flex-start;
+  margin-top: var(--s-2);
+}
+
+.skills__lede {
+  margin: 0 0 var(--s-6);
+}
+
+/* Connector shelves: the Browse list, by category. */
+.cat-shelf + .cat-shelf {
+  margin-top: 18px;
+}
+.cat-shelf__title {
+  margin: 0 0 8px;
+}

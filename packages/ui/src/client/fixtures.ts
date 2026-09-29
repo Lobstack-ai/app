@@ -28,7 +28,7 @@ import type {
   ToolCall,
   Workspace,
 } from '@harness/core';
-import { PROTOCOL_VERSION, groupVersions } from '@harness/core';
+import { PROTOCOL_VERSION, groupVersions, parseSkillFile, skillLibrary, starterSkill } from '@harness/core';
 import {
   DEFAULT_SHELL_NETWORK_ALLOW,
   MODEL_CATALOG,
@@ -1257,6 +1257,10 @@ const catalog: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['list_pull_requests', 'get_file_contents', 'create_branch', 'create_pull_request'],
+    category: 'code',
+    auth: 'token',
+    status: 'available',
+    examples: ['List the open issues labelled bug', 'Summarise what pull request #42 changes', 'Find where we call the payments API'],
   },
   {
     kind: 'postgres',
@@ -1275,6 +1279,10 @@ const catalog: ConnectorCatalogEntry[] = [
       { key: 'schema', label: 'Default schema', placeholder: 'public', secret: false, required: false },
     ],
     sampleTools: ['query', 'list_tables', 'describe_table'],
+    category: 'data',
+    auth: 'token',
+    status: 'available',
+    examples: ['How many people signed up last week?', 'Describe the orders table', 'Find customers with no orders'],
   },
   {
     kind: 'linear',
@@ -1286,6 +1294,37 @@ const catalog: ConnectorCatalogEntry[] = [
       { key: 'api_key', label: 'API key', placeholder: 'lin_api_...', secret: true, required: true },
     ],
     sampleTools: ['create_issue', 'search_issues', 'update_issue', 'list_cycles'],
+    category: 'work',
+    auth: 'token',
+    status: 'available',
+    examples: ['List my issues due this week', 'File a bug in the Web team', 'Move ENG-123 to In Progress'],
+  },
+  {
+    kind: 'notion-hosted',
+    label: 'Notion',
+    blurb: 'Search, read and write pages and databases. Sign in with Notion and pick what it can see.',
+    transport: 'http',
+    url: 'https://mcp.notion.com/mcp',
+    fields: [],
+    sampleTools: ['notion-search', 'notion-fetch', 'notion-create-pages', 'notion-update-page'],
+    category: 'work',
+    auth: 'signin',
+    status: 'available',
+    examples: ['Find the onboarding doc and summarise it', 'Turn these notes into a page', 'Update the roadmap page'],
+  },
+  {
+    kind: 'vercel',
+    label: 'Vercel',
+    blurb: 'Projects, deployments and logs on Vercel, through Vercel’s own server.',
+    transport: 'http',
+    url: 'https://mcp.vercel.com',
+    fields: [],
+    sampleTools: ['list_projects', 'list_deployments', 'get_deployment', 'get_runtime_logs'],
+    category: 'code',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote: 'Vercel connects approved AI clients only. Waiting on Vercel to approve Lobstack.',
+    examples: ['Did the last deploy succeed?', 'Show the errors from the last hour', 'List preview deployments for this branch'],
   },
   {
     kind: 'slack',
@@ -1297,6 +1336,10 @@ const catalog: ConnectorCatalogEntry[] = [
       { key: 'bot_token', label: 'Bot token', placeholder: 'xoxb-...', secret: true, required: true },
     ],
     sampleTools: ['post_message', 'list_channels', 'read_history'],
+    category: 'work',
+    auth: 'token',
+    status: 'available',
+    examples: ['Summarise #launch since Monday', 'Post the release notes in #general', 'Find the pricing thread'],
   },
   {
     kind: 'stdio-mcp',
@@ -1311,6 +1354,10 @@ const catalog: ConnectorCatalogEntry[] = [
       { key: 'args', label: 'Arguments', placeholder: '-y my-mcp-server', secret: false, required: false },
     ],
     sampleTools: [],
+    category: 'other',
+    auth: 'local',
+    status: 'available',
+    examples: ['Run any published MCP server by its command', 'Use a server that only runs here', 'Try a server you are building'],
   },
 ];
 
@@ -1595,6 +1642,37 @@ export class FixtureTransport implements Transport {
     this.#timers = [];
   }
 
+  /** The daemon's `skill.addFromLibrary`: idempotent by slug, unknown refused. */
+  #addSkillFromLibrary(slug: string): MethodResults['skill.addFromLibrary'] {
+    const existing = skills.find((sk) => sk.slug === slug);
+    if (existing) return { skill: existing, added: false };
+    const starter = starterSkill(slug);
+    if (!starter) throw new Error(`There is no skill called "${slug}" in the library.`);
+    const parsed = parseSkillFile(starter.file, starter.slug);
+    const now = new Date().toISOString();
+    const skill: Skill = {
+      id: `skl_${slug.replace(/-/g, '_')}`,
+      workspaceId: 'default',
+      slug: parsed.slug,
+      title: parsed.title,
+      description: parsed.description,
+      body: parsed.body,
+      version: parsed.version,
+      author: parsed.author,
+      license: parsed.license,
+      category: parsed.category,
+      tags: parsed.tags,
+      source: 'starter',
+      sourcePath: null,
+      sourceThreadId: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    skills.push(skill);
+    this.#emit('skill.updated', { skill });
+    return { skill, added: true };
+  }
+
   #emit<E extends EventName>(event: E, data: EventPayloads[E]): void {
     const set = this.#events.get(event);
     if (!set) return;
@@ -1750,6 +1828,10 @@ export class FixtureTransport implements Transport {
           return this.#testConnector(String(p['connectorId']));
         case 'skill.list':
           return skills;
+        case 'skill.library':
+          return skillLibrary(skills.map((sk) => sk.slug));
+        case 'skill.addFromLibrary':
+          return this.#addSkillFromLibrary(String(p['slug'] ?? ''));
         case 'routine.list':
           return routines;
         case 'routine.create':
@@ -1824,6 +1906,7 @@ export class FixtureTransport implements Transport {
             url: `https://www.lobstack.ai/api/oauth/${String(p['kind'])}/start?claim=demo`,
             code: 'K7F-2QD',
             expiresAt: new Date(Date.now() + 600_000).toISOString(),
+            mode: 'relay',
           };
         case 'repo.changes':
           return p['threadId'] === 'th_fastify' ? fixtureChanges : null;
