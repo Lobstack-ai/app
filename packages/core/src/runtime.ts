@@ -78,7 +78,42 @@ export interface LocalToolSpec {
    * Returning the command text keeps one click meaning one thing.
    */
   targetFor?: (args: unknown) => string;
-  handler: (args: unknown) => Promise<unknown>;
+  /**
+   * The approval card's heading, in words a person would use.
+   *
+   * Omitted, an engine falls back to `Run <tool name>`, which is accurate and
+   * tells a reader nothing: every `shell` card said "Run shell" while the tool's
+   * own description promised the model its `why` would be shown. A tool whose
+   * arguments carry the reason for the call says so here.
+   *
+   * Model text, so it is display only: the daemon redacts it before it is
+   * stored, and nothing may key a decision on it.
+   */
+  intentionFor?: (args: unknown) => string;
+  /**
+   * What the card's body shows: the command for `shell`, a unified diff for a
+   * file change. Omitted, it is the pretty-printed arguments.
+   *
+   * May read the disk -- a diff is only true of the file as it is now -- so it
+   * may be async. It runs when the ask is built, before anybody sees it.
+   *
+   * THROWING MEANS THE CALL CANNOT BE SHOWN, SO IT DOES NOT RUN. A change whose
+   * diff cannot be computed (no such file, the text to replace is not there)
+   * has nothing a person could approve, so an engine returns the error to the
+   * model as the call's result without asking anyone and without calling
+   * `handler`. Failing closed, and without spending a person's click on a call
+   * that was always going to fail.
+   */
+  detailFor?: (args: unknown) => string | Promise<string>;
+  /**
+   * `shown` is the `detail` the person approved, when this call went through
+   * an approval card. A tool whose effect depends on state that can move
+   * between the card and the click -- a file on disk -- recomputes its detail
+   * and refuses when the two differ, rather than doing something other than
+   * what was on screen. Absent when nothing was shown (a read-only call, or an
+   * engine that did not ask).
+   */
+  handler: (args: unknown, shown?: { detail: string }) => Promise<unknown>;
 }
 
 export interface StartSessionSpec {
@@ -103,7 +138,8 @@ export interface StartSessionSpec {
  *
  * Normalised out of the vendor's discriminated union so the UI renders one
  * shape. `detail` is already pretty-printed -- a unified diff for a write, the
- * command text for a shell call, a JSON argument dump for an MCP tool.
+ * command text for a shell call, a JSON argument dump for an MCP tool. For a
+ * local tool it comes from the tool's own `detailFor` when it has one.
  */
 export interface PermissionAsk {
   /** Opaque runtime request id. Pass back verbatim to resolve. */

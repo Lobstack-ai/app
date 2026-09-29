@@ -52,6 +52,8 @@ import {
   localToolOutput,
   remoteToolOutput,
   callFingerprint,
+  detailForCall,
+  intentionForCall,
   targetForCall,
   parseState,
   prettyArgs,
@@ -703,11 +705,27 @@ class ByokSession implements RuntimeSession {
     const kind: ApprovalKind = remote ? 'mcp' : kindFor(local);
     const needsAsk = !readOnly && !this.state.sessionApprovals.includes(kind);
 
+    /* What the person approved, handed to the tool so it can refuse to do
+       anything else. See `handler` on LocalToolSpec. */
+    let shown: { detail: string } | undefined;
+
     if (needsAsk) {
+      /*
+       * The card's body, from the tool itself when it can say more than its
+       * arguments -- the command for `shell`, a diff for a file change. A tool
+       * that cannot say what the call would do has nothing to approve, so the
+       * call ends here, with the reason, and nobody is asked. See `detailFor`.
+       */
+      const body = await detailForCall(remote ? undefined : local, parsed, detail);
+      if (!body.ok) {
+        this.pushToolResult(call, `Error: ${body.error}`);
+        this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: body.error });
+        return;
+      }
       const ask: PermissionAsk = {
         requestId: newId('apr'),
         kind,
-        intention: remote ? `Run ${remote.tool} on ${remote.server}` : `Run ${name}`,
+        intention: remote ? `Run ${remote.tool} on ${remote.server}` : intentionForCall(local, name, parsed),
         target: remote ? remote.tool : targetForCall(local, name, parsed),
         /*
          * A connector call's target is only the tool's name, so an "always
@@ -719,7 +737,7 @@ class ByokSession implements RuntimeSession {
          * the specific act.
          */
         fingerprint: remote ? callFingerprint(parsed, remote.parameters) : null,
-        detail,
+        detail: body.detail,
         readOnly,
         canRememberForSession: true,
         server: remote?.server ?? null,
@@ -738,6 +756,7 @@ class ByokSession implements RuntimeSession {
         this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: 'denied' });
         return;
       }
+      shown = { detail: ask.detail };
     }
 
     if (remote) {
@@ -790,7 +809,7 @@ class ByokSession implements RuntimeSession {
     }
 
     try {
-      const out = await local.handler(parsed);
+      const out = await local.handler(parsed, shown);
       this.pushToolResult(call, localToolOutput(local.name, out));
       this.emit({ type: 'tool_end', toolCallId: call.id, ok: true, result: out });
     } catch (err) {
@@ -871,7 +890,8 @@ class ByokSession implements RuntimeSession {
       this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: 'denied' });
     } else {
       try {
-        const out = await spec.handler(parsed);
+        // The ask survived the restart, so what the person saw did too.
+        const out = await spec.handler(parsed, { detail: p.ask.detail });
         this.pushToolResult(p.call, localToolOutput(spec.name, out));
         this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: true, result: out });
       } catch (err) {

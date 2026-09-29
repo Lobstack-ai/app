@@ -7,7 +7,7 @@ import {
   toOpenAiMessages,
   type ByokMessage,
 } from './byok.js';
-import type { LocalToolSpec, RuntimeEvent, StartSessionSpec, UsageDelta } from '@harness/core';
+import type { LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec, UsageDelta } from '@harness/core';
 
 /**
  * The BYOK adapter's failure modes, and they are not the Gateway's.
@@ -664,6 +664,64 @@ describe('the BYOK tool loop', () => {
     // The ask carries its own arguments so the card never has to guess which
     // open call they belonged to.
     expect(args).toEqual({ path: 'a.txt' });
+  });
+
+  it('builds the card from the tool’s own heading and body, as the Gateway engine does', async () => {
+    const shown: unknown[] = [];
+    const tool: LocalToolSpec = {
+      name: 'write_file',
+      kind: 'write',
+      description: 'writes',
+      parameters: { type: 'object', properties: {} },
+      readOnly: false,
+      targetFor: () => 'a.txt',
+      intentionFor: () => 'Create a.txt',
+      detailFor: async () => '--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1 @@\n+hi\n',
+      handler: async (_args, s) => {
+        shown.push(s);
+        return 'written';
+      },
+    };
+    let round = 0;
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async () => {
+        round += 1;
+        if (round > 1) return okStream(anthropicTextTurn('done'));
+        return okStream(
+          anthropicStream([
+            {
+              type: 'message_start',
+              message: { model: 'claude-sonnet-5', usage: { input_tokens: 5, output_tokens: 0 } },
+            },
+            {
+              type: 'content_block_start',
+              index: 0,
+              content_block: { type: 'tool_use', id: 'toolu_w', name: 'write_file', input: {} },
+            },
+            { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"path":"a.txt"}' } },
+            { type: 'content_block_stop', index: 0 },
+            { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } },
+            { type: 'message_stop' },
+          ]),
+        );
+      },
+    });
+    const s = await rt.startSession(SPEC([tool]));
+    let ask: PermissionAsk | null = null;
+    s.on((e) => {
+      if (e.type === 'permission') ask = e.ask;
+    });
+    const turn = s.send('write a.txt');
+    await new Promise((r) => setTimeout(r, 10));
+    const a = ask as unknown as PermissionAsk;
+    expect(a.intention).toBe('Create a.txt');
+    expect(a.detail).toContain('+++ b/a.txt');
+    expect(a.kind).toBe('write');
+    s.decide(a.requestId, { decision: 'approve_once' });
+    await turn;
+    expect(shown).toEqual([{ detail: a.detail }]);
   });
 
   it('stops a runaway tool loop rather than spending the user\'s own money forever', async () => {

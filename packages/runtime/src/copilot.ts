@@ -55,6 +55,8 @@ import {
   type StartSessionSpec,
 } from '@harness/core';
 
+import { detailForCall, intentionForCall } from './wire.js';
+
 /* ------------------------------------------------------------------ */
 /* Options                                                             */
 /* ------------------------------------------------------------------ */
@@ -205,15 +207,49 @@ class EventBus {
 class PermissionBridge {
   private readonly pending = new Map<string, (result: PermissionRequestResult) => void>();
 
-  constructor(private readonly bus: EventBus) {}
+  /**
+   * `localTools` lets one of OUR tools say what its card shows, exactly as it
+   * does on the Gateway and BYOK engines (`intentionFor`, `detailFor`), so a
+   * file change is a diff here too. `shown` carries what was approved, by tool
+   * call id, over to the handler -- see `toSdkTools`.
+   */
+  constructor(
+    private readonly bus: EventBus,
+    private readonly localTools: readonly LocalToolSpec[] = [],
+    private readonly shown: Map<string, string> = new Map(),
+  ) {}
 
-  readonly handler: PermissionHandler = (request: PermissionRequest) =>
-    new Promise<PermissionRequestResult>((resolve) => {
-      // The SDK's request carries no id we can round-trip, so we mint one.
-      const requestId = randomUUID();
-      this.pending.set(requestId, resolve);
-      this.bus.emit({ type: 'permission', ask: toPermissionAsk(request, requestId) });
+  readonly handler: PermissionHandler = async (request: PermissionRequest) => {
+    // The SDK's request carries no id we can round-trip, so we mint one.
+    const requestId = randomUUID();
+    let ask = toPermissionAsk(request, requestId);
+
+    const custom = request.kind === 'custom-tool' ? request : null;
+    const local = custom ? this.localTools.find((t) => t.name === custom.toolName) : undefined;
+    if (custom && local) {
+      const args: unknown = custom.args ?? null;
+      const body = await detailForCall(local, args, ask.detail);
+      // Nothing that could be shown, so nothing to approve. See `detailFor`.
+      if (!body.ok) return { kind: 'reject', feedback: body.error };
+      ask = {
+        ...ask,
+        detail: body.detail,
+        ...(local.intentionFor ? { intention: intentionForCall(local, local.name, args) } : {}),
+      };
+    }
+
+    const callId = local ? custom?.toolCallId : undefined;
+    const detail = ask.detail;
+    return new Promise<PermissionRequestResult>((resolve) => {
+      this.pending.set(requestId, (result) => {
+        if (callId && (result.kind === 'approve-once' || result.kind === 'approve-for-session')) {
+          this.shown.set(callId, detail);
+        }
+        resolve(result);
+      });
+      this.bus.emit({ type: 'permission', ask });
     });
+  };
 
   decide(requestId: string, decision: PermissionDecision): boolean {
     const resolve = this.pending.get(requestId);
@@ -645,12 +681,17 @@ function describeError(err: unknown): string {
 /* Config mapping                                                      */
 /* ------------------------------------------------------------------ */
 
-function toSdkTools(specs: LocalToolSpec[]): Tool<unknown>[] {
+function toSdkTools(specs: LocalToolSpec[], shown: Map<string, string>): Tool<unknown>[] {
   return specs.map((spec) =>
     defineTool(spec.name, {
       description: spec.description,
       parameters: spec.parameters,
-      handler: (args: unknown) => spec.handler(args),
+      // What the person approved for THIS call, when there was a card for it.
+      handler: (args: unknown, invocation) => {
+        const detail = shown.get(invocation.toolCallId);
+        shown.delete(invocation.toolCallId);
+        return spec.handler(args, detail === undefined ? undefined : { detail });
+      },
       // The only place a tool name may decide anything: our own declaration of
       // its read-only-ness, which the harness sets, not a guess from the string.
       skipPermission: spec.readOnly,
@@ -753,11 +794,12 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
     spec: StartSessionSpec,
     bridge: PermissionBridge,
     stream: SessionStream,
+    shown: Map<string, string>,
   ): SessionConfig & ResumeSessionConfig {
     return {
       clientName: opts.clientName ?? DEFAULT_CLIENT_NAME,
       model: spec.model,
-      tools: toSdkTools(spec.localTools),
+      tools: toSdkTools(spec.localTools, shown),
       mcpServers: toSdkMcpServers(spec.mcpServers),
       systemMessage: { mode: 'append', content: spec.systemPrompt },
       onPermissionRequest: bridge.handler,
@@ -773,7 +815,8 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
     open: (config: SessionConfig & ResumeSessionConfig) => Promise<CopilotSession>,
   ): Promise<RuntimeSession> {
     const bus = new EventBus();
-    const bridge = new PermissionBridge(bus);
+    const shown = new Map<string, string>();
+    const bridge = new PermissionBridge(bus, spec.localTools, shown);
     const stream = new SessionStream(
       bus,
       spec.model,
@@ -781,7 +824,7 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
     );
     let session: CopilotSession;
     try {
-      session = await open(baseConfig(spec, bridge, stream));
+      session = await open(baseConfig(spec, bridge, stream, shown));
     } catch (err) {
       // No session exists yet, so there is no stream to put an error event on.
       // The caller awaited this promise; give it a message it can show.

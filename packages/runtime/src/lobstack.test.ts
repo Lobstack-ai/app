@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
@@ -829,5 +832,189 @@ describe('the Lobstack Gateway adapter', () => {
     const allCeiling = combineSavings([ceiling, ceiling]);
     expect(allCeiling?.label).toBe('vs ceiling');
     expect(allCeiling?.note).toContain('gpt-5.5');
+  });
+});
+
+/*
+ * WHAT THE CARD SAYS, FOR A TOOL OF OUR OWN.
+ *
+ * A local tool can name its own heading (`intentionFor`) and body
+ * (`detailFor`). Without them every shell card read "Run shell" over a JSON
+ * dump, while the tool promised the model its `why` would be shown. These pin
+ * the hooks, the fallbacks, the refusal when a card cannot be drawn, and that
+ * the handler is told what the person approved -- across a restart too.
+ */
+describe('a local tool’s own card', () => {
+  /** One tool call, then a plain answer. */
+  function scripted(name: string, args: unknown, bodies: string[] = []): typeof fetch {
+    let round = 0;
+    return gateway(async (_url, init) => {
+      bodies.push(String((init as RequestInit).body));
+      round += 1;
+      return round === 1
+        ? okResponse(sseBody([toolFrame(0, 'call_1', name, JSON.stringify(args)), USAGE]))
+        : okResponse(sseBody([textFrame('done'), USAGE]));
+    });
+  }
+
+  async function firstAsk(
+    tool: LocalToolSpec,
+    args: unknown,
+    bodies: string[] = [],
+  ): Promise<{ ask: PermissionAsk | null; finish: (approve?: boolean) => Promise<void> }> {
+    const rt = createLobstackRuntime({ apiKey: 'lsk_live_test', fetchImpl: scripted(tool.name, args, bodies) });
+    const s = await rt.startSession(SPEC([tool]));
+    let ask: PermissionAsk | null = null;
+    s.on((e) => {
+      if (e.type === 'permission') ask = e.ask;
+    });
+    const turn = s.send('go');
+    await new Promise((r) => setTimeout(r, 10));
+    return {
+      ask,
+      finish: async (approve = true) => {
+        if (ask) {
+          s.decide((ask as PermissionAsk).requestId, { decision: approve ? 'approve_once' : 'deny' });
+        }
+        await turn;
+      },
+    };
+  }
+
+  it('leads with the tool’s heading and shows its body, and hands the handler what was shown', async () => {
+    const seen: unknown[] = [];
+    const tool: LocalToolSpec = {
+      name: 'shell',
+      kind: 'shell',
+      description: 'runs',
+      parameters: { type: 'object', properties: {} },
+      readOnly: false,
+      targetFor: (a) => (a as { command: string }).command,
+      intentionFor: (a) => (a as { why: string }).why,
+      detailFor: (a) => (a as { command: string }).command,
+      handler: async (_args, shown) => {
+        seen.push(shown);
+        return 'ok';
+      },
+    };
+    const args = { command: 'git push -u origin lob/th_1', why: 'Push the branch so you can open the pull request' };
+    const run = await firstAsk(tool, args);
+    const ask = run.ask as PermissionAsk | null;
+    expect(ask?.intention).toBe('Push the branch so you can open the pull request');
+    expect(ask?.detail).toBe('git push -u origin lob/th_1');
+    expect(ask?.target).toBe('git push -u origin lob/th_1');
+    expect(ask?.kind).toBe('shell');
+    // The structured arguments are still on the ask, for the card's table.
+    expect(ask?.args).toEqual(args);
+    await run.finish();
+    expect(seen).toEqual([{ detail: 'git push -u origin lob/th_1' }]);
+  });
+
+  it('falls back to "Run <name>" and the arguments, for a tool without hooks or with broken ones', async () => {
+    const plain: LocalToolSpec = {
+      name: 'save_routine',
+      description: 'saves',
+      parameters: { type: 'object', properties: {} },
+      readOnly: false,
+      handler: async () => 'ok',
+    };
+    const a = await firstAsk(plain, { title: 'Digest' });
+    expect((a.ask as PermissionAsk | null)?.intention).toBe('Run save_routine');
+    expect((a.ask as PermissionAsk | null)?.detail).toBe(JSON.stringify({ title: 'Digest' }, null, 2));
+    await a.finish();
+
+    const broken: LocalToolSpec = {
+      ...plain,
+      intentionFor: () => {
+        throw new Error('no');
+      },
+      detailFor: async () => '   ',
+    };
+    const b = await firstAsk(broken, { title: 'Digest' });
+    expect((b.ask as PermissionAsk | null)?.intention).toBe('Run save_routine');
+    expect((b.ask as PermissionAsk | null)?.detail).toBe(JSON.stringify({ title: 'Digest' }, null, 2));
+    await b.finish();
+  });
+
+  it('asks nobody and runs nothing when the tool cannot say what the call would do', async () => {
+    let ran = false;
+    const tool: LocalToolSpec = {
+      name: 'edit_file',
+      kind: 'write',
+      description: 'edits',
+      parameters: { type: 'object', properties: {} },
+      readOnly: false,
+      detailFor: async () => {
+        throw new Error('old_text was not found in README.md.');
+      },
+      handler: async () => {
+        ran = true;
+        return 'written';
+      },
+    };
+    const bodies: string[] = [];
+    const run = await firstAsk(tool, { path: 'README.md' }, bodies);
+    expect(run.ask).toBeNull();
+    await run.finish();
+    expect(ran).toBe(false);
+    // The model is told why, so it can read the file again and retry.
+    expect(bodies[1]).toContain('Error: old_text was not found in README.md.');
+  });
+
+  it('re-offers the same card after a restart, and the handler still gets what was shown', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lobstack-resume-'));
+    try {
+      const seen: unknown[] = [];
+      const tool: LocalToolSpec = {
+        name: 'edit_file',
+        kind: 'write',
+        description: 'edits',
+        parameters: { type: 'object', properties: {} },
+        readOnly: false,
+        targetFor: () => 'README.md',
+        intentionFor: () => 'Add the summary',
+        detailFor: async () => '--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n a\n+b\n',
+        handler: async (_args, shown) => {
+          seen.push(shown);
+          return 'written';
+        },
+      };
+      const before = createLobstackRuntime({
+        apiKey: 'lsk_live_test',
+        persistDir: dir,
+        fetchImpl: scripted('edit_file', { path: 'README.md' }),
+      });
+      const s1 = await before.startSession(SPEC([tool]));
+      let first: PermissionAsk | null = null;
+      s1.on((e) => {
+        if (e.type === 'permission') first = e.ask;
+      });
+      void s1.send('go');
+      await new Promise((r) => setTimeout(r, 10));
+      expect(first).not.toBeNull();
+      // The process dies here, with the card on screen and nobody's answer.
+
+      const after = createLobstackRuntime({
+        apiKey: 'lsk_live_test',
+        persistDir: dir,
+        fetchImpl: gateway(async () => okResponse(sseBody([textFrame('done'), USAGE]))),
+      });
+      const s2 = await after.resumeSession(s1.sessionId, SPEC([tool]));
+      const again = await new Promise<PermissionAsk>((resolve) => {
+        s2.on((e) => {
+          if (e.type === 'permission') resolve(e.ask);
+          if (e.type === 'idle') resolve(null as unknown as PermissionAsk);
+        });
+      });
+      const f = first as unknown as PermissionAsk;
+      expect(again.requestId).toBe(f.requestId);
+      expect(again.intention).toBe('Add the summary');
+      expect(again.detail).toBe(f.detail);
+      s2.decide(again.requestId, { decision: 'approve_once' });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(seen).toEqual([{ detail: f.detail }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

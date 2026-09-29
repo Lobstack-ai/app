@@ -164,6 +164,47 @@ export function targetForCall(tool: LocalToolSpec | undefined, name: string, arg
 }
 
 /**
+ * The approval card's heading for a local tool.
+ *
+ * `Run <name>` when the tool has no `intentionFor`, or when it throws or comes
+ * back empty -- a blank heading is worse than a vague one.
+ */
+export function intentionForCall(tool: LocalToolSpec | undefined, name: string, args: unknown): string {
+  const fallback = `Run ${name}`;
+  if (!tool?.intentionFor) return fallback;
+  try {
+    const t = tool.intentionFor(args);
+    return typeof t === 'string' && t.trim() ? t.trim() : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * The approval card's body for a local tool, or the reason there cannot be one.
+ *
+ * Unlike the heading, a throwing `detailFor` does NOT fall back: it means the
+ * tool could not say what the call would do -- the file is not there, the text
+ * to replace is not in it -- and a card that cannot show the act must not be
+ * approvable. The caller returns `error` to the model as the call's result and
+ * asks nobody. An empty answer is a tool with nothing to add, so that one does
+ * fall back to the arguments.
+ */
+export async function detailForCall(
+  tool: LocalToolSpec | undefined,
+  args: unknown,
+  fallback: string,
+): Promise<{ ok: true; detail: string } | { ok: false; error: string }> {
+  if (!tool?.detailFor) return { ok: true, detail: fallback };
+  try {
+    const d = await tool.detailFor(args);
+    return { ok: true, detail: typeof d === 'string' && d.trim() ? d : fallback };
+  } catch (err) {
+    return { ok: false, error: describeError(err) };
+  }
+}
+
+/**
  * What a remembered "always allow" on a connector tool is permitted to match.
  *
  * WHY A CONNECTOR CALL NEEDS ONE AND A SHELL CALL DOES NOT
