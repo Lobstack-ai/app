@@ -55,6 +55,9 @@ import { redact } from './vault.js';
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_TIMEOUT_MS = 600_000;
 
+/** A heading is one line on a card, not a paragraph. */
+const MAX_WHY = 120;
+
 /** Output kept per stream. A failing test run has to survive this intact. */
 const HEAD_CHARS = 20_000;
 const TAIL_CHARS = 20_000;
@@ -122,6 +125,22 @@ export function buildShellTool(ctx: ShellToolContext): LocalToolSpec {
     // scoped to that exact command. Trimmed for the key's sake; the untrimmed
     // text is still what runs.
     targetFor: (args) => asString((args as { command?: unknown } | null)?.command).trim(),
+
+    /*
+     * The card leads with the model's reason and shows the command under it --
+     * both promised to the model by the description above. The heading used to
+     * be "Run shell" and the body `{"command":…,"why":…}`, so the person was
+     * reading JSON to find the one line they were deciding about.
+     *
+     * The detail is the command exactly as the handler will run it (trimmed,
+     * nothing else), so what is on the card is what reaches the shell.
+     */
+    intentionFor: (args) => {
+      const why = asString((args as { why?: unknown } | null)?.why).replace(/\s+/g, ' ').trim();
+      if (!why) return 'Run a command';
+      return why.length > MAX_WHY ? `${why.slice(0, MAX_WHY - 1).trimEnd()}…` : why;
+    },
+    detailFor: (args) => asString((args as { command?: unknown } | null)?.command).trim(),
 
     handler: async (args) => {
       const a = (args ?? {}) as { command?: unknown; timeoutSeconds?: unknown };

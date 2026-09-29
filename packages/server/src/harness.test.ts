@@ -1405,6 +1405,35 @@ describe('artifacts', () => {
   });
 
   /*
+   * Its card says what is being posted and shows the page, not "Run
+   * post_document" over `{"title":…,"markdown":…}`. The kind and the target --
+   * which the unattended carve-out and "always allow" turn on -- are unchanged.
+   */
+  it('post_document’s card names the document and shows the page as it will be posted', async () => {
+    const bot = h.store.bots.findByName('Research')!;
+    const thread = h.store.threads.create({ channelId: h.store.channels.dmFor(bot.id, bot.name).id, botId: bot.id });
+    const tools = (await import('./localTools.js')).buildLocalTools({
+      store: h.store,
+      bus: h.bus,
+      bot,
+      threadId: thread.id,
+      runId: 'run_test',
+      runMessageId: 'msg_test',
+      messageDepth: 0,
+      startHandoffRun: async () => ({ threadId: thread.id, runId: 'run_x' }),
+      publishArtifact: async () => ({ ok: true, bytes: 0 }),
+    });
+    const post = tools.find((t) => t.name === 'post_document')!;
+    const args = { title: 'Q3 review', markdown: '## Findings\n\n1. up' };
+    expect(post.kind).toBe('artifact');
+    expect(post.targetFor!(args)).toBe('post_document Q3 review');
+    expect(post.intentionFor!(args)).toBe('Post “Q3 review” as a document');
+    expect(await post.detailFor!(args)).toBe('# Q3 review\n\n## Findings\n\n1. up');
+    // A document that already has its title is shown as written.
+    expect(await post.detailFor!({ title: 'X', markdown: '# Own title\n\nbody' })).toBe('# Own title\n\nbody');
+  });
+
+  /*
    * THE FIRST-RUN CHECKLIST IS ONLY DONE WHEN SOMETHING WAS DONE.
    *
    * A reply is not a task: the getting-started card stays up after a chat and

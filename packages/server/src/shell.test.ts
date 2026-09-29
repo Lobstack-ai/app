@@ -469,3 +469,42 @@ describe('a repo’s network policy reaches the shell', () => {
     expect(store.repos.get(made.id)?.networkAllow).toBeNull();
   });
 });
+
+/*
+ * WHAT THE SHELL'S CARD SAYS.
+ *
+ * The description tells the model its `why` is "Shown to the person" and that
+ * "they see the exact command". Until these hooks existed neither was true on
+ * the Gateway: the heading read "Run shell" and the body was the JSON
+ * arguments. These pin both promises, and that the target -- the key "always
+ * allow" is minted on -- did not move.
+ */
+describe('the shell’s approval card', () => {
+  const spec = () =>
+    buildShellTool({
+      repo: store.repos.create({ name: 'app', remoteUrl: originDir, defaultBranch: 'main' }),
+      cwd: dir,
+      branch: 'lob/th_a',
+    });
+
+  it('leads with the why and shows the command exactly as it will run', async () => {
+    const s = spec();
+    const args = {
+      command: '  git push -u origin lob/th_a ',
+      why: 'Push the branch so you can open the pull request',
+    };
+    expect(s.intentionFor!(args)).toBe('Push the branch so you can open the pull request');
+    expect(await s.detailFor!(args)).toBe('git push -u origin lob/th_a');
+    // Unchanged: the rule key is still the trimmed command.
+    expect(s.targetFor!(args)).toBe('git push -u origin lob/th_a');
+  });
+
+  it('says "Run a command" without a why, and keeps a long one to a line', () => {
+    const s = spec();
+    expect(s.intentionFor!({ command: 'ls' })).toBe('Run a command');
+    expect(s.intentionFor!({ command: 'ls', why: '   ' })).toBe('Run a command');
+    const long = s.intentionFor!({ command: 'ls', why: `see\n${'x'.repeat(300)}` });
+    expect(long.length).toBeLessThanOrEqual(120);
+    expect(long).not.toContain('\n');
+  });
+});

@@ -147,6 +147,11 @@ export interface LocalToolContext {
 const asString = (v: unknown, fallback = ''): string =>
   typeof v === 'string' ? v : fallback;
 
+/** A document without its own title reads as a fragment; give it one. */
+function documentBody(title: string, markdown: string): string {
+  return /^\s*#\s/.test(markdown) ? markdown : `# ${title}\n\n${markdown}`;
+}
+
 export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
   // Only bots this one can already see. Offering every bot in the workspace
   // gives a bot exposed in a public channel -- and therefore exposed to
@@ -332,6 +337,20 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
       readOnly: false,
       kind: 'artifact',
       targetFor: (args) => `post_document ${asString((args as { title?: unknown } | null)?.title).trim() || 'a document'}`,
+      /*
+       * The card says what is being posted and shows the page itself, not a
+       * JSON dump of `{title, markdown}` under "Run post_document". The body
+       * is the Markdown exactly as the .md file will hold it, title and all.
+       */
+      intentionFor: (args) => {
+        const title = asString((args as { title?: unknown } | null)?.title).replace(/\s+/g, ' ').trim();
+        return title ? `Post “${title}” as a document` : 'Post a document';
+      },
+      detailFor: (args) => {
+        const a = (args ?? {}) as { title?: unknown; markdown?: unknown };
+        const markdown = typeof a.markdown === 'string' ? a.markdown : '';
+        return markdown.trim() ? documentBody(asString(a.title).trim(), markdown) : '';
+      },
       parameters: {
         type: 'object',
         properties: {
@@ -355,8 +374,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
           ? a.formats.filter((f): f is 'md' | 'docx' => f === 'md' || f === 'docx')
           : [];
         const formats = wanted.length ? wanted : (['md', 'docx'] as const);
-        // A document without its own title reads as a fragment; give it one.
-        const body = /^\s*#\s/.test(markdown) ? markdown : `# ${title}\n\n${markdown}`;
+        const body = documentBody(title, markdown);
         const slug = documentSlug(title);
         const posted: string[] = [];
         for (const format of formats) {
