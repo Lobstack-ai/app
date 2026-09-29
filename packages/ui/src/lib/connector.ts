@@ -70,6 +70,21 @@ export function readConnector(connector: Connector, now = Date.now(), auth?: Con
     ? `Last tested: ${formatRelative(connector.checkedAt, now)}`
     : 'Never tested';
 
+  /*
+   * The Browser connector is built into every bot now. A row added before
+   * still runs, but there is nothing to fix or test on it -- the honest
+   * reading is that it is redundant.
+   */
+  if (connector.kind === 'browser') {
+    return {
+      headline: 'Built in now',
+      detail: 'Every bot can search, read and browse the web without this connector.',
+      tone: 'quiet',
+      fix: 'Built in now — you can remove this.',
+      tested,
+    };
+  }
+
   if (connector.checkOutcome) {
     return {
       headline: HEADLINES[connector.checkOutcome],

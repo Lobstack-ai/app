@@ -333,6 +333,12 @@ export interface MethodParams {
   };
   'bot.update': { botId: Id; patch: Partial<Omit<Bot, 'id' | 'workspaceId' | 'createdAt'>> };
   'bot.archive': { botId: Id };
+  /**
+   * Open a real browser window on this bot's own browser profile, at `url`,
+   * for a person to sign in to a site. The bot's built-in browser is signed
+   * in from its next run. Replaces the Browser connector's Sign in.
+   */
+  'bot.browserSignIn': { botId: Id; url: string };
 
   'channel.create': { name: string; memberBotIds: Id[] };
   'channel.update': { channelId: Id; memberBotIds: Id[] };
@@ -715,6 +721,7 @@ export interface MethodResults {
   'bot.create': Bot;
   'bot.update': Bot;
   'bot.archive': { ok: true };
+  'bot.browserSignIn': { ok: true };
 
   'channel.create': Channel;
   'channel.update': Channel;
@@ -954,6 +961,12 @@ export interface ConnectorCatalogEntry {
    * describe.
    */
   legacy?: boolean;
+  /**
+   * Built into every bot now, so there is nothing to add: the Browser. Also
+   * `legacy` (never offered, old rows still open and run); the app marks such
+   * a row "Built in now" and says it can be removed.
+   */
+  builtIn?: boolean;
 }
 
 export type ConnectorCategory = 'work' | 'code' | 'data' | 'design' | 'sales' | 'search' | 'other';

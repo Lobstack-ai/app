@@ -18,6 +18,7 @@ import {
   isExistingInstall,
   readProviderSettings,
   resolveProvider,
+  webSearchAccess,
   LEGACY_DEFAULT_ENGINE,
   settleDefaultEngine,
 } from './providers.js';
@@ -167,6 +168,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     }),
   );
 
+  runtime.webSearch = webSearchAccess(resolved);
+
   let ready = false;
 
   /*
@@ -260,6 +263,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const workspaces = new WorkspaceManager({
     registry,
     runtime,
+    // Read at each run: switching engine in Settings switches this with it.
+    webSearch: () => runtime.webSearch,
     vault,
     workDir: config.workDir,
     /*

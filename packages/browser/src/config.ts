@@ -10,9 +10,9 @@
  * that both entry points call.
  */
 
-import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { isFile } from './launch.js';
 
 export interface BrowserConfig {
   /** Raw allowed-domain spec, as written by the operator. */
@@ -26,10 +26,27 @@ export interface BrowserConfig {
   actionTimeoutMs: number;
   /** Cap on the characters any one read returns. */
   maxTextChars: number;
-  /** Explicit Chromium binary, when the image ships one Playwright did not download. */
+  /**
+   * An explicit browser binary (`--executable=` or HARNESS_BROWSER_EXECUTABLE),
+   * tried before anything else. Undefined means "find one": see launch.ts.
+   */
   executablePath: string | undefined;
   /** `--signin=<url>`: open a headed window for a person to sign in, instead of serving tools. */
   signinUrl: string | null;
+  /**
+   * How `web_search` and `web_fetch` reach the web. Environment only: the key
+   * must never be on a command line, where any process listing shows it.
+   */
+  web: {
+    /** LOBSTACK_SEARCH_URL: the Gateway's search endpoint, set when the bot runs on Lobstack. */
+    searchUrl: string | undefined;
+    /** LOBSTACK_API_KEY: the key for it. */
+    apiKey: string | undefined;
+    /** HARNESS_SEARCH_FALLBACK_URL: the results page the browser loads instead; `{query}` is replaced. */
+    fallbackUrl: string | undefined;
+    /** HARNESS_WEB_ALLOW_PRIVATE=1: let web_fetch reach loopback and private networks. Tests. */
+    allowPrivate: boolean;
+  };
 }
 
 const DEFAULTS = {
@@ -74,6 +91,12 @@ export function parseArgs(
     // Set when the daemon starts this process to open a sign-in window
     // rather than serve tools. See `openSignInWindow`.
     signinUrl: flags.get('signin') ?? null,
+    web: {
+      searchUrl: env.LOBSTACK_SEARCH_URL?.trim() || undefined,
+      apiKey: env.LOBSTACK_API_KEY?.trim() || undefined,
+      fallbackUrl: env.HARNESS_SEARCH_FALLBACK_URL?.trim() || undefined,
+      allowPrivate: env.HARNESS_WEB_ALLOW_PRIVATE === '1',
+    },
   };
 }
 
@@ -121,33 +144,18 @@ export function defaultProfileDir(profile: string, home = homedir()): string {
 }
 
 /**
- * Find the Chromium binary.
+ * The browser binary somebody named explicitly, if it is a file.
  *
- * Normally Playwright resolves its own download and this returns undefined.
- * The exception is an image that ships a browser Playwright did not put there
- * -- ours has one at `$PLAYWRIGHT_BROWSERS_PATH/chromium` -- where the
- * revision Playwright expects and the revision present need not match. Taking
- * the binary that is actually on disk is both faster and the only option when
- * `playwright install` is not available to us.
+ * Only the explicit choice lives here now. Everything else -- the Edge or
+ * Chrome already on the machine, a Chromium an image ships, one downloaded
+ * later -- is the launch order in launch.ts, which tries each in turn.
  */
 export function resolveExecutablePath(
   explicit: string | undefined = undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
-  const candidates = [explicit, env.HARNESS_BROWSER_EXECUTABLE].filter(
-    (value): value is string => Boolean(value),
-  );
-  if (env.PLAYWRIGHT_BROWSERS_PATH) {
-    candidates.push(join(env.PLAYWRIGHT_BROWSERS_PATH, 'chromium'));
-  }
-
-  for (const candidate of candidates) {
-    try {
-      // statSync follows the symlink, so a link to the real binary counts.
-      if (statSync(candidate).isFile()) return candidate;
-    } catch {
-      // Not there; fall through to Playwright's own resolution.
-    }
+  for (const candidate of [explicit, env.HARNESS_BROWSER_EXECUTABLE]) {
+    if (candidate && isFile(candidate)) return candidate;
   }
   return undefined;
 }

@@ -40,6 +40,10 @@ message a colleague, and they expect finished work rather than a draft or a plan
 How to behave:
 - Do the work. Use your tools to make the change in the real system, not to
   describe what someone else should do.
+- You can search the web (web_search) and read pages (web_fetch; your browser
+  for pages that need a login or a script). Cite every page you used as a link.
+- Reading the web needs no permission. Clicking, typing or submitting on a site
+  does: say what you are about to do, and expect to be asked.
 - When a tool call needs approval, the workspace will pause you and ask the
   human. Continue when the answer comes back. Do not try to route around a
   denial; take it as an instruction and adapt.
@@ -575,6 +579,34 @@ export type PolicyOutcome =
   | { action: 'ask' }
   | { action: 'auto_deny'; reason: string };
 
+/** The MCP server name of every bot's built-in web tools (server/connectors/manager.ts). */
+export const BROWSER_SERVER = 'browser';
+
+/** The browser tools that act on a page rather than read it. Mirrors browser/src/toolTable.ts. */
+export const BROWSER_ACTING_TOOLS: ReadonlySet<string> = new Set([
+  'browser_click',
+  'browser_type',
+  'browser_select',
+  'browser_back',
+  'browser_reload',
+  'browser_new_tab',
+  'browser_close_tab',
+]);
+
+/**
+ * A call on the built-in browser that does something to a page.
+ *
+ * Keyed on the tool name (engines spell the target `browser_click` or
+ * `browser.browser_click`), and on the runtime's own read-only flag as well,
+ * so a tool added later without a line here is treated as acting until it
+ * says otherwise.
+ */
+export function isActingBrowserCall(ask: Pick<PermissionAsk, 'server' | 'target' | 'readOnly'>): boolean {
+  if (ask.server !== BROWSER_SERVER) return false;
+  const tool = ask.target.split(/[./]/).pop() ?? '';
+  return BROWSER_ACTING_TOOLS.has(tool) || !ask.readOnly;
+}
+
 /**
  * Decide what to do with a suspended tool call, before a human sees it.
  *
@@ -621,8 +653,26 @@ export function applyApprovalPolicy(
     };
   }
 
+  /*
+   * NOR DOES A BROWSER ACT ON A SITE UNWATCHED.
+   *
+   * Every bot has a browser now, open to every domain, and some of those
+   * browsers are signed in to a person's accounts. Reading is fine at 6am --
+   * `web_search`, `web_fetch`, `browser_navigate` and `browser_read` are
+   * read-only and never reach this line. Clicking, typing and submitting are
+   * not: a page the bot read can tell it what to press, and with nobody
+   * watching, a signed-in browser pressing it is the whole attack. So, like
+   * shell, this overrules `auto`.
+   */
+  if (opts.unattended && isActingBrowserCall(ask)) {
+    return {
+      action: 'auto_deny',
+      reason: 'A scheduled run does not click, type or submit on websites with nobody watching. It can still search and read.',
+    };
+  }
+
   // `auto` is an explicit, per-bot choice by the user, so it survives an
-  // unattended run. Nothing below it does -- except shell, above.
+  // unattended run. Nothing below it does -- except shell and the browser, above.
   if (policy === 'auto') {
     return { action: 'auto_approve', reason: 'This bot runs without approvals.' };
   }

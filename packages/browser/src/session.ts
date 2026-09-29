@@ -30,9 +30,9 @@
  */
 
 import { chmodSync, mkdirSync } from 'node:fs';
-import { chromium } from 'playwright';
-import type { BrowserContext, ElementHandle, Page, Route } from 'playwright';
+import type { BrowserContext, ElementHandle, Page, Route } from 'playwright-core';
 import { resolveExecutablePath } from './config.js';
+import { launchPersistent, launchTargets, type LaunchTarget } from './launch.js';
 import { DomainPolicy } from './policy.js';
 import {
   INTERACTIVE_SELECTOR,
@@ -66,6 +66,10 @@ export interface SessionOptions {
   navigationTimeoutMs?: number;
   actionTimeoutMs?: number;
   maxTextChars?: number;
+  /**
+   * A browser binary to try first. Undefined means the launch order in
+   * launch.ts: the Edge or Chrome on this machine, then any Chromium found.
+   */
   executablePath?: string | undefined;
   /** Viewport for new pages and for screenshots. */
   viewport?: { width: number; height: number };
@@ -95,6 +99,8 @@ export class BrowserSession {
   };
 
   private context: BrowserContext | null = null;
+  /** The browser that started last time, tried first on a relaunch. */
+  private launchedWith: LaunchTarget | null = null;
   private launching: Promise<BrowserContext> | null = null;
   private closed = false;
 
@@ -172,16 +178,43 @@ export class BrowserSession {
       // Windows, or a filesystem with no POSIX modes.
     }
 
-    const context = await chromium.launchPersistentContext(this.options.userDataDir, {
-      headless: this.options.headless,
-      viewport: this.options.viewport,
-      ...(this.options.executablePath ? { executablePath: this.options.executablePath } : {}),
-      // --disable-dev-shm-usage: containers give /dev/shm 64MB and Chromium
-      // will crash on a heavy page without this. Nothing here weakens the
-      // sandbox; Playwright handles that decision itself.
-      args: ['--disable-dev-shm-usage'],
-      timeout: this.options.navigationTimeoutMs,
-    });
+    // The Edge or Chrome already on this machine first; see launch.ts for the
+    // whole order and why a missing one simply hands over to the next.
+    const targets = launchTargets({ explicit: this.options.executablePath });
+    const ordered = this.launchedWith
+      ? [this.launchedWith, ...targets.filter((t) => t.label !== this.launchedWith?.label)]
+      : targets;
+    // Loaded here, not at the top of the file: every bot's run starts this
+    // server, and most never open a page. The web tools need none of it.
+    const { chromium } = await import('playwright-core');
+    const { context, target } = await launchPersistent(
+      chromium,
+      this.options.userDataDir,
+      {
+        headless: this.options.headless,
+        viewport: this.options.viewport,
+        // --disable-dev-shm-usage: containers give /dev/shm 64MB and Chromium
+        // will crash on a heavy page without this. Nothing here weakens the
+        // sandbox; Playwright handles that decision itself.
+        args: ['--disable-dev-shm-usage'],
+        timeout: this.options.navigationTimeoutMs,
+      },
+      ordered,
+    );
+    this.launchedWith = target;
+    console.error(`[harness-browser] using ${target.label}`);
+
+    /*
+     * `__name`, for functions compiled by tsx.
+     *
+     * Run from source (`--import tsx`, which is how a dev daemon starts this
+     * server), esbuild's keepNames wraps every function in `__name(fn, "x")`
+     * -- including the ones in page-scripts.ts that are serialised and run
+     * INSIDE the page, where no `__name` exists. Every browser_read failed
+     * with "__name is not defined". The packaged bundle does not keep names,
+     * so this is a no-op there.
+     */
+    await context.addInitScript('globalThis.__name = globalThis.__name || ((fn) => fn);');
 
     context.setDefaultTimeout(this.options.actionTimeoutMs);
     context.setDefaultNavigationTimeout(this.options.navigationTimeoutMs);
@@ -415,6 +448,31 @@ export class BrowserSession {
     });
   }
 
+  /**
+   * Open a page in the active tab and hand back its HTML, for a tool that
+   * parses a page rather than reading it -- `web_search`'s fallback, which
+   * loads a results page and pulls the links out. Checked by the same policy,
+   * and the same arrival check, as `navigate`.
+   */
+  async pageHtml(rawUrl: string): Promise<{ html: string; url: string } | { error: string }> {
+    const url = normaliseUrl(rawUrl);
+    const decision = this.policy.allows(url);
+    if (!decision.ok) return { error: decision.reason as string };
+    let html = '';
+    let finalUrl = url;
+    const outcome = await this.guarded(`loading ${url}`, async () => {
+      const page = await this.currentPage();
+      this.lastBlocked = null;
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: this.options.navigationTimeoutMs });
+      const breach = await this.ensureAllowedPage(page);
+      if (breach) return breach;
+      html = await page.content();
+      finalUrl = page.url();
+      return { text: 'ok' };
+    });
+    return outcome.isError ? { error: outcome.text } : { html, url: finalUrl };
+  }
+
   async read(selector?: string): Promise<ToolOutcome> {
     return this.guarded(selector ? `reading ${selector}` : 'reading the page', async () => {
       const page = await this.currentPage();
@@ -558,7 +616,8 @@ export class BrowserSession {
     return {
       text:
         `Stop here and tell the person you are working for that this needs a human sign-in.\n\n` +
-        `In the Lobstack app they open the Browser connector and press "Sign in", with this address:\n\n` +
+        `In the Lobstack app they click your name at the top of this conversation to open your ` +
+        `profile, and under Web press "Sign in to a website" with this address:\n\n` +
         `    ${url}\n\n` +
         `(From a terminal on the machine this browser runs on, the same thing is:\n` +
         `    pnpm --filter @harness/browser signin -- ${url} --profile=${profile} )\n\n` +
@@ -972,6 +1031,15 @@ export class BrowserSession {
      * through to `Failed while ${what}: …` and the model would retry, because
      * nothing in the sentence says retrying cannot work.
      */
+    // Every candidate in launch.ts was tried. Its message already lists them.
+    if (/^No browser could be started/.test(message)) {
+      return (
+        `${firstLine} Retrying will not help. web_fetch and web_search still work without a ` +
+        `browser; for pages that need one, tell the person the app could not start a browser ` +
+        `on this computer.`
+      );
+    }
+
     if (/Executable doesn't exist|playwright install|Please run the following command/i.test(message)) {
       return (
         `No browser is installed for this app to drive, so ${what} could not start. This is ` +

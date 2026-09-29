@@ -442,6 +442,21 @@ export function resolveProvider(
 }
 
 /**
+ * The Gateway's web search, for the built-in `web_search` tool: only when the
+ * bot runs on the Lobstack engine with a key. Copilot and your own key have no
+ * Lobstack credential to meter a search against, so their bots search in
+ * their own browser instead (browser/src/web.ts).
+ */
+export function webSearchAccess(resolved: Pick<ResolvedProvider, 'engine' | 'apiKey' | 'baseUrl'>): {
+  url: string;
+  apiKey: string;
+} | null {
+  if (resolved.engine !== 'lobstack' || !resolved.apiKey) return null;
+  const base = (resolved.baseUrl || DEFAULT_LOBSTACK_BASE_URL).replace(/\/+$/, '');
+  return { url: `${base}/api/gateway/v1/search`, apiKey: resolved.apiKey };
+}
+
+/**
  * What the UI needs to render the provider screen. Never carries a secret.
  */
 export interface ProviderStatus {

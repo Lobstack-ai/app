@@ -75,10 +75,9 @@ module — inside the app, so it starts on a machine that has never seen this
 repository and does not have Node installed. That adds about 140 MB to the
 build and a minute to the packaging step.
 
-The browser connector is the exception: Playwright is not bundled by default
-because it and its Chromium would treble the installer. Run
-`node scripts/package-daemon.mjs --with-browser` before building if you want
-it.
+Web access is built into every bot. The build ships the browser driver
+(`playwright-core`, a few MB) and drives the Microsoft Edge every Windows
+machine already has, so nothing is bundled or downloaded for it.
 
 ---
 

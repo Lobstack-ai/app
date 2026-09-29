@@ -76,7 +76,8 @@ describe('the connector library', () => {
   });
 
   it('keeps the replaced local packages for old rows, and offers only their hosted replacements', () => {
-    const legacy = CONNECTOR_CATALOG.filter((e) => e.legacy).map((e) => e.kind);
+    // Built-in kinds are legacy too, but were replaced by nothing: see below.
+    const legacy = CONNECTOR_CATALOG.filter((e) => e.legacy && !e.builtIn).map((e) => e.kind);
     expect(legacy.sort()).toEqual(['airtable', 'linear', 'notion', 'sentry', 'stripe', 'supabase']);
     const offered = offeredCatalog().map((e) => e.kind);
     for (const k of legacy) {
@@ -85,6 +86,15 @@ describe('the connector library', () => {
       // Still a working recipe for a stored row.
       expect(recipeKinds()).toContain(k);
     }
+  });
+
+  it('retires the Browser: built into every bot, never offered, still runs an old row', () => {
+    const browser = catalogEntry('browser');
+    expect(browser).toMatchObject({ legacy: true, builtIn: true });
+    expect(offeredCatalog().map((e) => e.kind)).not.toContain('browser');
+    expect(recipeKinds()).toContain('browser');
+    // Nothing else is built in; a new one should be a decision, not an accident.
+    expect(CONNECTOR_CATALOG.filter((e) => e.builtIn).map((e) => e.kind)).toEqual(['browser']);
   });
 
   it('maps every relay sign-in to a kind that exists', () => {

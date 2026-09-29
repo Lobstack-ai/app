@@ -34,7 +34,7 @@ import { read as readAttachment } from './attachments.js';
 import { acceptArtifact, storeArtifact } from './artifacts.js';
 import { ensureScratch } from './scratch.js';
 import type { EventBus } from './bus.js';
-import type { ConnectorManager } from './connectors/manager.js';
+import { withBuiltinWeb, type ConnectorManager } from './connectors/manager.js';
 import type { TeammateDispatcher } from './dispatch.js';
 import { buildLocalTools } from './localTools.js';
 import type { RepoManager } from './git.js';
@@ -367,6 +367,12 @@ export class Orchestrator {
        * reported rather than crashed on.
        */
       attachmentDir?: string;
+      /**
+       * The Gateway search the built-in `web_search` uses, read at the start of
+       * each run because the engine can change between runs. Absent or null:
+       * bots search in their own browser.
+       */
+      webSearch?: () => { url: string; apiKey: string } | null;
     },
   ) {}
 
@@ -1175,11 +1181,22 @@ export class Orchestrator {
     // A hosted connector's sign-in is renewed here if it is close to expiry;
     // one that cannot be renewed is skipped below with the reason, not fatal.
     await this.connectors.refreshSignIns(bot.connectorIds);
-    const { specs, skipped } = this.connectors.specsFor(bot.connectorIds, {
+    const { specs: connectorSpecs, skipped } = this.connectors.specsFor(bot.connectorIds, {
       ...(toolAllowlist?.length ? { toolAllowlist } : {}),
       /* Which bot is about to browse. A browser connector derives its profile
          directory from this, so two bots never share a cookie jar. */
       profileScope: { botId: bot.id },
+    });
+    /*
+     * Web access is not a connector any more: every bot can search, read and
+     * browse, whatever it was given. See `builtinBrowserSpec` for what that
+     * server is and why it is open to every domain; its read-only tools are
+     * exempt from a routine's allowlist, and its acting ones still ask.
+     */
+    const specs = withBuiltinWeb(connectorSpecs, {
+      botId: bot.id,
+      ...(toolAllowlist?.length ? { toolAllowlist } : {}),
+      search: this.opts.webSearch?.() ?? null,
     });
     if (skipped.length > 0) {
       this.bus.emit('notice', {

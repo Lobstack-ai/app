@@ -59,6 +59,15 @@ import { log } from './logger.js';
 export class RuntimeHost implements AgentRuntime {
   private current: AgentRuntime;
 
+  /**
+   * The Gateway search the built-in `web_search` tool may use, or null.
+   *
+   * Beside the engine because it changes with it: a swap to the Gateway with
+   * a key turns it on, a swap to Copilot turns it off. Set by whoever builds
+   * the runtime (main.ts, and `swapEngine` in rpc.ts); read per run.
+   */
+  webSearch: { url: string; apiKey: string } | null = null;
+
   constructor(initial: AgentRuntime) {
     this.current = initial;
   }

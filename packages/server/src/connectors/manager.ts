@@ -7,12 +7,8 @@ import type { SecretVault } from '../vault.js';
 import { catalogEntry } from './catalog.js';
 import { checkConnector, type CheckDeps } from './check.js';
 import { loadProduct, resourceDir } from '../config.js';
-import {
-  browsersPath,
-  engineState,
-  installBrowserEngine,
-  installedServerPath,
-} from './browserEngine.js';
+import { TOOL_READ_ONLY } from '@harness/browser/tool-table';
+import { browsersPath, driverDir, engineState, installBrowserEngine, usesDownloadedBrowser } from './browserEngine.js';
 import { linearAuthorization } from './signIn.js';
 import {
   MCP_OAUTH_KEY,
@@ -113,22 +109,9 @@ const GITHUB_READ_ONLY_TOOLS = [
  * same whether the daemon was started from the repo root or anywhere else.
  */
 function browserServerCommand(): { command: string; args: string[] } {
-  /*
-   * The INSTALLED copy wins, and it has to.
-   *
-   * When the engine was downloaded after the fact it lives in the data
-   * directory, and `browser-server.mjs` was copied in beside it — because Node
-   * resolves a bare `import 'playwright'` by walking up from the importing
-   * file, and the bundled copy inside the app has no node_modules above it to
-   * find. Spawning the bundled one here would import a package that is
-   * installed, just not anywhere it can see.
-   */
-  if (engineState() === 'installed') {
-    return { command: process.execPath, args: [installedServerPath()] };
-  }
-
   // Packaged: one bundled file beside the daemon, run by the same Node that is
-  // running us. There is no workspace to walk up to and no tsx to fall back on.
+  // running us, with `playwright-core` in the node_modules beside it. There is
+  // no workspace to walk up to and no tsx to fall back on.
   const packaged = resourceDir();
   if (packaged) {
     const bundled = join(packaged, 'browser-server.mjs');
@@ -138,6 +121,116 @@ function browserServerCommand(): { command: string; args: string[] } {
   const built = join(packageDir, 'dist', 'server.js');
   if (existsSync(built)) return { command: process.execPath, args: [built] };
   return { command: process.execPath, args: ['--import', 'tsx', join(packageDir, 'src', 'server.ts')] };
+}
+
+/**
+ * What the browser server is told about its surroundings, through the
+ * environment rather than inherited wholesale.
+ */
+function browserEnv(): Record<string, string> {
+  return {
+    /*
+     * The SAME directory a download went to, when there was one.
+     *
+     * An inherited value wins: a container that ships its own Chromium (see
+     * the Dockerfile) has said where it is, and we are not better informed
+     * than it is.
+     */
+    ...(process.env.PLAYWRIGHT_BROWSERS_PATH
+      ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH }
+      : usesDownloadedBrowser()
+        ? { PLAYWRIGHT_BROWSERS_PATH: browsersPath() }
+        : {}),
+    ...(process.env.HARNESS_BROWSER_EXECUTABLE
+      ? { HARNESS_BROWSER_EXECUTABLE: process.env.HARNESS_BROWSER_EXECUTABLE }
+      : {}),
+    // The browser server is a separate process and cannot read
+    // product.config.json, so it has to be told where our data lives.
+    // Without this it fell back to a hardcoded 'agent-harness', and a rename
+    // would have stranded every logged-in browser profile in a directory
+    // nothing points at any more.
+    HARNESS_DATA_DIR_NAME: loadProduct().dataDirName,
+  };
+}
+
+/** The MCP server name of the built-in web tools: `browser/web_search`, and so on. */
+export const BUILTIN_WEB_SERVER = 'browser';
+
+/** The Gateway's search endpoint and key, when the bot runs on the Lobstack engine. */
+export interface WebSearchAccess {
+  url: string;
+  apiKey: string;
+}
+
+/**
+ * EVERY BOT'S WEB ACCESS, WITH NO CONNECTOR.
+ *
+ * The browser server, added to every run by the orchestrator: `web_search`,
+ * `web_fetch` and the browser tools. Two differences from a Browser connector
+ * row, both deliberate and both Brandon's call ("bots should always have
+ * access to internet, browser"):
+ *
+ *   - `--allow=*`. A bot is on the open web. What stops a page from steering a
+ *     signed-in browser is now the approval gate, not a domain list: every
+ *     acting tool (click, type, select, a new tab) still asks a person, and in
+ *     an unattended run is refused outright (prompt.ts `applyApprovalPolicy`).
+ *     `web_fetch` sends no cookies and refuses private addresses.
+ *   - The profile is `default--<botId>`: exactly what a Browser connector row
+ *     with no profile name derived, so a sign-in a person already did through
+ *     the connector carries over, and each bot keeps its own cookie jar.
+ *
+ * The process is cheap to start (it loads the MCP SDK, not a browser); the
+ * browser launches on the first browser tool call.
+ */
+/** The built-in web tools that change nothing, and so need no routine to name them. */
+export const BUILTIN_WEB_READ_ONLY: readonly string[] = Object.entries(TOOL_READ_ONLY)
+  .filter(([, readOnly]) => readOnly)
+  .map(([name]) => name);
+
+/**
+ * Which of the web tools a routine gets: every read-only one, plus any acting
+ * one its allowlist names.
+ *
+ * A routine's allowlist is built from the tool calls it was taught with, so a
+ * routine taught before web access was built in names none of these -- and
+ * reading the web is exactly what a 6am "check the news and summarise" needs.
+ * Reading is exempt; acting is not, and unattended it is refused anyway.
+ */
+export function webToolsFor(toolAllowlist: readonly string[]): string[] {
+  const granted = toolAllowlist
+    .filter((name) => name.startsWith(`${BUILTIN_WEB_SERVER}/`))
+    .map((name) => name.slice(BUILTIN_WEB_SERVER.length + 1));
+  return [...new Set([...BUILTIN_WEB_READ_ONLY, ...granted])];
+}
+
+/**
+ * The run's MCP servers with the built-in web tools added -- unless the bot
+ * already has a Browser connector row, whose spec has the same server name
+ * and takes its place (two servers called `browser` would be two browsers on
+ * one profile, and one would lose the lock).
+ */
+export function withBuiltinWeb(
+  specs: readonly McpServerSpec[],
+  opts: { botId: Id; toolAllowlist?: readonly string[]; search?: WebSearchAccess | null },
+): McpServerSpec[] {
+  if (specs.some((s) => s.name === BUILTIN_WEB_SERVER)) return [...specs];
+  const spec = builtinBrowserSpec(opts.botId, opts.search ?? null);
+  if (opts.toolAllowlist?.length) spec.tools = webToolsFor(opts.toolAllowlist);
+  return [...specs, spec];
+}
+
+export function builtinBrowserSpec(botId: Id, search: WebSearchAccess | null = null): McpServerSpec {
+  const { command, args } = browserServerCommand();
+  return {
+    name: BUILTIN_WEB_SERVER,
+    transport: 'stdio',
+    command,
+    args: [...args, '--allow=*', `--profile=default--${botId}`],
+    env: {
+      ...browserEnv(),
+      ...(search ? { LOBSTACK_SEARCH_URL: search.url, LOBSTACK_API_KEY: search.apiKey } : {}),
+    },
+  };
 }
 
 /**
@@ -538,6 +631,12 @@ const RECIPES: Record<string, Recipe> = {
       env: { AIRTABLE_API_KEY: sec.apiKey ?? '' },
     }),
   },
+  /*
+   * RETIRED from the catalogue: every bot has the built-in web tools now (see
+   * `builtinBrowserSpec`, open to every domain on purpose). Kept so a row
+   * added before that still runs with the domain list it was given -- the
+   * orchestrator uses a bot's row INSTEAD of the built-in, never beside it.
+   */
   browser: {
     validate: (c) => {
       /*
@@ -549,11 +648,10 @@ const RECIPES: Record<string, Recipe> = {
        * at all, that is the only thing worth saying.
        */
       if (engineState() === 'missing') {
-        return (
-          'The browser engine is not installed yet. Press Test on this connector to ' +
-          'download it — it is about 250 MB, which is why it is not in the installer, ' +
-          'and it is a one-time download.'
-        );
+        return driverDir()
+          ? 'No Edge or Chrome was found on this computer. Press Test on this connector to ' +
+              'download a browser — about 150 MB, once.'
+          : 'This build does not include the browser driver, so it cannot drive a browser.';
       }
       return str(c.allow).trim()
         ? null
@@ -600,37 +698,7 @@ const RECIPES: Record<string, Recipe> = {
         transport: 'stdio',
         command,
         args: [...args, `--allow=${str(c.allow)}`, `--profile=${profile}`],
-        // Passed through rather than inherited wholesale: an image that ships
-        // its own Chromium says so this way, and without it Playwright looks
-        // for a browser it was never allowed to download.
-        env: {
-          /*
-           * The SAME directory the download went to.
-           *
-           * Playwright looks a browser up the same way at launch as it does at
-           * install, so setting this for one and not the other is a 150MB
-           * download into a folder nothing ever reads — followed by "Executable
-           * doesn't exist", which is the error this whole path exists to stop.
-           *
-           * An inherited value still wins: a container that ships its own
-           * Chromium (see the Dockerfile) has said where it is, and we are not
-           * better informed than it is.
-           */
-          ...(process.env.PLAYWRIGHT_BROWSERS_PATH
-            ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH }
-            : engineState() === 'installed'
-              ? { PLAYWRIGHT_BROWSERS_PATH: browsersPath() }
-              : {}),
-          ...(process.env.HARNESS_BROWSER_EXECUTABLE
-            ? { HARNESS_BROWSER_EXECUTABLE: process.env.HARNESS_BROWSER_EXECUTABLE }
-            : {}),
-          // The browser server is a separate process and cannot read
-          // product.config.json, so it has to be told where our data lives.
-          // Without this it fell back to a hardcoded 'agent-harness', and a
-          // rename would have stranded every logged-in browser profile in a
-          // directory nothing points at any more.
-          HARNESS_DATA_DIR_NAME: loadProduct().dataDirName,
-        },
+        env: browserEnv(),
       };
     },
   },
@@ -769,7 +837,11 @@ export class ConnectorManager {
       // engine an unrestricted GitHub server has every destructive tool the
       // token can reach available to it at 6am -- which is the opposite of
       // what the allowlist is for.
-      if (opts.toolAllowlist) {
+      if (opts.toolAllowlist && connector.kind === 'browser') {
+        // A Browser connector row stands in for the built-in web tools, and
+        // gets the same rule: reading is not something a routine must name.
+        built.spec.tools = webToolsFor(opts.toolAllowlist);
+      } else if (opts.toolAllowlist) {
         const prefix = `${built.spec.name}/`;
         const allowed = opts.toolAllowlist
           .filter((name) => name.startsWith(prefix))

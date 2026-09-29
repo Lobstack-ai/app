@@ -36,7 +36,7 @@ import { BotSigil } from './Sigil.js';
 import { ReadinessList } from './Readiness.js';
 import { ConnectorTile } from './ConnectorIcon.js';
 import './drawer.css';
-import { BrowserSignIn, ConnectorSignIn, signsInDirectly, useSignInAvailable } from './ConnectorSignIn.js';
+import { BotBrowserSignIn, ConnectorSignIn, signsInDirectly, useSignInAvailable } from './ConnectorSignIn.js';
 import { Collapsible } from './Collapsible.js';
 
 
@@ -507,11 +507,21 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         )}
       </Section>
 
+      {/* Built in, not a connector: every bot searches and reads the web. The
+          one thing a person does here is sign it in to a site that needs it. */}
+      <Section title="Web" id="bot-web">
+        <p className="hint">
+          {bot.name} can search the web, read pages and use its own browser. It asks before clicking or typing on
+          a site.
+        </p>
+        <BotBrowserSignIn bot={bot} />
+      </Section>
+
       <Section title="Connectors">
         {state.connectors.length === 0 ? (
           <>
             <p className="hint hint--strong">
-              Nothing connected yet, so this bot can think and write but cannot touch anything.
+              Nothing connected yet. This bot can search and read the web, but cannot touch your tools.
             </p>
             <div className="row-gap">
               <button
@@ -942,9 +952,12 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
         </p>
       </Section>
 
-      {connector.kind === 'browser' ? (
-        <Section title="Sign in">
-          <BrowserSignIn connectorId={connector.id} bots={users} />
+      {entry?.builtIn ? (
+        <Section title="Built in now">
+          <p className="hint hint--strong">
+            Every bot can search, read and browse the web without this connector. You can remove it. To sign a bot
+            in to a website, open that bot’s profile and use “Sign in to a website” under Web.
+          </p>
         </Section>
       ) : null}
 

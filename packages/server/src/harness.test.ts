@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createMockRuntime } from '@harness/runtime';
 import { read as readAttachment } from './attachments.js';
 import { openStore, type Store } from '@harness/store';
-import type { AgentRuntime, Approval, EventName, Id, Run, Skill } from '@harness/core';
+import type { AgentRuntime, Approval, EventName, Id, McpServerSpec, Run, Skill } from '@harness/core';
 import { SEED_SKILL_SLUGS, STARTER_SKILLS } from '@harness/core';
 import { EventBus } from './bus.js';
 import { ConnectorManager } from './connectors/manager.js';
@@ -2416,28 +2416,64 @@ describe('notifications', () => {
   });
 });
 
-describe('the browser connector', () => {
-  it('is offered, and refuses to run without an explicit domain list', async () => {
-    const catalog = await h.call<Array<{ kind: string; fields: Array<{ key: string; required: boolean }> }>>(
-      'connector.catalog',
-    );
-    const browser = catalog.find((c) => c.kind === 'browser');
-    expect(browser).toBeDefined();
-    // A signed-in browser that any page can steer is a credential exfiltration
-    // device. The allowlist is the control, so it cannot be optional.
-    expect(browser?.fields.find((f) => f.key === 'allow')?.required).toBe(true);
+describe('web access is built in, not a connector', () => {
+  const flagOf = (args: readonly string[] | undefined, flag: string): string | undefined =>
+    args?.find((a) => a.startsWith(`${flag}=`))?.slice(flag.length + 1);
 
-    await expect(h.call('connector.add', { kind: 'browser', config: {} })).rejects.toThrow(
-      /required/i,
-    );
+  async function specsOfNextRun(botName: string): Promise<{ botId: Id; servers: McpServerSpec[] }> {
+    const { botId, threadId } = await openThread(botName);
+    const servers: McpServerSpec[][] = [];
+    const start = h.runtime.startSession.bind(h.runtime);
+    h.runtime.startSession = async (spec) => {
+      servers.push(spec.mcpServers);
+      return start(spec);
+    };
+    const { runId } = await h.call<{ runId: Id }>('message.send', { threadId, body: 'hello' });
+    await h.orchestrator.waitFor(runId);
+    return { botId, servers: servers[0] ?? [] };
+  }
 
-    const added = await h.call<{ id: Id; configJson: string }>('connector.add', {
+  it('gives a bot with no connectors web search, page reading and a browser', async () => {
+    const bot = h.store.bots.findByName('Research')!;
+    await h.call('bot.update', { botId: bot.id, patch: { connectorIds: [] } });
+    const { botId, servers } = await specsOfNextRun('Research');
+    const web = servers.filter((s) => s.name === 'browser');
+    expect(web).toHaveLength(1);
+    expect(flagOf(web[0]!.args, '--allow')).toBe('*');
+    expect(flagOf(web[0]!.args, '--profile')).toBe(`default--${botId}`);
+    // The mock engine has no Lobstack key, so search goes through the browser.
+    expect(web[0]!.env).not.toHaveProperty('LOBSTACK_API_KEY');
+  });
+
+  it('is no longer offered, and cannot be added', async () => {
+    const catalog = await h.call<Array<{ kind: string; legacy?: boolean; builtIn?: boolean }>>('connector.catalog');
+    expect(catalog.find((c) => c.kind === 'browser')).toMatchObject({ legacy: true, builtIn: true });
+    await expect(h.call('connector.add', { kind: 'browser', config: { allow: '*' } })).rejects.toThrow(
+      /already search and browse the web/,
+    );
+  });
+
+  it('lets an old Browser connector row stand in for it, with its own domain list', async () => {
+    const row = h.store.connectors.create({
       kind: 'browser',
+      label: 'Browser',
+      transport: 'stdio',
       config: { allow: 'app.example.com' },
+      credentialRef: null,
     });
-    expect(added.configJson).toContain('app.example.com');
-    const test = await h.call<{ ok: boolean }>('connector.test', { connectorId: added.id });
-    expect(test.ok).toBe(true);
+    const bot = h.store.bots.findByName('Research')!;
+    await h.call('bot.update', { botId: bot.id, patch: { connectorIds: [row.id] } });
+    const { servers } = await specsOfNextRun('Research');
+    const web = servers.filter((s) => s.name === 'browser');
+    expect(web).toHaveLength(1);
+    expect(flagOf(web[0]!.args, '--allow')).toBe('app.example.com');
+  });
+
+  it('signs a bot in to a website from its profile, and refuses nonsense', async () => {
+    await expect(h.call('bot.browserSignIn', { botId: 'bot_gone', url: 'x.com' })).rejects.toThrow(/no longer exists/);
+    const bot = h.store.bots.findByName('Research')!;
+    await expect(h.call('bot.browserSignIn', { botId: bot.id, url: '  ' })).rejects.toThrow(/web address/);
+    await expect(h.call('bot.browserSignIn', { botId: bot.id, url: 'file:///etc/passwd' })).rejects.toThrow(/web address/);
   });
 });
 

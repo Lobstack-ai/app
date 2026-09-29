@@ -240,7 +240,8 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     role: 'looks things up and comes back with an answer, not a reading list',
     blurb: 'Goes and finds out, then says what it found and how sure it is.',
     approvalPolicy: 'ask_on_write',
-    connectorKinds: ['browser'],
+    // Web access is built into every bot; nothing to connect.
+    connectorKinds: [],
     skillSlugs: ['research-brief'],
     systemPrompt: [
       'You answer questions that need looking up. Go and find out rather than reasoning',
@@ -338,7 +339,8 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     role: 'checks the pages that matter and tells you when they change',
     blurb: 'Visits the pages you name, compares them with last time, reports by exception.',
     approvalPolicy: 'ask_on_write',
-    connectorKinds: ['browser'],
+    // Web access is built into every bot; nothing to connect.
+    connectorKinds: [],
     skillSlugs: [],
     systemPrompt: [
       'You check that specific pages still work and still say what they should. Visit',

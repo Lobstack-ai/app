@@ -54,13 +54,15 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   registerTools(server, session, {
     profile: config.profile,
     policyDescription: policy.describe(),
+    web: config.web,
   });
 
   // Banner on stderr: when a connector misbehaves the first question is always
   // "which profile, and what was it allowed to reach".
   console.error(
     `[harness-browser] profile "${config.profile}" at ${config.userDataDir}\n` +
-      `[harness-browser] allowed domains: ${policy.describe()}`,
+      `[harness-browser] allowed domains: ${policy.describe()}\n` +
+      `[harness-browser] web search: ${config.web.searchUrl && config.web.apiKey ? 'Lobstack, then the browser' : 'the browser'}`,
   );
   if (policy.isEmpty) {
     console.error(

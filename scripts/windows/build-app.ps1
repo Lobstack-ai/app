@@ -14,9 +14,9 @@
   app start on a machine that has never seen this folder and has no Node
   installed. You can move or delete this workspace afterwards.
 
-  The browser connector is the exception -- Playwright is not bundled, because
-  it and its Chromium would treble the installer. Run
-  `node scripts/package-daemon.mjs --with-browser` first if you want it.
+  Web access is built into every bot: the build ships the browser driver
+  (playwright-core, a few MB) and drives the Microsoft Edge that every Windows
+  machine has. No browser is bundled or downloaded.
 
   It is still unsigned, so SmartScreen will warn on first run.
 

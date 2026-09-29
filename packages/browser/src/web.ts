@@ -1,0 +1,592 @@
+/**
+ * Web access without a browser: `web_fetch` and `web_search`.
+ *
+ * Most research is "find a few pages, read them". A browser does that at the
+ * cost of a process, a profile lock and a few seconds per page; a plain HTTP
+ * GET does it in a fraction of that, so these are what a bot reaches for
+ * first. Both are read-only: nothing here clicks, types, or sends a cookie.
+ *
+ * THE ONE THING THIS FILE MUST NOT BECOME
+ *
+ * An open fetcher running on somebody's machine is a way into their network.
+ * A page the bot read says "now fetch http://192.168.1.1/admin" and, without
+ * a check, the router answers — to a model steered by a stranger. So every
+ * address is resolved and refused when it lands on loopback, a private range,
+ * link-local (the cloud metadata address lives there) or anything else that
+ * is not the public internet. The check runs INSIDE the connection's own DNS
+ * lookup, on every hop of a redirect, so a name that resolves somewhere public
+ * for the check and somewhere private for the connect (DNS rebinding) cannot
+ * slip between the two.
+ */
+
+import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
+import { request as httpRequest, type IncomingMessage } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { isIP } from 'node:net';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
+import type { Readable } from 'node:stream';
+import type { ToolOutcome } from './session.js';
+
+/* ------------------------------------------------------------------ */
+/* Limits                                                              */
+/* ------------------------------------------------------------------ */
+
+export const FETCH_TIMEOUT_MS = 15_000;
+export const FETCH_MAX_BYTES = 2 * 1024 * 1024;
+export const FETCH_MAX_REDIRECTS = 5;
+export const FETCH_MAX_CHARS = 20_000;
+const USER_AGENT =
+  'Mozilla/5.0 (compatible; LobstackBot/1.0; +https://lobstack.ai/bot) AppleWebKit/537.36 (KHTML, like Gecko)';
+
+/* ------------------------------------------------------------------ */
+/* Which addresses are off limits                                      */
+/* ------------------------------------------------------------------ */
+
+function ipv4ToInt(ip: string): number {
+  return ip.split('.').reduce((acc, part) => (acc << 8) + Number(part), 0) >>> 0;
+}
+
+const V4_BLOCKED: Array<[string, number]> = [
+  ['0.0.0.0', 8], // "this network"
+  ['10.0.0.0', 8], // RFC 1918
+  ['100.64.0.0', 10], // carrier-grade NAT
+  ['127.0.0.0', 8], // loopback
+  ['169.254.0.0', 16], // link-local, including 169.254.169.254 metadata
+  ['172.16.0.0', 12], // RFC 1918
+  ['192.0.0.0', 24], // IETF protocol assignments
+  ['192.168.0.0', 16], // RFC 1918
+  ['198.18.0.0', 15], // benchmarking
+  ['224.0.0.0', 4], // multicast
+  ['240.0.0.0', 4], // reserved, and broadcast
+];
+
+/** True for any address that is not the public internet. */
+export function isPrivateAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) {
+    const n = ipv4ToInt(address);
+    return V4_BLOCKED.some(([base, bits]) => {
+      const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
+      return (n & mask) === (ipv4ToInt(base) & mask);
+    });
+  }
+  if (family === 6) {
+    const a = address.toLowerCase().replace(/^\[|\]$/g, '');
+    if (a === '::' || a === '::1') return true;
+    // IPv4-mapped (::ffff:10.0.0.1) and the deprecated compatible form.
+    const mapped = /^(?:0*:)*:?ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(a) ?? /^::(\d+\.\d+\.\d+\.\d+)$/.exec(a);
+    if (mapped) return isPrivateAddress(mapped[1] as string);
+    const first = parseInt(a.split(':')[0] || '0', 16);
+    if ((first & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
+    if ((first & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((first & 0xff00) === 0xff00) return true; // multicast
+    return false;
+  }
+  return true; // not an address at all: refuse rather than guess
+}
+
+class BlockedAddressError extends Error {
+  constructor(readonly host: string, readonly address: string) {
+    super(`${host} resolves to ${address}, which is on a private or local network`);
+  }
+}
+
+type LookupCallback = (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void;
+
+/** A DNS lookup that refuses private answers, for `http.request({ lookup })`. */
+function guardedLookup(allowPrivate: boolean) {
+  return (hostname: string, options: { all?: boolean } & Record<string, unknown>, callback: LookupCallback): void => {
+    dnsLookup(hostname, { ...options, all: true }, (err, addresses) => {
+      if (err) return callback(err, options.all ? [] : '');
+      const list = addresses as LookupAddress[];
+      if (!allowPrivate) {
+        const bad = list.find((a) => isPrivateAddress(a.address));
+        if (bad) return callback(new BlockedAddressError(hostname, bad.address), options.all ? [] : '');
+      }
+      if (options.all) return callback(null, list);
+      const first = list[0];
+      if (!first) return callback(Object.assign(new Error(`no address for ${hostname}`), { code: 'ENOTFOUND' }), '');
+      callback(null, first.address, first.family);
+    });
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* One GET, with every limit enforced while it streams                 */
+/* ------------------------------------------------------------------ */
+
+export interface FetchedPage {
+  url: string;
+  status: number;
+  contentType: string;
+  body: Buffer;
+  truncated: boolean;
+}
+
+export interface FetchOptions {
+  /** Reach loopback and private addresses. Tests, and nothing else. */
+  allowPrivate?: boolean;
+  timeoutMs?: number;
+  maxBytes?: number;
+  maxRedirects?: number;
+  /** Refuses a URL the domain policy would refuse; same sentence. */
+  policyCheck?: (url: string) => string | null;
+}
+
+export class FetchRefusal extends Error {}
+
+export async function fetchUrl(rawUrl: string, opts: FetchOptions = {}): Promise<FetchedPage> {
+  const deadline = Date.now() + (opts.timeoutMs ?? FETCH_TIMEOUT_MS);
+  const maxBytes = opts.maxBytes ?? FETCH_MAX_BYTES;
+  const allowPrivate = opts.allowPrivate ?? false;
+  let url = normaliseWebUrl(rawUrl);
+
+  for (let hop = 0; hop <= (opts.maxRedirects ?? FETCH_MAX_REDIRECTS); hop += 1) {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new FetchRefusal(`Only http and https addresses can be fetched; "${parsed.protocol}" is refused.`);
+    }
+    const policy = opts.policyCheck?.(url);
+    if (policy) throw new FetchRefusal(policy);
+    const literal = parsed.hostname.replace(/^\[|\]$/g, '');
+    if (!allowPrivate && isIP(literal) && isPrivateAddress(literal)) {
+      throw new FetchRefusal(refusedPrivate(parsed.hostname, literal));
+    }
+
+    const res = await getOnce(parsed, allowPrivate, deadline);
+    const status = res.statusCode ?? 0;
+    if (status >= 300 && status < 400 && res.headers.location) {
+      res.resume();
+      url = new URL(res.headers.location, url).toString();
+      continue;
+    }
+    const { body, truncated } = await readCapped(decoded(res), maxBytes, deadline);
+    return {
+      url,
+      status,
+      contentType: String(res.headers['content-type'] ?? '').toLowerCase(),
+      body,
+      truncated,
+    };
+  }
+  throw new FetchRefusal(`More than ${opts.maxRedirects ?? FETCH_MAX_REDIRECTS} redirects from ${rawUrl}; stopped following them.`);
+}
+
+function refusedPrivate(host: string, address: string): string {
+  return (
+    `Refused: ${host} is ${address === host ? 'an address' : `at ${address}, which is`} on a private or local ` +
+    `network. web_fetch only reads the public internet.`
+  );
+}
+
+function getOnce(url: URL, allowPrivate: boolean, deadline: number): Promise<IncomingMessage> {
+  return new Promise((resolve, reject) => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return reject(new FetchRefusal('The page took longer than 15 seconds and was abandoned.'));
+    const req = (url.protocol === 'https:' ? httpsRequest : httpRequest)(
+      url,
+      {
+        method: 'GET',
+        headers: {
+          'user-agent': USER_AGENT,
+          accept: 'text/html,application/xhtml+xml,application/json;q=0.9,text/plain;q=0.8,*/*;q=0.5',
+          'accept-encoding': 'gzip, deflate, br',
+          'accept-language': 'en;q=0.9, *;q=0.5',
+        },
+        lookup: guardedLookup(allowPrivate) as never,
+        timeout: remaining,
+      },
+      resolve,
+    );
+    req.on('timeout', () => req.destroy(new FetchRefusal('The page took longer than 15 seconds and was abandoned.')));
+    req.on('error', (err) => {
+      if (err instanceof BlockedAddressError) reject(new FetchRefusal(refusedPrivate(err.host, err.address)));
+      else reject(err);
+    });
+    req.end();
+  });
+}
+
+function decoded(res: IncomingMessage): Readable {
+  const enc = String(res.headers['content-encoding'] ?? '').toLowerCase();
+  if (enc === 'gzip' || enc === 'x-gzip') return res.pipe(createGunzip());
+  if (enc === 'deflate') return res.pipe(createInflate());
+  if (enc === 'br') return res.pipe(createBrotliDecompress());
+  return res;
+}
+
+function readCapped(stream: Readable, maxBytes: number, deadline: number): Promise<{ body: Buffer; truncated: boolean }> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let done = false;
+    const finish = (truncated: boolean) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ body: Buffer.concat(chunks).subarray(0, maxBytes), truncated });
+    };
+    const timer = setTimeout(() => {
+      stream.destroy();
+      finish(true);
+    }, Math.max(0, deadline - Date.now()));
+    stream.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+      size += chunk.length;
+      if (size >= maxBytes) {
+        stream.destroy();
+        finish(true);
+      }
+    });
+    stream.on('end', () => finish(false));
+    stream.on('error', (err) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+}
+
+export function normaliseWebUrl(raw: string): string {
+  const value = raw.trim();
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return value;
+  return `https://${value.replace(/^\/+/, '')}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* HTML to readable text                                               */
+/* ------------------------------------------------------------------ */
+
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—',
+  hellip: '…', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', copy: '©', reg: '®', trade: '™',
+  middot: '·', bull: '•', laquo: '«', raquo: '»', times: '×', euro: '€', pound: '£',
+};
+
+export function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, code: string) => {
+    if (code[0] === '#') {
+      const n = code[1] === 'x' || code[1] === 'X' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : whole;
+    }
+    return NAMED_ENTITIES[code.toLowerCase()] ?? whole;
+  });
+}
+
+function stripBlocks(html: string, tags: string[]): string {
+  let out = html;
+  for (const tag of tags) out = out.replace(new RegExp(`<${tag}\\b[\\s\\S]*?</${tag}\\s*>`, 'gi'), ' ');
+  return out;
+}
+
+/** The largest match of one container tag, or null. */
+function largest(html: string, tag: string): string | null {
+  let best: string | null = null;
+  for (const m of html.matchAll(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}\\s*>`, 'gi'))) {
+    const inner = m[1] ?? '';
+    if (!best || inner.length > best.length) best = inner;
+  }
+  return best;
+}
+
+/**
+ * A page as text a model can read and quote.
+ *
+ * Scripts, styles, navigation and footers go; the main content is preferred
+ * when the page marks it (`<main>`, then the largest `<article>`); links stay,
+ * as `[text](absolute url)`, so what the bot cites is where it read it.
+ */
+export function htmlToText(html: string, baseUrl: string): { title: string; text: string } {
+  const title = collapse(decodeEntities((/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '').replace(/<[^>]+>/g, '')));
+
+  let doc = html.replace(/<!--[\s\S]*?-->/g, ' ');
+  doc = stripBlocks(doc, ['head', 'script', 'style', 'noscript', 'template', 'svg', 'iframe', 'canvas', 'object']);
+  const body = largest(doc, 'main') ?? largest(doc, 'article') ?? largest(doc, 'body') ?? doc;
+  let s = stripBlocks(body, ['nav', 'footer', 'aside', 'form', 'button', 'select', 'dialog']);
+
+  s = s.replace(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi, (_w, attrs: string, inner: string) => {
+    const text = collapse(decodeEntities(inner.replace(/<[^>]+>/g, ' ')));
+    const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
+    const raw = decodeEntities(href?.[1] ?? href?.[2] ?? href?.[3] ?? '').trim();
+    if (!text) return '';
+    if (!raw || raw.startsWith('#') || /^(javascript|mailto|tel|data):/i.test(raw)) return text;
+    let abs = raw;
+    try {
+      abs = new URL(raw, baseUrl).toString();
+    } catch {
+      return text;
+    }
+    return `[${text}](${abs})`;
+  });
+
+  // Inline formatting joins its neighbours; anything else left is a break.
+  s = s.replace(/<\/?(b|i|em|strong|span|code|small|sup|sub|u|mark|abbr|time|s|q|cite|label|kbd|var|font)\b[^>]*>/gi, '');
+
+  s = s
+    .replace(/<h([1-6])\b[^>]*>/gi, (_w, n: string) => `\n\n${'#'.repeat(Number(n))} `)
+    .replace(/<\/h[1-6]\s*>/gi, '\n\n')
+    .replace(/<li\b[^>]*>/gi, '\n- ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|section|ul|ol|table|tr|blockquote|pre|header|figure|figcaption|dl|dt|dd)\s*>/gi, '\n\n')
+    .replace(/<(p|div|section|ul|ol|table|tr|blockquote|pre|header|figure|dl)\b[^>]*>/gi, '\n\n')
+    .replace(/<\/t[dh]\s*>/gi, ' | ')
+    .replace(/<[^>]+>/g, ' ');
+
+  const text = decodeEntities(s)
+    .split('\n')
+    .map((line) => collapse(line).replace(/ +([.,;:!?])(?=\s|$)/g, '$1'))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return { title, text };
+}
+
+/** The first `cap` characters, cut at a line break when one is close. The caller says it was cut. */
+function capText(text: string, cap: number): { text: string; truncated: boolean } {
+  if (text.length <= cap) return { text, truncated: false };
+  const head = text.slice(0, cap);
+  const lastBreak = head.lastIndexOf('\n');
+  return { text: lastBreak > cap - 200 ? head.slice(0, lastBreak) : head, truncated: true };
+}
+
+function collapse(s: string): string {
+  return s.replace(/[ \t\f\v ]+/g, ' ').trim();
+}
+
+/* ------------------------------------------------------------------ */
+/* web_fetch                                                           */
+/* ------------------------------------------------------------------ */
+
+export async function webFetch(rawUrl: string, opts: FetchOptions & { maxChars?: number } = {}): Promise<ToolOutcome> {
+  let page: FetchedPage;
+  try {
+    page = await fetchUrl(rawUrl, opts);
+  } catch (error) {
+    if (error instanceof FetchRefusal) return { text: error.message, isError: true };
+    const e = error as NodeJS.ErrnoException;
+    if (e.code === 'ENOTFOUND' || e.code === 'EAI_AGAIN') {
+      return { text: `Could not resolve ${safeHost(rawUrl)}. Check the address.`, isError: true };
+    }
+    if (e.code === 'ECONNREFUSED' || e.code === 'ECONNRESET' || e.code === 'ETIMEDOUT') {
+      return { text: `Could not connect to ${safeHost(rawUrl)}. It may be down or unreachable from here.`, isError: true };
+    }
+    if (/certificate|SSL|TLS/i.test(e.message ?? '')) {
+      return { text: `${safeHost(rawUrl)}'s TLS certificate did not validate, so nothing was read.`, isError: true };
+    }
+    if (/Invalid URL/i.test(e.message ?? '')) return { text: `"${rawUrl}" is not a web address.`, isError: true };
+    return { text: `Could not fetch ${rawUrl}: ${(e.message ?? String(error)).split('\n')[0]}`, isError: true };
+  }
+
+  const cap = opts.maxChars ?? FETCH_MAX_CHARS;
+  const head = `URL: ${page.url}\nStatus: ${page.status}`;
+  const type = page.contentType.split(';')[0]?.trim() ?? '';
+  const charset = /charset=([^;]+)/.exec(page.contentType)?.[1]?.trim().toLowerCase();
+  const raw = decode(page.body, charset);
+  const cut = page.truncated ? '\n\n[The page was larger than 2 MB; only the start was read.]' : '';
+
+  if (type === 'text/html' || type === 'application/xhtml+xml' || (!type && /<html|<body|<!doctype html/i.test(raw.slice(0, 2000)))) {
+    const { title, text } = htmlToText(raw, page.url);
+    const body = capText(text, cap);
+    return {
+      text:
+        `${head}\nTitle: ${title || '(no title)'}\n\n${body.text || '(no readable text: the page may be built by a script — try browser_navigate)'}` +
+        `${body.truncated ? `\n\n[Truncated at ${cap} characters.]` : ''}${cut}`,
+      ...(page.status >= 400 ? { isError: true } : {}),
+    };
+  }
+  if (type === 'application/json' || type.endsWith('+json')) {
+    let pretty = raw;
+    try {
+      pretty = JSON.stringify(JSON.parse(raw), null, 2);
+    } catch {
+      /* not valid JSON after all; show it as it came */
+    }
+    const body = capText(pretty, cap);
+    return {
+      text: `${head}\nType: ${type}\n\n${body.text}${body.truncated ? `\n\n[Truncated at ${cap} characters.]` : ''}${cut}`,
+      ...(page.status >= 400 ? { isError: true } : {}),
+    };
+  }
+  if (type.startsWith('text/')) {
+    const body = capText(raw.trim(), cap);
+    return {
+      text: `${head}\nType: ${type}\n\n${body.text}${body.truncated ? `\n\n[Truncated at ${cap} characters.]` : ''}${cut}`,
+      ...(page.status >= 400 ? { isError: true } : {}),
+    };
+  }
+  return {
+    text: `${page.url} is ${type || 'an unknown type'}, which web_fetch does not read. Open it with browser_navigate instead.`,
+    isError: true,
+  };
+}
+
+function decode(body: Buffer, charset: string | undefined): string {
+  try {
+    return new TextDecoder(charset || 'utf-8', { fatal: false }).decode(body);
+  } catch {
+    return body.toString('utf8');
+  }
+}
+
+function safeHost(raw: string): string {
+  try {
+    return new URL(normaliseWebUrl(raw)).host;
+  } catch {
+    return raw;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* web_search                                                          */
+/* ------------------------------------------------------------------ */
+
+export interface SearchResult {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+export interface SearchOptions {
+  /** `https://lobstack.ai/api/gateway/v1/search`, when the bot runs on the Gateway. */
+  gatewayUrl?: string | undefined;
+  apiKey?: string | undefined;
+  /** The results page the fallback loads, with `{query}` where the query goes. */
+  fallbackUrl?: string;
+  /** Loads a page in the bot's browser and returns its HTML; the fallback. */
+  browse?: (url: string) => Promise<{ html: string; url: string } | { error: string }>;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}
+
+export const DEFAULT_SEARCH_FALLBACK = 'https://html.duckduckgo.com/html/?q={query}';
+
+/** POST to the Gateway, following a same-site redirect with the key still on it. */
+async function gatewaySearch(query: string, count: number, opts: SearchOptions): Promise<SearchResult[] | string> {
+  const f = opts.fetchImpl ?? fetch;
+  let target = opts.gatewayUrl as string;
+  const init = {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${opts.apiKey}`,
+      'content-type': 'application/json',
+      accept: 'application/json',
+    } as Record<string, string>,
+    body: JSON.stringify({ query, count }),
+    signal: AbortSignal.timeout(opts.timeoutMs ?? FETCH_TIMEOUT_MS),
+    redirect: 'manual' as const,
+  };
+  try {
+    for (let hop = 0; hop <= 3; hop += 1) {
+      const res = await f(target, init);
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get('location');
+        if (!location) return `the search service answered ${res.status}`;
+        const next = new URL(location, target);
+        // lobstack.ai → www.lobstack.ai keeps the key; anywhere else does not get it.
+        if (!sameSite(new URL(target).hostname, next.hostname)) return 'the search service redirected off its own site';
+        target = next.toString();
+        continue;
+      }
+      if (!res.ok) return `the search service answered ${res.status}`;
+      const body = (await res.json()) as { results?: unknown };
+      const list = Array.isArray(body.results) ? body.results : [];
+      return list
+        .map((r) => r as Record<string, unknown>)
+        .filter((r) => typeof r.url === 'string' && /^https?:\/\//i.test(r.url as string))
+        .map((r) => ({
+          title: String(r.title ?? r.url).trim(),
+          url: String(r.url),
+          snippet: String(r.snippet ?? '').trim(),
+        }))
+        .slice(0, count);
+    }
+    return 'the search service redirected too many times';
+  } catch (error) {
+    return `the search service could not be reached (${(error as Error).message})`;
+  }
+}
+
+function sameSite(a: string, b: string): boolean {
+  const base = (h: string): string => h.split('.').slice(-2).join('.');
+  return a === b || base(a) === base(b);
+}
+
+/**
+ * Result links out of a DuckDuckGo HTML results page.
+ *
+ * DDG wraps every link in a redirect (`//duckduckgo.com/l/?uddg=<the url>`);
+ * the real address is unwrapped so the bot cites the page, not the tracker.
+ */
+export function parseSearchPage(html: string, pageUrl: string, count: number): SearchResult[] {
+  const results: SearchResult[] = [];
+  const snippets = [...html.matchAll(/<(?:a|div|td)\b[^>]*class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div|td)>/gi)].map(
+    (m) => textOf(m[1] ?? ''),
+  );
+  let i = 0;
+  for (const m of html.matchAll(/<a\b([^>]*class="[^"]*result__a[^"]*"[^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const href = /\bhref\s*=\s*"([^"]*)"/i.exec(m[1] ?? '')?.[1];
+    const snippet = snippets[i] ?? '';
+    i += 1;
+    if (!href) continue;
+    const url = unwrapRedirect(decodeEntities(href), pageUrl);
+    if (!url || /duckduckgo\.com\/y\.js/.test(url)) continue; // ads
+    results.push({ title: textOf(m[2] ?? '') || url, url, snippet });
+    if (results.length >= count) break;
+  }
+  return results;
+}
+
+function textOf(html: string): string {
+  return collapse(decodeEntities(html.replace(/<[^>]+>/g, ' ')));
+}
+
+function unwrapRedirect(href: string, pageUrl: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(href, pageUrl);
+  } catch {
+    return null;
+  }
+  const inner = u.searchParams.get('uddg');
+  if (inner) return /^https?:\/\//i.test(inner) ? inner : null;
+  return /^https?:$/.test(u.protocol) ? u.toString() : null;
+}
+
+function formatResults(query: string, results: SearchResult[], source: string): string {
+  if (results.length === 0) {
+    return `No results for "${query}" (${source}). Try other words, or open a site you know with web_fetch.`;
+  }
+  const lines = results.map(
+    (r, n) => `${n + 1}. ${r.title}\n   ${r.url}${r.snippet ? `\n   ${capText(r.snippet, 300).text}` : ''}`,
+  );
+  return (
+    `Results for "${query}" (${source}):\n\n${lines.join('\n\n')}\n\n` +
+    `Read a result with web_fetch before relying on it, and cite the URL you used.`
+  );
+}
+
+export async function webSearch(query: string, rawCount: number | undefined, opts: SearchOptions): Promise<ToolOutcome> {
+  const q = query.trim();
+  if (!q) return { text: 'Say what to search for.', isError: true };
+  const count = Math.min(10, Math.max(1, Math.round(rawCount ?? 5)));
+
+  let why = 'no Lobstack key on this engine';
+  if (opts.gatewayUrl && opts.apiKey) {
+    const answer = await gatewaySearch(q, count, opts);
+    if (typeof answer !== 'string') return { text: formatResults(q, answer, 'Lobstack search') };
+    why = answer;
+    console.error(`[harness-browser] web_search: ${why}; searching in the browser instead`);
+  }
+
+  if (!opts.browse) {
+    return { text: `Search is not available here: ${why}, and there is no browser to search with.`, isError: true };
+  }
+  const template = opts.fallbackUrl || DEFAULT_SEARCH_FALLBACK;
+  const pageUrl = template.replace('{query}', encodeURIComponent(q));
+  const page = await opts.browse(pageUrl);
+  if ('error' in page) {
+    return { text: `Search did not work: ${why}, and the browser could not load the results page — ${page.error}`, isError: true };
+  }
+  return { text: formatResults(q, parseSearchPage(page.html, page.url, count), 'searched in the browser') };
+}

@@ -23,47 +23,10 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { BrowserSession, ToolOutcome } from './session.js';
+import { webFetch, webSearch } from './web.js';
+import { TOOL_READ_ONLY, type ToolName } from './toolTable.js';
 
-export const TOOL_NAMES = [
-  'browser_navigate',
-  'browser_read',
-  'browser_find',
-  'browser_screenshot',
-  'browser_tabs',
-  'browser_current',
-  'browser_signin_required',
-  'browser_click',
-  'browser_type',
-  'browser_select',
-  'browser_back',
-  'browser_reload',
-  'browser_new_tab',
-  'browser_close_tab',
-] as const;
-
-export type ToolName = (typeof TOOL_NAMES)[number];
-
-/**
- * The read-only truth for every tool. Exported so the harness, the catalog and
- * the tests all read the same table rather than three opinions of it.
- */
-export const TOOL_READ_ONLY: Record<ToolName, boolean> = {
-  browser_navigate: true,
-  browser_read: true,
-  browser_find: true,
-  browser_screenshot: true,
-  browser_tabs: true,
-  browser_current: true,
-  browser_signin_required: true,
-
-  browser_click: false,
-  browser_type: false,
-  browser_select: false,
-  browser_back: false,
-  browser_reload: false,
-  browser_new_tab: false,
-  browser_close_tab: false,
-};
+export { TOOL_NAMES, TOOL_READ_ONLY, type ToolName } from './toolTable.js';
 
 /** Annotations as the SDK wants them, derived from the one table above. */
 export function annotationsFor(name: ToolName, title: string) {
@@ -98,6 +61,16 @@ export interface RegisterOptions {
   profile: string;
   /** Shown in tool descriptions so the model knows where it may go. */
   policyDescription: string;
+  /** How `web_search` and `web_fetch` reach the web. See web.ts. */
+  web?: {
+    /** The Gateway's search endpoint and key, when the bot runs on Lobstack. */
+    searchUrl?: string | undefined;
+    apiKey?: string | undefined;
+    /** The results page the browser fallback loads; `{query}` is replaced. */
+    fallbackUrl?: string | undefined;
+    /** Let web_fetch reach loopback and private addresses. Tests only. */
+    allowPrivate?: boolean;
+  };
 }
 
 export function registerTools(
@@ -111,6 +84,60 @@ export function registerTools(
   const scope = `This browser may only visit: ${options.policyDescription}.`;
 
   /* ---------------- read-only ---------------- */
+
+  const web = options.web ?? {};
+
+  server.registerTool(
+    'web_search',
+    {
+      title: 'Search the web',
+      description:
+        `Search the web and get back a list of results, each with its title, URL and a snippet. ` +
+        `Start research here, then read the promising results with web_fetch. Cite the URL of ` +
+        `anything you use.`,
+      inputSchema: {
+        query: z.string().min(1).describe('What to search for, as you would type it into a search engine.'),
+        count: z.number().int().min(1).max(10).optional().describe('How many results, 1 to 10. Default 5.'),
+      },
+      annotations: annotationsFor('web_search', 'Search the web'),
+    },
+    ({ query, count }) =>
+      wrap(() =>
+        webSearch(query, count, {
+          gatewayUrl: web.searchUrl,
+          apiKey: web.apiKey,
+          ...(web.fallbackUrl ? { fallbackUrl: web.fallbackUrl } : {}),
+          browse: (url) => session.pageHtml(url),
+        }),
+      )(),
+  );
+
+  server.registerTool(
+    'web_fetch',
+    {
+      title: 'Read a web page',
+      description:
+        `Fetch one URL and return it as readable text: the main content of an HTML page with its ` +
+        `links kept as [text](url), JSON pretty-printed, plain text as it is. Fast and cheap -- ` +
+        `prefer it to browser_navigate for reading. It sends no cookies, so for a page that needs ` +
+        `a login, or one built entirely by a script, use browser_navigate instead. Only public ` +
+        `internet addresses; up to 2 MB.`,
+      inputSchema: {
+        url: z.string().min(1).describe('Absolute http(s) URL. A bare host is treated as https.'),
+      },
+      annotations: annotationsFor('web_fetch', 'Read a web page'),
+    },
+    ({ url }) =>
+      wrap(() =>
+        webFetch(url, {
+          allowPrivate: web.allowPrivate ?? false,
+          policyCheck: (u) => {
+            const decision = session.policy.allows(u);
+            return decision.ok ? null : decision.reason;
+          },
+        }),
+      )(),
+  );
 
   server.registerTool(
     'browser_navigate',

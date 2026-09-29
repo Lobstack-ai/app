@@ -407,9 +407,38 @@ async function phase4() {
   const m = /Tests\s+(\d+) passed/.exec(out.stdout + out.stderr);
   record('browser suite against real Chromium', out.ok, m ? `${m[1]} tests` : '');
 
-  const catalog = readFileSync(join(ROOT, 'packages/server/src/connectors/catalog.ts'), 'utf8');
-  record('the browser is offered as a connector', /kind: 'browser'/.test(catalog));
-  record('its domain allowlist is required, not optional', /key: 'allow'[\s\S]{0,400}?required: true/.test(catalog));
+  /*
+   * Web access is built in now, not a connector (0.9.0). What P4 promised --
+   * a browser with saved logins that bots drive -- still holds; what changed
+   * is that every bot has one, open to the web, with acting on a page still
+   * behind a person.
+   */
+  const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
+  record(
+    'every bot gets web search, page reading and a browser with no connector',
+    /withBuiltinWeb\(/.test(read('packages/server/src/orchestrator.ts')) &&
+      /name: BUILTIN_WEB_SERVER[\s\S]{0,200}'--allow=\*'/.test(read('packages/server/src/connectors/manager.ts')),
+  );
+  record(
+    'the Browser connector is retired from the library, and old rows still run',
+    /kind: 'browser'[\s\S]{0,1200}?builtIn: true/.test(read('packages/server/src/connectors/catalog.ts')) &&
+      /^  browser: \{/m.test(read('packages/server/src/connectors/manager.ts')),
+  );
+  record(
+    'clicking and typing on a site never happens in an unattended run',
+    /opts\.unattended && isActingBrowserCall\(ask\)/.test(read('packages/core/src/prompt.ts')),
+  );
+  record(
+    'the browser is the one on the machine, driven by playwright-core',
+    /"playwright-core"/.test(read('packages/browser/package.json')) &&
+      !/"playwright":/.test(read('packages/browser/package.json')) &&
+      /channel: 'msedge'|'msedge', 'chrome'/.test(read('packages/browser/src/launch.ts')),
+  );
+  record(
+    'nothing spawns a Windows .cmd without cmd.exe (spawn EINVAL)',
+    /spawnCommand\(command, args/.test(read('packages/server/src/connectors/browserEngine.ts')) &&
+      !/from 'node:child_process'/.test(read('packages/server/src/connectors/browserEngine.ts')),
+  );
   record(
     'a sign-in command exists so the human logs in, not the bot',
     /"signin"/.test(readFileSync(join(ROOT, 'packages/browser/package.json'), 'utf8')),
@@ -1085,6 +1114,11 @@ async function phasePackaged() {
     'and npx, which every connector needs',
     existsSync(join(res, process.platform === 'win32' ? 'runtime/npx.cmd' : 'runtime/bin/npx')),
   );
+  record(
+    'and the browser driver, with no browser to download',
+    existsSync(join(res, 'node_modules/playwright-core/package.json')) &&
+      JSON.parse(readFileSync(join(res, 'manifest.json'), 'utf8')).browserDriver?.startsWith('playwright-core@') === true,
+  );
 
   /*
    * The actual claim.
@@ -1121,11 +1155,70 @@ async function phasePackaged() {
     );
     record('the database opens and the workspace seeds', (boot?.bots?.length ?? 0) > 0);
     record('it finds its own product.config.json', Boolean(boot?.product?.displayName));
+
+    await packagedBrowserChecks(staged, nodeRel);
   } finally {
     // Order matters: the process has to be gone before its mapped DLLs can be
     // unlinked, and the removal must not be able to fail the run.
     await stopAndWait(daemon);
     removeQuietly(away);
+  }
+}
+
+/**
+ * The packaged browser server, from the staged copy with no workspace above
+ * it, driven over stdio the way the daemon drives it for every bot: how long
+ * it takes to answer (it is started for every run), web_fetch, and a real page
+ * in whatever browser the launch order finds on this machine.
+ */
+async function packagedBrowserChecks(staged, nodeRel) {
+  const { createServer } = await import('node:http');
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
+
+  const site = createServer((_req, res) =>
+    res
+      .writeHead(200, { 'content-type': 'text/html' })
+      .end('<html><head><title>Packaged check</title></head><body><main><p>The packaged browser read this.</p></main></body></html>'),
+  );
+  await new Promise((r) => site.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${site.address().port}/`;
+  const profile = mkdtempSync(join(tmpdir(), 'harness-pkg-browser-'));
+  const client = new Client({ name: 'verify', version: '0' });
+  try {
+    const started = Date.now();
+    await client.connect(
+      new StdioClientTransport({
+        command: join(staged, nodeRel),
+        args: [join(staged, 'browser-server.mjs'), '--allow=*', `--user-data-dir=${profile}`],
+        cwd: tmpdir(),
+        env: { ...process.env, HARNESS_WEB_ALLOW_PRIVATE: '1' },
+        stderr: 'ignore',
+      }),
+    );
+    const tools = (await client.listTools()).tools.map((t) => t.name);
+    const ms = Date.now() - started;
+    record(
+      'the packaged browser server starts, cheaply, with the web tools',
+      tools.includes('web_search') && tools.includes('web_fetch') && ms < 5_000,
+      `${ms} ms to list ${tools.length} tools`,
+    );
+    const text = (r) => r.content.map((c) => c.text ?? '').join('\n');
+    const fetched = text(await client.callTool({ name: 'web_fetch', arguments: { url } }));
+    record('web_fetch reads a page with no browser at all', /The packaged browser read this\./.test(fetched));
+    const nav = await client.callTool({ name: 'browser_navigate', arguments: { url } });
+    const read = text(await client.callTool({ name: 'browser_read', arguments: {} }));
+    record(
+      'and it drives a real browser found on this machine, with nothing downloaded',
+      !nav.isError && /The packaged browser read this\./.test(read),
+      nav.isError ? text(nav).slice(0, 160) : '',
+    );
+  } catch (err) {
+    record('the packaged browser server answers', false, err?.message ?? String(err));
+  } finally {
+    await client.close().catch(() => {});
+    await new Promise((r) => site.close(r));
+    removeQuietly(profile);
   }
 }
 

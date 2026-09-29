@@ -886,12 +886,21 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     examples: ['Find the signed contract for Acme', 'Summarise the PDFs in the Research folder', 'What changed in Shared this week?'],
   },
   {
+    /*
+     * RETIRED: built into every bot. Web search, page reading and a browser
+     * are no longer a connector anybody adds -- see `builtinBrowserSpec` in
+     * manager.ts. Kept, as `legacy`, so a row added before still opens and
+     * runs; `builtIn` is what lets the app say "Built in now -- you can
+     * remove this" on it, and what makes `connector.add` refuse a new one.
+     * Signing a bot in to a site moved to the bot's own profile.
+     */
     kind: 'browser',
     label: 'Browser',
     blurb:
-      'A real browser the bot drives, which stays signed in. You log in once yourself, in a ' +
-      'window we open for you; the session is saved on this machine and every later run reuses ' +
-      'it. Bots never see or type your password. They can only visit the domains you list here.',
+      'Built into every bot now: bots search, read and browse the web without a connector. ' +
+      'To sign a bot in to a website, open its profile and press “Sign in to a website”.',
+    legacy: true,
+    builtIn: true,
     transport: 'stdio',
     fields: [
       {

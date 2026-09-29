@@ -67,7 +67,7 @@ RUN pnpm --filter @harness/ui build \
 # -------------------------------------------------------------- runtime ----
 FROM node:22-bookworm-slim AS runtime
 
-# Chromium for the browser connector (P4), plus the fonts and libraries a real
+# Chromium for every bot's built-in browser (P4), plus the fonts and libraries a real
 # page needs to render. Without the fonts, every screenshot is boxes.
 #
 # And bubblewrap, which is the whole of `netjail`'s dependency list. Without it
@@ -88,10 +88,11 @@ RUN apt-get update \
 
 # HARNESS_BROWSER_EXECUTABLE below, not PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH.
 # That name sat here and was read by nothing: Playwright has no such variable,
-# and packages/browser/src/config.ts consults only HARNESS_BROWSER_EXECUTABLE and
-# PLAYWRIGHT_BROWSERS_PATH. Together with PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 the
-# effect was a container that had Chromium installed, refused to download one,
-# and could not be told where the one it had lived.
+# and packages/browser/src/launch.ts tries HARNESS_BROWSER_EXECUTABLE first (then
+# an installed Edge/Chrome, /usr/bin/chromium and PLAYWRIGHT_BROWSERS_PATH).
+# Together with PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 the effect was a container
+# that had Chromium installed, refused to download one, and could not be told
+# where the one it had lived.
 ENV NODE_ENV=production \
     PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \

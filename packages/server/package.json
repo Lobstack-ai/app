@@ -17,6 +17,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@harness/browser": "workspace:*",
     "@harness/core": "workspace:*",
     "@harness/runtime": "workspace:*",
     "@harness/store": "workspace:*",

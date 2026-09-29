@@ -16,7 +16,7 @@
  * Exits non-zero if any check fails, so it can gate a release.
  */
 
-import { chromium } from 'playwright';
+import { chromium } from 'playwright-core';
 
 const failures = [];
 const check = (label, ok) => {

@@ -52,7 +52,8 @@ import { ExtractionFailed, extractDocument, extractableKindFor } from './extract
 import type { EventBus } from './bus.js';
 import { loadProduct, type ServerConfig } from './config.js';
 import { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';
-import type { ConnectorManager } from './connectors/manager.js';
+import { builtinBrowserSpec, type ConnectorManager } from './connectors/manager.js';
+import { engineState, installBrowserEngine } from './connectors/browserEngine.js';
 import { git, probeRemote, type RepoManager } from './git.js';
 import { RelaySignIn, fieldsForToken, ghCliToken, openBrowserSignIn, relayOrigin } from './connectors/signIn.js';
 import { MCP_OAUTH_KEY, readStoredOAuth, writeStoredOAuth, type McpSignIn, type StoredOAuth } from './connectors/mcpAuth.js';
@@ -77,6 +78,7 @@ import {
   normaliseGatewayBaseUrl,
   readProviderSettings,
   resolveProvider,
+  webSearchAccess,
   writeCredential,
   writeProviderSettings,
   type ResolvedProvider,
@@ -790,7 +792,60 @@ export const handlers: HandlerMap = {
     try {
       openBrowserSignIn(
         { command: built.spec.command, args: built.spec.args ?? [], env: built.spec.env ?? {} },
-        `${connector.id}:${bot.id}`,
+        // Keyed by profile, like bot.browserSignIn, so the two routes cannot
+        // open two windows on one profile.
+        built.spec.args?.find((a) => a.startsWith('--profile=')) ?? `${connector.id}:${bot.id}`,
+        p.url,
+        (ok, detail) =>
+          deps.bus.emit(
+            'notice',
+            ok
+              ? { level: 'info', message: `${bot.name}’s browser session is saved. It is signed in from its next run.` }
+              : { level: 'warn', message: `${bot.name}’s sign-in window: ${detail}` },
+          ),
+      );
+    } catch (err) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, err instanceof Error ? err.message : String(err));
+    }
+    return { ok: true };
+  },
+
+  /*
+   * "Sign in to a website", from a bot's profile.
+   *
+   * The same window the Browser connector used to open, on the profile the
+   * bot's built-in browser reads -- `builtinBrowserSpec` builds both, so they
+   * cannot disagree about the directory. A bot that still has a Browser
+   * connector row uses that row's profile instead, since that is the browser
+   * its runs get.
+   *
+   * With no browser on the machine at all, pressing this is the consent to
+   * download one: it is the one moment a person has asked for a window.
+   */
+  'bot.browserSignIn': async (p, deps) => {
+    const bot = deps.store.bots.get(p.botId);
+    if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot no longer exists.');
+    if (!String(p.url ?? '').trim()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Sign in needs a web address.');
+
+    const row = bot.connectorIds
+      .map((id) => deps.store.connectors.get(id))
+      .find((c) => c?.kind === 'browser');
+    const fromRow = row ? deps.connectors.buildSpec(row, { botId: bot.id }).spec : null;
+
+    if (!fromRow && engineState() === 'missing') {
+      deps.bus.emit('notice', { level: 'info', message: 'No Edge or Chrome on this computer — downloading a browser (about 150 MB, once)…' });
+      const installed = await installBrowserEngine(() => {});
+      if (!installed.ok) throw new ProtocolError(ErrorCodes.BAD_REQUEST, installed.message);
+    }
+    const spec = fromRow ?? builtinBrowserSpec(bot.id);
+    if (spec.transport !== 'stdio' || !spec.command) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'This bot’s browser can’t start yet.');
+    }
+    try {
+      openBrowserSignIn(
+        { command: spec.command, args: spec.args ?? [], env: spec.env ?? {} },
+        // One window per profile, whichever way it was opened.
+        spec.args?.find((a) => a.startsWith('--profile=')) ?? bot.id,
         p.url,
         (ok, detail) =>
           deps.bus.emit(
@@ -2139,6 +2194,9 @@ async function swapEngine(deps: RpcDeps, resolved: ResolvedProvider): Promise<Pr
     },
   );
 
+  // The built-in web_search follows the engine: the Gateway's search with a
+  // Lobstack key, the bot's own browser otherwise.
+  deps.runtime.webSearch = webSearchAccess(resolved);
   const models = await deps.runtime.models().catch(() => []);
   deps.bus.emit('provider.changed', { engine: deps.runtime.engine, auth });
   return { provider: providerView(deps), auth, models };
@@ -2242,6 +2300,13 @@ function addConnector(
 ): Connector {
   const entry = catalogEntry(p.kind);
   if (!entry) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown connector "${p.kind}".`);
+  if (entry.builtIn) {
+    throw new ProtocolError(
+      ErrorCodes.BAD_REQUEST,
+      `Every bot can already search and browse the web, so there is no ${entry.label} connector to add. ` +
+        'To sign a bot in to a website, open its profile and press “Sign in to a website”.',
+    );
+  }
   if (entry.status === 'requested' && !opts.viaSignIn) {
     throw new ProtocolError(ErrorCodes.BAD_REQUEST, entry.pendingNote ?? `${entry.label} isn’t available yet.`);
   }

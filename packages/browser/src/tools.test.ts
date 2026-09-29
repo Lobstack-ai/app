@@ -13,6 +13,9 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
  * than imported -- a test that asserts `X === X` proves nothing.
  */
 const EXPECTED_READ_ONLY: Record<string, boolean> = {
+  // Every bot has these now, with no connector: they must never ask.
+  web_search: true,
+  web_fetch: true,
   browser_navigate: true,
   browser_read: true,
   browser_find: true,
@@ -96,6 +99,12 @@ describe('tool registration', () => {
     expect(navigate?.inputSchema).toBeTypeOf('object');
     expect(Object.keys(navigate?.inputSchema ?? {})).toEqual(['url']);
     expect(registered.get('browser_tabs')?.inputSchema).toBeUndefined();
+  });
+
+  it('tells the model search results carry URLs and web_fetch is the cheap way to read', () => {
+    expect(registered.get('web_search')?.description).toMatch(/URL/);
+    expect(registered.get('web_fetch')?.description).toMatch(/prefer it to browser_navigate/i);
+    expect(Object.keys(registered.get('web_search')?.inputSchema ?? {})).toEqual(['query', 'count']);
   });
 
   it('tells sign-in seekers to stop rather than to type a password', () => {

@@ -19,7 +19,7 @@ import { MCP_OAUTH_KEY, expiresAtFor, writeStoredOAuth } from './mcpAuth.js';
  *     browser, a code on both screens to compare. See core/oauth.ts for the
  *     protocol and why the claim never leaves this process.
  *   - The GitHub CLI: if `gh` is signed in on this machine, its token.
- *   - The browser connector: a real window on the bot's own profile.
+ *   - A website, for a bot's built-in browser: a real window on its profile.
  *
  * Nothing here stores anything. A token that arrives is handed to the same
  * path `connector.add` / `connector.update` use, which puts it in the vault.
@@ -287,7 +287,7 @@ export async function ghCliToken(doFetch: typeof fetch = fetch): Promise<GhToken
 }
 
 /* ------------------------------------------------------------------ */
-/* The browser connector                                               */
+/* A bot's browser                                                     */
 /* ------------------------------------------------------------------ */
 
 const windows = new Map<string, ChildProcess>();

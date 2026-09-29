@@ -270,8 +270,11 @@ you launch as a command**.
   **Stripe** and **Intercom**.
 - **Paste a token** — **GitHub**, **GitLab**, **Slack**, **Postgres**,
   **MongoDB** and **Brave Search**.
-- **On this computer** — **Files** (one folder you choose), a **Browser**, and
-  **Figma (desktop app)**.
+- **On this computer** — **Files** (one folder you choose) and **Figma
+  (desktop app)**.
+
+Web search, page reading and a browser are not on the list because they are not
+connectors any more: every bot has them. See [Web access](#web-access).
 
 Seven more are listed as waiting on their vendor and cannot be added yet:
 Gmail, Google Calendar, Google Drive, Canva, Figma's hosted server, Vercel and
@@ -298,46 +301,55 @@ you gave it. A connector that fails to start does not fail the session — the b
 is told in one line which ones are unavailable and why, because a bot silently
 missing half its abilities is worse than one that says so.
 
-### The browser
+### Web access
 
-A real Chromium with its own profile, addressed through the page's accessibility
-tree rather than selectors that break when someone renames a class.
+Every bot can search the web, read pages and drive a browser, with nothing to
+add and nothing to download.
 
-**It downloads its own engine, once.** Playwright and a Chromium together are
-larger than the rest of the app, so the installer does not carry them. The
-first time you press Test on this connector it fetches them — about 250 MB,
-with progress — into your data directory, not into the app bundle, which is
-read-only on macOS and Windows. Same bargain as every other connector in the
-catalogue, all of which fetch their MCP server on first use; this one is just
-big enough to say so.
+- **`web_search`** returns titles, URLs and snippets. On the Lobstack engine it
+  goes through the Gateway's search (metered and receipted like everything
+  else); on Copilot or your own key, or if the Gateway has no search, the bot
+  searches in its own browser.
+- **`web_fetch`** reads one URL as text — the main content of a page with its
+  links kept, JSON pretty-printed — in a fraction of a browser's time. It sends
+  no cookies, stops at 2 MB and 15 seconds, and refuses loopback, private and
+  link-local addresses (checked in the connection's own DNS lookup, on every
+  redirect), so a page cannot talk a bot into reading your router.
+- **The browser** is the Microsoft Edge or Google Chrome already on the machine
+  (Windows always has Edge), driven by `playwright-core`, which ships with the
+  app at a few megabytes. Only a machine with no Chromium-family browser at all
+  downloads one, once, into the data directory. Pages are addressed through the
+  accessibility tree rather than selectors that break when someone renames a
+  class.
 
-Fourteen tools, split by whether they change anything: `navigate`, `read`, `find`,
-`screenshot`, `tabs` and `current` run free; `click`, `type`, `select`, `back`,
-`reload` and the tab operations go through the same approval card as everything
-else.
+Reading is free: `web_search`, `web_fetch`, `navigate`, `read`, `find`,
+`screenshot`, `tabs` and `current` never ask. Acting — `click`, `type`,
+`select`, `back`, `reload` and the tab operations — goes through the same
+approval card as everything else, and a scheduled run with nobody watching is
+refused them outright, even on a bot set to run without approvals. Every bot has
+its own browser profile, so its cookies are its own.
 
-**You sign in, not the bot.** `pnpm signin -- <url>` opens a real window against
-the profile the bots use. You type the password. A bot that hits a login wall
-calls `browser_signin_required` and stops.
+**You sign in, not the bot.** Open a bot's profile and use **Sign in to a
+website** under Web: a real browser window opens on that bot's own profile, you
+sign in the way you always do, and close it. (`pnpm signin -- <url>
+--profile=default--<botId>` does the same from a terminal.) A bot that hits a
+login wall calls `browser_signin_required` and stops.
 
-**An allowlist is required, not optional.** A browser holding your live sessions
-that any page can steer is a credential-exfiltration device. Navigation is
-checked before `goto`, on every top-level document request, and again on
-arrival, because a server-side redirect does not re-enter Playwright's route
-handler.
+A Browser connector added before 0.9.0 still works — with the domain list it was
+given, in place of the built-in one — and is marked "Built in now"; you can
+remove it.
 
 Know the limits before you trust it:
 
-- **Sub-resource requests are not filtered.** Only top-level navigation is
-  policed. The allowlist says where the browser can be *steered*, not what a
-  page can *send*.
-- **A server-side redirect off the list has already made the request.** The
-  arrival check guarantees you never read or act on that page. It cannot unsend
-  the URL.
+- **The built-in browser may go anywhere.** What stands between a page and a
+  signed-in browser is the approval card on every acting tool, not a domain
+  list. Sign bots in only to what they need.
+- **Sub-resource requests are not filtered**, and a page can send what it likes
+  once it is loaded.
 - **A browser profile is a credential store in plaintext on disk**, protected by
-  file permissions only — not by the vault. Use one profile per account.
-- **The sign-in window deliberately ignores the allowlist**, because SSO bounces
-  through identity providers nobody lists in a connector config.
+  file permissions only — not by the vault.
+- **The sign-in window ignores any domain list**, because SSO bounces through
+  identity providers nobody lists.
 
 ---
 
@@ -428,10 +440,10 @@ prints one number is not a total.
 
 One folder on your disk — `%APPDATA%`, `~/Library/Application Support`, or
 `$XDG_DATA_HOME` depending on the platform. The workspace database, sessions,
-browser profiles and logs all live there, and so does the browser engine if you
-turned that connector on — which is why it goes there and not into the app
-bundle, where macOS would break the signature and Windows would refuse the
-write. Delete the folder and nothing else is touched.
+browser profiles and logs all live there, and so does a downloaded browser on
+the rare machine with no Edge or Chrome — which is why it goes there and not
+into the app bundle, where macOS would break the signature and Windows would
+refuse the write. Delete the folder and nothing else is touched.
 
 **Secrets never enter the database.** A connector row holds a reference; the
 secret lives in a vault encrypted with AES-256-GCM. In the packaged desktop app
@@ -500,7 +512,7 @@ packages/server   The daemon: orchestrator, approval policy, connectors,
 packages/store    SQLite spine (better-sqlite3)
 packages/runtime  Copilot, Lobstack Gateway and mock adapters; the MCP client
 packages/core     Domain, protocol, AgentRuntime, pricing, prompt composition
-packages/browser  MCP server wrapping a persistent Playwright Chromium
+packages/browser  Every bot's web tools: search, fetch, and the machine's Edge/Chrome
 ```
 
 Two decisions everything else follows from:

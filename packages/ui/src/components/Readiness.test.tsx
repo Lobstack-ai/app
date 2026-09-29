@@ -62,6 +62,6 @@ describe('a new conversation', () => {
     expect(html).toContain('Try asking');
     expect(html).toContain('class="starter"');
     // Nothing bound, so it says so and offers the way to change that.
-    expect(html).toContain('can&#x27;t touch anything yet');
+    expect(html).toContain('can search and read the web, but can&#x27;t touch your tools yet');
   });
 });

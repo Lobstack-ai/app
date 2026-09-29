@@ -78,6 +78,8 @@ export interface WorkspaceManagerOptions {
   onOpen?: (handle: WorkspaceHandle) => (() => void) | void;
   /** Scheduler tick, exposed so a test can drive time rather than wait for it. */
   schedulerIntervalMs?: number;
+  /** The Gateway search for the built-in web tools, read at each run. See Orchestrator. */
+  webSearch?: () => { url: string; apiKey: string } | null;
 }
 
 type AnyHandler = (event: EventName, data: unknown) => void;
@@ -434,6 +436,7 @@ export class WorkspaceManager {
       // Beside this workspace's database, so a switch takes the attachments
       // with it rather than reading the previous workspace's folder.
       attachmentDir: registry.dir(id),
+      ...(this.opts.webSearch ? { webSearch: this.opts.webSearch } : {}),
     });
     orchestrator.reconcileOnBoot();
     const dispatcher = new Dispatcher(store, bus, orchestrator);

@@ -1085,9 +1085,10 @@ export class Actions {
     }
   }
 
-  async browserSignIn(connectorId: Id, botId: Id, url: string): Promise<boolean> {
+  /** "Sign in to a website" on a bot's own built-in browser. */
+  async botBrowserSignIn(botId: Id, url: string): Promise<boolean> {
     try {
-      await this.transport.request('connector.browserSignIn', { connectorId, botId, url });
+      await this.transport.request('bot.browserSignIn', { botId, url });
       return true;
     } catch (err) {
       this.#fail(err);

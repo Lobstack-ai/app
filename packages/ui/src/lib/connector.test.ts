@@ -23,6 +23,13 @@ function connector(patch: Partial<Connector>): Connector {
 }
 
 describe('readConnector', () => {
+  it('marks an old Browser connector as built in, whatever its last check said', () => {
+    const r = readConnector(connector({ kind: 'browser', checkOutcome: 'unreachable', status: 'error' }), NOW);
+    expect(r.headline).toBe('Built in now');
+    expect(r.fix).toBe('Built in now — you can remove this.');
+    expect(r.tone).toBe('quiet');
+  });
+
   /* The bug this replaces: `status: ready` printed a green "Ready" on a row
      nothing had ever contacted. */
   it('never shows green for a connector that has not been checked', () => {

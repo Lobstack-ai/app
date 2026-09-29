@@ -24,7 +24,7 @@ const PORT = 8794;
 const DATA = '/tmp/harness-controls';
 const OUT = join(ROOT, 'docs', 'controls', LIGHT ? 'light' : 'dark');
 
-const chromium = require('playwright').chromium;
+const chromium = require('playwright-core').chromium;
 
 const kids = [];
 const stop = () => kids.forEach((c) => { try { c.kill('SIGKILL'); } catch { /* gone */ } });

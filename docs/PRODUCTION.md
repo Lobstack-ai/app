@@ -68,9 +68,12 @@ fallback.
 
 Two things worth knowing:
 
-- **Playwright is opt-in** (`--with-browser`). It and its Chromium are bigger
-  than everything else put together, so the browser connector is not in a
-  default build. The manifest records which way a build went.
+- **The browser driver ships; a browser does not.** Every bot has web access
+  built in, driving the Edge or Chrome already on the machine through
+  `playwright-core` (about 8 MB, copied into `node_modules` beside
+  `browser-server.mjs`). Only a machine with no Chromium-family browser
+  downloads one, into the data directory. `manifest.json` records the driver
+  as `browserDriver`.
 - **Connectors still fetch their MCP servers on first use.** That is the
   design — a connector can be updated without shipping a new build — but it
   means a first connector install needs a network, and the UI does not say so

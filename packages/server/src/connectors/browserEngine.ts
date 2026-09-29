@@ -1,100 +1,122 @@
 /**
- * Getting a browser onto the machine, when the installer did not bring one.
+ * Which browser the bots drive, and getting one onto the machine when there
+ * is none.
  *
- * WHY THE INSTALLER DOES NOT BRING ONE
+ * WHAT CHANGED, AND WHY
  *
- * Playwright plus a Chromium is larger than the rest of this application put
- * together. `scripts/package-daemon.mjs` puts it in only behind
- * `--with-browser`, so the default build ships `browser-server.mjs` — eight
- * hundred kilobytes of bundle whose first statement imports a package that is
- * not beside it — and records the fact in `manifest.json`.
+ * This used to install `playwright` with `npm.cmd` and then download a
+ * Chromium — a quarter of a gigabyte, behind a Test button on a Browser
+ * connector — and on Windows the very first step died with `spawn EINVAL`,
+ * because Node 22 will not spawn a `.cmd` without a shell. Nobody on Windows
+ * ever got a browser.
  *
- * Nothing read that manifest, so the daemon spawned a process that died on
- * module resolution and the user was told "Could not start it", which points
- * at their allowed-domain list, where nothing is wrong.
+ * Now every build ships `playwright-core` beside `browser-server.mjs` (a few
+ * megabytes of driver, no browser), and the browser server drives the Edge or
+ * Chrome already on the machine — see `@harness/browser/launch` for the order.
+ * Windows always has Edge. So the normal answer below is `system`, and nothing
+ * is downloaded.
  *
- * WHY IT IS INSTALLED HERE RATHER THAN SHIPPED
- *
- * Because most people will never turn this connector on, and trebling every
- * installer for a feature most people skip is a bad trade. It is also how
- * every other connector in the catalogue already works: they are all
- * `npx -y <server>`, fetched the first time they run. This is the same bargain
- * — you pay for what you switch on — it is just bigger, so it says so.
+ * The download survives only as the last resort, for a machine with no
+ * Chromium-family browser at all: the Chromium that `playwright-core`'s own
+ * CLI fetches, run with the Node beside the daemon (never npm), into the data
+ * directory.
  *
  * WHERE IT GOES, AND WHY NOT BESIDE THE DAEMON
  *
  * `resourceDir()` is inside the installed app: Program Files, /Applications.
  * Read-only to the user on both, and on macOS writing into it breaks the code
- * signature. So the engine goes in the data directory, and — this is the part
- * that is easy to get wrong — the SERVER goes there with it.
- *
- * Node resolves a bare `import 'playwright'` by walking up from the importing
- * FILE's directory. `NODE_PATH` does not apply to ES modules, so pointing the
- * bundled `<resources>/browser-server.mjs` at a node_modules somewhere else is
- * not possible. Copying the server next to the installed package is: the
- * engine directory ends up holding both, and resolution works the ordinary way
- * with nothing clever in it.
+ * signature. So a downloaded browser goes in the data directory, and the
+ * server is told where with PLAYWRIGHT_BROWSERS_PATH.
  */
 
-import { spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
-import { engineDir, loadProduct, resourceDir } from '../config.js';
+import { downloadedChromiums, findSystemBrowser, isFile, playwrightCacheDir } from '@harness/browser/launch';
 
-/** Where the browsers themselves are downloaded. Beside the package. */
+import { engineDir, resourceDir } from '../config.js';
+import { spawnCommand } from '../spawnCommand.js';
+
+/** Where a downloaded browser goes. */
 export function browsersPath(): string {
   return join(engineDir(), 'browsers');
 }
 
-/** The server to spawn once the engine is installed. */
-export function installedServerPath(): string {
-  return join(engineDir(), 'browser-server.mjs');
+/**
+ * The `playwright-core` package the browser server imports, or null.
+ *
+ * Packaged, it sits in `<resources>/node_modules` beside `browser-server.mjs`
+ * (package-daemon.mjs copies it by default). From source it is a workspace
+ * dependency. Resolved from this module, which in a packaged build is
+ * `<resources>/daemon.mjs`, so both cases are the same lookup.
+ */
+export function driverDir(): string | null {
+  const packaged = resourceDir();
+  if (packaged) {
+    const dir = join(packaged, 'node_modules', 'playwright-core');
+    return existsSync(join(dir, 'package.json')) ? dir : null;
+  }
+  try {
+    return dirname(createRequire(import.meta.url).resolve('playwright-core/package.json'));
+  } catch {
+    return null;
+  }
+}
+
+export type EngineState = 'system' | 'bundled' | 'installed' | 'missing';
+
+export interface EngineProbe {
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  /** For tests: a fake filesystem check for browser executables. */
+  exists?: (path: string) => boolean;
+  /** For tests: where the downloaded browser would be. */
+  browsers?: string;
+  home?: string;
+  /** For tests: whether the driver is present. */
+  driver?: boolean;
 }
 
 /**
- * Is a usable browser engine on this machine?
+ * Is there a browser for the bots to drive, and what kind?
  *
- * Three different yeses, and they are checked in the order that makes the
- * cheapest one first:
- *
- *   - a source checkout, where `playwright` is a workspace dependency;
- *   - a build made with `--with-browser`, where it shipped;
- *   - an engine installed later by `installBrowserEngine` below.
+ *   - `system`: an Edge, Chrome or Chromium installed on this machine (or one
+ *     named by HARNESS_BROWSER_EXECUTABLE) — checked by path, nothing started;
+ *   - `bundled`: a Chromium the environment ships, under the
+ *     PLAYWRIGHT_BROWSERS_PATH it set (the Docker image does this);
+ *   - `installed`: a Chromium downloaded earlier — by this app into the data
+ *     directory, or into Playwright's shared cache;
+ *   - `missing`: none of those, or no driver in this build to drive one with.
  */
-export function engineState(): 'source' | 'bundled' | 'installed' | 'missing' {
-  const dir = resourceDir();
-  // No resource directory means a source checkout, where `playwright` is a
-  // workspace dependency and the question does not arise.
-  if (!dir) return 'source';
+export function engineState(probe: EngineProbe = {}): EngineState {
+  const env = probe.env ?? process.env;
+  const platform = probe.platform ?? process.platform;
+  const exists = probe.exists ?? isFile;
 
-  /*
-   * THE FILESYSTEM IS THE TRUTH; THE MANIFEST IS THE SHORTCUT.
-   *
-   * `--with-browser` copies `playwright` into `<resources>/node_modules`, and
-   * it writes `"playwright": true` into the manifest. Reading only the
-   * manifest made an unreadable or older one mean "unknown" — and an unknown
-   * had to be treated as permission, because refusing wrongly tells somebody
-   * their browser is missing when it is sitting right there.
-   *
-   * Checking the directory removes the guess entirely. There is no unknown
-   * state left to be generous about: either the package is on disk or it is
-   * not, and both answers are correct in every build shape.
-   */
-  try {
-    const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as {
-      playwright?: unknown;
-    };
-    if (manifest.playwright === true) return 'bundled';
-  } catch {
-    /* Fall through to the direct check, which does not need it. */
+  if (!(probe.driver ?? driverDir() !== null)) return 'missing';
+
+  const explicit = env.HARNESS_BROWSER_EXECUTABLE?.trim();
+  if ((explicit && exists(explicit)) || findSystemBrowser(platform, env, exists)) return 'system';
+
+  const shipped = env.PLAYWRIGHT_BROWSERS_PATH?.trim();
+  if (shipped && (exists(join(shipped, 'chromium')) || downloadedChromiums(shipped, platform, exists).length > 0)) {
+    return 'bundled';
   }
-  if (existsSync(join(dir, 'node_modules', 'playwright'))) return 'bundled';
 
-  if (existsSync(join(engineDir(), 'node_modules', 'playwright')) && existsSync(installedServerPath())) {
+  const ours = probe.browsers ?? browsersPath();
+  if (
+    downloadedChromiums(ours, platform, exists).length > 0 ||
+    downloadedChromiums(playwrightCacheDir(platform, env, probe.home), platform, exists).length > 0
+  ) {
     return 'installed';
   }
   return 'missing';
+}
+
+/** True when the downloaded browser in the data directory is the one to point the server at. */
+export function usesDownloadedBrowser(): boolean {
+  return downloadedChromiums(browsersPath()).length > 0;
 }
 
 /**
@@ -162,7 +184,9 @@ function run(
   opts: { cwd: string; env?: NodeJS.ProcessEnv; timeoutMs: number },
 ): Promise<{ ok: boolean; detail: string }> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, {
+    // Through spawnCommand: a `.cmd` on Windows is run by cmd.exe with its
+    // arguments quoted, rather than refused with EINVAL.
+    const child = spawnCommand(command, args, {
       cwd: opts.cwd,
       env: { ...process.env, ...opts.env },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -202,99 +226,53 @@ function run(
   });
 }
 
-/** The npm that ships beside the daemon, or whatever is on PATH. */
-function npmCommand(): string {
-  const packaged = resourceDir();
-  if (packaged) {
-    const local = join(packaged, 'runtime', process.platform === 'win32' ? 'npm.cmd' : 'bin/npm');
-    if (existsSync(local)) return local;
-  }
-  return process.platform === 'win32' ? 'npm.cmd' : 'npm';
-}
-
 /**
- * Install Playwright and a Chromium into the data directory.
+ * Download a Chromium into the data directory, for a machine with no browser.
  *
- * Two steps, and both are slow, so `onProgress` exists to say which one is
- * running. A silent ten-minute pause is indistinguishable from a hang, and the
- * person watching has already been told once that this connector does not
- * work.
+ * `playwright-core`'s own CLI, run by the Node that is running us — no npm,
+ * no `.cmd`, nothing for Windows to refuse. `onProgress` says what is
+ * happening, because a silent multi-minute pause is indistinguishable from a
+ * hang.
  *
- * Idempotent: an engine that is already there is reported as such without a
+ * Idempotent: a machine that already has a browser is told so without a
  * network call, so pressing the button twice costs nothing.
  */
 export async function installBrowserEngine(
   onProgress: (message: string) => void,
 ): Promise<{ ok: boolean; message: string }> {
-  const state = engineState();
-  if (state !== 'missing') {
-    return { ok: true, message: 'The browser engine is already available.' };
-  }
-
-  const dir = engineDir();
-  const resources = resourceDir();
-  const bundledServer = resources ? join(resources, 'browser-server.mjs') : null;
-  if (!bundledServer || !existsSync(bundledServer)) {
+  const driver = driverDir();
+  if (!driver) {
     return {
       ok: false,
-      message: 'This build does not contain the browser server, so there is nothing to install it for.',
+      message: 'This build does not contain the browser driver, so there is nothing to download a browser for.',
     };
   }
+  if (engineState() !== 'missing') {
+    return { ok: true, message: 'A browser is already available.' };
+  }
 
   try {
-    mkdirSync(dir, { recursive: true });
     mkdirSync(browsersPath(), { recursive: true });
-    /*
-     * A package.json, so npm installs INTO this directory rather than walking
-     * up looking for a project and installing into one somewhere else. The
-     * private flag keeps npm from ever trying to publish it if a person runs a
-     * command in here by hand.
-     */
-    writeFileSync(
-      join(dir, 'package.json'),
-      JSON.stringify(
-        { name: `${loadProduct().id}-browser-engine`, private: true, version: '0.0.0' },
-        null,
-        2,
-      ),
-    );
   } catch (err) {
-    return { ok: false, message: `Could not prepare ${dir}: ${(err as Error).message}` };
+    return { ok: false, message: `Could not prepare ${engineDir()}: ${(err as Error).message}` };
   }
 
-  onProgress('Downloading the browser engine…');
-  const pkg = await run(npmCommand(), ['install', '--no-audit', '--no-fund', 'playwright'], {
-    cwd: dir,
-    timeoutMs: 10 * 60_000,
-  });
-  if (!pkg.ok) return { ok: false, message: `Could not install the browser engine: ${pkg.detail}` };
-
+  onProgress('No Edge or Chrome on this computer — downloading a browser (about 150 MB, once)…');
   /*
-   * Chromium, into our own directory rather than the shared per-user cache.
-   *
-   * Contained, so uninstalling the app removes it, and so two installs cannot
-   * disagree about which build is there. The SAME variable is passed when the
-   * server is spawned — see the browser recipe — because Playwright looks the
-   * browser up the same way at launch as it does at download, and setting it
-   * for one and not the other is a download into a directory nothing reads.
+   * Into our own directory rather than the shared per-user cache: contained,
+   * so uninstalling the app removes it. The SAME variable is passed when the
+   * server is spawned (see the browser spec in manager.ts), because a
+   * download into a directory the server is not told about is a download
+   * nothing reads.
    */
-  onProgress('Downloading Chromium — this is the large part…');
-  const browser = await run(
-    npmCommand(),
-    ['exec', '--yes', '--', 'playwright', 'install', 'chromium'],
-    { cwd: dir, env: { PLAYWRIGHT_BROWSERS_PATH: browsersPath() }, timeoutMs: 20 * 60_000 },
-  );
-  if (!browser.ok) return { ok: false, message: `Could not download Chromium: ${browser.detail}` };
+  const result = await run(process.execPath, [join(driver, 'cli.js'), 'install', 'chromium'], {
+    cwd: engineDir(),
+    env: { PLAYWRIGHT_BROWSERS_PATH: browsersPath() },
+    timeoutMs: 20 * 60_000,
+  });
+  if (!result.ok) return { ok: false, message: `Could not download a browser: ${result.detail}` };
 
-  try {
-    // The server moves in beside the package it imports. See the header.
-    mkdirSync(dirname(installedServerPath()), { recursive: true });
-    copyFileSync(bundledServer, installedServerPath());
-  } catch (err) {
-    return { ok: false, message: `Could not place the browser server: ${(err as Error).message}` };
-  }
-
-  return engineState() === 'installed'
-    ? { ok: true, message: 'The browser engine is installed.' }
-    : { ok: false, message: 'The install finished but the engine is still not where it should be.' };
+  return engineState() === 'missing'
+    ? { ok: false, message: 'The download finished but the browser is still not where it should be.' }
+    : { ok: true, message: 'A browser is installed.' };
 }

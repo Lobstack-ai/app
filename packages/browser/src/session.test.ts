@@ -283,6 +283,9 @@ describe('never returning secrets', () => {
     const result = session.signinRequired(`${fixture.base}/form`, 'work');
     expect(result.isError).toBeFalsy();
     expect(result.text).toContain('pnpm --filter @harness/browser signin');
+    // The app's way in is the bot's own profile now, not a connector.
+    expect(result.text).toContain('Sign in to a website');
+    expect(result.text).not.toMatch(/Browser connector/);
     expect(result.text).toContain('work');
     expect(result.text).toMatch(/do not ask anyone for a password/i);
   });

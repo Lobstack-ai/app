@@ -13,7 +13,8 @@
  *   daemon.mjs             the whole server, bundled to one file
  *   browser-server.mjs     the browser MCP server, same treatment
  *   product.config.json    read at boot; the one place a name lives
- *   node_modules/          better-sqlite3, and the Copilot CLI when asked for
+ *   node_modules/          better-sqlite3, playwright-core (the browser driver,
+ *                          no browser), and the Copilot CLI when asked for
  *   runtime/               a Node distribution, including npm and npx
  *   manifest.json          what this build contains, for the shell and for us
  *
@@ -30,7 +31,6 @@
  * at this runtime's npx rather than at PATH.
  *
  *   node scripts/package-daemon.mjs
- *   node scripts/package-daemon.mjs --with-browser   # +Playwright, +~250MB
  *   node scripts/package-daemon.mjs --with-copilot   # +the CLI, +~283MB
  */
 
@@ -52,7 +52,6 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'apps/desktop/src-tauri/resources/daemon');
-const WITH_BROWSER = process.argv.includes('--with-browser');
 const WITH_COPILOT = process.argv.includes('--with-copilot');
 
 const c = {
@@ -390,32 +389,40 @@ async function main() {
   ok('product.config.json');
 
   /*
-   * Playwright is opt-in.
+   * The browser DRIVER ships in every build; a browser does not.
    *
-   * The browser connector needs it and a downloaded Chromium, which together
-   * are bigger than everything else here put together. Shipping that by
-   * default would treble the installer for a connector most people will not
-   * turn on, so it is a flag -- and the manifest says which way this build
-   * went, so the connector can tell the user the truth rather than failing to
-   * launch a binary that was never there.
+   * Every bot has web access built in, and its browser is the Edge or Chrome
+   * already on the machine (Windows always has Edge), driven by
+   * `playwright-core` -- a few megabytes of JavaScript and no binaries. It
+   * used to be `playwright` behind `--with-browser`, and without that flag
+   * the app installed it later with `npm.cmd`, which Node 22 refuses to spawn
+   * on Windows: `spawn EINVAL`, for everyone, every time.
+   *
+   * Copied without its TypeScript declarations and its trace-viewer/recorder
+   * UI (`lib/vite`), neither of which a launch reads. `verify.mjs` starts
+   * the packaged browser server from a copy with no workspace around it and
+   * drives a real page, so a file this leaves out that a launch needs fails
+   * the build rather than a user.
    */
-  let playwright = false;
-  if (WITH_BROWSER) {
-    try {
-      for (const dep of ['playwright', 'playwright-core']) {
-        cpSync(packageDir(dep), join(OUT, 'node_modules', dep), {
-          recursive: true,
-          dereference: true,
-        });
-      }
-      playwright = true;
-      ok('playwright', 'the browser connector will work');
-      note('Chromium itself is not bundled; it downloads on first use.');
-    } catch {
-      console.log(`  ${c.amber('!')} playwright is not installed here — skipped`);
-    }
-  } else {
-    note('Playwright not included. Pass --with-browser to ship the browser connector.');
+  step('Browser driver');
+  let driver = null;
+  try {
+    const from = packageDir('playwright-core');
+    const to = join(OUT, 'node_modules', 'playwright-core');
+    cpSync(from, to, {
+      recursive: true,
+      dereference: true,
+      filter: (src) => {
+        const rel = src.slice(from.length).split(sep).join('/');
+        return !(rel === '/types' || rel.startsWith('/types/') || rel === '/lib/vite' || rel.startsWith('/lib/vite/'));
+      },
+    });
+    driver = `playwright-core@${JSON.parse(readFileSync(join(to, 'package.json'), 'utf8')).version}`;
+    ok(driver, bytes(dirSize(to)));
+    note('No browser is bundled: bots drive the Edge or Chrome on the machine.');
+  } catch (err) {
+    console.log(`  ${c.red('✗')} could not copy playwright-core — ${err.message}`);
+    process.exitCode = 1;
   }
 
   const manifest = {
@@ -424,7 +431,9 @@ async function main() {
     platform: `${runtime.platform}-${runtime.arch}`,
     entry: 'daemon.mjs',
     browserServer: browserBundled ? 'browser-server.mjs' : null,
-    playwright,
+    // The driver the browser server imports, beside it in node_modules. No
+    // browser: the machine's own Edge or Chrome is used.
+    browserDriver: driver,
     npx: runtime.hasNpx,
     // Which CLI, if any, this build carries. The daemon reads it to tell the
     // difference between "the engine is missing because we did not ship it" and

@@ -258,7 +258,7 @@ export function Connectors(): JSX.Element {
           <div className="empty empty--tight">
             <p className="empty__lead">Nothing connected yet.</p>
             <p className="empty__note">
-              Until you add one, your bots can think and write but can’t touch anything. You can
+              Until you add one, your bots can search and read the web but can’t touch your tools. You can
               remove any of these again.
             </p>
           </div>

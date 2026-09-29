@@ -28,8 +28,9 @@ import { log } from './logger.js';
  * now read `BOT_TEMPLATES` in `@harness/core`, and `SEED_TEMPLATE_IDS` says
  * which of them a new workspace starts with and argues for that choice.
  *
- * They start with no connectors, so nothing here can reach outside the machine
- * until the user attaches one.
+ * They start with no connectors. They can search and read the web (built in,
+ * see `builtinBrowserSpec`), but reach none of the user's tools until one is
+ * attached.
  *
  * AND WHY THERE IS NO LIST OF SKILLS EITHER
  *

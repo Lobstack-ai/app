@@ -1,113 +1,159 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * The browser connector must refuse a build that cannot run it.
+ * Which browser a bot gets, against the build and the machine it runs on.
  *
- * WHAT WENT WRONG, AND WHY A TEST IS WORTH IT
+ * WHAT WENT WRONG
  *
- * Every packaged build bundles `browser-server.mjs`. Only a build made with
- * `--with-browser` also bundles Playwright, and no build script passes that
- * flag. The recipe checked that the FILE existed — it always does — so the
- * daemon spawned a process that died importing a package that was not there,
- * and the user was told "Could not start it", which points at their config.
+ * The browser used to be Playwright plus a downloaded Chromium, installed by
+ * spawning `npm.cmd` — which Node 22 refuses on Windows, so nobody on Windows
+ * ever got one (`spawn EINVAL`). Now every build ships `playwright-core` and
+ * drives the Edge or Chrome already installed; the download is a last resort.
  *
- * `packagedPlaywright()` reads the manifest the packaging script already
- * writes. This asserts the three answers it can give, because the dangerous
- * one is not `false` — it is treating "no manifest" as `false` and telling a
- * developer running from source that their browser is missing.
- *
- * `resourceDir()` reads `HARNESS_RESOURCES` at call time, so the environment
- * is what is varied here; the module is imported fresh each time so nothing
- * caches a decision.
+ * `engineState` takes a probe so every platform and every shape of machine can
+ * be asserted from this one: Windows with Edge, a Mac with Chrome, a container
+ * with an image-supplied Chromium, a machine with nothing.
  */
 
 const DIRS: string[] = [];
-const ORIGINAL = process.env.HARNESS_RESOURCES;
+const ORIGINAL = { ...process.env };
 
-function resourcesWith(manifest: string | null): string {
-  const dir = mkdtempSync(join(tmpdir(), 'lobbot-manifest-'));
+function tempDir(prefix = 'lobbot-engine-'): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
   DIRS.push(dir);
-  if (manifest !== null) writeFileSync(join(dir, 'manifest.json'), manifest);
   return dir;
 }
 
-async function validateBrowser(config: Record<string, unknown>): Promise<string | null> {
-  // Fresh import each time so no decision about this build is cached across
-  // cases — the whole point is that the answer follows the environment.
-  vi.resetModules();
-  const { validateConnectorConfig } = await import('./manager.js');
-  return validateConnectorConfig('browser', config);
-}
-
 afterEach(() => {
-  if (ORIGINAL === undefined) delete process.env.HARNESS_RESOURCES;
-  else process.env.HARNESS_RESOURCES = ORIGINAL;
+  for (const key of ['HARNESS_RESOURCES', 'PLAYWRIGHT_BROWSERS_PATH', 'HARNESS_BROWSER_EXECUTABLE']) {
+    if (ORIGINAL[key] === undefined) delete process.env[key];
+    else process.env[key] = ORIGINAL[key];
+  }
 });
 
-describe('browser connector, against the build it is running in', () => {
-  it('sends a build without the engine to the Test button, not to a dead end', async () => {
-    process.env.HARNESS_RESOURCES = resourcesWith('{"playwright":false}');
-    const problem = await validateBrowser({ allow: '*' });
-    // The message has to name the ACTION. The previous version said the build
-    // could not run a browser and stopped there, which left the reader with
-    // nothing to do and a connector they had already added.
-    expect(problem).toMatch(/Press Test/i);
-    expect(problem).toMatch(/250 MB/);
+describe('which browser this machine has', () => {
+  const none = () => false;
+
+  it('finds Edge on Windows without starting it, so nothing is downloaded', async () => {
+    const { engineState } = await import('./browserEngine.js');
+    const edge = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+    const env = { PROGRAMFILES: 'C:\\Program Files', 'PROGRAMFILES(X86)': 'C:\\Program Files (x86)' };
+    expect(engineState({ platform: 'win32', env, exists: (p) => p === edge, driver: true, browsers: '/none' })).toBe('system');
   });
 
-  it('accepts a packaged build that shipped it', async () => {
-    process.env.HARNESS_RESOURCES = resourcesWith('{"playwright":true}');
-    expect(await validateBrowser({ allow: '*' })).toBeNull();
+  it('finds Chrome on a Mac, and an explicit HARNESS_BROWSER_EXECUTABLE anywhere', async () => {
+    const { engineState } = await import('./browserEngine.js');
+    const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+    expect(engineState({ platform: 'darwin', env: {}, exists: (p) => p === chrome, driver: true, browsers: '/none' })).toBe('system');
+    expect(
+      engineState({ platform: 'linux', env: { HARNESS_BROWSER_EXECUTABLE: '/x/chrome' }, exists: (p) => p === '/x/chrome', driver: true, browsers: '/none' }),
+    ).toBe('system');
   });
 
-  /* The failure that would be worse than the bug: a source checkout has
-     Playwright as a workspace dependency and no manifest at all. "Unknown"
-     must not become "missing". */
-  it('does not refuse a source checkout, which has no manifest', async () => {
+  it('says bundled for a Chromium the environment ships, installed for one downloaded', async () => {
+    const { engineState } = await import('./browserEngine.js');
+    const shipped = tempDir();
+    mkdirSync(join(shipped, 'chromium-1234', 'chrome-linux64'), { recursive: true });
+    writeFileSync(join(shipped, 'chromium-1234', 'chrome-linux64', 'chrome'), '');
+    // Only the temp directory exists, whatever this machine has installed.
+    const exists = (p: string) => p.startsWith(shipped) && existsSync(p);
+    expect(engineState({ platform: 'linux', env: { PLAYWRIGHT_BROWSERS_PATH: shipped }, exists, driver: true, browsers: '/none', home: '/none' })).toBe('bundled');
+    expect(engineState({ platform: 'linux', env: {}, exists, driver: true, browsers: shipped, home: '/none' })).toBe('installed');
+  });
+
+  it('says missing on a machine with nothing, or in a build with no driver', async () => {
+    const { engineState } = await import('./browserEngine.js');
+    expect(engineState({ platform: 'linux', env: {}, exists: none, driver: true, browsers: '/none', home: '/none' })).toBe('missing');
+    const chrome = '/opt/google/chrome/chrome';
+    expect(engineState({ platform: 'linux', env: {}, exists: (p) => p === chrome, driver: false })).toBe('missing');
+  });
+
+  it('ships the driver in a packaged build, and finds it beside the daemon', async () => {
+    vi.resetModules();
+    const res = tempDir();
+    process.env.HARNESS_RESOURCES = res;
+    const { driverDir } = await import('./browserEngine.js');
+    expect(driverDir()).toBeNull();
+    mkdirSync(join(res, 'node_modules', 'playwright-core'), { recursive: true });
+    writeFileSync(join(res, 'node_modules', 'playwright-core', 'package.json'), '{}');
+    expect(driverDir()).toBe(join(res, 'node_modules', 'playwright-core'));
     delete process.env.HARNESS_RESOURCES;
-    expect(await validateBrowser({ allow: '*' })).toBeNull();
+    // From source it is the workspace's own.
+    expect(driverDir()).toMatch(/playwright-core$/);
   });
+});
 
-  /*
-   * The manifest is a shortcut, not the authority.
-   *
-   * This used to assert that an unreadable manifest must NOT refuse, because
-   * back then the manifest was the only evidence and an unknown had to be
-   * treated as permission — refusing wrongly tells somebody their browser is
-   * missing while it sits in the app directory.
-   *
-   * `engineState` checks the directory now, so there is no unknown left to be
-   * generous about. A resources directory with no `node_modules/playwright`
-   * in it does not have Playwright, whatever its manifest says or fails to
-   * say, and the honest answer is the one that offers to fetch it.
-   */
-  it('falls back to the filesystem when the manifest says nothing', async () => {
-    for (const manifest of ['not json at all', '{}']) {
-      process.env.HARNESS_RESOURCES = resourcesWith(manifest);
-      expect(await validateBrowser({ allow: '*' })).toMatch(/Press Test/i);
-    }
-  });
+describe('an old Browser connector row, against the build it runs in', () => {
+  async function validateBrowser(config: Record<string, unknown>): Promise<string | null> {
+    vi.resetModules();
+    const { validateConnectorConfig } = await import('./manager.js');
+    return validateConnectorConfig('browser', config);
+  }
 
-  it('accepts a build whose node_modules holds playwright, manifest or not', async () => {
-    const dir = resourcesWith('{}');
-    mkdirSync(join(dir, 'node_modules', 'playwright'), { recursive: true });
-    process.env.HARNESS_RESOURCES = dir;
-    expect(await validateBrowser({ allow: '*' })).toBeNull();
-  });
-
-  /* The build check must come first. Reporting an empty domain list on a build
-     that cannot start a browser is a second, irrelevant error. */
-  it('reports the missing engine before the empty domain list', async () => {
-    process.env.HARNESS_RESOURCES = resourcesWith('{"playwright":false}');
-    expect(await validateBrowser({})).toMatch(/Press Test/i);
+  it('says the build has no driver, rather than offering a download that cannot help', async () => {
+    process.env.HARNESS_RESOURCES = tempDir();
+    expect(await validateBrowser({ allow: '*' })).toMatch(/does not include the browser driver/);
   });
 
   it('still asks for domains on a build that can run a browser', async () => {
-    process.env.HARNESS_RESOURCES = resourcesWith('{"playwright":true}');
+    delete process.env.HARNESS_RESOURCES;
+    process.env.HARNESS_BROWSER_EXECUTABLE = process.execPath; // any file will do for the check
     expect(await validateBrowser({})).toMatch(/domains/i);
+    expect(await validateBrowser({ allow: 'example.com' })).toBeNull();
+  });
+});
+
+/*
+ * EVERY BOT'S WEB ACCESS.
+ *
+ * Not a connector: the orchestrator adds the browser server to every run.
+ * These pin what that server is started with and how a routine's allowlist
+ * treats it.
+ */
+describe('the built-in web tools', () => {
+  const flagOf = (spec: { args?: readonly string[] } | null, flag: string): string | undefined =>
+    spec?.args?.find((a) => a.startsWith(`${flag}=`))?.slice(flag.length + 1);
+
+  it('is open to every domain, on the profile an old connector row would have used', async () => {
+    const { builtinBrowserSpec, connectorSpec } = await import('./manager.js');
+    const spec = builtinBrowserSpec('bt_aaaaaaaaaaaaaaaaaaaa');
+    expect(spec.name).toBe('browser');
+    expect(flagOf(spec, '--allow')).toBe('*');
+    // Same profile as a row with no profile name: a sign-in done through the
+    // old connector carries over.
+    const row = connectorSpec('browser', { allow: 'x.com' }, {}, { botId: 'bt_aaaaaaaaaaaaaaaaaaaa' });
+    expect(flagOf(spec, '--profile')).toBe('default--bt_aaaaaaaaaaaaaaaaaaaa');
+    expect(flagOf(spec, '--profile')).toBe(flagOf(row, '--profile'));
+  });
+
+  it('carries the Gateway search in the environment, never on the command line', async () => {
+    const { builtinBrowserSpec } = await import('./manager.js');
+    const spec = builtinBrowserSpec('bt_x', { url: 'https://lobstack.ai/api/gateway/v1/search', apiKey: 'lsk_live_secret' });
+    expect(spec.env).toMatchObject({ LOBSTACK_SEARCH_URL: 'https://lobstack.ai/api/gateway/v1/search', LOBSTACK_API_KEY: 'lsk_live_secret' });
+    expect(JSON.stringify(spec.args)).not.toContain('lsk_live_secret');
+    expect(builtinBrowserSpec('bt_x').env).not.toHaveProperty('LOBSTACK_API_KEY');
+  });
+
+  it('is added to every run, once, and gives way to a Browser connector row', async () => {
+    const { withBuiltinWeb } = await import('./manager.js');
+    const github = { name: 'github', transport: 'stdio' as const, command: 'npx' };
+    const added = withBuiltinWeb([github], { botId: 'bt_x' });
+    expect(added.map((s) => s.name)).toEqual(['github', 'browser']);
+    expect(added[1]?.tools).toBeUndefined(); // no routine: every tool
+
+    const row = { name: 'browser', transport: 'stdio' as const, command: 'node', args: ['--allow=x.com'] };
+    expect(withBuiltinWeb([row], { botId: 'bt_x' })).toEqual([row]);
+  });
+
+  it('lets a routine read the web without naming it, and act only on what it names', async () => {
+    const { withBuiltinWeb, webToolsFor } = await import('./manager.js');
+    const [spec] = withBuiltinWeb([], { botId: 'bt_x', toolAllowlist: ['harness/remember', 'browser/browser_click'] });
+    expect(spec?.tools).toEqual(expect.arrayContaining(['web_search', 'web_fetch', 'browser_navigate', 'browser_read', 'browser_click']));
+    expect(spec?.tools).not.toContain('browser_type');
+    expect(webToolsFor(['github/create_issue'])).not.toContain('browser_click');
   });
 });
 

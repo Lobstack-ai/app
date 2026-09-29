@@ -129,6 +129,7 @@ export function BotIntro({ bot }: { bot: Bot }): JSX.Element {
   if (repo) can.push(`Read, build, test and commit in ${repo.name} — every command asks you first`);
   for (const c of connectors) can.push(`Use ${c.label}`);
   if (skills.length) can.push(`Follow ${skills.length === 1 ? 'the' : 'its'} ${skills.map((s) => s.title).join(', ')} skill${skills.length === 1 ? '' : 's'}`);
+  can.push('Search the web and read pages, citing where it looked');
   can.push('Write documents you can export to PDF or Word');
   can.push('Remember how you like things done');
 
@@ -161,7 +162,7 @@ export function BotIntro({ bot }: { bot: Bot }): JSX.Element {
           </ul>
           {!repo && connectors.length === 0 ? (
             <p className="hint">
-              It can think and write, but can't touch anything yet.{' '}
+              It can search and read the web, but can't touch your tools yet.{' '}
               <button
                 type="button"
                 className="linkish"

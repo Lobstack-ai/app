@@ -1,0 +1,124 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import {
+  channelPaths,
+  downloadedChromiums,
+  findSystemBrowser,
+  launchPersistent,
+  launchTargets,
+  type LaunchTarget,
+} from './launch.js';
+
+/*
+ * No browser download: the Edge or Chrome already on the machine is driven
+ * first. These pin the order with fake filesystems, so Windows and macOS are
+ * checked from a Linux box; the real launch is proved by every session test
+ * in this package, which now goes through the same order.
+ */
+
+const only = (...paths: string[]) => (p: string) => paths.includes(p);
+const labels = (ts: LaunchTarget[]) => ts.map((t) => (t.kind === 'channel' ? `channel:${t.channel}` : t.kind === 'executable' ? t.executablePath : 'playwright'));
+
+describe('which browser is launched', () => {
+  const winEnv = {
+    LOCALAPPDATA: 'C:\\Users\\b\\AppData\\Local',
+    PROGRAMFILES: 'C:\\Program Files',
+    'PROGRAMFILES(X86)': 'C:\\Program Files (x86)',
+  };
+
+  it('on Windows tries Edge before Chrome, and needs no download', () => {
+    const ts = launchTargets({ platform: 'win32', env: winEnv, exists: () => false, home: 'C:\\Users\\b' });
+    expect(labels(ts)).toEqual(['channel:msedge', 'channel:chrome', 'playwright']);
+  });
+
+  it('on macOS and Linux tries Chrome, then Edge, then any Chromium found', () => {
+    const mac = launchTargets({ platform: 'darwin', env: {}, exists: only('/Applications/Chromium.app/Contents/MacOS/Chromium'), home: '/Users/b' });
+    expect(labels(mac)).toEqual(['channel:chrome', 'channel:msedge', '/Applications/Chromium.app/Contents/MacOS/Chromium', 'playwright']);
+
+    const linux = launchTargets({ platform: 'linux', env: {}, exists: only('/usr/bin/chromium'), home: '/home/b' });
+    expect(labels(linux)).toEqual(['channel:chrome', 'channel:msedge', '/usr/bin/chromium', 'playwright']);
+  });
+
+  it('puts an explicit HARNESS_BROWSER_EXECUTABLE first, and ignores one that is not there', () => {
+    const ts = launchTargets({ platform: 'linux', env: { HARNESS_BROWSER_EXECUTABLE: '/x/chrome' }, exists: only('/x/chrome'), home: '/h' });
+    expect(labels(ts)[0]).toBe('/x/chrome');
+    const gone = launchTargets({ platform: 'linux', env: { HARNESS_BROWSER_EXECUTABLE: '/nope' }, exists: () => false, home: '/h' });
+    expect(labels(gone)[0]).toBe('channel:chrome');
+  });
+
+  it('finds Edge where Windows installs it, without launching anything', () => {
+    expect(channelPaths('msedge', 'win32', winEnv)).toContain('C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe');
+    const edge = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+    expect(findSystemBrowser('win32', winEnv, only(edge))).toBe(edge);
+    expect(findSystemBrowser('darwin', {}, only('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'))).toBe(
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    );
+    expect(findSystemBrowser('linux', {}, () => false)).toBeNull();
+  });
+
+  describe('a downloaded Chromium', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pw-browsers-'));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    for (const [rev, layout] of [['1194', 'chrome-linux'], ['1234', 'chrome-linux64']] as const) {
+      mkdirSync(join(dir, `chromium-${rev}`, layout), { recursive: true });
+      writeFileSync(join(dir, `chromium-${rev}`, layout, 'chrome'), '');
+    }
+    mkdirSync(join(dir, 'chromium_headless_shell-1234'));
+
+    it('is found by scanning, newest revision first, whatever revision Playwright expects', () => {
+      expect(downloadedChromiums(dir, 'linux')).toEqual([
+        join(dir, 'chromium-1234', 'chrome-linux64', 'chrome'),
+        join(dir, 'chromium-1194', 'chrome-linux', 'chrome'),
+      ]);
+      const ts = launchTargets({ platform: 'linux', env: { PLAYWRIGHT_BROWSERS_PATH: dir }, home: '/nonexistent-home' });
+      expect(labels(ts).slice(-3)).toEqual([
+        join(dir, 'chromium-1234', 'chrome-linux64', 'chrome'),
+        join(dir, 'chromium-1194', 'chrome-linux', 'chrome'),
+        'playwright',
+      ]);
+    });
+  });
+});
+
+describe('walking the candidates', () => {
+  const targets: LaunchTarget[] = [
+    { kind: 'channel', channel: 'msedge', label: 'Microsoft Edge' },
+    { kind: 'channel', channel: 'chrome', label: 'Google Chrome' },
+    { kind: 'executable', executablePath: '/c/chrome', label: 'the browser at /c/chrome' },
+  ];
+
+  it('moves past a browser that is not installed and says which one started', async () => {
+    const seen: unknown[] = [];
+    const fake = {
+      launchPersistentContext: async (_dir: string, opts: Record<string, unknown>) => {
+        seen.push(opts.channel ?? opts.executablePath);
+        if (opts.channel === 'msedge') throw new Error("Chromium distribution 'msedge' is not found at /opt/microsoft/msedge/msedge");
+        return { fake: true };
+      },
+    };
+    const { target } = await launchPersistent(fake as never, '/p', {}, targets);
+    expect(target.label).toBe('Google Chrome');
+    expect(seen).toEqual(['msedge', 'chrome']);
+  });
+
+  it('stops at a locked profile, because every browser would hit the same lock', async () => {
+    let calls = 0;
+    const fake = {
+      launchPersistentContext: async () => {
+        calls += 1;
+        throw new Error('Failed to create a ProcessSingleton for your profile directory');
+      },
+    };
+    await expect(launchPersistent(fake as never, '/p', {}, targets)).rejects.toThrow(/ProcessSingleton/);
+    expect(calls).toBe(1);
+  });
+
+  it('lists everything it tried when nothing starts', async () => {
+    const fake = { launchPersistentContext: async () => { throw new Error("Executable doesn't exist at /x"); } };
+    await expect(launchPersistent(fake as never, '/p', {}, targets)).rejects.toThrow(
+      /No browser could be started\. Tried: Microsoft Edge \(not installed\); Google Chrome \(not installed\)/,
+    );
+  });
+});

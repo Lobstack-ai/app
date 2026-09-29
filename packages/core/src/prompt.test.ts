@@ -4,6 +4,7 @@ import {
   MAX_CONTEXT_MESSAGE_CHARS,
   applyApprovalPolicy,
   composeConversationContext,
+  isActingBrowserCall,
   ruleFor,
   type ContextMessage,
 } from './prompt.js';
@@ -214,6 +215,72 @@ describe('applyApprovalPolicy — artifacts unattended', () => {
        file going into their thread is still their decision. */
     const out = applyApprovalPolicy('ask_always', ask(), new Set(), { unattended: false });
     expect(out.action).toBe('ask');
+  });
+});
+
+/*
+ * EVERY BOT HAS A BROWSER NOW, SO A 6AM ROUTINE MUST NOT DRIVE ONE.
+ *
+ * Reading is free: search, fetch, navigate and read are read-only and are
+ * approved whatever else is true. Acting on a page -- click, type, select, a
+ * new tab -- asks a person, and with nobody there it is refused, even on
+ * `auto`, the same way shell is.
+ */
+describe('applyApprovalPolicy — the built-in browser', () => {
+  const ask = (over: Partial<PermissionAsk> = {}): PermissionAsk => ({
+    requestId: 'apr_3',
+    kind: 'mcp',
+    intention: 'Click Submit',
+    target: 'browser_click',
+    detail: '{"ref":3}',
+    readOnly: false,
+    canRememberForSession: true,
+    server: 'browser',
+    args: { ref: 3 },
+    ...over,
+  });
+
+  it('lets a routine search and read the web, with nobody watching', () => {
+    for (const target of ['web_search', 'web_fetch', 'browser_navigate', 'browser_read']) {
+      const out = applyApprovalPolicy('ask_on_write', ask({ target, readOnly: true }), new Set(), { unattended: true });
+      expect(out.action, target).toBe('auto_approve');
+    }
+  });
+
+  it('refuses clicking, typing and the rest in an unattended run, even on auto', () => {
+    for (const target of ['browser_click', 'browser_type', 'browser_select', 'browser_new_tab', 'browser.browser_type']) {
+      const out = applyApprovalPolicy('auto', ask({ target }), new Set(), { unattended: true });
+      expect(out.action, target).toBe('auto_deny');
+    }
+  });
+
+  it('refuses them even when a remembered rule would have allowed it', () => {
+    const remembered = new Set([ruleFor(ask())]);
+    expect(applyApprovalPolicy('ask_on_write', ask(), remembered, { unattended: true }).action).toBe('auto_deny');
+  });
+
+  it('still asks a person who is there, and auto still means auto for them', () => {
+    expect(applyApprovalPolicy('ask_on_write', ask(), new Set(), { unattended: false }).action).toBe('ask');
+    expect(applyApprovalPolicy('auto', ask(), new Set(), { unattended: false }).action).toBe('auto_approve');
+  });
+
+  it('treats a browser tool it does not know as acting, until it says it is read-only', () => {
+    expect(isActingBrowserCall(ask({ target: 'browser_future_thing', readOnly: false }))).toBe(true);
+    expect(isActingBrowserCall(ask({ target: 'browser_future_thing', readOnly: true }))).toBe(false);
+    // Another server's click is that server's business.
+    expect(isActingBrowserCall(ask({ server: 'github', target: 'browser_click' }))).toBe(false);
+  });
+
+  it('tells every bot it can search and read the web, and to cite what it read', () => {
+    const prompt = composeSystemPrompt({
+      bot: { name: 'Ada', role: '', systemPrompt: '', profileMd: '' },
+      workspace: { name: 'Acme', knowledgeMd: '' },
+      teammates: [],
+    });
+    expect(prompt).toMatch(/web_search/);
+    expect(prompt).toMatch(/web_fetch/);
+    expect(prompt).toMatch(/Cite every page you used/);
+    expect(prompt).toMatch(/Clicking, typing or submitting on a site/);
   });
 });
 

@@ -27,8 +27,9 @@
 
 import { createInterface } from 'node:readline';
 import { mkdirSync } from 'node:fs';
-import { chromium, type BrowserContext } from 'playwright';
+import type { BrowserContext } from 'playwright-core';
 import { parseArgs, positionalArgs, type BrowserConfig } from './config.js';
+import { launchPersistent, launchTargets } from './launch.js';
 
 export async function signin(argv = process.argv.slice(2)): Promise<number> {
   const config = parseArgs(argv);
@@ -102,12 +103,15 @@ export async function openSignInWindow(
     new Promise((resolve) => context.on('close', () => resolve())),
 ): Promise<void> {
   mkdirSync(config.userDataDir, { recursive: true });
-  const context = await chromium.launchPersistentContext(config.userDataDir, {
-    headless: false,
-    viewport: null,
-    ...(config.executablePath ? { executablePath: config.executablePath } : {}),
-    args: ['--disable-dev-shm-usage'],
-  });
+  // The same launch order the bot's session uses, so the window a person
+  // signs in through is the browser the bot will drive.
+  const { chromium } = await import('playwright-core');
+  const { context } = await launchPersistent(
+    chromium,
+    config.userDataDir,
+    { headless: false, viewport: null, args: ['--disable-dev-shm-usage'] },
+    launchTargets({ explicit: config.executablePath }),
+  );
 
   const page = context.pages()[0] ?? (await context.newPage());
   try {

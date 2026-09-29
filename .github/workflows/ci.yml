@@ -93,8 +93,13 @@ jobs:
       # puts on disk, so all 27 browser tests died looking for a path nothing
       # had ever written to. Letting Playwright install the browser it wants is
       # both shorter and the thing that works.
+      #
+      # The package depends on playwright-core now (the app drives the Edge or
+      # Chrome already on a machine), whose CLI is `playwright-core`. The
+      # runner's preinstalled Chrome is found first; this is the fallback the
+      # launch order ends on, and what a machine with no browser downloads.
       - name: Install the browser Playwright actually launches
-        run: pnpm --filter @harness/browser exec playwright install --with-deps chromium
+        run: pnpm --filter @harness/browser exec playwright-core install --with-deps chromium
 
       # One version, everywhere. Caught on the PR rather than at release time,
       # where the symptom is a 20-minute build producing misnamed installers.

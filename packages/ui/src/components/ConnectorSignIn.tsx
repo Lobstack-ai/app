@@ -3,7 +3,6 @@ import { relayProviderFor, type Bot, type Connector, type ConnectorCatalogEntry,
 import { useActions, useAppState } from '../state/app.js';
 import { openUrl } from '../lib/openUrl.js';
 import { ArrowOut, GitHubMark, Spinner } from './Icon.js';
-import { Select } from './Select.js';
 import './signin.css';
 
 /*
@@ -220,46 +219,32 @@ export function ConnectorSignIn({
 }
 
 /**
- * The browser connector's sign-in: a real window, on one bot's own profile.
+ * "Sign in to a website", from a bot's profile: a real window on that bot's
+ * own browser.
  *
- * Per bot because each bot has its own cookies (see the browser recipe in
- * the daemon's connector manager): signing Research in does not sign Triage
- * in, and the person picks which one they are signing in.
+ * Every bot has a browser built in now, each with its own cookies, so this
+ * lives with the bot rather than on a connector: signing Research in to a
+ * site does not sign Triage in. The person signs in the way they always do
+ * and closes the window; nothing they type is seen by any bot.
  */
-export function BrowserSignIn({ connectorId, bots }: { connectorId: Id; bots: Bot[] }): JSX.Element {
+export function BotBrowserSignIn({ bot }: { bot: Pick<Bot, 'id' | 'name'> }): JSX.Element {
   const actions = useActions();
-  const [botId, setBotId] = useState<Id>(bots[0]?.id ?? '');
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
-  const chosen = bots.find((b) => b.id === botId) ?? bots[0];
-
-  if (bots.length === 0) {
-    return <p className="hint">Give this connector to a bot first. Each bot has its own browser, and signs in on its own.</p>;
-  }
 
   const open = async (): Promise<void> => {
-    if (!chosen) return;
     setBusy(true);
-    const ok = await actions.browserSignIn(connectorId, chosen.id, url.trim());
+    const ok = await actions.botBrowserSignIn(bot.id, url.trim());
     setBusy(false);
-    if (ok) actions.store.toast('info', `A browser window is open for ${chosen.name}. Sign in, then close it.`);
+    if (ok) actions.store.toast('info', `A browser window is open for ${bot.name}. Sign in, then close it.`);
   };
 
   return (
     <div className="signin">
       <div className="signin__browser">
-        {bots.length > 1 ? (
-          <Select
-            className="signin__bot"
-            ariaLabel="Which bot’s browser"
-            value={chosen?.id ?? ''}
-            onChange={setBotId}
-            options={bots.map((b) => ({ value: b.id, label: b.name }))}
-          />
-        ) : null}
         <input
           className="field signin__url"
-          aria-label="Sign-in page"
+          aria-label="Website to sign in to"
           placeholder="app.example.com/login"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
@@ -267,14 +252,14 @@ export function BrowserSignIn({ connectorId, bots }: { connectorId: Id; bots: Bo
             if (e.key === 'Enter' && url.trim()) void open();
           }}
         />
-        <button type="button" className="btn btn--primary" disabled={busy || !url.trim()} onClick={() => void open()}>
+        <button type="button" className="btn" disabled={busy || !url.trim()} onClick={() => void open()}>
           {busy ? <Spinner /> : null}
-          Sign in
+          Sign in to a website
         </button>
       </div>
       <p className="hint">
-        Opens a real browser window as {chosen?.name ?? 'the bot'}. Sign in the way you always do, then close the
-        window; {chosen?.name ?? 'it'} stays signed in from its next run. Nothing you type is seen by any bot.
+        For sites that need a login. Opens a real browser window as {bot.name}; sign in the way you always do, then
+        close it. {bot.name} stays signed in from its next run. Nothing you type is seen by any bot.
       </p>
     </div>
   );

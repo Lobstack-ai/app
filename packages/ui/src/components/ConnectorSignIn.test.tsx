@@ -4,7 +4,7 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import type { ConnectorCatalogEntry } from '@harness/core';
-import { BrowserSignIn, ConnectorSignIn } from './ConnectorSignIn.js';
+import { BotBrowserSignIn, ConnectorSignIn } from './ConnectorSignIn.js';
 
 const hosted = (over: Partial<ConnectorCatalogEntry> = {}): ConnectorCatalogEntry => ({
   kind: 'notion-hosted',
@@ -60,7 +60,10 @@ describe('signing in to a connector', () => {
     expect(html).toBe('');
   });
 
-  it('asks for a bot first on a browser connector nobody has', () => {
-    expect(render(<BrowserSignIn connectorId="c1" bots={[]} />)).toContain('Give this connector to a bot first');
+  it('signs one bot in to a website from its own profile, with no connector', () => {
+    const html = render(<BotBrowserSignIn bot={{ id: 'bot_1', name: 'Research' }} />);
+    expect(html).toContain('Sign in to a website');
+    expect(html).toContain('as Research');
+    expect(html).not.toMatch(/connector/i);
   });
 });

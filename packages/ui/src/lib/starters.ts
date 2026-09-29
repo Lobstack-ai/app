@@ -34,13 +34,12 @@ export function starterPrompts(input: {
     out.push('Describe the database schema and suggest three useful questions to ask of it.');
   }
   if (kinds.has('stripe')) out.push('How did revenue this month compare with last month?');
-  if (kinds.has('browser')) {
-    out.push('Research the three strongest competitors to us and compare them in a table.');
-  }
   const skill = skills.find((s) => bot.skillIds.includes(s.id));
   if (skill) out.push(`Use your “${skill.title}” skill on something I give you — ask me what.`);
 
   // Always something that needs nothing bound, so a fresh bot has a first move.
+  // Every bot can search and read the web now, connector or not.
+  out.push('Research the three strongest competitors to us and compare them in a table.');
   out.push('Write a one-page brief on a topic I name, formatted as a document I can share.');
   out.push(`What can you do for me, given how you are set up right now?`);
 
