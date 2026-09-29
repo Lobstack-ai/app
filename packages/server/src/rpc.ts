@@ -734,27 +734,36 @@ export const handlers: HandlerMap = {
     let claimId = '';
     let started: { claimId: string; url: string; expiresAt: string };
     try {
-      started = await mcp.start({ serverUrl: entry.url, label: entry.label, previous, ...(entry.scopes ? { scopes: entry.scopes } : {}) }, async (outcome) => {
-        if (outcome.status !== 'ready') {
-          const message =
-            outcome.status === 'error' ? outcome.message : 'The sign-in took too long and was abandoned. Try again.';
-          deps.bus.emit('connector.signInResult', {
-            claimId,
-            status: outcome.status === 'error' ? 'error' : 'expired',
-            message,
-          });
-          return { ok: false, message };
-        }
-        try {
-          const connector = saveMcpSignIn(deps, entry.kind, p.connectorId, newConfig, outcome.oauth);
-          deps.bus.emit('connector.signInResult', { claimId, status: 'done', connectorId: connector.id });
-          return { ok: true };
-        } catch (err) {
-          const message = err instanceof Error ? err.message : 'The sign-in could not be saved.';
-          deps.bus.emit('connector.signInResult', { claimId, status: 'error', message });
-          return { ok: false, message };
-        }
-      });
+      started = await mcp.start(
+        {
+          serverUrl: entry.url,
+          label: entry.label,
+          previous,
+          ...(entry.scopes ? { scopes: entry.scopes } : {}),
+          ...(entry.redirect === 'https' ? { httpsRedirect: true } : {}),
+        },
+        async (outcome) => {
+          if (outcome.status !== 'ready') {
+            const message =
+              outcome.status === 'error' ? outcome.message : 'The sign-in took too long and was abandoned. Try again.';
+            deps.bus.emit('connector.signInResult', {
+              claimId,
+              status: outcome.status === 'error' ? 'error' : 'expired',
+              message,
+            });
+            return { ok: false, message };
+          }
+          try {
+            const connector = saveMcpSignIn(deps, entry.kind, p.connectorId, newConfig, outcome.oauth);
+            deps.bus.emit('connector.signInResult', { claimId, status: 'done', connectorId: connector.id });
+            return { ok: true };
+          } catch (err) {
+            const message = err instanceof Error ? err.message : 'The sign-in could not be saved.';
+            deps.bus.emit('connector.signInResult', { claimId, status: 'error', message });
+            return { ok: false, message };
+          }
+        },
+      );
     } catch (err) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, err instanceof Error ? err.message : String(err));
     }

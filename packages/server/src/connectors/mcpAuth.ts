@@ -41,7 +41,11 @@ import { redact, rememberSecretForRedaction } from '../vault.js';
  *   - Where the browser comes back to: `http://127.0.0.1:<port>/oauth/mcp/callback`
  *     on this daemon (httpServer.ts). A loopback redirect is what RFC 8252
  *     prescribes for a native app, and it means the code never leaves this
- *     machine.
+ *     machine. A few servers (Calendly) refuse to register an http redirect;
+ *     for those, and only those, the catalogue says `redirect: 'https'` and
+ *     the browser goes through the hand-back page on lobstack.ai instead,
+ *     which passes the answer on to this same loopback route. See "THE HTTPS
+ *     HAND-BACK" below.
  *   - Keeping a token fresh. The runtime and the Copilot engine both take an
  *     http server as a URL plus headers, so the token is handed over as a
  *     plain `Authorization: Bearer` header, renewed before a run when it is
@@ -351,6 +355,8 @@ interface Pending {
   claimId: string;
   state: string;
   serverUrl: string;
+  /** The redirect URI this sign-in registered and authorized with; the code exchange must name the same one. */
+  redirect: string;
   label: string;
   /** The catalogue's `scopes`, when the connector narrows its request. */
   scopes: string[] | null;
@@ -365,6 +371,12 @@ interface Pending {
 export interface McpSignInOptions {
   /** Where the browser comes back to. A function, because the daemon's port is known only once it listens. */
   redirectUri: string | (() => string);
+  /**
+   * The https hand-back page, `https://www.lobstack.ai/oauth/mcp/callback`,
+   * for a connector whose server refuses a loopback redirect. Null or absent:
+   * such a connector cannot be signed in to from this build, and says so.
+   */
+  httpsRedirectUri?: string | null;
   fetch?: FetchLike;
   now?: () => number;
   ttlMs?: number;
@@ -376,6 +388,60 @@ function openable(url: URL): boolean {
   return url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]');
 }
 
+/*
+ * THE HTTPS HAND-BACK.
+ *
+ * For a server that will only register an https redirect, the sign-in
+ * registers lobstack.ai's hand-back page (src/lib/mcp-callback.ts in the site
+ * repo) and the browser goes there with `code` and `state`. That page sends
+ * them on to http://127.0.0.1:<port>/oauth/mcp/callback -- this daemon's own
+ * callback route, the same one every other sign-in uses -- and it learns the
+ * port from the state, because the page keeps nothing and asks nothing.
+ *
+ * So the state for such a sign-in is `<port>.<32 random bytes, base64url>`.
+ * Nothing else changes, and nothing else needs to:
+ *
+ *   - The whole string is still the single-use, ten-minute key this daemon
+ *     looks the sign-in up by. A state it did not mint -- a different port, a
+ *     different nonce -- finds nothing and is refused.
+ *   - The code is still redeemed with the PKCE verifier that never leaves
+ *     this process, and with the same redirect URI it was issued for, so a
+ *     code that went anywhere else is worth nothing there.
+ *   - The page on lobstack.ai never sees the verifier, never holds a token,
+ *     and can only ever send the browser to 127.0.0.1 (it builds the address
+ *     itself from a port that must be a number).
+ *
+ * The port is not secret and is not signed. A signature made with a key that
+ * ships inside the app proves nothing, and the page does not need to trust
+ * the port: whatever it says, the code goes to this machine's loopback or
+ * nowhere.
+ */
+
+/** The port the hand-back page will accept. Below 1024 it refuses, so a sign-in is refused here first. */
+const HAND_BACK_PORT_MIN = 1024;
+const HAND_BACK_PORT_MAX = 65535;
+
+/** The loopback port in this daemon's own redirect URI, for the hand-back state. */
+function handBackPort(loopback: string): number {
+  let url: URL;
+  try {
+    url = new URL(loopback);
+  } catch {
+    throw new Error('This app has no sign-in address to come back to.');
+  }
+  const port = Number(url.port);
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !Number.isInteger(port) || port < HAND_BACK_PORT_MIN || port > HAND_BACK_PORT_MAX) {
+    throw new Error('This sign-in has to come back to the app on 127.0.0.1, on port 1024 or above.');
+  }
+  return port;
+}
+
+/** A `state` for a sign-in: random, and for the hand-back, prefixed with the port it must return to. */
+export function signInState(handBackToPort: number | null): string {
+  const nonce = randomBytes(32).toString('base64url');
+  return handBackToPort === null ? nonce : `${handBackToPort}.${nonce}`;
+}
+
 export class McpSignIn {
   /** Keyed by `state`: the one thing the callback carries back. */
   private readonly pending = new Map<string, Pending>();
@@ -383,6 +449,17 @@ export class McpSignIn {
 
   constructor(private readonly opts: McpSignInOptions) {
     this.now = opts.now ?? Date.now;
+    if (opts.httpsRedirectUri) {
+      let url: URL | null = null;
+      try {
+        url = new URL(opts.httpsRedirectUri);
+      } catch {
+        /* refused below */
+      }
+      if (!url || !openable(url) || url.search || url.hash) {
+        throw new Error('The https sign-in hand-back must be an https address with no query.');
+      }
+    }
   }
 
   get redirectUri(): string {
@@ -398,11 +475,28 @@ export class McpSignIn {
    * are NOT reused -- "sign in again" means a fresh consent.
    */
   async start(
-    input: { serverUrl: string; label: string; previous?: StoredOAuth | null; scopes?: readonly string[] },
+    input: {
+      serverUrl: string;
+      label: string;
+      previous?: StoredOAuth | null;
+      scopes?: readonly string[];
+      /** Come back through the https hand-back page (catalogue `redirect: 'https'`). */
+      httpsRedirect?: boolean;
+    },
     onResult: Pending['onResult'],
   ): Promise<{ claimId: string; url: string; expiresAt: string }> {
-    const redirect = this.redirectUri;
-    const state = randomBytes(32).toString('base64url');
+    let redirect: string;
+    let state: string;
+    if (input.httpsRedirect) {
+      if (!this.opts.httpsRedirectUri) {
+        throw new Error(`${input.label} only signs in through lobstack.ai’s secure sign-in page, and this build has none set.`);
+      }
+      redirect = this.opts.httpsRedirectUri;
+      state = signInState(handBackPort(this.redirectUri));
+    } else {
+      redirect = this.redirectUri;
+      state = signInState(null);
+    }
     const claimId = `mcp_${randomBytes(9).toString('base64url')}`;
     const session: Session = {};
     const prev = input.previous;
@@ -441,6 +535,7 @@ export class McpSignIn {
       claimId,
       state,
       serverUrl: input.serverUrl,
+      redirect,
       label: input.label,
       scopes,
       session,
@@ -528,7 +623,7 @@ export class McpSignIn {
       serverUrl: entry.serverUrl,
       ...(entry.scopes ? { scopes: entry.scopes } : {}),
       ...(entry.session.client ? { client: entry.session.client } : {}),
-      redirectUri: this.redirectUri,
+      redirectUri: entry.redirect,
       ...(entry.session.discovery ? { discovery: entry.session.discovery } : {}),
       tokens,
       expiresAt: expiresAtFor(tokens, this.now()),

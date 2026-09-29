@@ -1024,6 +1024,14 @@ export interface ConnectorCatalogEntry {
    */
   scopes?: string[];
   /**
+   * Where standard sign-in's browser comes back to. Absent: straight to this
+   * app, `http://127.0.0.1:<port>/oauth/mcp/callback`. `https`: through the
+   * hand-back page on lobstack.ai, which passes the answer to that same
+   * loopback address -- only for a server that refuses to register an http
+   * redirect (Calendly). PKCE and the app's own state check are unchanged.
+   */
+  redirect?: 'https';
+  /**
    * Built into every bot now, so there is nothing to add: the Browser. Also
    * `legacy` (never offered, old rows still open and run); the app marks such
    * a row "Built in now" and says it can be removed.

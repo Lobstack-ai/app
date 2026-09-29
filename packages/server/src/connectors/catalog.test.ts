@@ -68,6 +68,16 @@ describe('the connector library', () => {
     expect(catalogEntry('figma-desktop')?.url).toBe('http://127.0.0.1:3845/mcp');
   });
 
+  it('sends only the servers that refuse a loopback redirect through the https hand-back', () => {
+    const viaHttps = CONNECTOR_CATALOG.filter((e) => e.redirect === 'https');
+    // A new one is a decision (probe it first: docs/connector-probe.md), not an accident.
+    expect(viaHttps.map((e) => e.kind)).toEqual(['calendly']);
+    for (const e of viaHttps) {
+      expect(e, e.kind).toMatchObject({ auth: 'signin', transport: 'http', status: 'available' });
+      expect(e.url, e.kind).toMatch(/^https:\/\//);
+    }
+  });
+
   it('can check every kind it offers: a service read, a server read, or the authenticated handshake', () => {
     for (const e of offeredCatalog()) {
       if (e.auth === 'local' || e.auth === 'none') continue;
