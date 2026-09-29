@@ -71,7 +71,17 @@ const DEV_ICONS = {
   atlassian: 'atlassian',
   miro: 'miro',
   canva: 'canva',
+  aws: 'aWS',
+  azure: 'azure',
 };
+
+/*
+ * Some multi-colour marks carry a near-black part meant to flip on dark
+ * backgrounds: AWS's "aws" lettering is #252F3E beside the orange smile, and
+ * AWS publishes it white on dark. For these, only the dark parts inherit the
+ * tile's ink; the brand colours stay.
+ */
+const INHERIT_DARK_PARTS = new Set(['aws']);
 
 /** Connector kind -> simple-icons export, for brands developer-icons lacks. */
 const SIMPLE_ICONS = {
@@ -92,6 +102,19 @@ const SIMPLE_ICONS = {
   gmail: 'siGmail',
   'google-calendar': 'siGooglecalendar',
   'google-drive': 'siGoogledrive',
+  // developer-icons draws Telegram with elements the extractor does not read.
+  telegram: 'siTelegram',
+  calcom: 'siCaldotcom',
+  perplexity: 'siPerplexity',
+  paypal: 'siPaypal',
+  calendly: 'siCalendly',
+  zoom: 'siZoom',
+  x: 'siX',
+  'meta-ads': 'siMeta',
+  'facebook-pages': 'siFacebook',
+  instagram: 'siInstagram',
+  whatsapp: 'siWhatsapp',
+  shopify: 'siShopify',
 };
 
 /*
@@ -99,7 +122,11 @@ const SIMPLE_ICONS = {
  * replaced a local package, and Figma's desktop app. One mark, looked up
  * through here, so a rebrand is one line and not two.
  *
- * monday.com is in neither source, and keeps the drawn plug.
+ * monday.com is in neither source, and keeps the drawn plug. So do HeyGen,
+ * Higgsfield, MetaMask, Phantom and pen.dev (ConnectorIcon.tsx draws a
+ * generic glyph for what they do, never an imitation of their marks), and so
+ * do Coinbase and eBay: simple-icons has only their wordmarks, which at tile
+ * size are an unreadable smudge of letters.
  */
 const ALIASES = {
   'linear-hosted': 'linear',
@@ -177,7 +204,8 @@ const si = await import('simple-icons');
 
 const entries = [];
 for (const [kind, name] of Object.entries(DEV_ICONS)) {
-  const icon = inheritIfMonoDark(readIcon(name));
+  const read = readIcon(name);
+  const icon = INHERIT_DARK_PARTS.has(kind) ? inheritDarkParts(read) : inheritIfMonoDark(read);
   entries.push({ kind, ...icon });
   console.log(`  ${kind.padEnd(12)} developer-icons  ${name.padEnd(14)} ${icon.paths.length} path(s)`);
 }
@@ -219,6 +247,13 @@ function luminance(hex) {
   const full = h.length === 3 ? [...h].map((c) => c + c).join('') : h;
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) / 255);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function inheritDarkParts(icon) {
+  return {
+    ...icon,
+    paths: icon.paths.map((p) => (p.fill?.startsWith('#') && luminance(p.fill) < 0.25 ? { ...p, fill: null } : p)),
+  };
 }
 
 function inheritIfMonoDark(icon) {

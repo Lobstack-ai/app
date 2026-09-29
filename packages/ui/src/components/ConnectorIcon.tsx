@@ -97,6 +97,48 @@ const Terminal = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/** A watch-only wallet: a wallet, not anybody's logo. */
+const Wallet = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M2 4.6A1.6 1.6 0 0 1 3.6 3h7.9a1.1 1.1 0 0 1 1.1 1.1V5.4" />
+    <rect x="2" y="4.6" width="12" height="8.4" rx="1.6" />
+    <path d="M14 7.6h-2.6a1.2 1.2 0 0 0 0 2.4H14" />
+  </Svg>
+);
+
+/** A video tool: a film frame. */
+const Film = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="1.8" y="3" width="12.4" height="10" rx="1.6" />
+    <path d="m6.6 5.9 3.4 2.1-3.4 2.1z" />
+  </Svg>
+);
+
+/** An exchange account: a stack of coins (deliberately not a letter in a circle, which is Coinbase's mark). */
+const Coin = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <ellipse cx="8" cy="4.3" rx="5" ry="1.9" />
+    <path d="M3 4.3v3.7c0 1 2.2 1.9 5 1.9s5-.9 5-1.9V4.3" />
+    <path d="M3 8v3.7c0 1 2.2 1.9 5 1.9s5-.9 5-1.9V8" />
+  </Svg>
+);
+
+/** A marketplace: a shopping bag. */
+const Bag = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M3 5.2h10l-.8 8.1H3.8z" />
+    <path d="M5.8 5.2V4.4a2.2 2.2 0 0 1 4.4 0v.8" />
+  </Svg>
+);
+
+/** A design app on this computer: a pen nib. */
+const Pen = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M10.6 2.4 13.6 5.4 6 13H3v-3z" />
+    <path d="m9 4 3 3" />
+  </Svg>
+);
+
 /**
  * Kind to glyph, for the four kinds that are not a service.
  *
@@ -113,6 +155,18 @@ const BY_KIND: Record<string, (p: Props) => JSX.Element> = {
   browser: Globe,
   'http-mcp': Link,
   'stdio-mcp': Terminal,
+  /*
+   * Services whose marks are in neither icon source. A glyph for what the
+   * connector does, not a freehand copy of a trademark (see above).
+   */
+  metamask: Wallet,
+  phantom: Wallet,
+  'coinbase-wallet': Wallet,
+  coinbase: Coin,
+  ebay: Bag,
+  heygen: Film,
+  higgsfield: Film,
+  'pen-dev': Pen,
 };
 
 export function ConnectorIcon({
@@ -209,6 +263,14 @@ const TINT: Record<string, number> = {
   browser: 8,
   'http-mcp': 4,
   'stdio-mcp': 1,
+  metamask: 6,
+  phantom: 9,
+  'coinbase-wallet': 10,
+  coinbase: 2,
+  ebay: 3,
+  heygen: 2,
+  higgsfield: 5,
+  'pen-dev': 7,
 };
 
 function tintFor(kind: string): number {
