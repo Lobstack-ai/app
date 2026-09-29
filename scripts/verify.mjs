@@ -1232,6 +1232,7 @@ async function phasePackaged() {
     record('it finds its own product.config.json', Boolean(boot?.product?.displayName));
 
     await packagedBrowserChecks(staged, nodeRel);
+    await packagedBuiltinChecks(staged, nodeRel);
   } finally {
     // Order matters: the process has to be gone before its mapped DLLs can be
     // unlinked, and the removal must not be able to fail the run.
@@ -1294,6 +1295,39 @@ async function packagedBrowserChecks(staged, nodeRel) {
     await client.close().catch(() => {});
     await new Promise((r) => site.close(r));
     removeQuietly(profile);
+  }
+}
+
+/**
+ * The packaged built-in connector server (watch-only wallets, Telegram,
+ * Discord), from the staged copy. Listing tools touches no network, so this
+ * proves the bundle starts on its own and that every wallet tool still says
+ * it is read-only -- the flag the approval gate reads.
+ */
+async function packagedBuiltinChecks(staged, nodeRel) {
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
+  const client = new Client({ name: 'verify', version: '0' });
+  try {
+    await client.connect(
+      new StdioClientTransport({
+        command: join(staged, nodeRel),
+        args: [join(staged, 'builtin-server.mjs'), '--server=evm-wallet'],
+        cwd: tmpdir(),
+        env: { PATH: process.env.PATH ?? '', LOBSTACK_WALLET_ADDRESSES: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045' },
+        stderr: 'ignore',
+      }),
+    );
+    const tools = (await client.listTools()).tools;
+    record(
+      'the packaged built-in server starts, and every wallet tool is read-only',
+      tools.length > 0 && tools.every((t) => t.annotations?.readOnlyHint === true),
+      tools.map((t) => t.name).join(', '),
+    );
+  } catch (err) {
+    record('the packaged built-in server answers', false, err?.message ?? String(err));
+  } finally {
+    await client.close().catch(() => {});
   }
 }
 
