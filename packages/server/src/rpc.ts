@@ -732,7 +732,7 @@ export const handlers: HandlerMap = {
     let claimId = '';
     let started: { claimId: string; url: string; expiresAt: string };
     try {
-      started = await mcp.start({ serverUrl: entry.url, label: entry.label, previous }, async (outcome) => {
+      started = await mcp.start({ serverUrl: entry.url, label: entry.label, previous, ...(entry.scopes ? { scopes: entry.scopes } : {}) }, async (outcome) => {
         if (outcome.status !== 'ready') {
           const message =
             outcome.status === 'error' ? outcome.message : 'The sign-in took too long and was abandoned. Try again.';
