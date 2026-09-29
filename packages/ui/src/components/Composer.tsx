@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { MAX_ATTACHMENTS_PER_MESSAGE, type Bot, type Channel } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById, channelById, presenceFor } from '../state/store.js';
@@ -86,6 +86,7 @@ export function Composer(): JSX.Element {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState('');
   const [mention, setMention] = useState<{ query: string; index: number } | null>(null);
+  const mentionsId = useId();
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [refusals, setRefusals] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -324,6 +325,13 @@ export function Composer(): JSX.Element {
         });
         return;
       }
+      // Home and End as in every other list; with the modifier they stay the
+      // textarea's, so a person editing a long line keeps their keys.
+      if ((e.key === 'Home' || e.key === 'End') && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        setMention({ query: mention.query, index: e.key === 'Home' ? 0 : candidates.length - 1 });
+        return;
+      }
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
         const chosen = candidates[mention.index];
         if (chosen) {
@@ -333,6 +341,8 @@ export function Composer(): JSX.Element {
         }
       }
       if (e.key === 'Escape') {
+        // The list, not the drawer or the palette behind it.
+        e.stopPropagation();
         setMention(null);
         return;
       }
@@ -343,6 +353,8 @@ export function Composer(): JSX.Element {
     }
   };
 
+  const mentionOpen = mention !== null && candidates.length > 0;
+
   const placeholder = isChannel
     ? `Message ${channel ? displayChannelName(channel.name) : 'the channel'} — @ to pick a bot`
     : `Message ${bot?.name ?? 'this bot'}`;
@@ -350,12 +362,14 @@ export function Composer(): JSX.Element {
   return (
     <div className="composer">
       {mention && candidates.length > 0 ? (
-        <ul className="mentions" role="listbox" aria-label="Bots in this channel">
+        <ul className="mentions" id={mentionsId} role="listbox" aria-label="Bots in this channel">
           {candidates.map((candidate, i) => (
-            <li key={candidate.id}>
+            <li key={candidate.id} role="presentation">
               <button
                 type="button"
                 role="option"
+                id={`${mentionsId}-${i}`}
+                tabIndex={-1}
                 aria-selected={i === mention.index}
                 className={`mentions__row${i === mention.index ? ' is-active' : ''}`}
                 onMouseDown={(e) => {
@@ -460,6 +474,15 @@ export function Composer(): JSX.Element {
           placeholder={blocked ? 'Sending is paused' : placeholder}
           onChange={(e) => onChange(e.target.value, e.target.selectionStart ?? 0)}
           onKeyDown={onKeyDown}
+          /*
+           * The textarea owns the mention list the way an autocomplete field
+           * owns its popup: focus never leaves the text, and the highlighted bot is
+           * announced through aria-activedescendant -- so a screen reader hears
+           * the arrows move, not just a sighted person.
+           */
+          aria-autocomplete={isChannel ? 'list' : undefined}
+          aria-controls={mentionOpen ? mentionsId : undefined}
+          aria-activedescendant={mentionOpen ? `${mentionsId}-${mention.index}` : undefined}
           /*
            * A pasted file is taken; pasted text is left to the browser.
            *

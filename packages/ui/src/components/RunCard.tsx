@@ -6,6 +6,7 @@ import { formatDuration, formatTokens, prettyJson } from '../lib/format.js';
 import { ChevronDown, ChevronRight, Refresh } from './Icon.js';
 import './runcard.css';
 import { CommandOutput, shellResultOf } from './CommandOutput.js';
+import { Tooltip } from './Tooltip.js';
 
 /**
  * What a run is called, in words a person would use.
@@ -100,11 +101,9 @@ function StepRow({
 
   const line = (
     <>
-      <span
-        className={`step__kind step__kind--${step.kind}`}
-        title={KIND_LABEL[step.kind]}
-        aria-hidden="true"
-      />
+      <Tooltip tip={KIND_LABEL[step.kind]} side="right">
+        <span className={`step__kind step__kind--${step.kind}`} aria-hidden="true" />
+      </Tooltip>
       <span className="step__text">{step.summary}</span>
       {toolCall?.injection ? (
         <span className="step__flag" title={INJECTION_WARNING}>

@@ -39,9 +39,10 @@ import './drawer.css';
 import { BrowserSignIn, ConnectorSignIn, signsInDirectly, useSignInAvailable } from './ConnectorSignIn.js';
 import { Collapsible } from './Collapsible.js';
 import { usePresence } from '../lib/presence.js';
+import { Tooltip } from './Tooltip.js';
 
 
-/** Why the Light and Heavy model controls are disabled. Shown as a tooltip. */
+/** Why the Light and Heavy model controls are disabled. Shown in a Tooltip, and in each control's name. */
 export const TIER_NOT_ACTIVE =
   'Not active yet: every run uses the primary model. This setting is kept for when tiers are wired.';
 
@@ -430,31 +431,35 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             changed. The values are kept, so nothing a person chose is lost
             when this is wired.
           */}
-          <label className="stack" title={TIER_NOT_ACTIVE}>
+          <Tooltip tip={TIER_NOT_ACTIVE}>
+            <label className="stack">
+              <span className="label">
+                Light · coming soon
+              </span>
+              <Select<string>
+                value={draft.modelPolicy.light}
+                onChange={() => undefined}
+                options={modelOptions}
+                disabled
+                ariaLabel={`Light model: ${TIER_NOT_ACTIVE}`}
+              />
+            </label>
+          </Tooltip>
+        </div>
+        <Tooltip tip={TIER_NOT_ACTIVE}>
+          <label className="stack">
             <span className="label">
-              Light · coming soon
+              Heavy · coming soon
             </span>
             <Select<string>
-              value={draft.modelPolicy.light}
+              value={draft.modelPolicy.heavy ?? ''}
               onChange={() => undefined}
-              options={modelOptions}
+              options={[{ value: '', label: 'Same as primary' }, ...modelOptions]}
               disabled
-              ariaLabel={`Light model: ${TIER_NOT_ACTIVE}`}
+              ariaLabel={`Heavy model: ${TIER_NOT_ACTIVE}`}
             />
           </label>
-        </div>
-        <label className="stack" title={TIER_NOT_ACTIVE}>
-          <span className="label">
-            Heavy · coming soon
-          </span>
-          <Select<string>
-            value={draft.modelPolicy.heavy ?? ''}
-            onChange={() => undefined}
-            options={[{ value: '', label: 'Same as primary' }, ...modelOptions]}
-            disabled
-            ariaLabel={`Heavy model: ${TIER_NOT_ACTIVE}`}
-          />
-        </label>
+        </Tooltip>
         <p className="hint">
           Every run uses the primary model. Light and Heavy are not active yet: nothing chooses
           between tiers today, so changing them would change nothing.
