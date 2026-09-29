@@ -4692,3 +4692,59 @@ describe('repo.detectLocal', () => {
     expect(boot.repos).toEqual(h.store.repos.list());
   });
 });
+
+describe('bots files, over the protocol', () => {
+  let other: Harness;
+  beforeEach(async () => {
+    other = await makeHarness();
+  });
+  afterEach(async () => {
+    other.scheduler.stop();
+    await other.orchestrator.shutdown();
+    await other.runtime.stop();
+    other.store.close();
+    rmSync(other.dir, { recursive: true, force: true });
+  });
+
+  it('exports, previews without changing anything, then imports', async () => {
+    const coder = await h.call<{ id: Id }>('bot.create', {
+      name: 'Coder',
+      role: 'writes code',
+      systemPrompt: 'You write code.',
+      approvalPolicy: 'auto',
+    });
+    const file = await h.call<{ filename: string; text: string; items: number }>('pack.export', {
+      botIds: [coder.id],
+    });
+    expect(file.filename).toBe('test.lobstack.json');
+    expect(file.items).toBe(1);
+    expect(file.text).not.toContain(coder.id);
+
+    const before = other.store.bots.list().length;
+    const preview = await other.call<{ entries: Array<{ name: string; action: string }>; suggestions: Array<{ message: string; id: string }> }>(
+      'pack.preview',
+      { text: file.text },
+    );
+    expect(preview.entries).toEqual([expect.objectContaining({ name: 'Coder', action: 'add' })]);
+    expect(preview.suggestions.map((s) => s.message)).toEqual(['A teammate set Coder to Never ask.']);
+    expect(other.store.bots.list()).toHaveLength(before);
+    expect(existsSync(join(other.dir, 'shared-items.json'))).toBe(false);
+
+    other.events.length = 0;
+    await other.call('pack.import', { text: file.text });
+    const added = other.store.bots.findByName('Coder')!;
+    expect(added.approvalPolicy).toBe('ask_on_write');
+    expect(other.events.some((e) => e.event === 'bot.updated')).toBe(true);
+    expect(existsSync(join(other.dir, 'shared-items.json'))).toBe(true);
+
+    // The same file again changes nothing.
+    const again = await other.call<{ entries: Array<{ action: string }> }>('pack.import', { text: file.text });
+    expect(again.entries.map((e) => e.action)).toEqual(['unchanged']);
+    expect(other.store.bots.list()).toHaveLength(before + 1);
+  });
+
+  it('says plainly when a file is not a bots file', async () => {
+    await expect(h.call('pack.preview', { text: '{"hello":1}' })).rejects.toThrow(/not exported from the Lobstack app/);
+    await expect(h.call('pack.import', { text: 'nope' })).rejects.toThrow(/not a bots file/);
+  });
+});
