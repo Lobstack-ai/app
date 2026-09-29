@@ -288,6 +288,18 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
               >
                 What to fix
               </button>
+              {' · '}
+              {/* Opens the review dialog. The run's error goes, not its prompt,
+                  its steps or anything a tool read. */}
+              <button
+                type="button"
+                className="linkish"
+                onClick={() =>
+                  actions.store.openReport({ kind: 'run', what: 'A run failed', message: run.error ?? '' })
+                }
+              >
+                Send report
+              </button>
             </>
           ) : null}
         </p>

@@ -46,11 +46,19 @@ at something hostile.
 - **Whatever a connector sends**, to that connector's service.
 - **A notification**, if you configure a webhook — title and one line, no
   thread content.
-- **Nothing else.** No telemetry, no analytics, no crash reports, no update
-  check unless the build has a channel. Beyond the engine and the sign-in
-  above, there is no server of ours to phone.
+- **A report, only when you press Send report**, and only after you have seen
+  it: the app's version, your system and processor, the engine's name, what
+  failed with its error and stack, the last 200 lines of the daemon log, and a
+  note and reply-to address if you typed them. Keys, tokens, saved secrets,
+  email addresses, your home folder and credentials in URLs are taken out
+  before it is shown. It goes to lobstack.ai through the daemon; nothing is
+  sent automatically, queued, or retried.
+- **Nothing else.** No telemetry, no analytics, no automatic crash reports, no
+  update check unless the build has a channel. Beyond the engine, the sign-in
+  and a report you chose to send, there is no server of ours to phone.
 
-The log file never leaves your machine unless you send it, and does not contain
+The log file never leaves your machine unless you send it — as a file, or as
+the last 200 lines of a report you pressed Send on — and does not contain
 message bodies, instructions, memory or tool arguments.
 
 ## What stays

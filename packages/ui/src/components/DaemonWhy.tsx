@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { shellDaemonInfo } from '../lib/platform.js';
+import { useActions } from '../state/app.js';
 
 /**
  * Why the daemon is not answering, in its own words.
@@ -23,6 +24,7 @@ export function DaemonWhy({ compact = false }: { compact?: boolean }): JSX.Eleme
   const [output, setOutput] = useState<string | null>(null);
   const [inShell, setInShell] = useState(false);
   const [asked, setAsked] = useState(false);
+  const actions = useActions();
 
   useEffect(() => {
     let live = true;
@@ -49,6 +51,20 @@ export function DaemonWhy({ compact = false }: { compact?: boolean }): JSX.Eleme
         <summary className="rail-why__summary">Why?</summary>
         {output ? <pre className="boot__output">{output}</pre> : null}
         {logDir ? <code className="boot__path">{logDir}</code> : null}
+        {/* Opens the review dialog; the dialog's Send is the only thing that sends. */}
+        <button
+          type="button"
+          className="linkish rail-why__report"
+          onClick={() =>
+            actions.store.openReport({
+              kind: 'daemon',
+              what: 'The background service stopped while the app was open',
+              message: 'The window lost its connection to the background service.',
+            })
+          }
+        >
+          Send report
+        </button>
       </details>
     );
   }

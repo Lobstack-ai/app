@@ -28,7 +28,15 @@ import type {
   ToolCall,
   Workspace,
 } from '@harness/core';
-import { PROTOCOL_VERSION, groupVersions, parseSkillFile, skillLibrary, starterSkill } from '@harness/core';
+import {
+  PROTOCOL_VERSION,
+  groupVersions,
+  parseSkillFile,
+  redactForReport,
+  skillLibrary,
+  starterSkill,
+  type ReportPayload,
+} from '@harness/core';
 import {
   DEFAULT_SHELL_NETWORK_ALLOW,
   MODEL_CATALOG,
@@ -1588,8 +1596,35 @@ const repos: Repo[] = [
   },
 ];
 
+/**
+ * The daemon log a fixture report carries: the kind of lines a real one has,
+ * including the things cleaning exists for, so the dialog shows them cleaned.
+ */
+const FIXTURE_LOG = [
+  '{"t":"2026-09-29T09:58:01.112Z","level":"info","scope":"daemon","msg":"starting","version":"0.9.2","dataDir":"/Users/dana/Library/Application Support/agent-harness"}',
+  '{"t":"2026-09-29T09:58:01.480Z","level":"info","scope":"provider","msg":"engine ready","engine":"lobstack"}',
+  '{"t":"2026-09-29T09:58:02.004Z","level":"info","scope":"connector","msg":"stripe started","tools":14}',
+  '{"t":"2026-09-29T10:02:17.630Z","level":"info","scope":"run","msg":"run started","runId":"run_ship","bot":"Billing"}',
+  // Assembled, so the source holds nothing a secret scanner would stop.
+  `{"t":"2026-09-29T10:02:19.201Z","level":"warn","scope":"connector","msg":"stripe refused a call","status":401,"key":"${'rk_' + 'live_' + 'Q7m2'.repeat(6)}"}`,
+  '{"t":"2026-09-29T10:02:19.207Z","level":"warn","scope":"connector","msg":"signed in as dana.whitfield@northwind.com"}',
+  '{"t":"2026-09-29T10:02:19.415Z","level":"error","scope":"run","msg":"run failed","runId":"run_ship","err":"stripe: 401 restricted key missing rak_read on payouts"}',
+];
+
+/**
+ * What `?report=fail` makes Send answer, so the failure state can be looked at
+ * without a network. Anything else succeeds.
+ */
+function fixtureReportOutcome(search = globalThis.location?.search ?? ''): 'ok' | 'fail' {
+  return new URLSearchParams(search).get('report') === 'fail' ? 'fail' : 'ok';
+}
+
 export class FixtureTransport implements Transport {
   readonly url = 'fixtures://';
+  /** Every payload `report.send` was given, in order. Tests read this. */
+  readonly sentReports: ReportPayload[] = [];
+  /** How many times anything asked for `report.send`, including refusals. */
+  reportSendCalls = 0;
 
   readonly #events = new Map<string, Set<AnyHandler>>();
   readonly #openHandlers = new Set<() => void>();
@@ -1954,6 +1989,34 @@ export class FixtureTransport implements Transport {
           }
           return { ok: true };
         }
+        case 'report.prepare': {
+          const ctx = params as MethodParams['report.prepare'];
+          const clean = (t: string): string => redactForReport(t, { home: '/Users/dana' });
+          return {
+            base: {
+              appVersion: '0.9.2',
+              os: 'darwin 24.1.0 arm64',
+              engine: providerState.engine,
+              kind: ctx.kind,
+              what: clean(ctx.what),
+              message: clean(ctx.message),
+              stack: ctx.stack ? clean(ctx.stack) : null,
+              log: FIXTURE_LOG.map(clean),
+            },
+            canSend: true,
+          };
+        }
+        case 'report.send': {
+          this.reportSendCalls += 1;
+          if (fixtureReportOutcome() === 'fail') {
+            throw new Error('Could not reach www.lobstack.ai (fetch failed).');
+          }
+          const { payload } = params as MethodParams['report.send'];
+          this.sentReports.push(payload);
+          return { id: '5f0c2a1e-7b3d-4c8e-9a61-2d4e8f1b3c70' };
+        }
+        case 'report.dismissCrash':
+          return { ok: true };
         case 'provider.signOut':
           providerState.lobstack.key = '';
           providerState.lobstack.orgName = '';
@@ -2016,6 +2079,15 @@ export class FixtureTransport implements Transport {
       auth,
       models,
       engine: providerState.engine,
+      // `?crash=1` shows the "stopped unexpectedly last time" offer.
+      previousCrash:
+        new URLSearchParams(globalThis.location?.search ?? '').get('crash') === '1'
+          ? {
+              at: '2026-09-29T09:57:12.000Z',
+              message: "TypeError: Cannot read properties of undefined (reading 'botId')",
+              stack: "TypeError: Cannot read properties of undefined (reading 'botId')\n    at Dispatcher.route (~/Applications/Lobstack.app/Contents/Resources/daemon/daemon.mjs:48211:19)",
+            }
+          : null,
       storage: {
         logFile: '/tmp/harness/logs/daemon.log',
         dataDir: '/Users/you/Library/Application Support/harness',

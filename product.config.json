@@ -10,6 +10,8 @@
   "supportUrl": "https://www.lobstack.ai/docs/app",
   "_oauthRelay": "Where one-click sign-in for GitHub, Slack, Notion and Linear goes: a small service that holds the OAuth app secrets, which a desktop app cannot. A white-label build points this at its own, or removes it to leave only token fields.",
   "oauthRelay": "https://www.lobstack.ai",
+  "_reportUrl": "Where the Send report button posts, and the only thing that ever does: nothing is sent without the person pressing Send after reading the report. A white-label build points this at its own, or removes it so the dialog offers Copy only.",
+  "reportUrl": "https://www.lobstack.ai/api/reports",
   "_gatewayClient": "What the Gateway is told in x-lobstack-client, before the /version. Not the display name: that is also the company's, and lobstack/... would read as the website's own traffic. Unset, a white-label build reports its display name as a slug.",
   "gatewayClient": "lobstack-app",
   "dataDirName": "agent-harness"

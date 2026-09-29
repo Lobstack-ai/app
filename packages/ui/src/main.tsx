@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 import './styles/fonts.css';
 import './styles/base.css';
 import { App } from './App.js';
+import { ErrorBoundary } from './components/ErrorBoundary.js';
 import { RuntimeProvider, applyTheme, createRuntime, readTheme } from './state/app.js';
 import { daemonUrlFromShell } from './lib/platform.js';
 
@@ -24,7 +25,10 @@ if (!host) throw new Error('#root is missing from index.html');
 createRoot(host).render(
   <StrictMode>
     <RuntimeProvider runtime={runtime}>
-      <App />
+      {/* Inside the provider, so its Send report can reach the daemon. */}
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
     </RuntimeProvider>
   </StrictMode>,
 );

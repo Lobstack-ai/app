@@ -191,6 +191,14 @@
   user-select: all;
 }
 
+/* Two buttons side by side on a failure screen: the way out, and Send report. */
+.boot__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2);
+}
+
 /* Inline, for naming a file mid-sentence. `.boot__path` is the block below. */
 .boot__inline {
   padding: 0.1em 0.35em;

@@ -25,6 +25,8 @@ import { NewWorkspace } from './views/NewWorkspace.js';
 import { ChannelPage } from './views/ChannelPage.js';
 import { NotSignedIn, needsSignIn } from './views/NotSignedIn.js';
 import { DaemonWhy, useInShell } from './components/DaemonWhy.js';
+import { ReportDialog, ReportHost } from './components/ReportDialog.js';
+import type { ReportContext } from '@harness/core';
 import { displayChannelName } from './lib/channel.js';
 import { VIEW_LABEL, pageLabel } from './lib/breadcrumb.js';
 import { isMacPlatform, matchShortcut } from './lib/shortcuts.js';
@@ -54,7 +56,9 @@ function Booting({
   onRetry: () => void;
 }): JSX.Element {
   const [slow, setSlow] = useState(false);
+  const [report, setReport] = useState<ReportContext | null>(null);
   const inShell = useInShell();
+  const reportDialog = report ? <ReportDialog context={report} onClose={() => setReport(null)} /> : null;
 
   useEffect(() => {
     if (failed || bootError) return undefined;
@@ -83,11 +87,23 @@ function Booting({
             below, names the files involved.
           </p>
           <DaemonWhy />
-          <button type="button" className="btn" onClick={onRetry}>
-            Retry
-          </button>
+          <div className="boot__actions">
+            <button type="button" className="btn" onClick={onRetry}>
+              Retry
+            </button>
+            <button
+              type="button"
+              className="btn btn--quiet"
+              onClick={() =>
+                setReport({ kind: 'daemon', what: 'The workspace would not open', message: bootError })
+              }
+            >
+              Send report
+            </button>
+          </div>
         </div>
         <Toasts />
+        {reportDialog}
       </div>
     );
   }
@@ -113,9 +129,24 @@ function Booting({
               * daemon's output by the time this renders, so show it.
               */}
             <DaemonWhy />
-            <button type="button" className="btn" onClick={onRetry}>
-              Retry
-            </button>
+            <div className="boot__actions">
+              <button type="button" className="btn" onClick={onRetry}>
+                Retry
+              </button>
+              <button
+                type="button"
+                className="btn btn--quiet"
+                onClick={() =>
+                  setReport({
+                    kind: 'daemon',
+                    what: 'The workspace did not start',
+                    message: 'The window could not reach the background service.',
+                  })
+                }
+              >
+                Send report
+              </button>
+            </div>
           </>
         ) : (
           /*
@@ -134,6 +165,7 @@ function Booting({
         )}
       </div>
       <Toasts />
+      {reportDialog}
     </div>
   );
 }
@@ -349,6 +381,7 @@ export function App(): JSX.Element {
         </TopBarProvider>
         <Drawer />
         <Toasts />
+        <ReportHost />
         <UpdateBanner />
         <MissedRoutines />
         <CommandPalette />

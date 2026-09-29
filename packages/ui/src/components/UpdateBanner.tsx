@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { checkForUpdate, runUpdate, type UpdateState } from '../lib/platform.js';
 import { Cross, Spinner } from './Icon.js';
+import { UpdateReportLink } from './ReportDialog.js';
 import './updatebanner.css';
 
 /*
@@ -112,7 +113,8 @@ export function UpdateBanner(): JSX.Element | null {
         {found.notes ? <span className="upd__notes">{found.notes}</span> : null}
         {state.kind === 'failed' ? (
           <span className="upd__failed">
-            Could not {state.phase === 'checking' ? 'check' : state.phase}: {state.message}
+            Could not {state.phase === 'checking' ? 'check' : state.phase}: {state.message}{' '}
+            <UpdateReportLink state={state} />
           </span>
         ) : null}
         {state.kind === 'restart' ? (

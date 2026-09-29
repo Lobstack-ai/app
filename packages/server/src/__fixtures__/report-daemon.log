@@ -1,0 +1,17 @@
+{"t":"2026-09-29T10:00:00.000Z","level":"info","scope":"daemon","msg":"starting","version":"0.9.2","dataDir":"{{HOME}}/Library/Application Support/agent-harness"}
+{"t":"2026-09-29T10:00:01.000Z","level":"info","scope":"provider","msg":"engine ready","engine":"lobstack","apiKey":"{{LOBSTACK_KEY}}"}
+{"t":"2026-09-29T10:00:02.000Z","level":"warn","scope":"connector","msg":"github refused: Authorization: Bearer {{GITHUB_TOKEN}}"}
+{"t":"2026-09-29T10:00:03.000Z","level":"error","scope":"git","msg":"push failed","err":"fatal: unable to access 'https://x-access-token:{{GIT_PASSWORD}}@github.com/northwind/api.git/': 403"}
+{"t":"2026-09-29T10:00:04.000Z","level":"info","scope":"connector","msg":"gmail signed in as dana.whitfield@northwind.com"}
+{"t":"2026-09-29T10:00:05.000Z","level":"error","scope":"run","msg":"tool failed","err":{"name":"Error","message":"ENOENT: no such file or directory, open '{{HOME}}/code/northwind/.env'","stack":"Error: ENOENT\n    at open ({{HOME}}/code/northwind/node_modules/x/index.js:12:3)"}}
+{"t":"2026-09-29T10:00:06.000Z","level":"info","scope":"slack","msg":"posting with {{SLACK_TOKEN}} to #ops"}
+{"t":"2026-09-29T10:00:07.000Z","level":"warn","scope":"stripe","msg":"refused key {{STRIPE_KEY}}"}
+{"t":"2026-09-29T10:00:08.000Z","level":"info","scope":"openai","msg":"byok vendor openai key {{OPENAI_KEY}}"}
+{"t":"2026-09-29T10:00:09.000Z","level":"info","scope":"http","msg":"GET https://api.example.com/v1/items?api_key={{QUERY_KEY}}&page=2"}
+{"t":"2026-09-29T10:00:10.000Z","level":"info","scope":"env","msg":"spawned with NOTION_TOKEN={{NOTION_TOKEN}} PATH=/usr/bin"}
+{"t":"2026-09-29T10:00:11.000Z","level":"info","scope":"vault","msg":"connector password {{VAULT_SECRET}} in use"}
+{"t":"2026-09-29T10:00:12.000Z","level":"info","scope":"db","msg":"connect postgres://admin:{{DB_PASSWORD}}@db.northwind.internal:5432/app"}
+{"t":"2026-09-29T10:00:13.000Z","level":"info","scope":"git","msg":"remote is git@github.com:northwind/api.git"}
+{"t":"2026-09-29T10:00:14.000Z","level":"info","scope":"win","msg":"workdir C:\\Users\\dana\\AppData\\Roaming\\agent-harness"}
+{"t":"2026-09-29T10:00:15.000Z","level":"info","scope":"jwt","msg":"session {{JWT}}"}
+{"t":"2026-09-29T10:00:16.000Z","level":"info","scope":"run","msg":"run finished","runId":"run_01","status":"failed"}
