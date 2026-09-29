@@ -19,6 +19,7 @@ import {
   type UpdateChannel,
   type UpdateState,
 } from '../lib/platform.js';
+import { useSlidingIndicator } from '../lib/indicator.js';
 import './views.css';
 
 const THEMES: Array<{ value: ThemeChoice; label: string }> = [
@@ -416,6 +417,7 @@ export function Settings(): JSX.Element {
   const actions = useActions();
   const tab: SettingsTab = state.view.kind === 'settings' && state.view.tab ? state.view.tab : 'general';
   const current = TABS.find((t) => t.id === tab) ?? TABS[0]!;
+  const navInd = useSlidingIndicator<HTMLElement>(tab);
 
   return (
     <div className="page page--settings">
@@ -426,7 +428,7 @@ export function Settings(): JSX.Element {
 
       <div className="page__body">
         <div className="settings">
-          <nav className="settings__nav" aria-label="Settings">
+          <nav className="settings__nav" aria-label="Settings" ref={navInd}>
             {TABS.map((t) => (
               <button
                 key={t.id}
@@ -467,6 +469,7 @@ function GeneralTab(): JSX.Element {
   const actions = useActions();
   const workspace = state.workspace;
   const [theme, setTheme] = useState<ThemeChoice>(readTheme());
+  const themeSeg = useSlidingIndicator<HTMLDivElement>(theme);
 
   /*
    * A workspace has to have a name, and this is the field that let it not.
@@ -509,7 +512,7 @@ function GeneralTab(): JSX.Element {
 
       <section className="sect">
         <span className="label">Appearance</span>
-        <div className="segmented" role="radiogroup" aria-label="Colour scheme">
+        <div className="segmented" role="radiogroup" aria-label="Colour scheme" ref={themeSeg}>
           {THEMES.map((t) => (
             <button
               key={t.value}

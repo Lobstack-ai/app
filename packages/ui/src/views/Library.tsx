@@ -10,6 +10,7 @@ import { Select } from '../components/Select.js';
 import { Page, Search } from '../components/Icon.js';
 import { SkeletonTable } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
+import { useSlidingIndicator } from '../lib/indicator.js';
 import './views.css';
 import './library.css';
 
@@ -147,6 +148,7 @@ export function Library(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [kind, setKind] = useState<Kind>('documents');
+  const kindSeg = useSlidingIndicator<HTMLDivElement>(kind);
   const [query, setQuery] = useState('');
   const [botId, setBotId] = useState('');
   const [entries, setEntries] = useState<LibraryEntry[] | null>(null);
@@ -185,7 +187,7 @@ export function Library(): JSX.Element {
 
       <div className="page__body">
         <div className="lib-tools">
-          <div className="segmented" role="radiogroup" aria-label="Show">
+          <div className="segmented" role="radiogroup" aria-label="Show" ref={kindSeg}>
             {KINDS.map(([k, label]) => (
               <button
                 key={k}

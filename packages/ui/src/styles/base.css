@@ -162,6 +162,48 @@ pre,
   }
 }
 
+/*
+ * A label that is working. A band of full-strength text passes across the
+ * word, so "Working" reads as happening rather than as a status that happens
+ * to say so. Adapted from amicro's text-shimmer (MIT):
+ * https://github.com/Subhan-code/Amicro--Micro-transitions- (registry/ui/loading/text-shimmer.tsx),
+ * as CSS only. The resting colour is `--shimmer-base`, so a label keeps the
+ * grey it already had. Under reduced motion it is just the word.
+ */
+.shimmer {
+  --shimmer-base: var(--text-faint);
+  background: linear-gradient(
+      100deg,
+      var(--shimmer-base) 0%,
+      var(--shimmer-base) 40%,
+      var(--text) 50%,
+      var(--shimmer-base) 60%,
+      var(--shimmer-base) 100%
+    )
+    0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: text-shimmer 2.2s linear infinite;
+}
+
+@keyframes text-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+    background: none;
+    color: var(--shimmer-base);
+  }
+}
+
 /* The shared exit for anything that fades on its way out -- scrims, mostly.
    Each layer's own exit lives beside its entrance; see lib/presence.ts. */
 @keyframes fade-out {

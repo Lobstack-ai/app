@@ -1232,6 +1232,50 @@
   box-shadow: var(--shadow-sm);
 }
 
+/*
+ * The sliding pill. Adapted from microkit's sliding tabs (MIT):
+ * https://microkit.co/components/sliding-content-tabs -- redone as one
+ * pseudo-element placed by lib/indicator.ts, so there is no animation library
+ * and the move uses the app's own --dur/--ease. Until it has measured, the
+ * active button paints its own background as above.
+ */
+/* Both are positioned (the nav is sticky) so the offsets are theirs. */
+.segmented {
+  position: relative;
+  isolation: isolate;
+}
+
+.settings__nav {
+  isolation: isolate;
+}
+
+.segmented[data-ind]::before,
+.settings__nav[data-ind]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  width: var(--ind-w, 0);
+  height: var(--ind-h, 0);
+  transform: translate(var(--ind-x, 0), var(--ind-y, 0));
+  border-radius: var(--r-full);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+}
+
+.segmented[data-ind='ready']::before,
+.settings__nav[data-ind='ready']::before {
+  transition: transform var(--dur) var(--ease), width var(--dur) var(--ease),
+    height var(--dur) var(--ease);
+}
+
+.segmented[data-ind] > .segmented__btn.is-on {
+  background: transparent;
+  box-shadow: none;
+}
+
 /* ---------------------------------------------------------------- */
 /* First bot: the calmest screen in the product                      */
 /* ---------------------------------------------------------------- */
@@ -2099,6 +2143,16 @@
   color: var(--text);
 }
 
+/* The nav's pill is the tab's own shape and ground, not the segmented one. */
+.settings__nav[data-ind]::before {
+  border-radius: var(--r-control);
+  box-shadow: none;
+}
+
+.settings__nav[data-ind] > .settings__tab.is-on {
+  background: transparent;
+}
+
 .settings__tab:focus-visible {
   outline: 2px solid var(--accent-line);
   outline-offset: 1px;
@@ -2169,7 +2223,7 @@
   }
 
   .settings__nav {
-    position: static;
+    position: relative;
     flex-direction: row;
     gap: var(--s-1);
     overflow-x: auto;
@@ -2181,6 +2235,10 @@
     height: var(--h-sm);
     border-radius: var(--r-full);
     background: var(--surface-wash);
+  }
+
+  .settings__nav[data-ind]::before {
+    border-radius: var(--r-full);
   }
 }
 

@@ -14,6 +14,7 @@ import { Select } from './Select.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { Cross, Page, Spinner } from './Icon.js';
 import { useExitThen } from '../lib/presence.js';
+import { useSlidingIndicator } from '../lib/indicator.js';
 import './artifactviewer.css';
 
 /*
@@ -89,6 +90,7 @@ export function ArtifactViewer({
    */
   const isDoc = /^text\/markdown\b/i.test(target.mediaType) || /\.md$/i.test(target.name);
   const [source, setSource] = useState(false);
+  const modeSeg = useSlidingIndicator<HTMLDivElement>(source);
   const docHtml = useMemo(() => (isDoc && text !== null ? renderMarkdown(text) : ''), [isDoc, text]);
 
   /* Escape closes it, like every other layer in this app. */
@@ -237,7 +239,7 @@ export function ArtifactViewer({
         <footer className="artv__foot">
           {isDoc && text !== null ? (
             <>
-              <div className="segmented artv__mode" role="radiogroup" aria-label="Show">
+              <div className="segmented artv__mode" role="radiogroup" aria-label="Show" ref={modeSeg}>
                 <button
                   type="button"
                   role="radio"

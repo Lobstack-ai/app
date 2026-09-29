@@ -66,6 +66,10 @@
   white-space: nowrap;
 }
 
+.run__status.shimmer {
+  --shimmer-base: var(--text-muted);
+}
+
 .run__stop {
   flex: none;
   height: 26px;

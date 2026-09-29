@@ -89,7 +89,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
               <i />
               <i />
             </span>
-            Working
+            <span className="shimmer">Working</span>
           </p>
         )}
       </div>

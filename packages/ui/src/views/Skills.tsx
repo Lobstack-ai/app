@@ -6,6 +6,7 @@ import { Check, Plus, Spinner, Trash, Pencil, ArrowOut, Page } from '../componen
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import { SkeletonCards } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
+import { useSlidingIndicator } from '../lib/indicator.js';
 import './views.css';
 
 /**
@@ -508,6 +509,7 @@ export function Skills(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [tab, setTab] = useState<'installed' | 'library'>('installed');
+  const tabSeg = useSlidingIndicator<HTMLDivElement>(tab);
 
   useEffect(() => {
     void actions.refreshSkills();
@@ -527,7 +529,7 @@ export function Skills(): JSX.Element {
       </header>
 
       <div className="page__body">
-        <div className="segmented skills__tabs" role="radiogroup" aria-label="Show">
+        <div className="segmented skills__tabs" role="radiogroup" aria-label="Show" ref={tabSeg}>
           {(
             [
               ['installed', none ? 'Installed' : `Installed (${state.skills.length})`],

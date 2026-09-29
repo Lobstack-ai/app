@@ -247,7 +247,13 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
           <span className="run__caret" aria-hidden="true">
             {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           </span>
-          <span className="run__summary">{parts.join(' · ')}</span>
+          <span className="run__summary">
+            {/* The status word shimmers while the run is actually working. */}
+            <span className={run.status === 'running' ? 'shimmer run__status' : undefined}>
+              {parts[0]}
+            </span>
+            {parts.length > 1 ? ` · ${parts.slice(1).join(' · ')}` : null}
+          </span>
         </button>
         {live ? (
           <button
