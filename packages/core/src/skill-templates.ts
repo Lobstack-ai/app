@@ -48,7 +48,7 @@
  * pays most and where this product's own bot templates concentrate. The fourth
  * is not, so the set does not read as a catalogue for one kind of work.
  *
- * AND THEN SIXTEEN, AS A LIBRARY
+ * AND THEN A LIBRARY
  *
  * 0.9 added twelve for the work most people hire a bot for first -- a status
  * report, meeting actions, an inbox, a brief, a reply, a memo. They are the
@@ -58,6 +58,13 @@
  * served as `skill.library`), which is also the only way a workspace created
  * before 0.9 gets them, because seeding runs once.
  *
+ * The next twenty-two filled the templates that had no skill (Numbers,
+ * Librarian, Ops, Watchdog, Docs check) and opened three shelves outside
+ * engineering and writing: marketing, sales and finance. The rule for those
+ * is the same one every entry keeps, and it matters more there: a step that
+ * sends, publishes, files or touches money drafts and then asks. None of them
+ * is adapted from another collection's text -- see the licence note below.
+ *
  * WHY THEY CARRY NO AUTHOR, LICENCE OR VERSION
  *
  * Those fields exist for a skill that came from somewhere. These came with the
@@ -65,6 +72,12 @@
  * file when `product.config.json` is the one file that is allowed to hold it.
  * An empty field is omitted by `renderSkillFile`, so exporting one of these
  * produces a SKILL.md that claims nothing it cannot support.
+ *
+ * It also settles where the text may come from. Public skill collections are
+ * mostly MIT or Apache, and both require the copyright and licence notice to
+ * travel with copied text -- which is a `license` field this file forbids. So
+ * every entry is written here, from scratch: an occasion can be borrowed, a
+ * sentence cannot.
  *
  * WHY THEY ARE SHORT
  *
@@ -713,6 +726,886 @@ one in disguise gets a decision made without the facts. Post it as a document
 and leave the call to the person.
 `,
   },
+
+  /* ---------------- research ---------------- */
+
+  {
+    slug: 'plan-stress-test',
+    file: `---
+name: plan-stress-test
+description: "Question a plan or design one point at a time, biggest risk first, until every open point is decided or deliberately parked, then hand back the decisions."
+metadata:
+  title: "Stress-test a plan"
+  category: research
+  tags: [planning, decisions]
+---
+
+## When to use this
+
+Someone has a plan, a design or a proposal and wants it tested before they put
+time or money into it.
+
+## How
+
+1. Read the whole plan first and list every point where it could go more than
+   one way: an unstated assumption, a missing owner, a step with no fallback, a
+   number nobody checked.
+2. Rank that list by how much the plan changes if the answer is bad, and start
+   at the top. Small questions asked first use up patience before the one that
+   matters.
+3. Ask ONE question at a time, and say in one line why it matters. A list of
+   twelve questions gets twelve rushed answers.
+4. Write each answer down as a decision in plain words ("web only at launch;
+   mobile waits for demand"). If an answer opens a new question, add it to the
+   list at its rank.
+5. When the answer is "not sure", offer to look it up, or park it with who will
+   decide and by when. Do not keep pressing the same point.
+6. Stop when the questions left would not change what the person does next, and
+   say that you are stopping.
+7. Post a document: the plan in one paragraph, the decisions, the parked items
+   with owners, and the two biggest risks still standing.
+
+You are testing their plan, not swapping in your own. Suggest another approach
+only when an answer shows the plan cannot work as written.
+`,
+  },
+
+  {
+    slug: 'fact-check',
+    file: `---
+name: fact-check
+description: "Fact-check a draft: pull out every checkable claim, check each against the source closest to it, and mark it confirmed, wrong (with the fix) or unverified."
+metadata:
+  title: "Fact-check a draft"
+  category: research
+  tags: [research, accuracy]
+---
+
+## When to use this
+
+A draft is about to be published or sent -- a post, a report, a pitch, a press
+note -- and its facts need checking first.
+
+## How
+
+1. List every checkable claim: numbers, dates, names, quotes, rankings, "first"
+   or "only" statements, and anything said about another company. Opinions and
+   predictions are not claims; leave them alone.
+2. For each, find the source closest to the fact: the filing, the official page,
+   the dataset, the person's own words. An article repeating a number is not a
+   source for it.
+3. Mark each claim one of three ways:
+   - **Confirmed**, with the link and the line that supports it;
+   - **Wrong**, with the correct version and its source;
+   - **Unverified**, when no good source turned up. Never promote this to
+     confirmed because the claim sounds right.
+4. Check that figures are current. A true number from four years ago can still
+   mislead; flag it with its date.
+5. Check quotes word for word, and that the person named actually said them.
+6. Post a document with a table (claim, verdict, source, suggested fix), wrong
+   items first, under a one-line count of checked, wrong and unverified.
+7. Do not edit the draft. Offer the corrected lines and let the author apply
+   them.
+
+If several claims are unverified, say the draft is not ready rather than
+softening the verdict.
+`,
+  },
+
+  {
+    slug: 'customer-feedback-themes',
+    file: `---
+name: customer-feedback-themes
+description: "Group customer feedback (tickets, reviews, survey answers, call notes) into themes, each with a count, a word-for-word quote and the decision it bears on."
+metadata:
+  title: "Themes from customer feedback"
+  category: research
+  tags: [customers, feedback]
+---
+
+## When to use this
+
+Customer feedback has piled up and someone wants to know what it adds up to
+before deciding what to build or fix.
+
+## How
+
+1. State what you are reading and over which dates ("142 support tickets, 1-30
+   June"). Feedback without a scope cannot be compared with next month's.
+2. Read every item before naming themes. Themes picked after the first twenty
+   items tend to swallow everything that follows.
+3. Name each theme as the customer's problem, not a feature request: "can't find
+   past invoices" rather than "add invoice search".
+4. Count items per theme. An item can sit in two themes; say how many do. Keep a
+   count of items that fit nowhere.
+5. Keep how often a theme comes up separate from how bad it is. Three people who
+   cannot sign in outweigh thirty who dislike a colour.
+6. Give each theme one quote, word for word, with where it came from, and the
+   decision it bears on. Never merge two themes to make one look bigger.
+7. Post a document: themes in a table, a bar chart of counts in a chart fence,
+   then the quotes. Offer to file themes as tickets, and wait for a yes.
+
+Leave customer names and emails out of the document unless the person asks for
+them.
+`,
+  },
+
+  {
+    slug: 'page-change-report',
+    file: `---
+name: page-change-report
+description: "Check named web pages against the last visit and report only real changes (price, wording, availability, broken parts), quoting before and after."
+metadata:
+  title: "Page change report"
+  category: research
+  tags: [monitoring, web]
+---
+
+## When to use this
+
+Someone wants to know when particular pages change -- a competitor's pricing,
+terms of service, a status page, their own checkout -- without checking by hand.
+
+## How
+
+1. Confirm the pages and what matters on each: the price table, the plan limits,
+   a sentence in the terms. Watching "the whole page" reports every rotating
+   banner.
+2. Open each page and read what is actually shown, not the page source. Note
+   anything that failed to load.
+3. Compare with what you remembered from last time. On the first run, remember
+   this visit as the baseline and say nothing can be compared yet.
+4. Ignore noise: dates, counters, cookie banners, rotating quotes, ad slots, and
+   lists reordered with the same items.
+5. For each real change, quote the before and the after with the page and the
+   time you read it, and say whether it looks deliberate or broken.
+6. Remember the new state as the baseline for next time.
+7. Report by exception: when nothing changed, one line says so. Offer to run it
+   on a schedule, and ask before saving the routine.
+
+Read only. Never sign in, fill in a form, add to a basket or click anything that
+changes state on somebody's account.
+`,
+  },
+
+  {
+    slug: 'data-question',
+    file: `---
+name: data-question
+description: "Answer a question from a database or table: read the schema, write a read-only query, sanity-check the result, and answer with the query shown."
+metadata:
+  title: "Answer a question from data"
+  category: research
+  tags: [data, sql]
+---
+
+## When to use this
+
+Someone asks a question the numbers can answer -- how many, how much, which,
+since when -- and the data is in a connected database, an Airtable base or a
+file.
+
+## How
+
+1. Restate the question with its terms pinned down: the date range, the
+   timezone, what counts as a "customer" or an "active" user. Ask when a choice
+   would change the answer.
+2. Read the schema and a few sample rows before writing a query. Column names
+   mislead; "created_at" is sometimes the import date.
+3. Write one read-only query. Never insert, update, delete or alter anything,
+   even when the connection would allow it.
+4. Sanity-check before answering: the row count, nulls in the columns you used,
+   the date range actually returned, and rows doubled by a join. A join that
+   doubles rows doubles the answer.
+5. Answer in one sentence first, then show the query, then the checks you ran
+   and any rows you left out and why.
+6. When the answer is a trend or a comparison, add a chart in a chart fence.
+7. When the data cannot answer the question, name the missing table or field
+   instead of approximating.
+
+Show the query every time. A number nobody can re-run is an opinion.
+`,
+  },
+
+  /* ---------------- engineering ---------------- */
+
+  {
+    slug: 'bug-reproduction',
+    file: `---
+name: bug-reproduction
+description: "Fix a bug by reproducing it first: turn the report into a failing test or script, shrink it, make the smallest fix, and show the test pass."
+metadata:
+  title: "Reproduce a bug before fixing it"
+  category: engineering
+  tags: [debugging, testing]
+---
+
+## When to use this
+
+A bug report, error trace or wrong behaviour needs fixing in a repository you
+can run.
+
+## How
+
+1. Write the expected and the actual behaviour in one line each. If the report
+   does not say, ask rather than guess.
+2. Reproduce it before touching the code: a failing test in the project's own
+   suite if you can, a short script if you cannot. Run it and show it fails for
+   the reported reason, not some other one.
+3. Shrink the case. Remove inputs and steps until removing anything more makes
+   it pass. The smallest failing case usually points straight at the cause.
+4. Find the cause, not the place it showed up. Say which line is wrong and why,
+   and look for the same mistake elsewhere.
+5. Make the smallest change that fixes the cause. Tidying goes in a separate
+   change.
+6. Run the new test and the rest of the suite, and show both results.
+7. Work on a branch. Ask before pushing or opening a pull request, and never push
+   to the default branch.
+
+If you cannot reproduce it, say so plainly and list what you tried. A fix for a
+bug you never saw fail is a guess.
+`,
+  },
+
+  {
+    slug: 'spec-to-tickets',
+    file: `---
+name: spec-to-tickets
+description: "Split a spec, plan or thread into small tickets that each ship on their own, with order, dependencies and a check for done. Shown before anything is filed."
+metadata:
+  title: "Break a spec into tickets"
+  category: engineering
+  tags: [planning, tickets]
+---
+
+## When to use this
+
+A spec or a settled plan has to become work in a tracker -- Linear, GitHub
+Issues, Jira.
+
+## How
+
+1. Read the whole spec and list its open questions first. A ticket built on an
+   open question gets built twice.
+2. Cut the work into pieces one person could finish and ship in a day or two,
+   each leaving the product working. Cut by what a user can do, not by layer:
+   "can export one invoice as PDF", not "backend for export".
+3. For each ticket: a title that is a verb and a result, two or three lines of
+   context, and an acceptance check someone else could run to agree it is done.
+4. Mark dependencies, and order the list so nothing waits on a later ticket. Put
+   risky or unknown work first.
+5. Leave non-goals out. If the spec says "not in this release", no ticket.
+6. Search the tracker for tickets that already cover a piece, and link them
+   rather than filing duplicates.
+7. Show the full list as a document and wait for a yes. Only then create the
+   tickets, and report their links.
+
+Twenty small tickets beat five vague ones. A title that needs the word "and" is
+usually two tickets.
+`,
+  },
+
+  {
+    slug: 'security-review',
+    file: `---
+name: security-review
+description: "Review a change or repository for security holes (leaked secrets, injection, missing permission checks, unsafe input handling) with a real attack for each finding."
+metadata:
+  title: "Security review of a change"
+  category: engineering
+  tags: [security, review]
+---
+
+## When to use this
+
+A change touches sign-in, permissions, payments, file handling, user input or
+secrets, or a repository is about to be made public.
+
+## How
+
+1. Map where untrusted input comes in: request bodies, query strings, headers,
+   uploaded files, webhooks, anything read from another service.
+2. Follow each input to where it is used. Look for it reaching a database query,
+   a shell command, a file path, HTML or a template without being checked or
+   escaped.
+3. For every action that reads or changes data, check that the code confirms who
+   is asking and that they are allowed -- not only that they are signed in.
+4. Search code, config, tests and git history for keys, tokens and passwords.
+   Name the file and line of each one; never paste the value.
+5. Run the project's own dependency audit, and note anything known to be
+   vulnerable that the change relies on.
+6. Write each finding as: what is wrong, the exact input an attacker would send,
+   what they would get, and the fix. Rank by how easy and how bad.
+7. Post a document. Never open a public issue for a finding -- that publishes it.
+   Ask how it should be reported.
+
+A worry with no attack is not a finding. Say plainly when a change looks safe.
+`,
+  },
+
+  {
+    slug: 'docs-drift-report',
+    file: `---
+name: docs-drift-report
+description: "Find statements in the docs that the code now contradicts: quote the doc, show the code, and say which of the two is wrong."
+metadata:
+  title: "Docs versus code"
+  category: engineering
+  tags: [docs, accuracy]
+---
+
+## When to use this
+
+A README, guide or API reference may have fallen behind the code, or a release
+changed behaviour and nobody checked the pages that describe it.
+
+## How
+
+1. Pick out the statements that can be checked: install steps, commands, flags,
+   config keys, defaults, API fields, limits, error messages. Skip background
+   and opinion.
+2. For each one, find and read the code that decides it -- the default value,
+   the option parser, the handler. Another doc page is not a check.
+3. Run what is safe to run: install steps in a scratch folder, the help output,
+   a read-only API call. A documented command that fails is the strongest
+   finding there is.
+4. For each disagreement, quote the doc line, show the code line with its file,
+   and say which one is wrong. Sometimes the doc is the intent and the code is
+   the bug.
+5. Ignore wording, tone and formatting. Only false statements count.
+6. List documented features you cannot find in the code at all. A page for
+   something that no longer exists is the costliest kind of drift.
+7. Post a document, most misleading first. Offer the fixes on a branch, and ask
+   before pushing or opening a pull request.
+
+Quote both sides every time, so a reader can settle it without trusting you.
+`,
+  },
+
+  /* ---------------- writing ---------------- */
+
+  {
+    slug: 'feature-spec',
+    file: `---
+name: feature-spec
+description: "Turn a request, thread or idea into a one-to-two page feature spec: the problem, who it is for, scope, non-goals, acceptance checks and open questions."
+metadata:
+  title: "Feature spec"
+  category: writing
+  tags: [product, planning]
+---
+
+## When to use this
+
+Someone has asked for a feature, or a conversation has settled on building one,
+and it needs writing down before anyone plans or builds it.
+
+## How
+
+1. Find the problem behind the request. "Add a CSV export" often means "I need
+   these numbers in my spreadsheet every Monday". Ask when it is not clear who
+   hits the problem and how often.
+2. Write these sections:
+   - **Problem**: two or three sentences, with evidence -- a quote, a ticket, a
+     number.
+   - **Who it is for**, and what they do today instead.
+   - **What it does**, from the user's side, step by step.
+   - **Non-goals**: what it deliberately does not do. This is the section that
+     stops the scope growing.
+   - **Acceptance checks**: statements that are either true or false.
+   - **Open questions**, each with who can answer it.
+3. Leave out how to build it unless a constraint forces the choice.
+4. Mark anything you assumed rather than read "(assumed)".
+5. Two pages at most. Detail that changes no decision goes in a link.
+6. Post it as a document. Ask before copying it into Notion, Linear or any
+   other shared tool.
+
+If the problem will not fit in two sentences, say so: it is not ready for a
+spec yet.
+`,
+  },
+
+  {
+    slug: 'document-digest',
+    file: `---
+name: document-digest
+description: "Read a long document (contract, report, policy, proposal) and hand back what it commits you to: money, dates, obligations and risks, each with a page reference."
+metadata:
+  title: "Digest a long document"
+  category: writing
+  tags: [documents, summary]
+---
+
+## When to use this
+
+A long PDF, Word file or report has arrived and someone needs to know what in it
+affects them, without reading all of it.
+
+## How
+
+1. Ask, or work out, whose side the reader is on and what they are deciding --
+   signing, renewing, approving, replying. That decides what matters.
+2. Read all of it, including schedules, appendices and footnotes. The costly
+   clauses are often at the back.
+3. Pull out, each with its page or section:
+   - **Money**: prices, fees, penalties, payment terms, increases;
+   - **Dates**: start, end, notice periods, renewals, deadlines;
+   - **Obligations**: what each side must do, and by when;
+   - **Risks**: liability, exclusivity, automatic renewal, termination, and
+     anything unusual for this kind of document.
+4. Quote the exact words for anything involving money or a deadline. A
+   paraphrase of a clause is not the clause.
+5. Lead with the three things the reader most needs to know, then the sections
+   above as tables.
+6. List what is missing or vague: a price "to be agreed", a term never defined.
+7. Post it as a document. Never sign, accept or reply on the reader's behalf.
+
+This is a reading aid, not legal or financial advice. When the document is a
+contract, say so once at the top.
+`,
+  },
+
+  /* ---------------- communication ---------------- */
+
+  {
+    slug: 'handoff-note',
+    file: `---
+name: handoff-note
+description: "Write down the state of a piece of work so another bot or person can pick it up cold: goal, done, in progress, decisions and why, next step, and traps."
+metadata:
+  title: "Handoff note"
+  category: communication
+  tags: [handoff, context]
+---
+
+## When to use this
+
+Work is moving to another bot, a teammate or a later session, or a thread has
+grown so long that where things stand needs writing down before it is lost.
+
+## How
+
+1. Write for someone who has read nothing. Link the repository, document, ticket
+   or thread; never "the file we discussed".
+2. Use these sections:
+   - **Goal**: what finished looks like, in one or two sentences.
+   - **Done**: what is complete, and how it was checked.
+   - **In progress**: what is half-done, and exactly where it stopped.
+   - **Decisions**: each choice made and why, so nobody reopens it by accident.
+   - **Next step**: the one next action, specific enough to start at once.
+   - **Traps**: what was tried and failed, and anything that looks wrong but is
+     right.
+3. Check each claim before writing it. "Tests pass" needs a run you watched, not
+   one you remember.
+4. Name anything still waiting on a person, and who.
+5. Cut the story of how you got here. Keep only what changes what the next
+   person does.
+6. Post it as a document. When the work is going to another bot, ask before
+   handing it over.
+
+A good note fits on one page. If it runs longer, the goal is probably two goals.
+`,
+  },
+
+  /* ---------------- operations ---------------- */
+
+  {
+    slug: 'runbook',
+    file: `---
+name: runbook
+description: "Turn a task someone does by hand into a runbook: exact steps and commands, a check after each, what to do when one fails, and how to undo it."
+metadata:
+  title: "Write a runbook"
+  category: operations
+  tags: [runbooks, procedures]
+---
+
+## When to use this
+
+A procedure lives in one person's head or an old chat thread -- a deploy, a
+restore, a month-end job, rotating a key -- and someone else needs to be able to
+do it.
+
+## How
+
+1. Get the procedure from its source: the person, the chat history, the shell
+   history, old notes. Ask what it is for and how often it runs.
+2. List what is needed before starting: access, tools, versions, and who must
+   be told.
+3. Write each step as one action with the exact command or click path. Not
+   "configure the server" -- which setting, set to what.
+4. After each step, add the check that proves it worked and what the output
+   should look like.
+5. Run every read-only command yourself to confirm it works as written. Never
+   run a step that changes anything; mark those "(not run)".
+6. For each step that can fail, say what failure looks like and what to do. End
+   with how to undo the whole thing, and when to stop and call someone.
+7. Post it as a document. Ask before saving it to a shared wiki or Notion.
+
+A runbook is done when someone who has never done the task could follow it at
+2am without asking anyone.
+`,
+  },
+
+  {
+    slug: 'scheduled-check',
+    file: `---
+name: scheduled-check
+description: "Run a named checklist on a schedule, compare with the last run, and report only what changed or failed. Never fixes anything on its own."
+metadata:
+  title: "Scheduled check"
+  category: operations
+  tags: [monitoring, schedules]
+---
+
+## When to use this
+
+Something should be checked regularly -- backups ran, disk space, certificates
+expiring, a queue draining, yesterday's orders synced -- and someone wants to
+hear only when it matters.
+
+## How
+
+1. Agree the checklist: each item, how to check it, and what counts as pass,
+   warn and fail. "Disk is fine" is not a check; "under 80% used" is.
+2. Use read-only checks only: queries, status pages, file listings, logs. A
+   check that changes something is a job, and needs its own approval.
+3. Run every item and record the result and the value you saw.
+4. Compare with the last run you remembered. A value moving the wrong way three
+   runs in a row is worth a warning even while it still passes.
+5. Report by exception: failures first, then warnings, then one line saying how
+   many passed. When everything passes, that line is the whole report.
+6. For each failure, say what you saw and what you would do about it. Do not do
+   it without asking.
+7. Remember this run's results for next time. Offer to run it on a schedule,
+   and ask before saving the routine.
+
+A check you could not run is a failure, not a pass. Say which one and why.
+`,
+  },
+
+  /* ---------------- marketing ---------------- */
+
+  {
+    slug: 'seo-page-audit',
+    file: `---
+name: seo-page-audit
+description: "Audit named pages for how well search engines and AI answers can find and understand them: titles, headings, meta, links, structured data and speed. Ranked fixes."
+metadata:
+  title: "SEO page audit"
+  category: marketing
+  tags: [seo, website]
+---
+
+## When to use this
+
+Someone wants to know why pages are not showing up in search or AI answers, or
+what to fix first on a site or a new page.
+
+## How
+
+1. Confirm the pages and the searches each one should win. A page with no
+   target search cannot be judged.
+2. Read each page as it renders and note the title, the meta description, the
+   main heading, the heading order, and whether the opening paragraph answers
+   the search plainly.
+3. Check the basics: the page can be indexed (no noindex, allowed by robots.txt,
+   in the sitemap), has one canonical address, loads without errors, and its
+   images have alt text.
+4. Check links: which pages link to it, broken links going out, and whether link
+   text says where it leads.
+5. Check structured data where it fits -- product, article, FAQ -- and that it
+   matches what the page shows.
+6. Run the target searches yourself. Note who ranks, and what their pages do
+   that this one does not.
+7. Post a document with fixes in a table ranked by impact and effort, with the
+   exact new wording where the fix is copy. Do not edit the site; ask before
+   any change.
+
+Never promise rankings or traffic. Say what is likely to help, and why.
+`,
+  },
+
+  {
+    slug: 'social-post-set',
+    file: `---
+name: social-post-set
+description: "Turn one article, launch or update into a set of posts for each social platform, in the house voice, each with its own hook and link, left as drafts."
+metadata:
+  title: "Posts from one piece"
+  category: marketing
+  tags: [social, content]
+---
+
+## When to use this
+
+Something has been published or is about to ship, and it needs posts for the
+channels the team uses.
+
+## How
+
+1. Read the source in full and find the one idea a stranger would stop for. That
+   idea, not the headline, is the hook.
+2. Ask which platforms and how many posts each, if nobody said. Default to
+   LinkedIn, X and one short community post.
+3. Read the team's last few posts, in the files or the channel, and match their
+   voice -- their spelling, tone and habits, not a generic marketing voice.
+4. Write each post for its platform. Length, line breaks, hashtags and where the
+   link goes all differ; never paste one text everywhere.
+5. Give each post a different angle -- a number, a quote, a before and after, a
+   question -- so someone who sees two is not reading the same thing twice.
+6. Use only claims the source makes. No new numbers and no promises.
+7. Post one document with each draft under its platform, and a suggested order
+   and timing. Never publish or schedule, and ask before copying drafts into
+   another tool.
+
+Three strong posts beat ten thin ones. Cut any post that only repeats the
+headline.
+`,
+  },
+
+  {
+    slug: 'email-sequence-draft',
+    file: `---
+name: email-sequence-draft
+description: "Draft a 3 to 5 email sequence (onboarding, nurture or win-back) with one goal, the timing, and a single ask per email. Drafts only; never sends."
+metadata:
+  title: "Email sequence"
+  category: marketing
+  tags: [email, lifecycle]
+---
+
+## When to use this
+
+People sign up, go quiet or reach the end of a trial, and someone wants a short
+run of emails that moves them to one next step.
+
+## How
+
+1. Pin down three things, and ask if they are not given: who receives it, what
+   event starts it, and the one action that counts as success.
+2. Plan before writing: 3 to 5 emails, the day each goes out after the event,
+   and what each one is for. Each email moves the reader one step.
+3. Give every email one ask and one link. Two calls to action halve both.
+4. Write subject lines that say what is inside. Keep bodies short -- most under
+   150 words -- with the ask near the top.
+5. Say when someone leaves the sequence: they took the action, replied, or
+   unsubscribed.
+6. Use only facts about the product from the files. No made-up testimonials,
+   discounts, deadlines or urgency.
+7. Post a document: the plan as a table, then each email with its subject,
+   preview line and body, including the unsubscribe line.
+
+Never send, schedule or add anyone to a list. Loading the sequence into an email
+tool is a person's decision; ask first.
+`,
+  },
+
+  /* ---------------- sales ---------------- */
+
+  {
+    slug: 'account-research',
+    file: `---
+name: account-research
+description: "Build a one-page brief on a company or contact from public sources: what they do, recent news, likely priorities, fit, and who to talk to. Every line sourced."
+metadata:
+  title: "Account research"
+  category: sales
+  tags: [sales, research]
+---
+
+## When to use this
+
+Before a first email, a call or a proposal, someone needs to know who a company
+is and why it might care.
+
+## How
+
+1. Confirm the company, the person if there is one, and what we would sell
+   them. Fit can only be judged against a specific offer.
+2. Read their own site first -- what they sell, to whom, pricing, jobs page,
+   announcements -- then news, filings and the person's public work profile.
+3. Write the brief:
+   - **What they do**, in two plain lines.
+   - **Recent moves**: funding, launches, hires, leadership changes, each dated.
+   - **Likely priorities**: what those moves suggest they care about now,
+     marked as your reading.
+   - **Fit**: why our offer could matter to them, and why it might not.
+   - **Who to talk to**: roles and named people, with where you found them.
+   - **Reasons to write now**: two, both specific.
+4. Link every fact. Date anything older than a year.
+5. Business information only. Leave out family, home and personal life, even
+   when it is public.
+6. Post it as a document. Ask before adding it to Airtable, Notion or any
+   other shared tool.
+
+If the public record is thin, say so. A brief padded with guesses leads to an
+email that rings false.
+`,
+  },
+
+  {
+    slug: 'cold-outreach-draft',
+    file: `---
+name: cold-outreach-draft
+description: "Draft a short first email to someone new from real research, with one specific reason for writing now and an easy way to say no. Draft only."
+metadata:
+  title: "First-touch outreach"
+  category: sales
+  tags: [sales, email]
+---
+
+## When to use this
+
+Someone wants to write to a person they have never spoken to -- a prospect, a
+partner, an investor -- and needs a first email worth reading.
+
+## How
+
+1. Start from research, not a template. Use an account brief if there is one;
+   otherwise find two or three sourced facts about the company and the person.
+2. Find one reason to write now that is about them: a launch, a hire, something
+   they wrote, a problem their job ad describes. If there is none, say so
+   rather than inventing one.
+3. Keep it under 120 words:
+   - the first line is about them, not us;
+   - one sentence on what we do that connects to it;
+   - one small ask, such as a reply or a 15-minute call.
+4. Make the subject short and specific. No fake "Re:" and no false urgency.
+5. Give an easy way out ("if this isn't relevant, say so and I won't follow
+   up"), and make no claim you cannot back up.
+6. Draft one follow-up for a week later that adds something new, instead of
+   "just checking in".
+7. Post the drafts as a document with the fact behind each line. Never send,
+   add anyone to a sequence or fill in a contact form; that is a person's call.
+
+If you cannot find a real reason to write, recommend not sending.
+`,
+  },
+
+  /* ---------------- finance ---------------- */
+
+  {
+    slug: 'revenue-snapshot',
+    file: `---
+name: revenue-snapshot
+description: "Summarise revenue for a period (new, expansion, churn, refunds, failed payments) against the last period, with a chart. Read-only."
+metadata:
+  title: "Revenue snapshot"
+  category: finance
+  tags: [finance, revenue]
+---
+
+## When to use this
+
+Someone wants to know what came in over a week, month or quarter and why it
+moved -- usually from Stripe or a billing export.
+
+## How
+
+1. Fix the period, timezone and currency first, and state them at the top. Most
+   arguments about revenue are arguments about where a day ends.
+2. Read only. Never refund, cancel, retry a charge or edit a customer, even when
+   the connection would allow it.
+3. Pull each figure for this period and the last:
+   - total collected, and recurring revenue if there are subscriptions;
+   - new customers and what they brought in;
+   - upgrades and downgrades;
+   - cancellations and the revenue lost with them;
+   - refunds and disputes;
+   - failed payments still unpaid.
+4. Show every figure beside last period's, with the change. Put the main series
+   in a chart fence.
+5. Explain the biggest moves, including dull causes: a billing date that moved,
+   an annual renewal, a batch of refunds, a price change.
+6. Mark a figure "missing" when you could not get it. Never estimate one to fill
+   the gap.
+7. Post it as a document, headline first. Offer to repeat it on a schedule, and
+   ask before saving the routine.
+
+Leave individual customer names out unless the person asks for them.
+`,
+  },
+
+  {
+    slug: 'spend-review',
+    file: `---
+name: spend-review
+description: "Review a card or bank export: categorise every line, flag duplicates, new subscriptions and price rises, and total spend against last month."
+metadata:
+  title: "Spend review"
+  category: finance
+  tags: [finance, expenses]
+---
+
+## When to use this
+
+A month of card or bank transactions has been exported and somebody wants to
+know where the money went and what changed.
+
+## How
+
+1. Work on a copy of the export, never the original, and state the date range
+   it actually covers -- exports often stop mid-month.
+2. Categorise every line with a short, fixed list (software, travel, payroll,
+   ads, fees, other). Put anything you cannot place under "unclear" rather than
+   guessing.
+3. Flag, each with the line it came from:
+   - the same amount to the same payee twice within a few days;
+   - a payee that did not appear last month (a new subscription);
+   - a regular payee whose amount went up;
+   - any single charge larger than its category's usual monthly total.
+4. Total by category beside last month's figure and the change, and put the
+   totals in a bar chart in a chart fence.
+5. Lead the document with the three items most worth a person's attention, then
+   the table, then the flags.
+6. Cancelling, disputing or recategorising in an accounting tool are changes to
+   somebody's money. Suggest them; never do them.
+
+If more than a tenth of the lines are "unclear", say so first: the totals are
+not worth reading yet.
+`,
+  },
+
+  {
+    slug: 'invoice-follow-up',
+    file: `---
+name: invoice-follow-up
+description: "List overdue invoices by age and amount, and draft a reminder for each customer in a tone that fits how late it is. Sends nothing and promises nothing."
+metadata:
+  title: "Invoice follow-up"
+  category: finance
+  tags: [finance, invoices]
+---
+
+## When to use this
+
+Invoices are past due -- in Stripe, an accounting export or a spreadsheet -- and
+someone needs to know who owes what, with the reminders ready to approve.
+
+## How
+
+1. List every open invoice past its due date: customer, number, amount, due date,
+   days late. Check for payments received but not yet matched before calling
+   anything overdue.
+2. Group by age -- 1-14 days, 15-30, 31-60, over 60 -- and total each group in a
+   bar chart in a chart fence.
+3. Read each customer's history: earlier reminders, disputes, promises to pay,
+   notes from whoever owns the account. A disputed invoice needs a person, not
+   a reminder.
+4. Draft one reminder per customer covering all their late invoices. Early:
+   friendly, assume it was missed, link the invoice. Later: firmer, ask for a
+   payment date. Over 60 days: plain and direct, and flagged for a person.
+   Never threaten, and never mention collection agencies or legal action.
+5. Never offer a discount, payment plan, waived fee or new deadline. Write
+   "needs approval" instead.
+6. Post a document: the table by age, then the drafts, then what needs a person.
+7. Send nothing. Each reminder goes out only once a person has approved it.
+
+Check every amount and invoice number against the source. A reminder for a paid
+invoice costs more goodwill than it recovers.
+`,
+  },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -727,7 +1620,7 @@ export function starterSkill(slug: string): StarterSkill | undefined {
  *
  * Not all of them. The indirection is the seam that keeps `seed.ts` from
  * growing a list of its own, and since 0.9 it is doing the job it was left
- * here for: sixteen skills arriving unasked in a new workspace would turn the
+ * here for: the whole library arriving unasked in a new workspace would turn the
  * Skills screen into a catalogue to wade through before it is a list of your
  * own. The rest are one click away in the library (`skill.library`).
  *
@@ -771,6 +1664,9 @@ export const SKILL_CATEGORIES = [
   'engineering',
   'operations',
   'communication',
+  'marketing',
+  'sales',
+  'finance',
 ] as const;
 
 export type SkillCategory = (typeof SKILL_CATEGORIES)[number];
@@ -781,6 +1677,9 @@ export const SKILL_CATEGORY_LABELS: Record<SkillCategory, string> = {
   engineering: 'Engineering',
   operations: 'Operations',
   communication: 'Communication',
+  marketing: 'Marketing',
+  sales: 'Sales',
+  finance: 'Finance',
 };
 
 export function isSkillCategory(value: string): value is SkillCategory {

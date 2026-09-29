@@ -143,8 +143,8 @@ describe('the starter skill catalogue', () => {
 
   it('seeds a handful, not the whole library', () => {
     /*
-     * A new workspace gets the original four plus at most two more. Sixteen
-     * arriving unasked would make the Skills screen a catalogue to wade through
+     * A new workspace gets the original four plus at most two more. The whole
+     * library arriving unasked would make the Skills screen a catalogue to wade through
      * before it is a list of your own; the rest are one click away.
      */
     expect(SEED_SKILL_SLUGS.length).toBeLessThanOrEqual(6);

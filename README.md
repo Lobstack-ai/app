@@ -73,10 +73,11 @@ of this repository.
   See [Web access](#web-access).
 - **Connectors.** Twenty-two services and local tools, most with a **Sign in**
   button, plus any MCP server. See [Connectors](#connectors).
-- **A skills library.** Skills → **Library** has 16 procedures you can add to a
-  workspace and give to a bot — weekly status reports, meeting notes to
-  actions, research briefs, pull request descriptions, incident postmortems and
-  more. A new workspace starts with six of them.
+- **A skills library.** Skills → **Library** has 38 procedures on eight shelves
+  that you can add to a workspace and give to a bot — weekly status reports,
+  meeting notes to actions, research briefs, bug reproduction, security
+  reviews, SEO audits, first-touch outreach, revenue snapshots, invoice
+  follow-ups and more. A new workspace starts with six of them.
 - **Getting around.** A bar across the top of every view shows where you are
   and holds that view's buttons. The sidebar folds to icons with ⌘B (Ctrl+B on
   Windows and Linux). ⌘1 Home, ⌘2 Library, ⌘3 Approvals, ⌘[ and ⌘] for back
