@@ -55,7 +55,7 @@ import {
   type StartSessionSpec,
 } from '@harness/core';
 
-import { detailForCall, intentionForCall } from './wire.js';
+import { detailForCall, intentionForCall, kindFor, targetForCall } from './wire.js';
 
 /* ------------------------------------------------------------------ */
 /* Options                                                             */
@@ -208,9 +208,10 @@ class PermissionBridge {
   private readonly pending = new Map<string, (result: PermissionRequestResult) => void>();
 
   /**
-   * `localTools` lets one of OUR tools say what its card shows, exactly as it
-   * does on the Gateway and BYOK engines (`intentionFor`, `detailFor`), so a
-   * file change is a diff here too. `shown` carries what was approved, by tool
+   * `localTools` lets one of OUR tools say what its ask is, exactly as it does
+   * on the Gateway and BYOK engines (`kind`, `targetFor`, `intentionFor`,
+   * `detailFor`), so a command is a `shell` ask and a file change a diff here
+   * too. `shown` carries what was approved, by tool
    * call id, over to the handler -- see `toSdkTools`.
    */
   constructor(
@@ -224,6 +225,21 @@ class PermissionBridge {
     const requestId = randomUUID();
     let ask = toPermissionAsk(request, requestId);
 
+    /*
+     * ONE OF OUR TOOLS IS DESCRIBED BY ITS OWN DECLARATION, NOT BY THE SDK.
+     *
+     * The SDK knows our tools only as "custom tools", so every ask for one used
+     * to arrive as `custom_tool`, targeted at the tool's NAME. For `shell` that
+     * was a safety hole, not a cosmetic one: `applyApprovalPolicy` refuses a
+     * command in a scheduled run by matching `kind === 'shell'`, so on this
+     * engine a bot set to "Never ask" ran commands unattended. And a rule
+     * minted from "always allow" on a target of `shell` or `edit_file` would
+     * have granted every command, or every file, for the rest of the session.
+     *
+     * So the kind, target, heading and body come from the tool, through the
+     * same helpers the Gateway and BYOK engines use. The tool says what it is;
+     * nothing is guessed from the name.
+     */
     const custom = request.kind === 'custom-tool' ? request : null;
     const local = custom ? this.localTools.find((t) => t.name === custom.toolName) : undefined;
     if (custom && local) {
@@ -233,8 +249,10 @@ class PermissionBridge {
       if (!body.ok) return { kind: 'reject', feedback: body.error };
       ask = {
         ...ask,
+        kind: kindFor(local),
+        intention: intentionForCall(local, local.name, args),
+        target: targetForCall(local, local.name, args),
         detail: body.detail,
-        ...(local.intentionFor ? { intention: intentionForCall(local, local.name, args) } : {}),
       };
     }
 
