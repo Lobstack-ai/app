@@ -101,6 +101,14 @@ export interface ProviderSettings {
      * require a rebuild.
      */
     baseUrl: string;
+    /**
+     * Who the stored key belongs to, as the last "Sign in with Lobstack"
+     * reported it. Not a secret, and not proof of anything: it is the line the
+     * app shows beside the key's last four characters so a person can tell
+     * which account this computer is on. Cleared whenever the key changes by
+     * any other route, because then it would name the wrong account.
+     */
+    orgName: string;
   };
   byok: {
     vendor: ByokVendor;
@@ -184,7 +192,7 @@ export const LEGACY_DEFAULT_ENGINE: SelectableEngine = 'copilot';
 export function defaultProviderSettings(): ProviderSettings {
   return {
     engine: DEFAULT_ENGINE,
-    lobstack: { baseUrl: DEFAULT_LOBSTACK_BASE_URL },
+    lobstack: { baseUrl: DEFAULT_LOBSTACK_BASE_URL, orgName: '' },
     byok: { vendor: 'anthropic', baseUrl: '' },
   };
 }
@@ -277,6 +285,10 @@ function sanitise(raw: unknown): ProviderSettings {
     // is read rather than continuing to 404 until somebody edits the field.
     const cleaned = normaliseGatewayBaseUrl(lob.baseUrl);
     if (cleaned) base.lobstack.baseUrl = cleaned;
+  }
+  if (lob && typeof lob.orgName === 'string') {
+    // Shown as text, never parsed: one line, no control characters, bounded.
+    base.lobstack.orgName = lob.orgName.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200);
   }
 
   const byok = r.byok as Record<string, unknown> | undefined;
@@ -465,7 +477,13 @@ export interface ProviderStatus {
   configured: SelectableEngine;
   /** True when a flag or env var is in force, so the UI can say the picker is inert. */
   overridden: boolean;
-  lobstack: { baseUrl: string; hasKey: boolean; keyHint: string };
+  lobstack: {
+    baseUrl: string;
+    hasKey: boolean;
+    keyHint: string;
+    orgName: string;
+    signIn: { claimId: string; url: string; code: string; expiresAt: string } | null;
+  };
   byok: { vendor: ByokVendor; baseUrl: string; hasKey: boolean; keyHint: string };
 }
 
@@ -485,6 +503,10 @@ export function describeProviders(
       baseUrl: settings.lobstack.baseUrl,
       hasKey: lobKey.length > 0,
       keyHint: describeCredential(lobKey),
+      // An organisation with no key is a leftover, not an account.
+      orgName: lobKey ? settings.lobstack.orgName : '',
+      // Filled in by the RPC layer, which owns the sign-in in flight.
+      signIn: null,
     },
     byok: {
       vendor: settings.byok.vendor,

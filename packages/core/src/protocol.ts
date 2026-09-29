@@ -253,8 +253,32 @@ export interface ProviderView {
    * change it cannot honour.
    */
   overridden: boolean;
-  lobstack: { baseUrl: string; hasKey: boolean; keyHint: string };
+  lobstack: {
+    baseUrl: string;
+    hasKey: boolean;
+    keyHint: string;
+    /**
+     * The organisation the stored key was issued to, as the last "Sign in
+     * with Lobstack" reported it. Empty for a pasted key: nothing says whose
+     * it is, and a guess would be worse than "your Lobstack account".
+     */
+    orgName: string;
+    /**
+     * A sign-in still waiting in the browser, if there is one. So a window
+     * that opens -- or a view that mounts -- mid-sign-in shows the code it
+     * is waiting on instead of a fresh button that would start a second.
+     */
+    signIn: EngineSignInStarted | null;
+  };
   byok: { vendor: 'openai' | 'anthropic'; baseUrl: string; hasKey: boolean; keyHint: string };
+}
+
+/** A "Sign in with Lobstack" the daemon is waiting on. The claim itself never leaves it. */
+export interface EngineSignInStarted {
+  claimId: string;
+  url: string;
+  code: string;
+  expiresAt: string;
 }
 
 /** The outcome of switching engines, or of testing a credential in place. */
@@ -712,6 +736,13 @@ export interface MethodParams {
    */
   'provider.signIn': Record<string, never>;
   'provider.signInCancel': { claimId: string };
+  /**
+   * Forget the stored Lobstack key (and the organisation it named). When the
+   * Gateway is the engine in force it is rebuilt without a key, so the app
+   * shows the sign-in gate rather than failing on the next turn. The key stays
+   * listed in the Console, where it can be revoked.
+   */
+  'provider.signOut': Record<string, never>;
 }
 
 export interface MethodResults {
@@ -878,8 +909,9 @@ export interface MethodResults {
   'provider.set': ProviderResult;
   'provider.test': ProviderResult;
   /** The page to open and the code both screens show. The claim itself never leaves the daemon. */
-  'provider.signIn': { claimId: string; url: string; code: string; expiresAt: string };
+  'provider.signIn': EngineSignInStarted;
   'provider.signInCancel': { ok: true };
+  'provider.signOut': ProviderResult;
   'spend.summary': SpendSummary;
 }
 
@@ -1086,9 +1118,17 @@ export interface EventPayloads {
    * in the vault for the person to switch when they can. The key itself is
    * never on this event.
    */
+  /**
+   * A "Sign in with Lobstack" began. Every window hears it, so a second one
+   * shows the same code instead of offering a button that would mint a
+   * second key.
+   */
+  'provider.signInStarted': EngineSignInStarted;
+
   'provider.signInResult': {
     claimId: string;
-    status: 'ready' | 'denied' | 'expired' | 'error';
+    /** `cancelled` is somebody pressing Cancel in a window; the others stop waiting too. */
+    status: 'ready' | 'denied' | 'expired' | 'error' | 'cancelled';
     message?: string;
     orgName?: string;
     /** The welcome credit, when this sign-in granted one. Null past the daily cap. */

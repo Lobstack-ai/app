@@ -2003,6 +2003,9 @@ export const handlers: HandlerMap = {
     // is what lets someone switch back to a provider they set up last week.
     if (typeof p.apiKey === 'string' && (p.engine === 'lobstack' || p.engine === 'byok')) {
       writeCredential(deps.vault, p.engine, p.apiKey);
+      // A pasted (or forgotten) key says nothing about whose it is, so the
+      // name the last sign-in left would now describe the wrong account.
+      if (p.engine === 'lobstack') settings.lobstack.orgName = '';
     }
 
     const saved = writeProviderSettings(deps.config.providerFile, settings);
@@ -2045,12 +2048,52 @@ export const handlers: HandlerMap = {
         throw new ProtocolError(ErrorCodes.BAD_REQUEST, err instanceof Error ? err.message : String(err));
       });
     claimId = started.claimId;
+    // Every window, not just the one that asked: a second window showing a
+    // fresh "Sign in" button is how one person ends up with four keys.
+    deps.bus.emit('provider.signInStarted', started);
     return started;
   },
 
   'provider.signInCancel': (p, deps) => {
-    engineSignInFor(deps).cancel(String(p.claimId ?? ''));
+    const claimId = String(p.claimId ?? '');
+    if (engineSignInFor(deps).cancel(claimId)) {
+      deps.bus.emit('provider.signInResult', { claimId, status: 'cancelled' });
+    }
     return { ok: true };
+  },
+
+  /*
+   * "Sign out": forget the Lobstack key on this computer.
+   *
+   * The key itself is not revoked -- this daemon cannot, and should not pretend
+   * to. It stays listed in the Console, and the UI says where. What changes
+   * here is that nothing on this machine can spend with it any more.
+   *
+   * When the Gateway is the engine in force it is rebuilt keyless, through the
+   * same swap `provider.set` uses, so the auth gate appears now instead of the
+   * next turn failing with a 401. Refused while a bot is working, for the same
+   * reason a switch is.
+   */
+  'provider.signOut': async (_p, deps) => {
+    const onGateway = deps.runtime.engine === 'lobstack';
+    if (onGateway) refuseWhileBusy(deps);
+    writeCredential(deps.vault, 'lobstack', '');
+    const settings = readProviderSettings(deps.config.providerFile);
+    settings.lobstack.orgName = '';
+    const saved = writeProviderSettings(deps.config.providerFile, settings);
+    if (onGateway) {
+      return swapEngine(
+        deps,
+        resolveProvider(saved, deps.vault, 'lobstack', deps.config.lobstackApiKey, deps.config.lobstackBaseUrl),
+      );
+    }
+    const auth = await deps.runtime.auth().catch((err: unknown) => ({
+      authenticated: false,
+      method: 'none' as const,
+      detail: err instanceof Error ? err.message : String(err),
+    }));
+    const models = await deps.runtime.models().catch(() => []);
+    return { provider: providerView(deps), auth, models };
   },
 
   'provider.test': async (_p, deps) => {
@@ -2240,6 +2283,11 @@ async function settleEngineSignIn(
   const done = { claimId, status: 'ready' as const, orgName: outcome.orgName, credit: outcome.credit };
   try {
     writeCredential(deps.vault, 'lobstack', outcome.apiKey);
+    // Remembered beside the key so every window can say which account this
+    // computer is on -- and so "Sign in" is not the only thing it can offer.
+    const named = readProviderSettings(deps.config.providerFile);
+    named.lobstack.orgName = outcome.orgName;
+    writeProviderSettings(deps.config.providerFile, named);
   } catch (err) {
     log().error('engine-sign-in', 'the key could not be stored', { err });
     return { claimId, status: 'error', message: 'Lobstack issued a key, but it could not be saved on this computer. Try again.' };
@@ -2482,12 +2530,14 @@ function connectorToken(deps: RpcDeps, connectorId: Id | undefined): string | nu
 
 function providerView(deps: RpcDeps): ProviderView {
   const settings = readProviderSettings(deps.config.providerFile);
-  return describeProviders(
+  const view = describeProviders(
     settings,
     deps.vault,
     deps.runtime.engine,
     deps.config.engineOverride != null,
   );
+  view.lobstack.signIn = engineSignInFor(deps).inFlight();
+  return view;
 }
 
 export async function dispatch(

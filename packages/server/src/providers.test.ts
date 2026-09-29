@@ -620,6 +620,61 @@ describe('Sign in with Lobstack, through the protocol', () => {
     expect(readProviderSettings(h.deps.config.providerFile).engine).toBe('byok');
   });
 
+  it('remembers whose key it is, and forgets that when the key changes', async () => {
+    const site = fakeSite({ status: 'ready', api_key: KEY, org_name: 'Northwind', credit: null });
+    h.deps.engineSignIn = new DeviceSignIn({ clientVersion: '0.6.0', fetch: site.fetch, minIntervalMs: 10 });
+    const started = await h.call<{ claimId: string }>('provider.signIn');
+    await resultOf(started.claimId);
+
+    expect(readProviderSettings(h.deps.config.providerFile).lobstack.orgName).toBe('Northwind');
+    const view = await h.call<{ lobstack: { orgName: string; hasKey: boolean; signIn: unknown } }>('provider.get');
+    expect(view.lobstack).toMatchObject({ orgName: 'Northwind', hasKey: true, signIn: null });
+
+    // A pasted key says nothing about whose it is.
+    await h.call('provider.set', { engine: 'lobstack', apiKey: 'lsk_live_pasted_by_hand_0000' });
+    expect(readProviderSettings(h.deps.config.providerFile).lobstack.orgName).toBe('');
+  });
+
+  it('tells every window a sign-in started, and shows it on the provider view until it ends', async () => {
+    const site = fakeSite({ status: 'pending' });
+    const signIn = new DeviceSignIn({ clientVersion: '0.6.0', fetch: site.fetch, minIntervalMs: 10 });
+    h.deps.engineSignIn = signIn;
+    const started = await h.call<{ claimId: string; code: string }>('provider.signIn');
+
+    const announced = h.events.filter((e) => e.event === 'provider.signInStarted');
+    expect(announced).toHaveLength(1);
+    expect(announced[0]!.data).toEqual(started);
+    const view = await h.call<{ lobstack: { signIn: unknown } }>('provider.get');
+    expect(view.lobstack.signIn).toEqual(started);
+
+    // Joining is not starting: no second announcement.
+    await h.call('provider.signIn');
+    expect(h.events.filter((e) => e.event === 'provider.signInStarted')).toHaveLength(1);
+
+    await h.call('provider.signInCancel', { claimId: started.claimId });
+    expect(await resultOf(started.claimId)).toEqual({ claimId: started.claimId, status: 'cancelled' });
+    const after = await h.call<{ lobstack: { signIn: unknown } }>('provider.get');
+    expect(after.lobstack.signIn).toBeNull();
+  });
+
+  it('signs out: forgets the key and the name, and the Gateway loses its credential', async () => {
+    const site = fakeSite({ status: 'ready', api_key: KEY, org_name: 'Northwind', credit: null });
+    h.deps.engineSignIn = new DeviceSignIn({ clientVersion: '0.6.0', fetch: site.fetch, minIntervalMs: 10 });
+    const started = await h.call<{ claimId: string }>('provider.signIn');
+    await resultOf(started.claimId);
+    expect(h.deps.runtime.engine).toBe('lobstack');
+
+    const out = await h.call<{ provider: { lobstack: { hasKey: boolean; orgName: string } }; auth: { authenticated: boolean } }>(
+      'provider.signOut',
+    );
+    expect(readCredential(h.deps.vault, 'lobstack')).toBe('');
+    expect(readProviderSettings(h.deps.config.providerFile).lobstack.orgName).toBe('');
+    expect(out.provider.lobstack).toMatchObject({ hasKey: false, orgName: '' });
+    expect(out.auth.authenticated).toBe(false);
+    // Still the Gateway: signing out is not choosing another engine.
+    expect(readProviderSettings(h.deps.config.providerFile).engine).toBe('lobstack');
+  });
+
   it('refuses in words when the site cannot be reached', async () => {
     h.deps.engineSignIn = new DeviceSignIn({
       clientVersion: '0.6.0',
