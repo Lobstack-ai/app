@@ -1035,6 +1035,31 @@ async function phaseShell() {
     /repo\.networkAllow === null \? \{\}/.test(orchFile),
     '`?? []` would make a repo somebody unjailed fail every command instead',
   );
+  /*
+   * FILE CHANGES, BESIDE THE SHELL.
+   *
+   * `edit_file` and `write_file` exist exactly when `shell` does, ask as a
+   * write, and refuse to write anything other than the diff that was approved.
+   * The first is a wiring fact no unit test sees (lesson 28); the other two are
+   * one edit away from being lost quietly.
+   */
+  const fileTools = readFileSync(join(ROOT, 'packages/server/src/fileTools.ts'), 'utf8');
+  const lobstackFile = readFileSync(join(ROOT, 'packages/runtime/src/lobstack.ts'), 'utf8');
+  record(
+    'the file tools are built where the shell is, in the same checkout',
+    /buildShellTool\(\{[\s\S]{0,400}?\.\.\.buildFileTools\(\{ repo, cwd: wt\.path \}\)/.test(orchFile),
+    'a bot on Windows otherwise writes files through cmd.exe, and nobody sees a diff',
+  );
+  record(
+    'a file change asks as a write and is never read-only',
+    (fileTools.match(/^\s+kind: 'write',$/gm) ?? []).length === 2 && !/readOnly: true/.test(fileTools),
+    'a read-only call skips approval, and an unattended write is denied only as a write',
+  );
+  record(
+    'what is written is what was shown',
+    /shown\.detail !== plan\.diff/.test(fileTools) && /handler\(parsed, \{ detail: p\.ask\.detail \}\)/.test(lobstackFile),
+    'a file that moved after the card was drawn is refused, including after a restart',
+  );
   record(
     'the container installs what the jail needs',
     /bubblewrap/.test(readFileSync(join(ROOT, 'Dockerfile'), 'utf8')),

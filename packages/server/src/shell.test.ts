@@ -507,4 +507,8 @@ describe('the shell’s approval card', () => {
     expect(long.length).toBeLessThanOrEqual(120);
     expect(long).not.toContain('\n');
   });
+
+  it('points the model at edit_file and write_file for changing files', () => {
+    expect(spec().description).toMatch(/edit_file or write_file/);
+  });
 });

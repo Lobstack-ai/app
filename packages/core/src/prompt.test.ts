@@ -166,6 +166,51 @@ describe('applyApprovalPolicy — shell', () => {
 });
 
 /*
+ * A FILE CHANGE IS A WRITE, AND STAYS ONE AT 6AM.
+ *
+ * `edit_file` and `write_file` ask as `write`. With nobody watching that is
+ * denied like any other non-read-only call -- a rule granted earlier does not
+ * change it -- and only a bot a person put on "Never ask" goes ahead, exactly
+ * as before those tools existed. Nothing about them widened the policy.
+ */
+describe('applyApprovalPolicy — a file change', () => {
+  const ask = (over: Partial<PermissionAsk> = {}): PermissionAsk => ({
+    requestId: 'apr_w',
+    kind: 'write',
+    intention: 'Add the summary',
+    target: 'README.md',
+    detail: '--- a/README.md\n+++ b/README.md\n',
+    readOnly: false,
+    canRememberForSession: true,
+    server: null,
+    args: null,
+    ...over,
+  });
+
+  it('is refused in an unattended run on both asking policies, remembered or not', () => {
+    const remembered = new Set([ruleFor(ask())]);
+    for (const policy of ['ask_on_write', 'ask_always'] as const) {
+      expect(applyApprovalPolicy(policy, ask(), remembered, { unattended: true }).action).toBe('auto_deny');
+    }
+  });
+
+  it('goes ahead unattended only on "Never ask"', () => {
+    expect(applyApprovalPolicy('auto', ask(), new Set(), { unattended: true }).action).toBe('auto_approve');
+  });
+
+  it('asks a person who is there, and "always allow" covers that one file', () => {
+    const remembered = new Set([ruleFor(ask())]);
+    expect(applyApprovalPolicy('ask_on_write', ask(), new Set(), { unattended: false }).action).toBe('ask');
+    expect(applyApprovalPolicy('ask_on_write', ask(), remembered, { unattended: false }).action).toBe(
+      'auto_approve',
+    );
+    expect(
+      applyApprovalPolicy('ask_on_write', ask({ target: 'src/app.ts' }), remembered, { unattended: false }).action,
+    ).toBe('ask');
+  });
+});
+
+/*
  * THE ARTIFACT CARVE-OUT, AND THE LINE IT MUST NOT CROSS.
  *
  * A routine that runs at 6am, builds a report and posts it is the main thing

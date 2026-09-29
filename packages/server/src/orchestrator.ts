@@ -39,6 +39,7 @@ import type { TeammateDispatcher } from './dispatch.js';
 import { buildLocalTools } from './localTools.js';
 import type { RepoManager } from './git.js';
 import { buildShellTool } from './shellTool.js';
+import { buildFileTools } from './fileTools.js';
 import { redact, redactValue } from './vault.js';
 import { log } from './logger.js';
 
@@ -1276,7 +1277,9 @@ export class Orchestrator {
      * own directory. Derived, never stored (see scratch.ts).
      */
     let workspaceDir = ensureScratch(this.opts.workDir, bot.id, thread.id);
-    let shellTool: LocalToolSpec | null = null;
+    /* `shell`, and the file tools beside it: one checkout, built together, so
+       a bot that can run a command can always change a file with a diff. */
+    let repoTools: LocalToolSpec[] = [];
     if (bot.repoId && this.opts.repos) {
       const repo = this.store.repos.get(bot.repoId);
       if (repo && repo.state === 'ready') {
@@ -1299,12 +1302,15 @@ export class Orchestrator {
            * turn a repo somebody deliberately unjailed into one whose every
            * command fails, which reads as a network outage rather than a policy.
            */
-          shellTool = buildShellTool({
-            repo,
-            cwd: wt.path,
-            branch: wt.branch,
-            ...(repo.networkAllow === null ? {} : { allowNetwork: repo.networkAllow }),
-          });
+          repoTools = [
+            buildShellTool({
+              repo,
+              cwd: wt.path,
+              branch: wt.branch,
+              ...(repo.networkAllow === null ? {} : { allowNetwork: repo.networkAllow }),
+            }),
+            ...buildFileTools({ repo, cwd: wt.path }),
+          ];
         } catch (err) {
           this.bus.emit('notice', {
             level: 'warn',
@@ -1412,7 +1418,7 @@ export class Orchestrator {
     // prefix. A mismatch here silently strips every local tool from every
     // routine, including `ask_human`, the only way an unattended run can
     // report that it is stuck.
-    if (shellTool) localTools.push(shellTool);
+    localTools.push(...repoTools);
 
     const allowed = toolAllowlist?.length
       ? localTools.filter((t) => toolAllowlist.includes(`${LOCAL_TOOL_SERVER}/${t.name}`))

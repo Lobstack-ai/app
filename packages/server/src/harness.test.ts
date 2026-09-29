@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMockRuntime } from '@harness/runtime';
@@ -4522,7 +4522,7 @@ describe('repo.detectLocal', () => {
       const { runId } = await orchestrator.startRun({
         threadId: thread.id,
         botId: bot.id,
-        prompt: 'use:shell {"command":"ls"}',
+        prompt: 'use:shell {"command":"ls"} use:write_file {"path":"notes/new.md","content":"hi"}',
       });
       await orchestrator.waitFor(runId);
 
@@ -4534,6 +4534,12 @@ describe('repo.detectLocal', () => {
       const result = JSON.parse(call!.resultJson ?? '{}') as { cwd: string; stdout: string };
       expect(result.cwd).toContain(repo.id);
       expect(result.stdout).toContain('readme.md');
+
+      /* The file tools are built beside the shell, in the same checkout: a bot
+         that can run a command can always change a file with a diff instead. */
+      const wrote = h.store.toolCalls.listByRun(runId).find((c) => c.tool === 'write_file');
+      expect(wrote, 'write_file was not offered beside shell').toBeDefined();
+      expect(readFileSync(join(result.cwd, 'notes', 'new.md'), 'utf8')).toBe('hi\n');
     } finally {
       await orchestrator.shutdown();
       rmSync(reposDir, { recursive: true, force: true });

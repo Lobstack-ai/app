@@ -91,6 +91,8 @@ export function buildShellTool(ctx: ShellToolContext): LocalToolSpec {
       `You are on branch ${ctx.branch}, in a checkout of your own that nobody else is using. ` +
       'Use this to build, run the tests, inspect the tree, and use git — this is how you find ' +
       'out whether a change actually works, so prefer running something over assuming. ' +
+      'To change a file, use edit_file or write_file instead: the person sees a diff of the ' +
+      'change, and nothing depends on how this shell quotes text. ' +
       'The command runs with a shell, so pipes and && work. ' +
       'It starts in the repository root every time: this is a fresh process, not a session, so ' +
       'a `cd` in one call is forgotten by the next — write `cd sub && npm test` in a single ' +
