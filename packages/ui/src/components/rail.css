@@ -58,24 +58,6 @@
   height: 24px;
   flex: none;
 }
-.mark--on-light {
-  display: none;
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) .mark--on-dark {
-    display: none;
-  }
-  :root:not([data-theme="dark"]) .mark--on-light {
-    display: block;
-  }
-}
-:root[data-theme="light"] .mark--on-dark {
-  display: none;
-}
-:root[data-theme="light"] .mark--on-light {
-  display: block;
-}
-
 /* Connection trouble is the one thing allowed to interrupt the rail. */
 .rail-conn {
   display: flex;

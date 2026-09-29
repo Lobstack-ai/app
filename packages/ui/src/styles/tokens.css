@@ -131,6 +131,14 @@
   --tile-rim: rgba(255, 255, 255, 0.16);
   --press-dark: #000000;
 
+  /* The mark's shading (LobstackMark.tsx): the light cut, for dark ground.
+     Sampled from the website's lobstack-mark-light.png, whose two faces
+     these gradients reproduce. */
+  --mark-back-a: #b9b9b4;
+  --mark-back-b: #e0e0dd;
+  --mark-front-a: #efefed;
+  --mark-front-b: #b0b0ab;
+
   /* The send button's hover: brushed metal sampled from the mark's rim. */
   --chrome: linear-gradient(145deg, #f4f4f7 0%, #cfcfd8 34%, #93939e 70%, #6b6b76 100%);
   --chrome-ink: #0a0a0b;
@@ -340,6 +348,12 @@
     --shadow-md: 0 4px 16px -4px rgba(16, 16, 24, 0.1);
     --shadow-pop: 0 16px 48px -12px rgba(16, 16, 24, 0.18),
       0 0 0 1px rgba(0, 0, 0, 0.06);
+
+    /* The mark's dark cut, from lobstack-mark.png. */
+    --mark-back-a: #606168;
+    --mark-back-b: #2b2b2f;
+    --mark-front-a: #141416;
+    --mark-front-b: #6c6c73;
   }
 }
 
@@ -405,6 +419,12 @@
   --shadow-md: 0 4px 16px -4px rgba(16, 16, 24, 0.1);
   --shadow-pop: 0 16px 48px -12px rgba(16, 16, 24, 0.18),
     0 0 0 1px rgba(0, 0, 0, 0.06);
+
+  /* The mark's dark cut, from lobstack-mark.png. */
+  --mark-back-a: #606168;
+  --mark-back-b: #2b2b2f;
+  --mark-front-a: #141416;
+  --mark-front-b: #6c6c73;
 }
 
 /* An explicit dark choice wins over a light OS. Values match the :root block. */
@@ -476,6 +496,12 @@
   --shadow-md: 0 4px 16px -4px rgba(0, 0, 0, 0.5);
   --shadow-pop: 0 16px 48px -12px rgba(0, 0, 0, 0.65),
     0 0 0 1px rgba(255, 255, 255, 0.06);
+
+  /* The mark's light cut, as in :root. */
+  --mark-back-a: #b9b9b4;
+  --mark-back-b: #e0e0dd;
+  --mark-front-a: #efefed;
+  --mark-front-b: #b0b0ab;
 }
 
 @media (prefers-reduced-motion: reduce) {

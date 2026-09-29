@@ -1,0 +1,17 @@
+/* The mark's shading, from the theme. See LobstackMark.tsx and tokens.css. */
+.lmark {
+  display: block;
+  flex: none;
+}
+.lmark__back-a {
+  stop-color: var(--mark-back-a);
+}
+.lmark__back-b {
+  stop-color: var(--mark-back-b);
+}
+.lmark__front-a {
+  stop-color: var(--mark-front-a);
+}
+.lmark__front-b {
+  stop-color: var(--mark-front-b);
+}

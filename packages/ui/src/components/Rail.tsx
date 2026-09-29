@@ -38,6 +38,7 @@ import { usePresence } from '../lib/presence.js';
 import { railState, useRail } from '../lib/railState.js';
 import { isMacPlatform, shortcutLabel } from '../lib/shortcuts.js';
 import type { View } from '../state/store.js';
+import { LobstackMark } from './LobstackMark.js';
 import './rail.css';
 
 const PRESENCE_LABEL: Record<PresenceState, string> = {
@@ -329,24 +330,9 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
         text used to say.
       */}
       <header className="rail-head">
-        {/* Two cuts of one mark, and CSS shows the one for the theme; see
-            `.mark` in rail.css. Only one is ever displayed, so only one is
-            ever read out -- `display: none` takes the other out of the
-            accessibility tree along with the page. */}
-        <img
-          className="mark mark--on-dark"
-          src="/brand/lobstack-mark-light-128.png"
-          alt={state.product?.displayName ?? ''}
-          width={24}
-          height={24}
-        />
-        <img
-          className="mark mark--on-light"
-          src="/brand/lobstack-mark-128.png"
-          alt={state.product?.displayName ?? ''}
-          width={24}
-          height={24}
-        />
+        {/* Drawn, not a bitmap: sharp at every zoom, and in the theme's
+            colours. See LobstackMark.tsx. */}
+        <LobstackMark className="mark" size={24} title={state.product?.displayName ?? ''} />
         {/* The ⌘K hint that sat here is a button in the top bar now, where it
             is on every view and can be clicked. */}
       </header>

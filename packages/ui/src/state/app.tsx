@@ -1679,6 +1679,11 @@ export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
     if (r.status !== 'ready') return;
     // The person is in their browser; bring them back to see it connected.
     void focusMainWindow();
+    // "Connected, $5 added" is news for a minute, then the card just says
+    // who is signed in -- a credit line days later would read as a new grant.
+    setTimeout(() => {
+      if (store.getSnapshot().engineSignIn.kind === 'connected') store.setEngineSignIn(IDLE);
+    }, 60_000);
     store.toast('info', connectedLine(r.orgName ?? '', r.credit ?? null));
     if (r.switched === false && r.message) store.toast('warn', r.message);
     void actions.testProvider();
