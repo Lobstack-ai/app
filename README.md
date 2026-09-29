@@ -367,7 +367,10 @@ like this one was checked live, not read off a page: `docs/connector-probe.md`
 has the results and `scripts/probe-mcp-servers.mjs` re-runs them.
 
 The sign-in comes back to `http://127.0.0.1:<port>/oauth/mcp/callback` on the
-daemon. The tokens live in the vault beside the connector's other secrets, are
+daemon. Calendly accepts only an https address, so its sign-in comes back
+through `https://www.lobstack.ai/oauth/mcp/callback`, a page that passes the
+answer on to that same loopback address and keeps nothing; the app still checks
+the sign-in's state and redeems the code with its own PKCE verifier. The tokens live in the vault beside the connector's other secrets, are
 renewed before a run when they are close to expiry, and never reach the
 database, a log line or an event. A connector whose sign-in the service stops
 accepting says "Sign in again" and is left out of runs until you do.

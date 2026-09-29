@@ -116,7 +116,8 @@ async function startFake(publicBase = PUBLIC): Promise<Fake> {
 
     if (path === '/.well-known/oauth-protected-resource/mcp' || path === '/.well-known/oauth-protected-resource') {
       return sendJson(res, 200, {
-        resource: `${publicBase}/mcp`,
+        // Path-aware: an MCP server at the origin's root (Calendly's) is the resource `<origin>/`.
+        resource: path.endsWith('/mcp') ? `${publicBase}/mcp` : `${publicBase}/`,
         authorization_servers: [publicBase],
         scopes_supported: ['read', 'write'],
       });
@@ -214,12 +215,34 @@ async function startFake(publicBase = PUBLIC): Promise<Fake> {
   return fake;
 }
 
-/** A fetch that sends `https://mcp.linear.app` to the fake. */
-function rewriting(fake: Fake): typeof fetch {
+/** A fetch that sends `https://mcp.linear.app` (or another vendor origin) to the fake. */
+function rewriting(fake: Fake, publicBase = PUBLIC): typeof fetch {
   return ((input: string | URL | Request, init?: RequestInit) => {
     const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    return fetch(href.startsWith(PUBLIC) ? fake.base + href.slice(PUBLIC.length) : href, init);
+    return fetch(href.startsWith(publicBase) ? fake.base + href.slice(publicBase.length) : href, init);
   }) as typeof fetch;
+}
+
+/** The https hand-back page on lobstack.ai, as the app registers it. */
+const HAND_BACK = 'https://www.lobstack.ai/oauth/mcp/callback';
+
+/*
+ * What the hand-back page does with a request (the site's
+ * src/lib/mcp-callback.ts, which has its own tests): the port from
+ * `<port>.<nonce>`, and 127.0.0.1 at the fixed path, carrying only the OAuth
+ * response parameters. Anything else is not forwarded.
+ */
+function handBackTarget(pageUrl: string): string | null {
+  const page = new URL(pageUrl);
+  if (page.origin + page.pathname !== HAND_BACK) return null;
+  const m = /^([1-9][0-9]{3,4})\.[A-Za-z0-9_-]{43,128}$/.exec(page.searchParams.get('state') ?? '');
+  if (!m || Number(m[1]) > 65535) return null;
+  const to = new URL(`http://127.0.0.1:${m[1]}${MCP_CALLBACK_PATH}`);
+  for (const k of ['code', 'state', 'iss', 'error', 'error_description']) {
+    const v = page.searchParams.get(k);
+    if (v) to.searchParams.set(k, v);
+  }
+  return to.href;
 }
 
 interface World {
@@ -234,13 +257,18 @@ interface World {
   events: Array<{ event: EventName; data: unknown }>;
   logDir: string;
   call: <T = unknown>(method: string, params?: unknown) => Promise<T>;
-  /** Be the person's browser: open the page, follow it back to the daemon. */
-  browse: (authorizationUrl: string) => Promise<{ status: number; html: string; callbackUrl: string }>;
+  /**
+   * Be the person's browser: open the page, follow it back to the daemon --
+   * through the hand-back page when that is where the vendor sends it.
+   */
+  browse: (authorizationUrl: string) => Promise<{ status: number; html: string; callbackUrl: string; handBackUrl?: string }>;
 }
 
-async function makeWorld(opts: { now?: () => number; ttlMs?: number } = {}): Promise<World> {
-  const fake = await startFake();
-  const doFetch = rewriting(fake);
+async function makeWorld(
+  opts: { now?: () => number; ttlMs?: number; publicBase?: string; httpsRedirectUri?: string | null } = {},
+): Promise<World> {
+  const fake = await startFake(opts.publicBase ?? PUBLIC);
+  const doFetch = rewriting(fake, opts.publicBase ?? PUBLIC);
   const logDir = mkdtempSync(join(tmpdir(), 'mcp-auth-log-'));
   setLogger(createLogger({ dir: logDir, level: 'debug', console: false }));
 
@@ -255,6 +283,7 @@ async function makeWorld(opts: { now?: () => number; ttlMs?: number } = {}): Pro
   const mcp = new McpSignIn({
     redirectUri: () => `http://127.0.0.1:${port}${MCP_CALLBACK_PATH}`,
     fetch: doFetch,
+    ...(opts.httpsRedirectUri !== undefined ? { httpsRedirectUri: opts.httpsRedirectUri } : {}),
     ...(opts.now ? { now: opts.now } : {}),
     ...(opts.ttlMs ? { ttlMs: opts.ttlMs } : {}),
   });
@@ -283,9 +312,15 @@ async function makeWorld(opts: { now?: () => number; ttlMs?: number } = {}): Pro
 
   const browse: World['browse'] = async (authorizationUrl) => {
     const consent = await doFetch(authorizationUrl, { redirect: 'manual' });
-    const callbackUrl = consent.headers.get('location') ?? '';
-    const page = await fetch(callbackUrl);
-    return { status: page.status, html: await page.text(), callbackUrl };
+    const location = consent.headers.get('location') ?? '';
+    if (location.startsWith(`${HAND_BACK}?`)) {
+      const callbackUrl = handBackTarget(location);
+      if (!callbackUrl) throw new Error(`the hand-back page would not forward ${location}`);
+      const page = await fetch(callbackUrl);
+      return { status: page.status, html: await page.text(), callbackUrl, handBackUrl: location };
+    }
+    const page = await fetch(location);
+    return { status: page.status, html: await page.text(), callbackUrl: location };
   };
 
   return {
@@ -710,5 +745,132 @@ describe('the callback route', () => {
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
     }
+  });
+});
+
+/*
+ * THE HTTPS HAND-BACK (Calendly).
+ *
+ * A server that refuses an http redirect gets lobstack.ai's hand-back page as
+ * the redirect URI; the page forwards the answer to this daemon's loopback
+ * route, and the state carries the port it needs. Driven here through the
+ * real RPC, the real catalogue entry for Calendly, and the daemon's real
+ * callback route, with the fake vendor answering as Calendly.
+ */
+describe('a sign-in through the https hand-back', () => {
+  const CALENDLY = 'https://mcp.calendly.com';
+  let w: World;
+  beforeEach(async () => {
+    w = await makeWorld({ publicBase: CALENDLY, httpsRedirectUri: HAND_BACK });
+  });
+  afterEach(async () => {
+    await closeWorld(w);
+  });
+
+  it('registers and authorizes with the https page, and puts the daemon’s port in the state', async () => {
+    const started = await w.call<{ claimId: string; url: string; mode: string }>('connector.signIn', { kind: 'calendly' });
+    expect(started.mode).toBe('mcp');
+    expect(w.fake.registrations).toHaveLength(1);
+    expect(w.fake.registrations[0]).toMatchObject({ redirect_uris: [HAND_BACK], token_endpoint_auth_method: 'none' });
+
+    const url = new URL(started.url);
+    expect(url.origin).toBe(CALENDLY);
+    expect(url.searchParams.get('redirect_uri')).toBe(HAND_BACK);
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    const port = new URL(w.callbackBase).port;
+    expect(url.searchParams.get('state')).toMatch(new RegExp(`^${port}\\.[A-Za-z0-9_-]{43}$`));
+  });
+
+  it('completes when the page hands the code to the loopback route, redeeming it with the https redirect', async () => {
+    const started = await w.call<{ claimId: string; url: string }>('connector.signIn', { kind: 'calendly' });
+    const page = await w.browse(started.url);
+    // The browser went through the page, and the daemon's own listener finished it.
+    expect(page.handBackUrl?.startsWith(`${HAND_BACK}?`)).toBe(true);
+    expect(page.callbackUrl.startsWith(`${w.callbackBase}${MCP_CALLBACK_PATH}?`)).toBe(true);
+    expect(page.status).toBe(200);
+    expect(page.html).toContain('Connected. You can close this tab.');
+
+    const done = await waitFor(() => results(w).find((r) => r.claimId === started.claimId));
+    expect(done.status).toBe('done');
+    const connector = w.store.connectors.require(done.connectorId!);
+    expect(connector.kind).toBe('calendly');
+    // The fake's token endpoint refuses a redirect_uri that differs from the authorize request's,
+    // so a token here means the exchange named the https page too.
+    const stored = readStoredOAuth(w.vault.get(connector.credentialRef!));
+    expect(stored).toMatchObject({ via: 'mcp', serverUrl: CALENDLY, redirectUri: HAND_BACK, tokens: { access_token: w.fake.lastAccess } });
+  });
+
+  it('a state with another port or nonce is not this sign-in: refused, and the real one still completes', async () => {
+    const started = await w.call<{ claimId: string; url: string }>('connector.signIn', { kind: 'calendly' });
+    const state = new URL(started.url).searchParams.get('state')!;
+    const [port, nonce] = state.split('.') as [string, string];
+    const forged = [`${Number(port) + 1}.${nonce}`, `${port}.${'A'.repeat(43)}`, nonce];
+    for (const s of forged) {
+      const res = await fetch(`${w.callbackBase}${MCP_CALLBACK_PATH}?code=stolen&state=${encodeURIComponent(s)}`);
+      expect(res.status, s).toBe(400);
+      expect(await res.text()).toContain('not active');
+    }
+    expect(w.mcp.inFlight).toBe(1);
+    expect((await w.browse(started.url)).status).toBe(200);
+    await waitFor(() => results(w).find((r) => r.claimId === started.claimId && r.status === 'done'));
+  });
+
+  it('a refusal the page hands back ends the sign-in with the reason, and saves nothing', async () => {
+    const started = await w.call<{ claimId: string; url: string }>('connector.signIn', { kind: 'calendly' });
+    const state = new URL(started.url).searchParams.get('state')!;
+    const target = handBackTarget(`${HAND_BACK}?error=access_denied&error_description=denied&state=${encodeURIComponent(state)}`)!;
+    expect(target.startsWith(`${w.callbackBase}${MCP_CALLBACK_PATH}?`)).toBe(true);
+    const res = await fetch(target);
+    expect(res.status).toBe(400);
+    const r = await waitFor(() => results(w).find((x) => x.claimId === started.claimId));
+    expect(r).toMatchObject({ status: 'error' });
+    expect(r.message).toMatch(/did not grant access \(denied\)/);
+    expect(w.store.connectors.list()).toHaveLength(0);
+  });
+
+  it('reuses the registration made for the https page when signing in again', async () => {
+    const started = await w.call<{ claimId: string; url: string }>('connector.signIn', { kind: 'calendly' });
+    await w.browse(started.url);
+    const done = await waitFor(() => results(w).find((r) => r.claimId === started.claimId));
+    const again = await w.call<{ claimId: string; url: string }>('connector.signIn', { kind: 'calendly', connectorId: done.connectorId });
+    expect(w.fake.registrations).toHaveLength(1);
+    expect(new URL(again.url).searchParams.get('client_id')).toBe('client-1');
+  });
+
+  it('leaves every other connector on the loopback, with a plain state', async () => {
+    const started = await w.mcp.start({ serverUrl: CALENDLY, label: 'Plain' }, () => undefined);
+    const url = new URL(started.url);
+    expect(url.searchParams.get('redirect_uri')).toBe(`${w.callbackBase}${MCP_CALLBACK_PATH}`);
+    expect(url.searchParams.get('state')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(w.fake.registrations.at(-1)?.redirect_uris).toEqual([`${w.callbackBase}${MCP_CALLBACK_PATH}`]);
+  });
+});
+
+describe('the https hand-back, misconfigured', () => {
+  it('a build with no hand-back page refuses such a sign-in before registering anything', async () => {
+    const w = await makeWorld({ publicBase: 'https://mcp.calendly.com', httpsRedirectUri: null });
+    try {
+      await expect(w.call('connector.signIn', { kind: 'calendly' })).rejects.toThrow(/secure sign-in page/);
+      expect(w.fake.registrations).toHaveLength(0);
+      expect(w.mcp.inFlight).toBe(0);
+    } finally {
+      await closeWorld(w);
+    }
+  });
+
+  it('refuses a hand-back address that is not https, or that carries a query', () => {
+    const loopback = 'http://127.0.0.1:8787/oauth/mcp/callback';
+    for (const bad of ['http://evil.example/oauth/mcp/callback', 'javascript:alert(1)', 'not a url', `${HAND_BACK}?next=x`]) {
+      expect(() => new McpSignIn({ redirectUri: loopback, httpsRedirectUri: bad }), bad).toThrow(/https address/);
+    }
+    expect(() => new McpSignIn({ redirectUri: loopback, httpsRedirectUri: HAND_BACK })).not.toThrow();
+  });
+
+  it('refuses to start when the daemon’s own port is one the page will not forward to', async () => {
+    const mcp = new McpSignIn({ redirectUri: 'http://127.0.0.1:80/oauth/mcp/callback', httpsRedirectUri: HAND_BACK });
+    await expect(
+      mcp.start({ serverUrl: 'https://mcp.calendly.com', label: 'Calendly', httpsRedirect: true }, () => undefined),
+    ).rejects.toThrow(/port 1024 or above/);
+    expect(mcp.inFlight).toBe(0);
   });
 });

@@ -129,7 +129,7 @@ registration at all: each needs an app registered with the vendor.
 ### What it decided (second batch)
 
 **Standard MCP sign-in**: AWS, Cal.com, Perplexity (or a pasted API key), HeyGen, Higgsfield, PayPal,
-and Coinbase with read-only scopes. PayPal, Stripe and Coinbase are marked as able to move money:
+Coinbase with read-only scopes, and Calendly through the https hand-back (below). PayPal, Stripe and Coinbase are marked as able to move money:
 their tools that change anything ask a person every time, even on a bot set to "Never ask", and are
 refused in a scheduled run.
 
@@ -140,8 +140,31 @@ uses the person's own `az login`; read-only (`--read-only`) unless they allow ch
 Coinbase Wallet (EVM addresses) and Phantom (Solana addresses), over public RPC with no keys and no
 secret of any kind; Telegram and Discord through a bot token.
 
-**Waiting** (`status: 'requested'`): Calendly (the https redirect page), Zoom (a published Zoom
-Marketplace app), X (bring-your-own X app), Meta Ads, Facebook Pages, Instagram and WhatsApp (Meta's
+**Waiting** (`status: 'requested'`): Zoom (a published Zoom Marketplace app), X (bring-your-own X app), Meta Ads, Facebook Pages, Instagram and WhatsApp (Meta's
 approval), eBay (an eBay developer app), Shopify (Shopify's approval), and pen.dev (its local
 server's start command is not documented for every platform yet).
 
+## 2026-09-29: Calendly through the https hand-back
+
+Calendly registers only an `https://` redirect ("must start with https in Production"). Its catalogue
+entry now says `redirect: 'https'`, and its sign-in registers
+`https://www.lobstack.ai/oauth/mcp/callback` instead of the loopback. That page (the site's
+`src/lib/mcp-callback.ts`) hands `code` and `state` on to `http://127.0.0.1:<port>/oauth/mcp/callback`,
+this app's own callback route. The port travels inside `state` (`<port>.<nonce>`), because the page
+keeps nothing; it only ever sends the browser to `127.0.0.1`, a number between 1024 and 65535, and
+this fixed path. The app still checks the state (single use, ten minutes) and redeems the code with
+its PKCE verifier, which never leaves the app.
+
+Re-probed with that redirect (`NODE_USE_ENV_PROXY=1 node scripts/probe-mcp-servers.mjs --register
+--only=calendly`; the probe's Calendly candidate now registers the https page, with a state shaped
+the way the app shapes it):
+
+| Service | URL | Unauthenticated POST | Authorization server | DCR advertised | PKCE S256 | CIMD advertised | Registers (--register) | Authorization page | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| Calendly | https://mcp.calendly.com | 401 + WWW-Authenticate | https://calendly.com/ | yes | yes | no | yes | 200 at calendly.com/app/login "Calendly" | DCR + PKCE |
+
+Registration succeeded and the authorize URL led to Calendly's login page, so Calendly is now
+`available`. A full sign-in (logging in to a real Calendly account, the consent, the hand-back, and
+the code exchange) was not done from here and still needs one run by a person, after the site's
+hand-back page is deployed. Until that page is live on www.lobstack.ai, a Calendly sign-in reaches
+Calendly's consent and then a 404.

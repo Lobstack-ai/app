@@ -30,6 +30,11 @@
  * then GETs the authorization URL the SDK builds, without following it, to see
  * whether it leads to a login page or an error. That is one registration per
  * vendor, the same thing every user's first sign-in does.
+ *
+ * A candidate with `redirect` registers that instead of the loopback: the
+ * https hand-back page on lobstack.ai, for a server that refuses http
+ * redirects (catalog.ts `redirect: 'https'`). Its state is shaped as the app
+ * shapes it for the hand-back, `<port>.<nonce>`.
  */
 
 import {
@@ -42,6 +47,8 @@ import {
 
 const REGISTER = process.argv.includes('--register');
 const REDIRECT = 'http://127.0.0.1:8787/oauth/mcp/callback';
+/** The https hand-back page (the site's src/lib/mcp-callback.ts). Keep in step with the app's relay origin. */
+const HTTPS_REDIRECT = 'https://www.lobstack.ai/oauth/mcp/callback';
 
 export const CANDIDATES = [
   { name: 'Linear', urls: ['https://mcp.linear.app/mcp'] },
@@ -71,7 +78,8 @@ export const CANDIDATES = [
   { name: 'AWS', urls: ['https://aws-mcp.us-east-1.api.aws/mcp'] },
   { name: 'Azure DevOps', urls: ['https://mcp.dev.azure.com/lobstack'] },
   { name: 'Microsoft Learn', urls: ['https://learn.microsoft.com/api/mcp'] },
-  { name: 'Calendly', urls: ['https://mcp.calendly.com', 'https://mcp.calendly.com/mcp'] },
+  // Refuses http redirects ("must start with https in Production"): signs in through the hand-back page.
+  { name: 'Calendly', urls: ['https://mcp.calendly.com', 'https://mcp.calendly.com/mcp'], redirect: HTTPS_REDIRECT },
   { name: 'Zoom', urls: ['https://mcp.zoom.us/mcp/zoom/streamable'] },
   { name: 'Cal.com', urls: ['https://mcp.cal.com/mcp'] },
   { name: 'Perplexity', urls: ['https://api.perplexity.ai/mcp'] },
@@ -114,7 +122,7 @@ const INITIALIZE = JSON.stringify({
   },
 });
 
-async function probeUrl(url, scope) {
+async function probeUrl(url, scope, redirect = REDIRECT) {
   const row = {
     url,
     reachable: false,
@@ -189,14 +197,19 @@ async function probeUrl(url, scope) {
     row.note = 'no authorization-server metadata';
   }
   if (REGISTER && asm?.registration_endpoint) {
-    Object.assign(row, await tryRegister(row.authServer.replace(/ \(fallback.*$/, ''), asm, prm, url, scope));
+    Object.assign(row, await tryRegister(row.authServer.replace(/ \(fallback.*$/, ''), asm, prm, url, scope, redirect));
   }
   return row;
 }
 
 /** Register as the app would, then see where the authorization URL leads. */
-async function tryRegister(authServerUrl, metadata, prm, serverUrl, scopeOverride) {
-  const out = { registered: null, authorizePage: null, ...(scopeOverride ? { requestedScope: scopeOverride } : {}) };
+async function tryRegister(authServerUrl, metadata, prm, serverUrl, scopeOverride, redirect) {
+  const out = {
+    registered: null,
+    authorizePage: null,
+    ...(scopeOverride ? { requestedScope: scopeOverride } : {}),
+    ...(redirect !== REDIRECT ? { redirect } : {}),
+  };
   // What the app asks for: a connector's own scopes where it names them, else every scope listed.
   const scope = scopeOverride ?? prm?.scopes_supported?.join(' ');
   let client;
@@ -205,7 +218,7 @@ async function tryRegister(authServerUrl, metadata, prm, serverUrl, scopeOverrid
       metadata,
       clientMetadata: {
         client_name: 'Lobstack',
-        redirect_uris: [REDIRECT],
+        redirect_uris: [redirect],
         grant_types: ['authorization_code', 'refresh_token'],
         response_types: ['code'],
         token_endpoint_auth_method: 'none',
@@ -222,9 +235,9 @@ async function tryRegister(authServerUrl, metadata, prm, serverUrl, scopeOverrid
     const { authorizationUrl } = await startAuthorization(authServerUrl, {
       metadata,
       clientInformation: client,
-      redirectUrl: REDIRECT,
+      redirectUrl: redirect,
       scope,
-      state: 'probe',
+      state: redirect === REDIRECT ? 'probe' : `8787.${'p'.repeat(43)}`,
       resource: prm?.resource ? new URL(prm.resource) : new URL(serverUrl),
     });
     // Follow up to four hops by hand, stopping if one comes back to us.
@@ -236,7 +249,7 @@ async function tryRegister(authServerUrl, metadata, prm, serverUrl, scopeOverrid
       const location = res.headers.get('location');
       if (!location || res.status < 300 || res.status >= 400) break;
       const next = new URL(location, at);
-      if (next.href.startsWith(REDIRECT)) {
+      if (next.href.startsWith(redirect)) {
         note = `redirected back with error=${next.searchParams.get('error') ?? '?'} ${next.searchParams.get('error_description') ?? ''}`.trim();
         break;
       }
@@ -263,7 +276,7 @@ async function tryRegister(authServerUrl, metadata, prm, serverUrl, scopeOverrid
 async function probe(candidate) {
   const tried = [];
   for (const url of candidate.urls) {
-    const row = await probeUrl(url, candidate.scope);
+    const row = await probeUrl(url, candidate.scope, candidate.redirect);
     tried.push(row);
     // The first URL that answers with a usable sign-in wins; keep trying variants otherwise.
     if (row.reachable && row.status !== 404 && (row.registration || row.status === 401)) break;

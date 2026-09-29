@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRuntime } from '@harness/runtime';
-import { loadConfig, type ServerConfig } from './config.js';
+import { loadConfig, loadProduct, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
 import { createHttpServer } from './httpServer.js';
 import { EventIngress } from './events.js';
@@ -13,6 +13,7 @@ import type { RpcDeps } from './rpc.js';
 import { startWsServer } from './wsServer.js';
 import { openFileVault } from './vault.js';
 import { MCP_CALLBACK_PATH, McpSignIn, callbackHtml } from './connectors/mcpAuth.js';
+import { relayOrigin } from './connectors/signIn.js';
 import {
   gatewayClientId,
   isExistingInstall,
@@ -301,8 +302,16 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * `--port=0` only has a number once the server is listening.
    */
   let listeningPort = (): number => config.port;
+  /*
+   * A few servers (Calendly) register only an https redirect. Theirs is the
+   * hand-back page on the same lobstack.ai origin as the one-click relay,
+   * which passes the answer on to the loopback route above; a build with no
+   * relay origin has no hand-back either, and those connectors say so.
+   */
+  const handBackOrigin = relayOrigin(loadProduct().oauthRelay);
   const mcpSignIn = new McpSignIn({
     redirectUri: () => `http://127.0.0.1:${listeningPort()}${MCP_CALLBACK_PATH}`,
+    httpsRedirectUri: handBackOrigin ? `${handBackOrigin}${MCP_CALLBACK_PATH}` : null,
   });
 
   const deps: RpcDeps = {

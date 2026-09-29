@@ -1209,8 +1209,11 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     examples: ['Find the signed contract for Acme', 'Summarise the PDFs in the Research folder', 'What changed in Shared this week?'],
   },
   /*
-   * The second batch's waiting list. Each note is the one thing outstanding;
-   * none of them is a guess (docs/connector-probe.md has what each server said).
+   * Calendly registers only an https redirect, so its sign-in comes back
+   * through lobstack.ai's hand-back page, which passes it on to this app's
+   * loopback route (`redirect: 'https'`; mcpAuth.ts, "THE HTTPS HAND-BACK").
+   * Probed with that redirect: registration accepted, and the authorize URL
+   * reaches Calendly's login page (docs/connector-probe.md).
    */
   {
     kind: 'calendly',
@@ -1222,12 +1225,14 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     sampleTools: [],
     category: 'work',
     auth: 'signin',
-    status: 'requested',
-    pendingNote:
-      'Calendly only signs in to an https address, not to this app directly. Waiting on a secure sign-in page on ' +
-      'lobstack.ai that hands the sign-in back to the app.',
+    status: 'available',
+    redirect: 'https',
     examples: ['What meetings are booked through Calendly this week?', 'Send me my 30-minute booking link', 'Who cancelled a meeting today?'],
   },
+  /*
+   * The second batch's waiting list. Each note is the one thing outstanding;
+   * none of them is a guess (docs/connector-probe.md has what each server said).
+   */
   {
     kind: 'zoom',
     label: 'Zoom',
