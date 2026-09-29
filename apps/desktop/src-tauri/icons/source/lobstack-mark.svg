@@ -1,0 +1,29 @@
+<!--
+  The Lobstack mark, as paths.
+
+  Traced from the website's rendered mark (lobstack/public/brand/
+  lobstack-mark-light.png, 421x512) on the same 421x512 grid, so it sits in
+  exactly the box the raster did. Two shapes: #silhouette is the whole L, and
+  #front is the foot folding over it. The two gradients are the light cut's
+  shading, sampled from the raster; the dark cut is the same paths with the
+  colours in packages/ui/src/styles/tokens.css (--mark-*).
+
+  Everything that draws the mark reads the paths from here:
+    scripts/gen-app-icons.mjs        every app icon, tray icon and favicon
+    packages/ui/src/components/LobstackMark.tsx   the mark inside the app
+  (LobstackMark.test.tsx fails if its copy drifts from this file.)
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="421" height="512" viewBox="0 0 421 512">
+  <defs>
+    <linearGradient id="back" gradientUnits="userSpaceOnUse" x1="200" y1="55" x2="110" y2="330">
+      <stop offset="0" stop-color="#b9b9b4"/>
+      <stop offset="1" stop-color="#e0e0dd"/>
+    </linearGradient>
+    <linearGradient id="fore" gradientUnits="userSpaceOnUse" x1="110" y1="440" x2="400" y2="360">
+      <stop offset="0" stop-color="#efefed"/>
+      <stop offset="1" stop-color="#b0b0ab"/>
+    </linearGradient>
+  </defs>
+  <path id="silhouette" fill="url(#back)" d="M189 54C205 45 242 50 242 82L242 280C242 305 225 330 194 338L396 339C414 339 422 358 410 372L330 479C318 495 300 506 275 506L77 506C35 506 5 476 5 435L5 198C5 172 22 148 50 133Z"/>
+  <path id="front" fill="url(#fore)" d="M194 338L396 339C414 339 422 358 410 372L330 479C318 495 300 506 275 506L77 506C45 506 28 478 42 452C62 416 130 368 194 338Z"/>
+</svg>

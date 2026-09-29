@@ -1,9 +1,13 @@
 /**
- * Draw the brand art that is a LAYOUT rather than a resize: the app tile and the
- * two Windows installer panels.
+ * Draw the brand art that is a LAYOUT rather than a resize: the two Windows
+ * installer panels.
  *
- *   node scripts/render-brand-art.mjs     # then
- *   node scripts/gen-app-icons.mjs        # derives every icon from the tile
+ *   node scripts/render-brand-art.mjs
+ *
+ * The app tile used to be drawn here too, at 1254px, for gen-app-icons.mjs to
+ * shrink into every icon. Since 0.9.1 that script draws the tile itself, at
+ * each icon's own size -- see its header for why shrinking one render was the
+ * blur in the Windows taskbar.
  *
  * ── WHY A BROWSER ─────────────────────────────────────────────────────────────
  *
@@ -17,15 +21,12 @@
  *
  * ── WHAT IT WRITES ────────────────────────────────────────────────────────────
  *
- *   apps/desktop/src-tauri/icons/source/app-tile.png   the mark on its tile,
- *       flattened on black with a light edge, which is the shape
- *       gen-app-icons.mjs measures and cuts out
  *   apps/desktop/src-tauri/installer/src/{sidebar,header}@4x.png   masters
  *   apps/desktop/src-tauri/installer/{sidebar,header}.bmp   what NSIS draws
  *
  * The mark itself is `icons/source/mark.png`, the light Lobstack mark as the
  * website ships it (lobstack/public/brand/lobstack-mark-light.png). The panels
- * are dark, like the app, so the light cut is the right one for all three.
+ * are dark, like the app, so the light cut is the right one for both.
  *
  * Needs Playwright's Chromium. Set PLAYWRIGHT_CHROMIUM to a binary, or it
  * tries /opt/pw-browsers/chromium and then Playwright's own download.
@@ -175,70 +176,6 @@ function headerPage(mark) {
   </body></html>`;
 }
 
-/**
- * A superellipse, |x|^n + |y|^n = 1, as an SVG path. n = 5 is the squircle
- * gen-app-icons.mjs cuts with, so the edge drawn here and the mask applied there
- * are the same curve and the glow survives the cut intact.
- */
-function squirclePath(cx, cy, r, n = 5, steps = 720) {
-  const pts = [];
-  for (let i = 0; i < steps; i++) {
-    const t = (i / steps) * 2 * Math.PI;
-    const cos = Math.cos(t);
-    const sin = Math.sin(t);
-    const x = Math.sign(cos) * Math.abs(cos) ** (2 / n);
-    const y = Math.sign(sin) * Math.abs(sin) ** (2 / n);
-    pts.push(`${(cx + r * x).toFixed(2)},${(cy + r * y).toFixed(2)}`);
-  }
-  return `M${pts.join('L')}Z`;
-}
-
-/**
- * The app tile, 1254 square, on black.
- *
- * Delivered flattened, the way the previous tile was, because that is the
- * input gen-app-icons.mjs is written for: it finds the tile by its light edge
- * against the black and cuts it out with the same squircle. The edge is drawn
- * INSIDE the curve so nothing lies outside what the mask keeps.
- */
-function tilePage(mark) {
-  const S = 1254;
-  const r = S * 0.4;
-  const d = squirclePath(S / 2, S / 2, r);
-  return `<!doctype html><html><head><style>${FACES}
-    .tile { position: relative; width: ${S}px; height: ${S}px; background: #000; }
-    svg { position: absolute; inset: 0; }
-    .mark {
-      position: absolute; left: 50%; top: 50%; height: ${Math.round(r * 2 * 0.56)}px;
-      transform: translate(-50%, -50%);
-      filter: drop-shadow(0 ${Math.round(S * 0.012)}px ${Math.round(S * 0.02)}px rgba(0,0,0,0.6));
-    }
-  </style></head><body>
-    <div class="tile" id="art">
-      <svg width="${S}" height="${S}" viewBox="0 0 ${S} ${S}">
-        <defs>
-          <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#1d1d20"/>
-            <stop offset="1" stop-color="#0b0b0c"/>
-          </linearGradient>
-          <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#ffffff" stop-opacity="0.62"/>
-            <stop offset="1" stop-color="#ffffff" stop-opacity="0.26"/>
-          </linearGradient>
-          <clipPath id="inside"><path d="${d}"/></clipPath>
-          <filter id="soft"><feGaussianBlur stdDeviation="${S * 0.012}"/></filter>
-        </defs>
-        <path d="${d}" fill="url(#fill)"/>
-        <g clip-path="url(#inside)">
-          <path d="${d}" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="${S * 0.05}" filter="url(#soft)"/>
-          <path d="${d}" fill="none" stroke="url(#edge)" stroke-width="${S * 0.009}"/>
-        </g>
-      </svg>
-      <img class="mark" src="${mark}" alt="">
-    </div>
-  </body></html>`;
-}
-
 /* ------------------------------------------------------------------ */
 /* Encoding                                                            */
 /* ------------------------------------------------------------------ */
@@ -320,18 +257,6 @@ async function main() {
   const chromium = loadChromium();
   const browser = await chromium.launch({ executablePath: executablePath() });
   try {
-    /* The tile, at 1x: it is already 1254 wide, which is the size the icon
-       pipeline has always been given. */
-    {
-      const ctx = await browser.newContext({ deviceScaleFactor: 1 });
-      const page = await ctx.newPage();
-      const png = await screenshot(page, tilePage(mark), 1254, 1254, 1);
-      const flat = await sharp(png).removeAlpha().png({ compressionLevel: 9 }).toBuffer();
-      writeFileSync(join(ICONS, 'source/app-tile.png'), flat);
-      console.log(`  ${c.ok('✓')} icons/source/app-tile.png  1254×1254`);
-      await ctx.close();
-    }
-
     const ctx = await browser.newContext({ deviceScaleFactor: SCALE });
     const page = await ctx.newPage();
     mkdirSync(join(INSTALLER, 'src'), { recursive: true });

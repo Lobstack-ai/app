@@ -501,6 +501,53 @@ async function phaseShell() {
   );
 
   /*
+   * THE .ICO HOLDS EVERY SIZE WINDOWS ASKS FOR, LARGEST FIRST.
+   *
+   * Windows picks an icon by exact pixel size -- 16/20/24/32 in a title bar or
+   * the tray, 24/30/36/48 on the taskbar, up to 256 in Explorer, depending on
+   * the scale factor -- and scales the nearest one it has when the size is
+   * missing. 0.9.0's .ico had no 20, 30, 36 or 40, and its first entry was 16,
+   * which tauri-codegen embeds as the window's only icon: the taskbar
+   * stretched a 16px bitmap. `gen-app-icons.mjs` writes this list; this reads
+   * the file's own directory, not the script.
+   */
+  const WANT_ICO = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256];
+  const icoFile = join(ROOT, 'apps/desktop/src-tauri/icons/icon.ico');
+  const icoHas = [];
+  if (existsSync(icoFile)) {
+    const ico = readFileSync(icoFile);
+    const count = ico.readUInt16LE(4);
+    for (let i = 0; i < count; i++) {
+      const at = 6 + i * 16;
+      const size = ico.readUInt8(at) || 256;
+      /* Each entry's image must be what the directory says it is. */
+      const off = ico.readUInt32LE(at + 12);
+      const isPng = ico.readUInt32BE(off) === 0x89504e47;
+      const real = isPng ? ico.readUInt32BE(off + 16) : size;
+      icoHas.push(real === size ? size : -size);
+    }
+  }
+  const icoMissing = WANT_ICO.filter((n) => !icoHas.includes(n));
+  const icoWrong = icoHas.filter((n) => n < 0).map((n) => -n);
+  record(
+    'icon.ico holds every size Windows asks for at 100–250%, 256 first',
+    icoMissing.length === 0 && icoWrong.length === 0 && icoHas[0] === 256,
+    icoMissing.length || icoWrong.length || icoHas[0] !== 256
+      ? `has ${icoHas.join(', ') || 'nothing'}; missing ${icoMissing.join(', ') || 'none'}${
+          icoWrong.length ? `; mislabelled ${icoWrong.join(', ')}` : ''
+        }${icoHas[0] !== 256 ? '; the first entry is the window icon and must be 256' : ''}`
+      : WANT_ICO.join(' '),
+  );
+  record(
+    'the Windows window and tray icons are set at the monitor’s own size',
+    /fn apply_window_icons/.test(rust) &&
+      /apply_window_icons\(&window\)/.test(rust) &&
+      /fn apply_tray_icon/.test(rust) &&
+      [16, 20, 24, 32].every((n) => existsSync(join(ROOT, `apps/desktop/src-tauri/icons/tray/win-${n}.rgba`))),
+    'the taskbar otherwise stretches one bitmap; see apply_window_icons in src/lib.rs',
+  );
+
+  /*
    * The bug this exists for: `tauri-plugin-updater`'s config has a required
    * `pubkey` with no serde default, Tauri hands an unconfigured plugin
    * `Value::Null`, and `configure-updater.mjs` deliberately strips the section
