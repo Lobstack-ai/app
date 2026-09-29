@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EVM_CHAINS } from './evm.js';
 import { callTool, toolsFor } from './server.js';
 import type { FetchLike, HttpOptions } from './tool.js';
-import { parseWatchedAddresses } from './wallet.js';
+import { parseWatchedAddresses, walletSecretProblem } from './wallet.js';
 
 /*
  * The wallet tools against a fake network: every request is answered from a
@@ -41,6 +41,25 @@ describe('the watched-addresses field', () => {
     expect(out.ok).toBe(false);
     if (!out.ok) expect(out.reason).toMatch(/At most 10/);
     expect(parseWatchedAddresses(`${EVM}, nope`, 'evm').ok).toBe(false);
+  });
+});
+
+describe('a wallet secret pasted where an address goes', () => {
+  it('is named for what it is: a phrase, an EVM key or a Solana key', () => {
+    const phrase = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    expect(walletSecretProblem(phrase)).toMatch(/recovery phrase/);
+    expect(walletSecretProblem(`${phrase} ${phrase}`)).toMatch(/recovery phrase/);
+    expect(walletSecretProblem(`0x${'ab'.repeat(32)}`)).toMatch(/private key/);
+    expect(walletSecretProblem('ab'.repeat(32))).toMatch(/private key/);
+    expect(walletSecretProblem('5'.repeat(88))).toMatch(/Solana private key/);
+    expect(walletSecretProblem(`[${Array.from({ length: 64 }, (_, i) => i).join(',')}]`)).toMatch(/Solana private key/);
+  });
+
+  it('leaves addresses alone', () => {
+    expect(walletSecretProblem(EVM)).toBeNull();
+    expect(walletSecretProblem(`${EVM}, ${SOL}`)).toBeNull();
+    expect(walletSecretProblem('')).toBeNull();
+    expect(walletSecretProblem('my main wallet')).toBeNull();
   });
 });
 

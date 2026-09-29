@@ -232,6 +232,24 @@ const SERVICE_REQUESTS: Record<
    * authenticated read Brave has is one search for one result. It counts
    * against the plan's quota as a single query.
    */
+  /*
+   * The built-in Telegram and Discord servers start with any string at all,
+   * so, as with Brave, the service is asked who the token belongs to. Both
+   * are reads of the bot's own identity.
+   */
+  telegram: (_c, s) => ({
+    service: 'Telegram',
+    // The token is in the path: Telegram has no other way. `checkConnector` scrubs this row's secrets from every message.
+    url: `https://api.telegram.org/bot${(s.botToken ?? '').trim()}/getMe`,
+    init: {},
+    // An unknown or revoked token is a 401; a malformed one a 404.
+    authStatuses: [401, 404],
+  }),
+  discord: (_c, s) => ({
+    service: 'Discord',
+    url: 'https://discord.com/api/v10/users/@me',
+    init: { headers: { Authorization: `Bot ${(s.botToken ?? '').trim()}`, 'User-Agent': 'DiscordBot (https://lobstack.ai, 1)' } },
+  }),
   'brave-search': (_c, s) => ({
     service: 'Brave Search',
     url: 'https://api.search.brave.com/res/v1/web/search?q=lobstack&count=1',
@@ -274,6 +292,20 @@ export const HANDSHAKE_CHECKED_KINDS = [
   'figma',
   'vercel',
   'dropbox',
+  // The second batch: each answered an unauthenticated `initialize` with 401.
+  'calcom',
+  'perplexity',
+  'higgsfield',
+  'heygen',
+  'paypal',
+  'coinbase',
+  'calendly',
+  'zoom',
+  'x',
+  'meta-ads',
+  'instagram',
+  'whatsapp',
+  'shopify',
 ];
 
 async function checkService(
@@ -337,8 +369,17 @@ async function checkService(
  */
 const SERVER_READS: Record<
   string,
-  (pool: CheckPool, server: string) => Promise<{ ok: boolean; text: string } | 'skipped'>
+  (pool: CheckPool, server: string) => Promise<{ ok: boolean; text: string } | 'skipped' | { unverified: string }>
 > = {
+  /*
+   * AWS answers `initialize` and `tools/list` with no token, or a made-up one
+   * (probed 2026-09-29), and the one tool that would prove the sign-in runs
+   * code. So a check can say the server is there and must say, plainly, that
+   * it has not proven the sign-in.
+   */
+  aws: async () => ({
+    unverified: 'AWS lists its tools without a sign-in, so this does not prove yours works; the first real call will.',
+  }),
   postgres: (pool, server) => pool.listResources(server),
   mongodb: async (pool, server) => {
     const tool = pool.tools().find((t) => t.tool === 'list-databases');
@@ -433,6 +474,8 @@ async function runCheck(
       const result = await read(pool, spec.name);
       if (result === 'skipped') {
         credentialNote = 'Credentials not verified: the server offers no read it marks as safe.';
+      } else if ('unverified' in result) {
+        credentialNote = result.unverified;
       } else if (!result.ok) {
         const why = redact(result.text.replace(/^Error:\s*/, ''));
         return looksLikeAuthFailure(why)

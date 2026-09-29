@@ -523,9 +523,10 @@ describe('ConnectorManager records what a check found, and when', () => {
  * (docs/connector-probe.md).
  */
 it('every catalogued connector that takes a credential has a way to verify it', () => {
-  const withCredential = CONNECTOR_CATALOG.filter((e) => e.fields.some((f) => f.secret) || e.auth === 'signin').map(
-    (e) => e.kind,
-  );
+  const withCredential = CONNECTOR_CATALOG.filter((e) => e.fields.some((f) => f.secret) || e.auth === 'signin')
+    // Waiting on a vendor that has no server yet (Facebook Pages, eBay): nothing to add, nothing to check.
+    .filter((e) => !(e.status === 'requested' && !e.url))
+    .map((e) => e.kind);
   const unverified = withCredential.filter(
     (kind) => kind !== 'http-mcp' && !CREDENTIAL_CHECKED_KINDS.includes(kind) && !HANDSHAKE_CHECKED_KINDS.includes(kind),
   );
@@ -539,6 +540,58 @@ it('only a hosted server over HTTPS is trusted to prove a credential by its hand
     expect(entry?.transport, kind).toBe('http');
     expect(entry?.url, kind).toMatch(/^https:\/\//);
   }
+});
+
+describe('Telegram and Discord', () => {
+  const fetchAnswering = (status: number, body: unknown, seen: string[]): typeof fetch =>
+    (async (url: string | URL, init?: RequestInit) => {
+      seen.push(`${String(url)} ${JSON.stringify(init?.headers ?? {})}`);
+      return new Response(JSON.stringify(body), { status });
+    }) as typeof fetch;
+
+  it('asks Telegram who the bot is, and never repeats the token it put in the URL', async () => {
+    const token = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
+    const seen: string[] = [];
+    const result = await checkConnector('telegram', {}, { botToken: token }, {
+      fetch: fetchAnswering(401, { ok: false, error_code: 401, description: 'Unauthorized' }, seen),
+    });
+    expect(result.outcome).toBe('auth_failed');
+    expect(seen[0]).toBe(`https://api.telegram.org/bot${token}/getMe {}`);
+    expect(result.message).not.toContain(token);
+  });
+
+  it('asks Discord who the bot is, as the bot', async () => {
+    const token = 'MTAwMDAwMDAwMDAwMDAwMDAw.GAbcde.abcdefghijklmnopqrstuvwxyz0123456789AB';
+    const seen: string[] = [];
+    const result = await checkConnector('discord', {}, { botToken: token }, { fetch: fetchAnswering(401, { message: '401: Unauthorized' }, seen) });
+    expect(result.outcome).toBe('auth_failed');
+    expect(seen[0]).toContain('https://discord.com/api/v10/users/@me');
+    expect(seen[0]).toContain(`Bot ${token}`);
+    expect(result.message).not.toContain(token);
+  });
+});
+
+describe('AWS', () => {
+  it('says plainly that a green check has not proven the sign-in', async () => {
+    const result = await checkConnector(
+      'aws',
+      {},
+      {
+        mcpOAuth: JSON.stringify({ v: 1, via: 'mcp', tokens: { access_token: 'at', token_type: 'Bearer' }, expiresAt: null }),
+      },
+      {
+        connect: async () => ({
+          status: () => [{ name: 'aws', connected: true }],
+          tools: () => [{ wireName: 'aws__aws___list_regions', tool: 'aws___list_regions', readOnly: true }],
+          callReadOnly: async () => ({ ok: true, text: '' }),
+          listResources: async () => ({ ok: true, text: '' }),
+          close: async () => undefined,
+        }),
+      },
+    );
+    expect(result.outcome).toBe('reachable');
+    expect(result.message).toMatch(/does not prove yours works/);
+  });
 });
 
 describe('Brave Search', () => {

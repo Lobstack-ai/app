@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CONNECTOR_CATEGORIES, RELAY_PROVIDER_FOR_KIND } from '@harness/core';
-import { CONNECTOR_CATALOG, catalogEntry, offeredCatalog } from './catalog.js';
+import { CONNECTOR_CATALOG, catalogEntry, movesMoney, offeredCatalog } from './catalog.js';
 import { CREDENTIAL_CHECKED_KINDS, HANDSHAKE_CHECKED_KINDS } from './check.js';
 import { connectorSpec, recipeKinds, validateConnectorConfig } from './manager.js';
 import { MCP_OAUTH_KEY, readStoredOAuth, writeStoredOAuth, type StoredOAuth } from './mcpAuth.js';
@@ -16,7 +16,23 @@ import { fieldsForToken } from './signIn.js';
 const CATEGORY_IDS = CONNECTOR_CATEGORIES.map((c) => c.id);
 
 /** Kinds with no vendor to borrow a mark from: they keep a drawn glyph. */
-const NO_BRAND = new Set(['filesystem', 'browser', 'http-mcp', 'stdio-mcp', 'monday']);
+const NO_BRAND = new Set([
+  'filesystem',
+  'browser',
+  'http-mcp',
+  'stdio-mcp',
+  'monday',
+  // In neither icon source: drawn with a glyph for what they do (ConnectorIcon.tsx).
+  'metamask',
+  'phantom',
+  'heygen',
+  'higgsfield',
+  'pen-dev',
+  // Only wordmarks exist for these, unreadable at tile size.
+  'coinbase',
+  'coinbase-wallet',
+  'ebay',
+]);
 
 describe('the connector library', () => {
   it('gives every entry a shelf, a way in, three examples and a status', () => {
@@ -45,6 +61,8 @@ describe('the connector library', () => {
   it('gives every hosted sign-in its https address', () => {
     for (const e of CONNECTOR_CATALOG.filter((x) => x.auth === 'signin')) {
       expect(e.transport, e.kind).toBe('http');
+      // Waiting on a vendor with no server of its own yet (Facebook Pages, eBay): no address to give.
+      if (e.status === 'requested' && !e.url) continue;
       expect(e.url, e.kind).toMatch(/^https:\/\//);
     }
     expect(catalogEntry('figma-desktop')?.url).toBe('http://127.0.0.1:3845/mcp');
@@ -53,6 +71,8 @@ describe('the connector library', () => {
   it('can check every kind it offers: a service read, a server read, or the authenticated handshake', () => {
     for (const e of offeredCatalog()) {
       if (e.auth === 'local' || e.auth === 'none') continue;
+      // Nothing to check until the vendor has a server: it cannot be added either.
+      if (e.status === 'requested' && !e.url) continue;
       const checked =
         CREDENTIAL_CHECKED_KINDS.includes(e.kind) || HANDSHAKE_CHECKED_KINDS.includes(e.kind);
       expect(checked, e.kind).toBe(true);
@@ -200,3 +220,117 @@ describe('relay tokens for Google and Canva', () => {
     expect(connectorSpec('canva', {}, canva.secrets)?.headers).toEqual({ Authorization: 'Bearer canva_token' });
   });
 });
+
+describe('connectors that can move money', () => {
+  it('are exactly PayPal, Stripe and Coinbase', () => {
+    const money = CONNECTOR_CATALOG.filter((e) => e.money).map((e) => e.kind);
+    expect(money.sort()).toEqual(['coinbase', 'paypal', 'stripe', 'stripe-hosted']);
+    expect(movesMoney('paypal')).toBe(true);
+    expect(movesMoney('stripe-hosted')).toBe(true);
+    expect(movesMoney('linear-hosted')).toBe(false);
+    expect(movesMoney('metamask')).toBe(false);
+    expect(movesMoney(null)).toBe(false);
+    expect(movesMoney('no-such-kind')).toBe(false);
+  });
+
+  it('asks Coinbase for read scopes only, and nothing that trades or transfers', () => {
+    const scopes = catalogEntry('coinbase')?.scopes ?? [];
+    expect(scopes.length).toBeGreaterThan(0);
+    for (const s of scopes) expect(s === 'offline_access' || /:read$/.test(s), s).toBe(true);
+    for (const forbidden of ['mcp:orders:create', 'mcp:orders:delete', 'mcp:trades:create', 'mcp:transfers:create', 'mcp:portfolios:update']) {
+      expect(scopes).not.toContain(forbidden);
+    }
+    // Nothing else narrows its scopes today; a new one should be a decision.
+    expect(CONNECTOR_CATALOG.filter((e) => e.scopes).map((e) => e.kind)).toEqual(['coinbase']);
+  });
+});
+
+describe('watch-only wallets', () => {
+  const WALLETS = ['metamask', 'coinbase-wallet', 'phantom'];
+  const EVM = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045';
+  const SOL = '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM';
+
+  it('have no secret field, and nothing that could hold a key or a recovery phrase', () => {
+    for (const kind of WALLETS) {
+      const e = catalogEntry(kind)!;
+      expect(e.fields.length, kind).toBeGreaterThan(0);
+      for (const f of e.fields) {
+        expect(f.secret, `${kind}.${f.key}`).toBe(false);
+        expect(`${f.key} ${f.label}`, `${kind}.${f.key}`).not.toMatch(/seed|phrase|mnemonic|private|secret|key/i);
+      }
+      expect(e.auth, kind).toBe('none');
+      expect(e.money, kind).toBeUndefined();
+    }
+  });
+
+  it('say plainly that Lobstack never asks for the phrase and never signs', () => {
+    for (const kind of WALLETS) {
+      const e = catalogEntry(kind)!;
+      expect(e.blurb, kind).toMatch(/never asks for your (seed|recovery) phrase/i);
+      expect(e.blurb, kind).toMatch(/never signs a transaction/i);
+      expect(e.blurb, kind).toMatch(/read-only/i);
+    }
+  });
+
+  it('refuse a bad address, a failed checksum, and a pasted recovery phrase', () => {
+    expect(validateConnectorConfig('metamask', {})).toMatch(/at least one address/i);
+    expect(validateConnectorConfig('metamask', { addresses: '0x1234' })).toMatch(/not an address/);
+    // One character's case flipped: the checksum catches it.
+    expect(validateConnectorConfig('metamask', { addresses: EVM.replace('d8dA', 'd8Da') })).toMatch(/fails its checksum/);
+    const phrase = 'abandon ability able about above absent absorb abstract absurd abuse access accident';
+    expect(validateConnectorConfig('metamask', { addresses: phrase })).toMatch(/recovery phrase/);
+    expect(validateConnectorConfig('phantom', { addresses: phrase })).toMatch(/recovery phrase/);
+    expect(validateConnectorConfig('phantom', { addresses: EVM })).toMatch(/not a Solana address/);
+    expect(validateConnectorConfig('metamask', { addresses: `${EVM}, ${EVM.toLowerCase()}` })).toBeNull();
+  });
+
+  it('run the built-in server with the addresses in its environment and no secret at all', () => {
+    const evm = connectorSpec('coinbase-wallet', { addresses: EVM.toLowerCase() }, {})!;
+    expect(evm.transport).toBe('stdio');
+    expect(evm.args?.at(-1)).toBe('--server=evm-wallet');
+    // Canonical checksummed form, once.
+    expect(evm.env).toEqual({ LOBSTACK_WALLET_ADDRESSES: EVM, LOBSTACK_WALLET_LABEL: 'Coinbase Wallet' });
+    const sol = connectorSpec('phantom', { addresses: SOL }, {})!;
+    expect(sol.args?.at(-1)).toBe('--server=solana-wallet');
+    expect(sol.env).toEqual({ LOBSTACK_WALLET_ADDRESSES: SOL, LOBSTACK_WALLET_LABEL: 'Phantom' });
+  });
+});
+
+describe('the second batch of recipes', () => {
+  it('runs Telegram and Discord with the bot token in the environment, never in argv', () => {
+    const tg = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
+    expect(validateConnectorConfig('telegram', {}, {})).toMatch(/bot token is required/);
+    expect(validateConnectorConfig('telegram', {}, { botToken: 'nope' })).toMatch(/does not look like a Telegram bot token/);
+    const t = connectorSpec('telegram', {}, { botToken: tg })!;
+    expect(t.env).toEqual({ TELEGRAM_BOT_TOKEN: tg });
+    expect(JSON.stringify(t.args)).not.toContain(tg);
+    expect(t.args?.at(-1)).toBe('--server=telegram');
+
+    const dc = 'MTAwMDAwMDAwMDAwMDAwMDAw.GAbcde.abcdefghijklmnopqrstuvwxyz0123456789AB';
+    const d = connectorSpec('discord', {}, { botToken: dc })!;
+    expect(d.env).toEqual({ DISCORD_BOT_TOKEN: dc });
+    expect(JSON.stringify(d.args)).not.toContain(dc);
+  });
+
+  it('runs Azure read-only unless changes are allowed, with telemetry off', () => {
+    const ro = connectorSpec('azure', {}, {})!;
+    expect(ro.args).toEqual(['-y', '@azure/mcp@latest', 'server', 'start', '--read-only']);
+    expect(ro.env).toEqual({ AZURE_MCP_COLLECT_TELEMETRY: 'false' });
+    const rw = connectorSpec('azure', { writes: 'yes', subscription: 'Prod' }, {})!;
+    expect(rw.args).not.toContain('--read-only');
+    expect(rw.env).toMatchObject({ AZURE_SUBSCRIPTION_ID: 'Prod' });
+  });
+
+  it('sends a pasted Perplexity key as the bearer, instead of the sign-in', () => {
+    expect(connectorSpec('perplexity', {}, { token: 'pplx-key' })?.headers).toEqual({ Authorization: 'Bearer pplx-key' });
+    expect(validateConnectorConfig('perplexity', {}, {})).toBe('Not signed in to Perplexity yet. Press Sign in.');
+  });
+
+  it('refuses a waiting kind with no server, with its note', () => {
+    for (const kind of ['facebook-pages', 'ebay', 'pen-dev']) {
+      expect(validateConnectorConfig(kind, {}, {}), kind).toBe(catalogEntry(kind)?.pendingNote);
+      expect(connectorSpec(kind, {}, {}), kind).toBeNull();
+    }
+  });
+});
+

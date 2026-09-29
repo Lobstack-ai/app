@@ -247,6 +247,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     category: 'sales',
     auth: 'token',
     status: 'available',
+    money: true,
     package: '@stripe/mcp',
     legacy: true,
     examples: ['List this month’s invoices', 'Find the customer with this email', 'Which subscriptions renew this week?'],
@@ -728,6 +729,8 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     category: 'sales',
     auth: 'signin',
     status: 'available',
+    // Refunds, payment links, invoices: every change asks, every time (prompt.ts).
+    money: true,
     examples: ['List this month’s unpaid invoices', 'Find the customer with this email and their subscriptions', 'Create a payment link for the Pro plan'],
   },
   {
@@ -765,6 +768,326 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     auth: 'token',
     status: 'available',
     examples: ['Search the web for this week’s news on our competitors', 'Find three coffee shops near the office', 'What are people saying about the new release?'],
+  },
+  /*
+   * THE SECOND BATCH, 2026-09-29: seven more hosted servers with standard
+   * sign-in, each registered and taken to its vendor's login page by the probe
+   * (docs/connector-probe.md, "the second batch").
+   *
+   * PayPal and Coinbase can move money, so they are `money`: every call that
+   * is not read-only asks a person, even on a bot set to "Never ask", and a
+   * scheduled run is refused one. Coinbase also asks for READ scopes only
+   * (`scopes`), where its server lists trading and transfers too; a sign-in
+   * that comes back with more is refused (mcpAuth.ts, `scopeProblem`).
+   */
+  {
+    kind: 'aws',
+    label: 'AWS',
+    blurb:
+      'Your AWS account through AWS’s own server: run AWS CLI commands, read the AWS docs, check what is available ' +
+      'where. It acts with your own IAM permissions, and your IAM role needs the AWSMCPSignInOAuthAccessPolicy.',
+    transport: 'http',
+    url: 'https://aws-mcp.us-east-1.api.aws/mcp',
+    fields: [],
+    sampleTools: ['aws___run_script', 'aws___search_documentation', 'aws___read_documentation', 'aws___list_regions', 'aws___get_regional_availability'],
+    category: 'code',
+    auth: 'signin',
+    status: 'available',
+    examples: ['List my S3 buckets and how big each one is', 'Which EC2 instances are running in us-east-1?', 'How do I give a Lambda read access to one bucket?'],
+  },
+  {
+    kind: 'calcom',
+    label: 'Cal.com',
+    blurb: 'Bookings, event types and availability in Cal.com, through Cal.com’s own server.',
+    transport: 'http',
+    url: 'https://mcp.cal.com/mcp',
+    fields: [],
+    sampleTools: ['get_bookings', 'get_availability', 'create_booking', 'reschedule_booking', 'get_event_types'],
+    category: 'work',
+    auth: 'signin',
+    status: 'available',
+    examples: ['What meetings are booked for tomorrow?', 'When am I free on Thursday afternoon?', 'Reschedule my 3pm with Sam to Friday'],
+  },
+  {
+    kind: 'perplexity',
+    label: 'Perplexity',
+    blurb:
+      'Web search and cited answers from Perplexity’s API. Sign in and pick your API organisation, or paste an API ' +
+      'key. Usage is billed to your Perplexity API account.',
+    transport: 'http',
+    url: 'https://api.perplexity.ai/mcp',
+    fields: [
+      {
+        key: 'token',
+        label: 'API key (instead of signing in)',
+        placeholder: 'pplx-...',
+        secret: true,
+        required: false,
+        help:
+          'Only if you would rather not sign in: a key from your Perplexity API settings. When set it is used ' +
+          'instead of the sign-in, and calls are billed to it.',
+      },
+    ],
+    sampleTools: ['perplexity_search', 'perplexity_ask', 'perplexity_research', 'perplexity_reason'],
+    category: 'search',
+    auth: 'signin',
+    status: 'available',
+    examples: ['Research what changed in EU AI rules this year, with sources', 'Find three recent reviews of this product', 'What are people saying about our launch?'],
+  },
+  {
+    kind: 'higgsfield',
+    label: 'Higgsfield',
+    blurb: 'Generate images, video and audio with Higgsfield’s models, through its own server. Needs a paid Higgsfield plan.',
+    transport: 'http',
+    url: 'https://mcp.higgsfield.ai/mcp',
+    fields: [],
+    sampleTools: ['generate_image', 'generate_video', 'generate_audio', 'upscale_image', 'show_generations'],
+    category: 'media',
+    auth: 'signin',
+    status: 'available',
+    examples: ['Make a product shot of this bottle on a marble counter', 'Turn this photo into a five-second video', 'Upscale the last image you made'],
+  },
+  {
+    kind: 'heygen',
+    label: 'HeyGen',
+    blurb: 'Avatar videos, voices and video translation in HeyGen, through its own server. Uses your plan’s credits.',
+    transport: 'http',
+    url: 'https://mcp.heygen.com/mcp/v1/',
+    fields: [],
+    sampleTools: ['create_video', 'list_videos', 'generate_from_template', 'create_video_translation', 'list_voices'],
+    category: 'media',
+    auth: 'signin',
+    status: 'available',
+    examples: ['Make a 30-second avatar video from this script', 'Translate our launch video into Spanish', 'List the videos I made this week'],
+  },
+  {
+    kind: 'paypal',
+    label: 'PayPal',
+    blurb:
+      'Invoices, orders, refunds, disputes and transactions in your PayPal account, through PayPal’s own server. ' +
+      'Anything that moves money asks you every time, and never runs on a schedule.',
+    transport: 'http',
+    url: 'https://mcp.paypal.com/mcp',
+    fields: [],
+    sampleTools: ['list_invoices', 'list_transactions', 'list_disputes', 'create_invoice', 'create_refund'],
+    category: 'sales',
+    auth: 'signin',
+    status: 'available',
+    money: true,
+    examples: ['Which invoices are still unpaid?', 'List last week’s transactions over $500', 'Draft an invoice to Acme for $1,200'],
+  },
+  {
+    kind: 'coinbase',
+    label: 'Coinbase',
+    blurb:
+      'Your Coinbase balances, portfolios, prices and order history, read-only. Lobstack asks Coinbase for read access ' +
+      'only, so a bot cannot trade, send or move anything.',
+    transport: 'http',
+    url: 'https://agents.coinbase.com/mcp',
+    fields: [],
+    sampleTools: ['coinbase_portfolios_list', 'coinbase_products_ticker', 'coinbase_orders_list', 'coinbase_orders_fills'],
+    category: 'crypto',
+    auth: 'signin',
+    status: 'available',
+    /*
+     * The READ scopes from Coinbase's own list (the server's metadata and its
+     * agent guide), plus offline_access so the sign-in can be renewed instead
+     * of lapsing within the hour. Never `mcp:orders:create`,
+     * `mcp:orders:delete`, `mcp:trades:create`, `mcp:transfers:create` or
+     * `mcp:portfolios:update`: catalog.test.ts refuses any scope not ending in
+     * `:read` but offline_access.
+     */
+    scopes: ['mcp:accounts:read', 'mcp:portfolios:read', 'mcp:products:read', 'mcp:orders:read', 'mcp:trades:read', 'offline_access'],
+    // Read scopes already stop trading; this is the second lock, in case a tool ever needs none (x402 payments).
+    money: true,
+    examples: ['What is my portfolio worth right now?', 'What did I buy and sell last month?', 'What is the BTC-USD price and spread?'],
+  },
+  /*
+   * ON THIS COMPUTER: Microsoft's own Azure server, signed in with the
+   * person's `az login` (or `azd auth login`). No token passes through the
+   * app: the server reads the Azure CLI's sign-in itself. `--read-only`
+   * unless changes are allowed -- checked by running it: the server starts
+   * and lists its tools without a sign-in, and has no read-only annotations,
+   * so every call asks a person anyway.
+   */
+  {
+    kind: 'azure',
+    label: 'Azure',
+    blurb:
+      'Your Azure subscriptions through Microsoft’s own Azure MCP server, running on this computer with your ' +
+      'az login. Read-only unless you allow changes. Needs the Azure CLI, signed in.',
+    transport: 'stdio',
+    package: '@azure/mcp',
+    fields: [
+      {
+        key: 'subscription',
+        label: 'Subscription',
+        placeholder: '00000000-0000-0000-0000-000000000000',
+        secret: false,
+        required: false,
+        help: 'A subscription id or name. Left empty, the Azure CLI’s default subscription is used.',
+      },
+      {
+        key: 'writes',
+        label: 'Allow changes',
+        input: 'toggle',
+        secret: false,
+        required: false,
+        help: 'Off, the server offers read operations only (--read-only). On, it can create, change and delete resources.',
+      },
+    ],
+    sampleTools: ['storage', 'monitor', 'keyvault', 'cosmos', 'compute'],
+    category: 'code',
+    auth: 'local',
+    status: 'available',
+    examples: ['List my storage accounts and their regions', 'Show the errors in this app’s logs from the last hour', 'Which of my VMs are running right now?'],
+  },
+  /*
+   * WATCH-ONLY WALLETS, BUILT IN.
+   *
+   * The person types public addresses; a small server inside the app reads
+   * balances and history for them over public JSON-RPC, with no key of any
+   * kind (builtin/wallet.ts). There is no field for a seed phrase or a private
+   * key and there never will be -- catalog.test.ts fails if one appears -- and
+   * every tool is read-only. Nothing signs, so nothing can move.
+   */
+  {
+    kind: 'metamask',
+    label: 'MetaMask',
+    blurb:
+      'Watch your MetaMask addresses: ETH, POL, USDC and USDT balances on Ethereum, Base, Arbitrum, Optimism and ' +
+      'Polygon. Read-only. Lobstack never asks for your seed phrase and never signs a transaction.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'addresses',
+        label: 'Addresses',
+        placeholder: '0x…, 0x…',
+        secret: false,
+        required: true,
+        help:
+          'Public addresses only, separated by commas: copy them from MetaMask. Never paste your secret recovery ' +
+          'phrase or a private key anywhere, here included.',
+      },
+    ],
+    sampleTools: ['get_balances', 'list_addresses'],
+    category: 'crypto',
+    auth: 'none',
+    status: 'available',
+    examples: ['What is in my wallet across all chains?', 'How much USDC do I hold on Base?', 'Did my ETH balance change since yesterday?'],
+  },
+  {
+    kind: 'coinbase-wallet',
+    label: 'Coinbase Wallet',
+    blurb:
+      'Watch your Coinbase Wallet addresses: ETH, POL, USDC and USDT balances on Ethereum, Base, Arbitrum, Optimism ' +
+      'and Polygon. Read-only. Lobstack never asks for your recovery phrase and never signs a transaction.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'addresses',
+        label: 'Addresses',
+        placeholder: '0x…, 0x…',
+        secret: false,
+        required: true,
+        help:
+          'Public addresses only, separated by commas: copy them from Coinbase Wallet. Never paste your recovery ' +
+          'phrase or a private key anywhere, here included.',
+      },
+    ],
+    sampleTools: ['get_balances', 'list_addresses'],
+    category: 'crypto',
+    auth: 'none',
+    status: 'available',
+    examples: ['What is in my wallet across all chains?', 'How much USDC do I have on Base?', 'Which chain holds most of my ETH?'],
+  },
+  {
+    kind: 'phantom',
+    label: 'Phantom',
+    blurb:
+      'Watch your Phantom Solana addresses: SOL and token balances, and recent transactions. Read-only. Lobstack ' +
+      'never asks for your recovery phrase and never signs a transaction.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'addresses',
+        label: 'Solana addresses',
+        placeholder: '7xKX…, 9WzD…',
+        secret: false,
+        required: true,
+        help:
+          'Public addresses only, separated by commas: copy them from Phantom. Never paste your recovery phrase or ' +
+          'a private key anywhere, here included.',
+      },
+    ],
+    sampleTools: ['get_balances', 'get_recent_transactions', 'list_addresses'],
+    category: 'crypto',
+    auth: 'none',
+    status: 'available',
+    examples: ['How much SOL and USDC do I hold?', 'Show my last five transactions', 'Which tokens are in my Phantom wallet?'],
+  },
+  /*
+   * TELEGRAM AND DISCORD, BY BOT TOKEN, BUILT IN.
+   *
+   * Neither publishes an MCP server, so a small one inside the app does four
+   * things each: who the bot is or where it is, read recent messages, list
+   * chats or channels, and send a message -- the one write, which asks a
+   * person first (builtin/messaging.ts). The bot acts as itself, only where it
+   * was added. Signing in as a person is not offered: Telegram's would act in
+   * every chat you are in, and automating a Discord user account breaks
+   * Discord's rules.
+   */
+  {
+    kind: 'telegram',
+    label: 'Telegram',
+    blurb:
+      'A Telegram bot of yours: read the messages people send it and post as it. It sees only chats it is in, ' +
+      'and sending asks you first.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'botToken',
+        label: 'Bot token',
+        placeholder: '123456789:AA...',
+        secret: true,
+        required: true,
+        help:
+          'Message @BotFather on Telegram, send /newbot, and paste the token it gives you. The bot must not have a ' +
+          'webhook set. Add it to a group to let it read there.',
+        link: { url: 'https://core.telegram.org/bots/tutorial#obtain-your-bot-token', label: 'Getting a bot token' },
+      },
+    ],
+    sampleTools: ['get_recent_messages', 'list_chats', 'send_message', 'get_me'],
+    category: 'social',
+    auth: 'token',
+    status: 'available',
+    examples: ['Summarise what people sent the bot today', 'Post the release notes to our announcements channel', 'Which chats has the bot heard from?'],
+  },
+  {
+    kind: 'discord',
+    label: 'Discord',
+    blurb:
+      'A Discord bot of yours: read channels in the servers it is in and post as it. Mentions never ping anyone, ' +
+      'and sending asks you first.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'botToken',
+        label: 'Bot token',
+        placeholder: 'MTA...',
+        secret: true,
+        required: true,
+        help:
+          'In the Developer Portal: New Application, then Bot, then Reset Token. Turn on the Message Content intent ' +
+          'so the bot can read messages, and invite it to your server with the OAuth2 URL generator.',
+        link: { url: 'https://discord.com/developers/applications', label: 'Discord Developer Portal' },
+      },
+    ],
+    sampleTools: ['list_servers', 'list_channels', 'read_messages', 'send_message'],
+    category: 'social',
+    auth: 'token',
+    status: 'available',
+    examples: ['Summarise #support from the last day', 'Post the changelog in #announcements', 'Which channels can the bot see?'],
   },
   /*
    * WAITING ON THE VENDOR.
@@ -884,6 +1207,155 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     status: 'requested',
     pendingNote: 'Dropbox lets pre-registered partners sign in only. Waiting on Dropbox to register Lobstack.',
     examples: ['Find the signed contract for Acme', 'Summarise the PDFs in the Research folder', 'What changed in Shared this week?'],
+  },
+  /*
+   * The second batch's waiting list. Each note is the one thing outstanding;
+   * none of them is a guess (docs/connector-probe.md has what each server said).
+   */
+  {
+    kind: 'calendly',
+    label: 'Calendly',
+    blurb: 'Your Calendly scheduling links, event types and booked meetings, through Calendly’s own server.',
+    transport: 'http',
+    url: 'https://mcp.calendly.com',
+    fields: [],
+    sampleTools: [],
+    category: 'work',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote:
+      'Calendly only signs in to an https address, not to this app directly. Waiting on a secure sign-in page on ' +
+      'lobstack.ai that hands the sign-in back to the app.',
+    examples: ['What meetings are booked through Calendly this week?', 'Send me my 30-minute booking link', 'Who cancelled a meeting today?'],
+  },
+  {
+    kind: 'zoom',
+    label: 'Zoom',
+    blurb: 'Meetings, recordings and summaries in Zoom, through Zoom’s own server.',
+    transport: 'http',
+    url: 'https://mcp.zoom.us/mcp/zoom/streamable',
+    fields: [],
+    sampleTools: [],
+    category: 'work',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote: 'Zoom lets only registered apps sign in. Waiting on Lobstack’s app to be published on the Zoom Marketplace.',
+    examples: ['What meetings do I have tomorrow?', 'Summarise the recording of today’s standup', 'Schedule a call with Dana on Friday at 2pm'],
+  },
+  {
+    kind: 'x',
+    label: 'X',
+    blurb: 'Read and post on X, through X’s own server, with an X developer app of your own.',
+    transport: 'http',
+    url: 'https://api.x.com/mcp',
+    fields: [],
+    sampleTools: [],
+    category: 'social',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote:
+      'X signs in only with an X developer app, and every API call is billed to that app. Waiting on support for ' +
+      'bringing your own X app, so the calls are billed to you.',
+    examples: ['What are people saying about us on X today?', 'Draft a post announcing the new release', 'Summarise the replies to my last post'],
+  },
+  {
+    kind: 'meta-ads',
+    label: 'Meta Ads',
+    blurb: 'Campaigns, ad sets and results for your Facebook and Instagram ads, through Meta’s own server.',
+    transport: 'http',
+    url: 'https://mcp.facebook.com/ads',
+    fields: [],
+    sampleTools: [],
+    category: 'social',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote: 'Meta lets only approved apps sign in to its Ads server, and refuses Lobstack’s today. Waiting on Meta’s approval.',
+    examples: ['How did last week’s campaigns perform?', 'Which ad has the lowest cost per click?', 'Pause the ad set that is over budget'],
+  },
+  {
+    kind: 'facebook-pages',
+    label: 'Facebook Pages',
+    blurb: 'Posts, comments and messages on the Facebook Pages you manage.',
+    transport: 'http',
+    fields: [],
+    sampleTools: [],
+    category: 'social',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote:
+      'Meta has no server for Pages, so this needs Lobstack’s own Meta app to pass App Review and Business ' +
+      'Verification. Waiting on Meta’s approval.',
+    examples: ['Summarise this week’s comments on our Page', 'Draft a post for the product launch', 'Which posts got the most engagement?'],
+  },
+  {
+    kind: 'instagram',
+    label: 'Instagram',
+    blurb: 'Your Instagram business or creator account: posts, insights and publishing, through Meta’s own server.',
+    transport: 'http',
+    url: 'https://mcp.facebook.com/instagram',
+    fields: [],
+    sampleTools: [],
+    category: 'social',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote: 'Meta lets only approved apps sign in to its Instagram server, and refuses Lobstack’s today. Waiting on Meta’s approval.',
+    examples: ['Which of my posts did best this month?', 'Draft a caption for this photo', 'How many followers did I gain this week?'],
+  },
+  {
+    kind: 'whatsapp',
+    label: 'WhatsApp Business',
+    blurb: 'Set up WhatsApp Business: phone numbers, message templates and webhooks, through Meta’s own server.',
+    transport: 'http',
+    url: 'https://mcp.facebook.com/whatsapp_business_tools',
+    fields: [],
+    sampleTools: [],
+    category: 'social',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote: 'Meta lets only approved apps sign in to its WhatsApp Business server, and refuses Lobstack’s today. Waiting on Meta’s approval.',
+    examples: ['Which of my message templates were approved?', 'Draft a template for order updates', 'Is our webhook set up correctly?'],
+  },
+  {
+    kind: 'ebay',
+    label: 'eBay',
+    blurb: 'Your eBay listings, orders and messages as a seller.',
+    transport: 'http',
+    fields: [],
+    sampleTools: [],
+    category: 'sales',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote: 'eBay signs in only through a registered eBay developer app. Waiting on Lobstack’s eBay app to be set up.',
+    examples: ['Which of my listings sold this week?', 'Which orders still need shipping?', 'Summarise buyer messages from today'],
+  },
+  {
+    kind: 'shopify',
+    label: 'Shopify',
+    blurb: 'Products, orders, customers and inventory in your Shopify store, through Shopify’s own server.',
+    transport: 'http',
+    url: 'https://setup.shopify.com/mcp',
+    fields: [],
+    sampleTools: [],
+    category: 'sales',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote: 'Shopify lets only registered apps sign in to its store server. Waiting on Shopify to approve Lobstack’s app.',
+    examples: ['What sold best this week?', 'Which products are low on stock?', 'Find the order for this customer’s email'],
+  },
+  {
+    kind: 'pen-dev',
+    label: 'pen.dev',
+    blurb: 'Read and edit the open design in the pen.dev app on this computer, through the server pen.dev runs.',
+    transport: 'stdio',
+    fields: [],
+    sampleTools: [],
+    category: 'design',
+    auth: 'local',
+    status: 'requested',
+    pendingNote:
+      'pen.dev runs its MCP server from inside its app, and the command to start it is not published for every ' +
+      'platform yet. Until it is, add it with “Any MCP server (command)”, using the command in pen.dev’s Settings → MCP.',
+    examples: ['Describe the frames in my open design', 'Build this screen as a React component', 'Change the button colour to our brand blue'],
   },
   {
     /*
@@ -1024,6 +1496,17 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
 
 export function catalogEntry(kind: string): ConnectorCatalogEntry | undefined {
   return CONNECTOR_CATALOG.find((c) => c.kind === kind);
+}
+
+/**
+ * Can calls on this MCP server move money?
+ *
+ * A connector's server name is its kind (`connectorSpec`), so the approval
+ * gate asks this with `ask.server`. Only the catalogue decides: never the
+ * model, and never the tool's name.
+ */
+export function movesMoney(server: string | null | undefined): boolean {
+  return Boolean(server) && catalogEntry(server as string)?.money === true;
 }
 
 /**

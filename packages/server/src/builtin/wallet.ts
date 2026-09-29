@@ -47,6 +47,32 @@ export function splitAddresses(text: string): string[] {
 }
 
 /**
+ * Is this text a wallet SECRET rather than an address? A recovery phrase
+ * (twelve or more plain words), an EVM private key (64 hex characters), a
+ * Solana secret key (about 88 base58 characters, or the 64-number array a
+ * keypair file holds). Returns the sentence to show, or null.
+ *
+ * Checked before anything is stored, anywhere in a wallet connector's
+ * settings, so a phrase pasted into the wrong box is refused rather than
+ * saved to the workspace database next to the address it was meant to be.
+ */
+export function walletSecretProblem(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const words = trimmed.split(/[\s,]+/).filter(Boolean);
+  if (words.length >= 12 && words.every((w) => /^[a-z]{3,8}$/.test(w))) {
+    return 'That looks like a recovery phrase. Never share it with anyone, Lobstack included: paste only public addresses.';
+  }
+  if (words.some((w) => /^(0x)?[0-9a-fA-F]{64}$/.test(w))) {
+    return 'That looks like a private key. Never share it with anyone, Lobstack included: paste only public addresses.';
+  }
+  if (words.some((w) => /^[1-9A-HJ-NP-Za-km-z]{85,90}$/.test(w)) || /^\[\s*(\d{1,3}\s*,\s*){63}\d{1,3}\s*\]$/.test(trimmed)) {
+    return 'That looks like a Solana private key. Never share it with anyone, Lobstack included: paste only public addresses.';
+  }
+  return null;
+}
+
+/**
  * Check the whole field. Returns the addresses in canonical form, or the first
  * problem as a sentence for the form.
  */
@@ -58,11 +84,9 @@ export function parseWatchedAddresses(
   if (!trimmed) {
     return { ok: false, reason: chain === 'evm' ? 'Add at least one address (0x…).' : 'Add at least one Solana address.' };
   }
-  // A recovery phrase pasted by mistake is twelve or more words; name it before anything else.
-  const words = trimmed.split(/\s+/);
-  if (words.length >= 12 && words.every((w) => /^[a-z]+$/.test(w))) {
-    return { ok: false, reason: 'That looks like a recovery phrase. Never share it with anyone: paste only public addresses.' };
-  }
+  // A secret pasted by mistake is named before anything else.
+  const secret = walletSecretProblem(trimmed);
+  if (secret) return { ok: false, reason: secret };
   const parts = splitAddresses(trimmed);
   if (parts.length > MAX_WATCHED_ADDRESSES) {
     return { ok: false, reason: `At most ${MAX_WATCHED_ADDRESSES} addresses per connector.` };

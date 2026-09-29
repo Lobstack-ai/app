@@ -511,6 +511,39 @@ describe('approvals', () => {
    *
    * A gate that opens on anything it does not recognise is not a gate.
    */
+  /*
+   * A connector that moves money. The mock's `refund` gate is a call on the
+   * `paypal` server, which the catalogue marks `money`.
+   */
+  it('asks before a refund even on a bot set to Never ask, and offers no Always allow', async () => {
+    const { threadId, botId } = await openThread('Research');
+    h.store.bots.update(botId, { approvalPolicy: 'auto' });
+    const { runId } = await h.call<{ runId: Id }>('message.send', { threadId, body: 'refund the last order' });
+
+    const approval = await waitForApproval();
+    expect(approval.target).toBe('paypal.create_refund');
+    const detail = JSON.parse(approval.detailJson ?? '{}') as { canRememberForSession?: boolean; movesMoney?: boolean };
+    expect(detail).toMatchObject({ canRememberForSession: false, movesMoney: true });
+
+    // Even if a client sends "for this session", no rule is minted.
+    await h.call('approval.decide', { approvalId: approval.id, decision: 'approve_for_session' });
+    expect(h.store.approvals.require(approval.id).rememberRule).toBeNull();
+    await h.orchestrator.waitFor(runId);
+  });
+
+  it('refuses a refund in a scheduled run, whatever the bot is set to', async () => {
+    const { threadId, botId } = await openThread('Ops');
+    h.store.bots.update(botId, { approvalPolicy: 'auto' });
+    const { runId } = await h.orchestrator.startRun({ threadId, botId, prompt: 'refund the last order', unattended: true });
+    await h.orchestrator.waitFor(runId);
+
+    expect(h.store.approvals.listPending()).toHaveLength(0);
+    const trail = h.store.approvals.listByRun(runId);
+    expect(trail.map((a) => [a.state, a.decidedBy])).toEqual([['denied', 'policy']]);
+    const blocked = h.store.steps.listByRun(runId).filter((s) => s.kind === 'error');
+    expect(blocked[0]?.summary).toMatch(/blocked/i);
+  });
+
   it('refuses a decision it does not recognise instead of reading it as consent', async () => {
     const { threadId } = await openThread('Research');
     await h.call('message.send', { threadId, body: 'write it to notes.md' });
@@ -531,6 +564,37 @@ describe('approvals', () => {
 
     await h.call('approval.decide', { approvalId: approval.id, decision: 'deny' });
     expect(h.store.approvals.require(approval.id).state).toBe('denied');
+  });
+});
+
+describe('a watch-only wallet', () => {
+  const PHRASE = 'abandon ability able about above absent absorb abstract absurd abuse access accident';
+  const ADDRESS = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045';
+
+  it('refuses a recovery phrase or a private key before anything is stored', async () => {
+    const before = h.store.connectors.list().length;
+    await expect(h.call('connector.add', { kind: 'metamask', config: { addresses: PHRASE } })).rejects.toThrow(/recovery phrase/);
+    await expect(h.call('connector.add', { kind: 'metamask', config: { addresses: `0x${'4f'.repeat(32)}` } })).rejects.toThrow(
+      /private key/,
+    );
+    expect(h.store.connectors.list().length).toBe(before);
+    expect(JSON.stringify(h.store.connectors.list())).not.toContain('abandon');
+  });
+
+  it('refuses one pasted into an existing wallet, and keeps the addresses it had', async () => {
+    const added = await h.call<{ id: Id; configJson: string }>('connector.add', { kind: 'phantom', config: { addresses: '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM' } });
+    await expect(h.call('connector.update', { connectorId: added.id, config: { addresses: PHRASE } })).rejects.toThrow(/recovery phrase/);
+    expect(h.store.connectors.require(added.id).configJson).toContain('9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM');
+    expect(h.store.connectors.require(added.id).credentialRef).toBeNull();
+  });
+
+  it('adds an address with nothing secret at all', async () => {
+    const added = await h.call<{ id: Id; credentialRef: string | null; status: string }>('connector.add', {
+      kind: 'metamask',
+      config: { addresses: ADDRESS },
+    });
+    expect(added.credentialRef).toBeNull();
+    expect(added.status).toBe('ready');
   });
 });
 

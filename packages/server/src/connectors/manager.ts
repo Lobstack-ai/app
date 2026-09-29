@@ -10,6 +10,8 @@ import { loadProduct, resourceDir } from '../config.js';
 import { TOOL_READ_ONLY } from '@harness/browser/tool-table';
 import { browsersPath, driverDir, engineState, installBrowserEngine, usesDownloadedBrowser } from './browserEngine.js';
 import { linearAuthorization } from './signIn.js';
+import { parseWatchedAddresses, type WalletChain } from '../builtin/wallet.js';
+import { isDiscordToken, isTelegramToken } from '../builtin/messaging.js';
 import {
   MCP_OAUTH_KEY,
   bearer,
@@ -351,6 +353,91 @@ function hostedRecipe(
         url: url.href,
         headers: authorization ? { Authorization: authorization } : ({} as Record<string, string>),
       };
+    },
+  };
+}
+
+/**
+ * How to run the built-in connector server (builtin/server.ts): the watch-only
+ * wallets, Telegram and Discord.
+ *
+ * The same three places as the browser server: the bundled file beside a
+ * packaged daemon, the compiled entry, or the source under tsx.
+ */
+function builtinServerCommand(): { command: string; args: string[] } {
+  const packaged = resourceDir();
+  if (packaged) {
+    const bundled = join(packaged, 'builtin-server.mjs');
+    if (existsSync(bundled)) return { command: process.execPath, args: [bundled] };
+  }
+  const here = fileURLToPath(new URL('.', import.meta.url));
+  const built = resolve(here, '../builtin/server.js');
+  if (existsSync(built)) return { command: process.execPath, args: [built] };
+  return { command: process.execPath, args: ['--import', 'tsx', resolve(here, '../builtin/server.ts')] };
+}
+
+/**
+ * A watch-only wallet. The addresses are the whole configuration: public, not
+ * secret, checked here (format and EIP-55 checksum) so a mistyped one is
+ * refused on the form rather than quietly watched. They reach the server in
+ * its environment. There is no secret to pass, because there is none.
+ */
+function walletRecipe(kind: string, chain: WalletChain): Recipe {
+  return {
+    validate: (c) => {
+      const parsed = parseWatchedAddresses(str(c.addresses), chain);
+      return parsed.ok ? null : parsed.reason;
+    },
+    toSpec: (name, c) => {
+      const parsed = parseWatchedAddresses(str(c.addresses), chain);
+      const { command, args } = builtinServerCommand();
+      return {
+        name,
+        transport: 'stdio',
+        command,
+        args: [...args, `--server=${chain === 'evm' ? 'evm-wallet' : 'solana-wallet'}`],
+        env: {
+          LOBSTACK_WALLET_ADDRESSES: parsed.ok ? parsed.addresses.join(',') : '',
+          LOBSTACK_WALLET_LABEL: catalogEntry(kind)?.label ?? kind,
+        },
+      };
+    },
+  };
+}
+
+/** Telegram or Discord, by bot token: the token in the environment, never argv. */
+function botTokenRecipe(server: 'telegram' | 'discord'): Recipe {
+  const envKey = server === 'telegram' ? 'TELEGRAM_BOT_TOKEN' : 'DISCORD_BOT_TOKEN';
+  return {
+    validate: (_c, s) => {
+      const token = (s.botToken ?? '').trim();
+      if (!token) return 'A bot token is required.';
+      if (server === 'telegram' && !isTelegramToken(token)) {
+        return 'That does not look like a Telegram bot token: it is digits, a colon, then letters, from @BotFather.';
+      }
+      if (server === 'discord' && !isDiscordToken(token)) {
+        return 'That does not look like a Discord bot token: copy it again from the Bot page in the Developer Portal.';
+      }
+      return null;
+    },
+    toSpec: (name, _c, s) => {
+      const { command, args } = builtinServerCommand();
+      return { name, transport: 'stdio', command, args: [...args, `--server=${server}`], env: { [envKey]: (s.botToken ?? '').trim() } };
+    },
+  };
+}
+
+/**
+ * Listed so people can see it is coming, with nothing to run yet: no hosted
+ * address, no published command. `connector.add` already refuses a
+ * `requested` kind; this says the same thing to a row that somehow exists.
+ */
+function waitingRecipe(kind: string): Recipe {
+  const why = (): string => catalogEntry(kind)?.pendingNote ?? `${kind} is not available yet.`;
+  return {
+    validate: why,
+    toSpec: () => {
+      throw new Error(why());
     },
   };
 }
@@ -735,6 +822,43 @@ const RECIPES: Record<string, Recipe> = {
   cloudflare: hostedRecipe('cloudflare'),
   'stripe-hosted': hostedRecipe('stripe-hosted', { tokenKey: 'token' }),
   intercom: hostedRecipe('intercom'),
+  aws: hostedRecipe('aws'),
+  calcom: hostedRecipe('calcom'),
+  perplexity: hostedRecipe('perplexity', { tokenKey: 'token' }),
+  higgsfield: hostedRecipe('higgsfield'),
+  heygen: hostedRecipe('heygen'),
+  paypal: hostedRecipe('paypal'),
+  coinbase: hostedRecipe('coinbase'),
+  /*
+   * Microsoft's Azure server, on this computer. It signs in with the Azure
+   * CLI's own session (`az login`), which it finds through HOME -- one of the
+   * few variables a stdio server inherits (the MCP SDK's default environment)
+   * -- so no Azure credential passes through this app. Command and flags from
+   * Microsoft's README and command reference; watched starting and answering
+   * tools/list with and without `--read-only`.
+   */
+  azure: {
+    toSpec: (name, c) => {
+      const subscription = str(c.subscription).trim();
+      const args = ['-y', '@azure/mcp@latest', 'server', 'start'];
+      if (!allowsWrites(c)) args.push('--read-only');
+      return {
+        name,
+        transport: 'stdio',
+        command: npxCommand(),
+        args,
+        env: {
+          AZURE_MCP_COLLECT_TELEMETRY: 'false',
+          ...(subscription ? { AZURE_SUBSCRIPTION_ID: subscription } : {}),
+        },
+      };
+    },
+  },
+  metamask: walletRecipe('metamask', 'evm'),
+  'coinbase-wallet': walletRecipe('coinbase-wallet', 'evm'),
+  phantom: walletRecipe('phantom', 'solana'),
+  telegram: botTokenRecipe('telegram'),
+  discord: botTokenRecipe('discord'),
   'figma-desktop': localHttpRecipe('figma-desktop'),
   'brave-search': {
     validate: (_c, s) => (s.apiKey ? null : 'An API key is required.'),
@@ -760,6 +884,16 @@ const RECIPES: Record<string, Recipe> = {
   figma: hostedRecipe('figma'),
   vercel: hostedRecipe('vercel'),
   dropbox: hostedRecipe('dropbox'),
+  calendly: hostedRecipe('calendly'),
+  zoom: hostedRecipe('zoom'),
+  x: hostedRecipe('x'),
+  'meta-ads': hostedRecipe('meta-ads'),
+  instagram: hostedRecipe('instagram'),
+  whatsapp: hostedRecipe('whatsapp'),
+  shopify: hostedRecipe('shopify'),
+  'facebook-pages': waitingRecipe('facebook-pages'),
+  ebay: waitingRecipe('ebay'),
+  'pen-dev': waitingRecipe('pen-dev'),
   'http-mcp': {
     validate: (c) => (/^https?:\/\//.test(str(c.url)) ? null : 'A http(s) URL is required.'),
     toSpec: (name, c, s) => ({

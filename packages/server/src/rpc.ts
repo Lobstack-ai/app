@@ -52,6 +52,7 @@ import { ExtractionFailed, extractDocument, extractableKindFor } from './extract
 import type { EventBus } from './bus.js';
 import { loadProduct, type ServerConfig } from './config.js';
 import { CONNECTOR_CATALOG, catalogEntry } from './connectors/catalog.js';
+import { walletSecretProblem } from './builtin/wallet.js';
 import { builtinBrowserSpec, type ConnectorManager } from './connectors/manager.js';
 import { engineState, installBrowserEngine } from './connectors/browserEngine.js';
 import { git, probeRemote, type RepoManager } from './git.js';
@@ -887,6 +888,7 @@ export const handlers: HandlerMap = {
       }
     }
 
+    refuseWalletSecrets(entry, config);
     const stored = current.credentialRef ? deps.vault.get(current.credentialRef) : {};
     const secrets = { ...stored, ...incoming };
     for (const field of entry.fields) {
@@ -2377,6 +2379,7 @@ function addConnector(
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${field.label} is required.`);
     }
   }
+  refuseWalletSecrets(entry, config);
 
   // A reserved vault key is never taken from a client: only the sign-in paths set it.
   delete secrets[MCP_OAUTH_KEY];
@@ -2401,6 +2404,21 @@ function addConnector(
     deps.bus.emit('notice', { level: 'warn', message: `${settled.label}: ${test.message}` });
   }
   return settled;
+}
+
+/**
+ * A watch-only wallet takes public addresses, and its settings are stored in
+ * the workspace database. A recovery phrase or a private key pasted there by
+ * mistake is refused BEFORE anything is written -- not saved and then marked
+ * misconfigured, which would leave the phrase in the database.
+ */
+function refuseWalletSecrets(entry: ConnectorCatalogEntry, config: Record<string, unknown>): void {
+  if (entry.category !== 'crypto') return;
+  for (const value of Object.values(config)) {
+    if (typeof value !== 'string') continue;
+    const problem = walletSecretProblem(value);
+    if (problem) throw new ProtocolError(ErrorCodes.BAD_REQUEST, problem);
+  }
 }
 
 /** The non-secret fields a catalogue entry knows, from what a client sent. */
