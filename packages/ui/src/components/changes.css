@@ -36,7 +36,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chg__panel {
+  .chg__panel,
+  .chg[data-state='closed'] .chg__panel {
     animation: none;
   }
 }

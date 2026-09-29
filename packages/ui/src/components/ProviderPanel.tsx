@@ -16,6 +16,7 @@ import {
 } from '../lib/provider.js';
 import { Collapsible } from './Collapsible.js';
 import { LobstackSignIn } from './LobstackSignIn.js';
+import { useSlidingIndicator } from '../lib/indicator.js';
 import './provider.css';
 
 /**
@@ -72,6 +73,7 @@ export function ProviderPanel({
 
   const [choice, setChoice] = useState<Engine>(view?.configured ?? 'lobstack');
   const [draft, setDraft] = useState<ProviderDraft>(() => draftFrom(view));
+  const vendorSeg = useSlidingIndicator<HTMLDivElement>(draft.byok.vendor);
   const [busy, setBusy] = useState<'idle' | 'saving' | 'testing'>('idle');
   const [refusal, setRefusal] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -214,7 +216,7 @@ export function ProviderPanel({
       {choice === 'byok' ? (
         <div className="stack">
           <span className="label">Vendor</span>
-          <div className="segmented" role="radiogroup" aria-label="Vendor">
+          <div className="segmented" role="radiogroup" aria-label="Vendor" ref={vendorSeg}>
             {VENDORS.map((v) => (
               <button
                 key={v.value}

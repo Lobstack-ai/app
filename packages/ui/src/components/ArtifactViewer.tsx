@@ -13,6 +13,8 @@ import { formatBytes, formatRelative } from '../lib/format.js';
 import { Select } from './Select.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { Cross, Page, Spinner } from './Icon.js';
+import { useExitThen } from '../lib/presence.js';
+import { useSlidingIndicator } from '../lib/indicator.js';
 import './artifactviewer.css';
 
 /*
@@ -60,11 +62,14 @@ export interface ViewerTarget {
 
 export function ArtifactViewer({
   target: latest,
-  onClose,
+  onClose: closeNow,
 }: {
   target: ViewerTarget;
   onClose: () => void;
 }): JSX.Element {
+  // Every way out (Escape, the scrim, the close button) plays the exit first.
+  const exit = useExitThen(closeNow);
+  const onClose = exit.close;
   const actions = useActions();
   const state = useAppState();
   /* Which version is on screen. The latest unless someone picked another. */
@@ -85,6 +90,7 @@ export function ArtifactViewer({
    */
   const isDoc = /^text\/markdown\b/i.test(target.mediaType) || /\.md$/i.test(target.name);
   const [source, setSource] = useState(false);
+  const modeSeg = useSlidingIndicator<HTMLDivElement>(source);
   const docHtml = useMemo(() => (isDoc && text !== null ? renderMarkdown(text) : ''), [isDoc, text]);
 
   /* Escape closes it, like every other layer in this app. */
@@ -156,12 +162,12 @@ export function ArtifactViewer({
   };
 
   return (
-    <div className="artv" role="dialog" aria-modal="true" aria-label={target.name}>
+    <div className="artv" data-state={exit.state} role="dialog" aria-modal="true" aria-label={target.name}>
       {/* Click-away. A button rather than a div so it is reachable without a
           pointer, and labelled so it is not an unnamed control. */}
       <button type="button" className="artv__scrim" onClick={onClose} aria-label="Close" />
 
-      <div className="artv__panel">
+      <div className="artv__panel" onAnimationEnd={exit.onAnimationEnd}>
         <header className="artv__head">
           <span className="artv__glyph" aria-hidden="true">
             <Page size={15} />
@@ -233,7 +239,7 @@ export function ArtifactViewer({
         <footer className="artv__foot">
           {isDoc && text !== null ? (
             <>
-              <div className="segmented artv__mode" role="radiogroup" aria-label="Show">
+              <div className="segmented artv__mode" role="radiogroup" aria-label="Show" ref={modeSeg}>
                 <button
                   type="button"
                   role="radio"

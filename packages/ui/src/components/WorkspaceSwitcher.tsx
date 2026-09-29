@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useActions, useAppState } from '../state/app.js';
 import { ChevronDown, Pencil, Plus } from './Icon.js';
+import { focusFirstItem, onMenuKeyDown } from './Menu.js';
 import './rail.css';
 
 /**
@@ -29,21 +30,25 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }): 
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return undefined;
     const onDown = (e: MouseEvent): void => {
       if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setOpen(false);
-    };
     globalThis.addEventListener('mousedown', onDown);
-    globalThis.addEventListener('keydown', onKey);
-    return () => {
-      globalThis.removeEventListener('mousedown', onDown);
-      globalThis.removeEventListener('keydown', onKey);
-    };
+    return () => globalThis.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  // Open means focus is in the list, on the workspace you are in, so the
+  // arrows work straight away -- the same as every other menu (see Menu.tsx).
+  useEffect(() => {
+    if (!open) return;
+    const current = list.current?.querySelector<HTMLElement>('.wss__item.is-active:not([disabled])');
+    if (current) current.focus();
+    else focusFirstItem(list.current);
   }, [open]);
 
   const workspaces = state.workspaces;
@@ -68,10 +73,17 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }): 
     <div className="wss" ref={box}>
       <button
         type="button"
+        ref={trigger}
         className={`wss__current${open ? ' is-open' : ''}`}
         onClick={() => setOpen((v) => !v)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
         aria-expanded={open}
-        aria-haspopup="true"
+        aria-haspopup="menu"
       >
         <span className="wss__name">{active.name.trim() || 'Untitled workspace'}</span>
         {!open && waitingElsewhere > 0 ? (
@@ -88,7 +100,18 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }): 
       </button>
 
       {open ? (
-        <div className="wss__list" role="menu">
+        <div
+          className="wss__list"
+          role="menu"
+          aria-label="Workspaces"
+          ref={list}
+          onKeyDown={(e) =>
+            onMenuKeyDown(e, (reason) => {
+              setOpen(false);
+              if (reason === 'escape') trigger.current?.focus();
+            })
+          }
+        >
           {workspaces.map((w) => (
             <div key={w.id} className="wss__row">
               <button
@@ -124,6 +147,7 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }): 
               </button>
               <button
                 type="button"
+                role="menuitem"
                 className="wss__edit"
                 aria-label={`Rename or delete ${w.name}`}
                 title="Rename or delete"
@@ -140,6 +164,7 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }): 
 
           <button
             type="button"
+            role="menuitem"
             className="wss__add"
             onClick={() => {
               setOpen(false);

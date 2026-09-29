@@ -1,0 +1,161 @@
+/*
+ * Skeletons. A raised-surface bar with a faint wash sweeping across it -- the
+ * same two tokens a hover uses, so a loading list is the colour the list will
+ * be, only emptier. Still under reduced motion.
+ */
+
+.skel {
+  display: block;
+  flex: none;
+  max-width: 100%;
+  border-radius: var(--r-sm);
+  background: linear-gradient(90deg, transparent 0%, var(--surface-wash) 50%, transparent 100%)
+    var(--surface-raised);
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  animation: skel-sweep 1.6s var(--ease) infinite;
+}
+
+.skel--round {
+  border-radius: var(--r-full);
+}
+
+.skel--sigil {
+  border-radius: var(--r-sm);
+}
+
+.skel--doc {
+  border-radius: var(--r-sm);
+}
+
+.skel--tile {
+  border-radius: var(--r-md);
+}
+
+.skel--control {
+  border-radius: var(--r-control);
+}
+
+@keyframes skel-sweep {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skel {
+    animation: none;
+  }
+}
+
+/* ---- Rows -------------------------------------------------------- */
+
+.skel-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.skel-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 52px;
+  padding: var(--s-2) 0;
+}
+
+/* Home's run lists are ruled; so is their skeleton, down to the top rule. */
+.skel-rows--ruled {
+  border-top: 1px solid var(--border-quiet);
+}
+
+.skel-rows--ruled .skel-row {
+  min-height: 56px;
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.skel-rows--tile .skel-row {
+  min-height: 64px;
+}
+
+.skel-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---- Table (the Library) ---------------------------------------- */
+
+.skel-table .lib__name:hover {
+  background: none;
+}
+
+.skel-table__name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.skel-table__cell {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.skel-table__cell--end {
+  justify-content: flex-end;
+}
+
+/* ---- Cards (the Skills library) --------------------------------- */
+
+.skel-cards__lede {
+  margin: var(--s-1) 0 var(--s-6);
+}
+
+.skel-cards__title {
+  margin-bottom: var(--s-4);
+}
+
+.skel-cards .skill-card {
+  min-height: 150px;
+}
+
+.skel-cards__desc {
+  flex: 1;
+}
+
+/* ---- A conversation opening ------------------------------------- */
+
+.skel-thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-8);
+  width: 100%;
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: var(--s-10) var(--gutter);
+}
+
+.skel-turn {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+}
+
+.skel-turn__body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.skel-turn__body > .skel:first-child {
+  margin-bottom: var(--s-1);
+}

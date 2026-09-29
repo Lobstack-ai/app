@@ -2,8 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Skill, SkillLibraryEntry } from '@harness/core';
 import { SKILL_CATEGORIES, SKILL_CATEGORY_LABELS } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
-import { Check, Plus, Spinner, Trash, Pencil, ArrowOut } from '../components/Icon.js';
+import { Check, Plus, Spinner, Trash, Pencil, ArrowOut, Page } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
+import { SkeletonCards } from '../components/Skeleton.js';
+import { EmptyState } from '../components/EmptyState.js';
+import { useSlidingIndicator } from '../lib/indicator.js';
 import './views.css';
 
 /**
@@ -427,7 +430,7 @@ function SkillLibrary(): JSX.Element {
 
   const have = useMemo(() => new Set(state.skills.map((s) => s.slug)), [state.skills]);
 
-  if (entries === null) return <p className="empty__note">Reading the library…</p>;
+  if (entries === null) return <SkeletonCards label="Reading the library" />;
 
   const add = (entry: SkillLibraryEntry): void => {
     setAdding(entry.slug);
@@ -506,6 +509,7 @@ export function Skills(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [tab, setTab] = useState<'installed' | 'library'>('installed');
+  const tabSeg = useSlidingIndicator<HTMLDivElement>(tab);
 
   useEffect(() => {
     void actions.refreshSkills();
@@ -525,7 +529,7 @@ export function Skills(): JSX.Element {
       </header>
 
       <div className="page__body">
-        <div className="segmented skills__tabs" role="radiogroup" aria-label="Show">
+        <div className="segmented skills__tabs" role="radiogroup" aria-label="Show" ref={tabSeg}>
           {(
             [
               ['installed', none ? 'Installed' : `Installed (${state.skills.length})`],
@@ -559,16 +563,17 @@ export function Skills(): JSX.Element {
                 {none ? 'Installed' : `Installed (${state.skills.length})`}
               </h2>
               {none ? (
-                <div className="empty empty--tight">
-                  <p className="empty__lead">No skills yet.</p>
-                  <p className="empty__note">
-                    Skills are how a bot learns a procedure you would otherwise explain every
-                    time. Paste one above, or add one that ships with the app.
-                  </p>
-                  <button type="button" className="btn btn--sm" onClick={() => setTab('library')}>
-                    Browse the library
-                  </button>
-                </div>
+                <EmptyState
+                  tight
+                  glyph={<Page />}
+                  title="No skills yet."
+                  note="Skills are how a bot learns a procedure you would otherwise explain every time. Paste one above, or add one that ships with the app."
+                  action={
+                    <button type="button" className="btn btn--sm" onClick={() => setTab('library')}>
+                      Browse the library
+                    </button>
+                  }
+                />
               ) : (
                 <>
                   <ul className="conn-list">

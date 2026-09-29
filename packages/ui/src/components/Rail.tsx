@@ -31,6 +31,7 @@ import { botReadiness, readinessLevel } from '@harness/core';
 import { ContextMenu, Confirm, type MenuItem } from './Menu.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
 import { DaemonWhy } from './DaemonWhy.js';
+import { Tooltip } from './Tooltip.js';
 import './rail.css';
 
 const PRESENCE_LABEL: Record<PresenceState, string> = {
@@ -112,7 +113,7 @@ function statusLine(state: AppState): { text: string; tone: string } | null {
  * A header is a fixed target, and `+` next to a heading is the affordance
  * every list in every tool this sits beside already uses.
  *
- * The label lives in `title` and `aria-label` rather than next to the glyph,
+ * The label lives in a Tooltip and `aria-label` rather than next to the glyph,
  * because "New bot" spelled out beside every heading is twice the words for
  * the same meaning -- but a bare `+` with no accessible name is a button a
  * screen reader announces as nothing at all.
@@ -129,9 +130,11 @@ function SectionHead({
   return (
     <div className="rail-section__head">
       <h2 className="rail-section__title">{title}</h2>
-      <button type="button" className="rail-section__add" onClick={onAdd} title={addLabel} aria-label={addLabel}>
-        <Plus size={14} />
-      </button>
+      <Tooltip tip={addLabel}>
+        <button type="button" className="rail-section__add" onClick={onAdd} aria-label={addLabel}>
+          <Plus size={14} />
+        </button>
+      </Tooltip>
     </div>
   );
 }
@@ -220,9 +223,9 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           width={24}
           height={24}
         />
-        <kbd className="rail-head__key" title="Command palette">
-          ⌘K
-        </kbd>
+        <Tooltip tip="Go to a bot, a channel or a view" side="bottom">
+          <kbd className="rail-head__key">⌘K</kbd>
+        </Tooltip>
       </header>
 
       {conn ? (

@@ -1,0 +1,55 @@
+/*
+ * The tooltip. The same furniture as a menu -- the raised surface and the pop
+ * shadow -- at the size of a hint, because it is one.
+ */
+
+/* The anchor wrapper takes no box of its own: the element it wraps keeps its
+   place in whatever grid or flex row it was already in. */
+.tip-anchor {
+  display: contents;
+}
+
+.tip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 200;
+  max-width: 280px;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font-size: var(--t-sm);
+  font-weight: var(--w-normal);
+  line-height: var(--lh-ui);
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+/* Measured and placed: now it may be seen, arriving from its anchor's side. */
+.tip[data-ready] {
+  visibility: visible;
+  animation: tip-in var(--dur-fast) var(--ease);
+}
+
+.tip[data-side='top'] {
+  --tip-from: translateY(3px);
+}
+
+.tip[data-side='bottom'] {
+  --tip-from: translateY(-3px);
+}
+
+.tip[data-side='right'] {
+  --tip-from: translateX(-3px);
+}
+
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    transform: var(--tip-from, none);
+  }
+}

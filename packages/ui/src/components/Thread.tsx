@@ -12,6 +12,7 @@ import { RunCard } from './RunCard.js';
 import { BotSigil } from './Sigil.js';
 import { BotIntro } from './Readiness.js';
 import { Bookmark, Branch, Hash, Page, Spark } from './Icon.js';
+import { SkeletonThread } from './Skeleton.js';
 import './thread.css';
 
 function SaveAsRoutine({ threadId, title }: { threadId: string; title: string }): JSX.Element {
@@ -321,9 +322,10 @@ export function ThreadView(): JSX.Element {
   }, [thread?.id]);
 
   if (!thread) {
+    if (state.threadLoading) return <SkeletonThread />;
     return (
       <div className="centre__empty">
-        <p>{state.threadLoading ? 'Opening…' : 'Pick a bot to start a conversation.'}</p>
+        <p>Pick a bot to start a conversation.</p>
       </div>
     );
   }

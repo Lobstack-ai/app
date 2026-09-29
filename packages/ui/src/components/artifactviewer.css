@@ -46,8 +46,32 @@
   }
 }
 
+/* The exit, shared with the changes panel: the entrance reversed, quicker. */
+.artv[data-state='closed'],
+.chg[data-state='closed'] {
+  pointer-events: none;
+}
+
+.artv[data-state='closed'] .artv__panel,
+.chg[data-state='closed'] .chg__panel {
+  animation: artv-out var(--dur-fast) var(--ease) forwards;
+}
+
+.artv[data-state='closed'] .artv__scrim,
+.chg[data-state='closed'] .chg__scrim {
+  animation: fade-out var(--dur-fast) var(--ease) forwards;
+}
+
+@keyframes artv-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.995);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .artv__panel {
+  .artv__panel,
+  .artv[data-state='closed'] .artv__panel {
     animation: none;
   }
 }

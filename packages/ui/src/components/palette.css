@@ -26,6 +26,23 @@
   }
 }
 
+.palette[data-state='closed'] {
+  animation: palette-out var(--dur-fast) var(--ease) forwards;
+  pointer-events: none;
+}
+
+.palette__scrim[data-state='closed'] {
+  animation: fade-out var(--dur-fast) var(--ease) forwards;
+  pointer-events: none;
+}
+
+@keyframes palette-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -4px);
+  }
+}
+
 .palette__field {
   display: flex;
   align-items: center;
@@ -119,6 +136,13 @@
     from {
       opacity: 0;
       transform: translateY(-6px);
+    }
+  }
+
+  @keyframes palette-out {
+    to {
+      opacity: 0;
+      transform: translateY(-4px);
     }
   }
 

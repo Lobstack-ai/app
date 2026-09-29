@@ -1,6 +1,62 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { More, Spinner } from './Icon.js';
+import { useExitThen, usePresence } from '../lib/presence.js';
 import './controls.css';
+
+/* ------------------------------------------------------------------ */
+/* Keyboard                                                            */
+/* ------------------------------------------------------------------ */
+
+const ITEM = '[role="menuitem"]:not([disabled])';
+
+/** Focus the first item in a menu, so it is usable without a mouse the moment it opens. */
+export function focusFirstItem(box: HTMLElement | null): void {
+  box?.querySelector<HTMLElement>(ITEM)?.focus();
+}
+
+/**
+ * One set of menu keys for every menu in the app.
+ *
+ * Arrow keys move and wrap, Home and End jump, Escape closes (and the caller
+ * returns focus to whatever opened it), and Tab closes too -- a menu is one
+ * stop in the tab order, not a trap. The workspace switcher, the row overflow
+ * and the right-click menu all used to have their own subset of these, which
+ * is how the switcher ended up with none of the arrows.
+ */
+export function onMenuKeyDown(
+  e: React.KeyboardEvent<HTMLElement>,
+  close: (reason: 'escape' | 'tab') => void,
+): void {
+  const all = [...e.currentTarget.querySelectorAll<HTMLElement>(ITEM)];
+  const i = all.indexOf(document.activeElement as HTMLElement);
+  const go = (n: number): void => {
+    e.preventDefault();
+    all[(n + all.length) % all.length]?.focus();
+  };
+  switch (e.key) {
+    case 'ArrowDown':
+      go(i + 1);
+      break;
+    case 'ArrowUp':
+      go(i < 0 ? all.length - 1 : i - 1);
+      break;
+    case 'Home':
+      go(0);
+      break;
+    case 'End':
+      go(all.length - 1);
+      break;
+    case 'Escape':
+      e.preventDefault();
+      e.stopPropagation();
+      close('escape');
+      break;
+    case 'Tab':
+      close('tab');
+      break;
+    default:
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /* Overflow menu                                                       */
@@ -29,6 +85,7 @@ export function OverflowMenu({
   label?: string;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
+  const presence = usePresence(open);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -43,22 +100,12 @@ export function OverflowMenu({
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
-    // Focus the first item so the menu is usable without a mouse the moment
-    // it opens.
-    box.current?.querySelector<HTMLButtonElement>('.menu__item')?.focus();
+    if (open) focusFirstItem(box.current);
   }, [open]);
 
-  const move = (from: HTMLElement, delta: number): void => {
-    const all = [...(box.current?.querySelectorAll<HTMLButtonElement>('.menu__item') ?? [])];
-    const i = all.indexOf(from as HTMLButtonElement);
-    const next = all[(i + delta + all.length) % all.length];
-    next?.focus();
-  };
-
-  const close = (): void => {
+  const close = (reason: 'escape' | 'tab'): void => {
     setOpen(false);
-    button.current?.focus();
+    if (reason === 'escape') button.current?.focus();
   };
 
   return (
@@ -81,25 +128,14 @@ export function OverflowMenu({
       >
         <More />
       </button>
-      {open ? (
+      {presence.mounted ? (
         <div
           className="menu__pop"
           id={id}
           role="menu"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              e.stopPropagation();
-              close();
-            }
-            if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              move(e.target as HTMLElement, 1);
-            }
-            if (e.key === 'ArrowUp') {
-              e.preventDefault();
-              move(e.target as HTMLElement, -1);
-            }
-          }}
+          data-state={presence.state}
+          onAnimationEnd={presence.onAnimationEnd}
+          onKeyDown={(e) => onMenuKeyDown(e, close)}
         >
           {items.map((item) => (
             <button
@@ -147,13 +183,17 @@ export function ContextMenu({
   onClose: () => void;
 }): JSX.Element {
   const box = useRef<HTMLDivElement>(null);
+  // Choosing an item closes at once -- the item's own effect is what should be
+  // seen next. Dismissing (a click away, Escape) plays the exit.
+  const exit = useExitThen(onClose);
+  const dismiss = exit.close;
 
   useEffect(() => {
     const onDown = (e: MouseEvent): void => {
-      if (!box.current?.contains(e.target as Node)) onClose();
+      if (!box.current?.contains(e.target as Node)) dismiss();
     };
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') dismiss();
     };
     // The right-click that opens this menu also fires a `contextmenu` event on
     // whatever is under the cursor; without a tick's delay the same gesture's
@@ -169,11 +209,9 @@ export function ContextMenu({
       globalThis.removeEventListener('contextmenu', onDown);
       globalThis.removeEventListener('keydown', onKey);
     };
-  }, [onClose]);
+  }, [dismiss]);
 
-  useEffect(() => {
-    box.current?.querySelector<HTMLButtonElement>('.menu__item')?.focus();
-  }, []);
+  useEffect(() => focusFirstItem(box.current), []);
 
   // Clamped so a right-click near the right or bottom edge of the window
   // still opens a menu the window can actually show.
@@ -186,6 +224,9 @@ export function ContextMenu({
       style={{ left: Math.max(8, left), top: Math.max(8, top) }}
       role="menu"
       ref={box}
+      data-state={exit.state}
+      onAnimationEnd={exit.onAnimationEnd}
+      onKeyDown={(e) => onMenuKeyDown(e, dismiss)}
     >
       {items.map((item) => (
         <button

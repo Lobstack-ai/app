@@ -83,6 +83,18 @@
   }
 }
 
+.menu__pop[data-state='closed'] {
+  animation: menu-out var(--dur-fast) var(--ease) forwards;
+  pointer-events: none;
+}
+
+@keyframes menu-out {
+  to {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
 .menu__item {
   display: flex;
   align-items: center;

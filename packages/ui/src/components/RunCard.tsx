@@ -6,6 +6,7 @@ import { formatDuration, formatTokens, prettyJson } from '../lib/format.js';
 import { ChevronDown, ChevronRight, Refresh } from './Icon.js';
 import './runcard.css';
 import { CommandOutput, shellResultOf } from './CommandOutput.js';
+import { Tooltip } from './Tooltip.js';
 
 /**
  * What a run is called, in words a person would use.
@@ -100,11 +101,9 @@ function StepRow({
 
   const line = (
     <>
-      <span
-        className={`step__kind step__kind--${step.kind}`}
-        title={KIND_LABEL[step.kind]}
-        aria-hidden="true"
-      />
+      <Tooltip tip={KIND_LABEL[step.kind]} side="right">
+        <span className={`step__kind step__kind--${step.kind}`} aria-hidden="true" />
+      </Tooltip>
       <span className="step__text">{step.summary}</span>
       {toolCall?.injection ? (
         <span className="step__flag" title={INJECTION_WARNING}>
@@ -248,7 +247,13 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
           <span className="run__caret" aria-hidden="true">
             {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           </span>
-          <span className="run__summary">{parts.join(' · ')}</span>
+          <span className="run__summary">
+            {/* The status word shimmers while the run is actually working. */}
+            <span className={run.status === 'running' ? 'shimmer run__status' : undefined}>
+              {parts[0]}
+            </span>
+            {parts.length > 1 ? ` · ${parts.slice(1).join(' · ')}` : null}
+          </span>
         </button>
         {live ? (
           <button
