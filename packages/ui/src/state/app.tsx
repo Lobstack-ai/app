@@ -248,7 +248,14 @@ export class Actions {
       if (was && was !== b.activeWorkspaceId) this.store.forgetWorkspaceContents();
       applyProduct(b.product);
       this.store.applyBootstrap(b);
-      await Promise.all([this.refreshApprovals(), this.refreshSpend(), this.refreshProvider()]);
+      await Promise.all([
+        this.refreshApprovals(),
+        this.refreshSpend(),
+        this.refreshProvider(),
+        // The bootstrap carries the repositories; a daemon from before it did
+        // does not, and a bound bot must not read as "removed" because of that.
+        this.store.getSnapshot().reposLoaded ? undefined : this.refreshRepos(),
+      ]);
 
       // A sign-in that was waiting when the connection dropped, and that the
       // daemon no longer has (it finished, or the daemon restarted): its

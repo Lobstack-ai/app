@@ -137,6 +137,17 @@ describe('botReadiness', () => {
     expect(byKey(botReadiness(input({ bot: bot({ repoId: 'repo_gone' }) })), 'repo')?.level).toBe('block');
   });
 
+  it('does not call a repository removed before the list has arrived', () => {
+    // The cold-start bug: a bound bot, and no list yet. Unknown, not gone.
+    const waiting = byKey(botReadiness(input({ bot: bot({ repoId: 'repo_1' }), repos: null })), 'repo')!;
+    expect(waiting.level).toBe('warn');
+    expect(waiting.detail).toBe('Still checking the repository.');
+    expect(waiting.fix).toBeNull();
+    // Once it has arrived, a repository really missing from it is removed.
+    const gone = byKey(botReadiness(input({ bot: bot({ repoId: 'repo_1' }), repos: [] })), 'repo')!;
+    expect(gone.detail).toBe('The repository this bot was given has been removed.');
+  });
+
   it('gives each bound connector its own line, by its last check', () => {
     const cons = [
       connector({ id: 'a', checkOutcome: 'reachable' }),

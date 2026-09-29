@@ -4673,4 +4673,22 @@ describe('repo.detectLocal', () => {
       rmSync(reposDir, { recursive: true, force: true });
     }
   }, 40_000);
+
+  /*
+   * A bound bot and its repository arrive together. Without this the window
+   * had a `repoId` and nothing to match it against until Connectors was
+   * opened, and every bound bot read "repository removed" on a cold start.
+   */
+  it('sends the repositories in the bootstrap, beside the bots bound to them', async () => {
+    const repo = h.store.repos.create({ name: `boot-${Date.now()}`, kind: 'local', remoteUrl: tmpdir() });
+    const bot = h.store.bots.findByName('Research')!;
+    h.store.bots.update(bot.id, { repoId: repo.id });
+
+    const boot = await h.call<{ bots: Array<{ id: Id; repoId: Id | null }>; repos: Array<{ id: Id }> }>(
+      'system.bootstrap',
+    );
+    expect(boot.bots.find((b) => b.id === bot.id)?.repoId).toBe(repo.id);
+    expect(boot.repos.map((r) => r.id)).toContain(repo.id);
+    expect(boot.repos).toEqual(h.store.repos.list());
+  });
 });

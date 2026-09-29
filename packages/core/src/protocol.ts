@@ -195,6 +195,21 @@ export interface Bootstrap {
   skills: Skill[];
   routines: Routine[];
   /**
+   * The workspace's repositories, with the bots that are bound to them.
+   *
+   * They used to arrive only from `repo.list`, which the window called when
+   * the Connectors screen or the repository panel opened. Until then a bot
+   * with a repository had a `repoId` and nothing to match it against, so on
+   * every cold start its chip read "Repository" and its readiness said the
+   * repository "has been removed". A binding and the thing it points at come
+   * in the same payload now, so there is no moment where one is on screen
+   * without the other.
+   *
+   * Optional on the wire so a window talking to an older daemon falls back to
+   * `repo.list` rather than treating every binding as gone.
+   */
+  repos?: Repo[];
+  /**
    * Scheduled times that passed while the app was closed, not yet run or
    * dismissed. Optional on the wire so a window talking to an older daemon
    * reads it as none rather than failing.

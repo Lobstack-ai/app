@@ -7,7 +7,7 @@ import {
   type ReadinessItem,
 } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
-import { presenceFor } from '../state/store.js';
+import { knownRepos, presenceFor } from '../state/store.js';
 import { fillComposer } from '../lib/composerFill.js';
 import { starterPrompts } from '../lib/starters.js';
 import { BotSigil } from './Sigil.js';
@@ -23,14 +23,14 @@ export function useBotReadiness(bot: Bot | undefined): ReadinessItem[] {
             bot,
             auth: state.auth,
             models: state.models,
-            repos: state.repos,
+            repos: knownRepos(state),
             connectors: state.connectors,
             presence: presenceFor(state, bot.id),
           })
         : [],
     // `presence` is read through the helper; the record is what changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bot, state.auth, state.models, state.repos, state.connectors, state.presence],
+    [bot, state.auth, state.models, state.repos, state.reposLoaded, state.connectors, state.presence],
   );
 }
 

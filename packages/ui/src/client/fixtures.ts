@@ -2012,6 +2012,7 @@ export class FixtureTransport implements Transport {
       connectors,
       skills,
       routines,
+      repos: [...repos],
       auth,
       models,
       engine: providerState.engine,

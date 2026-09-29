@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { readRailFoot, useActions, useAppState, writeRailFoot } from '../state/app.js';
 import {
   activeBotId,
+  knownRepos,
   presenceFor,
   realChannels,
   totalPending,
@@ -419,7 +420,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                     bot,
                     auth: state.auth,
                     models: state.models,
-                    repos: state.repos,
+                    repos: knownRepos(state),
                     connectors: state.connectors,
                     presence: p,
                   }),

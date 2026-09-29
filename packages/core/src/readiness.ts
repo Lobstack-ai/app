@@ -46,7 +46,13 @@ export interface ReadinessInput {
   bot: Bot;
   auth: AuthStatus | null;
   models: ModelDescriptor[];
-  repos: Repo[];
+  /**
+   * The workspace's repositories, or null while the client has not got the
+   * list yet. Null is not "none": a bound repository missing from a list that
+   * has not arrived is unknown, not removed, and saying "removed" there is how
+   * every bound bot looked broken for its first seconds after a cold start.
+   */
+  repos: Repo[] | null;
   connectors: Connector[];
   presence: BotPresence | undefined;
 }
@@ -97,8 +103,10 @@ export function botReadiness(input: ReadinessInput): ReadinessItem[] {
   }
 
   if (bot.repoId) {
-    const repo = repos.find((r) => r.id === bot.repoId);
-    if (!repo) {
+    const repo = repos?.find((r) => r.id === bot.repoId);
+    if (!repos) {
+      items.push(item('repo', 'warn', 'Repository', 'Still checking the repository.', null, null));
+    } else if (!repo) {
       items.push(
         item(
           'repo',

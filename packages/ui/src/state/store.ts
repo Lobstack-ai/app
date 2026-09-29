@@ -134,6 +134,12 @@ export interface AppState {
   /** The connector registry. Fetched once, when the connectors view opens. */
   catalog: ConnectorCatalogEntry[];
   repos: Repo[];
+  /**
+   * Whether `repos` is the daemon's list or only the empty one the store
+   * starts with. The two look identical, and a bound bot checked against the
+   * starting one reads as "repository removed". Read through `knownRepos`.
+   */
+  reposLoaded: boolean;
   skills: Skill[];
   routines: Routine[];
   /**
@@ -235,6 +241,7 @@ const EMPTY: AppState = {
   connectors: [],
   catalog: [],
   repos: [],
+  reposLoaded: false,
   skills: [],
   routines: [],
   triggers: [],
@@ -414,6 +421,9 @@ export class Store {
       connectors: b.connectors,
       skills: b.skills,
       routines: b.routines,
+      // An older daemon sends none: not loaded, and `boot` asks for them.
+      repos: Array.isArray(b.repos) ? b.repos : [],
+      reposLoaded: Array.isArray(b.repos),
       missedRoutines: b.missedRoutines ?? [],
       auth: b.auth,
       models: b.models,
@@ -598,7 +608,7 @@ export class Store {
   }
 
   setRepos(repos: Repo[]): void {
-    this.set({ repos });
+    this.set({ repos, reposLoaded: true });
   }
 
   setSkills(skills: Skill[]): void {
@@ -911,6 +921,17 @@ export class Store {
 /* ------------------------------------------------------------------ */
 /* Selectors                                                           */
 /* ------------------------------------------------------------------ */
+
+/**
+ * The repositories, or null while the list has not arrived.
+ *
+ * For any question where "not in the list" would mean "gone" -- readiness, a
+ * bound bot's chip -- so an empty list the store started with is never read
+ * as the daemon saying there are none.
+ */
+export function knownRepos(state: AppState): Repo[] | null {
+  return state.reposLoaded ? state.repos : null;
+}
 
 export function botById(state: AppState, id: Id | null | undefined): Bot | undefined {
   if (!id) return undefined;
