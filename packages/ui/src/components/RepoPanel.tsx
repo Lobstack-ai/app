@@ -668,15 +668,12 @@ export function RepoPanel({ botId, onClose }: { botId?: Id; onClose?: () => void
    * screen that says "add your first repository", which is a different claim
    * entirely.
    */
-  const [loading, setLoading] = useState(state.repos.length === 0);
+  const [loading, setLoading] = useState(!state.reposLoaded);
 
   /*
-   * Fetch on open, because nothing else does any more.
-   *
-   * `state.repos` used to be filled by visiting the Repositories screen or
-   * Connectors. The screen is gone, so on a fresh launch this list would have
-   * been empty while repositories existed -- the panel telling you to add your
-   * first one on top of three you already had.
+   * Fetch on open as well. The bootstrap carries the list, so this is a
+   * refresh -- a clone that finished while the window was elsewhere -- and
+   * `loading` is true only when the list has never arrived at all.
    */
   useEffect(() => {
     let live = true;

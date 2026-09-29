@@ -18,7 +18,8 @@
  *                                    connector the catalogue marks as moving money
  *   read | list | search          -> a read-only tool_start/tool_end pair
  *   use:<toolname>                -> invokes that local tool, with optional
- *                                    inline JSON arguments
+ *                                    inline JSON arguments; one that declares a
+ *                                    `kind` (shell, write, artifact) asks first
  *   (always)                      -> text_delta*, usage, message, idle
  *
  * A suspended approval is written to disk *before* the `permission` event is
@@ -51,6 +52,8 @@ import {
   type RuntimeSession,
   type StartSessionSpec,
 } from '@harness/core';
+
+import { detailForCall, intentionForCall, kindFor, targetForCall } from './wire.js';
 
 /* ------------------------------------------------------------------ */
 /* Options                                                             */
@@ -834,8 +837,52 @@ class MockSession implements RuntimeSession {
       tool: tool.name,
       args: call.args,
     });
+
+    /*
+     * A TOOL THAT SAYS WHAT KIND IT IS GOES THROUGH THE GATE, AS ON A REAL ENGINE.
+     *
+     * This engine used to call every local tool straight through, with no ask.
+     * That was a fair shortcut for the first tools -- `remember`, `handoff_to_bot`
+     * and the rest act on this workspace, and the tests that drive them would
+     * otherwise need a person at every hop. It was not fair for the tools that
+     * declare a `kind` (`shell`, `edit_file`, `write_file`, `post_file`): those
+     * are exactly the ones `applyApprovalPolicy` has rules for, so on this
+     * engine a scheduled run on "Never ask" ran commands, and no test here could
+     * show otherwise.
+     *
+     * So a tool with a `kind` is asked about exactly as the Gateway asks: its
+     * own kind, target, heading and body, and a call that cannot be shown does
+     * not run. Tools without one keep the old shortcut.
+     */
+    let shown: { detail: string } | undefined;
+    if (!tool.readOnly && tool.kind) {
+      const body = await detailForCall(tool, call.args, JSON.stringify(call.args, null, 2));
+      if (!body.ok) {
+        this.emit({ type: 'tool_end', toolCallId, ok: false, result: null, error: body.error });
+        return `The local tool ${tool.name} could not say what it would do: ${body.error}`;
+      }
+      const ask: PermissionAsk = {
+        requestId: newId('apr'),
+        kind: kindFor(tool),
+        intention: intentionForCall(tool, tool.name, call.args),
+        target: targetForCall(tool, tool.name, call.args),
+        detail: body.detail,
+        readOnly: false,
+        canRememberForSession: true,
+        server: null,
+        args: call.args,
+      };
+      const decision = await this.park(ask);
+      if (decision.decision !== 'approve_once' && decision.decision !== 'approve_for_session') {
+        const why = decision.decision === 'deny' ? (decision.feedback ?? 'You declined') : 'No one was available to approve it';
+        this.emit({ type: 'tool_end', toolCallId, ok: false, result: null, error: `Permission denied: ${why}` });
+        return `I did not run ${tool.name} -- ${why.toLowerCase()}.`;
+      }
+      shown = { detail: ask.detail };
+    }
+
     try {
-      const result = await tool.handler(call.args);
+      const result = await tool.handler(call.args, shown);
       this.emit({ type: 'tool_end', toolCallId, ok: true, result });
       return `I called the local tool ${tool.name}.`;
     } catch (err) {

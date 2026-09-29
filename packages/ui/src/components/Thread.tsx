@@ -356,10 +356,10 @@ export function ThreadView(): JSX.Element {
   const title = thread.title.trim();
   const boundRepo = bot?.repoId ? state.repos.find((r) => r.id === bot.repoId) : undefined;
   /*
-   * `bot.repoId` set but no matching row means the list has not been fetched
-   * yet, not that the binding is gone -- `state.repos` fills when the panel
-   * opens. The chip says "Repository" in that gap rather than inventing a
-   * state, and corrects itself the moment the list lands.
+   * The repositories arrive in the bootstrap, with the bots, so a bound bot's
+   * chip names its repository from the first frame. The only gap left is a
+   * window talking to an older daemon, which fetches the list at boot; the
+   * chip says "Repository" until then rather than inventing a state.
    */
   const repoChip = repoChipLabel(boundRepo);
   const runByMessage = new Map<string, Run>();

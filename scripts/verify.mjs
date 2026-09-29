@@ -15,6 +15,7 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -254,10 +255,87 @@ async function phase2() {
  * ended up as a hand-uploaded .exe.
  */
 async function stopAndWait(child, ms = 10_000) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
+  live.delete(child);
+  if (child.exitCode !== null || child.signalCode !== null) {
+    // The wrapper can be gone while what it started is not; the tree still goes.
+    killTree(child);
+    return;
+  }
   const exited = new Promise((resolve) => child.once('exit', resolve));
-  child.kill('SIGKILL');
+  killTree(child);
   await Promise.race([exited, new Promise((r) => setTimeout(r, ms))]);
+}
+
+/*
+ * EVERY DAEMON THIS SCRIPT STARTS DIES WITH IT.
+ *
+ * The daemon is started as `npx tsx src/main.ts`, which is three processes:
+ * npx's shell, tsx, and the node that actually listens. `child.kill()` reached
+ * only the first, so every run left the real daemon behind on the verify port,
+ * answering /healthz, holding /tmp/harness-verify open -- and the next run on
+ * that port was checking a daemon from the run before.
+ *
+ * So each daemon is started as the leader of its own process group, and
+ * stopping it signals the group: every process under it, whatever wraps what.
+ * Windows has no process groups; `taskkill /T` walks the tree instead.
+ *
+ * `live` is what is still running, so a failure (`process.exit(1)`), a crash
+ * or Ctrl-C takes the daemons down too. A group of its own is also what keeps
+ * a terminal's Ctrl-C from reaching the daemon directly, so the SIGINT handler
+ * below is what stops it then.
+ */
+const live = new Set();
+
+function spawnDaemon(command, args, opts) {
+  const child = spawn(command, args, { ...opts, detached: process.platform !== 'win32' });
+  // Listed until it is stopped, even if the wrapper exits first: the wrapper
+  // going does not mean the group did.
+  live.add(child);
+  return child;
+}
+
+function killTree(child) {
+  if (!child.pid) return;
+  try {
+    if (process.platform === 'win32') {
+      spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    } else {
+      process.kill(-child.pid, 'SIGKILL');
+    }
+  } catch {
+    /* already gone */
+  }
+}
+
+function killAll() {
+  for (const child of live) killTree(child);
+  live.clear();
+}
+
+process.on('exit', killAll);
+for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
+  process.on(signal, () => {
+    killAll();
+    process.exit(code);
+  });
+}
+
+/** Resolves once nothing accepts a connection on `port`, or after `ms`. */
+async function waitForPortFree(port, ms = 10_000) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    const open = await new Promise((resolve) => {
+      const s = createConnection({ host: '127.0.0.1', port });
+      s.once('connect', () => {
+        s.destroy();
+        resolve(true);
+      });
+      s.once('error', () => resolve(false));
+    });
+    if (!open) return true;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
 }
 
 /**
@@ -288,7 +366,7 @@ async function phase3() {
     run('pnpm', ['--filter', '@harness/ui', 'build'], { timeout: 240_000 });
   }
 
-  const daemon = spawn(
+  const daemon = spawnDaemon(
     'npx',
     ['tsx', 'src/main.ts', `--data-dir=${DATA}`, '--engine=mock', `--port=${PORT}`, `--ui-dir=${uiDist}`],
     { cwd: join(ROOT, 'packages/server'), stdio: 'ignore' },
@@ -397,6 +475,7 @@ async function phase3() {
     );
   } finally {
     await stopAndWait(daemon);
+    record('and the daemon is gone once verify is done with it', await waitForPortFree(PORT), `port ${PORT}`);
   }
 }
 
@@ -1209,7 +1288,7 @@ async function phasePackaged() {
   const data = join(away, 'data');
   const port = PORT + 3;
 
-  const daemon = spawn(
+  const daemon = spawnDaemon(
     join(staged, nodeRel),
     [join(staged, 'daemon.mjs'), `--data-dir=${data}`, '--engine=mock', `--port=${port}`],
     {
@@ -1237,6 +1316,7 @@ async function phasePackaged() {
     // Order matters: the process has to be gone before its mapped DLLs can be
     // unlinked, and the removal must not be able to fail the run.
     await stopAndWait(daemon);
+    record('and the packaged daemon is gone once verify is done with it', await waitForPortFree(port), `port ${port}`);
     removeQuietly(away);
   }
 }

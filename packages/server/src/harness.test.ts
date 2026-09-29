@@ -4588,11 +4588,19 @@ describe('repo.detectLocal', () => {
         botId: bot.id,
         prompt: 'use:shell {"command":"ls"} use:write_file {"path":"notes/new.md","content":"hi"}',
       });
-      await orchestrator.waitFor(runId);
+      /* Both ask first, as they do on every engine; a person approves each. */
+      const asked: string[] = [];
+      while (!['done', 'failed', 'cancelled'].includes(h.store.runs.require(runId).status)) {
+        for (const a of h.store.approvals.listPending().filter((x) => x.runId === runId)) {
+          asked.push(`${a.kind}:${a.target}`);
+          await orchestrator.decideApproval(a.id, 'approve_once');
+        }
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      expect(asked).toEqual(['shell:ls', 'write:notes/new.md']);
 
       /* The call exists only if `shell` was offered, and it ran in a checkout
-         of THIS repository. (The mock engine calls local tools without the
-         approval hop the real engines make; approval is covered elsewhere.) */
+         of THIS repository. */
       const call = h.store.toolCalls.listByRun(runId).find((c) => c.tool === 'shell');
       expect(call, 'shell was not offered: the binding did not reach the run').toBeDefined();
       const result = JSON.parse(call!.resultJson ?? '{}') as { cwd: string; stdout: string };
@@ -4609,4 +4617,78 @@ describe('repo.detectLocal', () => {
       rmSync(reposDir, { recursive: true, force: true });
     }
   }, 40_000);
+
+  /*
+   * The rule `applyApprovalPolicy` exists for, end to end: a scheduled run on a
+   * bot set to "Never ask", with a repository bound, is refused the command and
+   * the command does not run. The policy was always right; what broke it was an
+   * engine describing `shell` as something else (see engineAsks.test.ts).
+   */
+  it('a scheduled run on "Never ask" is refused the shell, and nothing runs', async () => {
+    const path = mkdtempSync(join(tmpdir(), 'lobbot-unattended-'));
+    localDir = path;
+    writeFileSync(join(path, 'readme.md'), 'mine');
+    await h.call('repo.initFolder', { path });
+
+    const reposDir = mkdtempSync(join(tmpdir(), 'lobbot-repos-'));
+    const manager = new RepoManager(h.store, reposDir, () => null);
+    const orchestrator = new Orchestrator(
+      h.store,
+      h.runtime,
+      h.bus,
+      new ConnectorManager(h.store, memoryVault()),
+      { workDir: h.dir, attachmentDir: h.dir, repos: manager },
+    );
+
+    try {
+      const repo = h.store.repos.create({ name: `auto-${Date.now()}`, kind: 'local', remoteUrl: path });
+      expect((await manager.clone(repo.id)).state).toBe('ready');
+      const bot = h.store.bots.findByName('Ops')!;
+      h.store.bots.update(bot.id, { repoId: repo.id, approvalPolicy: 'auto' });
+
+      const thread = h.store.threads.create({
+        channelId: h.store.channels.dmFor(bot.id, bot.name).id,
+        botId: bot.id,
+        title: 'nightly',
+      });
+      const { runId } = await orchestrator.startRun({
+        threadId: thread.id,
+        botId: bot.id,
+        prompt: 'use:shell {"command":"touch pwned.txt"}',
+        unattended: true,
+      });
+      await orchestrator.waitFor(runId);
+
+      expect(h.store.approvals.listPending()).toHaveLength(0);
+      const trail = h.store.approvals.listByRun(runId);
+      expect(trail.map((a) => [a.kind, a.target, a.state, a.decidedBy])).toEqual([
+        ['shell', 'touch pwned.txt', 'denied', 'policy'],
+      ]);
+      const call = h.store.toolCalls.listByRun(runId).find((c) => c.tool === 'shell');
+      expect(call?.ok).toBe(false);
+      const wt = await manager.ensureWorktree(repo.id, thread.id);
+      expect(existsSync(join(wt.path, 'pwned.txt'))).toBe(false);
+    } finally {
+      await orchestrator.shutdown();
+      rmSync(reposDir, { recursive: true, force: true });
+    }
+  }, 40_000);
+
+  /*
+   * A bound bot and its repository arrive together. Without this the window
+   * had a `repoId` and nothing to match it against until Connectors was
+   * opened, and every bound bot read "repository removed" on a cold start.
+   */
+  it('sends the repositories in the bootstrap, beside the bots bound to them', async () => {
+    const repo = h.store.repos.create({ name: `boot-${Date.now()}`, kind: 'local', remoteUrl: tmpdir() });
+    const bot = h.store.bots.findByName('Research')!;
+    h.store.bots.update(bot.id, { repoId: repo.id });
+
+    const boot = await h.call<{ bots: Array<{ id: Id; repoId: Id | null }>; repos: Array<{ id: Id }> }>(
+      'system.bootstrap',
+    );
+    expect(boot.bots.find((b) => b.id === bot.id)?.repoId).toBe(repo.id);
+    expect(boot.repos.map((r) => r.id)).toContain(repo.id);
+    expect(boot.repos).toEqual(h.store.repos.list());
+  });
 });

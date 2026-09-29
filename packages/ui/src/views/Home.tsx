@@ -10,7 +10,7 @@ import {
   type RunSummary,
 } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
-import { botById, presenceFor, type AppState } from '../state/store.js';
+import { botById, knownRepos, presenceFor, type AppState } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
 import { useReadinessFix } from '../components/Readiness.js';
@@ -92,7 +92,7 @@ function readinessOf(state: AppState, bot: Bot): ReadinessItem[] {
     bot,
     auth: state.auth,
     models: state.models,
-    repos: state.repos,
+    repos: knownRepos(state),
     connectors: state.connectors,
     presence: presenceFor(state, bot.id),
   });
@@ -318,7 +318,7 @@ function NeedsYou(): JSX.Element {
         .map((bot) => ({ bot, item: readinessOf(state, bot).find((i) => i.level === 'block') }))
         .filter((x): x is { bot: Bot; item: ReadinessItem } => x.item !== undefined),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.bots, state.auth, state.models, state.repos, state.connectors, state.presence],
+    [state.bots, state.auth, state.models, state.repos, state.reposLoaded, state.connectors, state.presence],
   );
   const paused = liveBots(state).filter((b) => presenceFor(state, b.id).budgetPaused);
   const missed = state.missedRoutines;

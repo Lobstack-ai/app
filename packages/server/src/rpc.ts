@@ -262,6 +262,7 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
     connectors: store.connectors.list(),
     skills: store.skills.list(),
     routines: store.routines.list(),
+    repos: store.repos.list(),
     missedRoutines: store.routineMisses.listOpen(),
     auth,
     models,
