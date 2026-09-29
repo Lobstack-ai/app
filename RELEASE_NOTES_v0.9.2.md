@@ -1,10 +1,11 @@
-Thirteen new connectors, most with a Sign in button. Twenty-two new skills and thirteen new bot templates. Connectors that can move money now ask every single time.
+Fourteen new connectors, most with a Sign in button. Twenty-two new skills and thirteen new bot templates. Connectors that can move money now ask every single time.
 
 ## New connectors
 
 **Sign in with one button** (you approve on the service's own page; there's no token to paste):
 - **AWS** — your AWS account, through AWS's own hosted server. Your IAM role needs AWS's MCP sign-in policy.
 - **Cal.com** — bookings, event types and availability.
+- **Calendly** — your scheduling links, event types and booked meetings. Calendly only sends sign-ins to a web address, so it comes back through a page on lobstack.ai that passes it straight to the app on your computer. That page keeps nothing.
 - **Perplexity** — web search and cited answers. Sign in, or paste an API key. Usage is billed to your Perplexity API account.
 - **Higgsfield** — image and video generation. Needs a Higgsfield plan.
 - **HeyGen** — AI video.
@@ -22,7 +23,7 @@ Thirteen new connectors, most with a Sign in button. Twenty-two new skills and t
 **With a bot token:**
 - **Telegram** and **Discord** — read recent messages and send one. Sending always waits for your yes, and Discord mentions never ping anyone.
 
-**Coming** (each waits on the company named): Calendly, Zoom, X, Meta Ads, Facebook Pages, Instagram, WhatsApp Business, eBay and Shopify. pen.dev is coming too; until then, use **Any MCP server (command)**.
+**Coming** (each waits on the company named): Zoom, X, Meta Ads, Facebook Pages, Instagram, WhatsApp Business, eBay and Shopify. pen.dev is coming too; until then, use **Any MCP server (command)**.
 
 ## Money connectors ask every time
 
@@ -54,6 +55,18 @@ New bot now offers **30 templates**, up from 17, in two new groups:
 - **Money in and out:** Revenue, Spend, Collections. Collections starts on **Ask about everything**.
 
 Also new: Customer voice, Bug fixer, Spec writer, Security review, Sparring partner and Fact check. Numbers, Librarian, Ops, Watchdog and Docs check now start with skills attached.
+
+## Fixes
+
+- **Bots using GitHub Copilot now ask before running commands or changing files.** Before, a Copilot bot's commands and file edits could go through without an approval card. They now ask exactly like every other bot, with the real command or change on the card.
+- **"Repository removed" no longer shows on startup** for a bot whose repository is fine. The app now loads your repositories together with your bots, and shows "Still checking the repository" for the moment in between.
+
+## Send report
+
+When something goes wrong (the app crashes, or a run fails) you now get a **Send report** button. Nothing is sent unless you press it.
+- You see the whole report first. Keys, tokens, email addresses and your home folder are removed before you see it.
+- **Send** posts it to Lobstack. **Copy instead** puts it on your clipboard so you can paste it into a GitHub issue. **Cancel** throws it away.
+- There's still no telemetry and no automatic crash reporting.
 
 ## Smaller things
 
