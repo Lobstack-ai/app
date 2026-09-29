@@ -178,7 +178,7 @@ this is about whether it can be trusted when it does.
 Fix: `toolCallId` on `PermissionAsk`, plumbed through the adapter, and a test
 with two concurrent calls.
 
-### 5. A log file, and crash reporting — **log done, crash reporting open**
+### 5. A log file, and crash reporting — **log done, opt-in reports done**
 
 **Was: 1 day.**
 
@@ -205,8 +205,23 @@ token, a JWT — so a Postgres password inside a connection string had nothing t
 match and would have been written in full. The vault now registers every value
 it stores or reads back and those are redacted literally as well.
 
-**Still open:** crash reporting. It needs an account and a DSN, which is your
-call to make, and wiring a vendor SDK before that decision would be guessing.
+**Done, without a vendor:** a **Send report** button, not a crash reporter.
+It appears on a failed run, a failing connector, a failed update, the
+"workspace did not start" screen, the window's error screen, a toast after the
+daemon crashed last time, and Settings › About & updates ("Send a report…").
+Every one opens the same review dialog, which shows the exact text that would
+be sent — version, system, engine name, what failed, the error and stack, the
+last 200 lines of the daemon log, an optional note and an optional reply-to
+address that starts empty — and sends only when **Send** is pressed. Copy and
+Cancel send nothing, and nothing is queued or retried. The daemon posts it to
+`reportUrl` in `product.config.json` (`https://www.lobstack.ai/api/reports`);
+it cleans every part with the vault's redactor plus `redactForReport` (emails,
+the home folder, credentials in URLs, key shapes), and refuses a payload rather
+than edit it if cleaning it again would change it. See
+`packages/server/src/report.ts` and `packages/core/src/report.ts`.
+
+Still not done: anything automatic, on purpose, and nothing from the Rust
+shell itself (its failures reach the dialog through the daemon's output).
 
 ### 6. Auto-update — **wired; needs a key and a host**
 

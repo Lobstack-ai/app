@@ -788,3 +788,9 @@
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--danger);
 }
+
+.rail-why__report {
+  display: inline-block;
+  margin-top: var(--s-2);
+  font-size: var(--t-sm);
+}

@@ -15,6 +15,7 @@
  */
 
 import type { TriggerCatalogInfo } from './triggers.js';
+import type { ReportBase, ReportContext, ReportPayload } from './report.js';
 import type {
   Approval,
   Artifact,
@@ -232,6 +233,15 @@ export interface Bootstrap {
      */
     problems: string[];
   };
+  /**
+   * The daemon's previous run ended in a crash, and this is what it said.
+   *
+   * Written to the log folder on the way down and read once at the next start,
+   * so the window can offer "Send report" about it. Nothing is sent by this:
+   * it is here so a person can choose to. Optional on the wire, so an older
+   * daemon reads as "no crash".
+   */
+  previousCrash?: { at: string; message: string; stack: string | null } | null;
 }
 
 /**
@@ -743,6 +753,22 @@ export interface MethodParams {
    * listed in the Console, where it can be revoked.
    */
   'provider.signOut': Record<string, never>;
+
+  /**
+   * "Send report", step one: gather and clean what the daemon knows (version,
+   * system, engine name, the log's last lines). Sends nothing. The window
+   * composes the payload from this with `composeReport` and shows it.
+   */
+  'report.prepare': ReportContext;
+  /**
+   * Step two, only from the Send button: post exactly this payload to the
+   * product's report address. The daemon refuses it rather than altering it
+   * if it fails `reportProblem` or would change under cleaning. Nothing is
+   * queued or retried.
+   */
+  'report.send': { payload: ReportPayload };
+  /** Forget the crash recorded from the last run, once it has been seen. */
+  'report.dismissCrash': Record<string, never>;
 }
 
 export interface MethodResults {
@@ -913,6 +939,12 @@ export interface MethodResults {
   'provider.signInCancel': { ok: true };
   'provider.signOut': ProviderResult;
   'spend.summary': SpendSummary;
+
+  /** `canSend` is false for a build with no report address: Copy still works. */
+  'report.prepare': { base: ReportBase; canSend: boolean };
+  /** The site's reference for the report, to quote back. */
+  'report.send': { id: string };
+  'report.dismissCrash': { ok: true };
 }
 
 export type MethodName = keyof MethodParams;

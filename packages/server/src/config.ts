@@ -29,6 +29,12 @@ export interface ProductConfig {
   /** The OAuth relay's origin, or null for a build with no one-click sign-in. */
   oauthRelay: string | null;
   /**
+   * Where "Send report" posts, or null for a build that can only copy one.
+   * https only. Nothing is ever sent here except from the report dialog's
+   * Send button; see report.ts.
+   */
+  reportUrl: string | null;
+  /**
    * The name the Gateway is told in `x-lobstack-client`, before the `/version`.
    * Unset, it is the display name as a slug. Lobstack sets it because its
    * display name is also the company's: a bare `lobstack/0.8.0` would read as
@@ -83,6 +89,10 @@ export function loadProduct(): ProductConfig {
         oauthRelay:
           typeof raw.oauthRelay === 'string' && /^https:\/\/[^/\s]+$/.test(raw.oauthRelay.replace(/\/+$/, ''))
             ? raw.oauthRelay.replace(/\/+$/, '')
+            : null,
+        reportUrl:
+          typeof raw.reportUrl === 'string' && /^https:\/\/[^\s/]+\/\S+$/.test(raw.reportUrl.trim())
+            ? raw.reportUrl.trim()
             : null,
         gatewayClient:
           typeof raw.gatewayClient === 'string' && raw.gatewayClient.trim() ? raw.gatewayClient.trim() : undefined,

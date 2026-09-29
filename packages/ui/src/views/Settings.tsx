@@ -5,6 +5,7 @@ import type { SettingsTab } from '../state/store.js';
 import { Check, Refresh, Spinner } from '../components/Icon.js';
 import { ProviderPanel } from '../components/ProviderPanel.js';
 import { Collapsible } from '../components/Collapsible.js';
+import { updateReport } from '../components/ReportDialog.js';
 import { imageToLogo } from '../lib/avatarImage.js';
 import {
   codeSigning,
@@ -318,6 +319,7 @@ function UpdateSection(): JSX.Element | null {
   // `null` is "still asking". Rendering "no channel" for a frame and then
   // replacing it with a working button reads as a bug, so it waits.
   const state0 = useAppState();
+  const actions = useActions();
   const [channel, setChannel] = useState<UpdateChannel | null>(null);
   const [state, setState] = useState<UpdateState>({ kind: 'idle' });
 
@@ -388,7 +390,10 @@ function UpdateSection(): JSX.Element | null {
             : state.phase === 'downloading'
               ? 'Could not download the update: '
               : 'Could not check for updates: '}
-          {state.message}
+          {state.message}{' '}
+          <button type="button" className="linkish" onClick={() => actions.store.openReport(updateReport(state))}>
+            Send report
+          </button>
         </p>
       ) : null}
     </section>
@@ -776,6 +781,8 @@ function DataSection(): JSX.Element {
 
 function AboutTab(): JSX.Element {
   const state = useAppState();
+  const actions = useActions();
+  const crash = state.previousCrash;
   return (
     <>
       <section className="sect">
@@ -785,6 +792,40 @@ function AboutTab(): JSX.Element {
           <dt>Workspace</dt>
           <dd>{state.workspace?.name ?? '—'}</dd>
         </dl>
+      </section>
+      {/*
+        * Opt-in, and said as such. The button opens the review dialog; the
+        * dialog shows the exact text and sends only on its own Send.
+        */}
+      <section className="sect">
+        <h3 className="sect__title">Something went wrong?</h3>
+        <p className="hint hint--strong">
+          Lobstack sends nothing about you or your work on its own. If something broke, you can send
+          a report: you see exactly what it contains first, and nothing goes until you press Send.
+        </p>
+        {crash ? (
+          <p className="hint hint--strong">
+            Lobstack stopped unexpectedly on {new Date(crash.at).toLocaleString()} and started again.{' '}
+            <button type="button" className="linkish" onClick={() => actions.openCrashReport()}>
+              Report it
+            </button>{' '}
+            ·{' '}
+            <button type="button" className="linkish" onClick={() => void actions.dismissCrash()}>
+              Dismiss
+            </button>
+          </p>
+        ) : null}
+        <div className="gate__actions">
+          <button
+            type="button"
+            className="btn"
+            onClick={() =>
+              actions.store.openReport({ kind: 'other', what: 'A problem reported from Settings', message: '' })
+            }
+          >
+            Send a report…
+          </button>
+        </div>
       </section>
       {isDesktopShell() ? (
         <UpdateSection />

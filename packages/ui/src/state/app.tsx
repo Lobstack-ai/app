@@ -15,6 +15,9 @@ import type {
   MethodParams,
   MethodResults,
   ProviderResult,
+  ReportBase,
+  ReportContext,
+  ReportPayload,
   Repo,
   Routine,
   Skill,
@@ -211,6 +214,81 @@ export class Actions {
     this.store.toast('error', message);
   }
 
+  /* ---------------------------- send report ---------------------------- */
+
+  /** Which crash this window has already offered, so a reconnect does not ask twice. */
+  #crashOffered: string | null = null;
+
+  /**
+   * Last run crashed: say so once, with the button. Offering is all this does;
+   * the toast's button opens the dialog, and the dialog's Send is the only
+   * thing that sends.
+   */
+  #offerCrashReport(b: Bootstrap): void {
+    const crash = b.previousCrash;
+    if (!crash || this.#crashOffered === crash.at) return;
+    this.#crashOffered = crash.at;
+    this.store.toast('warn', 'Lobstack stopped unexpectedly last time, and started again.', {
+      label: 'Send report',
+      run: () => this.openCrashReport(),
+    });
+  }
+
+  openCrashReport(): void {
+    const crash = this.store.getSnapshot().previousCrash;
+    this.store.openReport({
+      kind: 'daemon',
+      what: 'Lobstack stopped unexpectedly',
+      message: crash?.message ?? '',
+      stack: crash?.stack ?? null,
+    });
+  }
+
+  /**
+   * Gather what the daemon knows, cleaned. Sends nothing.
+   *
+   * `null` when the daemon cannot answer -- it is the thing that failed, or it
+   * is older than this feature -- and the dialog builds what it can locally
+   * and offers Copy.
+   */
+  async prepareReport(context: ReportContext): Promise<{ base: ReportBase; canSend: boolean } | null> {
+    if (this.transport.status() !== 'open') return null;
+    try {
+      return await this.transport.request('report.prepare', context);
+    } catch {
+      return null;
+    }
+  }
+
+  /** The one call that sends. Only the dialog's Send button reaches it. */
+  async sendReport(payload: ReportPayload): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
+    /*
+     * Not while reconnecting. The connection holds requests through a short
+     * restart and sends them when the socket is back, which is right for an
+     * approval and wrong here: a report goes when the person presses Send, or
+     * not at all. Nothing about it is kept for later.
+     */
+    if (this.transport.status() !== 'open') {
+      return { ok: false, message: 'The background service is not reachable right now, so nothing was sent.' };
+    }
+    try {
+      const { id } = await this.transport.request('report.send', { payload });
+      if (payload.kind === 'daemon') this.store.clearPreviousCrash();
+      return { ok: true, id };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async dismissCrash(): Promise<void> {
+    this.store.clearPreviousCrash();
+    try {
+      await this.transport.request('report.dismissCrash', {});
+    } catch {
+      // Forgotten here either way; the daemon forgets it at its next start.
+    }
+  }
+
   async boot(): Promise<void> {
     try {
       const was = this.store.getSnapshot().activeWorkspaceId;
@@ -248,6 +326,7 @@ export class Actions {
       if (was && was !== b.activeWorkspaceId) this.store.forgetWorkspaceContents();
       applyProduct(b.product);
       this.store.applyBootstrap(b);
+      this.#offerCrashReport(b);
       await Promise.all([this.refreshApprovals(), this.refreshSpend(), this.refreshProvider()]);
 
       // A sign-in that was waiting when the connection dropped, and that the

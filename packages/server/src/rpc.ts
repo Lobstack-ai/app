@@ -38,6 +38,8 @@ import {
   type EventPayloads,
   type OAuthProvider,
   type RelayToken,
+  REPORT_KINDS,
+  type ReportPayload,
 } from '@harness/core';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -68,6 +70,14 @@ import { assertValidCron, distilRoutine, grantedToolNames, nextRunAt, type Sched
 import { mintTriggerSecret } from './events.js';
 import { distilSkill, MAX_SKILL_CHARS } from './skills-distill.js';
 import { rememberSecretForRedaction, type SecretVault } from './vault.js';
+import {
+  ReportSendError,
+  getPreviousCrash,
+  prepareReport,
+  reportUrl,
+  sendReport,
+  setPreviousCrash,
+} from './report.js';
 import { log } from './logger.js';
 import { createRuntime } from '@harness/runtime';
 import {
@@ -163,6 +173,8 @@ export interface RpcDeps {
    * why no handler below had to learn that there is more than one.
    */
   workspaces?: WorkspaceManager;
+  /** How `report.send` reaches the network. Injected by tests; otherwise the global fetch. */
+  reportFetch?: typeof fetch;
 }
 
 function requireWorkspaces(deps: RpcDeps): WorkspaceManager {
@@ -266,6 +278,7 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
     auth,
     models,
     engine: runtime.engine,
+    previousCrash: getPreviousCrash(),
     storage: {
       dataDir: config.dataDir,
       // The ACTIVE workspace's database, not the pre-workspaces path in the
@@ -2106,6 +2119,51 @@ export const handlers: HandlerMap = {
     }));
     const models = await deps.runtime.models().catch(() => []);
     return { provider: providerView(deps), auth, models };
+  },
+
+  /* ---------------- send report ---------------- */
+
+  /*
+   * Two calls, and only the second reaches the network. See report.ts for why
+   * the daemon is the one that sends, and why it refuses rather than edits.
+   */
+  'report.prepare': (p, deps) => {
+    if (!p || !REPORT_KINDS.includes(p.kind)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A report needs to say what kind of failure it is about.');
+    }
+    const crash = p.kind === 'daemon' ? getPreviousCrash() : null;
+    const base = prepareReport(
+      {
+        kind: p.kind,
+        what: typeof p.what === 'string' ? p.what : '',
+        message: typeof p.message === 'string' && p.message ? p.message : (crash?.message ?? ''),
+        stack: typeof p.stack === 'string' && p.stack ? p.stack : (crash?.stack ?? null),
+      },
+      { daemonVersion: deps.daemonVersion, engine: deps.runtime.engine, logFile: log().file },
+    );
+    return { base, canSend: reportUrl(deps.config.product.reportUrl) !== null };
+  },
+
+  'report.send': async (p, deps) => {
+    try {
+      const sent = await sendReport(p?.payload as ReportPayload, {
+        url: reportUrl(deps.config.product.reportUrl),
+        daemonVersion: deps.daemonVersion,
+        ...(deps.reportFetch ? { fetch: deps.reportFetch } : {}),
+      });
+      // Sent about last time's crash: there is nothing left to offer.
+      if (p.payload.kind === 'daemon') setPreviousCrash(null);
+      log().info('report', 'sent', { kind: p.payload.kind, id: sent.id });
+      return sent;
+    } catch (err) {
+      if (err instanceof ReportSendError) throw new ProtocolError(ErrorCodes.BAD_REQUEST, err.message);
+      throw err;
+    }
+  },
+
+  'report.dismissCrash': () => {
+    setPreviousCrash(null);
+    return { ok: true };
   },
 };
 

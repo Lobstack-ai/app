@@ -539,7 +539,8 @@ writes into its own memory.
 Prompts and whatever a tool reads go to whichever engine you chose, because that
 is what running a model means. Connector traffic goes to that connector's
 service, and the app checks lobstack.ai for updates. Beyond that: no telemetry,
-no analytics, no crash reporting.
+no analytics, no crash reporting. A crash or failure report goes only when you
+press Send report, and you see it first.
 
 ---
 

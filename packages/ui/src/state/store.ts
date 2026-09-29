@@ -13,6 +13,7 @@ import type {
   Id,
   Message,
   ProviderView,
+  ReportContext,
   Routine,
   Trigger,
   TriggerCatalogInfo,
@@ -208,6 +209,13 @@ export interface AppState {
   recentDecisions: Approval[];
   spend: SpendSummary | null;
   toasts: Toast[];
+  /**
+   * The "Send report" dialog, when it is open, and what it is about. Opening it
+   * sends nothing; only its Send button does. See ReportDialog.
+   */
+  report: ReportContext | null;
+  /** The daemon's last run crashed, and has not been reported or dismissed. */
+  previousCrash: NonNullable<Bootstrap['previousCrash']> | null;
 }
 
 /**
@@ -261,6 +269,8 @@ const EMPTY: AppState = {
   recentDecisions: [],
   spend: null,
   toasts: [],
+  report: null,
+  previousCrash: null,
 };
 
 const TOAST_MS = 6000;
@@ -420,7 +430,20 @@ export class Store {
       engine: b.engine,
       daemonVersion: b.daemonVersion ?? null,
       storage: b.storage,
+      previousCrash: b.previousCrash ?? null,
     });
+  }
+
+  openReport(context: ReportContext): void {
+    this.set({ report: context });
+  }
+
+  closeReport(): void {
+    this.set({ report: null });
+  }
+
+  clearPreviousCrash(): void {
+    this.set({ previousCrash: null });
   }
 
   /**

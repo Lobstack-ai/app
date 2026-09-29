@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { createRuntime } from '@harness/runtime';
 import { loadConfig, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
+import { recordCrash, setPreviousCrash, takeCrash } from './report.js';
 import { createHttpServer } from './httpServer.js';
 import { EventIngress } from './events.js';
 import { attachNotifier, buildNotifier } from './notify.js';
@@ -81,6 +82,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * lock: a log that says "dev" invites you to doubt whether the build under
    * investigation is the build you shipped.
    */
+  // Last run's crash, if it had one, read once and held for the windows that
+  // connect to this run. See report.ts.
+  setPreviousCrash(takeCrash(log().dir));
+
   log().info('daemon', 'starting', {
     version: DAEMON_VERSION,
     node: process.version,
@@ -486,6 +491,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    */
   process.on('uncaughtException', (err) => {
     log().error('daemon', 'uncaught exception', { err });
+    // So the next start can OFFER to report it. Nothing is sent from here.
+    recordCrash(log().dir, err);
     // Non-zero, deliberately. A Node process that has thrown past every handler
     // is not one to keep serving from, but the shell must be able to say so
     // rather than reporting a clean stop -- the log tail it shows is only

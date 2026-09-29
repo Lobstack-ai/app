@@ -969,6 +969,27 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
           </button>
           <span className="hint hint--inline">{reading.tested}</span>
         </div>
+        {/* Only when it is failing: a connector that works has nothing to report.
+            The kind and the error go; its settings and its secrets do not. */}
+        {reading.tone === 'bad' && !testing ? (
+          <p className="hint">
+            If this looks like a problem with Lobstack rather than with the service,{' '}
+            <button
+              type="button"
+              className="linkish"
+              onClick={() =>
+                actions.store.openReport({
+                  kind: 'connector',
+                  what: `The ${entry?.label ?? connector.kind} connector is not working`,
+                  message: `${reading.headline}: ${reading.detail}`,
+                })
+              }
+            >
+              send a report
+            </button>
+            .
+          </p>
+        ) : null}
       </Section>
 
       <Section title="What it gives a bot">
