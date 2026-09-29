@@ -148,7 +148,25 @@ describe('a template’s starter skills', () => {
        bot that has no use for it is billed on every turn of every run. */
     expect(botTemplate('research')?.skillSlugs).toEqual(['research-brief']);
     expect(botTemplate('meeting-notes')?.skillSlugs).toEqual(['meeting-notes-to-actions']);
-    expect(botTemplate('watchdog')?.skillSlugs).toEqual([]);
+    expect(botTemplate('chaser')?.skillSlugs).toEqual([]);
+  });
+
+  it('gives the templates that used to start empty the skill written for them', () => {
+    /* Numbers, Librarian, Ops, Watchdog and Docs check shipped with no skill
+       because none fitted. The second library set was written to fill them, so
+       each now starts with its own method. */
+    expect(botTemplate('analyst')?.skillSlugs).toEqual(['data-question']);
+    expect(botTemplate('librarian')?.skillSlugs).toEqual(['document-digest']);
+    expect(botTemplate('ops')?.skillSlugs).toEqual(['scheduled-check', 'runbook']);
+    expect(botTemplate('watchdog')?.skillSlugs).toEqual(['page-change-report']);
+    expect(botTemplate('docs-drift')?.skillSlugs).toEqual(['docs-drift-report']);
+  });
+
+  it('gives the customer and money jobs the skills for those shelves', () => {
+    expect(botTemplate('prospecting')?.skillSlugs).toContain('cold-outreach-draft');
+    expect(botTemplate('seo')?.skillSlugs).toContain('seo-page-audit');
+    expect(botTemplate('revenue')?.skillSlugs).toContain('revenue-snapshot');
+    expect(botTemplate('collections')?.skillSlugs).toContain('invoice-follow-up');
   });
 
   it('does not bind so many that a bot starts out expensive', () => {
@@ -177,5 +195,12 @@ describe('every template, including the ones added later', () => {
     /* A bot that never asks is a decision a person makes about a bot they
        already trust. A template has not earned it on anybody's behalf. */
     for (const t of BOT_TEMPLATES) expect(t.approvalPolicy, t.id).not.toBe('auto');
+  });
+
+  it('asks about everything on the job that touches money and customers', () => {
+    /* Collections reads what customers owe and drafts what they are sent. A
+       reminder for an invoice that was already paid costs more than the invoice,
+       so nothing it does -- reads included -- goes ahead without a person. */
+    expect(botTemplate('collections')?.approvalPolicy).toBe('ask_always');
   });
 });
