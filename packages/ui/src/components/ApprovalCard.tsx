@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Approval, ApprovalKind, CallNovelty } from '@harness/core';
+import { approveRefusal, type Approval, type ApprovalKind, type CallNovelty } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
@@ -199,6 +199,13 @@ export function ApprovalCard({
   const bot = botById(state, approval.botId);
   const structured = structuredDetail(approval);
   const canRemember = structured?.canRememberForSession !== false;
+  /*
+   * On a server several people use, only the person who started the run can
+   * approve it (the daemon refuses anyone else; this only says so first).
+   * `shared` is false on a single-user install, so none of this shows there.
+   */
+  const shared = state.access?.shared === true;
+  const refusal = shared && state.access ? approveRefusal(approval.startedBy ?? null, state.access.you) : null;
 
   const decide = (
     decision: 'approve_once' | 'approve_for_session' | 'deny',
@@ -214,7 +221,10 @@ export function ApprovalCard({
       approval.state === 'granted' ? 'Approved' : approval.state === 'denied' ? 'Denied' : 'Expired';
     return (
       <p className={`apr--resolved apr--${approval.state}`}>
-        <span className="apr__verb">{verb}</span>
+        <span className="apr__verb">
+          {verb}
+          {shared && approval.decidedByName ? ` by ${approval.decidedByName}` : ''}
+        </span>
         <span className="apr__resolved-text">{approval.intention}</span>
         {approval.rememberRule ? (
           <span className="apr__remembered" title={approval.rememberRule}>
@@ -246,6 +256,7 @@ export function ApprovalCard({
 
       <p className="apr__meta">
         <span>{KIND_ASK[approval.kind]}</span>
+        {shared && approval.startedBy ? <span>Started by {approval.startedBy}</span> : null}
         {structured?.server ? <span>{structured.server}</span> : null}
         <span>{formatRelative(approval.createdAt)}</span>
         {structured?.readOnly ? <span className="chip chip--ok">read-only</span> : null}
@@ -293,11 +304,13 @@ export function ApprovalCard({
           </button>
         </div>
       ) : (
+        <>
+        {refusal ? <p className="apr__notice">{refusal}</p> : null}
         <div className="apr__actions">
           <button
             type="button"
             className="btn btn--primary btn--tall"
-            disabled={deciding}
+            disabled={deciding || refusal !== null}
             onClick={() => decide('approve_once')}
           >
             {deciding ? <Spinner /> : <Check />}
@@ -307,7 +320,7 @@ export function ApprovalCard({
             <button
               type="button"
               className="btn btn--tall"
-              disabled={deciding}
+              disabled={deciding || refusal !== null}
               onClick={() => decide('approve_for_session')}
               title="Auto-approve calls of this shape for the rest of this session"
             >
@@ -326,6 +339,7 @@ export function ApprovalCard({
             Deny
           </button>
         </div>
+        </>
       )}
     </section>
   );

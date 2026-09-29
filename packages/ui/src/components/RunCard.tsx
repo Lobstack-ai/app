@@ -231,6 +231,9 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
   if (elapsed > 0) parts.push(formatDuration(elapsed));
   if (run.costUsd > 0) parts.push(formatUsd(run.costUsd));
   if (run.routineId) parts.push('routine');
+  // Who started it, on a server several people use -- and so who can approve
+  // what it asks for. Never on a single-user install, where it is always you.
+  if (state.access?.shared && run.startedBy) parts.push(`Started by ${run.startedBy}`);
   // Said on the collapsed line, not only inside the trace: the point is that
   // somebody notices before approving what the bot asks for next.
   const flagged = (detail?.toolCalls ?? []).filter((t) => t.injection).length;

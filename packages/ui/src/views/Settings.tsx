@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { MAX_MEMORY_BUDGET_CHARS, MIN_MEMORY_BUDGET_CHARS, formatUsd } from '@harness/core';
+import {
+  MAX_MEMORY_BUDGET_CHARS,
+  MIN_MEMORY_BUDGET_CHARS,
+  formatUsd,
+  personNameProblem,
+  type PersonView,
+} from '@harness/core';
 import { applyTheme, readTheme, useActions, useAppState, type ThemeChoice } from '../state/app.js';
 import type { SettingsTab } from '../state/store.js';
-import { Check, Refresh, Spinner } from '../components/Icon.js';
+import { Check, Plus, Refresh, Spinner } from '../components/Icon.js';
+import { Confirm } from '../components/Menu.js';
+import { copyText } from '../lib/clipboard.js';
+import { formatRelative } from '../lib/format.js';
 import { ProviderPanel } from '../components/ProviderPanel.js';
 import { Collapsible } from '../components/Collapsible.js';
 import { updateReport } from '../components/ReportDialog.js';
@@ -249,7 +258,8 @@ function RunsOnSection(): JSX.Element | null {
           <Collapsible label="Point it at another daemon" summary="to keep routines firing">
             <p className="hint">
               A daemon started with <code>--host</code> prints its address and token when it
-              launches. Both are checked here before anything is saved.
+              launches. If someone gave you access to theirs, use the token they sent you. Both are
+              checked here before anything is saved.
             </p>
             <label className="stack">
               <span className="label">Address</span>
@@ -297,6 +307,240 @@ function RunsOnSection(): JSX.Element | null {
           Saved. Close and reopen the app to connect{attached ? '' : ' to this machine'}.
         </p>
       ) : null}
+    </section>
+  );
+}
+
+/**
+ * People with access to a shared server.
+ *
+ * Shown on a daemon that is on a network, or that already has people, and
+ * nowhere else: on a laptop's own daemon there is nobody else to let in, and a
+ * single-user install should look exactly as it always has.
+ *
+ * THE TOKEN IS SHOWN ONCE. The daemon keeps only a hash, so this is the one
+ * moment it exists anywhere a person can read it. It sits in this component's
+ * state until Done, and is never written to the store, a toast or a log.
+ */
+export function PeopleSection({
+  initialList,
+  initialToken = null,
+}: {
+  /** For a test, which cannot wait for `people.list` to answer. */
+  initialList?: { owner: string; people: PersonView[] };
+  initialToken?: { name: string; token: string } | null;
+} = {}): JSX.Element | null {
+  const state = useAppState();
+  const actions = useActions();
+  const access = state.access;
+  const visible = Boolean(access) && (state.storage?.remote === true || access?.shared === true);
+  const isAdmin = access?.you.role === 'admin';
+
+  /* `undefined` is still asking; `null` is a daemon that keeps no list. */
+  const [list, setList] = useState<{ owner: string; people: PersonView[] } | null | undefined>(initialList);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState('');
+  const [admin, setAdmin] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [made, setMade] = useState<{ name: string; token: string } | null>(initialToken);
+  const [copied, setCopied] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+
+  const refresh = (): void => {
+    void actions.listPeople().then(setList);
+  };
+  useEffect(() => {
+    if (visible) refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
+
+  if (!visible || list === undefined || list === null || !access) return null;
+
+  const add = (): void => {
+    const problem = personNameProblem(name);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    void actions
+      .addPerson(name.trim(), admin ? 'admin' : 'member')
+      .then((result) => {
+        if (!result.ok) {
+          setError(result.message);
+          return;
+        }
+        setMade({ name: result.name, token: result.token });
+        setCopied(false);
+        setAdding(false);
+        setName('');
+        setAdmin(false);
+        refresh();
+      })
+      .finally(() => setBusy(false));
+  };
+
+  const remove = (who: string): void => {
+    setBusy(true);
+    void actions
+      .removePerson(who)
+      .then((ok) => {
+        if (ok) actions.store.toast('info', `${who} no longer has access.`);
+        setRemoving(null);
+        refresh();
+      })
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <section className="sect">
+      <h3 className="sect__title">People with access</h3>
+      <p className="hint">
+        Each person signs in with their own token, so the app shows who started a run and who
+        approved it. Only the person who started a run can approve what it asks for. Anyone here can
+        deny it or stop it.
+      </p>
+
+      <ul className="people">
+        <li className="people__row">
+          <span className="people__name">
+            {list.owner}
+            {access.you.name === list.owner ? <span className="people__you"> (you)</span> : null}
+          </span>
+          <span className="people__meta">Admin · the server&rsquo;s own token</span>
+        </li>
+        {list.people.map((p) =>
+          removing === p.name ? (
+            <li key={p.name} className="people__row people__row--confirming">
+              <Confirm
+                text={
+                  <>
+                    Remove <strong>{p.name}</strong>? Their token stops working and any window they
+                    have open closes.
+                  </>
+                }
+                confirmLabel="Remove"
+                working={busy}
+                onCancel={() => setRemoving(null)}
+                onConfirm={() => remove(p.name)}
+              />
+            </li>
+          ) : (
+            <li key={p.name} className="people__row">
+              <span className="people__name">
+                {p.name}
+                {p.name.toLowerCase() === access.you.name.toLowerCase() ? (
+                  <span className="people__you"> (you)</span>
+                ) : null}
+              </span>
+              <span className="people__meta">
+                {p.role === 'admin' ? 'Admin' : 'Member'} ·{' '}
+                {p.lastUsedAt ? `last used ${formatRelative(p.lastUsedAt)}` : 'not used yet'}
+              </span>
+              {isAdmin ? (
+                <button
+                  type="button"
+                  className="btn btn--sm btn--quiet people__remove"
+                  disabled={busy}
+                  onClick={() => setRemoving(p.name)}
+                >
+                  Remove
+                </button>
+              ) : null}
+            </li>
+          ),
+        )}
+      </ul>
+
+      {list.people.length === 0 ? (
+        <p className="hint">Nobody else has access yet.</p>
+      ) : null}
+
+      {made ? (
+        <div className="people__token" role="status">
+          <p className="hint hint--strong">{made.name}&rsquo;s token</p>
+          <div className="people__token-row">
+            <code className="people__token-value">{made.token}</code>
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={() => void copyText(made.token).then(setCopied)}
+            >
+              {copied ? <Check size={12} /> : null}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+          <p className="hint">
+            This is the only time it is shown. Send it to {made.name} privately. They paste it, with
+            this server&rsquo;s address, into Settings › Where it runs.
+          </p>
+          <div className="gate__actions">
+            <button type="button" className="btn" onClick={() => setMade(null)}>
+              Done
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {isAdmin && !made ? (
+        adding ? (
+          <div className="people__add">
+            <label className="stack">
+              <span className="label">Name</span>
+              <input
+                className="field field--short"
+                value={name}
+                placeholder="Maaz"
+                maxLength={32}
+                autoFocus
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => setName(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') add();
+                  if (e.key === 'Escape') setAdding(false);
+                }}
+              />
+            </label>
+            <label className="people__check">
+              <input type="checkbox" checked={admin} onChange={(e) => setAdmin(e.target.checked)} />
+              <span>Can add and remove people</span>
+            </label>
+            <div className="gate__actions">
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={busy || !name.trim()}
+                onClick={add}
+              >
+                {busy ? <Spinner /> : null}
+                Make a token
+              </button>
+              <button type="button" className="btn btn--quiet" onClick={() => setAdding(false)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="gate__actions">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setAdding(true);
+                setError(null);
+              }}
+            >
+              <Plus />
+              Add a person
+            </button>
+          </div>
+        )
+      ) : null}
+
+      {error ? <p className="hint err">{error}</p> : null}
     </section>
   );
 }
@@ -458,6 +702,7 @@ export function Settings(): JSX.Element {
             {tab === 'runs' ? (
               <>
                 <RunsOnSection />
+                <PeopleSection />
                 <DataSection />
               </>
             ) : null}

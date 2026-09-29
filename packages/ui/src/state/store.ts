@@ -1,4 +1,5 @@
 import type {
+  AccessView,
   Artifact,
   Attachment,
   Approval,
@@ -188,6 +189,13 @@ export interface AppState {
   engineSignIn: SignInPhase;
   /** Where the daemon keeps the workspace, and whether it is on a network. */
   storage: Bootstrap['storage'] | null;
+  /**
+   * Who this window is, and whether other people use this daemon. Null for an
+   * older daemon, which has one user. Attribution ("Started by Maaz") and the
+   * "only Maaz can approve this" rule show only while `shared` is true, so a
+   * single-user install looks exactly as it always has.
+   */
+  access: AccessView | null;
 
   view: View;
   drawer: Drawer;
@@ -262,6 +270,7 @@ const EMPTY: AppState = {
   provider: null,
   engineSignIn: IDLE,
   storage: null,
+  access: null,
   view: { kind: 'home' },
   drawer: null,
   paletteOpen: false,
@@ -441,7 +450,14 @@ export class Store {
       daemonVersion: b.daemonVersion ?? null,
       storage: b.storage,
       previousCrash: b.previousCrash ?? null,
+      access: b.access ?? null,
     });
+  }
+
+  /** Somebody was added or removed here: whether the server is shared may have changed. */
+  setShared(shared: boolean): void {
+    const access = this.getSnapshot().access;
+    if (access && access.shared !== shared) this.set({ access: { ...access, shared } });
   }
 
   openReport(context: ReportContext): void {

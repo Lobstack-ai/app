@@ -280,6 +280,43 @@ export class Actions {
     }
   }
 
+  /* ---------------- people with access ---------------- */
+
+  /** Null when the daemon keeps no list of people (an older one). */
+  async listPeople(): Promise<MethodResults['people.list'] | null> {
+    try {
+      return await this.transport.request('people.list', {});
+    } catch {
+      return null;
+    }
+  }
+
+  /** The token comes back here once. The caller shows it and then forgets it. */
+  async addPerson(
+    name: string,
+    role: 'admin' | 'member',
+  ): Promise<{ ok: true; token: string; name: string } | { ok: false; message: string }> {
+    try {
+      const added = await this.transport.request('people.add', { name, role });
+      this.store.setShared(true);
+      return { ok: true, token: added.token, name: added.person.name };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async removePerson(name: string): Promise<boolean> {
+    try {
+      await this.transport.request('people.remove', { name });
+      const left = await this.listPeople();
+      if (left) this.store.setShared(left.people.length > 0);
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
   async dismissCrash(): Promise<void> {
     this.store.clearPreviousCrash();
     try {
