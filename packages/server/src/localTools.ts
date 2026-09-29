@@ -365,7 +365,18 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         required: ['title', 'markdown'],
       },
       handler: async (args) => {
-        const a = (args ?? {}) as { title?: unknown; markdown?: unknown; formats?: unknown };
+        if (args === null || typeof args !== 'object') {
+          // "title was empty" here sent a model round in circles: the title was
+          // never the problem, the arguments never arrived (see wire.ts, "THE
+          // LOOP THIS SECTION ENDS"). Say what actually happened.
+          return {
+            ok: false,
+            error:
+              'No arguments arrived, so nothing was posted. Send title and markdown; if the document is ' +
+              'long, post it in parts.',
+          };
+        }
+        const a = args as { title?: unknown; markdown?: unknown; formats?: unknown };
         const title = asString(a.title).trim();
         const markdown = typeof a.markdown === 'string' ? a.markdown : '';
         if (!title) return { ok: false, error: 'title was empty' };

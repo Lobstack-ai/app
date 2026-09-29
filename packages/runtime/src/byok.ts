@@ -65,6 +65,11 @@ import {
   type SessionState as WireSessionState,
   type StreamChoiceDelta,
   type WireToolCall,
+  TurnWatch,
+  takeCutOffCalls,
+  cutOffToolMessage,
+  cutOffStepError,
+  type CutOffReason,
 } from './wire.js';
 import {
   MODEL_CATALOG,
@@ -482,6 +487,8 @@ async function vendorError(res: Response): Promise<string> {
 interface TurnResult {
   text: string;
   toolCalls: WireToolCall[];
+  /** The model stopped because it ran out of room (`length` / `max_tokens`). */
+  hitLength: boolean;
   model: string;
   tokensIn: number;
   tokensOut: number;
@@ -594,7 +601,16 @@ class ByokSession implements RuntimeSession {
     }
   }
 
+  /** Every event leaves through the turn watch: see TurnWatch in wire.ts. */
   private emit(event: RuntimeEvent): void {
+    for (const e of this.watch.see(event)) this.deliver(e);
+  }
+
+  /** Cut-off calls this turn, by id, and why. See takeCutOffCalls. */
+  private readonly cutOff = new Map<string, CutOffReason>();
+  private readonly watch = new TurnWatch();
+
+  private deliver(event: RuntimeEvent): void {
     if (!this.delivered) {
       if (this.replay.length < 200) this.replay.push(event);
       return;
@@ -625,6 +641,8 @@ class ByokSession implements RuntimeSession {
     if (this.closed) return;
     this.cancelled = false;
     this.state.turns += 1;
+    this.watch.begin();
+    this.cutOff.clear();
     this.state.messages.push({
       role: 'user',
       content: prompt,
@@ -652,6 +670,10 @@ class ByokSession implements RuntimeSession {
           return;
         }
 
+        // Before the calls are stored: a cut-off call's half-written arguments
+        // become `{}` so they are not resent on every later round.
+        for (const [id, why] of takeCutOffCalls(result.toolCalls, result.hitLength)) this.cutOff.set(id, why);
+
         this.state.messages.push({
           role: 'assistant',
           content: result.text || null,
@@ -666,6 +688,10 @@ class ByokSession implements RuntimeSession {
         /* After the WHOLE round, once every tool_call_id has been answered. */
         this.flushToolImages();
         if (this.cancelled) return this.finishEarly();
+        if (this.watch.stop) {
+          this.emit({ type: 'error', message: this.watch.stop });
+          return;
+        }
       }
 
       this.emit({
@@ -688,6 +714,23 @@ class ByokSession implements RuntimeSession {
     const name = call.function.name;
     const local = this.spec.localTools.find((t) => t.name === name);
     const remote = local ? undefined : this.mcp.find(name);
+
+    // Arguments that were cut off (or never valid) never reach a tool or an
+    // approval card. The model is told why; see takeCutOffCalls.
+    const cut = this.cutOff.get(call.id);
+    if (cut) {
+      this.emit({
+        type: 'tool_start',
+        toolCallId: call.id,
+        server: remote ? remote.server : 'local',
+        tool: remote ? remote.tool : name,
+        args: null,
+      });
+      this.pushToolResult(call, cutOffToolMessage(name, cut));
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: cutOffStepError(cut) });
+      return;
+    }
+
     const { parsed, detail } = prettyArgs(call.function.arguments);
 
     this.emit({
@@ -921,7 +964,7 @@ class ByokSession implements RuntimeSession {
   /* -------------------------------------------------------------- */
 
   /** One streamed model call, in whichever wire format this runtime speaks. */
-  private async callModel(): Promise<{ text: string; toolCalls: WireToolCall[] }> {
+  private async callModel(): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean }> {
     const started = Date.now();
     this.controller = new AbortController();
     const anthropic = this.endpoint.vendor === 'anthropic';
@@ -955,7 +998,7 @@ class ByokSession implements RuntimeSession {
       },
     });
 
-    return { text: result.text, toolCalls: result.toolCalls };
+    return { text: result.text, toolCalls: result.toolCalls, hitLength: result.hitLength };
   }
 
   private openAiBody(): Record<string, unknown> {
@@ -993,11 +1036,12 @@ class ByokSession implements RuntimeSession {
     let model = this.state.model;
     let tokensIn = 0;
     let tokensOut = 0;
+    let hitLength = false;
 
     for await (const event of sseEvents(body)) {
       if (event === '[DONE]') break;
       let frame: {
-        choices?: { delta?: StreamChoiceDelta }[];
+        choices?: { delta?: StreamChoiceDelta; finish_reason?: string | null }[];
         usage?: { prompt_tokens?: number; completion_tokens?: number };
         model?: string;
       };
@@ -1012,6 +1056,7 @@ class ByokSession implements RuntimeSession {
         tokensOut = frame.usage.completion_tokens ?? 0;
       }
 
+      if (frame.choices?.[0]?.finish_reason === 'length') hitLength = true;
       const delta = frame.choices?.[0]?.delta;
       if (!delta) continue;
 
@@ -1038,6 +1083,7 @@ class ByokSession implements RuntimeSession {
 
     return {
       text,
+      hitLength,
       toolCalls: [...calls.values()],
       model,
       tokensIn,
@@ -1074,6 +1120,8 @@ class ByokSession implements RuntimeSession {
     let tokensOut = 0;
     let tokensCached = 0;
 
+    let hitLength = false;
+
     for await (const event of sseEvents(body)) {
       let frame: {
         type?: string;
@@ -1087,7 +1135,7 @@ class ByokSession implements RuntimeSession {
           };
         };
         content_block?: { type?: string; id?: string; name?: string };
-        delta?: { type?: string; text?: string; partial_json?: string };
+        delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string };
         usage?: { output_tokens?: number };
         error?: { message?: string };
       };
@@ -1145,6 +1193,7 @@ class ByokSession implements RuntimeSession {
           break;
         }
         case 'message_delta': {
+          if (frame.delta?.stop_reason === 'max_tokens') hitLength = true;
           if (typeof frame.usage?.output_tokens === 'number') tokensOut = frame.usage.output_tokens;
           break;
         }
@@ -1161,10 +1210,16 @@ class ByokSession implements RuntimeSession {
 
     // Any block still open never got its `content_block_stop`, so its arguments
     // are a truncated JSON document. Running a tool on half its arguments is
-    // worse than not running it, so these are dropped rather than repaired.
+    // worse than not running it -- but dropping the call silently left the
+    // model believing it had acted. It is kept, marked cut off by
+    // takeCutOffCalls, and answered with the reason instead of run.
+    for (const block of open.values()) {
+      calls.push({ id: block.id, type: 'function', function: { name: block.name, arguments: block.json || '{' } });
+      hitLength = true;
+    }
     open.clear();
 
-    return { text, toolCalls: calls, model, tokensIn, tokensOut, tokensCached };
+    return { text, hitLength, toolCalls: calls, model, tokensIn, tokensOut, tokensCached };
   }
 }
 

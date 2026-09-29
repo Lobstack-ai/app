@@ -25,7 +25,7 @@
  * disk is untrusted input, even one we wrote".
  */
 
-import type { ApprovalKind, LocalToolSpec, PermissionAsk, StartSessionSpec } from '@harness/core';
+import type { ApprovalKind, LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec } from '@harness/core';
 import { wrapToolOutput } from '@harness/core';
 
 import type { McpTool } from './mcp.js';
@@ -426,4 +426,185 @@ export function localToolOutput(name: string, out: unknown): string {
     source: `harness/${name}`,
     trust: UNTRUSTED_LOCAL_TOOLS.has(name) ? 'untrusted' : 'app',
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* Cut-off tool calls and repeated failures                            */
+/* ------------------------------------------------------------------ */
+
+/*
+ * THE LOOP THIS SECTION ENDS (2026-09-29)
+ *
+ * A research bot on the Gateway was asked for a document. It wrote the whole
+ * document into one `post_document` call, the reply ran past the output limit
+ * (the Gateway's default is 4,096 tokens when a caller sends none), and the
+ * stream stopped mid-argument. The arguments were half a JSON string, so they
+ * parsed to `null`, the tool ran on nothing and answered "title was empty", and
+ * the model -- told its title was empty, which was not the problem -- apologised
+ * and did exactly the same thing again. Twelve rounds, two dollars, no document.
+ *
+ * Three things end it:
+ *  1. A call whose arguments do not parse never runs. The model is told the
+ *     real reason (cut off at the length limit, or not valid JSON) and what to
+ *     do instead, and the half-written arguments are replaced with `{}` so they
+ *     are not paid for again on every later round.
+ *  2. The same tool failing the same way three times in one turn stops the turn
+ *     with a plain message, whatever the cause. A model that cannot read its
+ *     own error should cost three calls, not twelve.
+ *  3. The engines ask for a reply limit instead of taking the Gateway's default.
+ */
+
+/** Why a call's arguments could not be used. */
+export type CutOffReason = 'length' | 'invalid';
+
+/**
+ * Finds calls whose arguments are not a JSON object, replaces those arguments
+ * with `{}` (so the transcript stays valid on every wire and the broken text is
+ * not resent), and returns their ids with the reason.
+ *
+ * `hitLength` is whether the model stopped because it ran out of room; when it
+ * did, any unreadable call is presumed cut off rather than malformed.
+ */
+export function takeCutOffCalls(calls: WireToolCall[], hitLength: boolean): Map<string, CutOffReason> {
+  const out = new Map<string, CutOffReason>();
+  for (const call of calls) {
+    const raw = call.function.arguments;
+    if (!raw || !raw.trim()) continue; // A tool taking no arguments sends none.
+    let ok = false;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      ok = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed);
+    } catch {
+      ok = false;
+    }
+    if (ok) continue;
+    out.set(call.id, hitLength || looksTruncated(raw) ? 'length' : 'invalid');
+    call.function.arguments = '{}';
+  }
+  return out;
+}
+
+/** An object that was opened and never closed reads as cut off, not malformed. */
+function looksTruncated(raw: string): boolean {
+  const t = raw.trim();
+  return t.startsWith('{') && !t.endsWith('}');
+}
+
+/** What the model reads instead of a result, for a call that never ran. */
+export function cutOffToolMessage(name: string, reason: CutOffReason): string {
+  if (reason === 'length') {
+    return (
+      `The ${name} call was cut off: the reply reached its length limit before the arguments ` +
+      'were finished, so nothing ran. Do not send the same call again. Make it shorter: ' +
+      (name === 'post_document'
+        ? 'keep the document under about 2,500 words, or split it into parts and post each ' +
+          'part as its own document ("… — Part 1", "… — Part 2").'
+        : 'send less in one call, or split the work across several calls.')
+    );
+  }
+  return (
+    `The ${name} call's arguments were not valid JSON, so nothing ran. ` +
+    'Send the call again with a JSON object that matches the tool’s parameters.'
+  );
+}
+
+/** The error shown on the step in the thread. */
+export function cutOffStepError(reason: CutOffReason): string {
+  return reason === 'length'
+    ? 'Cut off: the reply hit its length limit before this call was finished, so nothing ran.'
+    : 'The arguments were not valid JSON, so nothing ran.';
+}
+
+/**
+ * Counts failures per (tool, arguments, error) within one turn.
+ *
+ * `note` returns the message to stop the turn with once the same failure has
+ * happened `limit` times; until then it returns null.
+ */
+export class RepeatFailureGuard {
+  private readonly seen = new Map<string, number>();
+  constructor(private readonly limit = 3) {}
+
+  reset(): void {
+    this.seen.clear();
+  }
+
+  note(name: string, args: string, error: string): string | null {
+    const key = `${name}\u0000${args}\u0000${error}`;
+    const n = (this.seen.get(key) ?? 0) + 1;
+    this.seen.set(key, n);
+    if (n < this.limit) return null;
+    const said = error.replace(/\s+/g, ' ').trim().slice(0, 200);
+    return `Stopped: ${name} failed the same way ${n} times in a row ("${said}"), so the bot was stopped instead of trying again.`;
+  }
+}
+
+/** The error in a finished tool call, or null when it worked. A local tool that
+    returned `{ ok: false, error }` failed too, even though its handler returned. */
+function failureOf(event: Extract<RuntimeEvent, { type: 'tool_end' }>): string | null {
+  if (!event.ok) return event.error ?? 'failed';
+  const r = event.result as { ok?: unknown; error?: unknown } | null | undefined;
+  if (r && typeof r === 'object' && r.ok === false) return typeof r.error === 'string' ? r.error : 'failed';
+  return null;
+}
+
+/**
+ * Watches one turn's events on their way out of an engine.
+ *
+ * Two jobs. It puts a blank line between the text of one model call and the
+ * next, so "…cited below).Apologies for…" reads as two paragraphs. And it feeds
+ * every failed tool call to a RepeatFailureGuard; `stop` is set once the same
+ * failure has happened three times, and the engine ends the turn after the
+ * round (so every tool call in the transcript still has its result).
+ */
+export class TurnWatch {
+  private readonly tools = new Map<string, { name: string; args: string }>();
+  private readonly guard = new RepeatFailureGuard();
+  private hadText = false;
+  private afterTool = false;
+  stop: string | null = null;
+
+  begin(): void {
+    this.tools.clear();
+    this.guard.reset();
+    this.hadText = false;
+    this.afterTool = false;
+    this.stop = null;
+  }
+
+  /** The events to deliver in place of `event`. */
+  see(event: RuntimeEvent): RuntimeEvent[] {
+    switch (event.type) {
+      case 'text_delta': {
+        const out: RuntimeEvent[] = [];
+        if (this.hadText && this.afterTool) out.push({ type: 'text_delta', text: '\n\n' });
+        this.hadText = true;
+        this.afterTool = false;
+        out.push(event);
+        return out;
+      }
+      case 'tool_start': {
+        let args: string;
+        try {
+          args = JSON.stringify(event.args ?? null);
+        } catch {
+          args = String(event.args);
+        }
+        const name = event.server === 'local' ? event.tool : `${event.server}/${event.tool}`;
+        this.tools.set(event.toolCallId, { name, args });
+        return [event];
+      }
+      case 'tool_end': {
+        this.afterTool = true;
+        const error = failureOf(event);
+        if (error && !this.stop) {
+          const t = this.tools.get(event.toolCallId);
+          this.stop = this.guard.note(t?.name ?? 'a tool', t?.args ?? '', error);
+        }
+        return [event];
+      }
+      default:
+        return [event];
+    }
+  }
 }

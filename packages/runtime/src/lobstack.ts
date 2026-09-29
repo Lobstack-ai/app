@@ -65,6 +65,11 @@ import {
   type SessionState as WireSessionState,
   type StreamChoiceDelta,
   type WireToolCall,
+  TurnWatch,
+  takeCutOffCalls,
+  cutOffToolMessage,
+  cutOffStepError,
+  type CutOffReason,
 } from './wire.js';
 import {
   COMMON_IMAGE_MEDIA_TYPES,
@@ -116,6 +121,19 @@ export interface LobstackRuntimeOptions {
 const DEFAULT_BASE_URL = 'https://lobstack.ai';
 const DEFAULT_CLIENT_NAME = 'lobstack-app';
 const DEFAULT_MAX_TOOL_ROUNDS = 12;
+
+/**
+ * The reply limit asked of the Gateway on every call.
+ *
+ * Sent because NOT sending one meant the Gateway's default -- 4,096 tokens on
+ * its Anthropic route -- and a document written into one `post_document` call
+ * ran past it, arrived cut off, and looped (see "THE LOOP THIS SECTION ENDS" in
+ * wire.ts). 8,192 is the same number the BYOK engine sends: inside the output
+ * ceiling of every model the Gateway routes to, so it never turns into a 400
+ * when the router or the person picks a smaller model. The Gateway clamps it
+ * further to the plan's own cap and says so in a header.
+ */
+const GATEWAY_MAX_TOKENS = 8192;
 
 /* ------------------------------------------------------------------ */
 /* HTTP                                                                */
@@ -476,7 +494,16 @@ class LobstackSession implements RuntimeSession {
     }
   }
 
+  /** Every event leaves through the turn watch: see TurnWatch in wire.ts. */
   private emit(event: RuntimeEvent): void {
+    for (const e of this.watch.see(event)) this.deliver(e);
+  }
+
+  /** Cut-off calls this turn, by id, and why. See takeCutOffCalls. */
+  private readonly cutOff = new Map<string, CutOffReason>();
+  private readonly watch = new TurnWatch();
+
+  private deliver(event: RuntimeEvent): void {
     if (!this.delivered) {
       if (this.replay.length < 200) this.replay.push(event);
       return;
@@ -506,6 +533,8 @@ class LobstackSession implements RuntimeSession {
     if (this.closed) return;
     this.cancelled = false;
     this.state.turns += 1;
+    this.watch.begin();
+    this.cutOff.clear();
     this.state.messages.push({ role: 'user', content: userContent(prompt, images) });
     this.save();
 
@@ -522,6 +551,10 @@ class LobstackSession implements RuntimeSession {
           return;
         }
 
+        // Before the calls are stored: a cut-off call's half-written arguments
+        // become `{}` so they are not resent on every later round.
+        for (const [id, why] of takeCutOffCalls(result.toolCalls, result.hitLength)) this.cutOff.set(id, why);
+
         this.state.messages.push({
           role: 'assistant',
           content: result.text || null,
@@ -536,6 +569,10 @@ class LobstackSession implements RuntimeSession {
         if (this.cancelled) return this.finishEarly();
         /* After the WHOLE round, once every tool_call_id has been answered. */
         this.flushToolImages();
+        if (this.watch.stop) {
+          this.emit({ type: 'error', message: this.watch.stop });
+          return;
+        }
       }
 
       this.emit({
@@ -558,6 +595,23 @@ class LobstackSession implements RuntimeSession {
     const name = call.function.name;
     const local = this.spec.localTools.find((t) => t.name === name);
     const remote = local ? undefined : this.mcp.find(name);
+
+    // Arguments that were cut off (or never valid) never reach a tool or an
+    // approval card. The model is told why; see takeCutOffCalls.
+    const cut = this.cutOff.get(call.id);
+    if (cut) {
+      this.emit({
+        type: 'tool_start',
+        toolCallId: call.id,
+        server: remote ? remote.server : 'local',
+        tool: remote ? remote.tool : name,
+        args: null,
+      });
+      this.pushToolResult(call, cutOffToolMessage(name, cut));
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: cutOffStepError(cut) });
+      return;
+    }
+
     const { parsed, detail } = prettyArgs(call.function.arguments);
 
     this.emit({
@@ -851,7 +905,7 @@ class LobstackSession implements RuntimeSession {
     return { costUsd: 0, basis: 'unpriced' };
   }
 
-  private async callModel(): Promise<{ text: string; toolCalls: WireToolCall[] }> {
+  private async callModel(): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean }> {
     const started = Date.now();
     this.controller = new AbortController();
 
@@ -860,6 +914,7 @@ class LobstackSession implements RuntimeSession {
       messages: this.state.messages,
       stream: true,
       stream_options: { include_usage: true },
+      max_tokens: GATEWAY_MAX_TOKENS,
     };
     const tools = toWireTools(this.spec.localTools, this.mcp.tools());
     if (tools.length > 0) body.tools = tools;
@@ -884,11 +939,12 @@ class LobstackSession implements RuntimeSession {
     let usage: { prompt_tokens?: number; completion_tokens?: number } | null = null;
     let servedModel = this.state.model;
     let metered: LobstackUsageExtension | null = null;
+    let hitLength = false;
 
     for await (const event of sseEvents(res.body)) {
       if (event === '[DONE]') break;
       let frame: {
-        choices?: { delta?: StreamChoiceDelta }[];
+        choices?: { delta?: StreamChoiceDelta; finish_reason?: string | null }[];
         usage?: { prompt_tokens?: number; completion_tokens?: number };
         model?: string;
         x_lobstack?: LobstackUsageExtension;
@@ -902,6 +958,7 @@ class LobstackSession implements RuntimeSession {
       if (frame.usage) usage = frame.usage;
       if (frame.x_lobstack) metered = frame.x_lobstack;
 
+      if (frame.choices?.[0]?.finish_reason === 'length') hitLength = true;
       const delta = frame.choices?.[0]?.delta;
       if (!delta) continue;
 
@@ -949,7 +1006,7 @@ class LobstackSession implements RuntimeSession {
       },
     });
 
-    return { text, toolCalls: [...calls.values()] };
+    return { text, toolCalls: [...calls.values()], hitLength };
   }
 }
 
