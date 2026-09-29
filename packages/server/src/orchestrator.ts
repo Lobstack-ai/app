@@ -1,5 +1,6 @@
 import {
   applyApprovalPolicy,
+  approveRefusal,
   composeConversationContext,
   composeSystemPrompt,
   fitMemory,
@@ -13,6 +14,7 @@ import {
   withAttachedText,
   type AgentRuntime,
   type ApprovalKind,
+  type Caller,
   type Bot,
   type Id,
   type Initiator,
@@ -124,6 +126,13 @@ interface ActiveRun {
   threadId: Id;
   botId: Id;
   messageId: Id;
+  /**
+   * The person whose task this is, carried to every bot it reaches -- a
+   * teammate asked in the open and a handoff into a private thread are still
+   * that person's task, and still theirs to approve. Null when nobody started
+   * it by hand.
+   */
+  startedBy: string | null;
   /** Resolves when the run reaches a terminal state. */
   done: Promise<void>;
   settle: (err?: Error) => void;
@@ -215,6 +224,12 @@ export interface StartRunInput {
    * free hop a human message buys. Ignored when `trigger` is present.
    */
   startDepth?: number;
+  /**
+   * The person who started this, by name, on a server several people use.
+   * Recorded on the run and on every card it raises; only they can approve
+   * those cards. Absent for a schedule and a webhook, which nobody started.
+   */
+  startedBy?: string | null;
 }
 
 /**
@@ -455,6 +470,7 @@ export class Orchestrator {
       prompt: input.prompt,
       routineId: input.routineId ?? null,
       initiator: input.initiator ?? 'person',
+      startedBy: input.startedBy ?? null,
     });
     this.bus.emit('run.updated', { run });
     this.emitPresence();
@@ -469,6 +485,7 @@ export class Orchestrator {
       threadId: thread.id,
       botId: bot.id,
       messageId: botMessage.id,
+      startedBy: input.startedBy ?? null,
       done,
       settle,
       openToolSteps: new Map(),
@@ -490,11 +507,19 @@ export class Orchestrator {
     return { runId: run.id, messageId: botMessage.id };
   }
 
-  /** Resolve an approval a human just answered. */
+  /**
+   * Resolve an approval a human just answered.
+   *
+   * `by` is who answered, from the socket the answer came in on. On a server
+   * several people use, only the person who started the run may approve it;
+   * anyone may deny. Absent means a caller inside this process (a test), which
+   * is neither attributed nor refused.
+   */
   async decideApproval(
     approvalId: Id,
     decision: 'approve_once' | 'approve_for_session' | 'deny',
     feedback?: string,
+    by?: Caller,
   ): Promise<void> {
     /*
      * Consent is an allowlist, not "anything that is not the word deny".
@@ -528,6 +553,21 @@ export class Orchestrator {
       throw new ProtocolError(ErrorCodes.CONFLICT, 'That approval has already been decided.');
     }
 
+    /*
+     * Only the person who started the run may say yes (Brandon, 2026-09-29).
+     *
+     * Enforced here, in the one function that can grant, and not in the window:
+     * a greyed-out button is a courtesy, and any client can send the frame. The
+     * starter is read from the RUN, which the daemon wrote when the message
+     * arrived, not from the card, so nothing a client sends can name itself the
+     * starter. Denying is never refused -- the safe answer must stay easy.
+     */
+    if (by && decision !== 'deny') {
+      const run = this.store.runs.get(approval.runId);
+      const refusal = approveRefusal(run ? (run.startedBy ?? null) : (approval.startedBy ?? null), by);
+      if (refusal) throw new ProtocolError(ErrorCodes.FORBIDDEN, refusal);
+    }
+
     // The approval row records both halves of the pair, which is what lets a
     // decision reach the right session now that a thread can hold several.
     const live = this.liveSessions.get(sessionKey(approval.threadId, approval.botId));
@@ -541,6 +581,7 @@ export class Orchestrator {
       decision === 'approve_once' || decision === 'approve_for_session' ? 'granted' : 'denied',
       'person',
       rule,
+      by?.name ?? null,
     );
     this.pendingAsks.delete(approval.requestId);
     this.bus.emit('approval.resolved', { approval: updated });
@@ -607,7 +648,12 @@ export class Orchestrator {
    * Re-running thirty steps because step twenty-eight passed a bad argument is
    * the fastest way to burn a user's credits and their patience.
    */
-  async resumeFromStep(runId: Id, stepId: Id, correction?: string): Promise<{ runId: Id }> {
+  async resumeFromStep(
+    runId: Id,
+    stepId: Id,
+    correction?: string,
+    startedBy: string | null = null,
+  ): Promise<{ runId: Id }> {
     const original = this.store.runs.require(runId);
     const step = this.store.steps.get(stepId);
     if (!step || step.runId !== runId) {
@@ -637,6 +683,8 @@ export class Orchestrator {
       botId: original.botId,
       prompt: correction ?? `Resume from step ${step.ordinal + 1}`,
       promptForModel: prompt,
+      // Whoever pressed Resume is starting something new, and it is theirs.
+      startedBy,
     });
   }
 
@@ -1370,6 +1418,7 @@ export class Orchestrator {
           // The conversation depth travels with the work, so a bot cannot
           // launder a deep exchange into a fresh allowance by handing it off.
           messageDepth: run.messageDepth,
+          startedBy: run.startedBy,
           takeRunSlot,
         });
       },
@@ -1407,6 +1456,8 @@ export class Orchestrator {
                 // handed the next bot a fresh MAX_HANDOFF_DEPTH allowance, so
                 // alternating the two tools made the handoff cap unreachable.
                 handoffDepth: run.handoffDepth,
+                // Still the same person's task, and still theirs to approve.
+                startedBy: run.startedBy,
                 takeRunSlot,
               });
             },
@@ -1791,6 +1842,7 @@ export class Orchestrator {
         detail: redact(ask.detail),
         detailJson: JSON.stringify({ kind: ask.kind, server: ask.server ?? null, reason }),
         initiator: active.initiator,
+        startedBy: active.startedBy,
       });
       const decided = this.store.approvals.decide(row.id, state, 'policy');
       this.bus.emit('approval.resolved', { approval: decided });
@@ -1854,6 +1906,7 @@ export class Orchestrator {
       botId: bot.id,
       requestId: ask.requestId,
       initiator: active.initiator,
+      startedBy: active.startedBy,
       kind: ask.kind,
       // A url-kind ask carries the full URL, query string included, as its
       // target; an intention is model text. Both are persisted, so both are
@@ -1918,6 +1971,8 @@ export class Orchestrator {
     fromMessageId: Id;
     /** Consume one of the originating run's fan-out slots. */
     takeRunSlot: () => boolean;
+    /** The person whose task this is. See `ActiveRun.startedBy`. */
+    startedBy: string | null;
   }): Promise<{ threadId: Id; runId: Id }> {
     const target = this.store.bots.require(input.toBotId);
     const from = this.store.bots.require(input.fromBotId);
@@ -2035,6 +2090,7 @@ export class Orchestrator {
       // 3am -- and this says the separate thing: nobody has this open.
       initiator: 'handoff',
       handoffDepth: input.depth,
+      startedBy: input.startedBy,
     });
 
     return { threadId: thread.id, runId };

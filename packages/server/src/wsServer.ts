@@ -1,8 +1,9 @@
-import type { Server as HttpServer } from 'node:http';
+import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
   ErrorCodes,
   ProtocolError,
+  type Caller,
   type ClientFrame,
   type EventName,
   type ServerFrame,
@@ -10,6 +11,8 @@ import {
 import type { EventBus } from './bus.js';
 import { dispatch, type RpcDeps } from './rpc.js';
 import { log } from './logger.js';
+import { AuthLimiter, remoteKey } from './authLimiter.js';
+import { sameToken, type PeopleStore } from './people.js';
 
 /**
  * The socket.
@@ -56,7 +59,22 @@ export interface WsServerOptions {
    * anybody on the internet, so the token becomes mandatory.
    */
   requireToken?: boolean;
+  /**
+   * People with their own tokens, on a server several people use. Absent means
+   * the owner's token is the only one, which is how every install began.
+   */
+  people?: PeopleStore;
+  /** What the owner is called in the trail. Defaults to the people store's, or "Owner". */
+  ownerName?: string;
+  /** Slows down wrong tokens. One is made per server when not passed. */
+  limiter?: AuthLimiter;
+  /** Read the client address from `X-Forwarded-For`. See `remoteKey`. */
+  trustProxy?: boolean;
 }
+
+/** Where `verifyClient` leaves who a connection is, for the `connection` handler. */
+const CALLER = Symbol('harness.caller');
+type IdentifiedRequest = IncomingMessage & { [CALLER]?: Caller };
 
 /**
  * Origins a browser may connect from.
@@ -95,6 +113,29 @@ const MAX_FRAME_BYTES = 30 * 1024 * 1024;
 
 export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
   const allowedOrigins = new Set([...DEFAULT_ALLOWED_ORIGINS, ...(opts.allowedOrigins ?? [])]);
+  const limiter = opts.limiter ?? new AuthLimiter();
+  const owner: Caller = {
+    name: opts.ownerName ?? opts.people?.ownerName ?? 'Owner',
+    role: 'admin',
+    kind: 'owner',
+  };
+
+  /**
+   * Whose token this is: the owner's, a person's, or nobody's.
+   *
+   * The owner's is checked first and on its own, so a people file somebody
+   * broke by hand can never lock the owner out of their own server.
+   */
+  const identify = (presented: string): Caller | null => {
+    if (opts.token && sameToken(presented, opts.token)) return owner;
+    if (!opts.people) return null;
+    try {
+      return opts.people.verify(presented);
+    } catch (err) {
+      log().error('ws', 'the people file could not be read; only the owner token works until it is fixed', { err });
+      return null;
+    }
+  };
 
   const wss = new WebSocketServer({
     ...(opts.httpServer
@@ -129,11 +170,36 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
       const originAllowed = Boolean(origin) && allowedOrigins.has(origin);
 
       const url = new URL(req.url ?? '/', 'http://localhost');
-      const presented =
+      const raw =
         url.searchParams.get('token') ??
         req.headers['x-harness-token'] ??
         bearer(req.headers.authorization);
-      const tokenAllowed = Boolean(opts.token) && presented === opts.token;
+      const presented = typeof raw === 'string' ? raw : '';
+
+      /*
+       * A wrong token counts against the place it came from, and a place with
+       * too many is told to wait -- before its token is even looked at. See
+       * authLimiter.ts. No token at all is not a guess and is not counted.
+       */
+      let caller: Caller | null = null;
+      if (presented) {
+        const key = remoteKey(req, opts.trustProxy ?? false);
+        const verdict = limiter.check(key);
+        if (!verdict.allowed) {
+          log().warn('ws', 'refused: too many wrong tokens from this address', { retryAfterMs: verdict.retryAfterMs });
+          done(false, 429, 'Too many failed sign-ins. Try again later.', {
+            'Retry-After': String(Math.ceil(verdict.retryAfterMs / 1000)),
+          });
+          return;
+        }
+        caller = identify(presented);
+        if (caller) limiter.succeed(key);
+        else limiter.fail(key);
+      }
+      const tokenAllowed = caller !== null;
+      // Who this connection is, for every call it makes. A browser let in by
+      // origin alone, on loopback, is the owner -- exactly as before people.
+      (req as IdentifiedRequest)[CALLER] = caller ?? owner;
 
       // On a network interface the token is required outright; the origin
       // check only narrows which browsers may present it.
@@ -162,6 +228,32 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
     },
   });
   const sockets = new Set<WebSocket>();
+  /** Who each open socket is, so a revoked person's windows can be closed. */
+  const callers = new WeakMap<WebSocket, Caller>();
+
+  /*
+   * `token revoke` may run in another process (the command line), so the
+   * daemon cannot be told; it looks. Every few seconds, any open connection
+   * belonging to somebody no longer on the list is closed. The per-call check
+   * below catches a revoked person the moment they try anything; this catches
+   * the window that is only listening.
+   */
+  const sweep = opts.people
+    ? setInterval(() => {
+        for (const socket of sockets) {
+          const c = callers.get(socket);
+          if (c?.kind !== 'person') continue;
+          let still = true;
+          try {
+            still = opts.people!.has(c.name);
+          } catch {
+            // An unreadable people file is logged where tokens are checked.
+          }
+          if (!still) socket.close(4401, 'Access removed');
+        }
+      }, 5_000)
+    : null;
+  sweep?.unref();
 
   const send = (socket: WebSocket, frame: ServerFrame): void => {
     if (socket.readyState !== socket.OPEN) return;
@@ -181,8 +273,10 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
     for (const socket of sockets) send(socket, frame);
   });
 
-  wss.on('connection', (socket) => {
+  wss.on('connection', (socket, req: IdentifiedRequest) => {
     sockets.add(socket);
+    const caller = req[CALLER] ?? owner;
+    callers.set(socket, caller);
 
     socket.on('message', (raw) => {
       void (async () => {
@@ -215,8 +309,24 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
           return;
         }
 
+        /*
+         * A person whose token was revoked keeps no open door. Checked on every
+         * call rather than only at connect, so `token revoke` takes effect on a
+         * window that is already open -- not at its next reconnect.
+         */
+        if (caller.kind === 'person' && opts.people && !opts.people.has(caller.name)) {
+          send(socket, {
+            t: 'res',
+            id: frame.id,
+            ok: false,
+            error: { code: ErrorCodes.NOT_AUTHENTICATED, message: 'Your access to this server was removed.' },
+          });
+          socket.close(4401, 'Access removed');
+          return;
+        }
+
         try {
-          const result = await dispatch(frame.method, frame.params, opts.deps);
+          const result = await dispatch(frame.method, frame.params, opts.deps, caller);
           send(socket, { t: 'res', id: frame.id, ok: true, result });
         } catch (err) {
           const isProtocol = err instanceof ProtocolError;
@@ -251,6 +361,7 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
     close: () =>
       new Promise<void>((done) => {
         unsubscribe();
+        if (sweep) clearInterval(sweep);
         for (const socket of sockets) socket.close();
         sockets.clear();
         wss.close(() => done());

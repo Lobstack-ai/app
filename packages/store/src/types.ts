@@ -142,6 +142,8 @@ export interface RunRepo {
     routineId?: Id | null;
     /** Who set this going. Required: a default here is how the column becomes a lie. */
     initiator: Initiator;
+    /** The person who started it, by name, on a shared server. See `Run.startedBy`. */
+    startedBy?: string | null;
   }): Run;
   setStatus(id: Id, status: RunStatus, error?: string | null): Run;
   addUsage(id: Id, u: { tokensIn: number; tokensOut: number; tokensCached: number; costUsd: number }): Run;
@@ -245,7 +247,10 @@ export interface ApprovalRepo {
    */
   listGrantedForBot(botId: Id, kind: Approval['kind'], limit?: number): Approval[];
   create(
-    input: Omit<Approval, 'id' | 'state' | 'decidedAt' | 'createdAt' | 'rememberRule' | 'decidedBy'>,
+    input: Omit<
+      Approval,
+      'id' | 'state' | 'decidedAt' | 'createdAt' | 'rememberRule' | 'decidedBy' | 'decidedByName'
+    >,
   ): Approval;
   /**
    * Settle an approval, recording WHO settled it.
@@ -259,6 +264,8 @@ export interface ApprovalRepo {
     state: Exclude<ApprovalState, 'pending'>,
     decidedBy: 'person' | 'policy',
     rememberRule?: string | null,
+    /** Which person, on a shared server. Omitted for the policy and for tests. */
+    decidedByName?: string | null,
   ): Approval;
   /** Rules the user granted with "always allow", scoped to a bot. */
   rememberedRules(botId: Id): Set<string>;
@@ -391,11 +398,18 @@ export interface ConnectorRepo {
     transport: Connector['transport'];
     config: Record<string, unknown>;
     credentialRef?: string | null;
+    /** Who connected it, on a shared server. See `Connector.addedBy`. */
+    addedBy?: string | null;
   }): Connector;
-  /** Label, settings and credential pointer. Status is the check's to write. */
+  /** Label, settings, credential pointer and who connected it. Status is the check's to write. */
   update(
     id: Id,
-    patch: { label?: string; config?: Record<string, unknown>; credentialRef?: string | null },
+    patch: {
+      label?: string;
+      config?: Record<string, unknown>;
+      credentialRef?: string | null;
+      addedBy?: string | null;
+    },
   ): Connector;
   setStatus(id: Id, status: Connector['status'], message?: string | null): Connector;
   /**

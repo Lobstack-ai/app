@@ -715,6 +715,27 @@ CREATE INDEX trigger_event_recent_idx
   ON trigger_event(trigger_id, received_at DESC);
 `;
 
+/*
+ * V25: who did it, on a server several people use.
+ *
+ * A daemon started with `--host` can be shared, and each person now connects
+ * with their own token. These columns are what that buys: the trail can say
+ * "Started by Maaz" and "Approved by Maaz", the daemon can refuse an approval
+ * from anybody but the person who started the run, and a connector can say
+ * whose account it signs in as.
+ *
+ * All nullable, and nothing is back-filled. A row from before this has no
+ * name because nobody recorded one, and inventing "Owner" for it would be the
+ * trail making something up. `approval.started_by` is copied from the run, for
+ * the reason `approval.initiator` is: the audit row answers its own question.
+ */
+const V25 = `
+ALTER TABLE run ADD COLUMN started_by TEXT;
+ALTER TABLE approval ADD COLUMN started_by TEXT;
+ALTER TABLE approval ADD COLUMN decided_by_name TEXT;
+ALTER TABLE connector ADD COLUMN added_by TEXT;
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -921,6 +942,13 @@ export const MIGRATIONS: Migration[] = [
      */
     up: (db) => {
       db.prepare('UPDATE workspace SET name = ? WHERE name = ?').run('Lobstack', 'Lob Bot');
+    },
+  },
+  {
+    version: 25,
+    name: 'who_did_it',
+    up: (db) => {
+      db.exec(V25);
     },
   },
 ];

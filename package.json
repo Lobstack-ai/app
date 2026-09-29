@@ -16,6 +16,7 @@
     "ui": "pnpm --filter @harness/ui dev",
     "spike": "pnpm --filter @harness/cli spike",
     "seed": "pnpm --filter @harness/server seed",
+    "lobstack-server": "pnpm --silent --filter @harness/server server-cli",
     "tauri": "pnpm --filter @harness/desktop tauri",
     "smoke": "node scripts/smoke.mjs",
     "sync-product": "node scripts/sync-product.mjs",

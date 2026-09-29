@@ -108,6 +108,15 @@ RUN corepack enable
 WORKDIR /app
 COPY --from=build /app ./
 
+# `lobstack-server token add maaz` gives someone their own token for this
+# server. It edits the people file in /data, which the running daemon reads on
+# every sign-in, so nothing needs restarting:
+#
+#   docker compose exec harness lobstack-server token add maaz
+RUN printf '#!/bin/sh\nexec /app/node_modules/.bin/tsx /app/packages/server/src/serverCli.ts "$@"\n' \
+      > /usr/local/bin/lobstack-server \
+ && chmod 755 /usr/local/bin/lobstack-server
+
 # The daemon writes the database, the vault and browser profiles into /data.
 # Declaring it a volume means a container replacement does not lose the
 # workspace -- which for this product means every bot, memory and login.

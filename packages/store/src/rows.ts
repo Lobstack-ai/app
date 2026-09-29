@@ -278,6 +278,7 @@ export interface RunRow {
   ended_at: string | null;
   routine_id: string | null;
   initiator: string;
+  started_by: string | null;
 }
 
 export interface StepRow {
@@ -327,6 +328,8 @@ export interface ApprovalRow {
   state: string;
   initiator: string;
   decided_by: string | null;
+  started_by: string | null;
+  decided_by_name: string | null;
   remember_rule: string | null;
   decided_at: string | null;
   created_at: string;
@@ -363,6 +366,7 @@ export interface ConnectorRow {
   status_message: string | null;
   check_outcome: string | null;
   checked_at: string | null;
+  added_by: string | null;
   created_at: string;
 }
 
@@ -630,6 +634,7 @@ export function toRun(r: RunRow): Run {
     endedAt: nullableStr(r.ended_at),
     routineId: nullableStr(r.routine_id),
     initiator: toInitiator(r.initiator),
+    startedBy: nullableStr(r.started_by),
   };
 }
 
@@ -650,6 +655,7 @@ export function fromRun(r: Run): RunRow {
     ended_at: r.endedAt,
     routine_id: r.routineId,
     initiator: r.initiator,
+    started_by: r.startedBy ?? null,
   };
 }
 
@@ -767,6 +773,8 @@ export function toApproval(r: ApprovalRow): Approval {
     detailJson: nullableStr(r.detail_json),
     initiator: toInitiator(r.initiator),
     decidedBy: toDecidedBy(r.decided_by),
+    startedBy: nullableStr(r.started_by),
+    decidedByName: nullableStr(r.decided_by_name),
     state: oneOf<ApprovalState>(r.state, APPROVAL_STATES, 'pending'),
     rememberRule: nullableStr(r.remember_rule),
     decidedAt: nullableStr(r.decided_at),
@@ -789,6 +797,8 @@ export function fromApproval(a: Approval): ApprovalRow {
     state: a.state,
     initiator: a.initiator,
     decided_by: a.decidedBy,
+    started_by: a.startedBy ?? null,
+    decided_by_name: a.decidedByName ?? null,
     remember_rule: a.rememberRule,
     decided_at: a.decidedAt,
     created_at: a.createdAt,
@@ -934,6 +944,7 @@ export function toConnector(r: ConnectorRow): Connector {
         ? null
         : oneOf<ConnectorCheckOutcome>(r.check_outcome, CONNECTOR_CHECK_OUTCOMES, 'unreachable'),
     checkedAt: nullableStr(r.checked_at),
+    addedBy: nullableStr(r.added_by),
     createdAt: str(r.created_at),
   };
 }
@@ -951,6 +962,7 @@ export function fromConnector(c: Connector): ConnectorRow {
     status_message: c.statusMessage,
     check_outcome: c.checkOutcome,
     checked_at: c.checkedAt,
+    added_by: c.addedBy ?? null,
     created_at: c.createdAt,
   };
 }

@@ -549,6 +549,15 @@ export interface Run {
   routineId: Id | null;
   /** Who set this going. See `Initiator`. */
   initiator: Initiator;
+  /**
+   * The person who started this run, by name, on a server several people use.
+   *
+   * Null for a run nobody started by hand -- a schedule, a webhook -- and for
+   * every run from before this was recorded. A bot a person's run asked for
+   * help carries that person's name, because it is still their task. Optional
+   * on the wire so a window talking to an older daemon reads it as unknown.
+   */
+  startedBy?: string | null;
 }
 
 export type StepKind = 'think' | 'tool' | 'message' | 'error';
@@ -694,6 +703,17 @@ export interface Approval {
    */
   decidedBy: 'person' | 'policy' | null;
   /**
+   * The run's `startedBy`, copied onto the card for the same reason
+   * `initiator` is: who may approve it must not depend on a join.
+   */
+  startedBy?: string | null;
+  /**
+   * Which person pressed the button, on a server several people use. Null when
+   * the policy decided, while pending, and on a single-user install from before
+   * this was recorded.
+   */
+  decidedByName?: string | null;
+  /**
    * When granted with "always allow this", the rule we stored so the same
    * shape of call auto-approves next time.
    */
@@ -745,6 +765,13 @@ export interface Connector {
   checkOutcome: ConnectorCheckOutcome | null;
   /** When that check ran, so a stale green is not read as a current one. */
   checkedAt: IsoDate | null;
+  /**
+   * Who last connected this -- added it or signed it in -- on a server several
+   * people use. A connector acts as whoever signed it in, so on a shared server
+   * this is the answer to "whose account is this". Null when nobody is
+   * recorded, which the window says rather than guessing.
+   */
+  addedBy?: string | null;
   createdAt: IsoDate;
 }
 

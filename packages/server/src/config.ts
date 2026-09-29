@@ -228,6 +228,18 @@ export interface ServerConfig {
    * Tightens the socket: a token is then required on every connection.
    */
   remote: boolean;
+  /**
+   * What the owner -- whoever holds the daemon's own token -- is called in the
+   * trail on a server several people use: "Started by Brandon". Only shown
+   * once somebody else has a token. `--owner-name` or `HARNESS_OWNER_NAME`.
+   */
+  ownerName: string;
+  /**
+   * Read the client's address from `X-Forwarded-For` when counting wrong
+   * tokens. Only for a daemon behind a reverse proxy you control; see
+   * authLimiter.ts. `--trust-proxy` or `HARNESS_TRUST_PROXY=true`.
+   */
+  trustProxy: boolean;
 }
 
 function isLoopback(host: string): boolean {
@@ -261,14 +273,35 @@ function loadToken(dataDir: string): string {
   return token;
 }
 
-export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
-  const product = loadProduct();
+function parseFlags(argv: string[]): Map<string, string> {
   const flags = new Map<string, string>();
   for (const arg of argv) {
     const m = /^--([^=]+)=(.*)$/.exec(arg);
     if (m && m[1] && m[2] !== undefined) flags.set(m[1], m[2]);
     else if (arg.startsWith('--')) flags.set(arg.slice(2), 'true');
   }
+  return flags;
+}
+
+/**
+ * The data directory, resolved exactly as the daemon resolves it -- for the
+ * `lobstack-server` command, which must write the people file the running
+ * daemon reads, and must not mint a token or open a database to find it.
+ */
+export function resolveDataDir(argv: string[] = []): string {
+  const flags = parseFlags(argv);
+  return flags.get('data-dir') ?? process.env.HARNESS_DATA_DIR ?? defaultDataDir(loadProduct().dataDirName);
+}
+
+/** The owner's name in the trail. Trimmed, and "Owner" when unset or blank. */
+export function resolveOwnerName(argv: string[] = []): string {
+  const raw = parseFlags(argv).get('owner-name') ?? process.env.HARNESS_OWNER_NAME ?? '';
+  return raw.trim().slice(0, 32) || 'Owner';
+}
+
+export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
+  const product = loadProduct();
+  const flags = parseFlags(argv);
 
   const pick = (flag: string, env: string, fallback: string): string =>
     flags.get(flag) ?? process.env[env] ?? fallback;
@@ -370,6 +403,8 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
     notifyHeaders: parseHeaders(pick('notify-headers', 'HARNESS_NOTIFY_HEADERS', '')),
     notifyOnFailure: pick('notify-on-failure', 'HARNESS_NOTIFY_ON_FAILURE', '') === 'true',
     remote: !isLoopback(host),
+    ownerName: resolveOwnerName(argv),
+    trustProxy: pick('trust-proxy', 'HARNESS_TRUST_PROXY', '') === 'true',
     logLevel: parseLogLevel(pick('log-level', 'HARNESS_LOG_LEVEL', 'info')),
     logDir: join(dataDir, 'logs'),
     allowedOrigins: (process.env.HARNESS_ALLOWED_ORIGINS ?? '')
