@@ -8,6 +8,8 @@ import { ArtifactViewer, type ViewerTarget } from '../components/ArtifactViewer.
 import { BotSigil } from '../components/Sigil.js';
 import { Select } from '../components/Select.js';
 import { Page, Search } from '../components/Icon.js';
+import { SkeletonTable } from '../components/Skeleton.js';
+import { EmptyState } from '../components/EmptyState.js';
 import './views.css';
 import './library.css';
 
@@ -218,24 +220,18 @@ export function Library(): JSX.Element {
         </div>
 
         {entries === null ? (
-          <p className="hint">Loading…</p>
+          <SkeletonTable label="Loading the library" />
         ) : entries.length === 0 ? (
-          <div className="empty empty--tight">
-            {filtered ? (
-              <p className="empty__lead">Nothing matches.</p>
-            ) : (
-              <>
-                <p className="empty__lead">
-                  {kind === 'files' ? 'No other files yet.' : 'No documents yet.'}
-                </p>
-                <p className="empty__note">
-                  Ask any bot for something “as a document” — a brief, a report, meeting notes — and it lands
-                  here as a page you can export to Word or PDF. Routines that write a report on a schedule keep
-                  every version.
-                </p>
-              </>
-            )}
-          </div>
+          filtered ? (
+            <EmptyState tight glyph={<Search />} title="Nothing matches." />
+          ) : (
+            <EmptyState
+              tight
+              glyph={<Page />}
+              title={kind === 'files' ? 'No other files yet.' : 'No documents yet.'}
+              note="Ask any bot for something “as a document” — a brief, a report, meeting notes — and it lands here as a page you can export to Word or PDF. Routines that write a report on a schedule keep every version."
+            />
+          )
         ) : (
           <LibraryRows entries={entries} onOpen={(e) => setViewing(entryTarget(e))} onOpenFile={setViewing} />
         )}

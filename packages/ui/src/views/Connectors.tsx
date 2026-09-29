@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { CONNECTOR_CATEGORIES, type Connector, type ConnectorCatalogEntry } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botsUsingConnector } from '../state/store.js';
-import { Plus, Refresh, Search, Spinner, Trash } from '../components/Icon.js';
+import { Plus, Refresh, Search, Spinner, Trash, Plug } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import { ConnectorTile } from '../components/ConnectorIcon.js';
 import { matchesQuery, readConnector, toolLabel } from '../lib/connector.js';
+import { SkeletonRows } from '../components/Skeleton.js';
+import { EmptyState } from '../components/EmptyState.js';
 import './views.css';
 
 /* ------------------------------------------------------------------ */
@@ -255,13 +257,12 @@ export function Connectors(): JSX.Element {
 
       <div className="page__body">
         {none ? (
-          <div className="empty empty--tight">
-            <p className="empty__lead">Nothing connected yet.</p>
-            <p className="empty__note">
-              Until you add one, your bots can think and write but can’t touch anything. You can
-              remove any of these again.
-            </p>
-          </div>
+          <EmptyState
+            tight
+            glyph={<Plug />}
+            title="Nothing connected yet."
+            note="Until you add one, your bots can think and write but can’t touch anything. You can remove any of these again."
+          />
         ) : (
           <section className="block">
             <h2 className="sect-title block__title">
@@ -294,7 +295,7 @@ export function Connectors(): JSX.Element {
           </div>
 
           {state.catalog.length === 0 ? (
-            <p className="empty__note">Reading the catalogue…</p>
+            <SkeletonRows rows={5} lead="tile" label="Reading the catalogue" />
           ) : nothingFound ? (
             <p className="empty__note">
               Nothing matches “{query.trim()}”. If it isn’t listed, you can still connect it —

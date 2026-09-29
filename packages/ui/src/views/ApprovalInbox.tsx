@@ -6,8 +6,9 @@ import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
 import { ApprovalCard } from '../components/ApprovalCard.js';
 import { BotSigil } from '../components/Sigil.js';
-import { ArrowOut } from '../components/Icon.js';
+import { ArrowOut, Inbox } from '../components/Icon.js';
 import { Collapsible } from '../components/Collapsible.js';
+import { EmptyState } from '../components/EmptyState.js';
 import './views.css';
 
 /* ------------------------------------------------------------------ */
@@ -307,14 +308,11 @@ export function ApprovalInbox(): JSX.Element {
 
       <div className="page__body page__body--inbox">
         {empty ? (
-          <div className="empty">
-            <p className="empty__lead">Nothing needs you.</p>
-            <p className="empty__note">
-              A bot pauses here when it wants to change a file, run a command, or spend money — and
-              it waits rather than guessing. When one does, the request appears at the top with the
-              exact diff or command, so you can answer it in a second and get on with your day.
-            </p>
-          </div>
+          <EmptyState
+            glyph={<Inbox />}
+            title="Nothing needs you."
+            note="A bot pauses here when it wants to change a file, run a command, or spend money — and it waits rather than guessing. When one does, the request appears at the top with the exact diff or command, so you can answer it in a second and get on with your day."
+          />
         ) : (
           groups.map((g) => (
             <section key={`${g.botId}-${g.items[0]?.id ?? ''}`} className="inbox-group">

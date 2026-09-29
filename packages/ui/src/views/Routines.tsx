@@ -5,9 +5,10 @@ import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { cronToEnglish, describeWhen } from '../lib/cron.js';
 import { formatRelative } from '../lib/format.js';
-import { Pencil, Play, Plus, Spinner, Trash } from '../components/Icon.js';
+import { Pencil, Play, Plus, Spinner, Trash, Clock } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import { BotSigil } from '../components/Sigil.js';
+import { EmptyState } from '../components/EmptyState.js';
 import './views.css';
 
 /* ------------------------------------------------------------------ */
@@ -166,22 +167,22 @@ export function Routines(): JSX.Element {
 
       <div className="page__body">
         {routines.length === 0 ? (
-          <div className="empty">
-            <p className="empty__lead">No routines yet.</p>
-            <p className="empty__note">
-              A bot doing one job on a schedule — a morning inbox sweep, a Friday report, a nightly
-              check. It asks for approval the same way it does when you’re talking to it.
-            </p>
-            <ol className="ways">
-              <li>
-                <strong>Write one:</strong> press <em>New routine</em>, pick a bot, say what and when.
-              </li>
-              <li>
-                <strong>Or save a conversation that worked:</strong> <em>Save as routine</em> in its
-                header turns what actually happened into the instruction, limited to the tools it used.
-              </li>
-            </ol>
-            <div className="row-gap">
+          <EmptyState
+            glyph={<Clock />}
+            title="No routines yet."
+            note="A bot doing one job on a schedule — a morning inbox sweep, a Friday report, a nightly check. It asks for approval the same way it does when you’re talking to it."
+            extra={
+              <ol className="ways">
+                <li>
+                  <strong>Write one:</strong> press <em>New routine</em>, pick a bot, say what and when.
+                </li>
+                <li>
+                  <strong>Or save a conversation that worked:</strong> <em>Save as routine</em> in its
+                  header turns what actually happened into the instruction, limited to the tools it used.
+                </li>
+              </ol>
+            }
+            action={
               <button
                 type="button"
                 className="btn btn--primary"
@@ -190,8 +191,8 @@ export function Routines(): JSX.Element {
                 <Plus />
                 New routine
               </button>
-            </div>
-          </div>
+            }
+          />
         ) : (
           <ul className="rtn-list">
             {routines.map((routine) => (

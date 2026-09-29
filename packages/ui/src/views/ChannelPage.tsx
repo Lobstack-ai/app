@@ -6,7 +6,9 @@ import { botHueStyle } from '../lib/botColor.js';
 import { displayChannelName } from '../lib/channel.js';
 import { formatRelative } from '../lib/format.js';
 import { BotSigil } from '../components/Sigil.js';
-import { Plus, Speech } from '../components/Icon.js';
+import { Plus, Speech, Hash } from '../components/Icon.js';
+import { EmptyState } from '../components/EmptyState.js';
+import { SkeletonRows } from '../components/Skeleton.js';
 import './views.css';
 
 /**
@@ -41,17 +43,21 @@ function Threads({ channel }: { channel: Channel }): JSX.Element {
     };
   }, [actions, channel.id]);
 
-  if (loading) return <p className="hint">Reading threads…</p>;
+  if (loading) return <SkeletonRows rows={3} lead="none" ruled label="Reading threads" />;
 
   if (!threads || threads.length === 0) {
     return (
-      <div className="empty empty--tight">
-        <p className="empty__lead">Nothing has been said here yet.</p>
-        <p className="empty__note">
-          Start a thread and address a bot in it with an <strong>@</strong> — or let the one it
-          opens with answer.
-        </p>
-      </div>
+      <EmptyState
+        tight
+        glyph={<Hash />}
+        title="Nothing has been said here yet."
+        note={
+          <>
+            Start a thread and address a bot in it with an <strong>@</strong> — or let the one it
+            opens with answer.
+          </>
+        }
+      />
     );
   }
 

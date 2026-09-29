@@ -5,6 +5,8 @@ import { useActions, useAppState } from '../state/app.js';
 import { presenceFor } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { formatTokens } from '../lib/format.js';
+import { Coins } from '../components/Icon.js';
+import { EmptyState } from '../components/EmptyState.js';
 import './views.css';
 
 /* ------------------------------------------------------------------ */
@@ -207,14 +209,12 @@ export function Spend(): JSX.Element {
       <div className="page__body">
         {nothing ? (
           <>
-            <div className="empty empty--tight">
-              <p className="empty__lead">Nothing spent yet.</p>
-              <p className="empty__note">
-                Every run is priced from the published per-token rates as it happens, and totals
-                appear here broken down by bot and by model. Until a bot has actually done
-                something, there is nothing to add up.
-              </p>
-            </div>
+            <EmptyState
+              tight
+              glyph={<Coins />}
+              title="Nothing spent yet."
+              note="Every run is priced from the published per-token rates as it happens, and totals appear here broken down by bot and by model. Until a bot has actually done something, there is nothing to add up."
+            />
             <Savings rows={spend.savings} />
 
             <section className="block">

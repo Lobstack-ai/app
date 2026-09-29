@@ -19,6 +19,7 @@ import { BotSigil } from '../components/Sigil.js';
 import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { entryTarget } from './Library.js';
 import { ArrowOut, Check, Page } from '../components/Icon.js';
+import { SkeletonRows } from '../components/Skeleton.js';
 import './views.css';
 import './home.css';
 
@@ -468,7 +469,7 @@ function RunList({
         {runs && runs.length > 0 ? <span className="hsect__count">{runs.length}</span> : null}
       </h2>
       {runs === undefined ? (
-        <p className="hsect__empty">Loading…</p>
+        <SkeletonRows rows={3} lead="dot" trail ruled label={`Loading ${title.toLowerCase()}`} />
       ) : runs.length === 0 ? (
         <p className="hsect__empty">{empty}</p>
       ) : (
@@ -498,7 +499,7 @@ function Documents({ docs, onOpen }: { docs: LibraryEntry[] | undefined; onOpen:
         </button>
       </h2>
       {docs === undefined ? (
-        <p className="hsect__empty">Loading…</p>
+        <SkeletonRows rows={3} lead="doc" label="Loading recent documents" />
       ) : docs.length === 0 ? (
         <p className="hsect__empty">Nothing yet. Ask any bot for something “as a document” and it lands here.</p>
       ) : (

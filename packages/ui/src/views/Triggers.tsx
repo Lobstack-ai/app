@@ -4,11 +4,13 @@ import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
-import { Check, Plus, Spinner, Trash } from '../components/Icon.js';
+import { Check, Plus, Spinner, Trash, Bolt } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import { BotSigil } from '../components/Sigil.js';
 import { Collapsible } from '../components/Collapsible.js';
 import { Select } from '../components/Select.js';
+import { SkeletonRows } from '../components/Skeleton.js';
+import { EmptyState } from '../components/EmptyState.js';
 import './views.css';
 
 /**
@@ -138,13 +140,7 @@ function Deliveries({ triggerId }: { triggerId: string }): JSX.Element {
     void actions.triggerEvents(triggerId).then((r) => setRows(r ?? []));
   }, [actions, triggerId]);
 
-  if (rows === null) {
-    return (
-      <p className="hint">
-        <Spinner /> Loading…
-      </p>
-    );
-  }
+  if (rows === null) return <SkeletonRows rows={2} lead="none" label="Loading deliveries" />;
   if (rows.length === 0) {
     return <p className="hint">Nothing has arrived yet.</p>;
   }
@@ -499,29 +495,28 @@ export function Triggers(): JSX.Element {
         {adding ? <New onDone={() => setAdding(false)} /> : null}
 
         {triggers.length === 0 && !adding ? (
-          <div className="empty">
-            <p className="empty__lead">No triggers yet.</p>
-            <p className="empty__note">
-              A routine fires on a clock. A trigger fires when something happens somewhere else — a
-              build goes red, an issue lands on your plate, a review is asked of you. The bot runs
-              in a thread of its own and reports there.
-            </p>
-            <p className="empty__note">
-              Two things are true of every trigger, and both are on purpose.{' '}
-              <strong>It runs with nobody watching</strong>, so it can read and report and nothing
-              else until you give it more — which you do by saving a trigger from a thread where
-              the work already happened with you there. And{' '}
-              <strong>it is handed an address, not a story</strong>: an issue’s own text never
-              reaches the bot through the event. The bot goes and reads it, the way it reads
-              anything else, so what a stranger wrote arrives marked as what it is.
-            </p>
-            <div className="row-gap">
+          <EmptyState
+            glyph={<Bolt />}
+            title="No triggers yet."
+            note="A routine fires on a clock. A trigger fires when something happens somewhere else — a build goes red, an issue lands on your plate, a review is asked of you. The bot runs in a thread of its own and reports there."
+            extra={
+              <p className="empty__note">
+                Two things are true of every trigger, and both are on purpose.{' '}
+                <strong>It runs with nobody watching</strong>, so it can read and report and nothing
+                else until you give it more — which you do by saving a trigger from a thread where
+                the work already happened with you there. And{' '}
+                <strong>it is handed an address, not a story</strong>: an issue’s own text never
+                reaches the bot through the event. The bot goes and reads it, the way it reads
+                anything else, so what a stranger wrote arrives marked as what it is.
+              </p>
+            }
+            action={
               <button type="button" className="btn btn--primary" onClick={() => setAdding(true)}>
                 <Plus />
                 New trigger
               </button>
-            </div>
-          </div>
+            }
+          />
         ) : null}
 
         {triggers.length > 0 ? (
