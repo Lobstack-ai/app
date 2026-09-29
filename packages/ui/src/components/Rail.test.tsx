@@ -11,11 +11,11 @@ import { Rail } from './Rail.js';
  * the same reason: this package has no DOM, and the properties worth asserting
  * here are all in the markup.
  */
-function render(channels: Channel[], bots: Bot[] = []): string {
+function render(channels: Channel[], bots: Bot[] = [], reposLoaded = true): string {
   const store = new Store();
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
-  store.set({ ready: true, status: 'open', channels, bots });
+  store.set({ ready: true, status: 'open', channels, bots, repos: [], reposLoaded });
   return renderToStaticMarkup(
     <RuntimeProvider runtime={{ store, actions, transport }}>
       <Rail />
@@ -141,6 +141,14 @@ describe('a bot that is not ready', () => {
     const html = render([], [bot({ repoId: 'repo_gone' })]);
     expect(html).toContain('pip--blocked');
     expect(html).toContain('Not ready');
+  });
+
+  /* The same bot before the repository list has arrived is unknown, not
+     broken: the cold-start bug marked every bound bot "Not ready" here. */
+  it('does not call a bound bot not ready before the repository list has arrived', () => {
+    const html = render([], [bot({ repoId: 'repo_gone' })], false);
+    expect(html).not.toContain('pip--blocked');
+    expect(html).not.toContain('Not ready');
   });
 
   it('shows the ordinary idle dot for a bot with nothing wrong', () => {
