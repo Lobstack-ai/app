@@ -984,6 +984,98 @@ fn show_main_window(app: &tauri::AppHandle) {
     let _ = window.set_focus();
 }
 
+/// Bring the window to the front from the page.
+///
+/// Called when "Sign in with Lobstack" finishes: the person approved in their
+/// browser, and the app they came from is behind it. The same three steps the
+/// tray's `Open` takes. Windows may refuse a background process the
+/// foreground, in which case it flashes the taskbar button instead -- which is
+/// still the right signal.
+#[tauri::command]
+fn focus_main_window(app: tauri::AppHandle) {
+    show_main_window(&app);
+}
+
+/// The window's own icons, at the sizes this monitor wants, from the .exe.
+///
+/// Left to itself the window carries ONE icon: tauri-codegen decodes the first
+/// entry of `icon.ico` into a bitmap and tao sets it as the small icon, with no
+/// big one. The taskbar then scales that single bitmap to whatever it needs --
+/// 24, 30, 36 or 48 pixels depending on the scale factor -- and until 0.9.1 the
+/// first entry was the 16px one. That was the blurry taskbar icon.
+///
+/// The .exe carries the whole .ico as resource 32512 (tauri-build puts it
+/// there), with every size a scale factor asks for. So both icons are loaded
+/// from it at exactly `SM_CXSMICON` / `SM_CXICON` for the window's DPI.
+/// `LR_SHARED` matters beyond caching: an icon loaded that way remembers its
+/// resource, so the shell can go back to it for other sizes instead of
+/// scaling this one. Re-applied when the window changes monitor or scale.
+#[cfg(windows)]
+fn apply_window_icons(window: &tauri::WebviewWindow) {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED, SM_CXICON, SM_CXSMICON,
+        WM_SETICON,
+    };
+
+    let Ok(hwnd) = window.hwnd() else { return };
+    let hwnd = hwnd.0 as HWND;
+    // SAFETY: plain Win32 calls on our own window and our own module. The
+    // resource id is tauri-build's; a missing resource returns null, which
+    // is checked, and shared icons are never destroyed by us.
+    unsafe {
+        let module = GetModuleHandleW(std::ptr::null());
+        let dpi = match GetDpiForWindow(hwnd) {
+            0 => 96,
+            d => d,
+        };
+        for (kind, metric) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
+            let px = GetSystemMetricsForDpi(metric, dpi);
+            let icon = LoadImageW(module, 32512 as *const u16, IMAGE_ICON, px, px, LR_SHARED);
+            if icon.is_null() {
+                eprintln!("[shell] no icon resource at {px}px; keeping the default");
+                continue;
+            }
+            SendMessageW(hwnd, WM_SETICON, kind as WPARAM, icon as LPARAM);
+        }
+    }
+}
+
+/// The tray's image at exactly the size the tray draws it.
+///
+/// The Windows tray takes one bitmap and draws it at `SM_CXSMICON`: 16 pixels
+/// at 100%, 20 at 125%, 24 at 150%, 32 at 200%. Any single image is scaled at
+/// every other factor, so gen-app-icons.mjs draws all four, pixel-hinted, and
+/// this picks the one for the primary monitor. Raw RGBA, so the shell needs no
+/// PNG decoder for it.
+#[cfg(windows)]
+fn apply_tray_icon(tray: &tauri::tray::TrayIcon) {
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SM_CXSMICON;
+
+    const TRAY: [(u32, &[u8]); 4] = [
+        (16, include_bytes!("../icons/tray/win-16.rgba")),
+        (20, include_bytes!("../icons/tray/win-20.rgba")),
+        (24, include_bytes!("../icons/tray/win-24.rgba")),
+        (32, include_bytes!("../icons/tray/win-32.rgba")),
+    ];
+    // SAFETY: two side-effect-free queries.
+    let px = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()) }.max(16) as u32;
+    // The exact size, else the smallest bigger one: shrinking a little is
+    // kinder than stretching.
+    let (size, rgba) = TRAY
+        .iter()
+        .find(|(s, _)| *s >= px)
+        .copied()
+        .unwrap_or(TRAY[TRAY.len() - 1]);
+    let image = tauri::image::Image::new(rgba, size, size);
+    if let Err(err) = tray.set_icon(Some(image)) {
+        eprintln!("[shell] could not set the {size}px tray icon: {err}");
+    }
+}
+
 /// Hide the window instead of closing it, so the daemon keeps running.
 ///
 /// This is the whole tray feature from the window's side. The close button is
@@ -1030,6 +1122,9 @@ fn setup_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> 
     let tray = app
         .tray_by_id("main")
         .ok_or("no tray icon with id `main`; check `app.trayIcon` in tauri.conf.json")?;
+
+    #[cfg(windows)]
+    apply_tray_icon(&tray);
 
     tray.set_menu(Some(menu))?;
     tray.on_menu_event(|app, event| match event.id().as_ref() {
@@ -1323,6 +1418,7 @@ pub fn run() {
             open_artifact,
             save_artifact,
             open_url,
+            focus_main_window,
             print_page
         ])
         .setup(|app| {
@@ -1342,6 +1438,17 @@ pub fn run() {
              * `RunEvent::ExitRequested` reads the same flag for the same
              * reason.
              */
+            #[cfg(windows)]
+            if let Some(window) = app.get_webview_window("main") {
+                apply_window_icons(&window);
+                let again = window.clone();
+                window.on_window_event(move |event| {
+                    if let WindowEvent::ScaleFactorChanged { .. } = event {
+                        apply_window_icons(&again);
+                    }
+                });
+            }
+
             match setup_tray(app.handle()) {
                 Ok(()) => close_to_tray(app.handle()),
                 Err(err) => {

@@ -61,6 +61,10 @@ windows-sys = { version = "0.61", features = [
   "Win32_Security",
   "Win32_System_JobObjects",
   "Win32_System_Threading",
+  # The window's icons at the monitor's size, from the .exe's own icon
+  # resource: `apply_window_icons` and `apply_tray_icon` in src/lib.rs.
+  "Win32_System_LibraryLoader",
+  "Win32_UI_HiDpi",
 ] }
 
 [profile.release]
