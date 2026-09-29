@@ -9,6 +9,7 @@ import { Pencil, Play, Plus, Spinner, Trash, Clock } from '../components/Icon.js
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import { BotSigil } from '../components/Sigil.js';
 import { EmptyState } from '../components/EmptyState.js';
+import { TopBarActions } from '../components/TopBar.js';
 import './views.css';
 
 /* ------------------------------------------------------------------ */
@@ -148,21 +149,21 @@ export function Routines(): JSX.Element {
 
   return (
     <div className="page">
-      <header className="page__head page__head--action">
-        <div>
-          <h1 className="page__title">Routines</h1>
-          <p className="page__sub">
-            One instruction, carried out on a clock. Write one, or save a thread that worked.
-          </p>
-        </div>
+      <TopBarActions>
         <button
           type="button"
-          className="btn btn--primary"
+          className="btn btn--sm btn--primary"
           onClick={() => actions.setDrawer({ kind: 'routine_new' })}
         >
           <Plus />
           New routine
         </button>
+      </TopBarActions>
+      <header className="page__head">
+        <h1 className="page__title">Routines</h1>
+        <p className="page__sub">
+          One instruction, carried out on a clock. Write one, or save a thread that worked.
+        </p>
       </header>
 
       <div className="page__body">

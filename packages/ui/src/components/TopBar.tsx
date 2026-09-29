@@ -1,0 +1,177 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { useActions, useAppState, type Actions } from '../state/app.js';
+import { crumbsFor, type CrumbTarget } from '../lib/breadcrumb.js';
+import { railState, useRail } from '../lib/railState.js';
+import type { Place } from '../lib/navHistory.js';
+import { ChevronRight, Search, SidebarIcon } from './Icon.js';
+import { BotSigil } from './Sigil.js';
+import { Tooltip } from './Tooltip.js';
+import { Kbd, TipWithKey } from './Kbd.js';
+import './topbar.css';
+
+/**
+ * The bar over every view.
+ *
+ * Pattern: ReUI c-sidebar-1's inset header (https://reui.io/r/c-sidebar-1.json)
+ * -- sidebar trigger, breadcrumb, the page's actions on the right -- at our
+ * 52px `--header-h`, so its bottom edge is the rail head's.
+ *
+ * Only the thread had a bar before this; every other view's title was the
+ * only thing saying where you were. The title stays in the page (it is the
+ * page's headline, and Home's is the workspace's name); the bar says where the
+ * page sits, and carries what you can do to it.
+ *
+ * A view hands its buttons over with `<TopBarActions>`, which portals them into
+ * the slot here. Outside the shell -- a view rendered on its own in a test --
+ * there is no slot, and the actions render where they stand instead.
+ */
+
+interface Slot {
+  el: HTMLElement | null;
+  register: () => () => void;
+}
+
+const SlotContext = createContext<Slot | undefined>(undefined);
+
+/** The bar's side of the slot: where to put it, and whether anything is in it. */
+const SlotSetter = createContext<{ setEl: (el: HTMLElement | null) => void; count: number }>({
+  setEl: () => undefined,
+  count: 0,
+});
+
+export function TopBarActions({ children }: { children: ReactNode }): JSX.Element | null {
+  const slot = useContext(SlotContext);
+  const register = slot?.register;
+  useEffect(() => register?.(), [register]);
+  if (!slot) return <>{children}</>;
+  return slot.el ? createPortal(children, slot.el) : null;
+}
+
+/** Holds the slot for the bar and for every view under it. */
+export function TopBarProvider({ children }: { children: ReactNode }): JSX.Element {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [count, setCount] = useState(0);
+  const register = useCallback(() => {
+    setCount((n) => n + 1);
+    return () => setCount((n) => n - 1);
+  }, []);
+  const slot = useMemo(() => ({ el, register }), [el, register]);
+  const setter = useMemo(() => ({ setEl, count }), [count]);
+  return (
+    <SlotContext.Provider value={slot}>
+      <SlotSetter.Provider value={setter}>{children}</SlotSetter.Provider>
+    </SlotContext.Provider>
+  );
+}
+
+/** Go where a crumb points: a view, or a drawer over the current one. */
+export function followCrumb(actions: Actions, to: CrumbTarget): void {
+  if ('view' in to) actions.setView(to.view);
+  else actions.setDrawer(to.drawer);
+}
+
+/** Go back to a place from history or the palette's Recent group. */
+export function goToPlace(actions: Actions, place: Place): void {
+  if (place.view.kind === 'thread') void actions.openThread(place.view.threadId);
+  else actions.setView(place.view);
+}
+
+export function TopBar(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const rail = useRail();
+  const { setEl, count } = useContext(SlotSetter);
+  const crumbs = crumbsFor(state);
+  // A phone already has a bar with the page's name in it; this one only shows
+  // there when it has something that bar does not.
+  const phoneEmpty = count === 0 && !crumbs.some((c) => c.keepOnPhone);
+
+  return (
+    <header className={`topbar${phoneEmpty ? ' topbar--phone-empty' : ''}`}>
+      <Tooltip
+        side="bottom"
+        tip={
+          <TipWithKey label={rail.collapsed ? 'Expand sidebar' : 'Collapse sidebar'} shortcut="rail" />
+        }
+      >
+        <button
+          type="button"
+          className="topbar__icon topbar__rail"
+          aria-label={rail.collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-expanded={!rail.collapsed}
+          onClick={() => railState.toggle()}
+        >
+          <SidebarIcon size={16} />
+        </button>
+      </Tooltip>
+
+      {/* Pattern: ReUI c-breadcrumb-1 (https://reui.io/r/c-breadcrumb-1.json). */}
+      <nav className="crumbs" aria-label="Breadcrumb">
+        <ol className="crumbs__list">
+          {crumbs.map((c, i) => {
+            const last = i === crumbs.length - 1;
+            const body = (
+              <>
+                {c.botId ? <BotSigil id={c.botId} name={c.label} size={18} /> : null}
+                <span className="crumbs__name">{c.label}</span>
+              </>
+            );
+            return (
+              <li
+                key={c.id}
+                className={`crumbs__item${c.keepOnPhone ? ' is-kept' : ''}${
+                  last ? ' is-last' : ''
+                }${c.botId ? ' is-bot' : ''}`}
+              >
+                {i > 0 ? (
+                  <span className="crumbs__sep" aria-hidden="true">
+                    <ChevronRight size={12} />
+                  </span>
+                ) : null}
+                {last ? (
+                  <span className="crumbs__page" aria-current="page">
+                    {body}
+                  </span>
+                ) : c.to ? (
+                  <button
+                    type="button"
+                    className="crumbs__link"
+                    title={c.botId ? 'Open bot profile' : undefined}
+                    onClick={() => followCrumb(actions, c.to!)}
+                  >
+                    {body}
+                  </button>
+                ) : (
+                  <span className="crumbs__text">{body}</span>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+
+      <div className="topbar__actions" ref={setEl} />
+
+      <Tooltip tip="Go to a bot, a channel or a view" side="bottom">
+        <button
+          type="button"
+          className="topbar__search"
+          aria-label="Search and go to"
+          onClick={() => actions.store.setPalette(true)}
+        >
+          <Search />
+          <Kbd shortcut="palette" />
+        </button>
+      </Tooltip>
+    </header>
+  );
+}

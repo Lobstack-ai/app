@@ -230,6 +230,14 @@ export const Menu = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/** The rail toggle: a panel with its left column marked off. */
+export const SidebarIcon = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="2.2" y="2.8" width="11.6" height="10.4" rx="2" />
+    <path d="M6.2 2.8v10.4" />
+  </Svg>
+);
+
 /** An overflow menu: three dots, horizontal. */
 export const More = (p: Props): JSX.Element => (
   <Svg {...p}>

@@ -8,11 +8,21 @@
  * as well as a message does.
  */
 
+/*
+ * The page scrolls as one, head included.
+ *
+ * The head used to stay put while only the body scrolled, because it was the
+ * only thing saying where you were. The top bar says that now, on every view,
+ * so the title can scroll away with the content and give it the room back --
+ * which is what the Console does.
+ */
 .page {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /*
@@ -39,7 +49,9 @@
 
 .page__head {
   flex: none;
-  padding-top: var(--s-8);
+  /* Less than it was: the top bar above now carries the space a page used to
+     need before its title. */
+  padding-top: var(--s-6);
   padding-bottom: var(--s-5);
 }
 
@@ -60,9 +72,8 @@
 }
 
 .page__body {
-  flex: 1;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  /* At least the rest of the window, so an empty state still centres in it. */
+  flex: 1 0 auto;
   padding-top: var(--s-2);
   padding-bottom: var(--s-16);
   width: 100%;
@@ -473,22 +484,6 @@
   font-family: var(--font-mono);
   font-size: var(--t-sm);
   color: var(--text-faint);
-}
-
-/* ---------------------------------------------------------------- */
-/* A page head with an action in it                                  */
-/* ---------------------------------------------------------------- */
-
-.page__head--action {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--s-4);
-}
-
-.page__head--action .btn {
-  flex: none;
-  margin-top: var(--s-1);
 }
 
 /* A short list of prose steps. Numbered because they are alternatives with an
@@ -1580,15 +1575,6 @@
     order: 3;
   }
 
-  .page__head--action {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .page__head--action .btn {
-    margin-top: 0;
-  }
-
   /* No keyboard, no legend. */
   .keys {
     display: none;
@@ -1926,14 +1912,6 @@
 /* ---------------------------------------------------------------- */
 /* Channels: members, and the threads in one                         */
 /* ---------------------------------------------------------------- */
-
-/* The head's own buttons, side by side. `.row-gap` carries a top margin for
-   the forms it was written for; in a page head it would push the pair below
-   the title's baseline. */
-.chan__actions {
-  margin-top: 0;
-  flex: none;
-}
 
 .thr-list {
   list-style: none;

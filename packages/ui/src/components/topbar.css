@@ -1,0 +1,214 @@
+/*
+ * The top bar.
+ *
+ * Pattern: ReUI c-sidebar-1's inset header (https://reui.io/r/c-sidebar-1.json)
+ * -- trigger, breadcrumb, actions -- in this app's own furniture: the 52px
+ * header height the rail head already uses, the chip height the thread bar
+ * already used, and no rule under it. The rail head and this bar share a
+ * bottom edge, so the two columns read as one band across the window.
+ */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  height: var(--header-h);
+  min-width: 0;
+  padding: 0 var(--s-4) 0 var(--s-3);
+  background: var(--bg);
+}
+
+.topbar__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.topbar__icon:hover {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+/* ---------------------------------------------------------------- */
+/* Breadcrumb                                                        */
+/* ---------------------------------------------------------------- */
+
+/* Pattern: ReUI c-breadcrumb-1 (https://reui.io/r/c-breadcrumb-1.json). */
+.crumbs {
+  flex: 1;
+  min-width: 0;
+}
+
+.crumbs__list {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.crumbs__item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  min-width: 0;
+}
+
+/* The trail gives way from the end: the page you are on truncates, and the
+   bot -- the identity, which the thread bar never let shrink -- keeps its name
+   up to the width the old chip had. */
+.crumbs__item.is-last {
+  flex: 0 1 auto;
+  /* Enough of a title to recognise, however many chips the bar carries. */
+  min-width: 6rem;
+}
+
+.crumbs__item.is-bot {
+  max-width: 14rem;
+}
+
+.crumbs__sep {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-faint);
+  opacity: 0.7;
+}
+
+.crumbs__link,
+.crumbs__text,
+.crumbs__page {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  font-size: var(--t-ui);
+  font-weight: var(--w-normal);
+  white-space: nowrap;
+}
+
+.crumbs__link {
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.crumbs__link:hover {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+.crumbs__page {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+/* The bot is who you are talking to: the thread bar drew it at full ink as its
+   one identity chip, and the crumb keeps that. */
+.crumbs__item.is-bot .crumbs__link {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.crumbs__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- */
+/* Actions, and the palette key                                      */
+/* ---------------------------------------------------------------- */
+
+.topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  min-width: 0;
+}
+
+.topbar__actions:empty {
+  display: none;
+}
+
+.topbar__search {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  height: 28px;
+  padding: 0 var(--s-1) 0 var(--s-2);
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.topbar__search:hover {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+/* A shortcut beside a tooltip's words. */
+.tip-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+/*
+ * A middle-width window: the thread's two save chips give up their words
+ * before the title does -- the same trade the phone makes, one band earlier.
+ * Their names stay in `title` and in the button.
+ */
+@media (max-width: 1100px) {
+  .topbar .thread-head__chip--save .thread-head__chip-name {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* Phone                                                             */
+/* ---------------------------------------------------------------- */
+
+/*
+ * The phone bar above this already names the page and opens the rail, and
+ * there is no keyboard. So the trail drops to the one parent worth a tap -- the
+ * bot, or the channel -- and the bar keeps the page's actions. With neither,
+ * it is not drawn at all.
+ */
+@media (max-width: 760px) {
+  .topbar {
+    height: 44px;
+    padding: 0 var(--s-4);
+  }
+
+  .topbar__rail,
+  .topbar__search,
+  .crumbs__item:not(.is-kept),
+  .crumbs__item.is-kept .crumbs__sep {
+    display: none;
+  }
+
+  .topbar--phone-empty {
+    display: none;
+  }
+}

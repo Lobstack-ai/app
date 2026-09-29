@@ -11,6 +11,7 @@ import { Collapsible } from '../components/Collapsible.js';
 import { Select } from '../components/Select.js';
 import { SkeletonRows } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
+import { TopBarActions } from '../components/TopBar.js';
 import './views.css';
 
 /**
@@ -481,14 +482,16 @@ export function Triggers(): JSX.Element {
 
   return (
     <div className="page">
-      <header className="page__head">
-        <h1 className="page__title">Triggers</h1>
-        {triggers.length > 0 && !adding ? (
-          <button type="button" className="btn btn--primary" onClick={() => setAdding(true)}>
+      {triggers.length > 0 && !adding ? (
+        <TopBarActions>
+          <button type="button" className="btn btn--sm btn--primary" onClick={() => setAdding(true)}>
             <Plus />
             New trigger
           </button>
-        ) : null}
+        </TopBarActions>
+      ) : null}
+      <header className="page__head">
+        <h1 className="page__title">Triggers</h1>
       </header>
 
       <div className="page__body">

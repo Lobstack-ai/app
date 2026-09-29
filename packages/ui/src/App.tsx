@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useActions, useAppState } from './state/app.js';
-import { totalPending } from './state/store.js';
+import { botById, channelById, totalPending, type AppState } from './state/store.js';
 import { Rail } from './components/Rail.js';
 import { ThreadView } from './components/Thread.js';
 import { Drawer } from './components/Drawer.js';
@@ -8,6 +8,7 @@ import { Toasts } from './components/Toasts.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { MissedRoutines } from './components/MissedRoutines.js';
 import { CommandPalette } from './components/CommandPalette.js';
+import { TopBar, TopBarProvider, goToPlace } from './components/TopBar.js';
 import { Menu } from './components/Icon.js';
 import { ApprovalInbox } from './views/ApprovalInbox.js';
 import { Home } from './views/Home.js';
@@ -25,6 +26,10 @@ import { ChannelPage } from './views/ChannelPage.js';
 import { NotSignedIn, needsSignIn } from './views/NotSignedIn.js';
 import { DaemonWhy, useInShell } from './components/DaemonWhy.js';
 import { displayChannelName } from './lib/channel.js';
+import { VIEW_LABEL, pageLabel } from './lib/breadcrumb.js';
+import { isMacPlatform, matchShortcut } from './lib/shortcuts.js';
+import { railState } from './lib/railState.js';
+import { navHistory, placeKey, type Place } from './lib/navHistory.js';
 import './App.css';
 
 /**
@@ -180,19 +185,37 @@ function Centre(): JSX.Element {
   }
 }
 
-const VIEW_LABEL: Record<string, string> = {
-  home: 'Home',
-  library: 'Library',
-  thread: 'Thread',
-  approvals: 'Approvals',
-  routines: 'Routines',
-  connectors: 'Connectors',
-  spend: 'Spend',
-  settings: 'Settings',
-  first_bot: 'New bot',
-  new_channel: 'New channel',
-  new_workspace: 'New workspace',
-};
+/**
+ * What the history and the palette's Recent group call where you are.
+ *
+ * A thread's label is its title, which arrives after the first reply; the
+ * history refreshes the label of the entry it is already on, so a thread
+ * opened as "New thread" is listed under its real name a moment later.
+ */
+function placeFor(state: AppState): Place {
+  const view = state.view;
+  const key = placeKey(view);
+  if (view.kind === 'thread') {
+    const thread = state.thread;
+    const channel = channelById(state, thread?.channelId);
+    const bot = botById(state, thread?.botId);
+    return {
+      key,
+      view,
+      label: thread?.title.trim() || 'New thread',
+      ...(channel && channel.kind === 'channel'
+        ? { hint: displayChannelName(channel.name) }
+        : bot
+          ? { hint: bot.name, botId: bot.id }
+          : {}),
+    };
+  }
+  if (view.kind === 'channel') {
+    const channel = channelById(state, view.channelId);
+    return { key, view, label: channel ? displayChannelName(channel.name) : 'Channel', hint: 'Channel' };
+  }
+  return { key, view, label: VIEW_LABEL[view.kind] };
+}
 
 /**
  * The phone header.
@@ -203,18 +226,9 @@ const VIEW_LABEL: Record<string, string> = {
 function MobileBar({ onMenu }: { onMenu: () => void }): JSX.Element {
   const state = useAppState();
   const pending = totalPending(state);
-  // A channel's label is its name, which no static table can hold. The view is
-  // read into a local first: TypeScript drops the narrowing inside the
-  // callback otherwise, because `state.view` is a mutable property.
-  const view = state.view;
-  const channel =
-    view.kind === 'channel' ? state.channels.find((c) => c.id === view.channelId) : undefined;
-  const label =
-    state.view.kind === 'thread'
-      ? (state.thread?.title.trim() || 'Thread')
-      : channel
-        ? displayChannelName(channel.name)
-        : (VIEW_LABEL[state.view.kind] ?? 'Workspace');
+  // The last crumb of the top bar's trail: a thread's title, a channel's
+  // name, or the view's own name from the one table that lists them all.
+  const label = pageLabel(state);
 
   return (
     <header className="mbar">
@@ -237,11 +251,47 @@ export function App(): JSX.Element {
   const [navOpen, setNavOpen] = useState(false);
 
   // Global keys. Escape is handled by whichever layer is open, outermost last.
+  // Everything but ⌘K and Escape is in lib/shortcuts.ts, which also decides
+  // that none of them fires while you are typing.
   useEffect(() => {
+    const mac = isMacPlatform();
     const onKey = (e: KeyboardEvent): void => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         actions.store.setPalette(!actions.store.getSnapshot().paletteOpen);
+        return;
+      }
+      const hit = matchShortcut(e, mac);
+      if (hit) {
+        e.preventDefault();
+        switch (hit) {
+          case 'home':
+            actions.setView({ kind: 'home' });
+            break;
+          case 'library':
+            actions.setView({ kind: 'library' });
+            break;
+          case 'approvals':
+            actions.setView({ kind: 'approvals' });
+            break;
+          case 'rail':
+            railState.toggle();
+            break;
+          case 'drawer':
+            actions.setDrawer(null);
+            break;
+          case 'back': {
+            const place = navHistory.back();
+            if (place) goToPlace(actions, place);
+            break;
+          }
+          case 'forward': {
+            const place = navHistory.forward();
+            if (place) goToPlace(actions, place);
+            break;
+          }
+          default:
+        }
         return;
       }
       if (e.key === 'Escape') {
@@ -254,6 +304,18 @@ export function App(): JSX.Element {
     globalThis.addEventListener('keydown', onKey);
     return () => globalThis.removeEventListener('keydown', onKey);
   }, [actions]);
+
+  // Every arrival goes into the history ⌘[ and ⌘] walk. A workspace switch
+  // starts it again: nothing in the old one can be opened from the new.
+  useEffect(() => {
+    navHistory.clear();
+  }, [state.activeWorkspaceId]);
+  const place = state.ready ? placeFor(state) : null;
+  useEffect(() => {
+    if (place) navHistory.visit(place);
+    // The place's own fields are the dependency; `place` is a new object on
+    // every render.
+  }, [place?.key, place?.label, place?.hint]);
 
   if (!state.ready) {
     return (
@@ -279,7 +341,12 @@ export function App(): JSX.Element {
       />
       <Rail onNavigate={() => setNavOpen(false)} />
       <main className="centre" aria-label="Workspace content">
-        <Centre />
+        <TopBarProvider>
+          <TopBar />
+          <div className="centre__view">
+            <Centre />
+          </div>
+        </TopBarProvider>
         <Drawer />
         <Toasts />
         <UpdateBanner />

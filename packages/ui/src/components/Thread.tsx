@@ -4,15 +4,15 @@ import { useActions, useAppState, useSkillHint } from '../state/app.js';
 import { botById, channelById } from '../state/store.js';
 import { RepoPanel, repoChipLabel } from './RepoPanel.js';
 import { ChangesPanel, changesSummary, useThreadChanges } from './ChangesPanel.js';
-import { displayChannelName } from '../lib/channel.js';
 import { ApprovalTrail } from './ApprovalTrail.js';
 import { Composer } from './Composer.js';
 import { MessageRow } from './MessageRow.js';
 import { RunCard } from './RunCard.js';
 import { BotSigil } from './Sigil.js';
 import { BotIntro } from './Readiness.js';
-import { Bookmark, Branch, Hash, Page, Spark } from './Icon.js';
+import { Bookmark, Branch, Page, Spark } from './Icon.js';
 import { SkeletonThread } from './Skeleton.js';
+import { TopBarActions } from './TopBar.js';
 import './thread.css';
 
 function SaveAsRoutine({ threadId, title }: { threadId: string; title: string }): JSX.Element {
@@ -372,106 +372,90 @@ export function ThreadView(): JSX.Element {
 
   return (
     <>
-      <header className="thread-head">
-        {/* The bar spans the pane; its contents sit on the same column as
-            the messages, the approval card and the composer. */}
-        <div className="thread-head__inner">
-          {bot ? (
-            <button
-              type="button"
-              className="thread-head__chip thread-head__chip--bot"
-              onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id })}
-              title="Open bot profile"
-            >
-              <BotSigil id={bot.id} name={bot.name} size={18} />
-              <span className="thread-head__chip-name">{bot.name}</span>
-            </button>
-          ) : null}
-          <span className="thread-head__div" aria-hidden="true" />
-          <h1 className={`thread-head__title${title ? '' : ' is-untitled'}`}>
-            {title || 'New thread'}
-          </h1>
-          {/* The way out of a thread and into everything else said in this
-              channel: `openChannel` only ever opens the newest thread, so
-              without this the older ones have no route to them. */}
-          {channel && channel.kind === 'channel' ? (
-            <button
-              type="button"
-              className="thread-head__chip"
-              title="Open the channel"
-              onClick={() => actions.setView({ kind: 'channel', channelId: channel.id })}
-            >
-              {/* It had no glyph, beside a repo chip styled identically that
-                  did -- so two controls that behave alike looked unalike for
-                  no reason a reader could recover. */}
-              <Hash />
-              <span className="thread-head__chip-name">{displayChannelName(channel.name)}</span>
-            </button>
-          ) : null}
-          {/*
-            Where this bot runs commands, and whether that is working.
+      {/*
+        The thread's controls, in the top bar.
 
-            It is here rather than on a screen of its own because the question
-            only ever comes up while you are looking at the bot -- and because
-            the state is the part that matters: a repository that failed to
-            clone used to be a silent `shell`-shaped hole in what the bot could
-            do, discoverable only by asking it to build something and reading a
-            refusal.
+        The bar that used to be here is the shared TopBar now: the bot (in a
+        DM), the channel and the title are its breadcrumb, and everything you
+        can do to the thread sits on its right. Same controls, same order.
+      */}
+      <TopBarActions>
+        {/* In a channel the trail names the channel, so the bot who has been
+            answering is a chip here -- once the thread has started; see
+            above for why not before. */}
+        {bot && channel && channel.kind === 'channel' ? (
+          <button
+            type="button"
+            className="thread-head__chip thread-head__chip--bot"
+            onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id })}
+            title="Open bot profile"
+          >
+            <BotSigil id={bot.id} name={bot.name} size={18} />
+            <span className="thread-head__chip-name">{bot.name}</span>
+          </button>
+        ) : null}
+        {/*
+          Where this bot runs commands, and whether that is working.
 
-            Rendered only when a bot is resolved. In a channel with several
-            bots `thread.botId` is close to meaningless -- routing is by
-            @mention -- so a chip claiming to be "this thread's repository"
-            would be naming a binding that does not exist.
-          */}
-          {bot ? (
-            <button
-              type="button"
-              className={`thread-head__chip thread-head__chip--repo${
-                repoOpen ? ' is-open' : ''
-              }${repoChip.bad ? ' is-bad' : ''}`}
-              aria-expanded={repoOpen}
-              aria-controls={REPO_PANEL_ID}
-              onClick={() => setRepoOpen((v) => !v)}
-              title={
-                boundRepo
-                  ? `${bot.name} runs commands in ${boundRepo.name}`
-                  : `${bot.name} has no repository, so it is never offered a way to run commands`
-              }
-            >
-              <Page />
-              <span className="thread-head__chip-name">{repoChip.text}</span>
-            </button>
-          ) : null}
-          {/*
-            What the bot changed on this thread's branch, once it has changed
-            anything. Absent otherwise: a chip reading "0 files" on every
-            conversation would be noise on the ones that never touch code.
-          */}
-          {changesSummary(branch.changes) ? (
-            <button
-              type="button"
-              className="thread-head__chip thread-head__chip--changes"
-              onClick={() => setChangesOpen(true)}
-              title={`What changed on ${branch.changes!.branch}, and a pull request`}
-              aria-label={`Changes: ${changesSummary(branch.changes)}`}
-            >
-              <Branch />
-              <span className="thread-head__chip-name">
-                <span className="chg-chip__files">
-                  {branch.changes!.files.length} file{branch.changes!.files.length === 1 ? '' : 's'}{' '}
-                </span>
-                <span className="chg-add">+{branch.changes!.additions}</span>{' '}
-                <span className="chg-del">{'\u2212'}{branch.changes!.deletions}</span>
+          It is here rather than on a screen of its own because the question
+          only ever comes up while you are looking at the bot -- and because
+          the state is the part that matters: a repository that failed to
+          clone used to be a silent `shell`-shaped hole in what the bot could
+          do, discoverable only by asking it to build something and reading a
+          refusal.
+
+          Rendered only when a bot is resolved. In a channel with several
+          bots `thread.botId` is close to meaningless -- routing is by
+          @mention -- so a chip claiming to be "this thread's repository"
+          would be naming a binding that does not exist.
+        */}
+        {bot ? (
+          <button
+            type="button"
+            className={`thread-head__chip thread-head__chip--repo${
+              repoOpen ? ' is-open' : ''
+            }${repoChip.bad ? ' is-bad' : ''}`}
+            aria-expanded={repoOpen}
+            aria-controls={REPO_PANEL_ID}
+            onClick={() => setRepoOpen((v) => !v)}
+            title={
+              boundRepo
+                ? `${bot.name} runs commands in ${boundRepo.name}`
+                : `${bot.name} has no repository, so it is never offered a way to run commands`
+            }
+          >
+            <Page />
+            <span className="thread-head__chip-name">{repoChip.text}</span>
+          </button>
+        ) : null}
+        {/*
+          What the bot changed on this thread's branch, once it has changed
+          anything. Absent otherwise: a chip reading "0 files" on every
+          conversation would be noise on the ones that never touch code.
+        */}
+        {changesSummary(branch.changes) ? (
+          <button
+            type="button"
+            className="thread-head__chip thread-head__chip--changes"
+            onClick={() => setChangesOpen(true)}
+            title={`What changed on ${branch.changes!.branch}, and a pull request`}
+            aria-label={`Changes: ${changesSummary(branch.changes)}`}
+          >
+            <Branch />
+            <span className="thread-head__chip-name">
+              <span className="chg-chip__files">
+                {branch.changes!.files.length} file{branch.changes!.files.length === 1 ? '' : 's'}{' '}
               </span>
-            </button>
-          ) : null}
-          <span className="thread-head__spacer" />
-          {/* Keyed: the name field seeds from the thread's title, and a title
-              that arrives later (or a switch to another thread) must reseed it. */}
-          <SaveAsSkill key={`${thread.id}:${title}:skill`} threadId={thread.id} title={title} />
-          <SaveAsRoutine key={`${thread.id}:${title}`} threadId={thread.id} title={title} />
-        </div>
-      </header>
+              <span className="chg-add">+{branch.changes!.additions}</span>{' '}
+              <span className="chg-del">{'\u2212'}{branch.changes!.deletions}</span>
+            </span>
+          </button>
+        ) : null}
+        {/* Keyed: the name field seeds from the thread's title, and a title
+            that arrives later (or a switch to another thread) must reseed it. */}
+        <SaveAsSkill key={`${thread.id}:${title}:skill`} threadId={thread.id} title={title} />
+        <SaveAsRoutine key={`${thread.id}:${title}`} threadId={thread.id} title={title} />
+      </TopBarActions>
 
       {/*
         * The wrapper is always here when there is a bot; only its contents are

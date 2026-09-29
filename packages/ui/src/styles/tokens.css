@@ -248,6 +248,8 @@
      A measure, because a full-width paragraph on a 1920px monitor is
      unreadable however good the type is.                               */
   --rail-w: 248px;
+  /* The rail as icons only (ReUI c-sidebar-2): a 40px row with 12px either side. */
+  --rail-w-icon: 64px;
   --drawer-w: 420px;
   --measure: 46rem;
   --header-h: 52px;

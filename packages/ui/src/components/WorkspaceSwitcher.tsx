@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useActions, useAppState } from '../state/app.js';
 import { ChevronDown, Pencil, Plus } from './Icon.js';
 import { focusFirstItem, onMenuKeyDown } from './Menu.js';
+import { Tooltip } from './Tooltip.js';
 import './rail.css';
 
 /**
@@ -24,7 +25,18 @@ import './rail.css';
  *     flight where you came from carries on. The line under the list says so,
  *     because "where did my bot go" is the question a silent switch creates.
  */
-export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }): JSX.Element | null {
+export function WorkspaceSwitcher({
+  onNavigate,
+  compact = false,
+}: {
+  onNavigate?: () => void;
+  /**
+   * The icon rail's version: the workspace's initial in a tile, with its name
+   * in a tooltip, and the same list opening beside the rail rather than
+   * inside a column 64px wide. (ReUI c-sidebar-2's collapsed brand button.)
+   */
+  compact?: boolean;
+}): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
   const [open, setOpen] = useState(false);
@@ -69,35 +81,68 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }): 
     }
   };
 
+  const name = active.name.trim() || 'Untitled workspace';
+  const initial = Array.from(name)[0]?.toUpperCase() ?? 'W';
+
   return (
-    <div className="wss" ref={box}>
-      <button
-        type="button"
-        ref={trigger}
-        className={`wss__current${open ? ' is-open' : ''}`}
-        onClick={() => setOpen((v) => !v)}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault();
-            setOpen(true);
+    <div className={`wss${compact ? ' wss--compact' : ''}`} ref={box}>
+      {compact ? (
+        <Tooltip
+          side="right"
+          tip={
+            waitingElsewhere > 0
+              ? `${name} — ${waitingElsewhere} waiting in another workspace`
+              : name
           }
-        }}
-        aria-expanded={open}
-        aria-haspopup="menu"
-      >
-        <span className="wss__name">{active.name.trim() || 'Untitled workspace'}</span>
-        {!open && waitingElsewhere > 0 ? (
-          <span
-            className="badge badge--quiet"
-            title={`${waitingElsewhere} waiting on you in another workspace`}
+        >
+          <button
+            type="button"
+            ref={trigger}
+            className={`wss__tile${open ? ' is-open' : ''}`}
+            onClick={() => setOpen((v) => !v)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                setOpen(true);
+              }
+            }}
+            aria-expanded={open}
+            aria-haspopup="menu"
+            aria-label={`Workspace: ${name}`}
           >
-            {waitingElsewhere}
+            <span aria-hidden="true">{initial}</span>
+            {waitingElsewhere > 0 ? <span className="rail-dot" aria-hidden="true" /> : null}
+          </button>
+        </Tooltip>
+      ) : (
+        <button
+          type="button"
+          ref={trigger}
+          className={`wss__current${open ? ' is-open' : ''}`}
+          onClick={() => setOpen((v) => !v)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setOpen(true);
+            }
+          }}
+          aria-expanded={open}
+          aria-haspopup="menu"
+        >
+          <span className="wss__name">{name}</span>
+          {!open && waitingElsewhere > 0 ? (
+            <span
+              className="badge badge--quiet"
+              title={`${waitingElsewhere} waiting on you in another workspace`}
+            >
+              {waitingElsewhere}
+            </span>
+          ) : null}
+          <span className="wss__chev" aria-hidden="true">
+            <ChevronDown size={12} />
           </span>
-        ) : null}
-        <span className="wss__chev" aria-hidden="true">
-          <ChevronDown size={12} />
-        </span>
-      </button>
+        </button>
+      )}
 
       {open ? (
         <div

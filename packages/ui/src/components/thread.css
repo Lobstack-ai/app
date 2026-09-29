@@ -7,32 +7,10 @@
  * approval, because it is the only one asking for a decision.
  */
 
-.thread-head {
-  display: flex;
-  flex: none;
-  height: var(--header-h);
-  padding: 0 var(--s-6);
-  background: var(--bg);
-}
-
 /*
- * The one column.
- *
- * The header bar spans the pane so a future hairline can too, but its contents
- * sit on exactly the same measure as the messages below and the composer at
- * the bottom. Everything in the centre shares one left edge and one right edge;
- * a header flush to the rail above a centred column reads as broken alignment,
- * however good each piece looks on its own.
+ * The thread's bar is the shared TopBar now (topbar.css): the bot, the channel
+ * and the title are its breadcrumb, and the chips below sit in its actions.
  */
-.thread-head__inner {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  width: 100%;
-  max-width: var(--measure);
-  margin: 0 auto;
-  min-width: 0;
-}
 
 /*
  * ONE CHIP.
@@ -104,38 +82,6 @@
 .thread-head__chip--repo.is-open {
   background: var(--surface-active);
   color: var(--text);
-}
-
-.thread-head__div {
-  width: 3px;
-  height: 3px;
-  border-radius: var(--r-full);
-  background: var(--text-faint);
-  flex: none;
-  opacity: 0.6;
-}
-
-.thread-head__title {
-  margin: 0;
-  min-width: 0;
-  font-size: var(--t-ui);
-  font-weight: var(--w-normal);
-  color: var(--text-muted);
-  line-height: var(--lh-tight);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.thread-head__title.is-untitled {
-  color: var(--text-faint);
-}
-
-/* `.thread-head__channel` was here. It is `.thread-head__chip` now, with the
-   glyph it should always have had. */
-
-.thread-head__spacer {
-  flex: 1;
 }
 
 /* The two save controls are chips too. They were `.btn .btn--quiet` with a
@@ -596,20 +542,6 @@
 /* ---------------------------------------------------------------- */
 
 @media (max-width: 760px) {
-  .thread-head {
-    height: 44px;
-    padding: 0 var(--s-4);
-  }
-
-  .thread-head__inner {
-    gap: var(--s-2);
-  }
-
-  .thread-head__title,
-  .thread-head__div {
-    display: none;
-  }
-
   /*
    * The two save chips go icon-only. Only those two -- the name inside the
    * bot chip is the one piece of text in this bar that has to survive at

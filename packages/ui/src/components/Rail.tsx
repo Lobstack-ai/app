@@ -1,5 +1,5 @@
 import type { PresenceState } from '@harness/core';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { readRailFoot, useActions, useAppState, writeRailFoot } from '../state/app.js';
 import {
   activeBotId,
@@ -23,15 +23,21 @@ import {
   Plus,
   Trash,
   Bolt,
+  More,
   Home as HomeIcon,
   Library as LibraryIcon,
 } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 import { botReadiness, readinessLevel } from '@harness/core';
-import { ContextMenu, Confirm, type MenuItem } from './Menu.js';
+import { ContextMenu, Confirm, focusFirstItem, onMenuKeyDown, type MenuItem } from './Menu.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
 import { DaemonWhy } from './DaemonWhy.js';
 import { Tooltip } from './Tooltip.js';
+import { TipWithKey } from './Kbd.js';
+import { usePresence } from '../lib/presence.js';
+import { railState, useRail } from '../lib/railState.js';
+import { isMacPlatform, shortcutLabel } from '../lib/shortcuts.js';
+import type { View } from '../state/store.js';
 import './rail.css';
 
 const PRESENCE_LABEL: Record<PresenceState, string> = {
@@ -62,14 +68,21 @@ function RailRow({
   active,
   onClick,
   onContextMenu,
+  tip,
   children,
 }: {
   active: boolean;
   onClick: () => void;
   onContextMenu?: (e: React.MouseEvent) => void;
+  /**
+   * What the row says when the rail is icons only. The name is still in the
+   * row -- visually hidden, so the button keeps its accessible name -- and this
+   * is the only name a mouse user sees. Absent: no tooltip, as before.
+   */
+  tip?: ReactNode;
   children: React.ReactNode;
 }): JSX.Element {
-  return (
+  const row = (
     <button
       type="button"
       className={`rail-row${active ? ' is-active' : ''}`}
@@ -79,6 +92,13 @@ function RailRow({
     >
       {children}
     </button>
+  );
+  return tip ? (
+    <Tooltip tip={tip} side="right">
+      {row}
+    </Tooltip>
+  ) : (
+    row
   );
 }
 
@@ -122,19 +142,120 @@ function SectionHead({
   title,
   addLabel,
   onAdd,
+  collapsed = false,
 }: {
   title: string;
   addLabel: string;
   onAdd: () => void;
+  collapsed?: boolean;
 }): JSX.Element {
   return (
     <div className="rail-section__head">
       <h2 className="rail-section__title">{title}</h2>
-      <Tooltip tip={addLabel}>
+      <Tooltip tip={addLabel} side={collapsed ? 'right' : 'top'}>
         <button type="button" className="rail-section__add" onClick={onAdd} aria-label={addLabel}>
           <Plus size={14} />
         </button>
       </Tooltip>
+    </div>
+  );
+}
+
+/*
+ * The rows behind "More", in order.
+ *
+ * Triggers sits next to Routines because they are the same question with a
+ * different answer: a routine fires on a clock, a trigger fires when something
+ * happens somewhere else. Putting them apart would make a person look for one
+ * in the place they found the other.
+ */
+type MoreKind = 'routines' | 'triggers' | 'connectors' | 'skills' | 'spend' | 'settings';
+const MORE: Array<{ kind: MoreKind; label: string; glyph: JSX.Element }> = [
+  { kind: 'routines', label: 'Routines', glyph: <Clock /> },
+  { kind: 'triggers', label: 'Triggers', glyph: <Bolt /> },
+  { kind: 'connectors', label: 'Connectors', glyph: <Plug /> },
+  { kind: 'skills', label: 'Skills', glyph: <Page /> },
+  { kind: 'spend', label: 'Spend', glyph: <Coins /> },
+  { kind: 'settings', label: 'Settings', glyph: <Gear /> },
+];
+
+/**
+ * "More", on the icon rail.
+ *
+ * A fold that opens six rows downward inside a 64px column is six icons with
+ * no names and no room to explain them, so on the icon rail the same six are a
+ * menu that opens beside it -- the rail's own furniture (`.menu__pop`, the menu
+ * keys in Menu.tsx) rather than a new kind of popup.
+ */
+function RailMoreMenu({ view, onGo }: { view: View; onGo: (kind: MoreKind) => void }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const presence = usePresence(open);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const here = MORE.some((m) => m.kind === view.kind);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e: MouseEvent): void => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    globalThis.addEventListener('mousedown', onDown);
+    return () => globalThis.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  useEffect(() => {
+    if (open) focusFirstItem(box.current);
+  }, [open]);
+
+  return (
+    <div className="rail-more" ref={box}>
+      <Tooltip tip="More" side="right">
+        <button
+          type="button"
+          ref={button}
+          className={`rail-row${here ? ' is-active' : ''}`}
+          aria-label="More"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <span className="rail-row__glyph">
+            <More />
+          </span>
+        </button>
+      </Tooltip>
+      {presence.mounted ? (
+        <div
+          className="menu__pop menu__pop--rail"
+          role="menu"
+          aria-label="More"
+          data-state={presence.state}
+          onAnimationEnd={presence.onAnimationEnd}
+          onKeyDown={(e) =>
+            onMenuKeyDown(e, (reason) => {
+              setOpen(false);
+              if (reason === 'escape') button.current?.focus();
+            })
+          }
+        >
+          {MORE.map((m) => (
+            <button
+              key={m.kind}
+              type="button"
+              role="menuitem"
+              className={`menu__item${view.kind === m.kind ? ' is-current' : ''}`}
+              aria-current={view.kind === m.kind ? 'true' : undefined}
+              onClick={() => {
+                setOpen(false);
+                onGo(m.kind);
+              }}
+            >
+              <span className="menu__glyph">{m.glyph}</span>
+              {m.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -153,6 +274,9 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const conn = statusLine(state);
   const channels = realChannels(state);
   const bots = state.bots.filter((b) => !b.archived);
+  // The phone's slide-over is always the full rail; see lib/railState.ts.
+  const rail = useRail();
+  const collapsed = rail.collapsed && rail.band !== 'phone';
   const go = (fn: () => void) => (): void => {
     fn();
     onNavigate?.();
@@ -188,7 +312,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   };
 
   return (
-    <nav className="rail" aria-label="Workspace">
+    <nav className={`rail${collapsed ? ' is-collapsed' : ''}`} aria-label="Workspace">
       {/*
         The mark alone, with no wordmark beside it.
 
@@ -223,9 +347,8 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           width={24}
           height={24}
         />
-        <Tooltip tip="Go to a bot, a channel or a view" side="bottom">
-          <kbd className="rail-head__key">⌘K</kbd>
-        </Tooltip>
+        {/* The ⌘K hint that sat here is a button in the top bar now, where it
+            is on every view and can be clicked. */}
       </header>
 
       {conn ? (
@@ -235,7 +358,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           onClick={() => actions.transport.retry()}
         >
           <span className="rail-conn__dot" />
-          {conn.text}
+          <span className="rail-conn__text">{conn.text}</span>
           <span className="rail-conn__cta">retry</span>
         </button>
       ) : null}
@@ -249,23 +372,35 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
         * the app can never return to once it has booted. This is the way back
         * to it, folded shut so it costs nothing when nobody opens it.
         */}
-      {state.status === 'failed' ? <DaemonWhy compact /> : null}
+      {state.status === 'failed' && !collapsed ? <DaemonWhy compact /> : null}
+
+      {/* On the icon rail the switcher sits outside the scrolling list, so the
+          list it opens beside the rail is not clipped by the scroller. */}
+      {collapsed ? <WorkspaceSwitcher compact onNavigate={onNavigate} /> : null}
 
       <div className="rail-scroll">
         {/* Above Bots, because every list below it belongs to the workspace
             this names -- and to no other. */}
-        <WorkspaceSwitcher onNavigate={onNavigate} />
+        {collapsed ? null : <WorkspaceSwitcher onNavigate={onNavigate} />}
 
         {/* Home sits above the lists because it is about all of them: what
             every bot is doing, and what any of them needs from you. */}
         <nav className="rail-section rail-section--top" aria-label="Workspace">
-          <RailRow active={state.view.kind === 'home'} onClick={go(() => actions.setView({ kind: 'home' }))}>
+          <RailRow
+            active={state.view.kind === 'home'}
+            onClick={go(() => actions.setView({ kind: 'home' }))}
+            tip={collapsed ? <TipWithKey label="Home" shortcut="home" /> : undefined}
+          >
             <span className="rail-row__glyph">
               <HomeIcon />
             </span>
             <span className="rail-row__name">Home</span>
           </RailRow>
-          <RailRow active={state.view.kind === 'library'} onClick={go(() => actions.setView({ kind: 'library' }))}>
+          <RailRow
+            active={state.view.kind === 'library'}
+            onClick={go(() => actions.setView({ kind: 'library' }))}
+            tip={collapsed ? <TipWithKey label="Library" shortcut="library" /> : undefined}
+          >
             <span className="rail-row__glyph">
               <LibraryIcon />
             </span>
@@ -278,6 +413,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
             title="Bots"
             addLabel="New bot"
             onAdd={go(() => actions.setView({ kind: 'first_bot' }))}
+            collapsed={collapsed}
           />
           {bots.length === 0 ? (
             <button
@@ -303,12 +439,20 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                   }),
                 ) === 'block';
               const waiting = waitingCount(state, bot.id);
+              const status = notReady
+                ? 'Not ready'
+                : `${PRESENCE_LABEL[p.state]}${p.budgetPaused ? ', paused over budget' : ''}`;
               return (
                 <RailRow
                   key={bot.id}
                   active={active === bot.id && state.view.kind === 'thread'}
                   onClick={go(() => void actions.openBot(bot.id))}
                   onContextMenu={(e) => openMenu(e, { kind: 'bot', id: bot.id, name: bot.name })}
+                  tip={
+                    collapsed
+                      ? `${bot.name} · ${status}${waiting > 0 ? ` · ${waiting} waiting on you` : ''}`
+                      : undefined
+                  }
                 >
                   <BotSigil id={bot.id} name={bot.name} size={22} />
                   <span className="rail-row__name">{bot.name}</span>
@@ -337,6 +481,9 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                       {waiting}
                     </span>
                   ) : null}
+                  {/* The count's stand-in on the icon rail, where there is no
+                      room for a number. */}
+                  {waiting > 0 ? <span className="rail-dot" aria-hidden="true" /> : null}
                 </RailRow>
               );
             })
@@ -356,6 +503,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
             title="Channels"
             addLabel="New channel"
             onAdd={go(() => actions.setView({ kind: 'new_channel' }))}
+            collapsed={collapsed}
           />
           {channels.length === 0 ? (
             <button
@@ -377,6 +525,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                 onContextMenu={(e) =>
                   openMenu(e, { kind: 'channel', id: channel.id, name: channel.name })
                 }
+                tip={collapsed ? `#${bareChannelName(channel.name)}` : undefined}
               >
                 <span className="rail-row__glyph">
                   <Hash />
@@ -403,10 +552,18 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
         more -- it is a chip in the thread header and a panel under it, where
         the bot it belongs to actually is.)
       */}
-      <footer className={`rail-foot${footOpen ? ' is-open' : ''}`}>
+      <footer className={`rail-foot${footOpen && !collapsed ? ' is-open' : ''}`}>
         <RailRow
           active={state.view.kind === 'approvals'}
           onClick={go(() => actions.setView({ kind: 'approvals' }))}
+          tip={
+            collapsed ? (
+              <TipWithKey
+                label={pending > 0 ? `Approvals · ${pending} pending` : 'Approvals'}
+                shortcut="approvals"
+              />
+            ) : undefined
+          }
         >
           <span className="rail-row__glyph">
             <Inbox />
@@ -417,89 +574,61 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               {pending}
             </span>
           ) : null}
+          {pending > 0 ? <span className="rail-dot" aria-hidden="true" /> : null}
         </RailRow>
 
+        {collapsed ? (
+          <RailMoreMenu view={state.view} onGo={(kind) => go(() => actions.setView({ kind }))()} />
+        ) : (
+          <>
+            <button
+              type="button"
+              className="rail-foot__toggle"
+              aria-expanded={footOpen}
+              onClick={() => {
+                const next = !footOpen;
+                setFootOpen(next);
+                writeRailFoot(next);
+              }}
+            >
+              <span className="rail-row__glyph">
+                {footOpen ? <ChevronDown /> : <ChevronRight />}
+              </span>
+              <span className="rail-row__name">More</span>
+            </button>
+
+            {footOpen
+              ? MORE.map((m) => (
+                  <RailRow
+                    key={m.kind}
+                    active={state.view.kind === m.kind}
+                    onClick={go(() => actions.setView({ kind: m.kind }))}
+                  >
+                    <span className="rail-row__glyph">{m.glyph}</span>
+                    <span className="rail-row__name">{m.label}</span>
+                  </RailRow>
+                ))
+              : null}
+          </>
+        )}
+      </footer>
+
+      {/*
+        The grab strip on the rail's edge (ReUI c-sidebar-2's SidebarRail).
+        Out of the tab order, as there: the top bar's button and ⌘B are the
+        keyboard's way to the same toggle, and two tab stops for one switch
+        only slow a keyboard down.
+      */}
+      {rail.band !== 'phone' ? (
         <button
           type="button"
-          className="rail-foot__toggle"
-          aria-expanded={footOpen}
-          onClick={() => {
-            const next = !footOpen;
-            setFootOpen(next);
-            writeRailFoot(next);
-          }}
-        >
-          <span className="rail-row__glyph">
-            {footOpen ? <ChevronDown /> : <ChevronRight />}
-          </span>
-          <span className="rail-row__name">More</span>
-        </button>
-
-        {footOpen ? (
-          <>
-          <RailRow
-            active={state.view.kind === 'routines'}
-            onClick={go(() => actions.setView({ kind: 'routines' }))}
-          >
-            <span className="rail-row__glyph">
-              <Clock />
-            </span>
-            <span className="rail-row__name">Routines</span>
-          </RailRow>
-          {/*
-            Next to Routines, because they are the same question with a different
-            answer: a routine fires on a clock, a trigger fires when something
-            happens somewhere else. Putting them apart would make a person look
-            for one in the place they found the other.
-          */}
-          <RailRow
-            active={state.view.kind === 'triggers'}
-            onClick={go(() => actions.setView({ kind: 'triggers' }))}
-          >
-            <span className="rail-row__glyph">
-              <Bolt />
-            </span>
-            <span className="rail-row__name">Triggers</span>
-          </RailRow>
-          <RailRow
-            active={state.view.kind === 'connectors'}
-            onClick={go(() => actions.setView({ kind: 'connectors' }))}
-          >
-            <span className="rail-row__glyph">
-              <Plug />
-            </span>
-            <span className="rail-row__name">Connectors</span>
-          </RailRow>
-          <RailRow
-            active={state.view.kind === 'skills'}
-            onClick={go(() => actions.setView({ kind: 'skills' }))}
-          >
-            <span className="rail-row__glyph">
-              <Page />
-            </span>
-            <span className="rail-row__name">Skills</span>
-          </RailRow>
-          <RailRow
-            active={state.view.kind === 'spend'}
-            onClick={go(() => actions.setView({ kind: 'spend' }))}
-          >
-            <span className="rail-row__glyph">
-              <Coins />
-            </span>
-            <span className="rail-row__name">Spend</span>
-          </RailRow>
-          <RailRow
-            active={state.view.kind === 'settings'}
-            onClick={go(() => actions.setView({ kind: 'settings' }))}
-          >
-            <span className="rail-row__glyph">
-              <Gear />
-            </span>
-            <span className="rail-row__name">Settings</span>
-          </RailRow>
-          </>
-        ) : null}
-      </footer>
+          className="rail-edge"
+          tabIndex={-1}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={`${collapsed ? 'Expand' : 'Collapse'} sidebar (${shortcutLabel('rail', isMacPlatform())})`}
+          onClick={() => railState.toggle()}
+        />
+      ) : null}
 
       {menu ? (
         <ContextMenu

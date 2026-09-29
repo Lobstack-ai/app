@@ -25,6 +25,15 @@
   overflow: hidden;
 }
 
+/* Under the top bar: whatever the view is. Not positioned, so the drawer, the
+   palette and the toasts still measure against the whole centre. */
+.centre__view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .centre__empty {
   display: grid;
   place-items: center;

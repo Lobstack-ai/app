@@ -9,12 +9,22 @@
  */
 
 .rail {
+  position: relative;
   width: var(--rail-w);
   min-width: var(--rail-w);
   display: flex;
   flex-direction: column;
   background: var(--bg-rail);
   user-select: none;
+  transition:
+    width var(--dur) var(--ease),
+    min-width var(--dur) var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail {
+    transition: none;
+  }
 }
 
 .rail-head {
@@ -66,16 +76,6 @@
   display: block;
 }
 
-/* The key was pushed right by the wordmark's `flex: 1`. With the wordmark gone
-   it has to push itself, or it sits against the mark. */
-.rail-head__key {
-  flex: none;
-  margin-left: auto;
-  /* Not opacity. --text-faint at 0.8 over --surface-sunken composites to
-     #717177, which is 4.15:1 — under AA for an 11px label. The key is meant to
-     be quiet, not unreadable, and --text-faint is already the quiet token. */
-}
-
 /* Connection trouble is the one thing allowed to interrupt the rail. */
 .rail-conn {
   display: flex;
@@ -96,6 +96,10 @@
 .rail-conn--bad {
   color: var(--danger);
   background: var(--danger-quiet);
+}
+
+.rail-conn__text {
+  min-width: 0;
 }
 
 .rail-conn__dot {
@@ -370,6 +374,212 @@
   font-weight: var(--w-medium);
   line-height: 1;
   flex: none;
+}
+
+/* ---------------------------------------------------------------- */
+/* The icon rail                                                     */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Pattern: ReUI c-sidebar-2 (https://reui.io/r/c-sidebar-2.json).
+ *
+ * The same rows, 40px square: glyphs and sigils only, each name visually
+ * hidden but still in the button (so it keeps its accessible name) and shown
+ * as a tooltip beside it. A count has no room here, so it becomes a dot on the
+ * icon; the presence pip moves onto the sigil's corner. Section headings go,
+ * and each section's `+` stays where the heading was.
+ */
+
+/* Only drawn on the icon rail. */
+.rail-dot {
+  display: none;
+}
+
+.rail.is-collapsed {
+  width: var(--rail-w-icon);
+  min-width: var(--rail-w-icon);
+}
+
+.rail.is-collapsed .rail-head {
+  justify-content: center;
+  padding: 0;
+}
+
+.rail.is-collapsed .rail-conn {
+  justify-content: center;
+  margin: 0 var(--s-3) var(--s-2);
+  padding: var(--s-2) 0;
+}
+
+.rail.is-collapsed .rail-conn__text,
+.rail.is-collapsed .rail-conn__cta {
+  display: none;
+}
+
+.rail.is-collapsed .rail-scroll {
+  overflow-x: hidden;
+}
+
+.rail.is-collapsed .rail-section {
+  padding: var(--s-3) var(--s-3) 0;
+}
+
+.rail.is-collapsed .rail-section--top {
+  padding-top: var(--s-2);
+}
+
+.rail.is-collapsed .rail-section__head {
+  justify-content: center;
+  margin: 0 0 var(--s-1);
+  padding: 0;
+}
+
+.rail.is-collapsed .rail-section__title,
+.rail.is-collapsed .rail-empty,
+.rail.is-collapsed .rail-row .badge {
+  display: none;
+}
+
+.rail.is-collapsed .rail-section__add {
+  width: 40px;
+  height: 28px;
+  margin: 0;
+}
+
+.rail.is-collapsed .rail-row {
+  justify-content: center;
+  gap: 0;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+
+.rail.is-collapsed .rail-row__name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.rail.is-collapsed .rail-row .pip {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  box-shadow: 0 0 0 2px var(--bg-rail);
+}
+
+.rail.is-collapsed .rail-dot,
+.wss--compact .rail-dot {
+  display: block;
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-full);
+  background: var(--warn);
+  box-shadow: 0 0 0 2px var(--bg-rail);
+}
+
+.rail.is-collapsed .rail-foot {
+  align-items: center;
+}
+
+/* The workspace, as its initial in a tile. */
+.wss--compact {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding: var(--s-2) var(--s-3) 0;
+}
+
+.wss__tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-md);
+  background: var(--surface-active);
+  color: var(--text);
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.wss__tile:hover,
+.wss__tile.is-open {
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.wss__tile .rail-dot {
+  top: -2px;
+  right: -2px;
+}
+
+/* The same list as the column's, opening beside the rail instead of in it. */
+.wss--compact .wss__list {
+  position: absolute;
+  top: var(--s-2);
+  left: calc(100% + var(--s-1));
+  z-index: 60;
+  width: 240px;
+  margin: 0;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+  border-radius: var(--r-lg);
+}
+
+.rail-more {
+  position: relative;
+}
+
+.menu__pop.menu__pop--rail {
+  top: auto;
+  right: auto;
+  bottom: 0;
+  left: calc(100% + var(--s-3));
+  z-index: 60;
+}
+
+.menu__item.is-current {
+  background: var(--accent-quiet);
+  font-weight: var(--w-medium);
+}
+
+/*
+ * The grab strip on the rail's edge: a few pixels of hit area over the seam,
+ * a hairline when the pointer finds it.
+ */
+.rail-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -4px;
+  z-index: 20;
+  width: 8px;
+  padding: 0;
+  cursor: ew-resize;
+  background: none;
+}
+
+.rail-edge::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.rail-edge:hover::after {
+  background: var(--border-strong);
 }
 
 /* ---------------------------------------------------------------- */

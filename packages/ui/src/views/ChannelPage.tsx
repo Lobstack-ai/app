@@ -8,6 +8,7 @@ import { formatRelative } from '../lib/format.js';
 import { BotSigil } from '../components/Sigil.js';
 import { Plus, Speech, Hash } from '../components/Icon.js';
 import { EmptyState } from '../components/EmptyState.js';
+import { TopBarActions } from '../components/TopBar.js';
 import { SkeletonRows } from '../components/Skeleton.js';
 import './views.css';
 
@@ -108,44 +109,42 @@ export function ChannelPage({ channelId }: { channelId: Id }): JSX.Element {
 
   return (
     <div className="page">
-      <header className="page__head page__head--action">
-        <div>
-          <h1 className="page__title">{displayChannelName(channel.name)}</h1>
-          {/*
-            * The member list is the headline, not a detail.
-            *
-            * Who is in a channel is what decides who can be reached in it: the
-            * daemon resolves an `@mention` only against this list, and a bot
-            * that is not in it cannot be addressed or handed work here at all.
-            */}
-          <p className="page__sub">
-            {members.length === 0
-              ? 'Nobody is in this channel, so nothing said here can reach a bot. Add one.'
-              : `${members.map((b) => b.name).join(', ')} can be reached here with an ` +
-                '@mention. No other bot can.'}
-          </p>
-        </div>
-        <div className="row-gap chan__actions">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => actions.setDrawer({ kind: 'channel', channelId: channel.id })}
-          >
-            Members
-          </button>
-          <button
-            type="button"
-            className="btn btn--primary"
-            disabled={!first}
-            title={first ? undefined : 'Add a bot to this channel first.'}
-            onClick={() => {
-              if (first) void actions.startThread(channel.id, first.id);
-            }}
-          >
-            <Plus />
-            New thread
-          </button>
-        </div>
+      <TopBarActions>
+        <button
+          type="button"
+          className="btn btn--sm"
+          onClick={() => actions.setDrawer({ kind: 'channel', channelId: channel.id })}
+        >
+          Members
+        </button>
+        <button
+          type="button"
+          className="btn btn--sm btn--primary"
+          disabled={!first}
+          title={first ? undefined : 'Add a bot to this channel first.'}
+          onClick={() => {
+            if (first) void actions.startThread(channel.id, first.id);
+          }}
+        >
+          <Plus />
+          New thread
+        </button>
+      </TopBarActions>
+      <header className="page__head">
+        <h1 className="page__title">{displayChannelName(channel.name)}</h1>
+        {/*
+          * The member list is the headline, not a detail.
+          *
+          * Who is in a channel is what decides who can be reached in it: the
+          * daemon resolves an `@mention` only against this list, and a bot
+          * that is not in it cannot be addressed or handed work here at all.
+          */}
+        <p className="page__sub">
+          {members.length === 0
+            ? 'Nobody is in this channel, so nothing said here can reach a bot. Add one.'
+            : `${members.map((b) => b.name).join(', ')} can be reached here with an ` +
+              '@mention. No other bot can.'}
+        </p>
       </header>
 
       <div className="page__body">
