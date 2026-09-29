@@ -76,10 +76,24 @@ export type Drawer =
   | { kind: 'workspace'; workspaceId: string }
   | null;
 
+/**
+ * A button on a toast.
+ *
+ * Only for a step that can really be taken back from here -- re-binding a
+ * connector somebody just unticked, say. Never an "Undo" for something the
+ * daemon has already destroyed: a button that cannot do what it says is worse
+ * than no button.
+ */
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
 export interface Toast {
   id: string;
   level: 'info' | 'warn' | 'error';
   message: string;
+  action?: ToastAction;
 }
 
 export interface AppState {
@@ -575,10 +589,10 @@ export class Store {
     this.set({ routines });
   }
 
-  toast(level: Toast['level'], message: string): void {
+  toast(level: Toast['level'], message: string, action?: ToastAction): void {
     this.#toastSeq += 1;
     const id = `t${this.#toastSeq}`;
-    this.set({ toasts: [...this.#state.toasts, { id, level, message }] });
+    this.set({ toasts: [...this.#state.toasts, { id, level, message, ...(action ? { action } : {}) }] });
     // Errors stay until the user dismisses them; they are the ones worth reading.
     if (level !== 'error') {
       this.#toastTimers.set(

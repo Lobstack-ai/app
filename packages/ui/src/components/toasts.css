@@ -31,6 +31,19 @@
   }
 }
 
+/* Out the way it came in, and out of the way of the pointer while it goes. */
+.toast[data-state='closed'] {
+  animation: toast-out var(--dur-fast) var(--ease) forwards;
+  pointer-events: none;
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
 .toast--warn .toast__icon {
   color: var(--warn);
 }
@@ -52,6 +65,28 @@
   min-width: 0;
   line-height: var(--lh-ui);
   overflow-wrap: anywhere;
+}
+
+/* The one thing a toast can do besides go away: a quiet text button, because
+   the message is the point and the action is the footnote to it. */
+.toast__action {
+  flex: none;
+  height: 24px;
+  margin: -2px 0;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.toast__action:hover {
+  background: var(--surface-hover);
+  text-decoration-color: currentColor;
 }
 
 .toast__close {
@@ -77,7 +112,7 @@
  * itself, so without this a failed action can leave its own retry button
  * permanently unclickable.
  */
-.centre:has(.drawer) .toasts {
+.centre:has(.drawer[data-state='open']) .toasts {
   right: calc(var(--drawer-w) + var(--s-5));
 }
 
@@ -91,7 +126,7 @@
 
   /* The drawer is a full-screen sheet here, so sideways is not available:
      the toasts move to the top instead. */
-  .centre:has(.drawer) .toasts {
+  .centre:has(.drawer[data-state='open']) .toasts {
     right: var(--s-3);
     bottom: auto;
     top: calc(env(safe-area-inset-top) + var(--s-3));
@@ -100,6 +135,10 @@
 
   .toast__close {
     width: 32px;
+    height: 32px;
+  }
+
+  .toast__action {
     height: 32px;
   }
 }

@@ -457,6 +457,7 @@
   padding: var(--s-2);
   border-radius: var(--r-md);
   background: var(--surface);
+  animation: menu-in var(--dur-fast) var(--ease);
 }
 
 .wss__row {
@@ -480,7 +481,8 @@
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
-.wss__item:hover:not(:disabled) {
+.wss__item:hover:not(:disabled),
+.wss__item:focus-visible {
   background: var(--surface-hover);
   color: var(--text);
 }
@@ -542,7 +544,8 @@
   text-align: left;
 }
 
-.wss__add:hover {
+.wss__add:hover,
+.wss__add:focus-visible {
   background: var(--surface-hover);
   color: var(--text);
 }

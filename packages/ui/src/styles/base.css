@@ -162,6 +162,14 @@ pre,
   }
 }
 
+/* The shared exit for anything that fades on its way out -- scrims, mostly.
+   Each layer's own exit lives beside its entrance; see lib/presence.ts. */
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .state--run .state__dot {
     animation: none;

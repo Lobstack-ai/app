@@ -5,6 +5,7 @@ import { displayChannelName } from '../lib/channel.js';
 import { PresencePip } from './Rail.js';
 import { BotSigil } from './Sigil.js';
 import { Hash, Search } from './Icon.js';
+import { usePresence } from '../lib/presence.js';
 import './palette.css';
 
 interface Entry {
@@ -91,7 +92,8 @@ export function CommandPalette(): JSX.Element | null {
     );
   }, [state, query, actions]);
 
-  if (!state.paletteOpen) return null;
+  const presence = usePresence(state.paletteOpen);
+  if (!presence.mounted) return null;
 
   const choose = (i: number): void => {
     const entry = entries[i];
@@ -104,10 +106,17 @@ export function CommandPalette(): JSX.Element | null {
     <>
       <div
         className="palette__scrim"
+        data-state={presence.state}
         onClick={() => actions.store.setPalette(false)}
         aria-hidden="true"
       />
-      <div className="palette" role="dialog" aria-label="Go to">
+      <div
+        className="palette"
+        role="dialog"
+        aria-label="Go to"
+        data-state={presence.state}
+        onAnimationEnd={presence.onAnimationEnd}
+      >
         <div className="palette__field">
           <Search />
           <input

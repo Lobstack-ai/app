@@ -35,6 +35,25 @@
   }
 }
 
+/* On the way out: the same move reversed, a little quicker than the way in,
+   and deaf to the pointer so a click lands on the page it is uncovering. */
+.drawer[data-state='closed'] {
+  animation: slide-out var(--dur-fast) var(--ease) forwards;
+  pointer-events: none;
+}
+
+.drawer__scrim[data-state='closed'] {
+  animation: fade-out var(--dur-fast) var(--ease) forwards;
+  pointer-events: none;
+}
+
+@keyframes slide-out {
+  to {
+    transform: translateX(12px);
+    opacity: 0;
+  }
+}
+
 .drawer__head {
   display: flex;
   align-items: center;
@@ -428,6 +447,17 @@
 
   @keyframes sheet-in {
     from {
+      transform: translateY(16px);
+      opacity: 0;
+    }
+  }
+
+  .drawer[data-state='closed'] {
+    animation-name: sheet-out;
+  }
+
+  @keyframes sheet-out {
+    to {
       transform: translateY(16px);
       opacity: 0;
     }

@@ -38,6 +38,7 @@ import { ConnectorTile } from './ConnectorIcon.js';
 import './drawer.css';
 import { BrowserSignIn, ConnectorSignIn, signsInDirectly, useSignInAvailable } from './ConnectorSignIn.js';
 import { Collapsible } from './Collapsible.js';
+import { usePresence } from '../lib/presence.js';
 
 
 /** Why the Light and Heavy model controls are disabled. Shown as a tooltip. */
@@ -697,6 +698,27 @@ function GiveToBots({ connectorId }: { connectorId: Id }): JSX.Element {
   const actions = useActions();
   const [working, setWorking] = useState<Id | null>(null);
 
+  /*
+   * Unticking is the one removal here that can honestly be undone: nothing was
+   * deleted, a bot just lost a grant, and giving it back is the same call the
+   * other way. So the toast offers it -- re-reading the bot at the moment of
+   * the click, so an undo adds this connector back to whatever the bot has
+   * NOW rather than restoring a list that may since have changed.
+   */
+  const offerRebind = (botId: Id): void => {
+    const after = botById(actions.store.getSnapshot(), botId);
+    if (!after || after.connectorIds.includes(connectorId)) return; // it did not take
+    const label = actions.store.getSnapshot().connectors.find((c) => c.id === connectorId)?.label;
+    actions.store.toast('info', `${after.name} can no longer use ${label ?? 'this connector'}.`, {
+      label: 'Undo',
+      run: () => {
+        const now = botById(actions.store.getSnapshot(), botId);
+        if (!now || now.connectorIds.includes(connectorId)) return;
+        void actions.updateBot(botId, { connectorIds: [...now.connectorIds, connectorId] });
+      },
+    });
+  };
+
   if (state.bots.length === 0) {
     return <p className="hint hint--strong">No bots yet. The first one you make can have it.</p>;
   }
@@ -716,7 +738,12 @@ function GiveToBots({ connectorId }: { connectorId: Id }): JSX.Element {
                 const connectorIds = has
                   ? bot.connectorIds.filter((id) => id !== connectorId)
                   : [...bot.connectorIds, connectorId];
-                void actions.updateBot(bot.id, { connectorIds }).finally(() => setWorking(null));
+                void actions
+                  .updateBot(bot.id, { connectorIds })
+                  .then(() => {
+                    if (has) offerRebind(bot.id);
+                  })
+                  .finally(() => setWorking(null));
               }}
             />
             <span className="check__label">{bot.name}</span>
@@ -1915,18 +1942,22 @@ function WorkspaceEditor({ workspaceId }: { workspaceId: string }): JSX.Element 
 export function Drawer(): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
-  const drawer = state.drawer;
+  // The drawer that is open, or the one on its way out: it keeps drawing its
+  // last contents while the exit plays (see lib/presence.ts).
+  const presence = usePresence(state.drawer);
+  const drawer = presence.value;
+  const open = state.drawer !== null;
 
   useEffect(() => {
-    if (!drawer) return undefined;
+    if (!open) return undefined;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') actions.setDrawer(null);
     };
     globalThis.addEventListener('keydown', onKey);
     return () => globalThis.removeEventListener('keydown', onKey);
-  }, [drawer, actions]);
+  }, [open, actions]);
 
-  if (!drawer) return null;
+  if (!presence.mounted || !drawer) return null;
 
   let title = '';
   let subtitle = '';
@@ -1978,8 +2009,21 @@ export function Drawer(): JSX.Element | null {
 
   return (
     <>
-      <div className="drawer__scrim" onClick={() => actions.setDrawer(null)} aria-hidden="true" />
-      <aside className="drawer" role="dialog" aria-label={title} aria-modal="false">
+      <div
+        className="drawer__scrim"
+        data-state={presence.state}
+        onClick={() => actions.setDrawer(null)}
+        aria-hidden="true"
+      />
+      <aside
+        className="drawer"
+        role="dialog"
+        aria-label={title}
+        aria-modal="false"
+        data-state={presence.state}
+        aria-hidden={open ? undefined : true}
+        onAnimationEnd={presence.onAnimationEnd}
+      >
         <header className="drawer__head">
           <div className="drawer__titles">
             <h2 className="drawer__title">{title}</h2>

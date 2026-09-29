@@ -5,6 +5,7 @@ import { formatRelative } from '../lib/format.js';
 import { openUrl } from '../lib/openUrl.js';
 import { DiffView, splitDiff } from './DiffView.js';
 import { ArrowOut, Check, Cross, GitHubMark, Spinner } from './Icon.js';
+import { useExitThen } from '../lib/presence.js';
 import './changes.css';
 
 /*
@@ -114,7 +115,7 @@ export function ChangesPanel({
   threadTitle,
   changes,
   onChanged,
-  onClose,
+  onClose: closeNow,
 }: {
   threadId: Id;
   threadTitle: string;
@@ -122,6 +123,9 @@ export function ChangesPanel({
   onChanged: (c: ThreadChanges) => void;
   onClose: () => void;
 }): JSX.Element {
+  // Every way out (Escape, the scrim, the close button) plays the exit first.
+  const exit = useExitThen(closeNow);
+  const onClose = exit.close;
   const actions = useActions();
   const pieces = useMemo(() => splitDiff(changes.diff), [changes.diff]);
   const [picked, setPicked] = useState<string | null>(null);
@@ -180,9 +184,9 @@ export function ChangesPanel({
   };
 
   return (
-    <div className="chg" role="dialog" aria-modal="true" aria-label={`Changes on ${changes.branch}`}>
+    <div className="chg" data-state={exit.state} role="dialog" aria-modal="true" aria-label={`Changes on ${changes.branch}`}>
       <button type="button" className="chg__scrim" onClick={onClose} aria-label="Close" />
-      <div className="chg__panel">
+      <div className="chg__panel" onAnimationEnd={exit.onAnimationEnd}>
         <header className="chg__head">
           <div className="chg__id">
             <span className="chg__title">Changes in {changes.repoName}</span>
