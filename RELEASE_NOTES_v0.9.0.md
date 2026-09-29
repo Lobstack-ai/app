@@ -24,6 +24,16 @@ Connectors whose service supports it now connect with a **Sign in** button. You 
 
 Skills → **Library** has 16 procedures you can add to a workspace and give to a bot. The new ones cover weekly status reports, meeting notes to actions, inbox triage, research briefs, competitor scans, pull request descriptions, incident postmortems, customer replies, blog drafts, spreadsheet cleanup, onboarding guides and decision memos.
 
+## Find your way around
+
+- **A bar across the top of every view** shows where you are (Workspace › Bots › Repo Watcher › the thread) and holds that view's buttons.
+- **The sidebar folds to icons.** Press ⌘B (Ctrl+B on Windows and Linux) or the button at the top left. On a medium-sized window it starts folded.
+- **Shortcuts:**
+  - ⌘1 Home, ⌘2 Library, ⌘3 Approvals
+  - ⌘[ and ⌘] to go back and forward
+  - ⌘. to close a panel
+- **⌘K** now lists your recent places and quick actions: new bot, new channel, add a connector, browse skills.
+
 ## Smoother
 
 - Panels, menus and notices close with a short animation instead of vanishing.
