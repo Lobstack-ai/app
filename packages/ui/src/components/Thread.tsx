@@ -10,7 +10,7 @@ import { MessageRow } from './MessageRow.js';
 import { RunCard } from './RunCard.js';
 import { BotSigil } from './Sigil.js';
 import { BotIntro } from './Readiness.js';
-import { Bookmark, Branch, Page, Spark } from './Icon.js';
+import { Bookmark, Branch, Folder, Spark } from './Icon.js';
 import { SkeletonThread } from './Skeleton.js';
 import { TopBarActions } from './TopBar.js';
 import './thread.css';
@@ -424,7 +424,9 @@ export function ThreadView(): JSX.Element {
                 : `${bot.name} has no repository, so it is never offered a way to run commands`
             }
           >
-            <Page />
+            {/* A folder: it is where the bot's commands run. The page glyph
+                that was here is Skills' icon, and read as a document. */}
+            <Folder />
             <span className="thread-head__chip-name">{repoChip.text}</span>
           </button>
         ) : null}
