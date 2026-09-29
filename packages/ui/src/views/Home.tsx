@@ -469,7 +469,7 @@ function RunList({
         {runs && runs.length > 0 ? <span className="hsect__count">{runs.length}</span> : null}
       </h2>
       {runs === undefined ? (
-        <SkeletonRows rows={3} lead="dot" trail ruled label={`Loading ${title.toLowerCase()}`} />
+        <SkeletonRows rows={3} lead="sigil" trail ruled label={`Loading ${title.toLowerCase()}`} />
       ) : runs.length === 0 ? (
         <p className="hsect__empty">{empty}</p>
       ) : (

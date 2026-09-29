@@ -20,6 +20,10 @@
   border-radius: var(--r-full);
 }
 
+.skel--sigil {
+  border-radius: var(--r-sm);
+}
+
 .skel--doc {
   border-radius: var(--r-sm);
 }

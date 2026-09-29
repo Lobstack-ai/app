@@ -502,7 +502,6 @@ button.repo__choose:disabled {
 
 .access__opt input {
   margin-top: 3px;
-  accent-color: var(--accent-key);
 }
 
 .access__sub {

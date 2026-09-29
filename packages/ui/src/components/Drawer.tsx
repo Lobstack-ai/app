@@ -1413,6 +1413,8 @@ function RoutineForm({
         <label className="check check--wide">
           <input
             type="checkbox"
+            className="switch"
+            role="switch"
             checked={draft.enabled}
             onChange={(e) => onChange({ ...draft, enabled: e.target.checked })}
           />

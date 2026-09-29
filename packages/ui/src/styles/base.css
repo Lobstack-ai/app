@@ -162,6 +162,138 @@ pre,
   }
 }
 
+/* ---------------------------------------------------------------- */
+/* Checkbox, radio, switch                                           */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Drawn on tokens rather than tinted with `accent-color`, which only ever
+ * reached the fill: the box, its edge, its size and its focus ring stayed the
+ * platform's, so the same tick was a different object on Windows, on a Mac and
+ * in a browser. The input is still the native one -- it is focusable, it is
+ * announced, a label click toggles it -- only its paint is ours.
+ */
+input[type='checkbox'],
+input[type='radio'] {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: calc(var(--r-sm) - 2px);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+input[type='radio'] {
+  border-radius: var(--r-full);
+}
+
+input[type='checkbox']:hover:not(:disabled),
+input[type='radio']:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1.5px var(--text-faint);
+}
+
+input[type='checkbox']:checked,
+input[type='radio']:checked {
+  background: var(--accent-key);
+  box-shadow: none;
+}
+
+/* The tick: two borders of a rotated box, in the accent's own ink. */
+input[type='checkbox']:not(.switch)::before {
+  content: '';
+  width: 4px;
+  height: 8px;
+  margin-top: -2px;
+  border: solid var(--accent-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) scale(0);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+input[type='checkbox']:not(.switch):checked::before {
+  transform: rotate(45deg) scale(1);
+}
+
+input[type='radio']::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--accent-ink);
+  transform: scale(0);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+input[type='radio']:checked::before {
+  transform: scale(1);
+}
+
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}
+
+input[type='checkbox']:focus-visible {
+  border-radius: calc(var(--r-sm) - 2px);
+}
+
+input[type='radio']:focus-visible {
+  border-radius: var(--r-full);
+}
+
+input[type='checkbox']:disabled,
+input[type='radio']:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/*
+ * A switch is a checkbox that means "on", not "included": the same native
+ * input with `role="switch"`, drawn as the track and knob `.toggle` already
+ * is, so the two read as one control.
+ */
+input[type='checkbox'].switch {
+  width: 34px;
+  height: 20px;
+  padding: 2px;
+  place-items: center start;
+  border-radius: var(--r-full);
+  background: var(--surface-active);
+  box-shadow: none;
+}
+
+input[type='checkbox'].switch::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-full);
+  background: var(--text-faint);
+  transition: transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+input[type='checkbox'].switch:checked {
+  background: var(--accent-key);
+}
+
+input[type='checkbox'].switch:checked::before {
+  transform: translateX(14px);
+  background: var(--accent-ink);
+}
+
+input[type='checkbox'].switch:focus-visible {
+  border-radius: var(--r-full);
+}
+
 /*
  * A label that is working. A band of full-strength text passes across the
  * word, so "Working" reads as happening rather than as a status that happens

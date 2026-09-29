@@ -61,18 +61,18 @@ function Loading({
 
 /**
  * Rows: a lead mark, a title and a line of metadata, and optionally a pill on
- * the right. The lead is a bot's dot, a document's page, or a connector's tile,
+ * the right. The lead is a bot's sigil, a document's page, or a connector's tile,
  * at the size each list actually draws it.
  */
 export function SkeletonRows({
   rows = 3,
-  lead = 'dot',
+  lead = 'sigil',
   trail = false,
   ruled = false,
   label = 'Loading',
 }: {
   rows?: number;
-  lead?: 'dot' | 'doc' | 'tile' | 'none';
+  lead?: 'sigil' | 'doc' | 'tile' | 'none';
   trail?: boolean;
   /** Hairlines between rows, for the lists that have them. */
   ruled?: boolean;
@@ -82,7 +82,7 @@ export function SkeletonRows({
     <Loading label={label} className={`skel-rows${ruled ? ' skel-rows--ruled' : ''} skel-rows--${lead}`}>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="skel-row">
-          {lead === 'dot' ? <Skeleton w={22} h={22} round /> : null}
+          {lead === 'sigil' ? <Skeleton w={22} h={22} className="skel--sigil" /> : null}
           {lead === 'doc' ? <Skeleton w={32} h={36} className="skel--doc" /> : null}
           {lead === 'tile' ? <Skeleton w={34} h={34} className="skel--tile" /> : null}
           <span className="skel-row__main">

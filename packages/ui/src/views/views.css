@@ -196,6 +196,11 @@
   color: var(--text-faint);
 }
 
+.empty__glyph svg {
+  width: 18px;
+  height: 18px;
+}
+
 .empty__action {
   display: flex;
   align-items: center;
@@ -405,10 +410,6 @@
   align-items: center;
   gap: var(--s-2);
   cursor: pointer;
-}
-
-.decided__check input {
-  accent-color: var(--accent-key);
 }
 
 .decided__check:hover {
