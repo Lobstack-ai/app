@@ -1,24 +1,31 @@
 # Lobstack
 
-**Bots you can give real work to.**
+**An AI team that asks before it acts.**
 
-A desktop app where you message a bot like a colleague, it does the job in your
-real tools, and it stops for your approval before it changes anything.
+<p align="center">
+  <img src="docs/readme/hero.jpg" alt="Get Lobstack: free for Windows, Mac and Linux, with $5 of credit when you sign in. Beside it, the Lobstack app open on the Research bot." width="800" />
+</p>
+
+The Lobstack app is a desktop app where you message a bot like a colleague. It
+does the job in your repos and tools, and it stops for your approval before it
+changes anything. It was called Lob Bot until 0.8.0; this repository kept the
+old name.
 
 The rule the whole product is built on:
 
 > **A step that only reads runs straight through. A step that changes something
 > stops and waits for you.**
 
-Reads run. Writes gate. That asymmetry is what makes an agent something you can
-leave running instead of something you have to watch.
+Reads run. Writes wait. That is what makes a bot something you can leave
+running instead of something you have to watch.
 
-It runs on your machine, against your files and your credentials. There is no
-account for the app itself, no sync, and nothing phones home.
+It runs on your machine, against your files and your credentials. The model
+calls go to the engine you pick: the Lobstack API when you sign in with
+Lobstack, or GitHub Copilot, or your own key.
 
 ---
 
-## Status: v0.4.2, downloadable, not yet signed
+## Status: v0.9.1, public beta, not code-signed
 
 Read this before anything else.
 
@@ -26,31 +33,66 @@ Read this before anything else.
   `.AppImage`/`.deb`, built on their own runners and attached to every tagged
   release. Get them from
   [lobstack.ai/download](https://www.lobstack.ai/download), which streams the
-  asset for whichever platform you are on.
+  file for whichever platform you are on. The download is free.
 - **It updates itself.** Windows, Linux and Apple Silicon Macs check
   `lobstack.ai` on launch and install in place; there is no reinstall. Intel
   Macs are told there is no update, because there is no Intel build — which is
   the honest answer rather than a download that will not launch.
 - **It is not code-signed and not notarised.** Windows shows a SmartScreen
-  warning and macOS needs a right-click → Open the first time. That is not a
-  bug in the build; no certificate has been bought. The release workflow already
-  has the signing step and skips it while the certificate is absent, and the
-  app says "This build is not code-signed" under Settings → Updates. What it
-  takes to turn signing on is in [docs/RELEASING.md](docs/RELEASING.md#code-signing).
-- **One person, one machine.** No accounts, no multi-user, no sharing.
+  warning once and macOS needs a right-click → Open the first time. That is not
+  a bug in the build; no certificate has been bought. The release workflow
+  already has the signing step and skips it while the certificate is absent,
+  and the app says "This build is not code-signed" under Settings → Updates.
+  What it takes to turn signing on is in
+  [docs/RELEASING.md](docs/RELEASING.md#code-signing).
+- **One person, one machine.** Your Lobstack account pays for model calls; it
+  does not sync your workspace. No multi-user, no sharing.
 
-Everything below this line is implemented and covered by `pnpm verify`.
+What changed in each version is in the `RELEASE_NOTES_v*.md` files at the root
+of this repository.
 
 ---
 
-## What it does that other agent tools do not
+## What is in it
 
-**The approval is the product, not a setting.** Most agent tools ask you to
-choose between watching every step and trusting the whole run. Lobstack splits
-the difference at the only place it can be split honestly: whether the call
+- **Bots that work in your repos and tools.** A bot can read and change files
+  in a repository and run commands. By default, each change and each command
+  waits for your yes.
+- **Home.** What needs you, what is running now, and what happened while you
+  were away.
+- **Documents, and the Library.** Bots hand work over as Word or PDF
+  documents, with real charts (in Word, **Edit Data** works) and your logo on
+  top. **Library** keeps every document any bot has written, searchable, with
+  the history of ones a routine rewrites.
+- **Changes and pull requests.** When a bot has changed a repository, a
+  **Changes** chip shows the diff with **Commit**, **Push** and **Open pull
+  request**.
+- **Routines.** A finished thread becomes a job on a schedule, while the app is
+  running.
+- **Web access built in.** Every bot can search, read pages and use a browser.
+  See [Web access](#web-access).
+- **Connectors.** Twenty-two services and local tools, most with a **Sign in**
+  button, plus any MCP server. See [Connectors](#connectors).
+- **A skills library.** Skills → **Library** has 16 procedures you can add to a
+  workspace and give to a bot — weekly status reports, meeting notes to
+  actions, research briefs, pull request descriptions, incident postmortems and
+  more. A new workspace starts with six of them.
+- **Getting around.** A bar across the top of every view shows where you are
+  and holds that view's buttons. The sidebar folds to icons with ⌘B (Ctrl+B on
+  Windows and Linux). ⌘1 Home, ⌘2 Library, ⌘3 Approvals, ⌘[ and ⌘] for back
+  and forward, ⌘. to close a panel, and ⌘K for recent places and quick actions.
+
+---
+
+## Why you can leave it running
+
+**The approval is the product, not a setting.** You should not have to choose
+between watching every step and trusting the whole run. Lobstack splits the
+difference at the only place it can be split honestly: whether the call
 changes anything. Reading a file, searching a repo, querying a database
 read-only — those never interrupt you. Writing, executing, spending, posting —
-those stop and show you the exact call, with a diff where there is one.
+those stop and show you what will happen: the exact command, or the diff of
+the file.
 
 **Read-only is never guessed from a tool's name.** It comes from the flag the
 tool itself declares. For connectors that means the MCP server's own
@@ -60,7 +102,7 @@ security hole wearing a convenience hat.
 **Approving a command approves that command.** Allowing `git status` is not
 allowing `git push`.
 
-**"Allow for this session" dies with the session.** The rule is held in the
+**"Always allow" dies with the session.** The rule is held in the
 daemon's memory and is never sent to the engine, because an engine session
 resumes across restarts and would then stop offering the call at all. And the
 unattended check runs *before* the remembered-rule check: a click you made at
@@ -97,7 +139,8 @@ pnpm dev
 ```
 
 Daemon on `:8787`, UI on `:5173`. This starts on the **real** engine, so a
-machine with no credential lands on the sign-in gate — which is the truth.
+machine with no credential lands on **Sign in with Lobstack** — which is the
+truth.
 
 To see the whole product working without a credential and without charges:
 
@@ -146,15 +189,31 @@ one place afterwards.
 
 Each bot has one of three settings:
 
-| Policy | What waits |
-| --- | --- |
-| `ask_always` | Every call, reads included. |
-| `ask_on_write` | Reads run. Anything that writes, executes or spends waits. **Default.** |
-| `auto` | Nothing waits. For a narrow, well-scoped bot on a schedule. |
+| In the app | Policy | What waits |
+| --- | --- | --- |
+| Ask about everything | `ask_always` | Every call, reads included. |
+| Ask before it changes anything | `ask_on_write` | Reads run. Anything that writes, executes or spends waits. **Default.** |
+| Never ask | `auto` | Nothing waits. For a narrow, well-scoped bot on a schedule. |
 
-An approval card shows the tool, the arguments as they will actually be sent,
-and a diff for a file write. You can approve once, approve for the session, or
-deny with feedback the bot has to work around.
+An approval card says what the bot is asking to do, in its own words, and
+shows exactly what will happen:
+
+- **A command** is shown as it will run, under the bot's reason for it ("Push
+  the branch so you can open the pull request").
+- **A file change** is shown as a diff — added lines in green, removed in red.
+  Nothing is written until you approve. If the file changes on disk after you
+  saw the card, nothing is written and the bot is told to look again. Windows
+  line endings are kept, so the diff shows only the lines that really changed.
+- **A document** reads **Post "Competitor brief" as a document** and shows you
+  the page.
+- **Anything else** shows the tool and the arguments as they will actually be
+  sent.
+
+You can **Approve** once, **Always allow** calls of that shape for the rest of
+the session, or **Deny** with feedback the bot has to work around.
+
+A routine running with nobody watching never runs a command, and cannot change
+files unless the bot is set to **Never ask**.
 
 ---
 
@@ -162,31 +221,47 @@ deny with feedback the bot has to work around.
 
 The app speaks to models through one interface with six methods. Three real
 engines implement it, and no vendor type crosses the seam: the **Lobstack
-Gateway**, **GitHub Copilot**, and **BYOK** — your own OpenAI or Anthropic key,
-called directly.
+API**, **GitHub Copilot**, and **your own key** — OpenAI or Anthropic, called
+directly (`byok` in flags and code).
 
-### The Lobstack Gateway — the default
+### The Lobstack API — the default
 
 A new install opens on one button: **Sign in with Lobstack.** Your browser opens
 on lobstack.ai, you sign in or sign up, check that the code on the page matches
-the one in the app, and press Connect. The app collects a key made for this
-computer, keeps it in its encrypted vault, and switches to the Gateway — there
-is nothing to install and no key to paste. New accounts get $5 of AI credit for
-30 days, then the free plan's monthly allowance.
+the one in the app, and press Connect. The Lobstack window comes back to the
+front and says which account it is connected to. The app collects a key made
+for this computer, keeps it in its encrypted vault, and runs your bots on the
+Lobstack API (the endpoint is still `…/api/gateway/v1`) — there is nothing to
+install and no key to paste.
 
-A key minted by hand in the Console still works — paste it under Settings →
-Engine — and so does the environment, for a container or a script:
+**Credit.** The first time your account signs in from the app, it gets $5 of
+credit for 30 days. No card. The Free plan's $1 a month of model spend is used
+first, then the credit. After that, the app runs on the Free plan's $1 a month
+or on a paid plan — see [lobstack.ai/pricing](https://www.lobstack.ai/pricing).
+(There is a daily limit on how many credits are given out; past it, sign-in
+still works, without the credit.)
+
+**Once signed in**, Settings › AI engine shows which Lobstack account the app
+is using and the end of its key, with **Switch account** and **Sign out**.
+Signing out removes the key from this computer; it stays listed in the Console
+under API Keys until you revoke it there. While a sign-in is waiting in the
+browser, every place that offers it shows the same code, and pressing again
+does not make another key. If the browser does not open, the link is shown
+with a Copy button.
+
+A key made by hand in the Console still works — **Use an API key instead** —
+and so does the environment, for a container or a script:
 
 ```bash
 LOBSTACK_API_KEY=lsk_live_… pnpm daemon --engine=lobstack
 ```
 
-Every turn is an ordinary Gateway call, so it is billed to your Lobstack org,
+Every turn is an ordinary API call, so it is billed to your Lobstack account,
 metered, and visible in the Console the moment it happens. Calls carry
 `x-lobstack-client: lobstack-app/<version>` (`lob-bot/<version>` before 0.8.0),
-so the Console can tell the app's usage from your own SDK's.
+so the Console can tell the app's usage from your own code's.
 
-What it buys you that Copilot cannot: **a per-call receipt.** The Gateway
+What it buys you that Copilot cannot: **a per-call receipt.** The API
 returns what the request actually cost alongside the answer, so the number in
 the Spend view is the seller's own figure rather than a local guess against a
 rate card that drifts. When the router served something cheaper than what was
@@ -194,7 +269,7 @@ asked for, the receipt also says what the comparison was measured against — an
 the app renders those two cases differently on purpose:
 
 - You named a model and got a cheaper one. Like for like. That is **"saved"**.
-- You sent `auto`, which names no model, and the Gateway measured against the
+- You sent `auto`, which names no model, and the API measured against the
   priciest model your plan allows. That is a real comparison and not one you
   asked for, so it reads **"vs ceiling"**, with the baseline model named beside
   it.
@@ -202,7 +277,7 @@ the app renders those two cases differently on purpose:
 A receipt that does not say which it is resolves to the second, because a
 missing reason quietly resolving to the flattering case is precisely the bug.
 
-A turn the Gateway could not price is reported as **unpriced**, never as $0.00.
+A turn the API could not price is reported as **unpriced**, never as $0.00.
 Zero is a number a UI renders as free, and writing off a real charge is the most
 expensive way to be wrong here.
 
@@ -222,13 +297,19 @@ token.
 > terms for building a product on other people's Copilot subscriptions are a
 > real open question, and it is why the engine sits behind an interface.
 
+### Your own key
+
+An OpenAI or Anthropic key, called directly, with an optional base URL. Add it
+under Settings › AI engine; `--engine=byok` picks it from the command line. You
+pay that provider, and no Lobstack account is needed.
+
 ### Installs from before 0.7 stay where they were
 
 Copilot was the default until 0.7. An install that never chose an engine has
 been running on that default without a settings file, so on its first start
 after the upgrade the daemon writes `engine: copilot` into `provider.json`
 rather than moving it — nobody is signed out of a working setup by an update.
-Switching to the Gateway is one press of **Sign in with Lobstack** in
+Switching to the Lobstack API is one press of **Sign in with Lobstack** in
 Settings → AI engine.
 
 ### Choosing one
@@ -245,8 +326,8 @@ A flag still wins, for a container or a scripted start:
 | | Flag | Environment |
 | --- | --- | --- |
 | Engine | `--engine=copilot\|lobstack\|byok\|mock` | `HARNESS_ENGINE` |
-| Gateway key | `--lobstack-key=…` | `LOBSTACK_API_KEY` |
-| Gateway URL | `--lobstack-url=…` | `LOBSTACK_BASE_URL` |
+| Lobstack API key | `--lobstack-key=…` | `LOBSTACK_API_KEY` |
+| Lobstack API URL | `--lobstack-url=…` | `LOBSTACK_BASE_URL` |
 
 When a flag or environment variable names the engine, the picker says so and
 goes inert rather than pretending to offer a choice the daemon will ignore.
@@ -258,9 +339,10 @@ goes inert rather than pretending to offer a choice the daemon will ignore.
 A new workspace can think and write text. It cannot read a file, run a command
 or open a page until you connect something.
 
-Twenty-five kinds can be added. Twenty-three name a service or a thing on this
+Twenty-four kinds can be added. Twenty-two name a service or a thing on this
 computer, and two name none: any **MCP server over HTTP**, and any **MCP server
-you launch as a command**.
+you launch as a command**. (Counted from `offeredCatalog()` in
+`packages/server/src/connectors/catalog.ts`.)
 
 - **Sign in with a button** — the vendor's own hosted MCP server, reached with
   standard MCP sign-in (OAuth 2.1, dynamic client registration, PKCE; nothing
@@ -269,7 +351,8 @@ you launch as a command**.
   **Webflow**, **Supabase**, **Airtable**, **Sentry**, **Cloudflare**,
   **Stripe** and **Intercom**.
 - **Paste a token** — **GitHub**, **GitLab**, **Slack**, **Postgres**,
-  **MongoDB** and **Brave Search**.
+  **MongoDB** and **Brave Search**. If you already use the GitHub CLI, **Use my
+  GitHub CLI login** reuses it.
 - **On this computer** — **Files** (one folder you choose) and **Figma
   (desktop app)**.
 
@@ -291,11 +374,6 @@ accepting says "Sign in again" and is left out of runs until you do.
 `pnpm export-catalogs` prints the connector and skill catalogues as JSON; the
 website's library pages are generated from it.
 
-Google Drive is deliberately not among them. The entry was labelled "Gmail" and
-ran a server that reaches Drive, Calendar and Contacts, which is not a mistake
-worth keeping behind a corrected label — see the note in
-`packages/server/src/connectors/catalog.ts`.
-
 Every one of them is an MCP server. You choose the scope; a bot sees only what
 you gave it. A connector that fails to start does not fail the session — the bot
 is told in one line which ones are unavailable and why, because a bot silently
@@ -307,8 +385,8 @@ Every bot can search the web, read pages and drive a browser, with nothing to
 add and nothing to download.
 
 - **`web_search`** returns titles, URLs and snippets. On the Lobstack engine it
-  goes through the Gateway's search (metered and receipted like everything
-  else); on Copilot or your own key, or if the Gateway has no search, the bot
+  goes through the Lobstack API's search (metered and receipted like everything
+  else); on Copilot or your own key, or if the API has no search, the bot
   searches in its own browser.
 - **`web_fetch`** reads one URL as text — the main content of a page with its
   links kept, JSON pretty-printed — in a fraction of a browser's time. It sends
@@ -426,7 +504,7 @@ the notice. Either way the record stays in the workspace database.
 
 Every run records what it cost and how much that figure can be trusted:
 
-- **metered** — the Gateway's own charge for that request.
+- **metered** — the Lobstack API's own charge for that request.
 - **estimated** — computed from published per-token rates.
 - **unpriced** — tokens were spent and we cannot say what they cost.
 
@@ -459,7 +537,8 @@ writes into its own memory.
 
 Prompts and whatever a tool reads go to whichever engine you chose, because that
 is what running a model means. Connector traffic goes to that connector's
-service. Beyond that: no telemetry, no analytics, no crash reporting.
+service, and the app checks lobstack.ai for updates. Beyond that: no telemetry,
+no analytics, no crash reporting.
 
 ---
 
@@ -510,8 +589,9 @@ packages/ui       React + Vite. Speaks only the protocol. Runs in a browser too.
 packages/server   The daemon: orchestrator, approval policy, connectors,
                   scheduler, RPC
 packages/store    SQLite spine (better-sqlite3)
-packages/runtime  Copilot, Lobstack Gateway and mock adapters; the MCP client
+packages/runtime  Lobstack API, Copilot, your-own-key and mock adapters; the MCP client
 packages/core     Domain, protocol, AgentRuntime, pricing, prompt composition
+packages/cli      The approval-survives-a-crash proof (`pnpm spike`)
 packages/browser  Every bot's web tools: search, fetch, and the machine's Edge/Chrome
 ```
 
@@ -584,6 +664,8 @@ drives the run to completion.
 | `pnpm signin -- <url>` | Sign a browser profile into a site, by hand |
 | `pnpm flows` | Re-record the UX flow screenshots |
 | `pnpm sync-product` | Push branding into the bundle config |
+| `pnpm export-catalogs` | Print the connector and skill catalogues as JSON |
+| `pnpm probe:mcp` | Re-check which vendors' MCP servers accept a sign-in |
 
 Branding lives in one file — [`product.config.json`](./product.config.json).
 Change it, run `pnpm sync-product`, and the app, the window, the bundle and the
@@ -623,7 +705,7 @@ Honestly, and in roughly the order you will hit it:
   hostile.
 
 Deliberately not here: computer use (bots reach the world through MCP and APIs),
-accounts, sync, and a hosted runner.
+shared workspaces, sync, and a hosted runner.
 
 ---
 
