@@ -65,7 +65,7 @@ function view(patch: Partial<ProviderView> = {}): ProviderView {
     engine: 'lobstack',
     configured: 'lobstack',
     overridden: false,
-    lobstack: { baseUrl: '', hasKey: true, keyHint: '••••a1b2' },
+    lobstack: { baseUrl: '', hasKey: true, keyHint: '••••a1b2', orgName: '', signIn: null },
     byok: { vendor: 'openai', baseUrl: '', hasKey: false, keyHint: '' },
     ...patch,
   };
@@ -107,7 +107,11 @@ describe('ProviderPanel', () => {
     const html = render(view(), { authenticated: false, method: 'none', detail: 'no key' });
     expect(html).not.toContain('collapse__toggle');
     expect(html).toContain('role="radio"');
-    expect(html).toContain('type="password"');
+    expect(html).toContain('Use an API key instead');
+    // On the gate the panel carries no sign-in of its own, so nothing folds.
+    expect(render(view(), { authenticated: false, method: 'none', detail: 'no key' }, { signIn: false })).toContain(
+      'type="password"',
+    );
   });
 
   it('collapses on request, and says which engine without being opened', () => {
@@ -138,14 +142,31 @@ describe('ProviderPanel', () => {
   });
 
   it('offers Sign in with Lobstack above the key field for the Gateway', () => {
-    const html = render(view({ lobstack: { baseUrl: '', hasKey: false, keyHint: '' } }), {
+    const html = render(view({ lobstack: { baseUrl: '', hasKey: false, keyHint: '', orgName: '', signIn: null } }), {
       authenticated: false,
       method: 'none',
       detail: 'Not signed in to Lobstack yet.',
     });
     const button = html.indexOf('Sign in with Lobstack</button>');
     expect(button).toBeGreaterThan(-1);
-    expect(html.indexOf('Or paste a Lobstack API key')).toBeGreaterThan(button);
+    // Pasting is the fallback, folded under the button until asked for.
+    expect(html.indexOf('Use an API key instead')).toBeGreaterThan(button);
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('type="password"');
+  });
+
+  it('shows who is signed in instead of the button once a key is stored and works', () => {
+    const html = render(
+      view({ lobstack: { baseUrl: '', hasKey: true, keyHint: '••••f80a', orgName: 'Northwind', signIn: null } }),
+      signedIn,
+    );
+    expect(html).toContain('Signed in to Lobstack');
+    expect(html).toContain('Northwind');
+    expect(html).toContain('••••f80a');
+    expect(html).not.toContain('Sign in with Lobstack</button>');
+    // The paste field is still reachable, folded, in this state too.
+    expect(html).toContain('Use an API key instead');
+    expect(html).not.toContain('type="password"');
   });
 
   it('leaves the sign-in to the gate’s own button when asked to', () => {
@@ -187,8 +208,10 @@ describe('ProviderPanel', () => {
   it('shows the stored key hint and never a key', () => {
     const html = render(view(), signedIn);
     expect(html).toContain('••••a1b2');
-    expect(html).toContain('Leave this blank and it stays');
     expect(html).not.toContain('lsk_live_8');
+    // Behind the fold (here, where the gate turns the sign-in off), the key
+    // field still says what an empty box will mean.
+    expect(render(view(), signedIn, { signIn: false })).toContain('Leave this blank and it stays');
   });
 
   /*

@@ -49,6 +49,8 @@ export function NotSignedIn(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [checking, setChecking] = useState(false);
+  // "Use an API key instead", from a sign-in that failed: open the other ways.
+  const [showOther, setShowOther] = useState(false);
   const engine = state.engine;
   const onOther = engine === 'copilot' || engine === 'byok';
 
@@ -63,7 +65,7 @@ export function NotSignedIn(): JSX.Element {
       </header>
 
       <div className="page__body page__body--narrow">
-        <LobstackSignIn variant="hero" />
+        <LobstackSignIn variant="hero" onUseKey={() => setShowOther(true)} />
 
         {onOther ? (
           <p className="hint hint--strong">
@@ -72,7 +74,13 @@ export function NotSignedIn(): JSX.Element {
           </p>
         ) : null}
 
-        <Collapsible label="Other ways to run your bots" summary="GitHub Copilot, your own key" defaultOpen={onOther}>
+        <Collapsible
+          // Remounted open when asked for: the disclosure keeps its own state.
+          key={showOther ? 'asked' : 'default'}
+          label="Other ways to run your bots"
+          summary="GitHub Copilot, your own key"
+          defaultOpen={onOther || showOther}
+        >
           <ProviderPanel title="" signIn={false} />
           <div className="gate__actions">
             <button

@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { useActions } from '../state/app.js';
+import { useActions, useAppState } from '../state/app.js';
 import { openUrl } from '../lib/openUrl.js';
+import { isDesktopShell } from '../lib/platform.js';
+import { engineLabel } from '../lib/provider.js';
 import {
-  IDLE,
+  CONSOLE_KEYS_URL,
   WELCOME_LINE,
-  afterResult,
+  accountName,
   connectedLine,
-  waitingFor,
+  creditLine,
+  lobstackAccount,
+  type LobstackAccount,
   type SignInPhase,
 } from '../lib/lobstackSignIn.js';
-import { ArrowOut, Spinner } from './Icon.js';
+import { ArrowOut, Check, Refresh, Spinner } from './Icon.js';
+import { Confirm } from './Menu.js';
 import './signin.css';
 
 /*
@@ -24,104 +29,163 @@ import './signin.css';
  *
  * Shared by the sign-in gate (large, with the welcome line), Settings › AI engine
  * and the Home checklist.
+ *
+ * ONE SIGN-IN, EVERYWHERE, AND NOT A BUTTON WHEN YOU ARE ALREADY IN
+ *
+ * The first person to use this signed in four times: the button looked the
+ * same before and after, so it got pressed again, and every press minted a
+ * key. So the button is only for someone with no key. With one, this is a
+ * card that says which account and which key, with quiet ways to switch or
+ * sign out. And the pending sign-in is the store's (state.engineSignIn), not
+ * this component's, so every place that shows it shows the same code, and a
+ * second press -- here, in another view, in another window -- joins the first.
  */
 
-type Variant = 'hero' | 'inline';
+type Variant = 'hero' | 'inline' | 'compact';
 
-export function LobstackSignIn({ variant = 'inline' }: { variant?: Variant }): JSX.Element {
+export function LobstackSignIn({
+  variant = 'inline',
+  onUseKey,
+}: {
+  variant?: Variant;
+  /** Where "Use an API key instead" goes. Absent means the offer is not made. */
+  onUseKey?: () => void;
+}): JSX.Element {
+  const state = useAppState();
   const actions = useActions();
-  const [phase, setPhase] = useState<SignInPhase>(IDLE);
-  const claim = useRef<string | null>(null);
+  const account = lobstackAccount(state.provider, state.engine, state.auth);
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // A result for this button's claim, and only this one.
-  useEffect(
-    () =>
-      actions.onEngineSignInResult((r) => {
-        setPhase((p) => {
-          const next = afterResult(p, r);
-          if (next !== p) claim.current = null;
-          return next;
-        });
-      }),
-    [actions],
-  );
-
-  // Leaving mid-sign-in stops the daemon polling for it. A claim that already
-  // finished is gone from the daemon, so this is a no-op after success.
   useEffect(
     () => () => {
-      if (claim.current) actions.engineSignInCancel(claim.current);
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
     },
-    [actions],
+    [],
   );
 
-  const start = async (): Promise<void> => {
-    setPhase({ kind: 'starting' });
-    const res = await actions.engineSignInStart();
-    if (!res.ok) {
-      setPhase({ kind: 'failed', message: res.message });
-      return;
-    }
-    claim.current = res.started.claimId;
-    setPhase(waitingFor(res.started));
-    void openUrl(res.started.url).catch(() => undefined);
-  };
+  const open = (url: string): void => void openUrl(url).catch(() => undefined);
 
-  const cancel = (): void => {
-    if (claim.current) actions.engineSignInCancel(claim.current);
-    claim.current = null;
-    setPhase(IDLE);
+  const handlers: SignInHandlers = {
+    onStart: () => {
+      setProblem(null);
+      void actions.engineSignIn();
+    },
+    onOpen: open,
+    onCopy: (url) => {
+      void copyText(url).then((ok) => {
+        setCopied(ok);
+        if (copiedTimer.current) clearTimeout(copiedTimer.current);
+        copiedTimer.current = setTimeout(() => setCopied(false), 2000);
+      });
+    },
+    onCancel: () => actions.engineSignInCancel(),
+    onRetry: () => {
+      setChecking(true);
+      setProblem(null);
+      void actions.testProvider().then((r) => {
+        setChecking(false);
+        if (!r.ok) setProblem(r.message);
+      });
+    },
+    onUseGateway: () => {
+      setProblem(null);
+      void actions.setProvider({ engine: 'lobstack' }).then((r) => {
+        if (!r.ok) setProblem(r.message);
+      });
+    },
+    onSignOut: () => {
+      setProblem(null);
+      setConfirmingSignOut(true);
+    },
+    onSignOutCancel: () => setConfirmingSignOut(false),
+    onSignOutConfirm: () => {
+      setSigningOut(true);
+      void actions.engineSignOut().then((r) => {
+        setSigningOut(false);
+        setConfirmingSignOut(false);
+        if (!r.ok) setProblem(r.message);
+      });
+    },
+    onUseKey,
   };
 
   return (
     <LobstackSignInView
-      phase={phase}
+      phase={state.engineSignIn}
+      account={account}
       variant={variant}
-      onStart={() => void start()}
-      onReopen={(url) => void openUrl(url).catch(() => undefined)}
-      onCancel={cancel}
+      desktop={isDesktopShell()}
+      engineName={engineLabel(state.engine)}
+      confirmingSignOut={confirmingSignOut}
+      signingOut={signingOut}
+      checking={checking}
+      copied={copied}
+      problem={problem}
+      {...handlers}
     />
   );
 }
 
-/** The same button, with its state handed in. Rendered on its own by the tests. */
+export interface SignInHandlers {
+  onStart: () => void;
+  onOpen: (url: string) => void;
+  onCopy: (url: string) => void;
+  onCancel: () => void;
+  onRetry: () => void;
+  onUseGateway: () => void;
+  onSignOut: () => void;
+  onSignOutCancel: () => void;
+  onSignOutConfirm: () => void;
+  onUseKey?: (() => void) | undefined;
+}
+
+/** The same thing, with its state handed in. Rendered on its own by the tests. */
 export function LobstackSignInView({
   phase,
+  account = { kind: 'none' },
   variant = 'inline',
-  onStart,
-  onReopen,
-  onCancel,
+  desktop = false,
+  engineName = '',
+  confirmingSignOut = false,
+  signingOut = false,
+  checking = false,
+  copied = false,
+  problem = null,
+  ...h
 }: {
   phase: SignInPhase;
+  account?: LobstackAccount;
   variant?: Variant;
-  onStart: () => void;
-  onReopen: (url: string) => void;
-  onCancel: () => void;
-}): JSX.Element {
+  desktop?: boolean;
+  engineName?: string;
+  confirmingSignOut?: boolean;
+  signingOut?: boolean;
+  checking?: boolean;
+  copied?: boolean;
+  problem?: string | null;
+} & SignInHandlers): JSX.Element {
   if (phase.kind === 'waiting') {
+    return <Waiting phase={phase} desktop={desktop} switching={account.kind !== 'none'} copied={copied} {...h} />;
+  }
+
+  if (account.kind !== 'none') {
     return (
-      <div className="signin signin--waiting lsi lsi--waiting" role="status">
-        <Spinner />
-        <div className="signin__wait">
-          <p className="signin__lead">Finish in your browser</p>
-          <p className="lsi__code" aria-label={`Code ${phase.code}`}>
-            {phase.code}
-          </p>
-          <p className="signin__note">
-            Check it matches the code on the page. If the page shows a different code, close it: that sign-in is not
-            yours.
-          </p>
-          <div className="signin__row">
-            <button type="button" className="btn btn--sm" onClick={() => onReopen(phase.url)}>
-              Open the page again
-              <ArrowOut size={11} />
-            </button>
-            <button type="button" className="btn btn--sm btn--quiet" onClick={onCancel}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      </div>
+      <Account
+        account={account}
+        phase={phase}
+        variant={variant}
+        engineName={engineName}
+        confirmingSignOut={confirmingSignOut}
+        signingOut={signingOut}
+        checking={checking}
+        problem={problem}
+        {...h}
+      />
     );
   }
 
@@ -135,20 +199,26 @@ export function LobstackSignInView({
   }
 
   const starting = phase.kind === 'starting';
+  const failed = phase.kind === 'failed';
   return (
-    <div className={`signin lsi lsi--${variant}`}>
+    <div className={`signin lsi lsi--${variant === 'compact' ? 'inline' : variant}`}>
       <div className="signin__row">
         <button
           type="button"
           className={variant === 'hero' ? 'btn btn--primary btn--tall lsi__main' : 'btn btn--primary'}
           disabled={starting}
-          onClick={onStart}
+          onClick={h.onStart}
         >
           {starting ? <Spinner /> : null}
-          Sign in with Lobstack
+          {failed ? 'Try again' : 'Sign in with Lobstack'}
         </button>
+        {failed && h.onUseKey ? (
+          <button type="button" className="btn btn--quiet" onClick={h.onUseKey}>
+            Use an API key instead
+          </button>
+        ) : null}
       </div>
-      {phase.kind === 'failed' ? (
+      {failed ? (
         <p className="err" role="alert">
           {phase.message}
         </p>
@@ -161,4 +231,213 @@ export function LobstackSignInView({
       )}
     </div>
   );
+}
+
+/** Waiting on the browser. Shown everywhere the sign-in is offered, in every window. */
+function Waiting({
+  phase,
+  desktop,
+  switching,
+  copied,
+  onOpen,
+  onCopy,
+  onCancel,
+}: {
+  phase: Extract<SignInPhase, { kind: 'waiting' }>;
+  desktop: boolean;
+  switching: boolean;
+  copied: boolean;
+} & SignInHandlers): JSX.Element {
+  return (
+    <div className="signin signin--waiting lsi lsi--waiting" role="status">
+      <Spinner />
+      <div className="signin__wait">
+        <p className="signin__lead">
+          {desktop
+            ? 'Approve in your browser — this window comes back when you’re done.'
+            : 'Approve in your browser, then come back to this tab.'}
+        </p>
+        {/* Labelled where it is shown: the page has its own box for a
+            different code (the one it emails), and an unlabelled code
+            gets typed into it. */}
+        <span className="label">Code on the page</span>
+        <p className="lsi__code" aria-label={`Code ${phase.code}`}>
+          {phase.code}
+        </p>
+        <p className="signin__note">If the page shows a different code, close it: that sign-in isn’t yours.</p>
+        {phase.openFailed ? (
+          <div className="lsi__link">
+            <p className="hint err">Your browser didn’t open. Open this link to finish:</p>
+            <code className="lsi__url">{phase.url}</code>
+          </div>
+        ) : null}
+        {switching ? (
+          <p className="signin__note">
+            Your current key stays listed in the{' '}
+            <button type="button" className="btn btn--quiet btn--inline" onClick={() => onOpen(CONSOLE_KEYS_URL)}>
+              Console
+            </button>{' '}
+            until you revoke it.
+          </p>
+        ) : null}
+        <div className="signin__row">
+          <button type="button" className="btn btn--sm" onClick={() => onOpen(phase.url)}>
+            {phase.openFailed ? 'Try opening it again' : 'Open the page again'}
+            <ArrowOut size={11} />
+          </button>
+          <button type="button" className="btn btn--sm btn--quiet" onClick={() => onCopy(phase.url)}>
+            {copied ? <Check size={12} /> : null}
+            {copied ? 'Copied' : 'Copy link'}
+          </button>
+          <button type="button" className="btn btn--sm btn--quiet" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Already signed in (or holding a key): who, which key, and quiet ways out. */
+function Account({
+  account,
+  phase,
+  variant,
+  engineName,
+  confirmingSignOut,
+  signingOut,
+  checking,
+  problem,
+  onStart,
+  onRetry,
+  onUseGateway,
+  onSignOut,
+  onSignOutCancel,
+  onSignOutConfirm,
+}: {
+  account: Exclude<LobstackAccount, { kind: 'none' }>;
+  phase: SignInPhase;
+  variant: Variant;
+  engineName: string;
+  confirmingSignOut: boolean;
+  signingOut: boolean;
+  checking: boolean;
+  problem: string | null;
+} & SignInHandlers): JSX.Element {
+  const who = accountName(account.orgName);
+
+  // The Home checklist: a line, not a card. Its step already says "done".
+  if (variant === 'compact' && account.kind === 'signed-in') {
+    return (
+      <p className="lsi-line">
+        <Check size={12} />
+        Signed in to Lobstack as <strong>{who}</strong>
+        <span className="lsi-line__key">{account.keyHint}</span>
+      </p>
+    );
+  }
+
+  const justConnected = phase.kind === 'connected' && account.kind === 'signed-in';
+  const credit = justConnected ? creditLine(phase.credit) : null;
+  const lead = justConnected
+    ? `Connected to ${phase.orgName.trim() || 'Lobstack'}`
+    : account.kind === 'signed-in'
+      ? 'Signed in to Lobstack'
+      : account.kind === 'unverified'
+        ? 'Signed in, but Lobstack didn’t answer'
+        : 'Lobstack key saved';
+
+  return (
+    <div className={`lsi-acct lsi-acct--${account.kind}${variant === 'hero' ? ' lsi--hero' : ''}`} role="status">
+      <p className="lsi-acct__lead">
+        {account.kind === 'signed-in' ? <Check size={13} /> : null}
+        {lead}
+      </p>
+      {credit ? <p className="lsi-acct__credit">{credit}</p> : null}
+      <p className="lsi-acct__who">
+        {who}
+        <span className="lsi-acct__key">{account.keyHint}</span>
+      </p>
+      {account.kind === 'unverified' ? (
+        <p className="hint err">{account.detail || 'The check did not finish.'}</p>
+      ) : null}
+      {account.kind === 'stored' ? (
+        <p className="hint">Not in use while {engineName || 'another engine'} runs your bots.</p>
+      ) : null}
+      {phase.kind === 'connected' && phase.note ? <p className="hint err">{phase.note}</p> : null}
+      {phase.kind === 'failed' ? (
+        <p className="err" role="alert">
+          {phase.message}
+        </p>
+      ) : null}
+      {problem ? (
+        <p className="err" role="alert">
+          {problem}
+        </p>
+      ) : null}
+
+      {confirmingSignOut ? (
+        <Confirm
+          text={
+            <>
+              Sign out on this computer? The key is forgotten here and stays listed in the Console until you revoke it.
+            </>
+          }
+          confirmLabel="Sign out"
+          working={signingOut}
+          onCancel={onSignOutCancel}
+          onConfirm={onSignOutConfirm}
+        />
+      ) : (
+        <div className="lsi-acct__actions">
+          {account.kind === 'unverified' ? (
+            <button type="button" className="btn btn--sm" disabled={checking} onClick={onRetry}>
+              {checking ? <Spinner /> : <Refresh />}
+              {checking ? 'Checking…' : 'Retry'}
+            </button>
+          ) : null}
+          {account.kind === 'stored' ? (
+            <button type="button" className="btn btn--sm" onClick={onUseGateway}>
+              Use the Lobstack Gateway
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="btn btn--sm btn--quiet"
+            disabled={phase.kind === 'starting'}
+            onClick={onStart}
+          >
+            {phase.kind === 'starting' ? <Spinner /> : null}
+            {account.kind === 'unverified' ? 'Sign in again' : 'Switch account'}
+          </button>
+          <button type="button" className="btn btn--sm btn--quiet" onClick={onSignOut}>
+            Sign out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Copy to the clipboard, falling back to a selection where the API is refused. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    const clipboard = globalThis.navigator?.clipboard;
+    if (!clipboard) throw new Error('no clipboard');
+    await clipboard.writeText(text);
+    return true;
+  } catch {
+    const doc = globalThis.document;
+    if (!doc) return false;
+    const area = doc.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    doc.body.appendChild(area);
+    area.select();
+    const ok = doc.execCommand?.('copy') ?? false;
+    area.remove();
+    return ok;
+  }
 }

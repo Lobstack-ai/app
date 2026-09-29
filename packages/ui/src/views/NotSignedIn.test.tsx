@@ -85,8 +85,9 @@ describe('when the gate comes down', () => {
 
     const results: string[] = [];
     actions.onEngineSignInResult((r) => results.push(r.status));
-    const started = await actions.engineSignInStart();
-    expect(started.ok && started.started.code).toBe('K7F-2QD');
+    await actions.engineSignIn();
+    const phase = store.getSnapshot().engineSignIn;
+    expect(phase.kind === 'waiting' && phase.code).toBe('K7F-2QD');
     await new Promise((r) => setTimeout(r, 2100));
 
     expect(results).toEqual(['ready']);

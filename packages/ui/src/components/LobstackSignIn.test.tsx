@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { AuthStatus, ProviderView } from '@harness/core';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
@@ -16,10 +17,24 @@ import { LobstackSignIn, LobstackSignInView } from './LobstackSignIn.js';
 
 const noop = (): void => undefined;
 
-function view(phase: SignInPhase, variant: 'hero' | 'inline' = 'hero'): string {
-  return renderToStaticMarkup(
-    <LobstackSignInView phase={phase} variant={variant} onStart={noop} onReopen={noop} onCancel={noop} />,
-  );
+const HANDLERS = {
+  onStart: noop,
+  onOpen: noop,
+  onCopy: noop,
+  onCancel: noop,
+  onRetry: noop,
+  onUseGateway: noop,
+  onSignOut: noop,
+  onSignOutCancel: noop,
+  onSignOutConfirm: noop,
+};
+
+function view(
+  phase: SignInPhase,
+  variant: 'hero' | 'inline' | 'compact' = 'hero',
+  extra: Partial<Parameters<typeof LobstackSignInView>[0]> = {},
+): string {
+  return renderToStaticMarkup(<LobstackSignInView phase={phase} variant={variant} {...HANDLERS} {...extra} />);
 }
 
 const WAITING = waitingFor({
@@ -40,10 +55,12 @@ describe('the Sign in with Lobstack button', () => {
 
   it('waits with the code large, a way back to the page, and a way out', () => {
     const html = view(WAITING);
-    expect(html).toContain('Finish in your browser');
+    expect(html).toContain('Approve in your browser');
     expect(html).toContain('K7F-2QD');
     expect(html).toContain('lsi__code');
-    expect(html).toContain('Check it matches the code on the page');
+    expect(html).toContain('Code on the page');
+    expect(html).toContain('If the page shows a different code, close it');
+    expect(html).toContain('Copy link');
     expect(html).toContain('Open the page again');
     expect(html).toContain('Cancel');
     expect(html).not.toContain('Sign in with Lobstack');
@@ -60,11 +77,27 @@ describe('the Sign in with Lobstack button', () => {
     expect(html).toContain('$5 of AI credit');
   });
 
-  it('shows a failure beside the button, which stays pressable', () => {
-    const html = view({ kind: 'failed', message: 'Could not reach Lobstack at https://www.lobstack.ai: offline' });
+  it('shows a failure beside a Try again, with the key as a way round it', () => {
+    const failed: SignInPhase = { kind: 'failed', message: 'Could not reach Lobstack at https://www.lobstack.ai: offline' };
+    const html = view(failed, 'inline', { onUseKey: noop });
     expect(html).toContain('Could not reach Lobstack');
-    expect(html).toContain('Sign in with Lobstack');
+    expect(html).toContain('Try again');
+    expect(html).toContain('Use an API key instead');
     expect(html).not.toContain(WELCOME_LINE);
+    // No way round offered where there is nowhere to go.
+    expect(view(failed, 'inline')).not.toContain('Use an API key instead');
+  });
+
+  it('says the window comes back only inside the app, which is the only place it does', () => {
+    expect(view(WAITING, 'inline', { desktop: true })).toContain('this window comes back when you’re done');
+    expect(view(WAITING, 'inline', { desktop: false })).toContain('then come back to this tab');
+  });
+
+  it('puts the link on screen, with Copy, when the browser would not open', () => {
+    const html = view({ ...WAITING, openFailed: true } as SignInPhase);
+    expect(html).toContain('Your browser didn’t open');
+    expect(html).toContain('https://www.lobstack.ai/device?claim=abc');
+    expect(html).toContain('Copy link');
   });
 
   it('renders inside the app, idle, against the fixture daemon', () => {
@@ -128,5 +161,183 @@ describe('the credit line', () => {
     expect(creditLine({ usd: 5, expiresAt: '2026-10-28T12:00:00.000Z' }, 'en-GB')).toBe(
       '$5 of AI credit added, good until 28 Oct.',
     );
+  });
+});
+
+/* ── Already signed in, and one sign-in for the whole window ─────────────── */
+
+const VIEW = (over: Partial<ProviderView['lobstack']> = {}): ProviderView => ({
+  engine: 'lobstack',
+  configured: 'lobstack',
+  overridden: false,
+  lobstack: { baseUrl: '', hasKey: true, keyHint: '••••f80a', orgName: 'Northwind', signIn: null, ...over },
+  byok: { vendor: 'openai', baseUrl: '', hasKey: false, keyHint: '' },
+});
+const YES: AuthStatus = { authenticated: true, method: 'lobstack', detail: 'Lobstack Gateway, key ••••f80a' };
+const NO: AuthStatus = { authenticated: false, method: 'none', detail: 'fetch failed: getaddrinfo ENOTFOUND' };
+
+function inApp(
+  setup: (store: Store) => void,
+  node: JSX.Element = <LobstackSignIn />,
+): { html: string; store: Store; actions: Actions; transport: FixtureTransport } {
+  const store = new Store();
+  const transport = new FixtureTransport();
+  const actions = new Actions(store, transport);
+  setup(store);
+  const html = renderToStaticMarkup(
+    <RuntimeProvider runtime={{ store, actions, transport }}>{node}</RuntimeProvider>,
+  );
+  return { html, store, actions, transport };
+}
+
+describe('the signed-in card', () => {
+  it('replaces the button when a key is stored and the Gateway says yes', () => {
+    const { html, transport } = inApp((s) => {
+      s.setProvider(VIEW());
+      s.set({ engine: 'lobstack', auth: YES });
+    });
+    transport.close();
+    expect(html).toContain('Signed in to Lobstack');
+    expect(html).toContain('Northwind');
+    expect(html).toContain('••••f80a');
+    expect(html).toContain('Switch account');
+    expect(html).toContain('Sign out');
+    expect(html).not.toContain('Sign in with Lobstack');
+    expect(html).not.toContain('btn--primary');
+  });
+
+  it('names nobody when the key was pasted, rather than guessing', () => {
+    const { html, transport } = inApp((s) => {
+      s.setProvider(VIEW({ orgName: '' }));
+      s.set({ engine: 'lobstack', auth: YES });
+    });
+    transport.close();
+    expect(html).toContain('your Lobstack account');
+  });
+
+  it('is not shown without a key: the button is', () => {
+    const { html, transport } = inApp((s) => {
+      s.setProvider(VIEW({ hasKey: false, keyHint: '', orgName: '' }));
+      s.set({ engine: 'lobstack', auth: NO });
+    });
+    transport.close();
+    expect(html).toContain('Sign in with Lobstack');
+    expect(html).not.toContain('Signed in to Lobstack');
+  });
+
+  it('does not claim "signed in" when the check failed -- and offers Retry, not a new key', () => {
+    const { html, transport } = inApp((s) => {
+      s.setProvider(VIEW());
+      s.set({ engine: 'lobstack', auth: NO });
+    });
+    transport.close();
+    expect(html).not.toContain('Signed in to Lobstack');
+    expect(html).toContain('Lobstack didn’t answer');
+    expect(html).toContain('ENOTFOUND');
+    expect(html).toContain('Retry');
+    expect(html).not.toContain('Sign in with Lobstack');
+  });
+
+  it('says the saved key is idle while another engine runs', () => {
+    const { html, transport } = inApp((s) => {
+      s.setProvider({ ...VIEW(), engine: 'copilot', configured: 'copilot' });
+      s.set({ engine: 'copilot', auth: YES });
+    });
+    transport.close();
+    expect(html).toContain('Lobstack key saved');
+    expect(html).toContain('Use the Lobstack Gateway');
+    expect(html).not.toContain('Sign in with Lobstack');
+  });
+
+  it('announces a fresh connection with its credit', () => {
+    const html = view(
+      { kind: 'connected', orgName: 'Northwind', credit: { usd: 5, expiresAt: '2026-10-28T12:00:00.000Z' }, note: null },
+      'inline',
+      { account: { kind: 'signed-in', orgName: 'Northwind', keyHint: '••••f80a', detail: '' } },
+    );
+    expect(html).toContain('Connected to Northwind');
+    expect(html).toContain('$5 of AI credit added');
+  });
+
+  it('is one line on the Home checklist', () => {
+    const html = view(IDLE, 'compact', {
+      account: { kind: 'signed-in', orgName: 'Northwind', keyHint: '••••f80a', detail: '' },
+    });
+    expect(html).toContain('Signed in to Lobstack as');
+    expect(html).not.toContain('Sign out');
+  });
+
+  it('shows the pending code, with where the old key lives, while switching account', () => {
+    const html = view(WAITING, 'inline', {
+      account: { kind: 'signed-in', orgName: 'Northwind', keyHint: '••••f80a', detail: '' },
+    });
+    expect(html).toContain('K7F-2QD');
+    expect(html).toContain('Your current key stays listed in the');
+    expect(html).not.toContain('Signed in to Lobstack');
+  });
+});
+
+describe('one sign-in for the whole window', () => {
+  it('shows the same pending code in every place that offers it', async () => {
+    const { store, actions, transport } = inApp((s) => {
+      s.setProvider(VIEW({ hasKey: false, keyHint: '', orgName: '' }));
+      s.set({ engine: 'lobstack', auth: NO });
+    });
+    await actions.engineSignIn();
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <LobstackSignIn variant="hero" />
+        <LobstackSignIn />
+      </RuntimeProvider>,
+    );
+    transport.close();
+    expect(html.match(/K7F-2QD<\/p>/g) ?? []).toHaveLength(2);
+    expect(html).not.toContain('Sign in with Lobstack');
+  });
+
+  it('starts one sign-in however fast the button is pressed', async () => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    const asked: string[] = [];
+    const request = transport.request.bind(transport);
+    transport.request = ((method: string, params: unknown) => {
+      asked.push(method);
+      return request(method as never, params as never);
+    }) as typeof transport.request;
+
+    await Promise.all([actions.engineSignIn(), actions.engineSignIn(), actions.engineSignIn()]);
+    await actions.engineSignIn(); // and once more, while it waits
+    transport.close();
+    expect(asked.filter((m) => m === 'provider.signIn')).toHaveLength(1);
+    expect(store.getSnapshot().engineSignIn.kind).toBe('waiting');
+  });
+
+  it('picks up a sign-in another window started', () => {
+    const store = new Store();
+    store.handle('provider.signInStarted', {
+      claimId: 'dev_9',
+      url: 'https://www.lobstack.ai/device?claim=x',
+      code: 'ABC-123',
+      expiresAt: '2026-09-29T12:10:00.000Z',
+    });
+    expect(store.getSnapshot().engineSignIn).toMatchObject({ kind: 'waiting', code: 'ABC-123' });
+    // ...and lets go of it when that window cancels.
+    store.handle('provider.signInResult', { claimId: 'dev_9', status: 'cancelled' });
+    expect(store.getSnapshot().engineSignIn).toEqual(IDLE);
+  });
+
+  it('shows a sign-in already waiting when the window opens mid-way', () => {
+    const store = new Store();
+    store.setProvider(VIEW({ hasKey: false, signIn: { claimId: 'dev_7', url: 'https://x.test/d', code: 'QQQ-777', expiresAt: '' } }));
+    expect(store.getSnapshot().engineSignIn).toMatchObject({ kind: 'waiting', claimId: 'dev_7' });
+  });
+
+  it('cancels for every place at once', async () => {
+    const { store, actions, transport } = inApp(() => undefined);
+    await actions.engineSignIn();
+    actions.engineSignInCancel();
+    transport.close();
+    expect(store.getSnapshot().engineSignIn).toEqual(IDLE);
   });
 });

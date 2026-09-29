@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useActions, useAppState } from '../state/app.js';
-import { Check, Refresh, Spinner } from './Icon.js';
+import { Check, ChevronDown, ChevronRight, Refresh, Spinner } from './Icon.js';
 import {
   ENGINES,
   VENDORS,
@@ -77,6 +77,19 @@ export function ProviderPanel({
   const [busy, setBusy] = useState<'idle' | 'saving' | 'testing'>('idle');
   const [refusal, setRefusal] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  /*
+   * "Use an API key instead" -- folded, for the Gateway, whenever the sign-in
+   * is offered above it. Pasting a key is the fallback, not a second front
+   * door: with both open, the field read as the next step after signing in.
+   */
+  const [keyOpen, setKeyOpen] = useState(false);
+  const keyField = useRef<HTMLInputElement>(null);
+  const [focusKey, setFocusKey] = useState(false);
+  useEffect(() => {
+    if (!focusKey) return;
+    keyField.current?.focus();
+    setFocusKey(false);
+  }, [focusKey]);
 
   /*
    * The daemon's answer is the truth, and it arrives twice: once at boot and
@@ -97,6 +110,10 @@ export function ProviderPanel({
   const side = choice === 'lobstack' ? draft.lobstack : draft.byok;
   const detail = state.auth?.detail?.trim();
   const signedIn = state.auth?.authenticated === true;
+  const offerSignIn = choice === 'lobstack' && signIn && !locked;
+  // Open when asked for, and whenever something is typed in it: folding a
+  // field that holds an unsaved key would hide what "Save" is about to do.
+  const showKeyFields = !offerSignIn || keyOpen || draft.lobstack.key.edited;
 
   const setKey = (text: string): void => {
     setDraft((d) =>
@@ -248,67 +265,89 @@ export function ProviderPanel({
       ) : (
         <>
           {/* The Gateway's key without the Console: the same button as the
-              gate's. Pasting stays below for a key minted by hand. */}
-          {choice === 'lobstack' && signIn && !locked ? <LobstackSignIn /> : null}
-          <label className="stack">
-            <span className="label">
-              {choice === 'lobstack' ? (signIn && !locked ? 'Or paste a Lobstack API key' : 'Lobstack API key') : 'Vendor API key'}
-            </span>
-            <input
-              className="field field--mono"
-              type="password"
-              autoComplete="new-password"
-              spellCheck={false}
-              disabled={frozen}
-              placeholder={
-                choice === 'lobstack'
-                  ? 'lsk_live_…'
-                  : draft.byok.vendor === 'anthropic'
-                    ? 'sk-ant-…'
-                    : 'sk-…'
-              }
-              value={side.key.text}
-              onChange={(e) => setKey(e.target.value)}
-            />
-          </label>
-          <KeyState
-            stored={stored}
-            edited={side.key.edited}
-            text={side.key.text}
-            frozen={frozen}
-            onForget={() => setForget(true)}
-            onKeep={() => setForget(false)}
-          />
+              gate's -- or, once signed in, the account it signed in to.
+              Pasting is folded below it, for a key minted by hand. */}
+          {offerSignIn ? (
+            <>
+              <LobstackSignIn
+                onUseKey={() => {
+                  setKeyOpen(true);
+                  setFocusKey(true);
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn--quiet btn--sm prov__keytoggle"
+                aria-expanded={showKeyFields}
+                onClick={() => setKeyOpen((v) => !v)}
+              >
+                {showKeyFields ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                Use an API key instead
+              </button>
+            </>
+          ) : null}
+          {showKeyFields ? (
+            <>
+              <label className="stack">
+                <span className="label">{choice === 'lobstack' ? 'Lobstack API key' : 'Vendor API key'}</span>
+                <input
+                  ref={keyField}
+                  className="field field--mono"
+                  type="password"
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  disabled={frozen}
+                  placeholder={
+                    choice === 'lobstack'
+                      ? 'lsk_live_…'
+                      : draft.byok.vendor === 'anthropic'
+                        ? 'sk-ant-…'
+                        : 'sk-…'
+                  }
+                  value={side.key.text}
+                  onChange={(e) => setKey(e.target.value)}
+                />
+              </label>
+              <KeyState
+                stored={stored}
+                edited={side.key.edited}
+                text={side.key.text}
+                frozen={frozen}
+                onForget={() => setForget(true)}
+                onKeep={() => setForget(false)}
+              />
 
-          <label className="stack">
-            <span className="label">
-              Base URL<span className="label__opt"> optional</span>
-            </span>
-            <input
-              className="field field--mono"
-              type="text"
-              spellCheck={false}
-              disabled={frozen}
-              placeholder={
-                choice === 'lobstack'
-                  /* The real host, not the invented `api.` subdomain that was
-                     here before — which does not resolve, and suggested a
-                     shape for this field that is not the shape it wants. */
-                  ? 'https://www.lobstack.ai'
-                  : draft.byok.vendor === 'anthropic'
-                    ? 'https://api.anthropic.com'
-                    : 'https://api.openai.com/v1'
-              }
-              value={side.baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-            />
-          </label>
-          <p className="hint">
-            {choice === 'lobstack'
-              ? 'Empty means the Gateway’s own host. The HOST only — if you paste the ' +
-                'https://www.lobstack.ai/api/gateway/v1 the docs give you for an SDK, the path is dropped.'
-              : 'Empty means the vendor’s own host. This is where an OpenAI-compatible endpoint goes — Azure, OpenRouter, Together, Groq, or a local Ollama or LM Studio.'}
-          </p>
+              <label className="stack">
+                <span className="label">
+                  Base URL<span className="label__opt"> optional</span>
+                </span>
+                <input
+                  className="field field--mono"
+                  type="text"
+                  spellCheck={false}
+                  disabled={frozen}
+                  placeholder={
+                    choice === 'lobstack'
+                      /* The real host, not the invented `api.` subdomain that was
+                         here before — which does not resolve, and suggested a
+                         shape for this field that is not the shape it wants. */
+                      ? 'https://www.lobstack.ai'
+                      : draft.byok.vendor === 'anthropic'
+                        ? 'https://api.anthropic.com'
+                        : 'https://api.openai.com/v1'
+                  }
+                  value={side.baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                />
+              </label>
+              <p className="hint">
+                {choice === 'lobstack'
+                  ? 'Empty means the Gateway’s own host. The HOST only — if you paste the ' +
+                    'https://www.lobstack.ai/api/gateway/v1 the docs give you for an SDK, the path is dropped.'
+                  : 'Empty means the vendor’s own host. This is where an OpenAI-compatible endpoint goes — Azure, OpenRouter, Together, Groq, or a local Ollama or LM Studio.'}
+              </p>
+            </>
+          ) : null}
         </>
       )}
 

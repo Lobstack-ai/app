@@ -30,6 +30,7 @@ import type {
   WorkspaceSummary,
 } from '@harness/core';
 import type { ConnectionStatus } from '../client/transport.js';
+import { IDLE, afterResult, afterStarted, type SignInPhase } from '../lib/lobstackSignIn.js';
 
 /* ------------------------------------------------------------------ */
 /* Shape                                                               */
@@ -168,6 +169,16 @@ export interface AppState {
    * Null until `provider.get` answers.
    */
   provider: ProviderView | null;
+  /**
+   * "Sign in with Lobstack", once for the whole window.
+   *
+   * It used to be each button's own state, so the Home card, Settings and the
+   * gate could each show a fresh button while another was waiting on the
+   * browser -- and every press minted another key. Here, every place that
+   * offers the sign-in shows the same pending code, and a second press
+   * cannot start a second one.
+   */
+  engineSignIn: SignInPhase;
   /** Where the daemon keeps the workspace, and whether it is on a network. */
   storage: Bootstrap['storage'] | null;
 
@@ -234,6 +245,7 @@ const EMPTY: AppState = {
   engine: '',
   daemonVersion: null,
   provider: null,
+  engineSignIn: IDLE,
   storage: null,
   view: { kind: 'home' },
   drawer: null,
@@ -561,8 +573,20 @@ export class Store {
     this.set({ auth });
   }
 
+  /**
+   * The stored view also says whether a sign-in is waiting in the browser --
+   * which is how a window opened mid-sign-in, or one that missed the start
+   * event, comes to show the code rather than a button.
+   */
   setProvider(provider: ProviderView): void {
-    this.set({ provider });
+    const pending = provider.lobstack.signIn ?? null;
+    const phase = this.getSnapshot().engineSignIn;
+    const adopt = pending && phase.kind !== 'starting';
+    this.set(adopt ? { provider, engineSignIn: afterStarted(phase, pending) } : { provider });
+  }
+
+  setEngineSignIn(engineSignIn: SignInPhase): void {
+    this.set({ engineSignIn });
   }
 
   setConnectors(connectors: Connector[]): void {
@@ -749,6 +773,20 @@ export class Store {
       case 'provider.changed': {
         const d = data as EventPayloads['provider.changed'];
         this.set({ engine: d.engine, auth: d.auth });
+        return;
+      }
+      /* A sign-in started here or in another window: show its code. */
+      case 'provider.signInStarted': {
+        const d = data as EventPayloads['provider.signInStarted'];
+        const phase = this.getSnapshot().engineSignIn;
+        // This window's own press is answered by the RPC, which knows whether
+        // the browser opened; the event must not race it back to plain waiting.
+        if (phase.kind !== 'starting') this.set({ engineSignIn: afterStarted(phase, d) });
+        return;
+      }
+      case 'provider.signInResult': {
+        const d = data as EventPayloads['provider.signInResult'];
+        this.set({ engineSignIn: afterResult(this.getSnapshot().engineSignIn, d) });
         return;
       }
       case 'notice': {

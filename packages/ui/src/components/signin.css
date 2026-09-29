@@ -97,3 +97,95 @@
   letter-spacing: 0.12em;
   color: var(--text);
 }
+
+/* Where the browser would not open: the link itself, to copy. */
+.lsi__link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+}
+
+.lsi__url {
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/*
+ * Already signed in: the account, compact. The same box the waiting panel
+ * uses, so the two read as one control in two states rather than two things.
+ */
+.lsi-acct {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  margin-bottom: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-quiet);
+}
+
+.lsi-acct__lead {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+  font-weight: var(--w-semi);
+}
+
+.lsi-acct--signed-in .lsi-acct__lead svg {
+  color: var(--accent-key);
+}
+
+.lsi-acct__credit {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--text);
+}
+
+.lsi-acct__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-2);
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.lsi-acct__key,
+.lsi-line__key {
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+.lsi-acct__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+  margin-top: var(--s-2);
+}
+
+.lsi-acct .confirm {
+  margin-top: var(--s-2);
+}
+
+/* The Home checklist's version: one line under a step that is already done. */
+.lsi-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.lsi-line svg {
+  color: var(--accent-key);
+}

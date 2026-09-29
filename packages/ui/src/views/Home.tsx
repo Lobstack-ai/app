@@ -183,8 +183,13 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
         >
           {/* On the Gateway, setting up is signing in -- the same button as
               the gate's, right here. Anything else goes to its settings. */}
-          {!engine && state.engine === 'lobstack' ? (
-            <LobstackSignIn />
+          {state.engine === 'lobstack' && (!engine || state.provider?.lobstack.hasKey) ? (
+            // Signed in, a line saying as whom; not yet, the button (or the
+            // code it is waiting on). Never a second button once there is a key.
+            <LobstackSignIn
+              variant={engine ? 'compact' : 'inline'}
+              onUseKey={() => actions.setView({ kind: 'settings', tab: 'engine' })}
+            />
           ) : (
             <button
               type="button"

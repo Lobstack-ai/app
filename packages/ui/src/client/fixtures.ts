@@ -1695,11 +1695,17 @@ export class FixtureTransport implements Transport {
    * `#setProvider`, so `provider.changed` fires first), then the result.
    */
   #engineSignIn(): MethodResults['provider.signIn'] {
+    // One at a time, joined, as the daemon does it.
+    if (providerState.lobstack.signIn) return providerState.lobstack.signIn;
     this.#signIns += 1;
     const claimId = `dev_demo_${this.#signIns}`;
-    this.#later(2000, () => {
+    // `?signin=hold` keeps the sign-in waiting, for a screenshot of the panel.
+    const hold = new URLSearchParams(globalThis.location?.search ?? '').get('signin') === 'hold';
+    if (!hold) this.#later(2000, () => {
       if (this.#cancelledSignIns.has(claimId)) return;
+      providerState.lobstack.signIn = null;
       this.#setProvider({ engine: 'lobstack', apiKey: 'lsk_live_demo_signed_in_7c1e' });
+      providerState.lobstack.orgName = 'Northwind';
       this.#emit('provider.signInResult', {
         claimId,
         status: 'ready',
@@ -1708,12 +1714,15 @@ export class FixtureTransport implements Transport {
         switched: true,
       });
     });
-    return {
+    const started = {
       claimId,
       url: 'https://www.lobstack.ai/device?claim=demo',
       code: 'K7F-2QD',
       expiresAt: new Date(Date.now() + 600_000).toISOString(),
     };
+    providerState.lobstack.signIn = started;
+    this.#later(0, () => this.#emit('provider.signInStarted', started));
+    return started;
   }
 
   // eslint-disable-next-line complexity
@@ -1936,9 +1945,21 @@ export class FixtureTransport implements Transport {
           return { provider: providerView(), auth: providerAuth(), models };
         case 'provider.signIn':
           return this.#engineSignIn();
-        case 'provider.signInCancel':
-          this.#cancelledSignIns.add(String(p['claimId']));
+        case 'provider.signInCancel': {
+          const claimId = String(p['claimId']);
+          if (providerState.lobstack.signIn?.claimId === claimId) {
+            this.#cancelledSignIns.add(claimId);
+            providerState.lobstack.signIn = null;
+            this.#later(0, () => this.#emit('provider.signInResult', { claimId, status: 'cancelled' }));
+          }
           return { ok: true };
+        }
+        case 'provider.signOut':
+          providerState.lobstack.key = '';
+          providerState.lobstack.orgName = '';
+          auth = providerAuth();
+          this.#emit('provider.changed', { engine: providerState.engine, auth });
+          return { provider: providerView(), auth, models };
         default:
           return { ok: true };
       }
@@ -2540,6 +2561,7 @@ export class FixtureTransport implements Transport {
     }
     if (typeof p.apiKey === 'string' && p.engine !== 'copilot') {
       providerState[p.engine].key = p.apiKey;
+      if (p.engine === 'lobstack') providerState.lobstack.orgName = '';
     }
     auth = providerAuth();
     this.#emit('provider.changed', { engine: providerState.engine, auth });
@@ -2581,7 +2603,12 @@ const models: Bootstrap['models'] = MODEL_CATALOG;
 const providerState = {
   engine: 'mock' as string,
   configured: 'copilot' as 'copilot' | 'lobstack' | 'byok',
-  lobstack: { baseUrl: '', key: 'lsk_live_8f21c4d9b7a1b2' },
+  lobstack: {
+    baseUrl: '',
+    key: 'lsk_live_8f21c4d9b7a1b2',
+    orgName: '',
+    signIn: null as MethodResults['provider.signIn'] | null,
+  },
   byok: { vendor: 'openai' as 'openai' | 'anthropic', baseUrl: '', key: '' },
 };
 
@@ -2596,6 +2623,8 @@ function providerView(): ProviderView {
       baseUrl: providerState.lobstack.baseUrl,
       hasKey: providerState.lobstack.key.length > 0,
       keyHint: hint(providerState.lobstack.key),
+      orgName: providerState.lobstack.key ? providerState.lobstack.orgName : '',
+      signIn: providerState.lobstack.signIn,
     },
     byok: {
       vendor: providerState.byok.vendor,

@@ -20,7 +20,7 @@ function view(patch: Partial<ProviderView> = {}): ProviderView {
     engine: 'lobstack',
     configured: 'lobstack',
     overridden: false,
-    lobstack: { baseUrl: '', hasKey: true, keyHint: '••••a1b2' },
+    lobstack: { baseUrl: '', hasKey: true, keyHint: '••••a1b2', orgName: '', signIn: null },
     byok: { vendor: 'openai', baseUrl: '', hasKey: false, keyHint: '' },
     ...patch,
   };
@@ -99,7 +99,7 @@ describe('draftFrom', () => {
   it('takes the base URL and vendor the daemon has stored', () => {
     const draft = draftFrom(
       view({
-        lobstack: { baseUrl: 'https://eu.lobstack.ai', hasKey: true, keyHint: '••••a1b2' },
+        lobstack: { baseUrl: 'https://eu.lobstack.ai', hasKey: true, keyHint: '••••a1b2', orgName: '', signIn: null },
         byok: { vendor: 'anthropic', baseUrl: 'http://localhost:11434/v1', hasKey: true, keyHint: '••••ffff' },
       }),
     );

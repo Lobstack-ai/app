@@ -36,7 +36,9 @@ import type {
 import type { Transport } from '../client/transport.js';
 import { readableOn } from '../lib/format.js';
 import { queueComposerFill } from '../lib/composerFill.js';
-import { connectedLine } from '../lib/lobstackSignIn.js';
+import { IDLE, connectedLine, waitingFor } from '../lib/lobstackSignIn.js';
+import { openUrl } from '../lib/openUrl.js';
+import { focusMainWindow } from '../lib/platform.js';
 import { Store, activeBotId, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
 
 const EVENTS: EventName[] = [
@@ -58,6 +60,8 @@ const EVENTS: EventName[] = [
   'thread.updated',
   'artifact.created',
   'provider.changed',
+  'provider.signInStarted',
+  'provider.signInResult',
   'workspace.updated',
   'notice',
 ];
@@ -245,6 +249,14 @@ export class Actions {
       applyProduct(b.product);
       this.store.applyBootstrap(b);
       await Promise.all([this.refreshApprovals(), this.refreshSpend(), this.refreshProvider()]);
+
+      // A sign-in that was waiting when the connection dropped, and that the
+      // daemon no longer has (it finished, or the daemon restarted): its
+      // result went to nobody, so stop showing a code nothing is waiting on.
+      const signIn = this.store.getSnapshot();
+      if (signIn.engineSignIn.kind === 'waiting' && signIn.provider && !signIn.provider.lobstack.signIn) {
+        this.store.setEngineSignIn(IDLE);
+      }
 
       const state = this.store.getSnapshot();
       if (state.bots.length === 0) {
@@ -481,24 +493,74 @@ export class Actions {
 
   /*
    * "Sign in with Lobstack". The daemon holds the claim, stores the key and
-   * switches engines itself; the window only opens the page, shows the code
-   * and hears how it ended. See server/engineSignIn.ts.
+   * switches engines itself; the window opens the page, shows the code and
+   * hears how it ended. See server/engineSignIn.ts.
    *
-   * The start's failure is returned rather than toasted, like `setProvider`:
-   * "cannot reach Lobstack" is a sentence about the button just pressed.
+   * The phase lives in the store, not in a button, so every place that offers
+   * the sign-in shows the same one. A press while one is starting or waiting
+   * does nothing: the daemon would join it anyway, but the flag below also
+   * holds against two presses landing before the first answer re-renders the
+   * button away.
    */
-  async engineSignInStart(): Promise<
-    { ok: true; started: MethodResults['provider.signIn'] } | { ok: false; message: string }
-  > {
+  #signingIn = false;
+
+  async engineSignIn(): Promise<void> {
+    const phase = this.store.getSnapshot().engineSignIn;
+    if (this.#signingIn || phase.kind === 'starting' || phase.kind === 'waiting') return;
+    this.#signingIn = true;
+    this.store.setEngineSignIn({ kind: 'starting' });
     try {
-      return { ok: true, started: await this.transport.request('provider.signIn', {}) };
-    } catch (err) {
-      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+      let started: MethodResults['provider.signIn'];
+      try {
+        started = await this.transport.request('provider.signIn', {});
+      } catch (err) {
+        // "Cannot reach Lobstack" is a sentence about the button just pressed.
+        this.store.setEngineSignIn({ kind: 'failed', message: err instanceof Error ? err.message : String(err) });
+        return;
+      }
+      this.store.setEngineSignIn(waitingFor(started));
+      const opened = await openUrl(started.url).then(
+        () => true,
+        () => false,
+      );
+      if (!opened) {
+        const now = this.store.getSnapshot().engineSignIn;
+        if (now.kind === 'waiting' && now.claimId === started.claimId) {
+          this.store.setEngineSignIn({ ...now, openFailed: true });
+        }
+      }
+    } finally {
+      this.#signingIn = false;
     }
   }
 
-  engineSignInCancel(claimId: string): void {
-    void this.transport.request('provider.signInCancel', { claimId }).catch(() => undefined);
+  /** Stop waiting. The daemon tells every other window, too. */
+  engineSignInCancel(): void {
+    const phase = this.store.getSnapshot().engineSignIn;
+    if (phase.kind === 'waiting') {
+      void this.transport.request('provider.signInCancel', { claimId: phase.claimId }).catch(() => undefined);
+    }
+    this.store.setEngineSignIn(IDLE);
+  }
+
+  /** Put the sign-in back to its button: after a failure, or to dismiss a success. */
+  engineSignInReset(): void {
+    this.store.setEngineSignIn(IDLE);
+  }
+
+  /**
+   * Forget the Lobstack key on this computer. Returned rather than toasted,
+   * like `setProvider`: "a bot is working" belongs beside the button.
+   */
+  async engineSignOut(): Promise<{ ok: true } | { ok: false; message: string }> {
+    try {
+      const result = await this.transport.request('provider.signOut', {});
+      this.#applyProvider(result);
+      this.store.setEngineSignIn(IDLE);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
   }
 
   onEngineSignInResult(handler: (result: EventPayloads['provider.signInResult']) => void): () => void {
@@ -1615,6 +1677,8 @@ export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
    */
   transport.on('provider.signInResult', (r) => {
     if (r.status !== 'ready') return;
+    // The person is in their browser; bring them back to see it connected.
+    void focusMainWindow();
     store.toast('info', connectedLine(r.orgName ?? '', r.credit ?? null));
     if (r.switched === false && r.message) store.toast('warn', r.message);
     void actions.testProvider();

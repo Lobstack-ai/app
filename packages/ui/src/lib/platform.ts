@@ -167,6 +167,21 @@ export async function shellClearRemoteDaemon(): Promise<void> {
   await invoke('clear_remote_daemon');
 }
 
+/**
+ * Bring the app's window to the front: un-minimise, show, focus.
+ *
+ * For the moment a sign-in finishes in the browser. The person is looking at
+ * a browser tab that says "you can close this", and the app they came from is
+ * behind it -- the one thing left to do is bring it back, so they see it
+ * connected rather than having to go and find it. A no-op outside the shell:
+ * a browser tab cannot (and should not) pull itself in front of another.
+ */
+export async function focusMainWindow(): Promise<void> {
+  const invoke = internals()?.invoke;
+  if (typeof invoke !== 'function') return;
+  await invoke('focus_main_window').catch(() => undefined);
+}
+
 /** How long to give a daemon to answer before calling it unreachable. */
 const PROBE_TIMEOUT_MS = 6000;
 
