@@ -12,6 +12,8 @@
  *
  *   daemon.mjs             the whole server, bundled to one file
  *   browser-server.mjs     the browser MCP server, same treatment
+ *   builtin-server.mjs     the built-in connectors (watch-only wallets,
+ *                          Telegram, Discord), same treatment
  *   product.config.json    read at boot; the one place a name lives
  *   node_modules/          better-sqlite3, playwright-core (the browser driver,
  *                          no browser), and the Copilot CLI when asked for
@@ -360,6 +362,20 @@ async function main() {
     ok('browser-server.mjs', bytes(size));
   }
 
+  /*
+   * The built-in connector server: the watch-only wallets, Telegram and
+   * Discord, which have no vendor server to run with npx. Its own file for the
+   * same reason as the browser's -- it is a separate process -- and the daemon
+   * must never import it (manager.ts runs it; see builtin/server.ts).
+   */
+  let builtinBundled = false;
+  const builtinEntry = join(ROOT, 'packages/server/src/builtin/server.ts');
+  if (existsSync(builtinEntry)) {
+    const size = await bundle(builtinEntry, join(OUT, 'builtin-server.mjs'), { external: [] });
+    builtinBundled = true;
+    ok('builtin-server.mjs', bytes(size));
+  }
+
   step('Runtime');
   const runtime = copyRuntime(join(OUT, 'runtime'));
   ok(`Node ${runtime.version} (${runtime.platform}-${runtime.arch})`, bytes(dirSize(join(OUT, 'runtime'))));
@@ -431,6 +447,7 @@ async function main() {
     platform: `${runtime.platform}-${runtime.arch}`,
     entry: 'daemon.mjs',
     browserServer: browserBundled ? 'browser-server.mjs' : null,
+    builtinServer: builtinBundled ? 'builtin-server.mjs' : null,
     // The driver the browser server imports, beside it in node_modules. No
     // browser: the machine's own Edge or Chrome is used.
     browserDriver: driver,

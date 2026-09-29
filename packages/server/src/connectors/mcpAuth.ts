@@ -73,6 +73,12 @@ export interface StoredOAuth {
   tokens: OAuthTokens;
   /** Epoch ms, or null when the server did not say. */
   expiresAt: number | null;
+  /**
+   * The only scopes this sign-in may hold (the catalogue's `scopes`), when the
+   * connector narrows what it asks for. Checked on every token that arrives,
+   * the first one and each renewal.
+   */
+  scopes?: string[];
   /** Set when a renewal was refused for good: the person has to sign in again. */
   signedOut?: boolean;
   /** Why the last renewal failed, for the connector's own message. */
@@ -141,6 +147,28 @@ export function needsRefresh(oauth: StoredOAuth, now = Date.now()): boolean {
   );
 }
 
+/**
+ * Why a token's granted scopes are not acceptable for a connector that asked
+ * for exactly `allowed`, or null when they are.
+ *
+ * FAILS CLOSED. A server that grants something outside the list -- trading on
+ * a read-only exchange connector -- is refused, and so is one that does not
+ * say what it granted: RFC 6749 lets a server leave `scope` out when it
+ * granted exactly what was asked, but "we asked for read-only" is not proof of
+ * a read-only token, and this is the one place that proof can be checked.
+ */
+export function scopeProblem(granted: string | undefined, allowed: readonly string[], label: string): string | null {
+  const got = (granted ?? '').split(/\s+/).filter(Boolean);
+  if (got.length === 0) {
+    return `${label} did not say what access it granted, so the sign-in was not saved.`;
+  }
+  const extra = got.filter((s) => !allowed.includes(s));
+  if (extra.length > 0) {
+    return `${label} granted more than this connector asks for (${extra.join(', ')}), so the sign-in was not saved.`;
+  }
+  return null;
+}
+
 export function bearer(oauth: StoredOAuth): string {
   return `Bearer ${oauth.tokens.access_token}`;
 }
@@ -184,6 +212,18 @@ export async function refreshStoredOAuth(
       ...(opts.fetch ? { fetchFn: opts.fetch } : {}),
     });
     remember(tokens);
+    /*
+     * A renewal may leave `scope` out (it then means "what you had", which was
+     * checked when it was granted). One that names a scope outside the list
+     * ends the sign-in rather than quietly widening it.
+     */
+    if (oauth.scopes && tokens.scope) {
+      const problem = scopeProblem(tokens.scope, oauth.scopes, 'The service');
+      if (problem) {
+        const message = 'a renewal came back with more access than this connector allows';
+        return { ok: false, permanent: true, message, oauth: { ...oauth, signedOut: true, refreshError: message } };
+      }
+    }
     const next: StoredOAuth = {
       ...oauth,
       discovery,
@@ -312,6 +352,8 @@ interface Pending {
   state: string;
   serverUrl: string;
   label: string;
+  /** The catalogue's `scopes`, when the connector narrows its request. */
+  scopes: string[] | null;
   session: Session;
   provider: SessionProvider;
   expiresAt: number;
@@ -356,7 +398,7 @@ export class McpSignIn {
    * are NOT reused -- "sign in again" means a fresh consent.
    */
   async start(
-    input: { serverUrl: string; label: string; previous?: StoredOAuth | null },
+    input: { serverUrl: string; label: string; previous?: StoredOAuth | null; scopes?: readonly string[] },
     onResult: Pending['onResult'],
   ): Promise<{ claimId: string; url: string; expiresAt: string }> {
     const redirect = this.redirectUri;
@@ -373,8 +415,21 @@ export class McpSignIn {
     const provider = new SessionProvider(session, redirect, state, (url) => {
       authorizationUrl = url;
     });
+    /*
+     * THE SCOPE, WHEN THE CATALOGUE NAMES ONE.
+     *
+     * Left to itself `auth()` asks for every scope the server's metadata lists,
+     * and a sign-in that asks for everything is granted everything. Passing
+     * `scope` makes the SDK use exactly this, for the registration and for the
+     * authorization request both. `callback` then checks what came back.
+     */
+    const scopes = input.scopes?.length ? [...input.scopes] : null;
     try {
-      await auth(provider, { serverUrl: input.serverUrl, ...(this.opts.fetch ? { fetchFn: this.opts.fetch } : {}) });
+      await auth(provider, {
+        serverUrl: input.serverUrl,
+        ...(scopes ? { scope: scopes.join(' ') } : {}),
+        ...(this.opts.fetch ? { fetchFn: this.opts.fetch } : {}),
+      });
     } catch (err) {
       throw new Error(`${input.label} did not offer a sign-in this app can use: ${describe(err)}`);
     }
@@ -387,6 +442,7 @@ export class McpSignIn {
       state,
       serverUrl: input.serverUrl,
       label: input.label,
+      scopes,
       session,
       provider,
       expiresAt: this.now() + (this.opts.ttlMs ?? MCP_SIGNIN_TTL_MS),
@@ -457,10 +513,20 @@ export class McpSignIn {
       await this.finish(entry, { status: 'error', message: `${entry.label} sent no access token.` });
       return { status: 400, title: 'Not connected', message: `${entry.label} sent no access token.` };
     }
+    if (entry.scopes) {
+      const problem = scopeProblem(tokens.scope, entry.scopes, entry.label);
+      if (problem) {
+        // The token is dropped here: it lived only in this session's memory.
+        delete entry.session.tokens;
+        await this.finish(entry, { status: 'error', message: problem });
+        return { status: 400, title: 'Not connected', message: problem };
+      }
+    }
     const oauth: StoredOAuth = {
       v: 1,
       via: 'mcp',
       serverUrl: entry.serverUrl,
+      ...(entry.scopes ? { scopes: entry.scopes } : {}),
       ...(entry.session.client ? { client: entry.session.client } : {}),
       redirectUri: this.redirectUri,
       ...(entry.session.discovery ? { discovery: entry.session.discovery } : {}),

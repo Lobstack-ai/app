@@ -23,6 +23,8 @@ import {
   McpSignIn,
   callbackHtml,
   readStoredOAuth,
+  refreshStoredOAuth,
+  scopeProblem,
   writeStoredOAuth,
   type StoredOAuth,
 } from './mcpAuth.js';
@@ -56,6 +58,13 @@ interface Fake {
   lastAccess: string;
   /** Refuse every refresh token from now on, as a revoked grant would. */
   revoke(): void;
+  /**
+   * What the token endpoint says it granted. Unset: the scope the authorize
+   * request asked for, as a well-behaved server says. `null`: say nothing.
+   */
+  grantScope?: string | null;
+  /** What a renewal says it granted. Unset: nothing. */
+  refreshScope?: string;
 }
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -72,7 +81,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown, headers: R
 }
 
 async function startFake(publicBase = PUBLIC): Promise<Fake> {
-  const codes = new Map<string, { challenge: string; redirect: string; clientId: string }>();
+  const codes = new Map<string, { challenge: string; redirect: string; clientId: string; scope: string | null }>();
   const fake: Fake = {
     base: '',
     server: null as unknown as Server,
@@ -86,13 +95,19 @@ async function startFake(publicBase = PUBLIC): Promise<Fake> {
       this.refreshTokens.clear();
     },
   };
-  const issue = (): Record<string, unknown> => {
+  const issue = (scope?: string | null): Record<string, unknown> => {
     const access = `at_${randomBytes(12).toString('hex')}`;
     const refresh = `rt_${randomBytes(12).toString('hex')}`;
     fake.accessTokens.add(access);
     fake.refreshTokens.add(refresh);
     fake.lastAccess = access;
-    return { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: 3600 };
+    return {
+      access_token: access,
+      refresh_token: refresh,
+      token_type: 'Bearer',
+      expires_in: 3600,
+      ...(scope ? { scope } : {}),
+    };
   };
 
   fake.server = createServer(async (req, res) => {
@@ -131,6 +146,7 @@ async function startFake(publicBase = PUBLIC): Promise<Fake> {
         challenge: url.searchParams.get('code_challenge') ?? '',
         redirect: url.searchParams.get('redirect_uri') ?? '',
         clientId: url.searchParams.get('client_id') ?? '',
+        scope: url.searchParams.get('scope'),
       });
       const back = new URL(url.searchParams.get('redirect_uri') ?? '');
       back.searchParams.set('code', code);
@@ -153,14 +169,14 @@ async function startFake(publicBase = PUBLIC): Promise<Fake> {
         ) {
           return sendJson(res, 400, { error: 'invalid_grant' });
         }
-        return sendJson(res, 200, issue());
+        return sendJson(res, 200, issue(fake.grantScope === undefined ? code.scope : fake.grantScope));
       }
       if (form.get('grant_type') === 'refresh_token') {
         fake.refreshGrants += 1;
         const rt = form.get('refresh_token') ?? '';
         if (!fake.refreshTokens.has(rt)) return sendJson(res, 400, { error: 'invalid_grant' });
         fake.refreshTokens.delete(rt); // rotated: single use
-        return sendJson(res, 200, issue());
+        return sendJson(res, 200, issue(fake.refreshScope));
       }
       return sendJson(res, 400, { error: 'unsupported_grant_type' });
     }
@@ -545,6 +561,88 @@ describe('standard MCP sign-in', () => {
     expect(c.configJson).not.toContain('forged');
     expect(c.status).toBe('error');
     expect(c.statusMessage).toMatch(/Not signed in to Airtable yet/);
+  });
+});
+
+/*
+ * A CONNECTOR THAT ASKS FOR LESS THAN THE SERVER OFFERS.
+ *
+ * Coinbase's server lists trading and transfer scopes beside the read ones,
+ * and the SDK would ask for all of them. With the catalogue's `scopes`, the
+ * registration and the authorize request carry exactly those, and a token that
+ * comes back with anything more -- or that will not say what it holds -- is
+ * refused and never saved.
+ */
+describe('a sign-in with narrowed scopes', () => {
+  let w: World;
+  beforeEach(async () => {
+    w = await makeWorld();
+  });
+  afterEach(async () => {
+    await closeWorld(w);
+  });
+
+  async function signInWith(scopes: string[]): Promise<{ outcome: unknown; page: { status: number; html: string } }> {
+    let outcome: unknown = null;
+    const started = await w.mcp.start({ serverUrl: `${PUBLIC}/mcp`, label: 'Coinbase', scopes }, (o) => {
+      outcome = o;
+    });
+    const page = await w.browse(started.url);
+    return { outcome, page };
+  }
+
+  it('registers and asks for exactly those scopes, not everything the server lists', async () => {
+    const { outcome } = await signInWith(['read']);
+    expect(w.fake.registrations.at(-1)?.scope).toBe('read');
+    expect(w.fake.authorizeParams.at(-1)?.get('scope')).toBe('read');
+    expect(outcome).toMatchObject({ status: 'ready', oauth: { scopes: ['read'], tokens: { scope: 'read' } } });
+  });
+
+  it('without them, still asks for every listed scope, as before', async () => {
+    let outcome: unknown = null;
+    const started = await w.mcp.start({ serverUrl: `${PUBLIC}/mcp`, label: 'Linear' }, (o) => {
+      outcome = o;
+    });
+    await w.browse(started.url);
+    expect(w.fake.authorizeParams.at(-1)?.get('scope')).toBe('read write');
+    expect((outcome as { oauth: StoredOAuth }).oauth.scopes).toBeUndefined();
+  });
+
+  it('refuses a token granted more than it asked for, and saves nothing', async () => {
+    w.fake.grantScope = 'read write';
+    const { outcome, page } = await signInWith(['read']);
+    expect(page.status).toBe(400);
+    expect(page.html).toMatch(/granted more than this connector asks for \(write\)/);
+    expect(outcome).toMatchObject({ status: 'error' });
+  });
+
+  it('refuses a token that does not say what it was granted', async () => {
+    w.fake.grantScope = null;
+    const { outcome, page } = await signInWith(['read']);
+    expect(page.status).toBe(400);
+    expect(outcome).toMatchObject({ status: 'error', message: expect.stringMatching(/did not say what access/) });
+  });
+
+  it('ends the sign-in when a renewal comes back wider, and keeps it when the renewal says nothing', async () => {
+    const { outcome } = await signInWith(['read']);
+    const oauth = { ...(outcome as { oauth: StoredOAuth }).oauth, expiresAt: Date.now() - 1 };
+    const fetchFn = rewriting(w.fake);
+
+    const quiet = await refreshStoredOAuth(oauth, { fetch: fetchFn });
+    expect(quiet.ok).toBe(true);
+
+    w.fake.refreshScope = 'read write';
+    const wider = await refreshStoredOAuth(quiet.oauth, { fetch: fetchFn });
+    expect(wider).toMatchObject({ ok: false, permanent: true, oauth: { signedOut: true } });
+  });
+
+  it('checks scopes by exact name', () => {
+    const allowed = ['mcp:accounts:read', 'offline_access'];
+    expect(scopeProblem('mcp:accounts:read offline_access', allowed, 'Coinbase')).toBeNull();
+    expect(scopeProblem('mcp:accounts:read', allowed, 'Coinbase')).toBeNull();
+    expect(scopeProblem('mcp:accounts:read mcp:transfers:create', allowed, 'Coinbase')).toMatch(/mcp:transfers:create/);
+    expect(scopeProblem('', allowed, 'Coinbase')).toMatch(/did not say/);
+    expect(scopeProblem(undefined, allowed, 'Coinbase')).toMatch(/did not say/);
   });
 });
 

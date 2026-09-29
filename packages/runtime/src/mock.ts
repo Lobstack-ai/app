@@ -14,6 +14,8 @@
  *
  *   fail | error                  -> an `error` event, and the turn ends there
  *   approve | write | send | delete -> tool_start, then a blocking `permission`
+ *   refund                        -> the same, as an MCP call on `paypal`, a
+ *                                    connector the catalogue marks as moving money
  *   read | list | search          -> a read-only tool_start/tool_end pair
  *   use:<toolname>                -> invokes that local tool, with optional
  *                                    inline JSON arguments
@@ -289,6 +291,17 @@ function classifyGate(prompt: string): GateSpec | null {
       detail:
         '--- a/notes/draft.md\n+++ b/notes/draft.md\n@@ -1,2 +1,3 @@\n # Draft\n-Nothing here yet.\n+Written by the mock engine.\n+\n',
       args: { command: 'create', path: 'notes/draft.md', contents: 'Written by the mock engine.\n' },
+    };
+  }
+  if (/\brefund\b/.test(lower)) {
+    return {
+      kind: 'mcp',
+      tool: 'create_refund',
+      server: 'paypal',
+      target: 'paypal.create_refund',
+      intention: 'Refund a payment',
+      detail: JSON.stringify({ capture_id: 'CAP-1234', amount: '25.00' }, null, 2),
+      args: { capture_id: 'CAP-1234', amount: '25.00' },
     };
   }
   if (/\bsend\b/.test(lower)) {

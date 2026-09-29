@@ -35,6 +35,7 @@ import { acceptArtifact, storeArtifact } from './artifacts.js';
 import { ensureScratch } from './scratch.js';
 import type { EventBus } from './bus.js';
 import { withBuiltinWeb, type ConnectorManager } from './connectors/manager.js';
+import { movesMoney } from './connectors/catalog.js';
 import type { TeammateDispatcher } from './dispatch.js';
 import { buildLocalTools } from './localTools.js';
 import type { RepoManager } from './git.js';
@@ -1758,8 +1759,11 @@ export class Orchestrator {
     // session" and that has to be true.
     const remembered = live.sessionRules;
 
+    // Money connectors (PayPal, Stripe, Coinbase): every change asks, every time.
+    const money = movesMoney(ask.server);
     const outcome = applyApprovalPolicy(bot.approvalPolicy, ask, remembered, {
       unattended: active.unattended,
+      movesMoney: money,
     });
 
     /*
@@ -1862,7 +1866,9 @@ export class Orchestrator {
         server: ask.server,
         target: ask.target,
         readOnly: ask.readOnly,
-        canRememberForSession: ask.canRememberForSession,
+        // No "Always allow" on a payment: the policy would not read the rule anyway.
+        canRememberForSession: money ? false : ask.canRememberForSession,
+        movesMoney: money,
         /*
          * Persisted because the rule is rebuilt from the ROW, not the ask --
          * the ask is gone by the time a human answers. Without it here, an
@@ -2163,7 +2169,7 @@ function errorMessage(err: unknown): string {
  * The stored form of "always allow this", derived from the approval row rather
  * than the live ask (which is gone by the time a human answers).
  */
-function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string | null): string {
+function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string | null): string | null {
   let server: string | null = null;
   let fingerprint: string | null = null;
   if (detailJson) {
@@ -2175,6 +2181,8 @@ function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string 
       // fall through to builtin
     }
   }
+  // A payment is never remembered: "Always allow" on one is approved once, and the next one asks.
+  if (movesMoney(server)) return null;
   return ruleFor({
     requestId: '',
     kind,

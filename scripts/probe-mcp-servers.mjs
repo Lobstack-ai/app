@@ -64,6 +64,37 @@ export const CANDIDATES = [
   { name: 'Canva', urls: ['https://mcp.canva.com/mcp'] },
   { name: 'GitHub', urls: ['https://api.githubcopilot.com/mcp/'] },
   { name: 'Todoist', urls: ['https://ai.todoist.net/mcp'] },
+  /*
+   * The login-connectors batch, 2026-09-29. Azure DevOps and Microsoft Learn
+   * are here to record what they answer, not because they are catalogued.
+   */
+  { name: 'AWS', urls: ['https://aws-mcp.us-east-1.api.aws/mcp'] },
+  { name: 'Azure DevOps', urls: ['https://mcp.dev.azure.com/lobstack'] },
+  { name: 'Microsoft Learn', urls: ['https://learn.microsoft.com/api/mcp'] },
+  { name: 'Calendly', urls: ['https://mcp.calendly.com', 'https://mcp.calendly.com/mcp'] },
+  { name: 'Zoom', urls: ['https://mcp.zoom.us/mcp/zoom/streamable'] },
+  { name: 'Cal.com', urls: ['https://mcp.cal.com/mcp'] },
+  { name: 'Perplexity', urls: ['https://api.perplexity.ai/mcp'] },
+  { name: 'Meta Ads', urls: ['https://mcp.facebook.com/ads'] },
+  { name: 'Meta Instagram', urls: ['https://mcp.facebook.com/instagram'] },
+  { name: 'Meta WhatsApp Business Tools', urls: ['https://mcp.facebook.com/whatsapp_business_tools'] },
+  { name: 'X', urls: ['https://api.x.com/mcp'] },
+  { name: 'Shopify', urls: ['https://setup.shopify.com/mcp'] },
+  // `/mcp` first: `/http` is a 404 that still advertises a registration endpoint.
+  { name: 'PayPal', urls: ['https://mcp.paypal.com/mcp', 'https://mcp.paypal.com/http', 'https://mcp.paypal.com'] },
+  { name: 'HeyGen', urls: ['https://mcp.heygen.com/mcp/v1/', 'https://mcp.heygen.com/mcp/v1'] },
+  { name: 'Higgsfield', urls: ['https://mcp.higgsfield.ai/mcp'] },
+  /*
+   * Registered and sent to the authorize page with the READ scopes the app
+   * asks for (catalog.ts, `coinbase.scopes`), not every scope the server
+   * lists -- so this checks the request the app really makes. Keep the two in
+   * step by hand.
+   */
+  {
+    name: 'Coinbase',
+    urls: ['https://agents.coinbase.com/mcp'],
+    scope: 'mcp:accounts:read mcp:portfolios:read mcp:products:read mcp:orders:read mcp:trades:read offline_access',
+  },
 ];
 
 const TIMEOUT = 15_000;
@@ -83,7 +114,7 @@ const INITIALIZE = JSON.stringify({
   },
 });
 
-async function probeUrl(url) {
+async function probeUrl(url, scope) {
   const row = {
     url,
     reachable: false,
@@ -94,6 +125,7 @@ async function probeUrl(url) {
     authServer: null,
     registration: false,
     pkceS256: false,
+    cimd: false,
     scopes: null,
     note: '',
   };
@@ -151,19 +183,22 @@ async function probeUrl(url) {
     if (!row.authServer) row.authServer = `${asm.issuer ?? asUrl} (fallback: server origin)`;
     row.registration = Boolean(asm.registration_endpoint);
     row.pkceS256 = (asm.code_challenge_methods_supported ?? []).includes('S256');
+    row.cimd = asm.client_id_metadata_document_supported === true;
     if (!row.scopes && asm.scopes_supported) row.scopes = asm.scopes_supported;
   } else if (!row.note) {
     row.note = 'no authorization-server metadata';
   }
   if (REGISTER && asm?.registration_endpoint) {
-    Object.assign(row, await tryRegister(row.authServer.replace(/ \(fallback.*$/, ''), asm, prm, url));
+    Object.assign(row, await tryRegister(row.authServer.replace(/ \(fallback.*$/, ''), asm, prm, url, scope));
   }
   return row;
 }
 
 /** Register as the app would, then see where the authorization URL leads. */
-async function tryRegister(authServerUrl, metadata, prm, serverUrl) {
-  const out = { registered: null, authorizePage: null };
+async function tryRegister(authServerUrl, metadata, prm, serverUrl, scopeOverride) {
+  const out = { registered: null, authorizePage: null, ...(scopeOverride ? { requestedScope: scopeOverride } : {}) };
+  // What the app asks for: a connector's own scopes where it names them, else every scope listed.
+  const scope = scopeOverride ?? prm?.scopes_supported?.join(' ');
   let client;
   try {
     client = await registerClient(authServerUrl, {
@@ -175,7 +210,7 @@ async function tryRegister(authServerUrl, metadata, prm, serverUrl) {
         response_types: ['code'],
         token_endpoint_auth_method: 'none',
       },
-      scope: prm?.scopes_supported?.join(' '),
+      scope,
       fetchFn: timedFetch,
     });
     out.registered = 'yes';
@@ -188,7 +223,7 @@ async function tryRegister(authServerUrl, metadata, prm, serverUrl) {
       metadata,
       clientInformation: client,
       redirectUrl: REDIRECT,
-      scope: prm?.scopes_supported?.join(' '),
+      scope,
       state: 'probe',
       resource: prm?.resource ? new URL(prm.resource) : new URL(serverUrl),
     });
@@ -228,12 +263,14 @@ async function tryRegister(authServerUrl, metadata, prm, serverUrl) {
 async function probe(candidate) {
   const tried = [];
   for (const url of candidate.urls) {
-    const row = await probeUrl(url);
+    const row = await probeUrl(url, candidate.scope);
     tried.push(row);
     // The first URL that answers with a usable sign-in wins; keep trying variants otherwise.
     if (row.reachable && row.status !== 404 && (row.registration || row.status === 401)) break;
   }
   const best =
+    // A 404 can still advertise a registration endpoint (PayPal's /http did), so it never wins.
+    tried.find((r) => r.registration && r.status !== 404) ??
     tried.find((r) => r.registration) ??
     tried.find((r) => r.reachable && r.status === 401) ??
     tried.find((r) => r.reachable && r.status !== 404) ??
@@ -268,12 +305,12 @@ if (process.argv.includes('--json')) {
 /** The table docs/connector-probe.md carries. Exported for re-rendering a saved --json run. */
 export function markdownTable(rows) {
   const out = [
-    '| Service | URL | Unauthenticated POST | Authorization server | DCR advertised | PKCE S256 | Registers (--register) | Authorization page | Verdict |',
-    '|---|---|---|---|---|---|---|---|---|',
+    '| Service | URL | Unauthenticated POST | Authorization server | DCR advertised | PKCE S256 | CIMD advertised | Registers (--register) | Authorization page | Verdict |',
+    '|---|---|---|---|---|---|---|---|---|---|',
   ];
   for (const { name, best: r } of rows) {
     out.push(
-      `| ${name} | ${r.url} | ${r.reachable ? `${r.status}${r.wwwAuthenticate ? ' + WWW-Authenticate' : ''}` : 'no answer'} | ${r.authServer ?? '—'} | ${r.registration ? 'yes' : 'no'} | ${r.pkceS256 ? 'yes' : 'no'} | ${r.registered ?? '—'} | ${(r.authorizePage ?? '—').replace(/\|/g, '/')} | ${verdict(r)}${r.note ? ` — ${r.note}` : ''} |`,
+      `| ${name} | ${r.url} | ${r.reachable ? `${r.status}${r.wwwAuthenticate ? ' + WWW-Authenticate' : ''}` : 'no answer'} | ${r.authServer ?? '—'} | ${r.registration ? 'yes' : 'no'} | ${r.pkceS256 ? 'yes' : 'no'} | ${r.cimd ? 'yes' : 'no'} | ${r.registered ?? '—'} | ${(r.authorizePage ?? '—').replace(/\|/g, '/')} | ${verdict(r)}${r.note ? ` — ${r.note}` : ''} |`,
     );
   }
   return out.join('\n');

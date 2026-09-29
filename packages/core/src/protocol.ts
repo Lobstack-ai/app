@@ -994,6 +994,21 @@ export interface ConnectorCatalogEntry {
    */
   legacy?: boolean;
   /**
+   * This connector can move money: refunds, invoices, payments, orders. Every
+   * call on it that is not read-only asks a person, even on a bot set to
+   * "Never ask", with no "always allow"; and a scheduled run is refused one
+   * (`applyApprovalPolicy`, `movesMoney`).
+   */
+  money?: boolean;
+  /**
+   * The scopes standard sign-in asks for, instead of every scope the server
+   * lists. A server's list is everything it CAN grant -- Coinbase's includes
+   * placing orders and sending funds -- and a sign-in that requests the whole
+   * list grants the whole list. When set, a sign-in whose granted scopes go
+   * beyond these is refused and never saved.
+   */
+  scopes?: string[];
+  /**
    * Built into every bot now, so there is nothing to add: the Browser. Also
    * `legacy` (never offered, old rows still open and run); the app marks such
    * a row "Built in now" and says it can be removed.
@@ -1001,7 +1016,17 @@ export interface ConnectorCatalogEntry {
   builtIn?: boolean;
 }
 
-export type ConnectorCategory = 'work' | 'code' | 'data' | 'design' | 'sales' | 'search' | 'other';
+export type ConnectorCategory =
+  | 'work'
+  | 'code'
+  | 'data'
+  | 'design'
+  | 'media'
+  | 'sales'
+  | 'social'
+  | 'crypto'
+  | 'search'
+  | 'other';
 export type ConnectorAuth = 'signin' | 'token' | 'local' | 'none';
 
 /** The shelf names, in the order the library shows them. */
@@ -1010,7 +1035,10 @@ export const CONNECTOR_CATEGORIES: ReadonlyArray<{ id: ConnectorCategory; label:
   { id: 'code', label: 'Code & deploy' },
   { id: 'data', label: 'Data' },
   { id: 'design', label: 'Design' },
+  { id: 'media', label: 'Video & images' },
   { id: 'sales', label: 'Payments & sales' },
+  { id: 'social', label: 'Messaging & social' },
+  { id: 'crypto', label: 'Crypto & wallets' },
   { id: 'search', label: 'Search & web' },
   { id: 'other', label: 'Anything else' },
 ];

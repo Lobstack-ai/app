@@ -329,6 +329,57 @@ describe('applyApprovalPolicy — the built-in browser', () => {
   });
 });
 
+/*
+ * A connector that can move money (PayPal, Stripe, Coinbase). Its writes ask a
+ * person every time -- on "Never ask" too, and past any "always allow" -- and
+ * are refused with nobody there. Its reads stay free.
+ */
+describe('applyApprovalPolicy — connectors that move money', () => {
+  const ask = (over: Partial<PermissionAsk> = {}): PermissionAsk => ({
+    requestId: 'apr_money',
+    kind: 'mcp',
+    intention: 'Refund order 1234',
+    target: 'paypal.create_refund',
+    detail: '{"amount":"250.00"}',
+    readOnly: false,
+    canRememberForSession: true,
+    server: 'paypal',
+    args: { amount: '250.00' },
+    fingerprint: 'fp_1',
+    ...over,
+  });
+  const money = { movesMoney: true };
+
+  it('asks a person on a bot set to Never ask', () => {
+    expect(applyApprovalPolicy('auto', ask(), new Set(), { unattended: false, ...money }).action).toBe('ask');
+    // The same call on a connector that cannot move money is auto, as before.
+    expect(applyApprovalPolicy('auto', ask(), new Set(), { unattended: false }).action).toBe('auto_approve');
+  });
+
+  it('refuses it in a scheduled run, on every policy', () => {
+    for (const policy of ['auto', 'ask_on_write', 'ask_always'] as const) {
+      const out = applyApprovalPolicy(policy, ask(), new Set(), { unattended: true, ...money });
+      expect(out.action, policy).toBe('auto_deny');
+      if (out.action === 'auto_deny') expect(out.reason).toMatch(/never moves money/);
+    }
+  });
+
+  it('asks every time: an "always allow" for this exact call is not read', () => {
+    const remembered = new Set([ruleFor(ask())]);
+    expect(applyApprovalPolicy('ask_on_write', ask(), remembered, { unattended: false, ...money }).action).toBe('ask');
+    // Without the flag the remembered rule still works, so nothing else changed.
+    expect(applyApprovalPolicy('ask_on_write', ask(), remembered, { unattended: false }).action).toBe('auto_approve');
+  });
+
+  it('leaves reads free, attended or not', () => {
+    const read = ask({ target: 'paypal.list_invoices', readOnly: true });
+    expect(applyApprovalPolicy('ask_on_write', read, new Set(), { unattended: true, ...money }).action).toBe('auto_approve');
+    expect(applyApprovalPolicy('auto', read, new Set(), { unattended: false, ...money }).action).toBe('auto_approve');
+    // Ask-always still asks for a read, as it always has.
+    expect(applyApprovalPolicy('ask_always', read, new Set(), { unattended: false, ...money }).action).toBe('ask');
+  });
+});
+
 describe('memory budget', () => {
   const parts = (profileMd: string, knowledgeMd: string, memoryBudgetChars?: number) => ({
     bot: { name: 'Ada', role: '', systemPrompt: '', profileMd },

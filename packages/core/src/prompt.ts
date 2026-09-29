@@ -617,11 +617,44 @@ export function applyApprovalPolicy(
   policy: ApprovalPolicy,
   ask: PermissionAsk,
   remembered: ReadonlySet<string>,
-  opts: { unattended: boolean },
+  opts: {
+    unattended: boolean;
+    /**
+     * The call is on a connector that can move money (catalog `money: true`:
+     * PayPal, Stripe, Coinbase). Decided by the daemon from the server name,
+     * never by the model, and never from the tool's name.
+     */
+    movesMoney?: boolean;
+  },
 ): PolicyOutcome {
   // Read-only calls never need a human, whatever else is true.
   if (policy !== 'ask_always' && ask.readOnly) {
     return { action: 'auto_approve', reason: 'Read-only call.' };
+  }
+
+  /*
+   * MONEY IS ALWAYS A PERSON'S DECISION. NOT EVEN `auto` SKIPS IT.
+   *
+   * A connector that can refund a payment, send an invoice or place an order
+   * moves money that does not come back, and a page or an email the bot read
+   * can tell it to. So on a money connector, a call that changes anything:
+   *
+   *   - is refused in a scheduled run, like shell, whatever the bot is set to;
+   *   - asks the person on a bot set to "Never ask" (`auto`), overruling it,
+   *     the way shell and the browser overrule it unattended;
+   *   - asks every time: an "always allow" granted earlier is not read, so one
+   *     click cannot stand in for the next payment.
+   *
+   * Reads stay free (the line above): listing invoices is not spending.
+   */
+  if (opts.movesMoney && !ask.readOnly) {
+    if (opts.unattended) {
+      return {
+        action: 'auto_deny',
+        reason: 'A scheduled run never moves money. Someone has to approve each payment, refund or order.',
+      };
+    }
+    return { action: 'ask' };
   }
 
   /*
