@@ -223,7 +223,10 @@ async function phase2() {
     record('team behaviours', false, 'skipped by --quick', true);
     return;
   }
-  const out = run('pnpm', ['--filter', '@harness/server', 'test'], { timeout: 420_000 });
+  // The checks below read test names out of the output, so ask for the
+  // reporter that prints every one. Vitest 4's default prints only failures
+  // and the summary when it is not attached to a terminal.
+  const out = run('pnpm', ['--filter', '@harness/server', 'test', '--reporter=verbose'], { timeout: 420_000 });
   const text = out.stdout + out.stderr;
   const has = (re) => out.ok && re.test(text);
   record('handoff starts a run on the other bot', out.ok);
