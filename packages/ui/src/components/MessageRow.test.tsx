@@ -39,6 +39,7 @@ function bot(id: string, name: string): Bot {
     approvalPolicy: 'ask_on_write',
     budgetUsd: 20,
     repoId: null,
+    billTo: null,
     avatar: null,
     archived: false,
     createdAt: new Date().toISOString(),

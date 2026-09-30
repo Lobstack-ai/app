@@ -1,5 +1,14 @@
 import type { Database } from 'better-sqlite3';
-import { newId, nowIso, type Id, type Run, type RunStatus } from '@harness/core';
+import {
+  clientTagFor,
+  newId,
+  toMicros,
+  nowIso,
+  type Id,
+  type LedgerRun,
+  type Run,
+  type RunStatus,
+} from '@harness/core';
 import { fromRun, toRun, type RunRow } from '../rows.js';
 import type { RunRepo } from '../types.js';
 
@@ -16,10 +25,10 @@ export function makeRunRepo(db: Database): RunRepo {
   const insert = db.prepare(
     `INSERT INTO run (id, message_id, thread_id, bot_id, status, prompt, error,
                       tokens_in, tokens_out, tokens_cached, cost_usd, started_at, ended_at,
-                      routine_id, initiator, started_by)
+                      routine_id, initiator, started_by, client)
      VALUES (@id, @message_id, @thread_id, @bot_id, @status, @prompt, @error,
              @tokens_in, @tokens_out, @tokens_cached, @cost_usd, @started_at, @ended_at,
-             @routine_id, @initiator, @started_by)`,
+             @routine_id, @initiator, @started_by, @client)`,
   );
   const setStatusStmt = db.prepare(
     'UPDATE run SET status = ?, error = ? WHERE id = ? RETURNING *',
@@ -36,11 +45,14 @@ export function makeRunRepo(db: Database): RunRepo {
             cost_usd = cost_usd + @cost_usd
       WHERE id = @id RETURNING *`,
   );
-  const spendByBotStmt = db.prepare(
-    `SELECT bot_id AS botId, SUM(cost_usd) AS usd, COUNT(*) AS runs
-       FROM run WHERE started_at >= ?
-      GROUP BY bot_id ORDER BY usd DESC`,
-  );
+  /*
+   * Summed in whole millionths of a dollar, per run, in JS -- with the same
+   * `toMicros` the run ledger and its CSV use. A float SUM in SQL and a sum of
+   * rounded run amounts can differ in the sixth decimal, and "the ledger for
+   * this month" and "Spend for this month" must be the same number, not two
+   * numbers that agree to the cent.
+   */
+  const spendByBotStmt = db.prepare('SELECT bot_id AS botId, cost_usd AS usd FROM run WHERE started_at >= ?');
 
   const spendSinceStmt = db.prepare(
     'SELECT COALESCE(SUM(cost_usd), 0) AS usd FROM run WHERE started_at >= ?',
@@ -55,6 +67,32 @@ export function makeRunRepo(db: Database): RunRepo {
       WHERE r.status = 'done' AND r.initiator = 'person'
         AND (EXISTS (SELECT 1 FROM tool_call c WHERE c.run_id = r.id)
           OR EXISTS (SELECT 1 FROM artifact a WHERE a.run_id = r.id))`,
+  );
+
+  /*
+   * The ledger. `cost_usd` and `started_at` are exactly what `spendByBot`
+   * reads, which is what makes a month here equal to the month in Spend.
+   * A run is `metered` only when every model call in it was; one estimated
+   * call makes it estimated, and a run with no model call has no label.
+   */
+  const ledgerStmt = db.prepare(
+    `SELECT r.*, COALESCE(b.name, r.bot_id) AS bot_name,
+            (SELECT COUNT(*) FROM step s WHERE s.run_id = r.id) AS step_count,
+            (SELECT COUNT(*) FROM step s
+              WHERE s.run_id = r.id AND s.model IS NOT NULL AND s.model <> '') AS model_steps,
+            (SELECT COUNT(*) FROM step s
+              WHERE s.run_id = r.id AND s.model IS NOT NULL AND s.model <> ''
+                AND s.cost_basis = 'metered') AS metered_steps
+       FROM run r LEFT JOIN bot b ON b.id = r.bot_id
+      WHERE (@from IS NULL OR r.started_at >= @from)
+        AND (@to IS NULL OR r.started_at < @to)
+        AND (@bot_id IS NULL OR r.bot_id = @bot_id)
+        AND (@status IS NULL OR r.status = @status)
+        AND (@no_client = 0 OR r.client IS NULL)
+      ORDER BY r.started_at DESC, r.rowid DESC`,
+  );
+  const clientsStmt = db.prepare(
+    `SELECT DISTINCT client FROM run WHERE client IS NOT NULL AND client <> '' ORDER BY client COLLATE NOCASE`,
   );
 
   function get(id: Id): Run | undefined {
@@ -97,6 +135,7 @@ export function makeRunRepo(db: Database): RunRepo {
         routineId: input.routineId ?? null,
         initiator: input.initiator,
         startedBy: input.startedBy ?? null,
+        client: input.client ?? null,
       };
       insert.run(fromRun(run));
       return run;
@@ -143,13 +182,57 @@ export function makeRunRepo(db: Database): RunRepo {
     realTaskCount() {
       return (realTaskStmt.get() as { n: number }).n;
     },
+    ledger(f) {
+      const rows = ledgerStmt.all({
+        from: f.from ?? null,
+        to: f.to ?? null,
+        bot_id: f.botId ?? null,
+        status: f.status ?? null,
+        no_client: f.client === null ? 1 : 0,
+      }) as Array<RunRow & { bot_name: string; step_count: number; model_steps: number; metered_steps: number }>;
+      const wantTag = typeof f.client === 'string' ? clientTagFor(f.client) : null;
+      return rows
+        .filter((r) => (typeof f.client === 'string' ? clientTagFor(r.client) === wantTag : true))
+        .map((r): LedgerRun => {
+          const run = toRun(r);
+          return {
+            runId: run.id,
+            botId: run.botId,
+            botName: r.bot_name,
+            client: run.client ?? null,
+            status: run.status,
+            startedAt: run.startedAt,
+            endedAt: run.endedAt,
+            tokensIn: run.tokensIn,
+            tokensOut: run.tokensOut,
+            tokensCached: run.tokensCached,
+            costUsd: run.costUsd,
+            costLabel:
+              r.model_steps === 0 ? 'none' : r.metered_steps === r.model_steps ? 'metered' : 'estimated',
+            steps: r.step_count,
+            prompt: (run.prompt.split('\n')[0] ?? '').slice(0, 200),
+          };
+        });
+    },
+    clients() {
+      const seen = new Map<string, string>();
+      for (const { client } of clientsStmt.all() as Array<{ client: string }>) {
+        const tag = clientTagFor(client) ?? client;
+        if (!seen.has(tag)) seen.set(tag, client);
+      }
+      return [...seen.values()];
+    },
     spendByBot(sinceIso) {
-      const rows = spendByBotStmt.all(sinceIso) as Array<{
-        botId: string;
-        usd: number | null;
-        runs: number;
-      }>;
-      return rows.map((r) => ({ botId: r.botId, usd: r.usd ?? 0, runs: r.runs }));
+      const byBot = new Map<string, { micros: number; runs: number }>();
+      for (const r of spendByBotStmt.all(sinceIso) as Array<{ botId: string; usd: number | null }>) {
+        const b = byBot.get(r.botId) ?? { micros: 0, runs: 0 };
+        b.micros += toMicros(r.usd ?? 0);
+        b.runs += 1;
+        byBot.set(r.botId, b);
+      }
+      return [...byBot.entries()]
+        .map(([botId, b]) => ({ botId, usd: b.micros / 1_000_000, runs: b.runs }))
+        .sort((x, y) => y.usd - x.usd);
     },
   };
 }

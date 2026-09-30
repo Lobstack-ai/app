@@ -16,6 +16,7 @@ import { ProviderPanel } from '../components/ProviderPanel.js';
 import { Collapsible } from '../components/Collapsible.js';
 import { updateReport } from '../components/ReportDialog.js';
 import { imageToLogo } from '../lib/avatarImage.js';
+import { BillToSuggestions } from '../components/BillTo.js';
 import {
   codeSigning,
   isDesktopShell,
@@ -736,6 +737,9 @@ function GeneralTab(): JSX.Element {
    * rather than leaving an empty box and an error toast.
    */
   const name = useSaveOnBlur(workspace?.name ?? '', (next) => actions.updateWorkspace({ name: next.trim() }));
+  const billTo = useSaveOnBlur(workspace?.billTo ?? '', (next) =>
+    actions.updateWorkspace({ billTo: next.trim() ? next : null }),
+  );
 
   return (
     <>
@@ -762,6 +766,33 @@ function GeneralTab(): JSX.Element {
           />
         </label>
         <p className="hint">Saves when you click away.</p>
+      </section>
+
+      <section className="sect">
+        <label className="stack">
+          <span className="label">
+            Bill to
+            <Saved state={billTo.state} />
+          </span>
+          <input
+            className="field field--short"
+            list="clients-workspace"
+            placeholder="No client"
+            value={billTo.draft}
+            maxLength={60}
+            onChange={(e) => billTo.setDraft(e.target.value)}
+            onBlur={() => billTo.commit()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            }}
+          />
+          <BillToSuggestions id="clients-workspace" />
+        </label>
+        <p className="hint">
+          The client this workspace&rsquo;s runs are for, like &ldquo;Acme&rdquo;. Every run records it, so Runs can
+          total and export the month per client; on the Lobstack Gateway each call is also tagged with it. A bot can
+          name its own in its profile.
+        </p>
       </section>
 
       <LogoField />

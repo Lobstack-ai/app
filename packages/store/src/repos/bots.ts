@@ -17,17 +17,17 @@ export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
   const insert = db.prepare(
     `INSERT INTO bot (id, workspace_id, name, role, system_prompt, profile_md,
                       model_policy, connector_ids, skill_ids, approval_policy, budget_usd,
-                      repo_id, avatar, archived, created_at, updated_at)
+                      repo_id, avatar, bill_to, archived, created_at, updated_at)
      VALUES (@id, @workspace_id, @name, @role, @system_prompt, @profile_md,
              @model_policy, @connector_ids, @skill_ids, @approval_policy, @budget_usd,
-             @repo_id, @avatar, @archived, @created_at, @updated_at)`,
+             @repo_id, @avatar, @bill_to, @archived, @created_at, @updated_at)`,
   );
   const updateAll = db.prepare(
     `UPDATE bot SET name = @name, role = @role, system_prompt = @system_prompt,
                     profile_md = @profile_md, model_policy = @model_policy,
                     connector_ids = @connector_ids, skill_ids = @skill_ids,
                     approval_policy = @approval_policy, budget_usd = @budget_usd,
-                    repo_id = @repo_id, avatar = @avatar, archived = @archived,
+                    repo_id = @repo_id, avatar = @avatar, bill_to = @bill_to, archived = @archived,
                     updated_at = @updated_at
      WHERE id = @id RETURNING *`,
   );
@@ -81,6 +81,7 @@ export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
         budgetUsd: 0,
         repoId: null,
         avatar: input.avatar ?? null,
+        billTo: null,
         archived: false,
         createdAt: now,
         updatedAt: now,

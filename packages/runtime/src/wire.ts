@@ -410,9 +410,12 @@ export function controlSignal(): AbortSignal | undefined {
  * codebase's own output, which is the exact confusion the trust label exists to
  * prevent. A bot is not a laundering service for its colleague's inputs.
  *
+ * `query_table` and `describe_table` are here because they return whatever was
+ * put in a table, and a bot filling a table from the web puts the web in it.
+ *
  * Every other local tool replies with JSON this codebase wrote.
  */
-const UNTRUSTED_LOCAL_TOOLS = new Set(['shell', 'split_work']);
+const UNTRUSTED_LOCAL_TOOLS = new Set(['shell', 'split_work', 'query_table', 'describe_table']);
 
 /** A connector's result: always untrusted, labelled with where it came from. */
 export function remoteToolOutput(server: string, tool: string, text: string): string {

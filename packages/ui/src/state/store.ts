@@ -68,6 +68,12 @@ export type View =
   /** `tab` opens the Library tab directly -- ⌘K's "Browse skills". */
   | { kind: 'skills'; tab?: SkillsTab }
   | { kind: 'spend' }
+  /** Every run with its cost and client, filterable, and the invoice CSV. */
+  | { kind: 'runs'; client?: string | null }
+  /** One run as a timeline. Opened from a reply's step trace or from Runs. */
+  | { kind: 'run'; runId: Id }
+  /** The workspace's tables. `tableId` opens one. */
+  | { kind: 'tables'; tableId?: Id }
   /** `tab` opens one part of Settings directly -- a readiness fix, say. */
   | { kind: 'settings'; tab?: SettingsTab }
   | { kind: 'first_bot' };

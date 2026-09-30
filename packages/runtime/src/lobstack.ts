@@ -72,6 +72,8 @@ import {
   type CutOffReason,
 } from './wire.js';
 import {
+  CLIENT_TAG_HEADER,
+  clientTagFor,
   COMMON_IMAGE_MEDIA_TYPES,
   MODEL_CATALOG,
   newId,
@@ -919,12 +921,21 @@ class LobstackSession implements RuntimeSession {
     const tools = toWireTools(this.spec.localTools, this.mcp.tools());
     if (tools.length > 0) body.tools = tools;
 
+    /*
+     * Who this call is billed to, read now rather than at session start: the
+     * session outlives its first run, and the next run may be for another
+     * client. Passed through `clientTagFor` once more so that nothing but a
+     * tag the Gateway accepts is ever sent -- it answers a malformed one with
+     * a 400, and a turn that fails over its own bookkeeping is the wrong trade.
+     */
+    const clientTag = clientTagFor(this.spec.clientTag?.() ?? null);
     const res = await fetchKeepingAuth(this.f, `${this.opts.baseUrl}/api/gateway/v1/chat/completions`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
         'Content-Type': 'application/json',
         'x-lobstack-client': this.opts.gatewayClient ?? DEFAULT_CLIENT_NAME,
+        ...(clientTag ? { [CLIENT_TAG_HEADER]: clientTag } : {}),
       },
       body: JSON.stringify(body),
       signal: this.controller.signal,

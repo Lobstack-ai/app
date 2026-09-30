@@ -29,6 +29,8 @@ export function placeKey(view: View): string {
       return `thread:${view.threadId}`;
     case 'channel':
       return `channel:${view.channelId}`;
+    case 'run':
+      return `run:${view.runId}`;
     default:
       return view.kind;
   }

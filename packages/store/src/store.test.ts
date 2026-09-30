@@ -701,6 +701,8 @@ describe('patch updates round-trip every field the type admits', () => {
       repoId: repo.id,
       // Non-null for the same reason repoId is: null is what a dropped column reads back.
       avatar: 'stock:fox',
+      // And again: null is "use the workspace's client", the column's default.
+      billTo: 'Globex',
       connectorIds: [connector.id],
       skillIds: [],
       approvalPolicy: 'ask_always',
@@ -786,6 +788,9 @@ describe('patch updates round-trip every field the type admits', () => {
       knowledgeMd: '# Facts\n\nWe refund within 30 days.',
       memoryBudgetChars: 12_000,
       logo: 'data:image/png;base64,iVBORw0KGgo=',
+      // Not null: null is the column's default, and would read back the same
+      // from an UPDATE that forgot it.
+      billTo: 'Acme Corp',
     };
 
     const returned = store.workspace.update(patch);
@@ -1291,6 +1296,7 @@ describe('corrupt JSON columns', () => {
         workspace_id: 'ws_x',
         repo_id: null,
         avatar: null,
+        bill_to: null,
         name: 'Y',
         role: '',
         system_prompt: '',

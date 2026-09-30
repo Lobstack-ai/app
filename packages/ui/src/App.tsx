@@ -21,6 +21,9 @@ import { Skills } from './views/Skills.js';
 import { Routines } from './views/Routines.js';
 import { Triggers } from './views/Triggers.js';
 import { Spend } from './views/Spend.js';
+import { Runs } from './views/Runs.js';
+import { RunView } from './views/RunView.js';
+import { Tables } from './views/Tables.js';
 import { Settings } from './views/Settings.js';
 import { FirstBot } from './views/FirstBot.js';
 import { NewChannel } from './views/NewChannel.js';
@@ -204,6 +207,12 @@ function Centre(): JSX.Element {
       return <Triggers />;
     case 'spend':
       return <Spend />;
+    case 'runs':
+      return <Runs />;
+    case 'run':
+      return <RunView runId={state.view.runId} />;
+    case 'tables':
+      return <Tables />;
     case 'settings':
       return <Settings />;
     case 'first_bot':

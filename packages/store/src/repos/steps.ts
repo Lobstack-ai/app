@@ -44,6 +44,7 @@ export function makeStepRepo(db: Database): StepRepo {
             baseline_model = COALESCE(@baseline_model, baseline_model),
             baseline_reason = COALESCE(@baseline_reason, baseline_reason),
             baseline_cost_usd = COALESCE(@baseline_cost_usd, baseline_cost_usd),
+            cost_basis = COALESCE(@cost_basis, cost_basis),
             latency_ms = @latency_ms
       WHERE id = @id RETURNING *`,
   );
@@ -113,6 +114,7 @@ export function makeStepRepo(db: Database): StepRepo {
         baseline_model: u.baselineModel ?? null,
         baseline_reason: u.baselineReason ?? null,
         baseline_cost_usd: u.baselineCostUsd ?? null,
+        cost_basis: u.costBasis ?? null,
         latency_ms: u.latencyMs ?? current.latencyMs,
       }) as StepRow | undefined;
       if (!row) throw new Error(`step not found: ${id}`);

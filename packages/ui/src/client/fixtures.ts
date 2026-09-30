@@ -30,7 +30,19 @@ import type {
   Workspace,
 } from '@harness/core';
 import {
+  EMPTY_SHARING,
   PROTOCOL_VERSION,
+  TableError,
+  buildRunTimeline,
+  coerceCells,
+  csvToRows,
+  inLedger,
+  summarizeLedger,
+  tableToCsv,
+  type DataTable,
+  type LedgerRun,
+  type TableAccess,
+  type TableRow,
   groupVersions,
   parseSkillFile,
   redactForReport,
@@ -89,6 +101,7 @@ const workspace: Workspace = {
   ].join('\n'),
   memoryBudgetChars: 24_000,
   logo: null,
+  billTo: 'Acme',
   createdAt: iso(120 * DAY),
   updatedAt: iso(3 * DAY),
 };
@@ -120,6 +133,7 @@ const bots: Bot[] = [
     approvalPolicy: 'ask_on_write',
     budgetUsd: 40,
     repoId: null,
+    billTo: null,
     avatar: null,
     archived: false,
     createdAt: iso(96 * DAY),
@@ -151,6 +165,7 @@ const bots: Bot[] = [
     approvalPolicy: 'ask_on_write',
     budgetUsd: 25,
     repoId: null,
+    billTo: null,
     avatar: null,
     archived: false,
     createdAt: iso(88 * DAY),
@@ -180,6 +195,7 @@ const bots: Bot[] = [
     approvalPolicy: 'ask_always',
     budgetUsd: 15,
     repoId: null,
+    billTo: null,
     avatar: null,
     archived: false,
     createdAt: iso(40 * DAY),
@@ -617,6 +633,7 @@ const runs: Run[] = [
     endedAt: iso(48 * MIN),
     routineId: null,
     initiator: 'person',
+    client: 'Acme',
   },
   {
     id: 'run_2',
@@ -634,6 +651,7 @@ const runs: Run[] = [
     endedAt: null,
     routineId: null,
     initiator: 'person',
+    client: 'Acme',
   },
   {
     id: 'run_eng',
@@ -651,6 +669,7 @@ const runs: Run[] = [
     endedAt: null,
     routineId: null,
     initiator: 'person',
+    client: null,
   },
   {
     id: 'run_triage',
@@ -668,6 +687,7 @@ const runs: Run[] = [
     endedAt: null,
     routineId: 'rtn_sweep',
     initiator: 'routine',
+    client: 'Globex',
   },
   {
     id: 'run_ledger',
@@ -685,11 +705,14 @@ const runs: Run[] = [
     endedAt: iso(25 * HOUR),
     routineId: null,
     initiator: 'person',
+    client: 'Initech',
   },
 ];
 
 interface StepSeed {
   runId: string;
+  /** How the cost is known. Defaults to metered when the seed models a Gateway receipt. */
+  costBasis?: Step['costBasis'];
   kind: Step['kind'];
   summary: string;
   model: string | null;
@@ -954,6 +977,54 @@ const stepSeeds: StepSeed[] = [
     },
   },
 
+  /* The failed run, told in full: it read its own notes, priced two model
+     calls on the Gateway, and stopped at the one tool that failed. */
+  {
+    runId: 'run_ledger',
+    kind: 'think',
+    summary: 'Model call',
+    model: 'claude-sonnet-5',
+    tokensIn: 5_600,
+    tokensOut: 260,
+    tokensCached: 0,
+    costUsd: 0.0142,
+    costBasis: 'metered',
+    latencyMs: 2_400,
+    agoMs: 25 * HOUR + 4 * MIN - 2_400,
+  },
+  {
+    runId: 'run_ledger',
+    kind: 'tool',
+    summary: 'harness/query_table',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 60,
+    agoMs: 25 * HOUR + 4 * MIN - 2_600,
+    tool: {
+      server: 'harness',
+      tool: 'query_table',
+      readOnly: true,
+      ok: true,
+      args: { table: 'Payouts', filters: [{ column: 'Date', op: 'is', value: '2026-09-02' }] },
+      result: { table: 'Payouts', matching: 14, returned: 14 },
+    },
+  },
+  {
+    runId: 'run_ledger',
+    kind: 'think',
+    summary: 'Model call',
+    model: 'claude-sonnet-5',
+    tokensIn: 3_300,
+    tokensOut: 160,
+    tokensCached: 0,
+    costUsd: 0.0078,
+    costBasis: 'estimated',
+    latencyMs: 1_900,
+    agoMs: 25 * HOUR + 3 * MIN + 20_000,
+  },
   {
     runId: 'run_ledger',
     kind: 'tool',
@@ -1047,6 +1118,7 @@ const toolCalls: ToolCall[] = [];
       tokensOut: seed.tokensOut,
       tokensCached: seed.tokensCached,
       costUsd: seed.costUsd,
+      costBasis: seed.model ? (seed.costBasis ?? (seed.baselineReason ? 'metered' : 'estimated')) : null,
       savingsUsd: seed.savingsUsd ?? null,
       baselineModel: seed.baselineModel ?? null,
       baselineReason: seed.baselineReason ?? null,
@@ -1169,10 +1241,12 @@ const approvals: Approval[] = [
       canRememberForSession: false,
     }),
     state: 'denied',    initiator: 'person',
-    decidedBy: null,
+    decidedBy: 'person',
     rememberRule: null,
-    decidedAt: iso(2 * HOUR),
-    createdAt: iso(2 * HOUR + 90_000),
+    /* Inside the run it belongs to, so its timeline reads in order: asked
+       after the second model call, denied eight seconds later. */
+    decidedAt: iso(25 * HOUR + 3 * MIN + 10_000),
+    createdAt: iso(25 * HOUR + 3 * MIN + 18_000),
   },
   {
     /* Nobody answered before the run ended. Its own outcome, and worth seeing. */
@@ -1631,6 +1705,116 @@ function fixtureReportOutcome(search = globalThis.location?.search ?? ''): 'ok' 
   return new URLSearchParams(search).get('report') === 'fail' ? 'fail' : 'ok';
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Tables                                                              */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Two tables of the kind an agency keeps: a pipeline, and one client's
+ * deliverables. Every write goes through the same core checks the daemon's
+ * store uses, so a fixture edit that would be refused for real is refused here.
+ */
+let fixtureSeq = 0;
+const fid = (prefix: string): string => `${prefix}_fx${(fixtureSeq += 1)}`;
+
+const tables: DataTable[] = [
+  {
+    id: 'tbl_leads',
+    name: 'Leads',
+    description: 'Inbound and referrals, worked weekly',
+    columns: [
+      { id: 'col_company', name: 'Company', type: 'text', options: [] },
+      { id: 'col_contact', name: 'Contact', type: 'email', options: [] },
+      { id: 'col_stage', name: 'Stage', type: 'select', options: ['New', 'Contacted', 'Proposal', 'Won', 'Lost'] },
+      { id: 'col_value', name: 'Value', type: 'number', options: [] },
+      { id: 'col_next', name: 'Next call', type: 'date', options: [] },
+      { id: 'col_signed', name: 'Signed', type: 'checkbox', options: [] },
+      { id: 'col_site', name: 'Site', type: 'url', options: [] },
+    ],
+    rowCount: 0,
+    createdBy: 'person',
+    createdAt: iso(21 * DAY),
+    updatedAt: iso(2 * HOUR),
+  },
+  {
+    id: 'tbl_acme',
+    name: 'Acme deliverables',
+    description: 'What we owe Acme this quarter',
+    columns: [
+      { id: 'col_item', name: 'Item', type: 'text', options: [] },
+      { id: 'col_due', name: 'Due', type: 'date', options: [] },
+      { id: 'col_status', name: 'Status', type: 'select', options: ['Todo', 'In progress', 'Done'] },
+      { id: 'col_owner', name: 'Owner', type: 'text', options: [] },
+    ],
+    rowCount: 0,
+    createdBy: 'Research',
+    createdAt: iso(9 * DAY),
+    updatedAt: iso(1 * DAY),
+  },
+];
+
+const tableRows = new Map<string, TableRow[]>();
+{
+  const seed = (tableId: string, rows: Array<Record<string, string | number | boolean>>): void => {
+    tableRows.set(
+      tableId,
+      rows.map((cells, i) => ({ id: `row_${tableId}_${i + 1}`, tableId, cells, createdAt: iso((30 - i) * HOUR), updatedAt: iso((30 - i) * HOUR) })),
+    );
+  };
+  seed('tbl_leads', [
+    { col_company: 'Hooli', col_contact: 'gavin@hooli.example', col_stage: 'Proposal', col_value: 48000, col_next: '2026-10-02', col_signed: false, col_site: 'https://hooli.example' },
+    { col_company: 'Initech', col_contact: 'bill@initech.example', col_stage: 'Won', col_value: 12500, col_signed: true, col_site: 'https://initech.example' },
+    { col_company: 'Globex', col_contact: 'hank@globex.example', col_stage: 'Contacted', col_value: 30000, col_next: '2026-10-06' },
+    { col_company: 'Umbrella', col_contact: 'ops@umbrella.example', col_stage: 'New', col_value: 8000 },
+    { col_company: 'Stark Industries', col_contact: 'pepper@stark.example', col_stage: 'Proposal', col_value: 95000, col_next: '2026-10-01', col_signed: false },
+    { col_company: 'Wonka', col_stage: 'Lost', col_value: 4000, col_signed: false },
+    { col_company: 'Soylent', col_contact: 'team@soylent.example', col_stage: 'New', col_next: '2026-10-09' },
+  ]);
+  seed('tbl_acme', [
+    { col_item: 'Q3 usage report', col_due: '2026-10-03', col_status: 'In progress', col_owner: 'Research' },
+    { col_item: 'Refresh pricing page copy', col_due: '2026-10-10', col_status: 'Todo', col_owner: 'Priya' },
+    { col_item: 'Migrate webhooks to v2', col_due: '2026-09-26', col_status: 'Done', col_owner: 'Repo Watcher' },
+  ]);
+}
+
+const tableAccess: TableAccess[] = [
+  { botId: 'bot_triage', tableId: 'tbl_leads', mode: 'write' },
+  { botId: 'bot_repo', tableId: 'tbl_leads', mode: 'read' },
+  { botId: 'bot_ledger', tableId: 'tbl_acme', mode: 'read' },
+];
+
+function fixtureTable(id: string): DataTable {
+  const t = tables.find((x) => x.id === id);
+  if (!t) throw new TableError('That table no longer exists.');
+  return { ...t, rowCount: tableRows.get(id)?.length ?? 0 };
+}
+
+/** Runs as the ledger lists them, labelled from their steps like the daemon does. */
+function fixtureLedgerRuns(): LedgerRun[] {
+  return [...runs]
+    .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1))
+    .map((r) => {
+      const priced = steps.filter((st) => st.runId === r.id && st.model);
+      return {
+        runId: r.id,
+        botId: r.botId,
+        botName: bots.find((b) => b.id === r.botId)?.name ?? r.botId,
+        client: r.client ?? null,
+        status: r.status,
+        startedAt: r.startedAt,
+        endedAt: r.endedAt,
+        tokensIn: r.tokensIn,
+        tokensOut: r.tokensOut,
+        tokensCached: r.tokensCached,
+        costUsd: r.costUsd,
+        costLabel: priced.length === 0 ? 'none' : priced.every((st) => st.costBasis === 'metered') ? 'metered' : 'estimated',
+        steps: steps.filter((st) => st.runId === r.id).length,
+        prompt: r.prompt.split('\n')[0] ?? '',
+      };
+    });
+}
+
 export class FixtureTransport implements Transport {
   readonly url = 'fixtures://';
   /** Every payload `report.send` was given, in order. Tests read this. */
@@ -2068,6 +2252,128 @@ export class FixtureTransport implements Transport {
         case 'phone.setWindow':
           phoneState = { ...phoneState, window: (params as MethodParams['phone.setWindow']).window };
           return phoneState;
+        /* Not shared. Without this the default `{ ok: true }` became the
+           sharing view, and any bot's profile crashed on `items` in the demo. */
+        case 'share.status':
+          return EMPTY_SHARING;
+        case 'run.timeline': {
+          const run = runs.find((r) => r.id === String(p['runId']));
+          if (!run) throw new RequestError('NOT_FOUND', 'That run no longer exists.');
+          return buildRunTimeline({
+            run,
+            steps: steps.filter((st) => st.runId === run.id),
+            toolCalls: toolCalls.filter((tc) => tc.runId === run.id),
+            approvals: approvals.filter((a) => a.runId === run.id),
+            botName: (id) => bots.find((b) => b.id === id)?.name ?? 'A removed bot',
+          });
+        }
+        case 'runs.ledger': {
+          const f = params as MethodParams['runs.ledger'];
+          const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString();
+          const all = fixtureLedgerRuns().filter((r) => inLedger(r, { ...f, from: f.from ?? monthStart }));
+          const limit = f.limit ?? 500;
+          const clients = [...new Set(runs.map((r) => r.client).filter((c): c is string => Boolean(c)))].sort();
+          const sum = summarizeLedger(all, { clients });
+          return { ...sum, runs: sum.runs.slice(0, limit), truncated: all.length > limit };
+        }
+        case 'table.list':
+          return tables.map((t) => ({ ...fixtureTable(t.id), access: tableAccess.filter((a) => a.tableId === t.id) }));
+        case 'table.get': {
+          const id = String(p['tableId']);
+          return { table: fixtureTable(id), rows: tableRows.get(id) ?? [], access: tableAccess.filter((a) => a.tableId === id) };
+        }
+        case 'table.create': {
+          const q = params as MethodParams['table.create'];
+          const t: DataTable = {
+            id: fid('tbl'),
+            name: q.name.trim(),
+            description: q.description ?? '',
+            columns: (q.columns ?? []).map((c) => ({ id: fid('col'), name: c.name, type: c.type, options: c.options ?? [] })),
+            rowCount: 0,
+            createdBy: 'person',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          tables.push(t);
+          tableRows.set(t.id, []);
+          this.#emit('table.changed', { tableId: t.id });
+          return fixtureTable(t.id);
+        }
+        case 'table.update': {
+          const q = params as MethodParams['table.update'];
+          const t = tables.find((x) => x.id === q.tableId)!;
+          if (q.name !== undefined) t.name = q.name.trim();
+          if (q.description !== undefined) t.description = q.description;
+          return fixtureTable(t.id);
+        }
+        case 'table.remove': {
+          const id = String(p['tableId']);
+          tables.splice(tables.findIndex((x) => x.id === id), 1);
+          tableRows.delete(id);
+          return { ok: true };
+        }
+        case 'table.addColumn': {
+          const q = params as MethodParams['table.addColumn'];
+          const t = tables.find((x) => x.id === q.tableId)!;
+          t.columns = [...t.columns, { id: fid('col'), name: q.name.trim(), type: q.type, options: q.options ?? [] }];
+          return fixtureTable(t.id);
+        }
+        case 'table.updateColumn': {
+          const q = params as MethodParams['table.updateColumn'];
+          const t = tables.find((x) => x.id === q.tableId)!;
+          t.columns = t.columns.map((c) =>
+            c.id === q.columnId ? { ...c, ...(q.name ? { name: q.name.trim() } : {}), ...(q.options ? { options: q.options } : {}) } : c,
+          );
+          return fixtureTable(t.id);
+        }
+        case 'table.removeColumn': {
+          const q = params as MethodParams['table.removeColumn'];
+          const t = tables.find((x) => x.id === q.tableId)!;
+          t.columns = t.columns.filter((c) => c.id !== q.columnId);
+          return fixtureTable(t.id);
+        }
+        case 'table.addRows': {
+          const q = params as MethodParams['table.addRows'];
+          const t = fixtureTable(q.tableId);
+          const now = new Date().toISOString();
+          const made = q.rows.map((r) => ({ id: fid('row'), tableId: t.id, cells: coerceCells(t.columns, r), createdAt: now, updatedAt: now }));
+          tableRows.set(t.id, [...(tableRows.get(t.id) ?? []), ...made]);
+          return { added: made.length, table: fixtureTable(t.id) };
+        }
+        case 'table.updateRow': {
+          const q = params as MethodParams['table.updateRow'];
+          const t = fixtureTable(q.tableId);
+          const list = tableRows.get(t.id) ?? [];
+          const at = list.findIndex((r) => r.id === q.rowId);
+          const cells = { ...list[at]!.cells, ...coerceCells(t.columns, q.cells) };
+          list[at] = { ...list[at]!, cells, updatedAt: new Date().toISOString() };
+          return list[at]!;
+        }
+        case 'table.removeRows': {
+          const q = params as MethodParams['table.removeRows'];
+          const before = tableRows.get(q.tableId) ?? [];
+          tableRows.set(q.tableId, before.filter((r) => !q.rowIds.includes(r.id)));
+          return { removed: before.length - (tableRows.get(q.tableId)?.length ?? 0) };
+        }
+        case 'table.importCsv': {
+          const q = params as MethodParams['table.importCsv'];
+          const t = fixtureTable(q.tableId);
+          const { rows } = csvToRows(t.columns, q.csv);
+          const now = new Date().toISOString();
+          tableRows.set(t.id, [...(tableRows.get(t.id) ?? []), ...rows.map((cells) => ({ id: fid('row'), tableId: t.id, cells, createdAt: now, updatedAt: now }))]);
+          return { added: rows.length, addedColumns: [] };
+        }
+        case 'table.exportCsv': {
+          const t = fixtureTable(String(p['tableId']));
+          return { name: `${t.name}.csv`, csv: tableToCsv(t.columns, tableRows.get(t.id) ?? []) };
+        }
+        case 'table.setAccess': {
+          const q = params as MethodParams['table.setAccess'];
+          const at = tableAccess.findIndex((a) => a.tableId === q.tableId && a.botId === q.botId);
+          if (at >= 0) tableAccess.splice(at, 1);
+          if (q.mode) tableAccess.push({ tableId: q.tableId, botId: q.botId, mode: q.mode });
+          return tableAccess.filter((a) => a.tableId === q.tableId);
+        }
         default:
           return { ok: true };
       }
@@ -2587,6 +2893,7 @@ export class FixtureTransport implements Transport {
       approvalPolicy: params.approvalPolicy ?? 'ask_on_write',
       budgetUsd: 20,
       repoId: null,
+      billTo: null,
       avatar: null,
       archived: false,
       createdAt: new Date().toISOString(),

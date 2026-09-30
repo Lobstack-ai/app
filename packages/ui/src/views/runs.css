@@ -1,0 +1,441 @@
+/*
+ * Runs and the run timeline.
+ *
+ * Both are ledgers, so numbers are tabular and right-aligned everywhere they
+ * line up, and colour is spent only where the house rules spend it: amber for
+ * a person being needed, red for a failure, a bot's own hue for its identity.
+ */
+
+/* A page that holds a wide list gets more of the window. */
+.page--wide {
+  --page-max: 84rem;
+}
+
+/* ---------------------------------------------------------------- */
+/* Runs                                                              */
+/* ---------------------------------------------------------------- */
+
+.runs__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin-bottom: var(--s-8);
+}
+
+/* `.sel` is full width by default, which in a bar stacks every filter. */
+.runs__bar .sel.runs__filter {
+  flex: none;
+  width: 172px;
+  height: var(--h-sm);
+}
+
+.runs__spacer {
+  flex: 1;
+}
+
+.runs__totals-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-4);
+}
+
+.runs__grand {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s-3);
+}
+
+.runs__grand-usd {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-xl);
+  font-weight: var(--w-semi);
+  letter-spacing: -0.02em;
+}
+
+.runs__grand-note {
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.runs__clients {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.runs__none {
+  color: var(--text-faint);
+}
+
+.runs__table {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--t-ui);
+}
+
+.runs__row {
+  display: grid;
+  grid-template-columns: 124px 140px 120px minmax(160px, 1fr) 118px 72px 128px;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 40px;
+  padding: var(--s-1) var(--s-2);
+  margin: 0 calc(var(--s-2) * -1);
+  border-top: 1px solid var(--border-quiet);
+  text-align: left;
+  color: var(--text);
+  border-radius: var(--r-md);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+button.runs__row:hover {
+  background: var(--surface-hover);
+}
+
+.runs__row > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.runs__row--head {
+  min-height: 32px;
+  border-top: none;
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.runs__when {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.runs__bot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.runs__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--hue, var(--text-faint));
+}
+
+.runs__prompt {
+  color: var(--text-muted);
+}
+
+.runs__num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.runs__cost {
+  display: inline-flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: var(--s-2);
+}
+
+@media (max-width: 1100px) {
+  .runs__row {
+    grid-template-columns: 110px 120px 100px minmax(120px, 1fr) 110px 110px;
+  }
+  .runs__row > :nth-child(6) {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* The timeline                                                      */
+/* ---------------------------------------------------------------- */
+
+.tl__bot {
+  color: var(--text);
+}
+
+.page__title .tl__status {
+  margin-left: var(--s-3);
+  vertical-align: middle;
+}
+
+.tl__client {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.tl__sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-8);
+  padding: var(--s-5) var(--s-6);
+  margin-bottom: var(--s-8);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.tl__sum-total {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s-3);
+}
+
+.tl__facts {
+  display: flex;
+  gap: var(--s-6);
+  margin: 0;
+}
+
+.tl__facts div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tl__facts dt {
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+.tl__facts dd {
+  margin: 0;
+  font-size: var(--t-lg);
+  font-weight: var(--w-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.tl__sum-actions {
+  display: flex;
+  gap: var(--s-2);
+  margin-left: auto;
+}
+
+/* How a price is known: a word, never a colour alone. */
+.tl__basis {
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.tl__basis--metered {
+  color: var(--text-muted);
+}
+
+.tl__basis--unpriced {
+  color: var(--warn);
+}
+
+.tl__run-error {
+  margin: 0 0 var(--s-6);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--danger-quiet);
+  color: var(--danger);
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+}
+
+.tl__head,
+.tl__step {
+  display: grid;
+  grid-template-columns: 28px minmax(240px, 1.4fr) minmax(160px, 1fr) 132px 84px;
+  gap: var(--s-4);
+  align-items: center;
+}
+
+.tl__head {
+  padding: 0 0 var(--s-2);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tl__head > :nth-child(4),
+.tl__head > :nth-child(5) {
+  text-align: right;
+}
+
+.tl {
+  list-style: none;
+  margin: 0 0 var(--s-6);
+  padding: 0;
+}
+
+.tl__step {
+  min-height: 52px;
+  padding: var(--s-2) 0;
+  border-top: 1px solid var(--border-quiet);
+}
+
+.tl__n {
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.tl__what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tl__title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  font-size: var(--t-ui);
+}
+
+.tl__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--text-faint);
+}
+
+.tl__dot--model {
+  background: var(--accent-key);
+}
+
+.tl__dot--tool,
+.tl__dot--handoff {
+  background: var(--text-muted);
+}
+
+.tl__dot--approval {
+  background: var(--warn);
+}
+
+.tl__dot--error {
+  background: var(--danger);
+}
+
+.tl__kind {
+  flex: none;
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+  min-width: 70px;
+}
+
+.tl__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tl__detail {
+  padding-left: calc(8px + var(--s-2) + 70px + var(--s-2));
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tl__error,
+.tl__stopped {
+  padding-left: calc(8px + var(--s-2) + 70px + var(--s-2));
+  font-size: var(--t-sm);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+/* An error is a sentence or two; a stack trace belongs in the thread. */
+.tl__error {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tl__stopped {
+  font-weight: var(--w-medium);
+}
+
+.tl__step.is-failed .tl__name {
+  color: var(--danger);
+}
+
+/* A denial is a person's answer, not a failure: amber, like the ask was. */
+.tl__step.is-denied .tl__name {
+  color: var(--warn);
+}
+
+/* The run's own clock, start to finish, and where on it this step sat. */
+.tl__track {
+  position: relative;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--surface-sunken);
+}
+
+.tl__bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border-radius: var(--r-full);
+  background: var(--text-faint);
+}
+
+.tl__step--model .tl__bar {
+  background: var(--accent-key);
+}
+
+.tl__step--approval .tl__bar {
+  background: var(--warn);
+}
+
+.tl__step.is-failed .tl__bar {
+  background: var(--danger);
+}
+
+.tl__cost,
+.tl__running {
+  font-size: var(--t-ui);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tl__cost {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.tl__running {
+  color: var(--text-muted);
+}
+
+@media (max-width: 900px) {
+  .tl__head {
+    display: none;
+  }
+  .tl__step {
+    grid-template-columns: 24px 1fr 84px;
+  }
+  .tl__track {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+  .tl__running {
+    display: none;
+  }
+}

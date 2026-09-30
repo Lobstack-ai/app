@@ -45,6 +45,9 @@ import type {
   Workspace,
 } from './domain.js';
 import type { AuthStatus, ModelDescriptor } from './runtime.js';
+import type { RunTimeline } from './timeline.js';
+import type { LedgerFilter, LedgerSummary } from './ledger.js';
+import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } from './tables.js';
 import type { HomeOverview, LibraryEntry } from './library.js';
 import type { PullRequestResult, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
@@ -729,7 +732,7 @@ export interface MethodParams {
    */
   'bot.memoryPreview': { botId: Id };
   'workspace.update': {
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo'>>;
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo'>>;
   };
 
   /** Every workspace on this install, with what each one is waiting on. */
@@ -811,6 +814,42 @@ export interface MethodParams {
   'share.stop': Record<string, never>;
 
   'spend.summary': Record<string, never>;
+
+  /** One run as a timeline: every step, its cost and duration, and the client. */
+  'run.timeline': { runId: Id };
+  /**
+   * Runs in a period with their cost and client, and totals per client. The
+   * same `run.cost_usd` Spend sums, so the two reconcile. At most `limit` runs
+   * are listed (default 500); the totals always count every match.
+   */
+  'runs.ledger': LedgerFilter & { limit?: number };
+
+  /* Tables: small structured records a workspace keeps. See tables.ts. */
+  'table.list': Record<string, never>;
+  'table.get': { tableId: Id };
+  'table.create': {
+    name: string;
+    description?: string;
+    columns?: Array<{ name: string; type: ColumnType; options?: string[] }>;
+  };
+  'table.update': { tableId: Id; name?: string; description?: string };
+  'table.remove': { tableId: Id };
+  'table.addColumn': { tableId: Id; name: string; type: ColumnType; options?: string[] };
+  'table.updateColumn': { tableId: Id; columnId: Id; name?: string; options?: string[] };
+  'table.removeColumn': { tableId: Id; columnId: Id };
+  /** Rows keyed by column id or name. Every cell is checked against its column's type. */
+  'table.addRows': { tableId: Id; rows: Array<Record<string, unknown>> };
+  'table.updateRow': { tableId: Id; rowId: Id; cells: Record<string, unknown> };
+  'table.removeRows': { tableId: Id; rowIds: Id[] };
+  /**
+   * Append the rows of a CSV whose header names the columns. With
+   * `addColumns`, a header the table does not have becomes a new text column;
+   * without it, such a header is refused so nothing is dropped silently.
+   */
+  'table.importCsv': { tableId: Id; csv: string; addColumns?: boolean };
+  'table.exportCsv': { tableId: Id };
+  /** What one bot may do with one table. `null` takes its access away. */
+  'table.setAccess': { tableId: Id; botId: Id; mode: TableAccessMode | null };
 
   'provider.get': Record<string, never>;
   /**
@@ -1072,6 +1111,24 @@ export interface MethodResults {
   'provider.signOut': ProviderResult;
   'spend.summary': SpendSummary;
 
+  'run.timeline': RunTimeline;
+  'runs.ledger': LedgerSummary;
+
+  'table.list': TableSummary[];
+  'table.get': { table: DataTable; rows: TableRow[]; access: TableAccess[] };
+  'table.create': DataTable;
+  'table.update': DataTable;
+  'table.remove': { ok: true };
+  'table.addColumn': DataTable;
+  'table.updateColumn': DataTable;
+  'table.removeColumn': DataTable;
+  'table.addRows': { added: number; table: DataTable };
+  'table.updateRow': TableRow;
+  'table.removeRows': { removed: number };
+  'table.importCsv': { added: number; addedColumns: string[] };
+  'table.exportCsv': { name: string; csv: string };
+  'table.setAccess': TableAccess[];
+
   /** `canSend` is false for a build with no report address: Copy still works. */
   'report.prepare': { base: ReportBase; canSend: boolean };
   /** The site's reference for the report, to quote back. */
@@ -1093,6 +1150,11 @@ export interface MethodResults {
 }
 
 export type MethodName = keyof MethodParams;
+
+/** A table in the list: its shape and row count, and which bots may use it. */
+export interface TableSummary extends DataTable {
+  access: TableAccess[];
+}
 
 /* ------------------------------------------------------------------ */
 /* Approve from your phone                                             */
@@ -1343,6 +1405,12 @@ export interface EventPayloads {
   'bot.updated': { bot: Bot };
   'thread.updated': { thread: Thread };
   'artifact.created': { artifact: Artifact };
+  /**
+   * A table, its rows or who may use it changed -- by a person in another
+   * window or by a bot. Carries the id only; a window showing that table asks
+   * for it again. Null when a table was removed.
+   */
+  'table.changed': { tableId: Id | null };
 
   /**
    * The engine changed under a connected client.

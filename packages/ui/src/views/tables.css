@@ -1,0 +1,394 @@
+/*
+ * Tables: a list of tables beside the one that is open, and a grid that edits
+ * in place. The grid is quiet on purpose -- hairlines between rows only, no
+ * boxed cells -- because the values are what a person is reading.
+ */
+
+.tables {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: var(--s-8);
+  align-items: start;
+}
+
+.tables__list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tables__list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--s-2);
+}
+
+.tables__add {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+}
+
+.tables__add:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.tables__item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.tables__item:hover {
+  background: var(--surface-hover);
+}
+
+.tables__item.is-active {
+  background: var(--surface-active);
+}
+
+.tables__item-name {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.tables__item-meta {
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+.tables__new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin-bottom: var(--s-3);
+}
+
+.tables__local {
+  margin-top: var(--s-5);
+}
+
+/* ---------------------------------------------------------------- */
+/* One table                                                         */
+/* ---------------------------------------------------------------- */
+
+.tbl__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-4);
+  margin-bottom: var(--s-4);
+}
+
+.tbl__title {
+  margin: 0;
+  font-size: var(--t-lg);
+  font-weight: var(--w-semi);
+}
+
+.tbl__rename {
+  max-width: 320px;
+}
+
+.tbl__meta {
+  margin: var(--s-1) 0 0;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.tbl__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin-bottom: var(--s-3);
+}
+
+.tbl__bar .btn.is-on {
+  background: var(--surface-active);
+}
+
+.tbl__search {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: var(--h-sm);
+  padding: 0 var(--s-3);
+  border-radius: var(--r-control);
+  background: var(--surface-sunken);
+  color: var(--text-faint);
+}
+
+/* A field with no box of its own, inside something that already is one. */
+.field--bare {
+  height: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  width: 160px;
+}
+
+.field--bare:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.tbl__filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.tbl__filter .sel.tbl__filter-col {
+  flex: none;
+  width: 150px;
+  height: var(--h-sm);
+}
+
+.tbl__filter .sel.tbl__filter-op {
+  flex: none;
+  width: 136px;
+  height: var(--h-sm);
+}
+
+.tbl__filter-value {
+  height: var(--h-sm);
+  width: 140px;
+}
+
+.tbl__panel {
+  margin-bottom: var(--s-4);
+  padding: var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.tbl__addcol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-4);
+}
+
+.tbl__addcol .stack {
+  margin-bottom: 0;
+  min-width: 180px;
+}
+
+.tbl__panel-actions {
+  padding-bottom: 2px;
+}
+
+/* ---------------------------------------------------------------- */
+/* The grid                                                          */
+/* ---------------------------------------------------------------- */
+
+.tbl__scroll {
+  overflow-x: auto;
+  margin-bottom: var(--s-3);
+  border-radius: var(--r-md);
+}
+
+.grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-ui);
+}
+
+.grid__th {
+  position: relative;
+  min-width: 140px;
+  padding: 0 var(--s-1) 0 0;
+  text-align: left;
+  font-weight: var(--w-medium);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.grid__th-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.grid__th-row .menu__btn {
+  width: 26px;
+  height: 26px;
+}
+
+.grid__sort {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  flex: 1;
+  min-width: 0;
+  padding: var(--s-2) var(--s-2);
+  border-radius: var(--r-sm);
+  text-align: left;
+  color: var(--text);
+}
+
+.grid__sort:hover {
+  background: var(--surface-hover);
+}
+
+.grid__th-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grid__th-type {
+  font-size: var(--t-xs);
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+}
+
+.grid__arrow {
+  color: var(--text-muted);
+}
+
+.grid__td {
+  padding: 0;
+  border-bottom: 1px solid var(--border-quiet);
+  max-width: 320px;
+}
+
+.grid__td--number {
+  text-align: right;
+}
+
+.grid__cellbtn {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  padding: var(--s-1) var(--s-2);
+  text-align: inherit;
+  color: var(--text);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-radius: var(--r-sm);
+}
+
+.grid__td--number .grid__cellbtn {
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+
+.grid__cellbtn:hover {
+  background: var(--surface-hover);
+}
+
+.grid__cellbtn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grid__blank {
+  display: inline-block;
+  min-width: 1px;
+}
+
+.grid__link {
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.grid__check {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+}
+
+.grid__check.is-on {
+  background: var(--accent-key);
+  border-color: var(--accent-key);
+  color: var(--accent-ink);
+}
+
+.grid__choice {
+  color: var(--text);
+}
+
+.grid__td.is-editing {
+  padding: 2px;
+}
+
+.grid__input {
+  height: 32px;
+  width: 100%;
+  min-width: 120px;
+}
+
+.grid__select {
+  width: 100%;
+}
+
+.grid__end {
+  width: 36px;
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+thead .grid__end {
+  border-bottom-color: var(--border);
+}
+
+.grid__del {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+tr:hover .grid__del,
+.grid__del:focus-visible {
+  opacity: 1;
+}
+
+.grid__del:hover {
+  color: var(--danger);
+  background: var(--danger-quiet);
+}
+
+.grid__empty {
+  margin: var(--s-4) 0;
+  font-size: var(--t-ui);
+  color: var(--text-faint);
+}
+
+@media (max-width: 900px) {
+  .tables {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tbl__spacer {
+  flex: 1;
+}
+
+/* A tick does not need a text column's width. */
+.grid__th--checkbox {
+  min-width: 96px;
+}

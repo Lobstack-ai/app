@@ -29,7 +29,9 @@ describe('the palette', () => {
       'Routines',
       'Triggers',
       'Connectors',
+      'Tables',
       'Skills',
+      'Runs',
       'Spend',
       'Settings',
     ]);

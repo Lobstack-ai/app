@@ -12,6 +12,7 @@ import type {
   Connector,
   Id,
   Message,
+  MethodName,
   MethodParams,
   MethodResults,
   PackImportSummary,
@@ -1249,6 +1250,27 @@ export class Actions {
     }
   }
 
+  /**
+   * One request whose failure is a toast and a null.
+   *
+   * For the Runs and Tables views, which own their data rather than keeping
+   * it in the store: a timeline or a table is read when it is on screen and
+   * nowhere else, so holding it here would only be a second copy to go stale.
+   */
+  async ask<M extends MethodName>(method: M, params: MethodParams[M]): Promise<MethodResults[M] | null> {
+    try {
+      return await this.transport.request(method, params);
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  /** Hear one daemon event while a view is on screen. Returns the way to stop. */
+  listen<E extends EventName>(event: E, handler: (data: EventPayloads[E]) => void): () => void {
+    return this.transport.on(event, handler);
+  }
+
   /** The library, grouped into versions. */
   async library(params: MethodParams['artifact.list']): Promise<MethodResults['artifact.list'] | null> {
     try {
@@ -1668,7 +1690,7 @@ export class Actions {
   }
 
   async updateWorkspace(
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo'>>,
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo'>>,
   ): Promise<boolean> {
     try {
       const workspace = await this.transport.request('workspace.update', { patch });

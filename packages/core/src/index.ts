@@ -27,3 +27,7 @@ export * from './access.js';
 export * from './packs.js';
 export * from './qr.js';
 export * from './sharing.js';
+export * from './clients.js';
+export * from './tables.js';
+export * from './timeline.js';
+export * from './ledger.js';

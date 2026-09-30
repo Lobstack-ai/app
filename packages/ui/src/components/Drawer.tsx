@@ -36,6 +36,8 @@ import { NumberField } from './NumberField.js';
 import { BotSigil } from './Sigil.js';
 import { ReadinessList } from './Readiness.js';
 import { ConnectorTile } from './ConnectorIcon.js';
+import { BotTables } from './TableAccess.js';
+import { BillToSuggestions } from './BillTo.js';
 import './drawer.css';
 import { BotBrowserSignIn, ConnectorSignIn, signsInDirectly, useSignInAvailable } from './ConnectorSignIn.js';
 import { Collapsible } from './Collapsible.js';
@@ -579,7 +581,33 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         )}
       </Section>
 
+      <Section title="Tables" id="bot-tables">
+        <BotTables
+          botId={bot.id}
+          onBrowse={() => {
+            actions.setDrawer(null);
+            actions.setView({ kind: 'tables' });
+          }}
+        />
+      </Section>
+
       <Section title="Budget">
+        <label className="stack">
+          <span className="label">Bill to</span>
+          <input
+            className="field"
+            list={`clients-${bot.id}`}
+            placeholder={state.workspace?.billTo ? `${state.workspace.billTo} (the workspace's)` : 'No client'}
+            value={draft.billTo ?? ''}
+            maxLength={60}
+            onChange={(e) => patch({ billTo: e.target.value.trim() ? e.target.value : null })}
+          />
+          <BillToSuggestions id={`clients-${bot.id}`} />
+        </label>
+        <p className="hint">
+          The client this bot&rsquo;s runs are for, like &ldquo;Acme&rdquo;. Empty uses the workspace&rsquo;s. Every run
+          records it, and on the Lobstack Gateway each call is tagged with it.
+        </p>
         <label className="stack">
           <span className="label">Monthly cap (USD)</span>
           <NumberField

@@ -141,6 +141,21 @@ export const Coins = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/** A table: a frame with a header row and a column rule. */
+export const Grid = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="2.25" y="2.75" width="11.5" height="10.5" rx="1.75" />
+    <path d="M2.25 6.25h11.5M2.25 9.75h11.5M6.25 6.25v7" />
+  </Svg>
+);
+
+/** Runs: bars laid along a line of time, the way the timeline draws them. */
+export const Timeline = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M2.5 4h5M5.5 8h7M3.5 12h4.5" />
+  </Svg>
+);
+
 export const Gear = (p: Props): JSX.Element => (
   <Svg {...p}>
     <circle cx="8" cy="8" r="2.1" />
