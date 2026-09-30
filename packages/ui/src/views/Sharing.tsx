@@ -3,6 +3,7 @@ import type { PackEntry, PackImportSummary, PackItemKind, PackSuggestion } from 
 import { useActions, useAppState } from '../state/app.js';
 import { Alert, Check, Spinner } from '../components/Icon.js';
 import { formatDay } from '../lib/format.js';
+import { SharedSection } from './SharedSection.js';
 import './sharing.css';
 
 /**
@@ -19,6 +20,7 @@ import './sharing.css';
 export function SharingTab(): JSX.Element {
   return (
     <>
+      <SharedSection />
       <ExportSection />
       <ImportSection />
     </>

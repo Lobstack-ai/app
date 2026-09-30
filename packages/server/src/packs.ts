@@ -56,6 +56,7 @@ import {
 } from '@harness/core';
 import type { Store } from '@harness/store';
 import { mintTriggerSecret } from './events.js';
+import type { SharedSyncState } from './sync/state.js';
 import { assertValidCron, nextRunAt } from './routines.js';
 import { installStarterSkill } from './seed.js';
 import { rememberSecretForRedaction, type SecretVault } from './vault.js';
@@ -80,6 +81,13 @@ export interface PackLinkState {
   links: PackLink[];
   /** Templates have no table; the ones that arrived are kept here, whole. */
   templates: Array<PackItemOf<'template'>>;
+  /**
+   * Where this workspace is shared on lobstack.ai, and what the last sync saw
+   * (`sync/engine.ts`). Absent for a workspace that lives on this computer
+   * only. Carried through every load and save untouched, so an import never
+   * drops it.
+   */
+  sync?: SharedSyncState;
 }
 
 export interface PackLinkStore {
@@ -91,6 +99,7 @@ interface LinkFile {
   lobstackLinks: 1;
   links: PackLink[];
   templates: unknown[];
+  sync?: SharedSyncState;
 }
 
 /** The links for one workspace, in `<dir>/shared-items.json`. */
@@ -104,7 +113,8 @@ export function fileLinkStore(file: string): PackLinkStore {
         const templates = (Array.isArray(raw.templates) ? raw.templates : [])
           .map((t) => packItemSchema.safeParse(t))
           .flatMap((r) => (r.success && r.data.kind === 'template' ? [r.data] : []));
-        return { links, templates };
+        const sync = isSyncState(raw.sync) ? raw.sync : undefined;
+        return sync ? { links, templates, sync } : { links, templates };
       } catch {
         // A damaged file loses the links, not the workspace: the next export
         // mints new ids, and the next import matches skills by slug again.
@@ -112,7 +122,12 @@ export function fileLinkStore(file: string): PackLinkStore {
       }
     },
     save(state) {
-      const body: LinkFile = { lobstackLinks: 1, links: state.links, templates: state.templates };
+      const body: LinkFile = {
+        lobstackLinks: 1,
+        links: state.links,
+        templates: state.templates,
+        ...(state.sync ? { sync: state.sync } : {}),
+      };
       const tmp = `${file}.tmp`;
       writeFileSync(tmp, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
       renameSync(tmp, file);
@@ -131,12 +146,17 @@ export function memoryLinkStore(initial?: PackLinkState): PackLinkStore {
   };
 }
 
+function isSyncState(v: unknown): v is SharedSyncState {
+  const s = v as SharedSyncState;
+  return Boolean(s) && typeof s.sharedId === 'string' && typeof s.cursor === 'string' && typeof s.server === 'object';
+}
+
 function isLink(v: unknown): v is PackLink {
   const l = v as PackLink;
   return Boolean(l) && typeof l.itemId === 'string' && typeof l.kind === 'string' && typeof l.version === 'number';
 }
 
-function hashData(data: unknown): string {
+export function hashData(data: unknown): string {
   return createHash('sha256').update(JSON.stringify(canonical(data))).digest('hex');
 }
 

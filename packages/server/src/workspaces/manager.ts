@@ -80,6 +80,11 @@ export interface WorkspaceManagerOptions {
   schedulerIntervalMs?: number;
   /** The Gateway search for the built-in web tools, read at each run. See Orchestrator. */
   webSearch?: () => { url: string; apiKey: string } | null;
+  /**
+   * What else the switcher should say about a workspace: whether it is shared
+   * with a Lobstack team (`sync/engine.ts`). Read at each `list()`, from memory.
+   */
+  describe?: (id: string) => Pick<WorkspaceSummary, 'shared'> | undefined;
 }
 
 type AnyHandler = (event: EventName, data: unknown) => void;
@@ -212,8 +217,14 @@ export class WorkspaceManager {
         pendingApprovals: handle.store.approvals.listPending().length,
         activeRuns: handle.store.runs.active().length,
         createdAt: entry.createdAt,
+        ...(this.opts.describe?.(entry.id) ?? {}),
       };
     });
+  }
+
+  /** Something the list shows changed (a workspace was shared or stopped being). Tell the window. */
+  refresh(): void {
+    this.announce();
   }
 
   /**

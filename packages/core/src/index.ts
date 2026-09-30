@@ -25,3 +25,4 @@ export * from './relay/index.js';
 export * from './access.js';
 export * from './packs.js';
 export * from './qr.js';
+export * from './sharing.js';

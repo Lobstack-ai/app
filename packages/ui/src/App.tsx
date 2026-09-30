@@ -7,6 +7,9 @@ import { Drawer } from './components/Drawer.js';
 import { Toasts } from './components/Toasts.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { MissedRoutines } from './components/MissedRoutines.js';
+import { SharedBanner } from './components/SharedBanner.js';
+import { ShareDialogHost } from './components/ShareDialog.js';
+import { SharedHistoryHost } from './components/SharedLine.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { TopBar, TopBarProvider, goToPlace } from './components/TopBar.js';
 import { Menu } from './components/Icon.js';
@@ -376,6 +379,7 @@ export function App(): JSX.Element {
         <TopBarProvider>
           <TopBar />
           <div className="centre__view">
+            <SharedBanner />
             <Centre />
           </div>
         </TopBarProvider>
@@ -384,6 +388,8 @@ export function App(): JSX.Element {
         <ReportHost />
         <UpdateBanner />
         <MissedRoutines />
+        <ShareDialogHost />
+        <SharedHistoryHost />
         <CommandPalette />
       </main>
     </div>

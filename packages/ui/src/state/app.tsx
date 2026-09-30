@@ -25,6 +25,11 @@ import type {
   Thread,
   Workspace,
   WorkspaceSwitch,
+  SharedAvailable,
+  SharedMembers,
+  SharedTeam,
+  SharedVersion,
+  SharingView,
 } from '@harness/core';
 import { PROTOCOL_VERSION } from '@harness/core';
 import { shouldSuggestSkill } from '@harness/core';
@@ -70,6 +75,7 @@ const EVENTS: EventName[] = [
   'workspace.updated',
   'phone.updated',
   'notice',
+  'share.updated',
 ];
 
 const THEME_KEY = 'harness.theme';
@@ -391,6 +397,7 @@ export class Actions {
         this.refreshApprovals(),
         this.refreshSpend(),
         this.refreshProvider(),
+        this.refreshSharing(),
         // The bootstrap carries the repositories; a daemon from before it did
         // does not, and a bound bot must not read as "removed" because of that.
         this.store.getSnapshot().reposLoaded ? undefined : this.refreshRepos(),
@@ -1726,6 +1733,134 @@ export class Actions {
     }
   }
 
+  /* ---------------- shared workspaces ---------------- */
+
+  /** What the daemon last knew. Makes no network call; an older daemon leaves it empty. */
+  async refreshSharing(): Promise<void> {
+    try {
+      this.store.set({ sharing: await this.transport.request('share.status', {}) });
+    } catch {
+      /* a daemon from before sharing: nothing shared, nothing to say */
+    }
+  }
+
+  openShareDialog(open: boolean): void {
+    this.store.set({ shareDialog: open });
+  }
+
+  openSharedHistory(target: { itemId: string; name: string } | null): void {
+    this.store.set({ sharedHistory: target });
+  }
+
+  /** The teams this person can share with. The error is the sentence to show. */
+  async sharedTeams(): Promise<{ ok: true; teams: SharedTeam[] } | { ok: false; message: string }> {
+    try {
+      return { ok: true, teams: (await this.transport.request('share.teams', {})).teams };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** "Shared with you". Empty when not signed in or offline: the list is an offer, not a status. */
+  async sharedAvailable(): Promise<SharedAvailable[]> {
+    if (!this.store.getSnapshot().sharing.signedIn) return [];
+    try {
+      return (await this.transport.request('share.available', {})).workspaces;
+    } catch {
+      return [];
+    }
+  }
+
+  async startSharing(teamId: string, invite: string[]): Promise<{ ok: true } | { ok: false; message: string }> {
+    try {
+      const sharing = await this.transport.request('share.start', { teamId, invite });
+      this.store.set({ sharing });
+      await this.refreshWorkspaces();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** Add a shared workspace here and open it. */
+  async addShared(sharedId: string, name: string): Promise<boolean> {
+    try {
+      await this.#adopt(await this.transport.request('share.add', { sharedId }));
+      this.store.toast('info', `${name} is here. Your sign-ins and conversations stay on this computer.`);
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  async #sharing(call: () => Promise<SharingView>): Promise<boolean> {
+    try {
+      this.store.set({ sharing: await call() });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      await this.refreshSharing();
+      return false;
+    }
+  }
+
+  syncShared(): Promise<boolean> {
+    return this.#sharing(() => this.transport.request('share.sync', {}));
+  }
+
+  answerSuggestion(suggestionId: string, accept: boolean): Promise<boolean> {
+    return this.#sharing(() => this.transport.request('share.answer', { suggestionId, accept }));
+  }
+
+  resolveConflict(itemId: string, choice: 'theirs' | 'mine' | 'both'): Promise<boolean> {
+    return this.#sharing(() => this.transport.request('share.resolve', { itemId, choice }));
+  }
+
+  async sharedHistory(itemId: string): Promise<{ ok: true; versions: SharedVersion[] } | { ok: false; message: string }> {
+    try {
+      return { ok: true, versions: (await this.transport.request('share.history', { itemId })).versions };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  restoreShared(itemId: string, version: number): Promise<boolean> {
+    return this.#sharing(() => this.transport.request('share.restore', { itemId, version }));
+  }
+
+  async sharedMembers(): Promise<{ ok: true; members: SharedMembers } | { ok: false; message: string }> {
+    try {
+      return { ok: true, members: await this.transport.request('share.members', {}) };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async inviteToShared(
+    email: string,
+    role: 'admin' | 'member' | 'viewer',
+  ): Promise<{ ok: true; emailDelivered: boolean } | { ok: false; message: string }> {
+    try {
+      const out = await this.transport.request('share.invite', { email, role });
+      return { ok: true, emailDelivered: out.emailDelivered };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async leaveShared(): Promise<boolean> {
+    const ok = await this.#sharing(() => this.transport.request('share.leave', {}));
+    if (ok) await this.refreshWorkspaces();
+    return ok;
+  }
+
+  async stopSharing(): Promise<boolean> {
+    const ok = await this.#sharing(() => this.transport.request('share.stop', {}));
+    if (ok) await this.refreshWorkspaces();
+    return ok;
+  }
+
   /* ---------------- workspaces ---------------- */
 
   /**
@@ -1738,7 +1873,7 @@ export class Actions {
   async #adopt(result: WorkspaceSwitch): Promise<void> {
     this.store.forgetWorkspaceContents();
     this.store.applyBootstrap(result.bootstrap);
-    await Promise.all([this.refreshApprovals(), this.refreshSpend(), this.refreshProvider()]);
+    await Promise.all([this.refreshApprovals(), this.refreshSpend(), this.refreshProvider(), this.refreshSharing()]);
 
     // Another workspace opens on its own Home, like launch does.
     this.store.setView({ kind: this.store.getSnapshot().bots.length > 0 ? 'home' : 'first_bot' });

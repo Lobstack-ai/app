@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useActions, useAppState } from '../state/app.js';
 import { ArrowOut, ChevronDown, Page, Pencil, Plus } from './Icon.js';
+import { SharedWithYou } from '../views/SharedSection.js';
 import { focusFirstItem, onMenuKeyDown } from './Menu.js';
 import { Tooltip } from './Tooltip.js';
 import './rail.css';
@@ -129,7 +130,14 @@ export function WorkspaceSwitcher({
           aria-expanded={open}
           aria-haspopup="menu"
         >
-          <span className="wss__name">{name}</span>
+          <span className="wss__names">
+            <span className="wss__name">{name}</span>
+            {active.shared ? (
+              <span className="wss__shared" title={`Kept in step with ${active.shared.team} through lobstack.ai`}>
+                Shared · {active.shared.team}
+              </span>
+            ) : null}
+          </span>
           {!open && waitingElsewhere > 0 ? (
             <span
               className="badge badge--quiet"
@@ -176,6 +184,11 @@ export function WorkspaceSwitcher({
                   * that already holds one is still out there.
                   */}
                 <span className="wss__item-name">{w.name.trim() || 'Untitled workspace'}</span>
+                {w.shared ? (
+                  <span className="wss__tag" title={`Shared with ${w.shared.team}`}>
+                    Shared
+                  </span>
+                ) : null}
                 {w.problem ? (
                   <span className="wss__note" title={w.problem}>
                     unavailable
@@ -221,6 +234,22 @@ export function WorkspaceSwitcher({
             New workspace
           </button>
 
+          {/* Through lobstack.ai, with a team: the dialog, or where a shared one is managed. */}
+          <button
+            type="button"
+            role="menuitem"
+            className="wss__add"
+            onClick={() => {
+              setOpen(false);
+              if (active.shared) actions.setView({ kind: 'settings', tab: 'sharing' });
+              else actions.openShareDialog(true);
+              onNavigate?.();
+            }}
+          >
+            <ArrowOut size={12} />
+            {active.shared ? `Shared with ${active.shared.team}…` : 'Share this workspace…'}
+          </button>
+
           {/* Bots to and from a file: Settings › Sharing does both, with a preview. */}
           <button
             type="button"
@@ -248,6 +277,14 @@ export function WorkspaceSwitcher({
             <Page size={12} />
             Import from a file…
           </button>
+
+          <SharedWithYou
+            compact
+            onAdded={() => {
+              setOpen(false);
+              onNavigate?.();
+            }}
+          />
 
           {/* The consequence of running every workspace, said out loud. */}
           <p className="wss__foot">
