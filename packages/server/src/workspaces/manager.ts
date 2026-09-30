@@ -34,6 +34,7 @@
  * waiting on you" beside a workspace nobody is looking at.
  */
 
+import type { Renderer } from '@harness/browser/render';
 import type { EventName, EventPayloads, WorkspaceSummary } from '@harness/core';
 import { openStore, type Store } from '@harness/store';
 import { join } from 'node:path';
@@ -80,6 +81,8 @@ export interface WorkspaceManagerOptions {
   schedulerIntervalMs?: number;
   /** The Gateway search for the built-in web tools, read at each run. See Orchestrator. */
   webSearch?: () => { url: string; apiKey: string } | null;
+  /** The PDF and PNG renderer, one for the whole daemon. See Orchestrator. */
+  renderer?: Renderer | null;
   /**
    * What else the switcher should say about a workspace: whether it is shared
    * with a Lobstack team (`sync/engine.ts`). Read at each `list()`, from memory.
@@ -448,6 +451,7 @@ export class WorkspaceManager {
       // with it rather than reading the previous workspace's folder.
       attachmentDir: registry.dir(id),
       ...(this.opts.webSearch ? { webSearch: this.opts.webSearch } : {}),
+      ...(this.opts.renderer ? { renderer: this.opts.renderer } : {}),
     });
     orchestrator.reconcileOnBoot();
     const dispatcher = new Dispatcher(store, bus, orchestrator);

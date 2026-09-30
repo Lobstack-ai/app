@@ -138,6 +138,7 @@ describe('a tool call cut off at the length limit (the Gateway engine)', () => {
     expect(assistant?.tool_calls?.[0]?.function.arguments).toBe('{}');
     const result = messages.find((m) => m.role === 'tool');
     expect(String(result?.content)).toMatch(/cut off/);
+    expect(String(result?.content)).toMatch(/add_part/);
     expect(String(result?.content)).toMatch(/Part 1/);
     expect(String(result?.content)).not.toMatch(/title was empty/);
   });

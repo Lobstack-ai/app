@@ -328,8 +328,10 @@ async function main() {
   step('Bundling');
   const daemonSize = await bundle(join(ROOT, 'packages/server/src/main.ts'), join(OUT, 'daemon.mjs'), {
     // The native module, and `ws`'s two optional native accelerators, which it
-    // already require()s inside a try/catch.
-    external: ['better-sqlite3', 'bufferutil', 'utf-8-validate'],
+    // already require()s inside a try/catch. `playwright-core` too: the PDF and
+    // PNG renderer (browser/render.ts) imports it, and it ships whole beside the
+    // bundle for the browser server anyway (see "Browser driver" below).
+    external: ['better-sqlite3', 'bufferutil', 'utf-8-validate', 'playwright-core'],
   });
   ok('daemon.mjs', bytes(daemonSize));
 
@@ -441,6 +443,30 @@ async function main() {
     process.exitCode = 1;
   }
 
+  /*
+   * The diagram library, one file of it.
+   *
+   * `post_diagram` draws Mermaid in the headless renderer, reading
+   * `mermaid/dist/mermaid.min.js` through node resolution (outputs/diagram.ts).
+   * That file is self-contained -- its dependencies are compiled into it -- so
+   * the package's manifest, licence and that one file are all a packaged build
+   * needs, not the tree of a hundred packages it was built from.
+   */
+  step('Diagram library');
+  let diagrams = null;
+  try {
+    const from = packageDir('mermaid');
+    const to = join(OUT, 'node_modules', 'mermaid');
+    mkdirSync(join(to, 'dist'), { recursive: true });
+    for (const name of ['package.json', 'LICENSE', 'dist/mermaid.min.js']) {
+      if (existsSync(join(from, name))) cpSync(join(from, name), join(to, name));
+    }
+    diagrams = `mermaid@${JSON.parse(readFileSync(join(to, 'package.json'), 'utf8')).version}`;
+    ok(diagrams, bytes(dirSize(to)));
+  } catch (err) {
+    console.log(`  ${c.amber('!')} could not copy mermaid — diagrams will post their source only (${err.message})`);
+  }
+
   const manifest = {
     builtAt: new Date().toISOString(),
     node: runtime.version,
@@ -451,6 +477,7 @@ async function main() {
     // The driver the browser server imports, beside it in node_modules. No
     // browser: the machine's own Edge or Chrome is used.
     browserDriver: driver,
+    diagramLibrary: diagrams,
     npx: runtime.hasNpx,
     // Which CLI, if any, this build carries. The daemon reads it to tell the
     // difference between "the engine is missing because we did not ship it" and

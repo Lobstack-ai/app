@@ -4,8 +4,11 @@ import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import type { DispatchOutcome } from './dispatch.js';
 import { grantedToolNames, assertValidCron, nextRunAt } from './routines.js';
+import type { Renderer } from '@harness/browser/render';
 import { mediaTypeFor, readInside } from './artifacts.js';
-import { documentSlug, docxLogo, markdownToDocx } from './docx.js';
+import type { ImageLookup } from './outputs/design.js';
+import { drafts } from './outputs/drafts.js';
+import { buildOutputTools } from './outputTools.js';
 import { redact } from './vault.js';
 
 /**
@@ -142,14 +145,56 @@ export interface LocalToolContext {
     mediaType: string;
     data: Buffer;
   }) => Promise<{ ok: true; bytes: number } | { ok: false; error: string }>;
+  /**
+   * The headless browser that turns pages into PDFs and PNGs. Absent or null
+   * on a daemon without one; the delivery tools then post what they can and
+   * say what they could not. See outputTools.ts.
+   */
+  renderer?: Renderer | null;
+  /** Images already in this thread, by file name: the only images a design may use. */
+  readThreadImage?: ImageLookup;
 }
 
 const asString = (v: unknown, fallback = ''): string =>
   typeof v === 'string' ? v : fallback;
 
-/** A document without its own title reads as a fragment; give it one. */
-function documentBody(title: string, markdown: string): string {
-  return /^\s*#\s/.test(markdown) ? markdown : `# ${title}\n\n${markdown}`;
+/**
+ * A file whose text says it is not what its name says, caught before it is
+ * posted: a notebook that will not open, a calendar invite a calendar will
+ * reject, an SVG carrying script. Only the formats where a wrong file fails in
+ * front of the person, silently or dangerously; everything else is posted as
+ * written.
+ */
+export function contentProblem(filename: string, content: string): string | null {
+  const ext = /\.([a-z0-9]+)$/i.exec(filename)?.[1]?.toLowerCase() ?? '';
+  if (!content.trim()) return 'content was empty';
+  if (ext === 'json' || ext === 'ipynb') {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(content);
+    } catch (err) {
+      return `That is not valid JSON (${err instanceof Error ? err.message : String(err)}), so ${filename} would not open.`;
+    }
+    if (ext === 'ipynb') {
+      const nb = parsed as { cells?: unknown; nbformat?: unknown };
+      if (!Array.isArray(nb?.cells) || typeof nb?.nbformat !== 'number') {
+        return 'A notebook needs "cells" (a list) and "nbformat" (4) at the top level.';
+      }
+    }
+  }
+  if (ext === 'ics' && !/^\s*BEGIN:VCALENDAR[\s\S]*END:VCALENDAR\s*$/i.test(content)) {
+    return 'A calendar file must start with BEGIN:VCALENDAR and end with END:VCALENDAR.';
+  }
+  if (ext === 'vcf' && !/^\s*BEGIN:VCARD[\s\S]*END:VCARD\s*$/i.test(content)) {
+    return 'A contact card must start with BEGIN:VCARD and end with END:VCARD.';
+  }
+  if (ext === 'svg') {
+    if (!/<svg[\s>]/i.test(content)) return 'That is not an SVG: there is no <svg> element.';
+    if (/<script|\son[a-z]+\s*=|javascript:|<foreignObject/i.test(content)) {
+      return 'An SVG here cannot contain scripts, event handlers or embedded HTML. Draw it with shapes and text.';
+    }
+  }
+  return null;
 }
 
 export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
@@ -209,18 +254,32 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
   /* ---------------------------------------------------------------- */
   /* post_file                                                         */
   /* ---------------------------------------------------------------- */
+  /*
+   * Any file, as text or from disk. `content` needs nothing but a place to
+   * post, so every bot can hand over code, data, a calendar invite or a
+   * contact card -- the formats nobody needs a special tool for, only the
+   * right extension. `path` also needs a working directory to read from, and
+   * is offered only when there is one.
+   */
   const publishArtifact = ctx.publishArtifact;
   const workingDir = ctx.workingDir;
-  if (publishArtifact && workingDir) {
+  if (publishArtifact) {
+    const owner = `${ctx.threadId}\u0000${ctx.bot.id}`;
     tools.push({
       name: 'post_file',
       description:
-        'Put a file into this conversation, where the person can open and download it. ' +
-        'Use `path` for a file you have made in your working directory -- a PDF, a ' +
-        'spreadsheet, an image, a video, anything -- or `content` to write a short text ' +
-        'file inline. This is different from writing a file with a command: a command ' +
-        'produces a file where you work, and nobody sees it; this puts it in front of the ' +
-        'person. Post the finished thing, not your intermediate steps.',
+        'Put a file into this conversation, where the person can open and download it. Use `content` to write a ' +
+        'text file of any kind -- code (.py .ts .js .sql .go .rs .sh …), data (.json .csv .yaml .toml .xml), a ' +
+        'calendar invite (.ics), a contact card (.vcf), a notebook (.ipynb), LaTeX (.tex), an SVG, Markdown. The ' +
+        'extension decides how it opens, so get it right.' +
+        (workingDir
+          ? ' Or use `path` for a file you have made in your working directory -- a PDF, a spreadsheet, an image, a ' +
+            'video, anything. This is different from writing a file with a command: a command produces a file where you ' +
+            'work, and nobody sees it; this puts it in front of the person.'
+          : '') +
+        ' Post the finished thing, not your intermediate steps. For documents, designs, decks, spreadsheets and ' +
+        'diagrams use their own post_ tools, which format them properly. Long file? Send the first pieces with ' +
+        'add_part (tool "post_file", title = the filename), then call this with the last piece.',
       readOnly: false,
       /*
        * Its own kind, not `custom_tool`, so the unattended carve-out in
@@ -252,14 +311,17 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         properties: {
           filename: {
             type: 'string',
-            description: 'What it is called in the conversation, e.g. "q3-report.pdf".',
+            description: 'What it is called in the conversation, with the right extension, e.g. "cleanup.py", "launch.ics".',
           },
-          path: {
-            type: 'string',
-            description:
-              'A file in your working directory to post. Relative to where you work. ' +
-              'Use this or `content`, not both.',
-          },
+          ...(workingDir
+            ? {
+                path: {
+                  type: 'string',
+                  description:
+                    'A file in your working directory to post. Relative to where you work. Use this or `content`, not both.',
+                },
+              }
+            : {}),
           content: {
             type: 'string',
             description: 'The text of the file, when you are writing it here rather than on disk.',
@@ -282,19 +344,31 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         if (!filename) return { ok: false, error: 'filename was empty' };
 
         const path = asString(a.path).trim();
-        const content = typeof a.content === 'string' ? a.content : null;
+        const pieces = drafts.peek(owner, 'post_file', filename);
+        const last = typeof a.content === 'string' ? a.content : null;
+        const content = pieces.length ? [...pieces.map((p) => p.text ?? ''), last ?? ''].join('') : last;
         /* Both or neither is a model that has not decided what it is doing.
            Refused with a sentence rather than guessed at. */
         if (path && content !== null) {
           return { ok: false, error: 'Give either `path` or `content`, not both.' };
         }
+        if (path && !workingDir) {
+          return { ok: false, error: 'There is no working directory to read from. Write the file with `content` instead.' };
+        }
         if (!path && content === null) {
-          return { ok: false, error: 'Give `path` for a file on disk, or `content` to write one.' };
+          return {
+            ok: false,
+            error: workingDir ? 'Give `path` for a file on disk, or `content` to write one.' : 'Give `content`: the text of the file.',
+          };
+        }
+        if (content !== null) {
+          const problem = contentProblem(filename, content);
+          if (problem) return { ok: false, error: problem };
         }
 
         let data: Buffer;
         try {
-          data = path ? readInside(workingDir, path) : Buffer.from(content ?? '', 'utf8');
+          data = path ? readInside(workingDir!, path) : Buffer.from(content ?? '', 'utf8');
         } catch (err) {
           return { ok: false, error: err instanceof Error ? err.message : String(err) };
         }
@@ -306,103 +380,22 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
           data,
         });
         if (!out.ok) return { ok: false, error: out.error };
-        return { ok: true, posted: filename, bytes: out.bytes };
+        drafts.clear(owner, 'post_file', filename);
+        return { ok: true, posted: filename, bytes: out.bytes, ...(pieces.length ? { joinedParts: pieces.length + 1 } : {}) };
       },
     });
-  }
 
-  /* ---------------------------------------------------------------- */
-  /* post_document                                                     */
-  /* ---------------------------------------------------------------- */
-  /*
-   * A deliverable, formatted: the same Markdown as a readable page in the
-   * app and as a styled Word file, in one call.
-   *
-   * WHY A TOOL AND NOT "post_file a .md". A model asked for a report wrote a
-   * few sentences in chat (the prompt told it to) or posted raw Markdown that
-   * opened as source. The .docx is the part people send to a colleague, and
-   * building one needs no shell, no library and no network -- which matters
-   * most for the routines that write reports at 6am with nobody watching,
-   * where every shell call is denied.
-   */
-  if (publishArtifact) {
-    tools.push({
-      name: 'post_document',
-      description:
-        'Deliver a document -- a report, brief, plan, summary, write-up, anything someone will ' +
-        'read properly or send on -- into this conversation, as a formatted page and a Word file. ' +
-        'Write it in Markdown: one # title, a short opening summary, ## sections, tables for ' +
-        'comparisons, numbered lists for steps. Use this instead of a long chat reply whenever the ' +
-        'answer is a deliverable; then say in one or two sentences what it covers.',
-      readOnly: false,
-      kind: 'artifact',
-      targetFor: (args) => `post_document ${asString((args as { title?: unknown } | null)?.title).trim() || 'a document'}`,
-      /*
-       * The card says what is being posted and shows the page itself, not a
-       * JSON dump of `{title, markdown}` under "Run post_document". The body
-       * is the Markdown exactly as the .md file will hold it, title and all.
-       */
-      intentionFor: (args) => {
-        const title = asString((args as { title?: unknown } | null)?.title).replace(/\s+/g, ' ').trim();
-        return title ? `Post “${title}” as a document` : 'Post a document';
-      },
-      detailFor: (args) => {
-        const a = (args ?? {}) as { title?: unknown; markdown?: unknown };
-        const markdown = typeof a.markdown === 'string' ? a.markdown : '';
-        return markdown.trim() ? documentBody(asString(a.title).trim(), markdown) : '';
-      },
-      parameters: {
-        type: 'object',
-        properties: {
-          title: { type: 'string', description: 'The document title, e.g. "Q3 competitor review".' },
-          markdown: { type: 'string', description: 'The whole document, in Markdown.' },
-          formats: {
-            type: 'array',
-            items: { type: 'string', enum: ['md', 'docx'] },
-            description: 'Which files to attach. Default both: the page and the Word file.',
-          },
-        },
-        required: ['title', 'markdown'],
-      },
-      handler: async (args) => {
-        if (args === null || typeof args !== 'object') {
-          // "title was empty" here sent a model round in circles: the title was
-          // never the problem, the arguments never arrived (see wire.ts, "THE
-          // LOOP THIS SECTION ENDS"). Say what actually happened.
-          return {
-            ok: false,
-            error:
-              'No arguments arrived, so nothing was posted. Send title and markdown; if the document is ' +
-              'long, post it in parts.',
-          };
-        }
-        const a = args as { title?: unknown; markdown?: unknown; formats?: unknown };
-        const title = asString(a.title).trim();
-        const markdown = typeof a.markdown === 'string' ? a.markdown : '';
-        if (!title) return { ok: false, error: 'title was empty' };
-        if (!markdown.trim()) return { ok: false, error: 'markdown was empty' };
-        const wanted = Array.isArray(a.formats)
-          ? a.formats.filter((f): f is 'md' | 'docx' => f === 'md' || f === 'docx')
-          : [];
-        const formats = wanted.length ? wanted : (['md', 'docx'] as const);
-        const body = documentBody(title, markdown);
-        const slug = documentSlug(title);
-        const posted: string[] = [];
-        for (const format of formats) {
-          const name = `${slug}.${format}`;
-          const data =
-            format === 'md'
-              ? Buffer.from(body, 'utf8')
-              : Buffer.from(
-                  markdownToDocx({ markdown: body, title, author: ctx.bot.name, logo: docxLogo(ctx.store.workspace.get().logo) }),
-                );
-          const out = await publishArtifact({ name, title: format === 'md' ? title : '', mediaType: mediaTypeFor(name), data });
-          if (!out.ok) return { ok: false, error: out.error, posted };
-          posted.push(name);
-        }
-        return { ok: true, posted };
-      },
-    });
+    /* Documents, designs, decks, spreadsheets, diagrams, and add_part. */
+    tools.push(
+      ...buildOutputTools({
+        store: ctx.store,
+        bot: ctx.bot,
+        threadId: ctx.threadId,
+        publishArtifact,
+        renderer: ctx.renderer ?? null,
+        ...(ctx.readThreadImage ? { images: ctx.readThreadImage } : {}),
+      }),
+    );
   }
 
   /* ---------------------------------------------------------------- */
