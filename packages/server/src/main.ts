@@ -46,7 +46,7 @@ import { createRenderer } from '@harness/browser/render';
  * `scripts/check-versions.mjs` now fails CI when it disagrees with the
  * workspace version.
  */
-const DAEMON_VERSION = '0.9.3';
+const DAEMON_VERSION = '0.10.0';
 
 /**
  * The daemon.
