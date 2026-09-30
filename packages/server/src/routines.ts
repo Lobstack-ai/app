@@ -259,13 +259,14 @@ export class Scheduler {
    * missed time -- "you missed seven daily digests" wants one digest now, and
    * seven back to back would be the burst this whole path exists to avoid.
    */
-  async catchUp(missId: Id): Promise<{ runId: Id }> {
+  async catchUp(missId: Id, startedBy: string | null = null): Promise<{ runId: Id }> {
     const miss = this.store.routineMisses.get(missId);
     if (!miss || miss.resolvedAt) {
       throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That missed routine has already been dealt with.');
     }
     const started = await this.run(miss.routineId, {
       unattended: false,
+      startedBy,
       note: `_Started by hand to catch up: missed ${miss.occurrences === 1 ? 'once' : `${miss.occurrences} times`} while the app was closed._`,
     });
     this.store.routineMisses.resolve(missId, 'caught_up');
@@ -307,7 +308,7 @@ export class Scheduler {
   /** Run a routine now. Used by the scheduler and by the "Run now" button. */
   async run(
     routineId: Id,
-    opts: { unattended?: boolean; note?: string } = {},
+    opts: { unattended?: boolean; note?: string; startedBy?: string | null } = {},
   ): Promise<{ runId: Id }> {
     const routine = this.store.routines.require(routineId);
     const bot = this.store.bots.require(routine.botId);
@@ -343,6 +344,8 @@ export class Scheduler {
       // by hand from the Routines screen it is a person, watching, and should
       // not be filed under what happened unobserved.
       initiator: opts.unattended ? 'routine' : 'person',
+      // Run by hand, it is the person's who pressed the button. On schedule, nobody's.
+      startedBy: opts.unattended ? null : (opts.startedBy ?? null),
       toolAllowlist: routine.toolAllowlist,
       /*
        * A routine firing is not a person speaking.

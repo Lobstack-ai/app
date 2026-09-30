@@ -185,3 +185,27 @@ export function sameService(a: string, b: string): boolean {
   const base = (k: string): string => k.replace(/-hosted$/, '');
   return base(a) === base(b);
 }
+
+/**
+ * Whose account a connector acts as, said plainly, for a server several people
+ * use. A connector does everything as whoever signed it in, so on a shared
+ * server "which GitHub is this?" is the first question.
+ *
+ * Only what is known: the account name a sign-in returned (GitHub's login),
+ * then who connected it. When neither is recorded -- a connector from before
+ * this was kept -- it says so rather than guessing.
+ */
+export function whoseAccount(connector: Pick<Connector, 'configJson' | 'addedBy'>): string {
+  let owner: string | null = null;
+  try {
+    const config = JSON.parse(connector.configJson) as { owner?: unknown };
+    if (typeof config.owner === 'string' && config.owner.trim()) owner = config.owner.trim();
+  } catch {
+    // An unreadable config says nothing about the account.
+  }
+  const by = connector.addedBy?.trim() || null;
+  if (owner && by) return `Signs in as @${owner}. Connected by ${by}.`;
+  if (owner) return `Signs in as @${owner}.`;
+  if (by) return `Connected by ${by}, so it uses the account they signed in with.`;
+  return 'Whose account this uses is not recorded. Sign it in again to record it.';
+}

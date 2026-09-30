@@ -16,6 +16,7 @@
 
 import type { TriggerCatalogInfo } from './triggers.js';
 import type { ReportBase, ReportContext, ReportPayload } from './report.js';
+import type { AccessView, PersonRole, PersonView } from './access.js';
 import type {
   Approval,
   Artifact,
@@ -257,6 +258,12 @@ export interface Bootstrap {
    * daemon reads as "no crash".
    */
   previousCrash?: { at: string; message: string; stack: string | null } | null;
+  /**
+   * Who this connection is, and whether other people use this daemon too.
+   * See `AccessView`. Optional on the wire: an older daemon has one user and
+   * reads as "not shared".
+   */
+  access?: AccessView;
 }
 
 /**
@@ -784,6 +791,15 @@ export interface MethodParams {
   'report.send': { payload: ReportPayload };
   /** Forget the crash recorded from the last run, once it has been seen. */
   'report.dismissCrash': Record<string, never>;
+
+  /**
+   * People with access to this daemon, for Settings › Where it runs. Anyone
+   * connected may list them; only an admin may add or remove. A token is
+   * returned exactly once, by `people.add`, and is never stored in the clear.
+   */
+  'people.list': Record<string, never>;
+  'people.add': { name: string; role?: PersonRole };
+  'people.remove': { name: string };
 }
 
 export interface MethodResults {
@@ -960,6 +976,12 @@ export interface MethodResults {
   /** The site's reference for the report, to quote back. */
   'report.send': { id: string };
   'report.dismissCrash': { ok: true };
+
+  /** `owner` is the daemon's own token, which is always an admin. */
+  'people.list': { owner: string; people: PersonView[] };
+  /** The only time the token is ever sent. Show it once, then forget it. */
+  'people.add': { person: PersonView; token: string };
+  'people.remove': { ok: true };
 }
 
 export type MethodName = keyof MethodParams;
@@ -1236,6 +1258,8 @@ export const ErrorCodes = {
   RUNTIME_UNAVAILABLE: 'runtime_unavailable',
   NOT_AUTHENTICATED: 'not_authenticated',
   BUDGET_EXCEEDED: 'budget_exceeded',
+  /** Signed in, but this person may not do this -- e.g. approve somebody else's run. */
+  FORBIDDEN: 'forbidden',
   INTERNAL: 'internal',
 } as const;
 

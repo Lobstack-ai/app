@@ -40,6 +40,7 @@ import {
   type RelayToken,
   REPORT_KINDS,
   type ReportPayload,
+  type Caller,
 } from '@harness/core';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -97,6 +98,7 @@ import {
 import { DeviceSignIn, friendlyDeviceName, type DeviceOutcome } from './engineSignIn.js';
 import type { RuntimeHost } from './runtimeHost.js';
 import type { WorkspaceManager } from './workspaces/manager.js';
+import { PeopleError, type PeopleStore } from './people.js';
 
 /**
  * Method dispatch.
@@ -175,6 +177,48 @@ export interface RpcDeps {
   workspaces?: WorkspaceManager;
   /** How `report.send` reaches the network. Injected by tests; otherwise the global fetch. */
   reportFetch?: typeof fetch;
+  /**
+   * People with their own tokens, on a server several people use. Absent in a
+   * test harness and on a daemon built before people existed.
+   */
+  people?: PeopleStore;
+  /**
+   * Who made THIS call. Set by `dispatch` for the one call, from the socket
+   * it arrived on; never on the shared object `main.ts` builds.
+   *
+   * Absent means the call came from inside the process -- a test driving the
+   * protocol directly -- and nothing is attributed or refused on identity.
+   * Every call from a socket has one: the owner, or a person.
+   */
+  caller?: Caller;
+}
+
+/** The name to record for whoever made this call, or null. */
+function callerName(deps: RpcDeps): string | null {
+  return deps.caller?.name ?? null;
+}
+
+function requireAdmin(deps: RpcDeps): void {
+  if (deps.caller && deps.caller.role !== 'admin') {
+    throw new ProtocolError(ErrorCodes.FORBIDDEN, 'Only an admin can add or remove people.');
+  }
+}
+
+function requirePeople(deps: RpcDeps): PeopleStore {
+  if (!deps.people) {
+    throw new ProtocolError(ErrorCodes.CONFLICT, 'This daemon does not keep a list of people.');
+  }
+  return deps.people;
+}
+
+/** A people-file problem as a sentence for the window, not a stack trace. */
+function peopleCall<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof PeopleError) throw new ProtocolError(ErrorCodes.BAD_REQUEST, err.message);
+    throw err;
+  }
 }
 
 function requireWorkspaces(deps: RpcDeps): WorkspaceManager {
@@ -292,6 +336,20 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
       remote: config.remote,
       problems: (workspaces?.problems ?? []).map((p) => p.message),
     },
+    ...(deps.caller
+      ? {
+          access: {
+            you: { name: deps.caller.name, role: deps.caller.role },
+            shared: (() => {
+              try {
+                return deps.people?.shared ?? false;
+              } catch {
+                return false;
+              }
+            })(),
+          },
+        }
+      : {}),
   };
 }
 
@@ -620,7 +678,9 @@ export const handlers: HandlerMap = {
     deps.bus.emit('message.created', { message, attachments: stored });
     deps.store.threads.touch(p.threadId);
 
-    const dispatched = await deps.dispatcher.fromHuman(message, botIds);
+    // Whoever sent the message started the runs it sets off; on a shared
+    // server they are the only one who can approve what those runs ask for.
+    const dispatched = await deps.dispatcher.fromHuman(message, botIds, { startedBy: callerName(deps) });
     const first = dispatched[0];
     if (!first) {
       throw new ProtocolError(ErrorCodes.INTERNAL, 'The message reached nobody.');
@@ -647,7 +707,7 @@ export const handlers: HandlerMap = {
   },
 
   'run.resumeFromStep': async (p, deps) =>
-    deps.orchestrator.resumeFromStep(p.runId, p.stepId, p.correction),
+    deps.orchestrator.resumeFromStep(p.runId, p.stepId, p.correction, callerName(deps)),
 
   /* ---------------- approvals ---------------- */
 
@@ -656,7 +716,7 @@ export const handlers: HandlerMap = {
   'approval.history': (p, deps) => deps.store.approvals.listDecided(p.limit ?? 50),
 
   'approval.decide': async (p, deps) => {
-    await deps.orchestrator.decideApproval(p.approvalId, p.decision, p.feedback);
+    await deps.orchestrator.decideApproval(p.approvalId, p.decision, p.feedback, deps.caller);
     return { ok: true };
   },
 
@@ -931,6 +991,9 @@ export const handlers: HandlerMap = {
       ...(label ? { label } : {}),
       config,
       credentialRef,
+      // A new key or token is a new account, possibly somebody else's. A label
+      // or a setting changed by someone is not, and leaves the name alone.
+      ...(deps.caller && Object.keys(incoming).length > 0 ? { addedBy: deps.caller.name } : {}),
     });
 
     // A running session holds the old server; the next run gets the new one.
@@ -1791,8 +1854,9 @@ export const handlers: HandlerMap = {
     return routine;
   },
 
-  'routine.run': (p, deps) => deps.scheduler.run(p.routineId, { unattended: false }),
-  'routine.catchUp': (p, deps) => deps.scheduler.catchUp(p.missId),
+  'routine.run': (p, deps) =>
+    deps.scheduler.run(p.routineId, { unattended: false, startedBy: callerName(deps) }),
+  'routine.catchUp': (p, deps) => deps.scheduler.catchUp(p.missId, callerName(deps)),
   'routine.dismissMissed': (p, deps) => {
     deps.scheduler.dismissMissed(p.missId);
     return { ok: true as const };
@@ -2171,6 +2235,32 @@ export const handlers: HandlerMap = {
     }
   },
 
+  /* ---------------- people ---------------- */
+
+  'people.list': (_p, deps) => {
+    const people = requirePeople(deps);
+    return peopleCall(() => ({ owner: people.ownerName, people: people.list() }));
+  },
+
+  'people.add': (p, deps) => {
+    requireAdmin(deps);
+    const people = requirePeople(deps);
+    const role = p.role === 'admin' ? 'admin' : 'member';
+    const added = peopleCall(() => people.add(String(p.name ?? ''), role));
+    log().info('people', 'added a person', { name: added.person.name, role, by: callerName(deps) });
+    return added;
+  },
+
+  'people.remove': (p, deps) => {
+    requireAdmin(deps);
+    const people = requirePeople(deps);
+    const name = String(p.name ?? '');
+    const removed = peopleCall(() => people.revoke(name));
+    if (!removed) throw new ProtocolError(ErrorCodes.NOT_FOUND, `${name || 'That person'} has no access to remove.`);
+    log().info('people', 'removed a person', { name, by: callerName(deps) });
+    return { ok: true };
+  },
+
   'report.dismissCrash': () => {
     setPreviousCrash(null);
     return { ok: true };
@@ -2463,6 +2553,9 @@ function addConnector(
     transport: entry.transport,
     config,
     credentialRef,
+    // Whose account this signs in as, on a shared server: the person who
+    // connected it. See `Connector.addedBy`.
+    addedBy: callerName(deps),
   });
 
   const test = deps.connectors.test(connector.id);
@@ -2520,7 +2613,11 @@ function saveMcpSignIn(
   const current = deps.store.connectors.require(connectorId);
   const ref = current.credentialRef ?? newId('con');
   deps.vault.put(ref, { ...(current.credentialRef ? deps.vault.get(ref) : {}), [MCP_OAUTH_KEY]: record });
-  if (!current.credentialRef) deps.store.connectors.update(current.id, { credentialRef: ref });
+  deps.store.connectors.update(current.id, {
+    ...(current.credentialRef ? {} : { credentialRef: ref }),
+    // Signed in again, so it is now whoever signed in's account.
+    ...(deps.caller ? { addedBy: deps.caller.name } : {}),
+  });
   // Through update, for the test it runs and the event it emits.
   return handlers['connector.update']({ connectorId, config: {}, secrets: {} }, deps) as Connector;
 }
@@ -2555,7 +2652,10 @@ async function applyToken(
     if (record) {
       const ref = current.credentialRef ?? newId('con');
       deps.vault.put(ref, { ...(current.credentialRef ? deps.vault.get(ref) : {}), [MCP_OAUTH_KEY]: record });
-      if (!current.credentialRef) deps.store.connectors.update(current.id, { credentialRef: ref });
+      deps.store.connectors.update(current.id, {
+        ...(current.credentialRef ? {} : { credentialRef: ref }),
+        ...(deps.caller ? { addedBy: deps.caller.name } : {}),
+      });
     }
     const stored = storedConfig(current.configJson);
     const config = Object.fromEntries(Object.entries(fields.config).filter(([k]) => !stored[k]));
@@ -2630,12 +2730,24 @@ export async function dispatch(
   method: string,
   params: unknown,
   deps: RpcDeps,
+  caller?: Caller,
 ): Promise<unknown> {
   const handler = (handlers as Record<string, Handler<MethodName> | undefined>)[method];
   if (!handler) {
     throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown method "${method}".`);
   }
-  return handler((params ?? {}) as MethodParams[MethodName], deps);
+  /*
+   * Who is calling, for this one call.
+   *
+   * A layer over the shared deps rather than a field written onto them: that
+   * object is one per daemon and its getters follow the active workspace, and
+   * writing a caller onto it would hand the next call from another socket the
+   * wrong person. `Object.create` keeps every getter working -- they read the
+   * workspace manager, not `this` -- and a helper that passes `deps` along,
+   * or a sign-in callback that finishes later, carries the right caller with it.
+   */
+  const scoped: RpcDeps = caller ? (Object.create(deps, { caller: { value: caller } }) as RpcDeps) : deps;
+  return handler((params ?? {}) as MethodParams[MethodName], scoped);
 }
 
 /* ------------------------------------------------------------------ */

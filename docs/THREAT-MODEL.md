@@ -76,6 +76,7 @@ message bodies, instructions, memory or tool arguments.
 | `browser/` | Chromium profiles | See below |
 | `logs/` | What happened, redacted | Little; no content, no secrets |
 | `token` | The daemon's auth token, owner-only | The ability to drive your bots |
+| `people.json` | People with their own tokens: name, role, SHA-256 of the token | Who has access; not a working token |
 
 **Workspaces are separate files, and the vault is not.** Each workspace is its
 own database, so nothing in one can read anything in another — there is no
@@ -117,6 +118,17 @@ line, that is drive-by remote code execution. So:
 If you bind this to a network interface, anyone who can reach that address and
 holds the token can read every thread and act as every bot. Settings says so on
 that screen, not just here.
+
+**A shared server.** Each person can have their own token
+(`lobstack-server token add <name>`). Only its SHA-256 is stored, compared in
+constant time; revoking one closes that person's open windows within seconds.
+Who is calling comes from the token on the socket, never from anything a client
+sends, and the daemon refuses an approval from anyone but the person who started
+the run — admins included; anyone can deny or stop. Everyone with access still
+sees every thread and can use every connector, which acts as whoever connected
+it. Wrong tokens are counted per address: five in a minute locks that address
+out for 30 seconds, doubling each time up to 15 minutes, and a locked-out
+address is refused before its token is looked at.
 
 ## The permission model
 
@@ -223,6 +235,8 @@ Tracked in `docs/PRODUCTION.md`:
   stored per-secret in it. The blast radius of that key is the whole vault.
 - Builds are not yet code-signed, so nothing verifies that the app you
   downloaded is the app we built.
-- Single user. The token is the whole authentication story.
+- One trust level. People on a shared server have their own tokens and only
+  the starter of a run can approve it, but everyone with access can read every
+  thread and use every connector.
 - A channel with an empty member list is addressable by any bot — fail-open,
   and the wrong direction.

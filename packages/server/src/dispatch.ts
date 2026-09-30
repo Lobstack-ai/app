@@ -63,6 +63,8 @@ export interface TeammateDispatcher {
     unattended: boolean;
     /** The handoff depth of the run making the call. Inherited, never reset. */
     handoffDepth: number;
+    /** The person whose task this is. Inherited, like the depth. */
+    startedBy?: string | null;
     /** Consume one of that run's fan-out slots. */
     takeRunSlot: () => boolean;
   }): Promise<DispatchOutcome>;
@@ -160,7 +162,11 @@ export class Dispatcher implements TeammateDispatcher {
    * With two bots addressed and one refusing, the other still answers and the
    * refusal is a notice rather than an error, because the message did work.
    */
-  async fromHuman(message: Message, botIds: Id[]): Promise<DispatchedRun[]> {
+  async fromHuman(
+    message: Message,
+    botIds: Id[],
+    opts: { startedBy?: string | null } = {},
+  ): Promise<DispatchedRun[]> {
     // A person speaking is consent for the conversation to continue, so the
     // thread's bot-turn window starts again. Without this, one busy exchange
     // would leave the channel rate-limited against the very person who was
@@ -178,6 +184,7 @@ export class Dispatcher implements TeammateDispatcher {
           botId,
           prompt: message.bodyMd,
           trigger: { messageId: message.id, depth: message.triggerDepth },
+          startedBy: opts.startedBy ?? null,
         });
         started.push({ botId, runId, messageId });
       } catch (err) {
@@ -225,6 +232,8 @@ export class Dispatcher implements TeammateDispatcher {
     toBotId: Id;
     unattended: boolean;
     handoffDepth: number;
+    /** The person whose task this is; the colleague's run is still theirs to approve. */
+    startedBy?: string | null;
     takeRunSlot: () => boolean;
   }): Promise<DispatchOutcome> {
     const { message, fromBotId, toBotId } = input;
@@ -323,6 +332,7 @@ export class Dispatcher implements TeammateDispatcher {
         // next bot a fresh MAX_HANDOFF_DEPTH allowance every other hop and the
         // handoff cap could never be reached.
         handoffDepth: input.handoffDepth,
+        startedBy: input.startedBy ?? null,
       });
       return { botId: toBotId, runId, messageId, reason: null, detail: null };
     } catch (err) {

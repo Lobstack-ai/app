@@ -30,13 +30,15 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
   const insert = db.prepare(
     `INSERT INTO approval (id, run_id, thread_id, bot_id, request_id, kind, intention, target,
                            detail, detail_json, state, initiator, decided_by,
+                           started_by, decided_by_name,
                            remember_rule, decided_at, created_at)
      VALUES (@id, @run_id, @thread_id, @bot_id, @request_id, @kind, @intention, @target,
              @detail, @detail_json, @state, @initiator, @decided_by,
+             @started_by, @decided_by_name,
              @remember_rule, @decided_at, @created_at)`,
   );
   const decideStmt = db.prepare(
-    `UPDATE approval SET state = ?, decided_by = ?, remember_rule = ?, decided_at = ?
+    `UPDATE approval SET state = ?, decided_by = ?, decided_by_name = ?, remember_rule = ?, decided_at = ?
       WHERE id = ? RETURNING *`,
   );
   const rulesStmt = db.prepare(
@@ -109,6 +111,8 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
         initiator: input.initiator,
         state: 'pending',
         decidedBy: null,
+        startedBy: input.startedBy ?? null,
+        decidedByName: null,
         rememberRule: null,
         decidedAt: null,
         createdAt: nowIso(),
@@ -116,10 +120,12 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
       insert.run(fromApproval(approval));
       return approval;
     },
-    decide(id, state, decidedBy, rememberRule) {
+    decide(id, state, decidedBy, rememberRule, decidedByName) {
       const current = require(id);
       const rule = rememberRule === undefined ? current.rememberRule : rememberRule;
-      const row = decideStmt.get(state, decidedBy, rule, nowIso(), id) as ApprovalRow | undefined;
+      const row = decideStmt.get(state, decidedBy, decidedByName ?? null, rule, nowIso(), id) as
+        | ApprovalRow
+        | undefined;
       if (!row) throw new Error(`approval not found: ${id}`);
       return toApproval(row);
     },

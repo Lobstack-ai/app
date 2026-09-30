@@ -767,7 +767,8 @@
  */
 
 /* Adding a connector gives it to nobody. This is the line that says so. */
-.conn__bots {
+.conn__bots,
+.conn__account {
   grid-column: 2 / -1;
   margin: 0;
   font-size: var(--t-sm);
@@ -1456,6 +1457,7 @@
   .conn__detail,
   .conn__tested,
   .conn__bots,
+  .conn__account,
   .conn__tools {
     grid-column: 1 / -1;
   }
@@ -2192,6 +2194,113 @@
 .facts dd.mono {
   font-family: var(--font-mono);
   font-size: var(--t-sm);
+}
+
+/*
+ * People with access (Settings › Where it runs). One row each, name first,
+ * on the same quiet ground as the facts list below it so the two read as one
+ * page. Tokens are shown once, in mono, and wrap rather than scroll.
+ */
+.people {
+  list-style: none;
+  margin: 0 0 var(--s-3);
+  padding: var(--s-2) var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-quiet);
+  font-size: var(--t-ui);
+}
+
+.people__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-4);
+  min-height: 36px;
+  padding: var(--s-2) 0;
+}
+
+.people__row + .people__row {
+  border-top: 1px solid var(--border);
+}
+
+.people__name {
+  min-width: 8rem;
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.people__you {
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+}
+
+.people__meta {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.people__remove {
+  margin-left: auto;
+}
+
+.people__row--confirming .confirm {
+  flex: 1;
+}
+
+.people__add {
+  margin-top: var(--s-3);
+}
+
+.people__check {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-1) 0 var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.people__token {
+  margin: var(--s-3) 0;
+  padding: var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+
+.people__token .hint--strong {
+  margin-top: 0;
+}
+
+/* The page's action row is spaced for the end of a section; inside the box and
+   under the list it only needs to sit below what it acts on. */
+.people__token .gate__actions {
+  margin: var(--s-3) 0 0;
+}
+
+.people + .gate__actions,
+.people + .hint + .gate__actions {
+  margin-top: var(--s-4);
+}
+
+.people__token-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-2) 0;
+}
+
+.people__token-value {
+  flex: 1;
+  min-width: 0;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-quiet);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 
 /* The window is too narrow for a side list: the parts become a row of pills. */

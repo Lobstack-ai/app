@@ -5,7 +5,7 @@ import { botsUsingConnector } from '../state/store.js';
 import { Plus, Refresh, Search, Spinner, Trash, Plug } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import { ConnectorTile } from '../components/ConnectorIcon.js';
-import { matchesQuery, readConnector, toolLabel } from '../lib/connector.js';
+import { matchesQuery, readConnector, toolLabel, whoseAccount } from '../lib/connector.js';
 import { SkeletonRows } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import './views.css';
@@ -30,6 +30,7 @@ import './views.css';
 function InstalledRow({ connector }: { connector: Connector }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  const shared = state.access?.shared === true;
   const [checking, setChecking] = useState(false);
   const [tools, setTools] = useState<string[] | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -131,6 +132,9 @@ function InstalledRow({ connector }: { connector: Connector }): JSX.Element {
           <>Used by {users.map((b) => b.name).join(', ')}.</>
         )}
       </p>
+
+      {/* On a server several people use, whose account this acts as. */}
+      {shared ? <p className="conn__account">{whoseAccount(connector)}</p> : null}
 
       {tools && tools.length > 0 ? (
         <span className="tool-list conn__tools">

@@ -582,6 +582,44 @@ origin. Three things change once it is off loopback:
 The UI works on a phone. An approval card with its diff and its three buttons is
 usable one-handed, which is the actual use case for a 6am decision.
 
+### Letting other people in
+
+Everyone who uses a shared server should have their own token. Then the app can
+say who started each run and who approved it.
+
+On the server, run:
+
+```bash
+lobstack-server token add maaz            # in Docker: docker compose exec harness lobstack-server token add maaz
+lobstack-server token list                # who has access, and when they last used it
+lobstack-server token revoke maaz         # their token stops working; open windows close
+```
+
+`token add` prints the token once. Send it to them privately. They open
+**Settings › Where it runs**, and paste the server's address and their token.
+An admin can do the same from that page: **People with access** has **Add a
+person** and **Remove**. Add `--admin` to let someone add and remove people too.
+Running the server from a clone? Use `pnpm lobstack-server token add maaz`.
+
+A few rules:
+
+- **Only the person who started a run can approve what it asks for.** Anyone
+  else, admins included, can deny it or stop the run. The server enforces
+  this, not only the app.
+- **The server's own token** (`HARNESS_TOKEN`, or the `token` file) keeps
+  working and is the owner's. Set `HARNESS_OWNER_NAME` so the trail says your
+  name instead of "Owner".
+- **Only a hash of each token is kept**, in `people.json` in the data folder.
+- **Wrong tokens are slowed down.** After five in a minute, that address has to
+  wait, and the wait doubles each time. Behind a reverse proxy, set
+  `HARNESS_TRUST_PROXY=true` so the real address is used — only if the proxy is
+  the only way in.
+- **Connectors act as whoever connected them.** On a shared server the
+  Connectors page says whose account each one uses.
+
+With no one added, nothing changes: the app looks exactly as it does on your
+own computer.
+
 ---
 
 ## How it is put together

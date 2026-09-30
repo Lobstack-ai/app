@@ -27,6 +27,7 @@ import {
 import { RuntimeHost } from './runtimeHost.js';
 import { WorkspaceRegistry } from './workspaces/registry.js';
 import { WorkspaceManager } from './workspaces/manager.js';
+import { PeopleStore } from './people.js';
 
 /**
  * Reported on the daemon's HTTP surface.
@@ -319,8 +320,16 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     httpsRedirectUri: handBackOrigin ? `${handBackOrigin}${MCP_CALLBACK_PATH}` : null,
   });
 
+  /*
+   * People with their own tokens, for a server several people use. The file
+   * lives beside the owner's `token` and is read on every sign-in, so the
+   * `lobstack-server token` command can add or revoke while this runs.
+   */
+  const people = new PeopleStore(config.dataDir, { ownerName: config.ownerName });
+
   const deps: RpcDeps = {
     mcpSignIn,
+    people,
     get store() {
       return workspaces.active().store;
     },
@@ -439,6 +448,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     httpServer: http,
     // Off loopback, an origin is no longer evidence of anything.
     requireToken: config.remote,
+    people,
+    ownerName: config.ownerName,
+    trustProxy: config.trustProxy,
   });
 
   await new Promise<void>((resolveListen, rejectListen) => {
@@ -587,6 +599,10 @@ function printBanner(
       `      ${config.publicUrl ?? `http://${config.host}:${config.port}`}/?token=${config.token}`,
       ``,
       `  Treat that URL like a password. Anyone holding it can act as your bots.`,
+      ``,
+      `  To let someone else in with their own token, run:`,
+      ``,
+      `      lobstack-server token add <name>`,
     );
   } else {
     lines.push(`  token       ${config.dataDir}/token (owner-only)`);

@@ -1699,15 +1699,111 @@ describe('migration v24 -- the default workspace follows the app to "Lobstack"',
 
   it('renames the default the app seeded, "Lob Bot", to "Lobstack"', () => {
     const db = atV23(join(dir, 'default.sqlite'), ['Lob Bot']);
-    expect(migrate(db)).toEqual([24]);
+    expect(migrate(db, MIGRATIONS.filter((m) => m.version <= 24))).toEqual([24]);
     expect(names(db)).toEqual(['Lobstack']);
     db.close();
   });
 
   it('leaves every other name alone, near-misses included', () => {
     const db = atV23(join(dir, 'custom.sqlite'), ['Marketing', 'lob bot', 'Lob Bot 2', ' Lob Bot', 'Workspace']);
-    expect(migrate(db)).toEqual([24]);
+    expect(migrate(db, MIGRATIONS.filter((m) => m.version <= 24))).toEqual([24]);
     expect(names(db)).toEqual(['Marketing', 'lob bot', 'Lob Bot 2', ' Lob Bot', 'Workspace']);
     db.close();
+  });
+});
+
+describe('migration v25 -- who started a run, who decided, who connected', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-store-v25-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('adds the columns to a database at 24, and older rows read as nobody recorded', () => {
+    const file = join(dir, 'v24.sqlite');
+    const db = new Database(file);
+    applyPragmas(db);
+    migrate(db, MIGRATIONS.filter((m) => m.version <= 24));
+    db.close();
+
+    // Opening the store carries it from 24 to 25. Rows written without a name
+    // -- which is every row a single-user install writes -- read as null.
+    const before = openStore({ file, workspaceName: 'Test' });
+    const bot = makeBot(before);
+    const { run } = startRun(before, bot.id);
+    const approval = before.approvals.create({
+      runId: run.id,
+      threadId: run.threadId,
+      botId: bot.id,
+      requestId: 'r1',
+      kind: 'write',
+      intention: 'Write notes.md',
+      target: 'notes.md',
+      detail: '',
+      detailJson: null,
+      initiator: 'person',
+    });
+    const connector = before.connectors.create({ kind: 'github', label: 'GitHub', transport: 'stdio', config: {} });
+    expect(before.runs.require(run.id).startedBy).toBeNull();
+    expect(before.approvals.require(approval.id).startedBy).toBeNull();
+    expect(before.approvals.require(approval.id).decidedByName).toBeNull();
+    expect(before.connectors.require(connector.id).addedBy).toBeNull();
+    before.close();
+
+    const cols = (table: string) =>
+      (new Database(file).prepare(`SELECT name FROM pragma_table_info('${table}')`).all() as Array<{ name: string }>).map(
+        (c) => c.name,
+      );
+    expect(cols('run')).toContain('started_by');
+    expect(cols('approval')).toEqual(expect.arrayContaining(['started_by', 'decided_by_name']));
+    expect(cols('connector')).toContain('added_by');
+  });
+
+  it('round-trips the names through the store', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const channel = store.channels.dmFor(bot.id, bot.name);
+    const thread = store.threads.create({ channelId: channel.id, botId: bot.id, title: 't' });
+    const reply = store.messages.create({ threadId: thread.id, authorKind: 'bot', authorId: bot.id, bodyMd: '' });
+    const run = store.runs.create({
+      messageId: reply.id,
+      threadId: thread.id,
+      botId: bot.id,
+      prompt: 'p',
+      initiator: 'person',
+      startedBy: 'Maaz',
+    });
+    expect(store.runs.require(run.id).startedBy).toBe('Maaz');
+
+    const approval = store.approvals.create({
+      runId: run.id,
+      threadId: thread.id,
+      botId: bot.id,
+      requestId: 'r2',
+      kind: 'write',
+      intention: 'Write notes.md',
+      target: 'notes.md',
+      detail: '',
+      detailJson: null,
+      initiator: 'person',
+      startedBy: 'Maaz',
+    });
+    expect(approval.startedBy).toBe('Maaz');
+    const decided = store.approvals.decide(approval.id, 'granted', 'person', null, 'Maaz');
+    expect(decided.decidedByName).toBe('Maaz');
+    expect(store.approvals.require(approval.id).decidedByName).toBe('Maaz');
+    // The policy deciding records no name.
+    const policy = store.approvals.create({ ...approval, requestId: 'r3' });
+    expect(store.approvals.decide(policy.id, 'denied', 'policy').decidedByName).toBeNull();
+
+    const connector = store.connectors.create({
+      kind: 'github',
+      label: 'GitHub',
+      transport: 'stdio',
+      config: {},
+      addedBy: 'Ana',
+    });
+    expect(store.connectors.require(connector.id).addedBy).toBe('Ana');
+    // A label change leaves who connected it alone; a new sign-in replaces it.
+    expect(store.connectors.update(connector.id, { label: 'GH' }).addedBy).toBe('Ana');
+    expect(store.connectors.update(connector.id, { addedBy: 'Maaz' }).addedBy).toBe('Maaz');
+    store.close();
   });
 });

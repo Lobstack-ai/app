@@ -134,6 +134,16 @@
   margin-top: var(--s-5);
 }
 
+.apr__notice {
+  margin: var(--s-4) 0 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.apr__notice + .apr__actions {
+  margin-top: var(--s-3);
+}
+
 .apr__actions-gap {
   flex: 1;
   min-width: var(--s-4);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { wasWatched, type Approval, type Bot } from '@harness/core';
+import { approveRefusal, wasWatched, type Approval, type Bot } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
@@ -125,7 +125,11 @@ function Resolved({ decided }: { decided: Approval[] }): JSX.Element | null {
               const bot = botById(state, a.botId);
               return (
                 <li key={a.id} className="decided__row">
-                  <span className={`decided__verb decided__verb--${a.state}`}>{VERB[a.state]}</span>
+                  <span className={`decided__verb decided__verb--${a.state}`}>
+                    {VERB[a.state]}
+                    {/* "Approved by Maaz", on a server several people use. */}
+                    {state.access?.shared && a.decidedByName ? ` by ${a.decidedByName}` : ''}
+                  </span>
                   <span className="decided__what" title={a.intention}>
                     {a.intention}
                   </span>
@@ -232,12 +236,20 @@ export function ApprovalInbox(): JSX.Element {
   const approve = useCallback(
     async (approval: Approval) => {
       if (busy) return;
+      // On a shared server, somebody else's card is theirs to approve. Say so
+      // here rather than sending a request the daemon will refuse.
+      const access = state.access;
+      const refusal = access?.shared ? approveRefusal(approval.startedBy ?? null, access.you) : null;
+      if (refusal) {
+        actions.store.toast('info', refusal);
+        return;
+      }
       setBusy(true);
       const ok = await actions.decide(approval.id, 'approve_once');
       setBusy(false);
       if (ok) actions.store.toast('info', `Approved: ${approval.intention}`);
     },
-    [actions, busy],
+    [actions, busy, state.access],
   );
 
   /*
