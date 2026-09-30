@@ -22,7 +22,6 @@ import {
   normaliseGatewayBaseUrl,
   readCredential,
   readProviderSettings,
-  DEFAULT_LOBSTACK_BASE_URL,
   resolveProvider,
   webSearchAccess,
   LEGACY_DEFAULT_ENGINE,

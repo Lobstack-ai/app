@@ -205,6 +205,7 @@ export interface AppState {
    * out; the daemon keeps it and says when it changes.
    */
   phone: PhoneRelayView | null;
+  /**
    * Whether the workspace on screen is shared with a Lobstack team, and what
    * is waiting on the person: suggestions, conflicts, edits not yet sent.
    * From `share.status` and the `share.updated` event; never fetched from the
