@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Artifact, Attachment, Bot, DispatchRefusal, Id, Message } from '@harness/core';
-import { useActions, useAppState, useArtifacts, useAttachments, useMessage } from '../state/app.js';
+import { useActions, useAppState, useArtifacts, useAttachments, useFileResolver, useMessage } from '../state/app.js';
 import { firstHeading, parseMarkdown } from '@harness/core';
 import { botById } from '../state/store.js';
 import { formatBytes, formatClock } from '../lib/format.js';
@@ -9,6 +9,9 @@ import { attachmentHref, downloadArtifact, loadAttachmentUrl, printDocument, sav
 import { Page, Paperclip } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 import { ArtifactViewer, type ViewerTarget } from './ArtifactViewer.js';
+import { InlinePreview, inlineKind, isInteractive } from './preview/InlinePreview.js';
+import { enhance, needsEnhance } from '../lib/preview/enhance.js';
+import { useHighlighterVersion } from '../lib/preview/highlight.js';
 
 /**
  * One turn in the thread.
@@ -26,7 +29,34 @@ import { ArtifactViewer, type ViewerTarget } from './ArtifactViewer.js';
 export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   const state = useAppState();
   const message = useMessage(id);
-  const html = useMemo(() => renderMarkdown(message?.bodyMd ?? ''), [message?.bodyMd]);
+  const resolveImage = useFileResolver();
+  const body = message?.bodyMd ?? '';
+  /* The full highlighter loads the first time a reply has code in it. */
+  const hv = useHighlighterVersion(body.includes('```'));
+  const html = useMemo(
+    () => renderMarkdown(body, { resolveImage }),
+    // `hv` is the highlighter arriving.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [body, resolveImage, hv],
+  );
+  const prose = useRef<HTMLDivElement>(null);
+  /*
+   * Maths, diagrams and pictures are drawn after the HTML is in place. A
+   * streaming reply re-renders on every token, so this waits for a pause --
+   * a Mermaid diagram redrawn forty times while it is being typed is forty
+   * layouts nobody sees.
+   */
+  useEffect(() => {
+    if (!needsEnhance(html)) return undefined;
+    let drawn: ReturnType<typeof enhance> | null = null;
+    const timer = window.setTimeout(() => {
+      drawn = enhance(prose.current);
+    }, 220);
+    return () => {
+      window.clearTimeout(timer);
+      drawn?.cleanup();
+    };
+  }, [html]);
 
   if (!message) return null;
 
@@ -81,7 +111,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
       {hasAttachments ? <AttachmentStrip attachments={attachments} onView={setViewing} /> : null}
       <div className="msg__body">
         {message.bodyMd ? (
-          <div className="prose" dangerouslySetInnerHTML={{ __html: html }} />
+          <div className="prose" ref={prose} dangerouslySetInnerHTML={{ __html: html }} />
         ) : hasAttachments ? null : (
           <p className="msg__thinking">
             <span className="dots">
@@ -332,35 +362,64 @@ function ArtifactStrip({
   artifacts: Artifact[];
   onView: (t: ViewerTarget) => void;
 }): JSX.Element {
+  const view = (a: Artifact): void =>
+    onView({
+      sha256: a.sha256,
+      name: a.name,
+      mediaType: a.mediaType,
+      bytes: a.bytes,
+      ...(a.title ? { title: a.title } : {}),
+    });
+  /*
+   * Files worth a glance get a card -- the preview on top, the same chip
+   * underneath -- and the rest stay chips. Cards first, so a row of chips is
+   * never broken up by a tall picture in the middle of it.
+   */
+  const cards = artifacts.filter((a) => inlineKind(a));
+  const chips = artifacts.filter((a) => !inlineKind(a));
   return (
     <div className="msg__artifacts">
-      {artifacts.map((a) => (
-        <button
-          key={a.id}
-          type="button"
-          className="msg-art"
-          title={a.title || `Open ${a.name}`}
-          onClick={() =>
-            onView({
-              sha256: a.sha256,
-              name: a.name,
-              mediaType: a.mediaType,
-              bytes: a.bytes,
-              ...(a.title ? { title: a.title } : {}),
-            })
-          }
-        >
-          <span className="msg-art__glyph" aria-hidden="true">
-            <Page size={15} />
-          </span>
-          <span className="msg-art__text">
-            <span className="msg-art__name">{a.name}</span>
-            {a.title ? <span className="msg-art__title">{a.title}</span> : null}
-          </span>
-          <span className="msg-art__size">{formatBytes(a.bytes)}</span>
-        </button>
+      {cards.map((a) => {
+        const kind = inlineKind(a)!;
+        return (
+          <div key={a.id} className={`msg-artcard msg-artcard--${kind}`}>
+            {isInteractive(kind) ? (
+              <div className="msg-artcard__view">
+                <InlinePreview artifact={a} kind={kind} />
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="msg-artcard__view"
+                onClick={() => view(a)}
+                aria-label={`Open ${a.name}`}
+              >
+                <InlinePreview artifact={a} kind={kind} />
+              </button>
+            )}
+            <ArtifactChip artifact={a} onClick={() => view(a)} />
+          </div>
+        );
+      })}
+      {chips.map((a) => (
+        <ArtifactChip key={a.id} artifact={a} onClick={() => view(a)} />
       ))}
     </div>
+  );
+}
+
+function ArtifactChip({ artifact: a, onClick }: { artifact: Artifact; onClick: () => void }): JSX.Element {
+  return (
+    <button type="button" className="msg-art" title={a.title || `Open ${a.name}`} onClick={onClick}>
+      <span className="msg-art__glyph" aria-hidden="true">
+        <Page size={15} />
+      </span>
+      <span className="msg-art__text">
+        <span className="msg-art__name">{a.name}</span>
+        {a.title ? <span className="msg-art__title">{a.title}</span> : null}
+      </span>
+      <span className="msg-art__size">{formatBytes(a.bytes)}</span>
+    </button>
   );
 }
 

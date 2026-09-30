@@ -434,6 +434,50 @@ export function createHttpServer(opts: HttpServerOptions): Server {  const uiRoo
     }
 
     /*
+     * An HTML attachment as a page whose scripts may run -- ONLY in a sandbox.
+     *
+     * The viewer shows HTML in a `srcdoc` frame with scripts off. When the
+     * person presses "Run scripts in this page", a srcdoc frame is no use:
+     * it inherits the desktop window's CSP, which (rightly) forbids inline
+     * script. So the frame loads this instead.
+     *
+     * `Content-Security-Policy: sandbox allow-scripts` with no
+     * `allow-same-origin` makes the response an opaque origin wherever it is
+     * loaded -- in the viewer's frame, or typed into a browser's address bar
+     * -- so it can never read this daemon's origin, its storage or the app's.
+     * `connect-src 'none'` and no other network source mean the page cannot
+     * phone anywhere, `form-action 'none'` that it cannot post anywhere, and
+     * `frame-ancestors` that only the app may frame it. The route is still
+     * content-addressed and read-only, exactly like the one above.
+     */
+    const page = /^\/attachments\/([0-9a-f]{64})\/page$/.exec(url.pathname);
+    if (page) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        json(res, 405, { error: 'Method not allowed.' });
+        return;
+      }
+      const data = opts.readAttachment?.(page[1]!) ?? null;
+      if (!data) {
+        json(res, 404, { error: 'No such attachment.' });
+        return;
+      }
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'content-length': String(data.byteLength),
+        'content-security-policy': SANDBOXED_PAGE_CSP,
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
+        'cache-control': 'no-store',
+      });
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      res.end(data);
+      return;
+    }
+
+    /*
      * Speech-model files, addressed by their own path.
      *
      * Before the `uiRoot` check for the same reason attachments are: this is
@@ -495,6 +539,24 @@ export function createHttpServer(opts: HttpServerOptions): Server {  const uiRoo
     serveStatic(uiRoot, url.pathname, req, res);
   });
 }
+
+/**
+ * The policy an HTML attachment runs under when its scripts are allowed.
+ * Exported for the test that holds it to `sandbox` without same-origin.
+ */
+export const SANDBOXED_PAGE_CSP = [
+  'sandbox allow-scripts',
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline' data:",
+  'img-src data: blob:',
+  'font-src data:',
+  'media-src data: blob:',
+  "connect-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'self' tauri: http://tauri.localhost https://tauri.localhost http://localhost:* http://127.0.0.1:*",
+].join('; ');
 
 function serveStatic(
   root: string,

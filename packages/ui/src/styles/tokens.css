@@ -277,6 +277,34 @@
      works on every ground in both themes. Two stylesheets used this name for
      months without it being defined, so their hovers painted nothing. */
   --surface-wash: color-mix(in srgb, var(--text) 4%, transparent);
+
+  /* --- syntax colouring ---------------------------------------------
+     Code blocks, source files and the JSON tree. Every value names a token
+     above, so both themes follow without a second list: the bot hues are
+     re-tuned for light, and the diff pair and the warn amber already are.
+     Muted by design -- code sits inside prose, and a rainbow would outshout
+     the sentence it illustrates. Keywords are ink, not a hue.            */
+  --syn-keyword: var(--accent-key);
+  --syn-string: var(--diff-add-ink);
+  --syn-number: var(--warn);
+  --syn-comment: var(--text-faint);
+  --syn-title: var(--bot-10);
+  --syn-type: var(--bot-6);
+  --syn-attr: var(--bot-5);
+  --syn-builtin: var(--bot-2);
+  --syn-variable: var(--bot-9);
+  --syn-regexp: var(--bot-7);
+  --syn-meta: var(--text-muted);
+  --syn-punct: var(--text-muted);
+  --syn-added: var(--diff-add-ink);
+  --syn-added-bg: var(--diff-add);
+  --syn-removed: var(--diff-del-ink);
+  --syn-removed-bg: var(--diff-del);
+
+  /* A page from a file -- a slide, a PDF page, a web page in its frame --
+     is paper in both themes, the way it will be when it is printed or sent. */
+  --page: var(--paper);
+  --page-ink: #1f2328;
 }
 
 /* A big window gets a wider page and a slightly longer line, not a narrow

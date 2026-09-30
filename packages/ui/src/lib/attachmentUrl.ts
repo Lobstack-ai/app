@@ -1,6 +1,10 @@
 import { logoProblem } from '@harness/core';
 import { resolveDaemonHttpUrl } from '../client/connection.js';
 import { waitForBridge } from './platform.js';
+import { blobTypeFor, previewKindFor } from './preview/formats.js';
+import { sniffImage } from './preview/escape.js';
+
+export { previewKindFor };
 
 /**
  * Getting attachment content onto the screen.
@@ -45,7 +49,7 @@ function safeImageType(mediaType: string): string {
    * because a rule enforced in one direction only is a rule that a future
    * import path forgets.
    */
-  const allowed = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'];
+  const allowed = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/bmp'];
   return allowed.includes(type) ? type : 'application/octet-stream';
 }
 
@@ -61,10 +65,74 @@ export function attachmentHref(sha256: string): string {
  * never revoked holds the whole file in memory for the life of the document.
  */
 export async function loadAttachmentUrl(sha256: string, mediaType: string): Promise<string> {
-  const res = await fetch(attachmentHref(sha256));
-  if (!res.ok) throw new Error(`Attachment ${sha256} came back ${res.status}.`);
-  const bytes = await res.arrayBuffer();
-  return URL.createObjectURL(new Blob([bytes], { type: safeImageType(mediaType) }));
+  const bytes = await attachmentBytes(sha256);
+  /* No usable type on the row (a picture a model referred to by hash): the
+     bytes' own magic number may name a raster type, and nothing else. */
+  const type = safeImageType(mediaType) !== 'application/octet-stream' ? safeImageType(mediaType) : (sniffImage(bytes) ?? 'application/octet-stream');
+  return URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
+}
+
+/**
+ * An object URL for audio, video or a raster image, typed from the format
+ * table (`blobTypeFor`) -- never a document type. Caller revokes.
+ */
+export async function loadMediaUrl(sha256: string, mediaType: string, name: string): Promise<string> {
+  const bytes = await attachmentBytes(sha256);
+  return URL.createObjectURL(new Blob([bytes as BlobPart], { type: blobTypeFor(mediaType, name) }));
+}
+
+/*
+ * One fetch per file per window, shared by the thread's inline preview and
+ * the viewer that opens from it. Content-addressed, so a cached answer can
+ * never be stale. Bounded by count and by size so a thread full of videos
+ * does not keep them all in memory.
+ */
+const BYTES = new Map<string, Promise<Uint8Array>>();
+const SIZES = new Map<string, number>();
+const CACHE_ENTRIES = 24;
+const CACHE_BYTES = 160 * 1024 * 1024;
+
+export function attachmentBytes(sha256: string): Promise<Uint8Array> {
+  const hit = BYTES.get(sha256);
+  if (hit) {
+    BYTES.delete(sha256);
+    BYTES.set(sha256, hit);
+    return hit;
+  }
+  const p = fetch(attachmentHref(sha256))
+    .then(async (res) => {
+      if (!res.ok) throw new Error(`That file came back ${res.status}.`);
+      const data = new Uint8Array(await res.arrayBuffer());
+      SIZES.set(sha256, data.byteLength);
+      trim();
+      return data;
+    })
+    .catch((err: unknown) => {
+      BYTES.delete(sha256);
+      throw err;
+    });
+  BYTES.set(sha256, p);
+  return p;
+}
+
+function trim(): void {
+  let total = [...SIZES.values()].reduce((a, b) => a + b, 0);
+  for (const key of BYTES.keys()) {
+    if (BYTES.size <= CACHE_ENTRIES && total <= CACHE_BYTES) break;
+    BYTES.delete(key);
+    total -= SIZES.get(key) ?? 0;
+    SIZES.delete(key);
+  }
+}
+
+/**
+ * The daemon's sandboxed page route, for an HTML file whose scripts the
+ * person chose to run. Served with `Content-Security-Policy: sandbox
+ * allow-scripts` and no network, so the page is an opaque origin even if
+ * somebody opens the address directly. See components/preview/HtmlFrame.tsx.
+ */
+export function attachmentPageHref(sha256: string): string {
+  return `${attachmentHref(sha256)}/page`;
 }
 
 /**
@@ -115,24 +183,18 @@ export async function downloadArtifact(sha256: string, name: string): Promise<vo
  * them. Separated out because every action below needs the same bytes and a
  * 40MB video should be pulled once per click, not once per button.
  */
-async function bytesOf(sha256: string): Promise<Uint8Array> {
-  const res = await fetch(attachmentHref(sha256));
-  if (!res.ok) throw new Error(`That file came back ${res.status}.`);
-  return new Uint8Array(await res.arrayBuffer());
+function bytesOf(sha256: string): Promise<Uint8Array> {
+  return attachmentBytes(sha256);
 }
 
 /**
  * Show the file, using whatever the person already opens that type with.
  *
- * WHY NOT IN THE APP. The window is a webview under `default-src 'self'` with
- * no `object-src` or `frame-src`, so a PDF in an `<embed>` is refused outright
- * — and the app is not a PDF viewer, a video player or a spreadsheet. Handing
- * the file to the operating system is one click, works for every format, and
- * is what every other desktop app does with "Open".
- *
- * Images and text do NOT come through here: they render in the app, because
- * they can, and bouncing out to Preview to look at a screenshot would be
- * worse than useless.
+ * The viewer draws most things itself now -- PDFs, spreadsheets, decks,
+ * notebooks, pages, media (see lib/preview/formats.ts) -- but "Open" still
+ * means the application the person chose for that kind of file, which is
+ * where they edit it. Handing the file to the operating system is one click,
+ * works for every format, and is what every other desktop app does.
  *
  * In a browser tab there is no operating system to hand it to, so this falls
  * back to a download — which is the one place `<a download>` genuinely works.
@@ -164,25 +226,14 @@ export async function saveArtifactAs(sha256: string, name: string): Promise<bool
   return (await invoke('save_artifact', { name, data: Array.from(data) })) === true;
 }
 
-/** Text we are willing to decode and show in the app. */
-export function previewKindFor(mediaType: string): 'image' | 'text' | null {
-  const type = mediaType.split(';')[0]!.trim().toLowerCase();
-  if (safeImageType(type) !== 'application/octet-stream') return 'image';
-  /*
-   * Rendered as TEXT, in a <pre> — never as markup. `text/html` and
-   * `image/svg+xml` are documents that this origin would execute, which is the
-   * whole reason the server refuses to name a type at all. Showing their
-   * source is safe; rendering them is not.
-   */
-  if (type.startsWith('text/')) return 'text';
-  return ['application/json', 'application/xml', 'application/x-ndjson'].includes(type)
-    ? 'text'
-    : null;
-}
-
 /** An artifact's content as text, for the preview panel. */
 export async function artifactText(sha256: string, limit = 400_000): Promise<string> {
   const data = await bytesOf(sha256);
+  return decodeText(data, limit);
+}
+
+/** Bytes as UTF-8 text, clipped to `limit` with a note saying so. */
+export function decodeText(data: Uint8Array, limit = 400_000): string {
   const clipped = data.length > limit ? data.slice(0, limit) : data;
   const text = new TextDecoder('utf-8', { fatal: false }).decode(clipped);
   return data.length > limit
@@ -266,6 +317,16 @@ export async function printDocument(html: string, title: string, logo?: string |
     root.prepend(img);
   }
   document.body.appendChild(root);
+  /* Maths, diagrams and pictures are drawn after render (enhance.ts); a
+     printed page must have them drawn before the dialog reads it. Bounded, so
+     a diagram that never finishes cannot hold the dialog hostage. */
+  try {
+    const { enhance } = await import('./preview/enhance.js');
+    const drawn = enhance(root);
+    await Promise.race([drawn.done, new Promise((r) => setTimeout(r, 6000))]);
+  } catch {
+    /* Printed as it stands: the source of anything undrawn is still there. */
+  }
   document.documentElement.classList.add('is-printing');
   const previousTitle = document.title;
   // The title is the default file name in every "Save as PDF" dialog.

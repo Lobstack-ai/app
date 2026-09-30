@@ -9,12 +9,52 @@
  *
  * Supported, and nothing else: paragraphs, headings, bold, italic, strikethrough,
  * inline code, fenced code blocks (with a language label, a copy button and
- * light syntax colouring), block quotes, thematic breaks, tables, unordered and
- * ordered lists, links.
+ * syntax colouring), block quotes and callouts, thematic breaks, tables,
+ * unordered and ordered lists, links, footnotes, charts, maths and Mermaid
+ * diagrams, and pictures that are files in this thread.
+ *
+ * MATHS, DIAGRAMS AND PICTURES ARE PLACEHOLDERS HERE. KaTeX and Mermaid are
+ * large and load on demand, and a picture's bytes come from the daemon, so this
+ * function stays synchronous and emits inert elements whose *text content*
+ * is the escaped source -- `<span class="md-math">a &lt; b</span>`. After the
+ * HTML is on the page, `enhance.ts` reads each one's `textContent` (which the
+ * browser has decoded back to the source) and draws it. Nothing is ever read
+ * back out of an attribute a model wrote, and a window that never loads the
+ * chunks still shows the source, escaped, which is the right fallback.
  */
 
 import '../components/chart.css';
 import { chartSvg, parseMarkdown, safeHref as safeTarget, type MdAlign, type MdBlock } from '@harness/core';
+import { highlightToHtml } from './preview/highlight.js';
+
+/** A file in this thread that a Markdown picture points at. */
+export interface ImageRef {
+  sha256: string;
+  mediaType: string;
+}
+
+export interface RenderOptions {
+  /**
+   * Resolve a picture's address to a file in this thread -- by name, or by
+   * `attachment:<sha256>`. Anything it does not resolve stays a link.
+   */
+  resolveImage?: (src: string) => ImageRef | null;
+}
+
+/* Per-render state: footnote numbers and the image resolver. A render is
+   synchronous, so a module-level slot set and cleared around it is safe. */
+let footnotes: Map<string, number> | null = null;
+let resolveImage: RenderOptions['resolveImage'] | null = null;
+
+const SHA = /^(?:attachment:|\/attachments\/)?([0-9a-f]{64})$/;
+
+function imageTag(src: string, escapedAlt: string): string | null {
+  const direct = SHA.exec(src.trim());
+  const ref = resolveImage?.(src.trim()) ?? (direct ? { sha256: direct[1]!, mediaType: '' } : null);
+  if (!ref || !/^[0-9a-f]{64}$/.test(ref.sha256)) return null;
+  const type = ref.mediaType.replace(/[^a-z0-9.+/-]/gi, '');
+  return `<img class="md-img" data-att="${ref.sha256}" data-type="${type}" alt="${escapedAlt}">`;
+}
 
 const SAFE_SCHEME = /^(https?:|mailto:|#|\/)/i;
 
@@ -46,10 +86,35 @@ function safeHref(escapedUrl: string): string | null {
  */
 export function renderInline(escaped: string): string {
   const spans: string[] = [];
-  let out = escaped.replace(/`([^`]+)`/g, (_m, code: string) => {
-    spans.push(`<code>${code}</code>`);
+  const hold = (html: string): string => {
+    spans.push(html);
     return `${MARK}${spans.length - 1}${MARK}`;
+  };
+  let out = escaped.replace(/`([^`]+)`/g, (_m, code: string) => hold(`<code>${code}</code>`));
+
+  /*
+   * Inline maths, `$x^2$`, by Pandoc's rule so prices survive: the opening `$`
+   * is followed by a non-space, the closing one preceded by a non-space and
+   * not followed by a digit. "$5 and $10" is two prices, not an equation.
+   * Held like a code span so emphasis rules never see its underscores.
+   */
+  out = out.replace(/(^|[^\\$])\$(?=\S)([^$\n]*?\S)\$(?!\d)/g, (_m, pre: string, tex: string) =>
+    `${pre}${hold(`<span class="md-math">${tex}</span>`)}`,
+  );
+
+  /* A picture inside a sentence: drawn when it is a file in this thread. */
+  out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, alt: string, url: string) => {
+    const tag = imageTag(decodeEscaped(url), alt);
+    return tag ? hold(tag) : m.slice(1);
   });
+
+  /* Footnote references, numbered by their definitions. */
+  if (footnotes?.size) {
+    out = out.replace(/\[\^([^\]\s]+)\]/g, (m, id: string) => {
+      const n = footnotes?.get(id);
+      return n ? hold(`<sup class="fn-ref">${n}</sup>`) : m;
+    });
+  }
 
   out = out.replace(/\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, text: string, url: string) => {
     const href = safeHref(url);
@@ -65,6 +130,16 @@ export function renderInline(escaped: string): string {
 
   const re = new RegExp(`${MARK}(\\d+)${MARK}`, 'g');
   return out.replace(re, (_m, i: string) => spans[Number(i)] ?? '');
+}
+
+/** The escaped form of a URL back to what was written, for matching only. */
+function decodeEscaped(s: string): string {
+  return s
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
 }
 
 /**
@@ -242,17 +317,39 @@ function renderBlocks(blocks: MdBlock[]): string {
       case 'heading':
         out += `<h${b.level}>${inline(b.text)}</h${b.level}>`;
         break;
-      case 'paragraph':
+      case 'paragraph': {
+        const joined = b.lines.join('\n').trim();
+        if (/^\$\$[\s\S]+\$\$$/.test(joined) && joined.length > 4) {
+          out += `<div class="md-math md-math--display">${escapeHtml(joined.slice(2, -2).trim())}</div>`;
+          break;
+        }
+        if (footnotes?.size && FOOTNOTE_DEF.test(b.lines[0] ?? '')) break;
         out += `<p>${inline(paragraphText(b.lines, b.breaks))}</p>`;
         break;
+      }
       case 'hr':
         out += '<hr>';
         break;
       case 'code': {
-        const safeLang = b.lang.replace(/[^a-zA-Z0-9_-]/g, '');
+        const safeLang = b.lang.trim().split(/\s+/)[0]!.replace(/[^a-zA-Z0-9_+#-]/g, '').replace(/[+#]/g, (c) => (c === '+' ? 'p' : 's'));
+        const key = safeLang.toLowerCase();
+        if (key === 'mermaid') {
+          /* Drawn by enhance.ts; until then (or without it) the source shows. */
+          out +=
+            `<div class="md-diagram"><div class="code-block"><div class="code-block__bar">` +
+            `<span class="code-block__lang">mermaid</span>` +
+            `<button type="button" class="code-block__copy" data-copy>Copy</button>` +
+            `</div><pre class="md-mermaid"><code>${escapeHtml(b.text)}</code></pre></div></div>`;
+          break;
+        }
+        if (key === 'math') {
+          out += `<div class="md-math md-math--display">${escapeHtml(b.text)}</div>`;
+          break;
+        }
         const cls = safeLang ? ` class="lang-${safeLang}"` : '';
         const escaped = escapeHtml(b.text);
-        const code = safeLang ? highlightCode(escaped, safeLang) : escaped;
+        /* The full grammar once it has loaded; the small keyword pass until then. */
+        const code = (safeLang ? highlightToHtml(b.text, LANG_FULL[key] ?? key) : null) ?? (safeLang ? highlightCode(escaped, safeLang) : escaped);
         /*
          * The bar names the language and offers one button: copy. `data-copy`
          * is read by one delegated listener in Thread.tsx, which takes the
@@ -266,12 +363,20 @@ function renderBlocks(blocks: MdBlock[]): string {
           `</div><pre${cls}><code>${code}</code></pre></div>`;
         break;
       }
-      case 'quote':
+      case 'quote': {
+        const callout = calloutOf(b.blocks);
+        if (callout) {
+          out +=
+            `<div class="callout callout--${callout.kind}" role="note">` +
+            `<p class="callout__title">${inline(callout.title)}</p>${renderBlocks(callout.rest)}</div>`;
+          break;
+        }
         out +=
           b.blocks.length === 1 && b.blocks[0]!.type === 'paragraph'
             ? `<blockquote>${renderContent(b.blocks)}</blockquote>`
             : `<blockquote>${renderBlocks(b.blocks)}</blockquote>`;
         break;
+      }
       case 'table': {
         const width = Math.max(b.head.length, ...b.rows.map((r) => r.length));
         out += '<table><thead><tr>';
@@ -315,6 +420,13 @@ function renderBlocks(blocks: MdBlock[]): string {
          * that can make the window fetch a URL can make it report on the
          * reader. The alt text and the address are both kept.
          */
+        const tag = imageTag(b.src, escapeHtml(b.alt));
+        if (tag) {
+          out += b.alt
+            ? `<figure class="md-figure">${tag}<figcaption>${inline(b.alt)}</figcaption></figure>`
+            : `<figure class="md-figure">${tag}</figure>`;
+          break;
+        }
         const href = safeTarget(b.src);
         const label = inline(b.alt || 'Image');
         out += href
@@ -327,7 +439,88 @@ function renderBlocks(blocks: MdBlock[]): string {
   return out;
 }
 
+/* ------------------------------------------------------------------ */
+/* callouts and footnotes                                              */
+/* ------------------------------------------------------------------ */
+
+const CALLOUT = /^\[!(note|tip|important|warning|caution)\][ \t]*(.*)$/i;
+const CALLOUT_TITLE: Record<string, string> = {
+  note: 'Note',
+  tip: 'Tip',
+  important: 'Important',
+  warning: 'Warning',
+  caution: 'Caution',
+};
+
+/** `> [!NOTE]` -- GitHub's callout syntax -- or null for an ordinary quote. */
+function calloutOf(blocks: MdBlock[]): { kind: string; title: string; rest: MdBlock[] } | null {
+  const [head, ...tail] = blocks;
+  if (head?.type !== 'paragraph') return null;
+  const m = CALLOUT.exec(head.lines[0] ?? '');
+  if (!m) return null;
+  const kind = m[1]!.toLowerCase();
+  const lines = head.lines.slice(1);
+  const rest: MdBlock[] = lines.length
+    ? [{ type: 'paragraph', lines, breaks: head.breaks.slice(1) }, ...tail]
+    : tail;
+  return { kind, title: m[2]?.trim() || CALLOUT_TITLE[kind]!, rest };
+}
+
+const FOOTNOTE_DEF = /^\[\^([^\]\s]+)\]:\s*/;
+
+/** Top-level `[^id]: text` paragraphs, in order. */
+function footnoteDefs(blocks: MdBlock[]): Array<{ id: string; text: string }> {
+  const out: Array<{ id: string; text: string }> = [];
+  for (const b of blocks) {
+    if (b.type !== 'paragraph') continue;
+    const m = FOOTNOTE_DEF.exec(b.lines[0] ?? '');
+    if (!m) continue;
+    out.push({ id: m[1]!, text: [b.lines[0]!.slice(m[0].length), ...b.lines.slice(1)].join(' ') });
+  }
+  return out;
+}
+
+/** Fence tags to the grammar name the highlighter registers them under. */
+const LANG_FULL: Record<string, string> = {
+  js: 'javascript',
+  jsx: 'javascript',
+  ts: 'typescript',
+  tsx: 'typescript',
+  py: 'python',
+  sh: 'bash',
+  zsh: 'bash',
+  console: 'bash',
+  rs: 'rust',
+  golang: 'go',
+  yml: 'yaml',
+  cpp: 'cpp',
+  cs: 'csharp',
+  rb: 'ruby',
+  kt: 'kotlin',
+  ps: 'powershell',
+  ps1: 'powershell',
+  docker: 'dockerfile',
+  hs: 'haskell',
+  ex: 'elixir',
+};
+
 /** Markdown -> HTML string. The caller may set the result as innerHTML. */
-export function renderMarkdown(source: string): string {
-  return renderBlocks(parseMarkdown((source ?? '').replace(/\u0001/g, '')));
+export function renderMarkdown(source: string, options: RenderOptions = {}): string {
+  const blocks = parseMarkdown((source ?? '').replace(/\u0001/g, ''));
+  const defs = footnoteDefs(blocks);
+  footnotes = new Map(defs.map((d, i) => [d.id, i + 1]));
+  resolveImage = options.resolveImage ?? null;
+  try {
+    let html = renderBlocks(blocks);
+    if (defs.length) {
+      html +=
+        '<section class="footnotes"><ol>' +
+        defs.map((d) => `<li>${inline(d.text)}</li>`).join('') +
+        '</ol></section>';
+    }
+    return html;
+  } finally {
+    footnotes = null;
+    resolveImage = null;
+  }
 }

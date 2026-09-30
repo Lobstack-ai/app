@@ -387,6 +387,27 @@ export class Store {
 
   getArtifacts = (messageId: Id): Artifact[] => this.#artifacts.get(messageId) ?? NO_ARTIFACTS;
 
+  /**
+   * A file in the open thread, by the name a reply calls it (`chart.png`,
+   * `./out/chart.png`) or by hash. What lets `![Revenue](chart.png)` in a
+   * bot's answer draw the chart it just made instead of a dead link. Newest
+   * wins when two files share a name.
+   */
+  findThreadFile = (ref: string): { sha256: string; mediaType: string } | null => {
+    const clean = ref.trim().replace(/^attachment:/, '').replace(/^\.?\//, '');
+    const base = (clean.split(/[\\/]/).pop() ?? '').toLowerCase();
+    if (!base) return null;
+    let hit: { sha256: string; mediaType: string; at: string } | null = null;
+    const consider = (f: { sha256: string; name: string; mediaType: string; createdAt: string }): void => {
+      if (f.sha256 !== clean && f.name.toLowerCase() !== base) return;
+      if (!hit || f.createdAt > hit.at) hit = { sha256: f.sha256, mediaType: f.mediaType, at: f.createdAt };
+    };
+    for (const rows of this.#artifacts.values()) rows.forEach(consider);
+    for (const rows of this.#attachments.values()) rows.forEach(consider);
+    const found = hit as { sha256: string; mediaType: string; at: string } | null;
+    return found ? { sha256: found.sha256, mediaType: found.mediaType } : null;
+  };
+
   subscribeMessage = (id: Id, listener: () => void): (() => void) => {
     let set = this.#messageListeners.get(id);
     if (!set) {

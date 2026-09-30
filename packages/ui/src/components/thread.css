@@ -507,20 +507,20 @@
    chat transcript, not an editor, and a rainbow of saturated tokens would
    outshout the sentence the code is illustrating. */
 .tok-keyword {
-  color: var(--accent-key);
+  color: var(--syn-keyword);
 }
 
 .tok-string {
-  color: var(--diff-add-ink);
+  color: var(--syn-string);
 }
 
 .tok-comment {
-  color: var(--text-faint);
+  color: var(--syn-comment);
   font-style: italic;
 }
 
 .tok-number {
-  color: var(--warn);
+  color: var(--syn-number);
 }
 
 /* A shared code block for panes outside prose. */
