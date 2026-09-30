@@ -1,0 +1,245 @@
+/*
+ * Settings › Sharing: bots to and from a file. Tokens only (tokens.css rule 1).
+ */
+
+.pack__lede {
+  max-width: var(--measure);
+  margin-bottom: var(--s-4);
+}
+
+/* ---------------- export: which bots ---------------- */
+
+.pack__picks {
+  display: grid;
+  /* minmax(0, …): a long role truncates rather than widening the list. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-1);
+  max-width: 560px;
+  margin: 0 0 var(--s-3);
+  padding: var(--s-2);
+  list-style: none;
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  background: var(--surface-quiet);
+}
+
+.pack__pick {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  min-height: var(--h-sm);
+  padding: var(--s-1) var(--s-2);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+
+.pack__pick:hover {
+  background: var(--surface-hover);
+}
+
+.pack__pick input {
+  align-self: center;
+  flex: none;
+}
+
+.pack__pick--option {
+  padding-left: 0;
+}
+
+.pack__pick--option:hover {
+  background: transparent;
+}
+
+.pack__pick-name {
+  flex: none;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.pack__pick-role {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pack__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+  margin-top: var(--s-4);
+}
+
+.pack__problem {
+  font-size: var(--t-sm);
+  color: var(--danger);
+}
+
+/* ---------------- import: the preview ---------------- */
+
+.pack {
+  max-width: 640px;
+  padding: var(--s-5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+}
+
+.pack__head {
+  margin-bottom: var(--s-4);
+}
+
+.pack__from {
+  margin: 0;
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
+  color: var(--text);
+}
+
+.pack__file {
+  margin: var(--s-1) 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+.pack__group {
+  margin-top: var(--s-5);
+}
+
+.pack__group-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-sm);
+  font-weight: var(--w-semi);
+  color: var(--text-muted);
+}
+
+.pack__count {
+  font-weight: var(--w-normal);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.pack__quiet {
+  margin: var(--s-2) 0;
+}
+
+.pack__entries,
+.pack__choices,
+.pack__needs {
+  display: grid;
+  gap: var(--s-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pack__entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-sm);
+  background: var(--surface-quiet);
+}
+
+.pack__tag {
+  flex: none;
+  min-width: 72px;
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.pack__name {
+  font-size: var(--t-ui);
+  color: var(--text);
+}
+
+.pack__detail {
+  flex-basis: 100%;
+  padding-left: calc(72px + var(--s-3));
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.pack__choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-4);
+  padding: var(--s-3);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-md);
+  background: var(--warn-quiet);
+}
+
+.pack__choice-text {
+  flex: 1 1 260px;
+  font-size: var(--t-ui);
+  color: var(--text);
+}
+
+.pack__seg {
+  flex: none;
+}
+
+.pack__need {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  font-size: var(--t-ui);
+  color: var(--text-muted);
+}
+
+.pack__need svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--warn);
+}
+
+.pack__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin-top: var(--s-6);
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--border-quiet);
+}
+
+.pack__done {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-3);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.pack__done svg {
+  color: var(--accent-key);
+}
+
+@media (max-width: 760px) {
+  .pack {
+    padding: var(--s-4);
+  }
+
+  .pack__detail {
+    padding-left: 0;
+  }
+}

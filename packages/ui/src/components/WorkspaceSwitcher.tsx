@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useActions, useAppState } from '../state/app.js';
-import { ChevronDown, Pencil, Plus } from './Icon.js';
+import { ArrowOut, ChevronDown, Page, Pencil, Plus } from './Icon.js';
 import { focusFirstItem, onMenuKeyDown } from './Menu.js';
 import { Tooltip } from './Tooltip.js';
 import './rail.css';
@@ -219,6 +219,34 @@ export function WorkspaceSwitcher({
           >
             <Plus size={12} />
             New workspace
+          </button>
+
+          {/* Bots to and from a file: Settings › Sharing does both, with a preview. */}
+          <button
+            type="button"
+            role="menuitem"
+            className="wss__add"
+            onClick={() => {
+              setOpen(false);
+              actions.setView({ kind: 'settings', tab: 'sharing' });
+              onNavigate?.();
+            }}
+          >
+            <ArrowOut size={12} />
+            Export bots to a file…
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="wss__add"
+            onClick={() => {
+              setOpen(false);
+              actions.setView({ kind: 'settings', tab: 'sharing' });
+              onNavigate?.();
+            }}
+          >
+            <Page size={12} />
+            Import from a file…
           </button>
 
           {/* The consequence of running every workspace, said out loud. */}

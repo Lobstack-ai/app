@@ -41,8 +41,13 @@ import {
   REPORT_KINDS,
   type ReportPayload,
   type Caller,
+  type Pack,
+  packFileName,
+  parsePack,
+  serialisePack,
 } from '@harness/core';
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { readdir } from 'node:fs/promises';
 import type { Store } from '@harness/store';
 import type { InboundAttachment } from '@harness/core';
@@ -65,6 +70,7 @@ import { ChangesError, commitAll, openPullRequest, pushBranch, readChanges, type
 import { documentSlug, docxLogo, markdownToDocx } from './docx.js';
 import type { Dispatcher } from './dispatch.js';
 import { installStarterSkill } from './seed.js';
+import { applyPack, fileLinkStore, importSummary, packFromWorkspace, type PackDeps } from './packs.js';
 import { resolveMentions } from './dispatch.js';
 import type { Orchestrator } from './orchestrator.js';
 import { assertValidCron, distilRoutine, grantedToolNames, nextRunAt, type Scheduler } from './routines.js';
@@ -2049,6 +2055,37 @@ export const handlers: HandlerMap = {
     return switchResult(deps, workspaces);
   },
 
+  /* ---------------- packs: bots to and from a file ---------------- */
+
+  'pack.export': (p, deps) => {
+    const pack = packFromWorkspace(packDeps(deps), {
+      ...(p.botIds ? { botIds: p.botIds } : {}),
+      ...(p.knowledge !== undefined ? { knowledge: p.knowledge } : {}),
+    });
+    if (pack.items.length === 0) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'There is nothing to export yet. Make a bot first.');
+    }
+    return { filename: packFileName(pack.name), text: serialisePack(pack), items: pack.items.length };
+  },
+
+  'pack.preview': (p, deps) =>
+    importSummary(applyPack(packDeps(deps), readPack(p.text), { dryRun: true, labelFor: connectorLabel })),
+
+  'pack.import': (p, deps) => {
+    const result = applyPack(packDeps(deps), readPack(p.text), {
+      accept: p.accept ?? [],
+      labelFor: connectorLabel,
+    });
+    const { changed } = result;
+    for (const connector of changed.connectors) deps.bus.emit('connector.updated', { connector });
+    for (const skill of changed.skills) deps.bus.emit('skill.updated', { skill });
+    for (const bot of changed.bots) deps.bus.emit('bot.updated', { bot });
+    for (const routine of changed.routines) deps.bus.emit('routine.updated', { routine });
+    for (const trigger of changed.triggers) deps.bus.emit('trigger.updated', { trigger });
+    if (changed.bots.length > 0) deps.bus.emit('presence.updated', { presence: deps.store.presence() });
+    return importSummary(result);
+  },
+
   'spend.summary': (_p, deps) => deps.store.spendSummary(),
 
   /* ── Providers ──────────────────────────────────────────────────────── */
@@ -2302,6 +2339,27 @@ function refuseBadAvatar(value: string | null | undefined): void {
 }
 
 /** A connector's stored settings, or nothing when the column is unreadable. */
+/** The pieces `packs.ts` needs, from the active workspace. Links live beside its database. */
+function packDeps(deps: RpcDeps): PackDeps {
+  return {
+    store: deps.store,
+    links: fileLinkStore(join(deps.workspaceDir, 'shared-items.json')),
+    vault: deps.vault,
+    person: null,
+    appVersion: deps.daemonVersion,
+  };
+}
+
+function readPack(text: string): Pack {
+  const parsed = parsePack(text ?? '');
+  if (!parsed.ok) throw new ProtocolError(ErrorCodes.BAD_REQUEST, parsed.problem);
+  return parsed.pack;
+}
+
+function connectorLabel(kind: string): string {
+  return catalogEntry(kind)?.label ?? kind;
+}
+
 function storedConfig(json: string): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(json || '{}');

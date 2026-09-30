@@ -30,6 +30,7 @@ import {
   type UpdateState,
 } from '../lib/platform.js';
 import { useSlidingIndicator } from '../lib/indicator.js';
+import { SharingTab } from './Sharing.js';
 import './views.css';
 
 const THEMES: Array<{ value: ThemeChoice; label: string }> = [
@@ -650,7 +651,7 @@ function UpdateSection(): JSX.Element | null {
  * It was one long page -- workspace, appearance, the engine, a price table,
  * where the daemon runs, updates, data paths -- in the order each was added,
  * which is the order nobody looks for anything in. "It's getting confusing"
- * was the fair verdict. Five parts now, each answering one question, with a
+ * was the fair verdict. Six parts now, each answering one question, with a
  * list on the left that says which question you are on.
  */
 const TABS: Array<{ id: SettingsTab; label: string; blurb: string }> = [
@@ -658,6 +659,7 @@ const TABS: Array<{ id: SettingsTab; label: string; blurb: string }> = [
   { id: 'engine', label: 'AI engine', blurb: 'Which service answers your bots, and what each model costs.' },
   { id: 'memory', label: 'Memory', blurb: 'What every bot is told on every turn, and how much of it.' },
   { id: 'runs', label: 'Where it runs', blurb: 'This computer or a server, and where the data lives.' },
+  { id: 'sharing', label: 'Sharing', blurb: 'The same bots on another computer, or for a teammate.' },
   { id: 'about', label: 'About & updates', blurb: 'Which version this is, and getting the next one.' },
 ];
 
@@ -706,6 +708,7 @@ export function Settings(): JSX.Element {
                 <DataSection />
               </>
             ) : null}
+            {tab === 'sharing' ? <SharingTab /> : null}
             {tab === 'about' ? <AboutTab /> : null}
           </div>
         </div>

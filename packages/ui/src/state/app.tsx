@@ -14,6 +14,7 @@ import type {
   Message,
   MethodParams,
   MethodResults,
+  PackImportSummary,
   ProviderResult,
   ReportBase,
   ReportContext,
@@ -41,6 +42,7 @@ import { readableOn } from '../lib/format.js';
 import { queueComposerFill } from '../lib/composerFill.js';
 import { IDLE, connectedLine, waitingFor } from '../lib/lobstackSignIn.js';
 import { openUrl } from '../lib/openUrl.js';
+import { saveBytesAs } from '../lib/attachmentUrl.js';
 import { focusMainWindow } from '../lib/platform.js';
 import { Store, activeBotId, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
 
@@ -1647,6 +1649,59 @@ export class Actions {
     } catch (err) {
       this.#fail(err);
       return false;
+    }
+  }
+
+  /* ---------------- bots files ---------------- */
+
+  /**
+   * This workspace's bots as a bots file, saved where the person chooses.
+   * Null on failure, which is toasted; false when they cancelled the save.
+   */
+  async exportPack(params: MethodParams['pack.export']): Promise<{ filename: string; items: number } | false | null> {
+    try {
+      const file = await this.transport.request('pack.export', params);
+      const saved = await saveBytesAs(file.filename, new TextEncoder().encode(file.text), 'application/json');
+      return saved ? { filename: file.filename, items: file.items } : false;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  /**
+   * What importing this file would do. Not toasted: a file that is not a bots
+   * file is said beside the button that picked it.
+   */
+  async previewPack(text: string): Promise<{ ok: true; summary: PackImportSummary } | { ok: false; problem: string }> {
+    try {
+      return { ok: true, summary: await this.transport.request('pack.preview', { text }) };
+    } catch (err) {
+      return { ok: false, problem: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** Import a bots file, with the suggestions the person said yes to. */
+  async importPack(text: string, accept: string[]): Promise<PackImportSummary | null> {
+    try {
+      const summary = await this.transport.request('pack.import', { text, accept });
+      // An import touches bots, their DMs, skills, routines, connectors and
+      // the knowledge page at once, so read them back together rather than
+      // trusting a trickle of events to have covered all of it.
+      const b = await this.transport.request('system.bootstrap', {});
+      this.store.handle('presence.updated', { presence: b.presence });
+      this.store.set({
+        bots: b.bots,
+        channels: b.channels,
+        connectors: b.connectors,
+        skills: b.skills,
+        routines: b.routines,
+        workspace: b.workspace,
+      });
+      return summary;
+    } catch (err) {
+      this.#fail(err);
+      return null;
     }
   }
 

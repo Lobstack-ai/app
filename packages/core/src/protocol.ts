@@ -49,6 +49,7 @@ import type { HomeOverview, LibraryEntry } from './library.js';
 import type { PullRequestResult, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
+import type { PackImportSummary } from './packs.js';
 
 /**
  * The shape of this wire protocol. Bump it when a client and a daemon of
@@ -742,6 +743,23 @@ export interface MethodParams {
    */
   'workspace.remove': { workspaceId: string; confirmName: string };
 
+  /* ---------------- packs: bots to and from a file ---------------- */
+
+  /**
+   * This workspace's bots, skills, routines, triggers, custom connectors and
+   * knowledge page as a bots file (`core/packs.ts`). With `botIds`, only those
+   * bots and what they use. Never a credential, a local id or a bot's notes.
+   */
+  'pack.export': { botIds?: Id[]; knowledge?: boolean };
+  /** What importing this file would do, worked out and rolled back. Changes nothing. */
+  'pack.preview': { text: string };
+  /**
+   * Import a bots file. `accept` holds the suggestion ids the person said yes
+   * to in the preview; everything that would make a bot here ask less, reach
+   * more or turn on stays as it is unless its id is there.
+   */
+  'pack.import': { text: string; accept?: string[] };
+
   'spend.summary': Record<string, never>;
 
   'provider.get': Record<string, never>;
@@ -961,6 +979,10 @@ export interface MethodResults {
   'workspace.switch': WorkspaceSwitch;
   'workspace.rename': WorkspaceSummary;
   'workspace.remove': WorkspaceSwitch;
+
+  'pack.export': { filename: string; text: string; items: number };
+  'pack.preview': PackImportSummary;
+  'pack.import': PackImportSummary;
 
   'provider.get': ProviderView;
   'provider.set': ProviderResult;

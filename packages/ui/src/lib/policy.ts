@@ -1,4 +1,4 @@
-import type { ApprovalPolicy } from '@harness/core';
+import { APPROVAL_POLICY_LABELS, type ApprovalPolicy } from '@harness/core';
 
 /**
  * The three approval policies, in words.
@@ -20,17 +20,17 @@ export const APPROVAL_POLICIES: Array<{
 }> = [
   {
     value: 'ask_always',
-    label: 'Ask about everything',
+    label: APPROVAL_POLICY_LABELS.ask_always,
     blurb: 'Every tool call waits, including reads. Slow, and sometimes right.',
   },
   {
     value: 'ask_on_write',
-    label: 'Ask before it changes anything',
+    label: APPROVAL_POLICY_LABELS.ask_on_write,
     blurb: 'Reads run free; writes, shell commands and spending wait for you.',
   },
   {
     value: 'auto',
-    label: 'Never ask',
+    label: APPROVAL_POLICY_LABELS.auto,
     blurb: 'Nothing waits. Only for a narrow bot you already trust on a schedule.',
   },
 ];
