@@ -330,6 +330,8 @@ export interface ApprovalRow {
   decided_by: string | null;
   started_by: string | null;
   decided_by_name: string | null;
+  decided_via?: string | null;
+  decided_via_label?: string | null;
   remember_rule: string | null;
   decided_at: string | null;
   created_at: string;
@@ -775,6 +777,8 @@ export function toApproval(r: ApprovalRow): Approval {
     decidedBy: toDecidedBy(r.decided_by),
     startedBy: nullableStr(r.started_by),
     decidedByName: nullableStr(r.decided_by_name),
+    decidedVia: r.decided_via === 'phone' ? 'phone' : null,
+    decidedViaLabel: nullableStr(r.decided_via_label ?? null),
     state: oneOf<ApprovalState>(r.state, APPROVAL_STATES, 'pending'),
     rememberRule: nullableStr(r.remember_rule),
     decidedAt: nullableStr(r.decided_at),
@@ -799,6 +803,8 @@ export function fromApproval(a: Approval): ApprovalRow {
     decided_by: a.decidedBy,
     started_by: a.startedBy ?? null,
     decided_by_name: a.decidedByName ?? null,
+    decided_via: a.decidedVia ?? null,
+    decided_via_label: a.decidedViaLabel ?? null,
     remember_rule: a.rememberRule,
     decided_at: a.decidedAt,
     created_at: a.createdAt,

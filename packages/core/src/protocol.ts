@@ -818,6 +818,20 @@ export interface MethodParams {
   'people.list': Record<string, never>;
   'people.add': { name: string; role?: PersonRole };
   'people.remove': { name: string };
+
+  /* ---------------- approve from your phone ---------------- */
+
+  /** Settings › Phone approvals: the paired phones, the window, any pairing in progress. */
+  'phone.status': Record<string, never>;
+  /** Open a five-minute pairing slot on lobstack.ai and show its QR code. */
+  'phone.pair': Record<string, never>;
+  /** The codes match: pair the phone that claimed this slot. */
+  'phone.pairConfirm': { pairingId: string };
+  'phone.pairCancel': { pairingId: string };
+  /** Forget a phone here (its key first) and tell lobstack.ai. */
+  'phone.remove': { phoneId: string };
+  /** How long a card waits on the phone. */
+  'phone.setWindow': { window: PhoneWindow };
 }
 
 export interface MethodResults {
@@ -1004,9 +1018,49 @@ export interface MethodResults {
   /** The only time the token is ever sent. Show it once, then forget it. */
   'people.add': { person: PersonView; token: string };
   'people.remove': { ok: true };
+
+  'phone.status': PhoneRelayView;
+  'phone.pair': PhoneRelayView;
+  'phone.pairConfirm': PhoneRelayView;
+  'phone.pairCancel': PhoneRelayView;
+  'phone.remove': PhoneRelayView;
+  'phone.setWindow': PhoneRelayView;
 }
 
 export type MethodName = keyof MethodParams;
+
+/* ------------------------------------------------------------------ */
+/* Approve from your phone                                             */
+/* ------------------------------------------------------------------ */
+
+/** '15m' | '1h' | '4h' | 'run' ("until the run ends", at most 24 hours). Default '1h'. */
+export type PhoneWindow = '15m' | '1h' | '4h' | 'run';
+
+export interface PairedPhoneView {
+  phoneId: string;
+  /** What the phone called itself: "iPhone · Safari". */
+  label: string;
+  pairedAt: string;
+  /** Whether it can buzz: `off` after the push service dropped it, `none` before it was turned on, `unknown` offline. */
+  push: 'on' | 'off' | 'none' | 'unknown';
+}
+
+/** A pairing in progress, as Settings draws it. */
+export type PhonePairingView =
+  | { step: 'waiting'; pairingId: string; url: string; expiresAt: string }
+  | { step: 'confirm'; pairingId: string; label: string; code: string; expiresAt: string }
+  | { step: 'failed'; message: string };
+
+export interface PhoneRelayView {
+  /** False until this computer is signed in with Lobstack; `reason` says what to do. */
+  available: boolean;
+  reason: string | null;
+  phones: PairedPhoneView[];
+  window: PhoneWindow;
+  pairing: PhonePairingView | null;
+  /** Approval id -> the labels of the phones it was also sent to. Only cards still out. */
+  out: Record<string, string[]>;
+}
 
 /** A connector the user can add, from the built-in registry. */
 export interface ConnectorCatalogEntry {
@@ -1265,6 +1319,9 @@ export interface EventPayloads {
 
   /** Non-fatal, user-visible. Rendered as a toast. */
   'notice': { level: 'info' | 'warn' | 'error'; message: string };
+
+  /** Phone approvals changed: a pairing moved on, a phone came or went, a card went out or came back. */
+  'phone.updated': { phone: PhoneRelayView };
 }
 
 export type EventName = keyof EventPayloads;

@@ -206,6 +206,8 @@ export function ApprovalCard({
    */
   const shared = state.access?.shared === true;
   const refusal = shared && state.access ? approveRefusal(approval.startedBy ?? null, state.access.you) : null;
+  /* Sealed for a paired phone and waiting there too (Settings › Phone approvals). */
+  const alsoOn = state.phone?.out[approval.id] ?? [];
 
   const decide = (
     decision: 'approve_once' | 'approve_for_session' | 'deny',
@@ -224,6 +226,7 @@ export function ApprovalCard({
         <span className="apr__verb">
           {verb}
           {shared && approval.decidedByName ? ` by ${approval.decidedByName}` : ''}
+          {approval.decidedVia === 'phone' && approval.decidedViaLabel ? ` from ${approval.decidedViaLabel}` : ''}
         </span>
         <span className="apr__resolved-text">{approval.intention}</span>
         {approval.rememberRule ? (
@@ -273,6 +276,8 @@ export function ApprovalCard({
       </p>
 
       <Detail approval={approval} />
+
+      {alsoOn.length > 0 ? <p className="apr__phone">Also on {alsoOn.join(' and ')}</p> : null}
 
       {denying ? (
         <div className="apr__deny">

@@ -30,6 +30,7 @@ import type {
   ToolCall,
   Workspace,
   WorkspaceSummary,
+  PhoneRelayView,
 } from '@harness/core';
 import type { ConnectionStatus } from '../client/transport.js';
 import { IDLE, afterResult, afterStarted, type SignInPhase } from '../lib/lobstackSignIn.js';
@@ -39,7 +40,7 @@ import { IDLE, afterResult, afterStarted, type SignInPhase } from '../lib/lobsta
 /* ------------------------------------------------------------------ */
 
 /** The parts of Settings, in the order its sub-navigation lists them. */
-export type SettingsTab = 'general' | 'engine' | 'memory' | 'runs' | 'sharing' | 'about';
+export type SettingsTab = 'general' | 'engine' | 'memory' | 'runs' | 'phone' | 'sharing' | 'about';
 
 /** The two halves of Skills: what is installed, and what can be. */
 export type SkillsTab = 'installed' | 'library';
@@ -196,6 +197,12 @@ export interface AppState {
    * single-user install looks exactly as it always has.
    */
   access: AccessView | null;
+  /**
+   * Approve from your phone: the paired phones, a pairing in progress, and
+   * which cards are also on a phone. Null until Settings asks or a card goes
+   * out; the daemon keeps it and says when it changes.
+   */
+  phone: PhoneRelayView | null;
 
   view: View;
   drawer: Drawer;
@@ -271,6 +278,7 @@ const EMPTY: AppState = {
   engineSignIn: IDLE,
   storage: null,
   access: null,
+  phone: null,
   view: { kind: 'home' },
   drawer: null,
   paletteOpen: false,
@@ -836,6 +844,10 @@ export class Store {
       case 'provider.signInResult': {
         const d = data as EventPayloads['provider.signInResult'];
         this.set({ engineSignIn: afterResult(this.getSnapshot().engineSignIn, d) });
+        return;
+      }
+      case 'phone.updated': {
+        this.set({ phone: (data as EventPayloads['phone.updated']).phone });
         return;
       }
       case 'notice': {
