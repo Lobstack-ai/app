@@ -46,6 +46,9 @@ export const VIEW_LABEL: Record<View['kind'], string> = {
   connectors: 'Connectors',
   skills: 'Skills',
   spend: 'Spend',
+  runs: 'Runs',
+  run: 'Run',
+  tables: 'Tables',
   settings: 'Settings',
   first_bot: 'New bot',
   new_channel: 'New channel',
@@ -102,6 +105,11 @@ export function crumbsFor(state: AppState): Crumb[] {
       },
       leaf,
     ];
+  }
+
+  // A run sits under the list it came from, so the way back is one click.
+  if (view.kind === 'run') {
+    return [ws, { id: 'runs', label: VIEW_LABEL.runs, to: { view: { kind: 'runs' } } }, { id: 'run', label: VIEW_LABEL.run }];
   }
 
   return [ws, { id: view.kind, label: VIEW_LABEL[view.kind] }];

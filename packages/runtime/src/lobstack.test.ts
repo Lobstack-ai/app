@@ -568,6 +568,46 @@ describe('the Lobstack Gateway adapter', () => {
     expect(seen).toEqual(['lobstack-app/0.8.0']);
   });
 
+  /*
+   * Who a call is billed to. The header name is the Gateway's own
+   * (CLIENT_TAG_HEADER in lobstack.ai src/lib/clients.ts), and the tag is read
+   * at every call rather than once per session, because the next run in the
+   * same session may be for a different client.
+   */
+  it('tags every model call with the client it is billed to, read per call', async () => {
+    const tags: Array<string | undefined> = [];
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: gateway(async (_url, init) => {
+        tags.push((init?.headers as Record<string, string>)['x-lobstack-client-tag']);
+        return okResponse(sseBody([textFrame('ok'), { ...USAGE, x_lobstack: METERED }]));
+      }),
+    });
+    let client: string | null = 'Acme Corp';
+    const s = await rt.startSession({ ...SPEC(), clientTag: () => client });
+    await s.send('first');
+    client = null;
+    await s.send('second, for nobody');
+    client = 'Globex';
+    await s.send('third');
+    // A name is folded into a tag the Gateway accepts; no client, no header.
+    expect(tags).toEqual(['acme-corp', undefined, 'globex']);
+  });
+
+  it('never sends a tag the Gateway would refuse', async () => {
+    const tags: Array<string | undefined> = [];
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: gateway(async (_url, init) => {
+        tags.push((init?.headers as Record<string, string>)['x-lobstack-client-tag']);
+        return okResponse(sseBody([textFrame('ok'), USAGE]));
+      }),
+    });
+    const s = await rt.startSession({ ...SPEC(), clientTag: () => '!!!' });
+    await s.send('hi');
+    expect(tags).toEqual([undefined]);
+  });
+
   it('points a missing key at the sign-in, not at an environment variable', async () => {
     const saved = process.env.LOBSTACK_API_KEY;
     delete process.env.LOBSTACK_API_KEY;

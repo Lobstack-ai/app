@@ -15,7 +15,7 @@ import { Tooltip } from './Tooltip.js';
  * needed) or red (it broke). Everything else about a finished run is metadata,
  * and metadata does not get colour.
  */
-const STATUS: Record<RunStatus, { label: string; tone: string }> = {
+export const STATUS: Record<RunStatus, { label: string; tone: string }> = {
   queued: { label: 'Queued', tone: 'quiet' },
   running: { label: 'Working', tone: 'quiet' },
   awaiting_approval: { label: 'Needs you', tone: 'wait' },
@@ -111,7 +111,11 @@ function StepRow({
         </span>
       ) : null}
       <span className="step__model">{step.model ?? ''}</span>
-      <span className="step__cost">{step.costUsd > 0 ? formatUsd(step.costUsd) : ''}</span>
+      <span className="step__cost">
+        {step.costUsd > 0 ? formatUsd(step.costUsd) : ''}
+        {/* Only the Gateway's own figure goes unmarked. */}
+        {step.costUsd > 0 && step.costBasis !== 'metered' ? <span className="step__est"> estimated</span> : null}
+      </span>
     </>
   );
 
@@ -223,6 +227,9 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
   // keeps "saved" only when every step that contributed named its own baseline:
   // one delegated call in ten makes the total a comparison, not a saving.
   const runSaving = combineSavings(steps);
+  // Metered only when every priced model call was the Gateway's own figure.
+  const priced = steps.filter((s) => s.model && s.costUsd > 0);
+  const metered = priced.length > 0 && priced.every((s) => s.costBasis === 'metered');
 
   // One line, assembled from whatever is actually known. A run with no steps
   // and no cost says "Working · 2s" rather than padding itself out with zeros.
@@ -231,6 +238,8 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
   if (elapsed > 0) parts.push(formatDuration(elapsed));
   if (run.costUsd > 0) parts.push(formatUsd(run.costUsd));
   if (run.routineId) parts.push('routine');
+  // Who it was for, when somebody said: this line is what an invoice is built from.
+  if (run.client) parts.push(`for ${run.client}`);
   // Who started it, on a server several people use -- and so who can approve
   // what it asks for. Never on a single-user install, where it is always you.
   if (state.access?.shared && run.startedBy) parts.push(`Started by ${run.startedBy}`);
@@ -329,7 +338,16 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
           )}
           <p className="run__foot">
             {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out ·{' '}
-            {formatTokens(run.tokensCached)} cached · cost estimated from published rates
+            {formatTokens(run.tokensCached)} cached ·{' '}
+            {metered ? 'cost metered by the Lobstack Gateway' : 'cost estimated from published rates'}
+            {' · '}
+            <button
+              type="button"
+              className="linkish run__open"
+              onClick={() => actions.setView({ kind: 'run', runId: run.id })}
+            >
+              Open run
+            </button>
           </p>
           {runSaving ? (
             <p

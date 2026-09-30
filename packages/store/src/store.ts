@@ -8,6 +8,7 @@
 
 import Database from 'better-sqlite3';
 import {
+  toMicros,
   newId,
   nowIso,
   type BotPresence,
@@ -18,6 +19,7 @@ import {
 import { applyPragmas, migrate } from './schema.js';
 import { makeApprovalRepo } from './repos/approvals.js';
 import { makeArtifactRepo } from './repos/artifacts.js';
+import { makeTableRepo } from './repos/tables.js';
 import { makeBotRepo } from './repos/bots.js';
 import { makeChannelRepo } from './repos/channels.js';
 import { makeConnectorRepo } from './repos/connectors.js';
@@ -84,6 +86,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const routines = makeRoutineRepo(db);
   const routineMisses = makeRoutineMissRepo(db, workspaceId);
   const artifacts = makeArtifactRepo(db);
+  const tables = makeTableRepo(db);
 
   const latestRunStatus = db.prepare(
     'SELECT status FROM run WHERE bot_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1',
@@ -142,7 +145,8 @@ export function openStore(opts: OpenStoreOptions): Store {
     }));
     const byModel = steps.spendByModel(monthStart);
     const savings = steps.savingsByBaseline(monthStart);
-    const totalUsd = byBot.reduce((sum, b) => sum + b.usd, 0);
+    // In millionths, like each bot's figure, so the total is exactly their sum.
+    const totalUsd = byBot.reduce((sum, b) => sum + toMicros(b.usd), 0) / 1_000_000;
     return { workspaceId, monthStart, totalUsd, byBot, byModel, savings };
   }
 
@@ -180,6 +184,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     routines,
     routineMisses,
     artifacts,
+    tables,
     presence,
     spendSummary,
     tx<T>(fn: () => T): T {

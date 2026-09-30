@@ -7,6 +7,7 @@ import { grantedToolNames, assertValidCron, nextRunAt } from './routines.js';
 import { mediaTypeFor, readInside } from './artifacts.js';
 import { documentSlug, docxLogo, markdownToDocx } from './docx.js';
 import { redact } from './vault.js';
+import { buildTableTools } from './tableTools.js';
 
 /**
  * Tools the harness implements itself.
@@ -979,6 +980,9 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
       };
     },
   });
+
+  /* Tables: list, describe, query, add, update, delete, create. See tableTools.ts. */
+  tools.push(...buildTableTools(ctx));
 
   return tools;
 }

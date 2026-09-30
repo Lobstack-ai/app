@@ -355,3 +355,13 @@
 .step__injection code {
   overflow-wrap: anywhere;
 }
+
+/* "estimated" beside a step's price: quieter than the figure it qualifies. */
+.step__est {
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+}
+
+.run__open {
+  font-size: inherit;
+}

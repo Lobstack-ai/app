@@ -15,6 +15,14 @@ import type {
   BaselineReason,
   Bot,
   BotPresence,
+  ColumnType,
+  CostBasis,
+  DataTable,
+  LedgerFilter,
+  LedgerRun,
+  TableAccess,
+  TableAccessMode,
+  TableRow,
   Channel,
   Connector,
   Id,
@@ -38,7 +46,9 @@ import type {
 
 export interface WorkspaceRepo {
   get(): Workspace;
-  update(patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo'>>): Workspace;
+  update(
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo'>>,
+  ): Workspace;
 }
 
 export interface BotRepo {
@@ -144,6 +154,8 @@ export interface RunRepo {
     initiator: Initiator;
     /** The person who started it, by name, on a shared server. See `Run.startedBy`. */
     startedBy?: string | null;
+    /** The client it is billed to. See `Run.client`. */
+    client?: string | null;
   }): Run;
   setStatus(id: Id, status: RunStatus, error?: string | null): Run;
   addUsage(id: Id, u: { tokensIn: number; tokensOut: number; tokensCached: number; costUsd: number }): Run;
@@ -162,6 +174,15 @@ export interface RunRepo {
    * the first-run checklist is only done when something was done.
    */
   realTaskCount(): number;
+  /**
+   * Runs for the ledger, newest first, with each one's cost label worked out
+   * from its steps. Filtered on the same `started_at` and `cost_usd` Spend
+   * reads, so the two agree. A client filter matches by tag, so "Acme" and
+   * "acme" are one client here exactly as they are in the totals.
+   */
+  ledger(filter: LedgerFilter): LedgerRun[];
+  /** Every client name a run has been billed to, alphabetically. */
+  clients(): string[];
 }
 
 export interface StepRepo {
@@ -194,6 +215,8 @@ export interface StepRepo {
       baselineModel?: string | null;
       baselineReason?: BaselineReason | null;
       baselineCostUsd?: number | null;
+      /** How `costUsd` is known. Set, not summed; omitted leaves it as it was. */
+      costBasis?: CostBasis | null;
       latencyMs?: number;
       summary?: string;
     },
@@ -535,6 +558,7 @@ export interface Store {
   readonly routines: RoutineRepo;
   readonly routineMisses: RoutineMissRepo;
   readonly artifacts: ArtifactRepo;
+  readonly tables: TableRepo;
 
   /**
    * How many rows -- in EITHER table -- still point at this blob.
@@ -561,4 +585,44 @@ export interface OpenStoreOptions {
   file: string;
   /** Name used when the database is created empty. */
   workspaceName?: string;
+}
+
+/**
+ * The workspace's tables. Every write is checked here -- names, types, the
+ * caps in TABLE_LIMITS -- so a person, a CSV import and a bot all meet the same
+ * rules, and a refusal is a `TableError` whose message can be shown as is.
+ */
+export interface TableRepo {
+  list(): DataTable[];
+  get(id: Id): DataTable | undefined;
+  require(id: Id): DataTable;
+  /** By id, or by name ignoring case -- which is how a bot names one. */
+  find(idOrName: string): DataTable | undefined;
+  create(input: {
+    name: string;
+    description?: string;
+    columns?: Array<{ name: string; type: ColumnType; options?: string[] }>;
+    /** "person", or the bot's name. */
+    createdBy: string;
+  }): DataTable;
+  update(id: Id, patch: { name?: string; description?: string }): DataTable;
+  remove(id: Id): void;
+  addColumn(id: Id, input: { name: string; type: ColumnType; options?: string[] }): DataTable;
+  updateColumn(id: Id, columnId: Id, patch: { name?: string; options?: string[] }): DataTable;
+  removeColumn(id: Id, columnId: Id): DataTable;
+
+  rows(tableId: Id): TableRow[];
+  row(tableId: Id, rowId: Id): TableRow | undefined;
+  /** Cells keyed by column id or name, coerced to each column's type. All or nothing. */
+  addRows(tableId: Id, rows: ReadonlyArray<Record<string, unknown>>): TableRow[];
+  /** Merges the given cells into each row. All or nothing. */
+  updateRows(tableId: Id, updates: ReadonlyArray<{ rowId: Id; cells: Record<string, unknown> }>): TableRow[];
+  removeRows(tableId: Id, rowIds: readonly Id[]): number;
+
+  /** Who may use a table. */
+  accessFor(tableId: Id): TableAccess[];
+  /** Which tables a bot may use. */
+  accessOf(botId: Id): TableAccess[];
+  /** `null` takes access away. */
+  setAccess(tableId: Id, botId: Id, mode: TableAccessMode | null): TableAccess[];
 }

@@ -35,6 +35,9 @@ export function botPatch(draft: Bot): MethodParams['bot.update']['patch'] {
     // The picture. Checked by the daemon, which refuses anything but a stock
     // id or a small PNG, JPEG or WebP.
     avatar: draft.avatar,
+    // Who this bot's runs are billed to, over the workspace's. Checked by the
+    // daemon, which refuses a name the Gateway could not take as a tag.
+    billTo: draft.billTo,
   };
 }
 

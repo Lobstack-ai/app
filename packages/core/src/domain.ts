@@ -9,6 +9,8 @@
  * Nothing in here imports a vendor SDK. That is the point.
  */
 
+import type { CostBasis } from './runtime.js';
+
 export type Id = string;
 export type IsoDate = string;
 
@@ -31,6 +33,13 @@ export interface Workspace {
    * document. See logo.ts.
    */
   logo: string | null;
+  /**
+   * Who this workspace's runs are billed to: a client name, "Acme". Every run
+   * records the client it was for, and on the Lobstack engine each model call
+   * carries it to the Gateway as the client tag. Null for none. A bot can name
+   * its own instead: `Bot.billTo`. See clients.ts.
+   */
+  billTo: string | null;
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }
@@ -120,6 +129,11 @@ export interface Bot {
    * cannot run a command by accident or by persuasion.
    */
   repoId: Id | null;
+  /**
+   * The client this bot's runs are billed to, in place of the workspace's.
+   * Null means the workspace's `billTo` applies. See clients.ts.
+   */
+  billTo: string | null;
   archived: boolean;
   createdAt: IsoDate;
   updatedAt: IsoDate;
@@ -558,6 +572,12 @@ export interface Run {
    * on the wire so a window talking to an older daemon reads it as unknown.
    */
   startedBy?: string | null;
+  /**
+   * The client this run was for, by name, fixed when it started: the bot's
+   * own client, else the workspace's. Null for none, and for every run from
+   * before this was recorded. Optional on the wire, like `startedBy`.
+   */
+  client?: string | null;
 }
 
 export type StepKind = 'think' | 'tool' | 'message' | 'error';
@@ -594,6 +614,15 @@ export interface Step {
   tokensOut: number;
   tokensCached: number;
   costUsd: number;
+  /**
+   * How `costUsd` is known, for a model call: `metered` is the Lobstack
+   * Gateway's own figure, `estimated` is arithmetic on published rates, and
+   * `unpriced` means nobody could put a price on it. Null on steps that are
+   * not model calls and on every step from before this was recorded, which
+   * are read as estimated: a figure may only be called metered when the
+   * Gateway said so.
+   */
+  costBasis?: CostBasis | null;
   /**
    * What the engine says this call would have cost otherwise, and against what.
    *

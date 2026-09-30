@@ -13,6 +13,8 @@ import {
   Bolt,
   Clock,
   Coins,
+  Grid,
+  Timeline,
   Gear,
   Hash,
   Home as HomeIcon,
@@ -121,7 +123,9 @@ export function paletteGroups(
        from it is a destination with no keyboard route at all. */
     view('triggers', 'Triggers', 'Work started by something happening elsewhere', <Bolt />, () => actions.setView({ kind: 'triggers' })),
     view('connectors', 'Connectors', 'Tools your bots can reach', <Plug />, () => actions.setView({ kind: 'connectors' })),
+    view('tables', 'Tables', 'Lists your bots read and keep up to date', <Grid />, () => actions.setView({ kind: 'tables' })),
     view('skills', 'Skills', 'What your bots have been taught', <Page />, () => actions.setView({ kind: 'skills' })),
+    view('runs', 'Runs', 'Every run, its cost and who it was for', <Timeline />, () => actions.setView({ kind: 'runs' })),
     view('spend', 'Spend', 'Month to date', <Coins />, () => actions.setView({ kind: 'spend' })),
     view('settings', 'Settings', 'Workspace and engine', <Gear />, () => actions.setView({ kind: 'settings' })),
   ];

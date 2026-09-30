@@ -747,6 +747,58 @@ ALTER TABLE approval ADD COLUMN decided_via TEXT;
 ALTER TABLE approval ADD COLUMN decided_via_label TEXT;
 `;
 
+/*
+ * v27: who a run was for, how each cost is known, and tables.
+ *
+ * `bill_to` on the workspace and on a bot is the client name a person typed;
+ * `run.client` is the one in force when the run started, fixed there so a
+ * later change to the setting does not rewrite last month's invoice.
+ * `step.cost_basis` is what the engine said about each model call's price --
+ * `metered` from the Gateway, `estimated`, or `unpriced` -- and is NULL for
+ * every step before this, which the timeline reads as estimated.
+ *
+ * Tables: a table's columns live on the table as JSON (a few dozen at most,
+ * always read together), and each row's cells as JSON keyed by column id, so
+ * renaming a column touches one row of `data_table` and no cells.
+ * `bot_table_access` is per bot and per table, the way connectors are, and goes
+ * when either side does.
+ */
+const V27 = `
+ALTER TABLE workspace ADD COLUMN bill_to TEXT;
+ALTER TABLE bot ADD COLUMN bill_to TEXT;
+ALTER TABLE run ADD COLUMN client TEXT;
+ALTER TABLE step ADD COLUMN cost_basis TEXT;
+CREATE INDEX run_started_idx ON run(started_at);
+
+CREATE TABLE data_table (
+  id           TEXT PRIMARY KEY,
+  name         TEXT NOT NULL,
+  description  TEXT NOT NULL DEFAULT '',
+  columns_json TEXT NOT NULL DEFAULT '[]',
+  created_by   TEXT NOT NULL DEFAULT 'person',
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+CREATE UNIQUE INDEX data_table_name_idx ON data_table(name COLLATE NOCASE);
+
+CREATE TABLE data_row (
+  id         TEXT PRIMARY KEY,
+  table_id   TEXT NOT NULL REFERENCES data_table(id) ON DELETE CASCADE,
+  cells_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX data_row_table_idx ON data_row(table_id);
+
+CREATE TABLE bot_table_access (
+  bot_id   TEXT NOT NULL REFERENCES bot(id) ON DELETE CASCADE,
+  table_id TEXT NOT NULL REFERENCES data_table(id) ON DELETE CASCADE,
+  mode     TEXT NOT NULL,
+  PRIMARY KEY (bot_id, table_id)
+);
+CREATE INDEX bot_table_access_table_idx ON bot_table_access(table_id);
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -967,6 +1019,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'decided_via',
     up: (db) => {
       db.exec(V26);
+    },
+  },
+  {
+    version: 27,
+    name: 'tables_and_clients',
+    up: (db) => {
+      db.exec(V27);
     },
   },
 ];

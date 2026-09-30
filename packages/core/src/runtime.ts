@@ -127,6 +127,16 @@ export interface StartSessionSpec {
   localTools: LocalToolSpec[];
   /** Absolute path the agent may treat as its working directory. */
   workingDirectory?: string;
+  /**
+   * The Gateway client tag for the model call about to be made, or null.
+   *
+   * A function, read at EVERY call, because a session outlives the run that
+   * opened it: the next message in the thread reuses it, and that run may be
+   * billed to a different client. Only the Lobstack engine sends it (as
+   * `x-lobstack-client-tag`); the others have no ledger to tag, and the run
+   * records its client locally either way. See clients.ts.
+   */
+  clientTag?: () => string | null;
 }
 
 /* ------------------------------------------------------------------ */

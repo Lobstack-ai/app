@@ -15,6 +15,8 @@ import {
   ChevronDown,
   ChevronRight,
   Coins,
+  Grid,
+  Timeline,
   Gear,
   Hash,
   Inbox,
@@ -171,15 +173,22 @@ function SectionHead({
  * happens somewhere else. Putting them apart would make a person look for one
  * in the place they found the other.
  */
-type MoreKind = 'routines' | 'triggers' | 'connectors' | 'skills' | 'spend' | 'settings';
+type MoreKind = 'routines' | 'triggers' | 'connectors' | 'tables' | 'skills' | 'runs' | 'spend' | 'settings';
+/* Tables sits with Connectors: both are what a bot is given to work with.
+   Runs sits with Spend: the same money, one run at a time. */
 const MORE: Array<{ kind: MoreKind; label: string; glyph: JSX.Element }> = [
   { kind: 'routines', label: 'Routines', glyph: <Clock /> },
   { kind: 'triggers', label: 'Triggers', glyph: <Bolt /> },
   { kind: 'connectors', label: 'Connectors', glyph: <Plug /> },
+  { kind: 'tables', label: 'Tables', glyph: <Grid /> },
   { kind: 'skills', label: 'Skills', glyph: <Page /> },
+  { kind: 'runs', label: 'Runs', glyph: <Timeline /> },
   { kind: 'spend', label: 'Spend', glyph: <Coins /> },
   { kind: 'settings', label: 'Settings', glyph: <Gear /> },
 ];
+
+/** One run is still Runs, as far as where-you-are goes. */
+const isHere = (kind: MoreKind, view: View['kind']): boolean => kind === view || (kind === 'runs' && view === 'run');
 
 /**
  * "More", on the icon rail.
@@ -194,7 +203,7 @@ function RailMoreMenu({ view, onGo }: { view: View; onGo: (kind: MoreKind) => vo
   const presence = usePresence(open);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const here = MORE.some((m) => m.kind === view.kind);
+  const here = MORE.some((m) => isHere(m.kind, view.kind));
 
   useEffect(() => {
     if (!open) return undefined;
@@ -245,8 +254,8 @@ function RailMoreMenu({ view, onGo }: { view: View; onGo: (kind: MoreKind) => vo
               key={m.kind}
               type="button"
               role="menuitem"
-              className={`menu__item${view.kind === m.kind ? ' is-current' : ''}`}
-              aria-current={view.kind === m.kind ? 'true' : undefined}
+              className={`menu__item${isHere(m.kind, view.kind) ? ' is-current' : ''}`}
+              aria-current={isHere(m.kind, view.kind) ? 'true' : undefined}
               onClick={() => {
                 setOpen(false);
                 onGo(m.kind);
@@ -588,7 +597,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               ? MORE.map((m) => (
                   <RailRow
                     key={m.kind}
-                    active={state.view.kind === m.kind}
+                    active={isHere(m.kind, state.view.kind)}
                     onClick={go(() => actions.setView({ kind: m.kind }))}
                   >
                     <span className="rail-row__glyph">{m.glyph}</span>

@@ -1,4 +1,5 @@
 import {
+  cleanClientName,
   EMPTY_SHARING,
   ErrorCodes,
   MAX_MEMORY_BUDGET_CHARS,
@@ -76,6 +77,7 @@ import { resolveMentions } from './dispatch.js';
 import type { Orchestrator } from './orchestrator.js';
 import { assertValidCron, distilRoutine, grantedToolNames, nextRunAt, type Scheduler } from './routines.js';
 import { mintTriggerSecret } from './events.js';
+import { tableHandlers } from './rpcTables.js';
 import { distilSkill, MAX_SKILL_CHARS } from './skills-distill.js';
 import { rememberSecretForRedaction, type SecretVault } from './vault.js';
 import {
@@ -213,6 +215,16 @@ export interface RpcDeps {
 }
 
 /** The name to record for whoever made this call, or null. */
+/**
+ * A "Bill to" name as typed, tidied, or refused in words: a name the Gateway
+ * could not take as a client tag is money nobody could invoice. See clients.ts.
+ */
+function billToOrRefuse(raw: unknown): string | null {
+  const cleaned = cleanClientName(raw);
+  if (!cleaned.ok) throw new ProtocolError(ErrorCodes.BAD_REQUEST, cleaned.error);
+  return cleaned.name;
+}
+
 function callerName(deps: RpcDeps): string | null {
   return deps.caller?.name ?? null;
 }
@@ -386,6 +398,9 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
 export const handlers: HandlerMap = {
   'system.bootstrap': (_p, deps) => bootstrap(deps),
 
+  /* Run timelines, the run ledger, and tables: see rpcTables.ts. */
+  ...tableHandlers,
+
   'system.auth': (_p, deps) => deps.runtime.auth(),
 
   /* ---------------- bots ---------------- */
@@ -423,7 +438,9 @@ export const handlers: HandlerMap = {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That repository has been removed. Choose another.');
     }
     if (p.patch.avatar !== undefined) refuseBadAvatar(p.patch.avatar);
-    const bot = deps.store.bots.update(p.botId, p.patch);
+    const patch = { ...p.patch };
+    if (patch.billTo !== undefined) patch.billTo = billToOrRefuse(patch.billTo);
+    const bot = deps.store.bots.update(p.botId, patch);
     deps.bus.emit('bot.updated', { bot });
     deps.bus.emit('presence.updated', { presence: deps.store.presence() });
     return bot;
@@ -1942,6 +1959,7 @@ export const handlers: HandlerMap = {
       const problem = logoProblem(patch.logo);
       if (problem) throw new ProtocolError(ErrorCodes.BAD_REQUEST, problem);
     }
+    if (patch.billTo !== undefined) patch.billTo = billToOrRefuse(patch.billTo);
     const workspace = deps.store.workspace.update(patch);
     if (patch.name !== undefined && deps.workspaces) {
       deps.workspaces.registry.rename(deps.workspaces.activeId, workspace.name);

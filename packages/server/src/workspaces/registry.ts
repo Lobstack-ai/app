@@ -290,6 +290,11 @@ const COUNTED_TABLES = [
   'skill',
   'routine',
   'artifact',
+  // Tables are workspace data like any other: a copy that lost a row of a
+  // client's deliverables is a copy that lost something a person typed.
+  'data_table',
+  'data_row',
+  'bot_table_access',
   'schema_migrations',
 ] as const;
 

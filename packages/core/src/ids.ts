@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 export type IdPrefix =
   | 'ws' | 'bot' | 'ch' | 'th' | 'msg' | 'run'
   | 'stp' | 'tc' | 'apr' | 'con' | 'rtn' | 'art' | 'skl' | 'att'
-  | 'repo' | 'rms' | 'trg' | 'tev' | 'shr';
+  | 'repo' | 'rms' | 'trg' | 'tev' | 'shr'
+  | 'tbl' | 'col' | 'row';
 
 export function newId(prefix: IdPrefix): string {
   return `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 20)}`;

@@ -1,6 +1,8 @@
 import {
   applyApprovalPolicy,
   approveRefusal,
+  billToFor,
+  clientTagFor,
   composeConversationContext,
   composeSystemPrompt,
   fitMemory,
@@ -172,6 +174,12 @@ interface ActiveRun {
    */
   dispatchesStarted: number;
   cancelled: boolean;
+  /**
+   * The client this run is billed to, fixed at start. Read by the engine at
+   * every model call (`StartSessionSpec.clientTag`) through `current()`, so a
+   * session reused by a later run tags that run's calls, not the first one's.
+   */
+  client: string | null;
 }
 
 export interface StartRunInput {
@@ -230,6 +238,12 @@ export interface StartRunInput {
    * those cards. Absent for a schedule and a webhook, which nobody started.
    */
   startedBy?: string | null;
+  /**
+   * Who this run is billed to. Absent means the bot's own client, else the
+   * workspace's (`billToFor`). A handoff and a resume pass their parent's, so
+   * work done for Acme stays billed to Acme when another bot picks it up.
+   */
+  client?: string | null;
 }
 
 /**
@@ -463,6 +477,8 @@ export class Orchestrator {
     });
     this.bus.emit('message.created', { message: botMessage });
 
+    const client =
+      input.client !== undefined ? input.client : billToFor(bot, this.store.workspace.get());
     const run = this.store.runs.create({
       messageId: botMessage.id,
       threadId: thread.id,
@@ -471,6 +487,7 @@ export class Orchestrator {
       routineId: input.routineId ?? null,
       initiator: input.initiator ?? 'person',
       startedBy: input.startedBy ?? null,
+      client,
     });
     this.bus.emit('run.updated', { run });
     this.emitPresence();
@@ -496,6 +513,7 @@ export class Orchestrator {
       messageDepth,
       dispatchesStarted: 0,
       cancelled: false,
+      client,
     };
     this.runs.set(run.id, active);
 
@@ -696,6 +714,8 @@ export class Orchestrator {
       promptForModel: prompt,
       // Whoever pressed Resume is starting something new, and it is theirs.
       startedBy,
+      // Still the same piece of work, so still the same client's.
+      client: original.client ?? null,
     });
   }
 
@@ -1430,6 +1450,7 @@ export class Orchestrator {
           // launder a deep exchange into a fresh allowance by handing it off.
           messageDepth: run.messageDepth,
           startedBy: run.startedBy,
+          client: run.client,
           takeRunSlot,
         });
       },
@@ -1495,6 +1516,8 @@ export class Orchestrator {
       mcpServers: specs,
       localTools: allowed,
       workingDirectory: workspaceDir,
+      // Read per model call: see ActiveRun.client.
+      clientTag: () => clientTagFor(current().client),
     };
 
     /*
@@ -1764,6 +1787,9 @@ export class Orchestrator {
           baselineModel: u.baselineModel ?? null,
           baselineReason: u.baselineReason ?? null,
           baselineCostUsd: u.baselineCostUsd ?? null,
+          // How the figure is known. An adapter too old to say was priced here
+          // from the bundled card above, which is an estimate.
+          costBasis: u.costBasis ?? 'estimated',
           latencyMs: u.latencyMs,
         });
         const run = this.store.runs.addUsage(active.runId, {
@@ -1984,6 +2010,8 @@ export class Orchestrator {
     takeRunSlot: () => boolean;
     /** The person whose task this is. See `ActiveRun.startedBy`. */
     startedBy: string | null;
+    /** Who the task is billed to. See `ActiveRun.client`. */
+    client: string | null;
   }): Promise<{ threadId: Id; runId: Id }> {
     const target = this.store.bots.require(input.toBotId);
     const from = this.store.bots.require(input.fromBotId);
@@ -2102,6 +2130,7 @@ export class Orchestrator {
       initiator: 'handoff',
       handoffDepth: input.depth,
       startedBy: input.startedBy,
+      client: input.client,
     });
 
     return { threadId: thread.id, runId };

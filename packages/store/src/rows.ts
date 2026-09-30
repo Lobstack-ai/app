@@ -22,6 +22,7 @@ import {
   type ArtifactKind,
   type AuthorKind,
   type BaselineReason,
+  type CostBasis,
   type Bot,
   type ApprovalPolicy,
   type Channel,
@@ -97,6 +98,11 @@ function nullableNum(v: unknown): number | null {
 }
 
 /** Anything else in the column -- an older build, a hand edit -- reads as unnamed. */
+/** Null for a step that is not a model call, and for any step from before v27. */
+function toCostBasis(v: unknown): CostBasis | null {
+  return v === 'metered' || v === 'estimated' || v === 'unpriced' ? v : null;
+}
+
 function baselineReason(v: unknown): BaselineReason | null {
   return v === 'named' || v === 'plan_ceiling' ? v : null;
 }
@@ -191,6 +197,7 @@ export interface WorkspaceRow {
   knowledge_md: string;
   memory_budget_chars: number;
   logo: string | null;
+  bill_to: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -209,6 +216,7 @@ export interface BotRow {
   budget_usd: number;
   repo_id: string | null;
   avatar: string | null;
+  bill_to: string | null;
   archived: number;
   created_at: string;
   updated_at: string;
@@ -279,6 +287,7 @@ export interface RunRow {
   routine_id: string | null;
   initiator: string;
   started_by: string | null;
+  client: string | null;
 }
 
 export interface StepRow {
@@ -296,6 +305,7 @@ export interface StepRow {
   baseline_model: string | null;
   baseline_reason: string | null;
   baseline_cost_usd: number | null;
+  cost_basis: string | null;
   latency_ms: number;
   created_at: string;
 }
@@ -415,6 +425,7 @@ export function toWorkspace(r: WorkspaceRow): Workspace {
         ? r.memory_budget_chars
         : DEFAULT_MEMORY_BUDGET_CHARS,
     logo: typeof r.logo === 'string' && r.logo ? r.logo : null,
+    billTo: nullableStr(r.bill_to) || null,
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
   };
@@ -427,6 +438,7 @@ export function fromWorkspace(w: Workspace): WorkspaceRow {
     knowledge_md: w.knowledgeMd,
     memory_budget_chars: w.memoryBudgetChars,
     logo: w.logo,
+    bill_to: w.billTo,
     created_at: w.createdAt,
     updated_at: w.updatedAt,
   };
@@ -451,6 +463,7 @@ export function toBot(r: BotRow): Bot {
     budgetUsd: num(r.budget_usd),
     repoId: r.repo_id ? str(r.repo_id) : null,
     avatar: r.avatar ? str(r.avatar) : null,
+    billTo: r.bill_to ? str(r.bill_to) : null,
     archived: intToBool(r.archived),
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
@@ -472,6 +485,7 @@ export function fromBot(b: Bot): BotRow {
     budget_usd: b.budgetUsd,
     repo_id: b.repoId,
     avatar: b.avatar,
+    bill_to: b.billTo,
     archived: boolToInt(b.archived),
     created_at: b.createdAt,
     updated_at: b.updatedAt,
@@ -637,6 +651,7 @@ export function toRun(r: RunRow): Run {
     routineId: nullableStr(r.routine_id),
     initiator: toInitiator(r.initiator),
     startedBy: nullableStr(r.started_by),
+    client: nullableStr(r.client),
   };
 }
 
@@ -658,6 +673,7 @@ export function fromRun(r: Run): RunRow {
     routine_id: r.routineId,
     initiator: r.initiator,
     started_by: r.startedBy ?? null,
+    client: r.client ?? null,
   };
 }
 
@@ -681,6 +697,7 @@ export function toStep(r: StepRow): Step {
     baselineModel: nullableStr(r.baseline_model),
     baselineReason: baselineReason(r.baseline_reason),
     baselineCostUsd: nullableNum(r.baseline_cost_usd),
+    costBasis: toCostBasis(r.cost_basis),
     latencyMs: num(r.latency_ms),
     createdAt: str(r.created_at),
   };
@@ -702,6 +719,7 @@ export function fromStep(s: Step): StepRow {
     baseline_model: s.baselineModel,
     baseline_reason: s.baselineReason,
     baseline_cost_usd: s.baselineCostUsd,
+    cost_basis: s.costBasis ?? null,
     latency_ms: s.latencyMs,
     created_at: s.createdAt,
   };
