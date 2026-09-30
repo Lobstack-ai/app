@@ -21,10 +21,27 @@ const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 /* The light-theme values of --chart-1..6 (tokens.css): paper is light. */
 export const CHART_COLOURS = ['2C6BB0', '876216', '17766A', 'B5544B', '764FB0', '547520'];
-const GRID = 'D0D7DE';
-const TEXT = '57606A';
-const INK = '1F2328';
-const FONT = 'Aptos';
+
+/**
+ * The colours and face a chart is drawn in. Word documents are always on
+ * white paper, so they use the default; a slide deck on a dark theme passes
+ * its own, or the axis labels would be dark grey on navy.
+ */
+export interface ChartPalette {
+  series: string[];
+  ink: string;
+  text: string;
+  grid: string;
+  font: string;
+}
+
+export const DEFAULT_CHART_PALETTE: ChartPalette = {
+  series: CHART_COLOURS,
+  ink: '1F2328',
+  text: '57606A',
+  grid: 'D0D7DE',
+  font: 'Aptos',
+};
 
 function x(text: string): string {
   return text
@@ -51,10 +68,10 @@ function fill(hex: string): string {
   return `<a:solidFill><a:srgbClr val="${hex}"/></a:solidFill>`;
 }
 
-function rich(text: string, size: number, bold: boolean, rot = ''): string {
+function rich(pal: ChartPalette, text: string, size: number, bold: boolean, rot = ''): string {
   return (
-    `<c:tx><c:rich><a:bodyPr${rot}/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${size}" b="${bold ? 1 : 0}">${fill(INK)}</a:defRPr></a:pPr>` +
-    `<a:r><a:rPr lang="en-US" sz="${size}" b="${bold ? 1 : 0}">${fill(INK)}</a:rPr><a:t>${x(text)}</a:t></a:r></a:p></c:rich></c:tx>`
+    `<c:tx><c:rich><a:bodyPr${rot}/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${size}" b="${bold ? 1 : 0}">${fill(pal.ink)}</a:defRPr></a:pPr>` +
+    `<a:r><a:rPr lang="en-US" sz="${size}" b="${bold ? 1 : 0}">${fill(pal.ink)}</a:rPr><a:t>${x(text)}</a:t></a:r></a:p></c:rich></c:tx>`
   );
 }
 
@@ -74,10 +91,10 @@ function numCache(ref: string, values: number[]): string {
   );
 }
 
-function labels(opts: { value?: boolean; percent?: boolean }): string {
+function labels(pal: ChartPalette, opts: { value?: boolean; percent?: boolean }): string {
   // A percentage sits ON its slice, so it is white and bold to read against
   // the colour; a value sits above its bar, on the paper.
-  const text = opts.percent ? `<a:defRPr sz="900" b="1">${fill('FFFFFF')}</a:defRPr>` : `<a:defRPr sz="800">${fill(TEXT)}</a:defRPr>`;
+  const text = opts.percent ? `<a:defRPr sz="900" b="1">${fill('FFFFFF')}</a:defRPr>` : `<a:defRPr sz="800">${fill(pal.text)}</a:defRPr>`;
   return (
     `<c:dLbls><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>` +
     `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr>${text}</a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>` +
@@ -89,25 +106,25 @@ function labels(opts: { value?: boolean; percent?: boolean }): string {
 const CAT_AX = 500100;
 const VAL_AX = 500200;
 
-function axes(spec: ChartSpec): string {
+function axes(pal: ChartPalette, spec: ChartSpec): string {
   const unitTitle = spec.unit
-    ? `<c:title>${rich(spec.unit, 900, false, ' rot="-5400000" vert="horz"')}<c:overlay val="0"/></c:title>`
+    ? `<c:title>${rich(pal, spec.unit, 900, false, ' rot="-5400000" vert="horz"')}<c:overlay val="0"/></c:title>`
     : '';
-  const axisText = `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900">${fill(TEXT)}</a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
+  const axisText = `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900">${fill(pal.text)}</a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
   return (
     `<c:catAx><c:axId val="${CAT_AX}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/>` +
     `<c:axPos val="b"/><c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/>` +
-    `<c:tickLblPos val="low"/><c:spPr><a:ln w="9525">${fill(GRID)}</a:ln></c:spPr>${axisText}` +
+    `<c:tickLblPos val="low"/><c:spPr><a:ln w="9525">${fill(pal.grid)}</a:ln></c:spPr>${axisText}` +
     `<c:crossAx val="${VAL_AX}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>` +
     `<c:valAx><c:axId val="${VAL_AX}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/>` +
-    `<c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln w="6350">${fill(GRID)}</a:ln></c:spPr></c:majorGridlines>${unitTitle}` +
+    `<c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln w="6350">${fill(pal.grid)}</a:ln></c:spPr></c:majorGridlines>${unitTitle}` +
     `<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/>` +
     `<c:tickLblPos val="nextTo"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr>${axisText}` +
     `<c:crossAx val="${CAT_AX}"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>`
   );
 }
 
-function series(spec: ChartSpec, i: number, body: (s: { tx: string; cat: string; val: string; colour: string }) => string): string {
+function series(pal: ChartPalette, spec: ChartSpec, i: number, body: (s: { tx: string; cat: string; val: string; colour: string }) => string): string {
   const n = spec.labels.length;
   const col = column(i + 1);
   return (
@@ -116,13 +133,13 @@ function series(spec: ChartSpec, i: number, body: (s: { tx: string; cat: string;
       tx: `<c:tx>${strCache(`Sheet1!$${col}$1`, [spec.series[i]!.name])}</c:tx>`,
       cat: `<c:cat>${strCache(`Sheet1!$A$2:$A$${n + 1}`, spec.labels)}</c:cat>`,
       val: `<c:val>${numCache(`Sheet1!$${col}$2:$${col}$${n + 1}`, spec.series[i]!.values)}</c:val>`,
-      colour: CHART_COLOURS[i % CHART_COLOURS.length]!,
+      colour: pal.series[i % pal.series.length]!,
     }) +
     `</c:ser>`
   );
 }
 
-function plot(spec: ChartSpec): string {
+function plot(pal: ChartPalette, spec: ChartSpec): string {
   const idx = spec.series.map((_, i) => i);
   if (spec.type === 'bar') {
     const direct = spec.labels.length * spec.series.length <= 12;
@@ -130,11 +147,11 @@ function plot(spec: ChartSpec): string {
       `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>` +
       idx
         .map((i) =>
-          series(spec, i, (s) => `${s.tx}<c:spPr>${fill(s.colour)}<a:ln><a:noFill/></a:ln></c:spPr><c:invertIfNegative val="0"/>${direct ? labels({ value: true }) : ''}${s.cat}${s.val}`),
+          series(pal, spec, i, (s) => `${s.tx}<c:spPr>${fill(s.colour)}<a:ln><a:noFill/></a:ln></c:spPr><c:invertIfNegative val="0"/>${direct ? labels(pal, { value: true }) : ''}${s.cat}${s.val}`),
         )
         .join('') +
       `<c:gapWidth val="60"/><c:overlap val="-8"/><c:axId val="${CAT_AX}"/><c:axId val="${VAL_AX}"/></c:barChart>` +
-      axes(spec)
+      axes(pal, spec)
     );
   }
   if (spec.type === 'line') {
@@ -143,6 +160,7 @@ function plot(spec: ChartSpec): string {
       idx
         .map((i) =>
           series(
+            pal,
             spec,
             i,
             (s) =>
@@ -153,41 +171,41 @@ function plot(spec: ChartSpec): string {
         )
         .join('') +
       `<c:marker val="1"/><c:axId val="${CAT_AX}"/><c:axId val="${VAL_AX}"/></c:lineChart>` +
-      axes(spec)
+      axes(pal, spec)
     );
   }
   // A pie is drawn as a doughnut, like on screen: the hole is where the eye
   // compares slices by arc rather than by area, which it does better.
   return (
     `<c:doughnutChart><c:varyColors val="1"/>` +
-    series(spec, 0, (s) => {
+    series(pal, spec, 0, (s) => {
       const points = spec.labels
         .map(
           (_, p) =>
-            `<c:dPt><c:idx val="${p}"/><c:bubble3D val="0"/><c:spPr>${fill(CHART_COLOURS[p % CHART_COLOURS.length]!)}<a:ln w="19050"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln></c:spPr></c:dPt>`,
+            `<c:dPt><c:idx val="${p}"/><c:bubble3D val="0"/><c:spPr>${fill(pal.series[p % pal.series.length]!)}<a:ln w="19050"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln></c:spPr></c:dPt>`,
         )
         .join('');
-      return `${s.tx}${points}${labels({ percent: true })}${s.cat}${s.val}`;
+      return `${s.tx}${points}${labels(pal, { percent: true })}${s.cat}${s.val}`;
     }) +
     `<c:firstSliceAng val="0"/><c:holeSize val="52"/></c:doughnutChart>`
   );
 }
 
 /** word/charts/chartN.xml */
-export function chartXml(spec: ChartSpec, workbookRel: string): string {
+export function chartXml(spec: ChartSpec, workbookRel: string, pal: ChartPalette = DEFAULT_CHART_PALETTE): string {
   const legend = spec.type === 'pie' || spec.series.length > 1;
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<c:chartSpace xmlns:c="${C}" xmlns:a="${A}" xmlns:r="${R}">` +
     `<c:roundedCorners val="0"/>` +
     `<c:chart>` +
-    (spec.title ? `<c:title>${rich(spec.title, 1200, true)}<c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>` : `<c:autoTitleDeleted val="1"/>`) +
-    `<c:plotArea><c:layout/>${plot(spec)}<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>` +
+    (spec.title ? `<c:title>${rich(pal, spec.title, 1200, true)}<c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>` : `<c:autoTitleDeleted val="1"/>`) +
+    `<c:plotArea><c:layout/>${plot(pal, spec)}<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>` +
     (legend ? `<c:legend><c:legendPos val="${spec.type === 'pie' ? 'r' : 't'}"/><c:overlay val="0"/></c:legend>` : '') +
     `<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/>` +
     `</c:chart>` +
     `<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>` +
-    `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900">${fill(TEXT)}<a:latin typeface="${FONT}"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>` +
+    `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900">${fill(pal.text)}<a:latin typeface="${pal.font}"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>` +
     `<c:externalData r:id="${workbookRel}"><c:autoUpdate val="0"/></c:externalData>` +
     `</c:chartSpace>`
   );

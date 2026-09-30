@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./server": "./src/server.ts",
     "./launch": "./src/launch.ts",
+    "./render": "./src/render.ts",
     "./tool-table": "./src/toolTable.ts"
   },
   "scripts": {

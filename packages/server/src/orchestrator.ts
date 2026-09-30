@@ -40,6 +40,8 @@ import { withBuiltinWeb, type ConnectorManager } from './connectors/manager.js';
 import { movesMoney } from './connectors/catalog.js';
 import type { TeammateDispatcher } from './dispatch.js';
 import { buildLocalTools } from './localTools.js';
+import type { Renderer } from '@harness/browser/render';
+import type { ThreadImage } from './outputs/design.js';
 import type { RepoManager } from './git.js';
 import { buildShellTool } from './shellTool.js';
 import { buildFileTools } from './fileTools.js';
@@ -390,6 +392,12 @@ export class Orchestrator {
        * bots search in their own browser.
        */
       webSearch?: () => { url: string; apiKey: string } | null;
+      /**
+       * The headless browser that prints documents, designs and decks to PDF
+       * and PNG. Shared by every workspace, and absent in tests, where the
+       * delivery tools post what needs no browser and say so.
+       */
+      renderer?: Renderer | null;
     },
   ) {}
 
@@ -1199,6 +1207,31 @@ export class Orchestrator {
     return { ok: true, bytes: accepted.bytes };
   }
 
+  /**
+   * An image in this thread, by the name it shows under: something a person
+   * attached, or a file a bot posted. The newest wins when two share a name.
+   *
+   * This is the only way a design, a deck or a document gets a picture, and
+   * it reads only from this thread -- a bot cannot pull another conversation's
+   * attachments into a poster by guessing a file name.
+   */
+  private threadImage(threadId: Id, name: string): ThreadImage | null {
+    const dir = this.opts.attachmentDir;
+    if (!dir) return null;
+    const want = name.trim().toLowerCase();
+    const candidates = [
+      ...this.store.attachments.listByThread(threadId).map((a) => ({ name: a.name, mediaType: a.mediaType, sha256: a.sha256, at: a.createdAt })),
+      ...this.store.artifacts.listByThread(threadId).map((a) => ({ name: a.name, mediaType: a.mediaType, sha256: a.sha256, at: a.createdAt })),
+    ]
+      .filter((c) => c.name.trim().toLowerCase() === want && c.mediaType.startsWith('image/') && c.sha256)
+      .sort((a, b) => (a.at < b.at ? 1 : -1));
+    for (const c of candidates) {
+      const data = readAttachment(dir, c.sha256!);
+      if (data) return { name: c.name, mediaType: c.mediaType, data };
+    }
+    return null;
+  }
+
   private async createSession(
     thread: Thread,
     bot: Bot,
@@ -1223,7 +1256,6 @@ export class Orchestrator {
       .filter((s): s is NonNullable<typeof s> => Boolean(s))
       .map((s) => ({ slug: s.slug, title: s.title, description: s.description, body: s.body }));
 
-    const systemPrompt = composeSystemPrompt({ bot, workspace, teammates, skills });
 
     // Trimmed memory is said in the prompt (see `memoryOmittedMarker`) and
     // here, so "why did it forget X" has an answer in the log, not a guess.
@@ -1414,6 +1446,8 @@ export class Orchestrator {
           ...file,
         });
       },
+      renderer: this.opts.renderer ?? null,
+      readThreadImage: (name) => this.threadImage(thread.id, name),
       noteAskedHuman: (question: string) => {
         current().askedHuman = question;
       },
@@ -1486,6 +1520,13 @@ export class Orchestrator {
     const allowed = toolAllowlist?.length
       ? localTools.filter((t) => toolAllowlist.includes(`${LOCAL_TOOL_SERVER}/${t.name}`))
       : localTools;
+
+    /*
+     * Composed after the tools, so "How you deliver" names only the ones this
+     * session has -- a routine limited to three tools is not told about five
+     * more.
+     */
+    const systemPrompt = composeSystemPrompt({ bot, workspace, teammates, skills, tools: allowed.map((t) => t.name) });
 
     const spec = {
       threadId: thread.id,

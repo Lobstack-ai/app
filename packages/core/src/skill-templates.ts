@@ -641,8 +641,8 @@ formats, duplicate rows, "N/A" in number columns.
    name -- and ask; never merge on a guess.
 7. Keep a change log: each rule applied and how many cells it touched, plus what
    is still unresolved.
-8. Deliver the clean file and the log, and say in one line whether it is now
-   safe to import or analyse.
+8. Deliver the clean file with post_spreadsheet (a .xlsx and a .csv) and the log
+   as a document, and say in one line whether it is safe to import or analyse.
 
 If more than a tenth of a column will not parse, stop and ask what the column
 means before converting it.
@@ -1520,8 +1520,8 @@ moved -- usually from Stripe or a billing export.
    an annual renewal, a batch of refunds, a price change.
 6. Mark a figure "missing" when you could not get it. Never estimate one to fill
    the gap.
-7. Post it as a document, headline first. Offer to repeat it on a schedule, and
-   ask before saving the routine.
+7. Post it as a document, headline first, and the figures as a spreadsheet with
+   post_spreadsheet. Offer to repeat it on a schedule, and ask before saving it.
 
 Leave individual customer names out unless the person asks for them.
 `,
@@ -1558,7 +1558,8 @@ know where the money went and what changed.
 4. Total by category beside last month's figure and the change, and put the
    totals in a bar chart in a chart fence.
 5. Lead the document with the three items most worth a person's attention, then
-   the table, then the flags.
+   the table, then the flags. Put the categorised lines in a spreadsheet with
+   post_spreadsheet, totals as formulas.
 6. Cancelling, disputing or recategorising in an accounting tool are changes to
    somebody's money. Suggest them; never do them.
 
@@ -1604,6 +1605,257 @@ someone needs to know who owes what, with the reminders ready to approve.
 
 Check every amount and invoice number against the source. A reminder for a paid
 invoice costs more goodwill than it recovers.
+`,
+  },
+
+  /* ---------------- design ---------------- */
+
+  {
+    slug: 'brand-kit',
+    file: `---
+name: brand-kit
+description: "Design a brand kit for a company or product -- logo and wordmark, palette, type, voice, and the brand in use -- as a multi-page design file."
+metadata:
+  title: "Brand kit"
+  category: design
+  tags: [design, brand]
+---
+
+## When to use this
+
+Someone asks for a brand kit, brand guidelines, a visual identity or a style
+guide, for their own company or one they name.
+
+## How
+
+1. Find out what is true first. Read their site or materials: the name, what they
+   sell, to whom, and the words they already use. Never invent a mission.
+2. Choose one idea the brand stands for, in five words, and let every page serve
+   it.
+3. Pick the colours: a background, an ink, one accent and one support colour. Use
+   a toolkit palette or your own hex values, and check the ink reads on the
+   background.
+4. Build it with post_design, size a4-landscape, one section class="page" per
+   page: cover; logo and wordmark drawn in inline SVG, with clear space and a
+   small version; palette as swatches with names and hex; type specimen with the
+   scale in use; voice (three traits, with "we say / we don't say" lines); the
+   brand in use (a social card, a business card, a web header).
+5. Keep every page on one grid, with one dominant element and plenty of space.
+6. Say in two sentences what the idea is and what you would test next.
+
+Never post the kit anywhere outside this conversation, or use a real company's
+trademarks as if they were yours to redesign, without asking.
+`,
+  },
+
+  {
+    slug: 'one-pager',
+    file: `---
+name: one-pager
+description: "Design a one-page overview -- a product sheet, a company profile, an event or offer summary -- that someone can read in a minute and print."
+metadata:
+  title: "One-pager"
+  category: design
+  tags: [design, sales, print]
+---
+
+## When to use this
+
+Someone needs one page that explains a product, a company, an offer or an event:
+to send ahead of a meeting, hand out, or attach to an email.
+
+## How
+
+1. Name the reader and the one thing they should do after reading. Write that
+   action first; everything on the page leads to it.
+2. Write the copy before any layout: a headline that states the benefit, a
+   two-line summary, three proof points with a number each where you have one,
+   and the call to action with a real contact or link.
+3. Use only facts you were given or found. Mark anything unconfirmed and ask.
+4. Build it with post_design at size a4 or letter: headline large at the top,
+   the proof points in a grid-3 of cards or kpis, a quiet footer with contact
+   details. Use the brand's colours if you know them.
+5. Leave a third of the page empty. A crowded one-pager is not read.
+6. Check the PDF would print cleanly: nothing closer than the page margin.
+
+Posting it here is fine. Never send it to anyone outside this conversation
+without asking.
+`,
+  },
+
+  {
+    slug: 'poster-flyer',
+    file: `---
+name: poster-flyer
+description: "Design a poster or flyer for an event, launch, sale or announcement, readable from across a room, as print-ready PDF and PNG."
+metadata:
+  title: "Poster or flyer"
+  category: design
+  tags: [design, print, events]
+---
+
+## When to use this
+
+Someone needs a poster, flyer, invitation or announcement: an event, a launch, an
+opening, a sale, a menu board.
+
+## How
+
+1. Collect the facts that must be on it: what, when (day, date, time), where,
+   how to get in or buy, and who it is from. Ask for any that are missing rather
+   than inventing them.
+2. Decide the one thing seen from three metres away -- usually the name of the
+   event or the offer -- and make it the largest element by far (the display or
+   display-xl class).
+3. Build it with post_design at size a4 (print) or story or square (screens).
+   Put the details in a tight block of two or three lines, and the from-line in
+   small mono type.
+4. Use one strong colour on a quiet background, or the reverse. Add texture or a
+   shape only when it supports the idea.
+5. Draw any icon or illustration in inline SVG; use a photo only when one was
+   attached here.
+6. Proofread every date, time and price against what you were given.
+
+Never print, publish or send it anywhere; hand over the files.
+`,
+  },
+
+  {
+    slug: 'social-card-set',
+    file: `---
+name: social-card-set
+description: "Design a set of social post images (square, story and link-preview sizes) that share one look, each with its caption drafted beside it."
+metadata:
+  title: "Social post images"
+  category: design
+  tags: [design, social]
+---
+
+## When to use this
+
+A launch, article, event or result needs images for social posts, not only the
+text of the posts.
+
+## How
+
+1. Read the source and pick the three to five points worth a post: a number, a
+   quote, a before and after, the announcement itself.
+2. Fix the look once: palette, type sizes, where the logo sits. Every card uses
+   it, so the set reads as one campaign.
+3. Build each card with post_design, one call per size: square (1080x1080) for
+   feeds, story (1080x1920) for stories, og (1200x630) for link previews. One
+   message per card, in few words, large.
+4. Keep text away from the edges; platforms crop.
+5. Draft the caption for each card in a short post_document, in the house voice,
+   with the link and where it goes.
+6. Use only claims the source makes.
+
+Never publish or schedule a post, or copy drafts into another tool, without
+asking first.
+`,
+  },
+
+  {
+    slug: 'pitch-deck',
+    file: `---
+name: pitch-deck
+description: "Build a pitch or proposal deck -- problem, solution, proof, plan, ask -- as an editable PowerPoint file and a PDF, from real facts."
+metadata:
+  title: "Pitch deck"
+  category: design
+  tags: [slides, sales, fundraising]
+---
+
+## When to use this
+
+Someone needs a deck to raise money, win a customer, propose a project or present
+results.
+
+## How
+
+1. Ask who is in the room and what they should decide, if nobody said.
+2. Write the storyline first: ten to fourteen slide titles, each a sentence that
+   states its point. Read the titles alone; they must tell the whole story. The
+   usual arc: title, problem, why now, solution, how it works, proof, market,
+   business model, plan, team, the ask.
+3. Gather the facts for each slide and mark any you could not confirm. Never
+   invent traction, customers or figures.
+4. Build it with post_slides: big-number and stats slides for the numbers, chart
+   slides for trends, a quote slide for a customer's words, steps for the plan,
+   a closing slide with the ask and contact. Put the detail in the notes.
+5. Choose the theme to suit the audience: paper or mono for a boardroom, ink or
+   ocean for a stage.
+6. Say which slides are weakest and what evidence would make them stronger.
+
+Never send the deck to anyone outside this conversation without asking.
+`,
+  },
+
+  {
+    slug: 'data-report',
+    file: `---
+name: data-report
+description: "Turn a dataset or export into a report: the working spreadsheet with formulas, and a short document with charts that says what the numbers mean."
+metadata:
+  title: "Data report with spreadsheet"
+  category: finance
+  tags: [data, spreadsheet, charts]
+---
+
+## When to use this
+
+Someone has numbers -- an export, a table, query results, figures pasted in chat --
+and wants to know what they say, with the data in a form they can keep using.
+
+## How
+
+1. State the question the report answers, the period and the unit at the top.
+2. Check the data first: rows, blanks, duplicates, dates out of range, totals that
+   do not add up. Report what you found before any conclusion.
+3. Build the spreadsheet with post_spreadsheet: the cleaned data on one sheet,
+   a summary sheet whose totals, changes and rates are formulas pointing at the
+   data, a format on every number column, and a totals row.
+4. Write the report with post_document: the answer in the first sentence, then
+   three to five findings, each with its number and a chart block where it
+   compares or changes over time.
+5. Say what the data cannot tell you and what you would need to find out.
+6. Never estimate a missing figure to fill a gap; mark it missing.
+
+Read only. Never change the source data, and ask before sending the report on.
+`,
+  },
+
+  {
+    slug: 'architecture-diagram',
+    file: `---
+name: architecture-diagram
+description: "Draw how a system fits together -- components, data flow, a request's path, a data model -- as a Mermaid diagram with a short note on what it shows."
+metadata:
+  title: "Architecture diagram"
+  category: engineering
+  tags: [architecture, diagrams, docs]
+---
+
+## When to use this
+
+Someone asks how a system works, wants a diagram for docs or a design review, or
+is about to change how parts connect.
+
+## How
+
+1. Read the code and config before drawing: entry points, services, queues,
+   stores, external APIs, and how they call each other. Draw what is there.
+2. Pick one question per diagram: what the parts are (flowchart LR with
+   subgraphs per boundary), how one request flows (sequenceDiagram), or how data
+   is shaped (erDiagram).
+3. Keep it to five to fifteen nodes with two or three word labels. Put
+   protocols or payloads on the arrows, not in the boxes.
+4. Post it with post_diagram, then a short post_document: what each part owns,
+   where the risks and single points of failure are, and the file each claim
+   came from.
+5. For a proposed change, draw the before and the after as two diagrams.
+
+Never commit a diagram to a repository or wiki without asking.
 `,
   },
 ];
@@ -1667,6 +1919,7 @@ export const SKILL_CATEGORIES = [
   'marketing',
   'sales',
   'finance',
+  'design',
 ] as const;
 
 export type SkillCategory = (typeof SKILL_CATEGORIES)[number];
@@ -1680,6 +1933,7 @@ export const SKILL_CATEGORY_LABELS: Record<SkillCategory, string> = {
   marketing: 'Marketing',
   sales: 'Sales',
   finance: 'Finance',
+  design: 'Design',
 };
 
 export function isSkillCategory(value: string): value is SkillCategory {
