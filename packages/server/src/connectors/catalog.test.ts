@@ -21,17 +21,10 @@ const NO_BRAND = new Set([
   'browser',
   'http-mcp',
   'stdio-mcp',
-  'monday',
-  // In neither icon source: drawn with a glyph for what they do (ConnectorIcon.tsx).
-  'metamask',
-  'phantom',
+  // In no licensed icon source yet: drawn with a glyph for what they do (ConnectorIcon.tsx).
   'heygen',
   'higgsfield',
   'pen-dev',
-  // Only wordmarks exist for these, unreadable at tile size.
-  'coinbase',
-  'coinbase-wallet',
-  'ebay',
 ]);
 
 describe('the connector library', () => {
@@ -100,6 +93,8 @@ describe('the connector library', () => {
       if (NO_BRAND.has(e.kind)) continue;
       expect(brandMark(e.kind), e.kind).toBeDefined();
     }
+    // A mark with no source is a gap to fill, not a glyph to keep: NO_BRAND must not go stale.
+    for (const kind of NO_BRAND) expect(brandMark(kind), kind).toBeUndefined();
     // A replacement is the same brand as what it replaced.
     expect(brandMark('linear-hosted')).toBe(BRAND_MARKS.linear);
     expect(brandMark('figma-desktop')).toBe(BRAND_MARKS.figma);
