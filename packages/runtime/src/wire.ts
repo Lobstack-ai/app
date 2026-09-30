@@ -495,11 +495,16 @@ export function cutOffToolMessage(name: string, reason: CutOffReason): string {
   if (reason === 'length') {
     return (
       `The ${name} call was cut off: the reply reached its length limit before the arguments ` +
-      'were finished, so nothing ran. Do not send the same call again. Make it shorter: ' +
-      (name === 'post_document'
-        ? 'keep the document under about 2,500 words, or split it into parts and post each ' +
-          'part as its own document ("… — Part 1", "… — Part 2").'
-        : 'send less in one call, or split the work across several calls.')
+      'were finished, so nothing ran. Do not send the same call again. ' +
+      (PIECEWISE.has(name)
+        ? 'Send it in pieces instead: call add_part (tool "' +
+          name +
+          '", the same title) once for each part of about 1,500 words -- or ten slides, or a few hundred rows -- ' +
+          `then call ${name} with the same title and the last part. It is joined into one file. ` +
+          (name === 'post_document'
+            ? 'If add_part is not available, split it into parts and post each part as its own document ("… — Part 1", "… — Part 2").'
+            : '')
+        : 'Make it shorter: send less in one call, or split the work across several calls.')
     );
   }
   return (
@@ -507,6 +512,9 @@ export function cutOffToolMessage(name: string, reason: CutOffReason): string {
     'Send the call again with a JSON object that matches the tool’s parameters.'
   );
 }
+
+/** Tools whose content can be built up with `add_part` (see server/outputs/drafts.ts). */
+const PIECEWISE = new Set(['post_document', 'post_design', 'post_slides', 'post_spreadsheet', 'post_diagram', 'post_file']);
 
 /** The error shown on the step in the thread. */
 export function cutOffStepError(reason: CutOffReason): string {

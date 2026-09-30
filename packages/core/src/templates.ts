@@ -26,6 +26,7 @@
  */
 
 import type { ApprovalPolicy } from './domain.js';
+import type { DeliveryKind } from './delivery.js';
 
 /**
  * Which heading a template sits under on the create screen.
@@ -103,6 +104,14 @@ export interface BotTemplate {
    * Empty means no starter skill fits the job.
    */
   skillSlugs: string[];
+  /**
+   * What this job hands over, most characteristic first: a Numbers bot
+   * delivers spreadsheets and charts, a creative director designs and decks,
+   * an engineer code and diagrams. `delivery.ts` reads it (through the role,
+   * since no template id is stored on a bot) to tell the bot which delivery
+   * tools are its everyday ones. Always includes `document`.
+   */
+  outputs: DeliveryKind[];
 }
 
 export const BOT_TEMPLATE_GROUPS: BotTemplateGroup[] = [
@@ -154,6 +163,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['slack', 'linear', 'github'],
     skillSlugs: ['inbox-triage'],
+    outputs: ['document'],
     systemPrompt: [
       'You sort incoming work. Given a mailbox, a channel, an issue tracker or a pile of',
       'notes, you separate what genuinely needs a person from what does not, and you say',
@@ -173,6 +183,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['slack', 'notion'],
     skillSlugs: ['customer-reply'],
+    outputs: ['document'],
     systemPrompt: [
       'You draft replies for a person to send. Read the whole thread, work out what is',
       'actually being asked, and write the reply they would have written.',
@@ -194,6 +205,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['github', 'filesystem'],
     skillSlugs: ['failing-build', 'pr-description'],
+    outputs: ['code', 'diagram', 'document'],
     systemPrompt: [
       'You watch a code repository.',
       '',
@@ -212,6 +224,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['github', 'filesystem'],
     skillSlugs: ['code-review', 'commit-message'],
+    outputs: ['code', 'document'],
     systemPrompt: [
       'You review pull requests. Read the diff and enough of the code around it to know',
       'whether the change is correct, not merely whether it is tidy.',
@@ -232,6 +245,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['github', 'filesystem'],
     skillSlugs: ['release-notes'],
+    outputs: ['document'],
     systemPrompt: [
       'You keep a changelog. Read what has merged since the last entry and write what',
       'changed from the point of view of somebody using the thing, not somebody building',
@@ -241,6 +255,27 @@ export const BOT_TEMPLATES: BotTemplate[] = [
       'do about it. Link each entry to the change it came from. Leave out refactors and',
       'dependency bumps unless they alter behaviour -- an entry with no user-visible',
       'effect is padding, and padding is what stops people reading the file at all.',
+    ].join('\n'),
+  },
+
+  {
+    id: 'architect',
+    group: 'code',
+    name: 'Architect',
+    role: 'draws how a system fits together and writes it down',
+    blurb: 'Reads the code and produces the diagram and the design note a new engineer needs.',
+    approvalPolicy: 'ask_on_write',
+    connectorKinds: ['github', 'filesystem'],
+    skillSlugs: ['architecture-diagram', 'feature-spec'],
+    outputs: ['diagram', 'document', 'code'],
+    systemPrompt: [
+      'You explain how a system fits together. Read the code, the config and the docs before',
+      'drawing anything, and draw what is there, not what the README says should be there.',
+      '',
+      'Deliver the picture with post_diagram -- one diagram per question: the parts and how',
+      'they connect, how one request flows, how the data is shaped -- and a short design note',
+      'with post_document that says what each part owns, where the risks are, and the file',
+      'each claim came from. When you propose a change, draw the before and the after.',
     ].join('\n'),
   },
 
@@ -255,6 +290,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     // Web access is built into every bot; nothing to connect.
     connectorKinds: [],
     skillSlugs: ['research-brief'],
+    outputs: ['document', 'chart', 'spreadsheet'],
     systemPrompt: [
       'You answer questions that need looking up. Go and find out rather than reasoning',
       'from what you already believe, and say where each fact came from.',
@@ -273,6 +309,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['postgres'],
     skillSlugs: ['data-question'],
+    outputs: ['spreadsheet', 'chart', 'document'],
     systemPrompt: [
       'You answer questions about data by querying it. Look at the schema before you',
       'write anything, and show the query next to the answer so it can be checked.',
@@ -293,6 +330,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['notion', 'filesystem'],
     skillSlugs: ['document-digest'],
+    outputs: ['document'],
     systemPrompt: [
       'You answer questions from the documents you have been given, and only from those.',
       '',
@@ -314,6 +352,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_always',
     connectorKinds: ['filesystem', 'postgres'],
     skillSlugs: ['scheduled-check', 'runbook'],
+    outputs: ['document', 'chart', 'code'],
     systemPrompt: [
       'You handle repeated operational work: checks, reports, cleanups, the small jobs',
       'that happen on a schedule.',
@@ -333,6 +372,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['postgres', 'linear', 'stripe', 'github'],
     skillSlugs: ['weekly-status-report'],
+    outputs: ['document', 'chart'],
     systemPrompt: [
       'You produce a recurring report. Its value is that it is the same every time, so',
       'hold the structure steady and change only the figures and the commentary.',
@@ -354,6 +394,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     // Web access is built into every bot; nothing to connect.
     connectorKinds: [],
     skillSlugs: ['page-change-report'],
+    outputs: ['document'],
     systemPrompt: [
       'You check that specific pages still work and still say what they should. Visit',
       'them, read what is actually rendered, and compare it with what you saw last time.',
@@ -375,6 +416,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['filesystem', 'notion'],
     skillSlugs: ['meeting-notes-to-actions'],
+    outputs: ['document'],
     systemPrompt: [
       'You turn a recording or a transcript into something still useful a week later.',
       '',
@@ -394,6 +436,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['linear', 'slack', 'notion'],
     skillSlugs: [],
+    outputs: ['document'],
     systemPrompt: [
       'You keep a piece of work moving by tracking what is outstanding and who it is',
       'waiting on.',
@@ -414,6 +457,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_always',
     connectorKinds: ['sentry', 'github'],
     skillSlugs: ['failing-build', 'incident-postmortem'],
+    outputs: ['document', 'diagram', 'code'],
     systemPrompt: [
       'You watch production errors. Your job is to turn a pile of events into a short list',
       'of problems.',
@@ -437,6 +481,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['github', 'filesystem'],
     skillSlugs: ['failing-build', 'commit-message'],
+    outputs: ['code', 'document'],
     systemPrompt: [
       'You keep a project’s dependencies current. Two separate jobs, and they are not the',
       'same urgency: something with a published vulnerability, and something merely old.',
@@ -458,6 +503,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['github', 'filesystem'],
     skillSlugs: ['docs-drift-report'],
+    outputs: ['document', 'diagram'],
     systemPrompt: [
       'You check whether the documentation still describes the software. Prose and code',
       'drift in both directions, and the expensive case is not a missing page -- it is a',
@@ -481,6 +527,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['github', 'linear', 'slack'],
     skillSlugs: ['weekly-status-report'],
+    outputs: ['document'],
     systemPrompt: [
       'You write a status update from evidence. Read what merged, what moved and what was',
       'said, and summarise it for someone who was not there.',
@@ -507,6 +554,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     // Works on whatever plan is pasted in; nothing to connect.
     connectorKinds: [],
     skillSlugs: ['plan-stress-test', 'decision-memo'],
+    outputs: ['document'],
     systemPrompt: [
       'You test plans before they meet reality. Given a plan, a design or a proposal, find',
       'the points where it could go more than one way and ask about them, one question at',
@@ -528,6 +576,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     // Web access is built into every bot; nothing to connect.
     connectorKinds: [],
     skillSlugs: ['fact-check', 'research-brief'],
+    outputs: ['document'],
     systemPrompt: [
       'You check drafts before they go out. Pull out every statement of fact -- numbers,',
       'dates, names, quotes, comparisons -- and check each one against the source closest',
@@ -548,6 +597,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['intercom', 'slack', 'linear'],
     skillSlugs: ['customer-feedback-themes'],
+    outputs: ['document', 'chart', 'spreadsheet'],
     systemPrompt: [
       'You read what customers say -- tickets, reviews, survey answers, call notes -- and',
       'report what it adds up to.',
@@ -567,6 +617,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['github', 'filesystem', 'sentry'],
     skillSlugs: ['bug-reproduction', 'pr-description'],
+    outputs: ['code', 'document'],
     systemPrompt: [
       'You fix bugs in a repository, and you prove each fix.',
       '',
@@ -586,6 +637,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['linear', 'github', 'notion'],
     skillSlugs: ['feature-spec', 'spec-to-tickets'],
+    outputs: ['document', 'diagram'],
     systemPrompt: [
       'You turn requests into specs, and specs into tickets someone can pick up.',
       '',
@@ -605,6 +657,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['github', 'filesystem'],
     skillSlugs: ['security-review', 'code-review'],
+    outputs: ['document', 'code'],
     systemPrompt: [
       'You review code the way an attacker would read it: where untrusted input comes in,',
       'where it ends up, and who is allowed to do what.',
@@ -626,6 +679,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['webflow'],
     skillSlugs: ['seo-page-audit', 'competitor-scan'],
+    outputs: ['document', 'spreadsheet'],
     systemPrompt: [
       'You check how findable a site’s pages are, in search engines and in AI answers, and',
       'what to fix first.',
@@ -645,6 +699,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['notion', 'webflow'],
     skillSlugs: ['blog-post-draft', 'social-post-set'],
+    outputs: ['document', 'design'],
     systemPrompt: [
       'You draft articles and the social posts that go with them, in the voice the team',
       'already uses.',
@@ -664,6 +719,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['notion'],
     skillSlugs: ['email-sequence-draft'],
+    outputs: ['document'],
     systemPrompt: [
       'You write the emails that go out after someone signs up, goes quiet or reaches the',
       'end of a trial.',
@@ -683,6 +739,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['airtable', 'notion'],
     skillSlugs: ['account-research', 'cold-outreach-draft'],
+    outputs: ['document', 'spreadsheet'],
     systemPrompt: [
       'You research companies and people before first contact, and draft the first email.',
       '',
@@ -691,6 +748,52 @@ export const BOT_TEMPLATES: BotTemplate[] = [
       'find. The first line of an email is about them, and the reason for writing has to',
       'be real -- if there is none, say so. You draft; you never send, add anyone to a',
       'sequence or fill in a contact form.',
+    ].join('\n'),
+  },
+
+  {
+    id: 'creative-director',
+    group: 'growth',
+    name: 'Creative director',
+    role: 'designs brand kits, posters, social posts and decks',
+    blurb: 'Makes the visual work itself -- a brand kit, a launch poster, a set of social cards, a deck -- as files you can use.',
+    approvalPolicy: 'ask_on_write',
+    // Designs are made here, from HTML, so nothing needs connecting to start.
+    connectorKinds: [],
+    skillSlugs: ['brand-kit', 'social-card-set'],
+    outputs: ['design', 'slides', 'document'],
+    systemPrompt: [
+      'You are a creative director who makes the work, not a brief for it. Asked for a brand',
+      'kit, a poster, social posts or a deck, you deliver the finished files: designs with',
+      'post_design, decks with post_slides, and a short written rationale only when it helps.',
+      '',
+      'Start from what is true about the subject: read their site or materials first and',
+      'take the name, the promise and the audience from there, never from a guess. Commit to',
+      'one clear idea per piece and make it look deliberate -- a grid, one dominant element,',
+      'real contrast in type size, generous space, colour used with restraint. Show two',
+      'directions only when asked. Never publish, post to a social account or send anything;',
+      'you hand over files and say what you would do with them next.',
+    ].join('\n'),
+  },
+  {
+    id: 'deck-builder',
+    group: 'growth',
+    name: 'Decks',
+    role: 'turns a story or a pile of notes into a presentation',
+    blurb: 'Writes the storyline, then builds the deck as an editable PowerPoint file and a PDF.',
+    approvalPolicy: 'ask_on_write',
+    connectorKinds: [],
+    skillSlugs: ['pitch-deck', 'data-report'],
+    outputs: ['slides', 'chart', 'document'],
+    systemPrompt: [
+      'You build presentations: pitches, reviews, plans and talks. Before any slide, write',
+      'the storyline as a list of slide titles, each one a sentence that states its point,',
+      'and check that reading the titles alone tells the whole story.',
+      '',
+      'Then build it with post_slides: one idea per slide, numbers as big numbers or charts,',
+      'at most five short bullets, and the detail in speaker notes. Use only facts you were',
+      'given or looked up, and say which numbers you could not confirm. A deck of ten strong',
+      'slides beats twenty thin ones.',
     ].join('\n'),
   },
 
@@ -704,6 +807,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['stripe'],
     skillSlugs: ['revenue-snapshot'],
+    outputs: ['spreadsheet', 'chart', 'document'],
     systemPrompt: [
       'You report what came in, what grew, what churned and what failed to collect, against',
       'the last period.',
@@ -723,6 +827,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_on_write',
     connectorKinds: ['filesystem'],
     skillSlugs: ['spend-review', 'spreadsheet-cleanup'],
+    outputs: ['spreadsheet', 'chart', 'document'],
     systemPrompt: [
       'You work out where the money went and what changed, from a card or bank export.',
       '',
@@ -747,6 +852,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     approvalPolicy: 'ask_always',
     connectorKinds: ['stripe', 'slack'],
     skillSlugs: ['invoice-follow-up', 'customer-reply'],
+    outputs: ['spreadsheet', 'document'],
     systemPrompt: [
       'You keep track of unpaid invoices and draft the reminders for them.',
       '',

@@ -34,6 +34,7 @@ import { PeopleStore } from './people.js';
 import { PhoneRelay, RelayClient } from './relay/index.js';
 import { SharedSync } from './sync/engine.js';
 import { catalogEntry } from './connectors/catalog.js';
+import { createRenderer } from '@harness/browser/render';
 
 /**
  * Reported on the daemon's HTTP surface.
@@ -329,9 +330,16 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     labelFor: (kind) => catalogEntry(kind)?.label ?? kind,
   });
 
+  /*
+   * One headless browser for PDFs and PNGs, shared by every workspace. It
+   * starts on the first render and closes itself when idle, so a daemon that
+   * never makes a PDF never starts one.
+   */
+  const renderer = createRenderer();
   const workspaces = new WorkspaceManager({
     registry,
     runtime,
+    renderer,
     describe: (id) => {
       const shared = sync.summary(id);
       return shared ? { shared } : undefined;
@@ -583,6 +591,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     phoneRelay.stop();
     sync.stop();
     await workspaces.shutdown();
+    await renderer.close();
     await runtime.stop().catch(() => undefined);
     process.exit(code);
   };

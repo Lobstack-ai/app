@@ -27,13 +27,16 @@ export function makeArtifactRepo(db: Database): ArtifactRepo {
   );
 
   /*
-   * What a document is, by what the file is. Markdown, Word and PDF are things
-   * people read and send on; everything else a bot posts (a CSV, an image, a
-   * zip) is a file. Decided here once so Home and the library agree.
+   * What a document is, by what the file is. Markdown, Word, PDF and slide
+   * decks are things people read and send on; everything else a bot posts (a
+   * CSV, a spreadsheet, an image, a zip) is a file. Decided here once so Home
+   * and the library agree.
    */
   const DOCUMENT_TYPES = `(a.media_type IN ('text/markdown', 'application/pdf',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
-      OR lower(a.name) LIKE '%.md' OR lower(a.name) LIKE '%.docx' OR lower(a.name) LIKE '%.pdf')`;
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation')
+      OR lower(a.name) LIKE '%.md' OR lower(a.name) LIKE '%.docx' OR lower(a.name) LIKE '%.pdf'
+      OR lower(a.name) LIKE '%.pptx')`;
 
   return {
     listAll({ kind = 'all', query, botId, limit }) {

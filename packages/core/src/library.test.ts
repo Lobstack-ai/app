@@ -47,3 +47,21 @@ describe('groupVersions', () => {
     expect(out[0]!.versions.map((a) => a.id)).toEqual(['md1']);
   });
 });
+
+describe('one deliverable, several files', () => {
+  const art = (id: string, name: string, runId = 'r1'): Artifact =>
+    ({ id, runId, messageId: null, kind: 'file', title: '', uri: '', name, mediaType: '', bytes: 1, sha256: id, createdAt: '1' }) as Artifact;
+  const row = (a: Artifact) => ({ artifact: a, botId: 'b1', threadId: 't', threadTitle: '' });
+
+  it('folds a design’s PNGs and PDF into its page, and a deck’s PDF into the deck', () => {
+    const out = groupVersions([
+      row(art('p1', 'kit-1.png')), row(art('p2', 'kit-2.png')), row(art('pdf', 'kit.pdf')), row(art('html', 'kit.html')),
+      row(art('deck', 'pitch.pptx')), row(art('deckpdf', 'pitch.pdf')),
+      row(art('x', 'model.xlsx')), row(art('c', 'model.csv')),
+    ]);
+    expect(out.map((e) => e.artifact.id)).toEqual(['html', 'deck', 'x']);
+    expect(out[0]!.exports.map((a) => a.id)).toEqual(['p1', 'p2', 'pdf']);
+    expect(out[1]!.exports.map((a) => a.id)).toEqual(['deckpdf']);
+    expect(out[2]!.exports.map((a) => a.id)).toEqual(['c']);
+  });
+});
