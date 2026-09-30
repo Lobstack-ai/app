@@ -5,7 +5,8 @@ import type { Connector, ConnectorCheckOutcome, Id, McpServerSpec } from '@harne
 import type { Store } from '@harness/store';
 import type { SecretVault } from '../vault.js';
 import { catalogEntry } from './catalog.js';
-import { checkConnector, type CheckDeps } from './check.js';
+import { checkConnector, type CheckDeps, type CheckPool } from './check.js';
+import { McpPool } from '@harness/runtime';
 import { loadProduct, resourceDir } from '../config.js';
 import { TOOL_READ_ONLY } from '@harness/browser/tool-table';
 import { browsersPath, driverDir, engineState, installBrowserEngine, usesDownloadedBrowser } from './browserEngine.js';
@@ -1178,6 +1179,63 @@ export class ConnectorManager {
     return this.record(connectorId, result.outcome, result.message, result.tools);
   }
 
+  /**
+   * A connector's read-only tools, by starting its server once. For the
+   * connector-check trigger's picker, which offers nothing else: a check runs
+   * on a timer with nobody watching, so a tool that can change anything is
+   * not on the list at all.
+   */
+  async readOnlyTools(connectorId: Id): Promise<Array<{ name: string; description: string }>> {
+    return this.withPool(connectorId, async (pool) =>
+      (pool.tools() as Array<{ tool: string; readOnly: boolean; description?: string }>)
+        .filter((t) => t.readOnly)
+        .map((t) => ({ name: t.tool, description: (t.description ?? '').slice(0, 200) }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    );
+  }
+
+  /**
+   * Call one tool, once, outside any run -- refused unless its server marks
+   * it read-only. `callReadOnly` checks the same annotation the approval gate
+   * reads, so a tool that could write is never called from here even if a
+   * trigger was saved naming one.
+   */
+  async callReadOnlyTool(
+    connectorId: Id,
+    tool: string,
+    args: Record<string, unknown>,
+  ): Promise<{ ok: boolean; text: string; label: string }> {
+    const connector = this.store.connectors.require(connectorId);
+    const label = connector.label || catalogEntry(connector.kind)?.label || connector.kind;
+    return this.withPool(connectorId, async (pool) => {
+      const found = pool.tools().find((t) => t.tool === tool);
+      if (!found) return { ok: false, text: `${label} has no tool called ${tool}.`, label };
+      if (!found.readOnly) {
+        return { ok: false, text: `${tool} is not marked read-only by ${label}, so a trigger will not call it.`, label };
+      }
+      const result = await pool.callReadOnly(found.wireName, args);
+      return { ok: result.ok, text: result.text, label };
+    });
+  }
+
+  private async withPool<T>(connectorId: Id, use: (pool: CheckPool) => Promise<T>): Promise<T> {
+    const connector = this.store.connectors.require(connectorId);
+    await this.refreshSignIns([connectorId]);
+    const { spec, error } = this.buildSpec(this.store.connectors.require(connector.id));
+    if (!spec) throw new Error(error ?? 'This connector is not set up.');
+    const connect =
+      this.checkDeps.connect ??
+      ((s: McpServerSpec, timeoutMs: number) => McpPool.connect([s], undefined, { timeoutMs }) as Promise<CheckPool>);
+    const pool = await connect(spec, spec.transport === 'http' ? 10_000 : 30_000);
+    try {
+      const status = pool.status().find((s) => s.name === spec.name) ?? pool.status()[0];
+      if (!status?.connected) throw new Error(redactArg(status?.error ?? 'It did not start.'));
+      return await use(pool);
+    } finally {
+      await pool.close().catch(() => undefined);
+    }
+  }
+
   private record(
     connectorId: Id,
     outcome: ConnectorCheckOutcome,
@@ -1198,4 +1256,9 @@ function maskArg(arg: string): string {
   if (/:\/\/[^@\s]*:[^@\s]*@/.test(arg)) return arg.replace(/:\/\/[^@\s]*@/, '://[redacted]@');
   if (arg.length > 40 && !arg.startsWith('-') && !arg.includes('/')) return '[redacted]';
   return arg;
+}
+
+/** An error line from a server can carry a connection string. */
+function redactArg(message: string): string {
+  return message.replace(/:\/\/[^@\s]*:[^@\s]*@/g, '://[redacted]@').slice(0, 300);
 }

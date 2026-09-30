@@ -10,7 +10,8 @@
     "./server": "./src/server.ts",
     "./launch": "./src/launch.ts",
     "./render": "./src/render.ts",
-    "./tool-table": "./src/toolTable.ts"
+    "./tool-table": "./src/toolTable.ts",
+    "./web": "./src/web.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

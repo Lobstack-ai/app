@@ -1,10 +1,32 @@
-import { useEffect, useState } from 'react';
-import type { Trigger, TriggerCatalogInfo, TriggerEvent } from '@harness/core';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  CHECK_EVERY,
+  defaultTemplate,
+  describeFilter,
+  describeSource,
+  fieldNames,
+  fillTemplate,
+  FILTER_OP_WORDS,
+  normaliseFilter,
+  normaliseTriggerConfig,
+  sampleEvent,
+  SOURCE_BLURBS,
+  SOURCE_TITLES,
+  TRIGGER_CAPS,
+  type Id,
+  type Routine,
+  type Trigger,
+  type TriggerCondition,
+  type TriggerEvent,
+  type TriggerFilter,
+  type TriggerSource,
+} from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
+import { cronToEnglish, describeWhen } from '../lib/cron.js';
 import { formatRelative } from '../lib/format.js';
-import { Check, Plus, Spinner, Trash, Bolt } from '../components/Icon.js';
+import { ArrowOut, Bolt, Check, Clock, Plus, Spinner, Trash } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import { BotSigil } from '../components/Sigil.js';
 import { Collapsible } from '../components/Collapsible.js';
@@ -13,201 +35,247 @@ import { SkeletonRows } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { TopBarActions } from '../components/TopBar.js';
 import './views.css';
+import './triggers.css';
 
 /**
- * Triggers: something outside the workspace waking a bot. M3.
+ * Triggers: something happens, a bot gets to work.
  *
- * Built on the Routines idiom, because a trigger is the same shape of thing --
- * a stored instruction with its own tool allowlist, fired by something that is
- * not a person. Two pieces of copy on this screen are doing more work than the
- * controls, and they are the reason it reads as working rather than broken:
+ * One page for every way a bot is woken by something other than a person
+ * typing: the event sources (webhook, GitHub, a folder, a table, the app
+ * itself, a connector, a web page) and, below them, the schedules -- which
+ * are routines, kept on their own screen too, because a routine is a thing
+ * people already know how to find.
  *
- * THE ALLOWLIST SENTENCE. A trigger made here has an empty allowlist, and an
- * event run is unattended -- so `applyApprovalPolicy` auto-denies every
- * non-read-only call and denies `shell` outright. That is the correct default
- * and it means the first three triggers anybody makes can read and report and
- * nothing else. Without saying so, the honest behaviour looks like a bug.
+ * Two sentences on this page do more work than any control, and they are why
+ * it reads as working rather than broken:
  *
- * THE UNREACHABLE-URL SENTENCE. On a loopback daemon there IS no URL that
- * GitHub could post to, and `trigger.create` returns null rather than inventing
- * one. Printing `http://127.0.0.1:8787/events/...` next to "paste this into
- * GitHub" would be a control that cannot work, offered as though it could.
+ *   - A trigger runs with nobody watching: no commands, no clicks on websites,
+ *     no payments. Said on the page and on the approval card.
+ *   - What arrives is marked untrusted before the bot reads it. The preview
+ *     shows exactly which parts of the prompt came from the event.
  */
 
+type Source = TriggerSource;
+
+const OUTCOME: Record<string, string> = {
+  ran: 'Started a run',
+  unmatched: 'Not this trigger’s event',
+  duplicate: 'A repeat of one already handled',
+  signature: 'Signature did not match',
+  malformed: 'Body was not readable',
+  rate: 'Too many, too fast',
+  daily: 'Over the daily limit',
+  paused: 'The bot could not run',
+  disabled: 'This trigger is off',
+  filtered: 'Did not pass the filter',
+  error: 'Could not check',
+  baseline: 'First look',
+};
+
+const ORDER: Source[] = ['webhook', 'github', 'folder', 'table', 'app', 'connector', 'web'];
+
 /* ------------------------------------------------------------------ */
-/* The secret, shown once                                              */
+/* An address, shown once                                              */
 /* ------------------------------------------------------------------ */
 
+function copy(value: string, done: () => void, fail: () => void): void {
+  void navigator.clipboard.writeText(value).then(done).catch(fail);
+}
+
 /**
- * A secret and its URL, on screen for exactly as long as this component is.
- *
- * Held in the component that received it and never put into the store: the
- * secret is in one RPC result and nowhere else -- `Trigger` has no field for it,
- * so no later read can carry it -- and keeping it in state would mean a
- * re-render, a view switch or a devtools snapshot outliving the moment.
+ * A lobstack.ai address (or a GitHub secret), on screen for as long as this
+ * component is. Never put into the store: the token is in the URL, and a
+ * re-render, a view switch or a devtools snapshot must not outlive the moment.
  */
 function Issued({
-  secret,
   url,
+  secret,
+  source,
   onDone,
 }: {
-  secret: string;
   url: string | null;
+  secret?: string | null;
+  source: Source;
   onDone: () => void;
 }): JSX.Element {
   const actions = useActions();
   const [copied, setCopied] = useState<'url' | 'secret' | null>(null);
-
-  const copy = (what: 'url' | 'secret', value: string): void => {
-    void navigator.clipboard
-      .writeText(value)
-      .then(() => setCopied(what))
-      .catch(() => actions.store.toast('warn', 'Could not reach the clipboard.'));
-  };
+  const fail = (): void => actions.store.toast('warn', 'Could not reach the clipboard.');
 
   return (
-    <div className="issued">
+    <div className="issued" role="region" aria-label="Shown once">
       <p className="hint hint--strong">
-        This is the only time you will see this secret. Put it in the webhook now.
+        {secret ? 'This is the only time you will see this address and secret.' : 'This is the only time you will see this address.'}{' '}
+        Copy it now. You can make a new one later, which switches this one off.
       </p>
-
       {url ? (
         <label className="stack">
-          <span className="label">Payload URL</span>
+          <span className="label">Webhook address</span>
           <div className="row-gap">
             <input className="field" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
-            <button type="button" className="btn" onClick={() => copy('url', url)}>
+            <button type="button" className="btn" onClick={() => copy(url, () => setCopied('url'), fail)}>
               {copied === 'url' ? <Check /> : null}
-              Copy
+              {copied === 'url' ? 'Copied' : 'Copy'}
             </button>
           </div>
         </label>
       ) : (
         <p className="hint err">
-          This daemon only listens on this machine, so GitHub cannot deliver to it. Start it with{' '}
-          <code>--host</code> and <code>--public-url</code>, or put it behind a tunnel, and the
-          address will appear here.
+          This daemon only listens on this computer, so GitHub cannot deliver to it directly. Make the trigger with
+          “Receive through lobstack.ai” on, or start the daemon with <code>--host</code> and <code>--public-url</code>.
         </p>
       )}
-
-      <label className="stack">
-        <span className="label">Secret</span>
-        <div className="row-gap">
-          <input
-            className="field"
-            readOnly
-            value={secret}
-            onFocus={(e) => e.currentTarget.select()}
-          />
-          <button type="button" className="btn" onClick={() => copy('secret', secret)}>
-            {copied === 'secret' ? <Check /> : null}
-            Copy
-          </button>
-        </div>
-      </label>
-
+      {secret ? (
+        <label className="stack">
+          <span className="label">Secret</span>
+          <div className="row-gap">
+            <input className="field" readOnly value={secret} onFocus={(e) => e.currentTarget.select()} />
+            <button type="button" className="btn" onClick={() => copy(secret, () => setCopied('secret'), fail)}>
+              {copied === 'secret' ? <Check /> : null}
+              {copied === 'secret' ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+        </label>
+      ) : null}
       <p className="hint">
-        In GitHub: Settings → Webhooks → Add webhook. Content type must be{' '}
-        <code>application/json</code>.
+        {source === 'github'
+          ? 'In GitHub: Settings → Webhooks → Add webhook. Content type application/json.'
+          : 'Paste it wherever the sender asks for a webhook URL. In the Lobstack Console, Webhooks → Send to my Lobstack app fills it in for you.'}
       </p>
-
       <div className="gate__actions">
         <button type="button" className="btn btn--primary" onClick={onDone}>
-          I have saved it
+          I have copied it
         </button>
       </div>
     </div>
   );
 }
 
+/** Addresses for triggers a bot set up -- never shown to the bot, shown here once. */
+function IssuedByBots(): JSX.Element | null {
+  const state = useAppState();
+  const actions = useActions();
+  if (state.issuedUrls.length === 0) return null;
+  return (
+    <div className="trg-issued">
+      {state.issuedUrls.map((i) => (
+        <div key={i.triggerId} className="block">
+          <h2 className="sect-title">A bot set up “{i.name}”</h2>
+          <p className="hint">It starts off unless you chose to turn it on. The bot was not told this address.</p>
+          <Issued url={i.url} source="webhook" onDone={() => actions.dismissIssued(i.triggerId)} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ */
-/* Deliveries                                                          */
+/* Event log                                                           */
 /* ------------------------------------------------------------------ */
 
-/**
- * What has actually arrived.
- *
- * The attributability half of a webhook, and the reason `trigger_event` exists
- * at all: without this, an event either produced a thread or produced nothing,
- * and "nothing" has a dozen causes a person cannot distinguish. `unmatched` --
- * by far the most common -- is not a fault, and reads very differently from
- * `signature`.
- */
-function Deliveries({ triggerId }: { triggerId: string }): JSX.Element {
+function EventLog({ triggerId, refresh }: { triggerId: Id; refresh: number }): JSX.Element {
   const actions = useActions();
   const [rows, setRows] = useState<TriggerEvent[] | null>(null);
 
   useEffect(() => {
-    void actions.triggerEvents(triggerId).then((r) => setRows(r ?? []));
-  }, [actions, triggerId]);
+    let live = true;
+    void actions.triggerEvents(triggerId).then((r) => {
+      if (live) setRows(r ?? []);
+    });
+    return () => {
+      live = false;
+    };
+  }, [actions, triggerId, refresh]);
 
-  if (rows === null) return <SkeletonRows rows={2} lead="none" label="Loading deliveries" />;
-  if (rows.length === 0) {
-    return <p className="hint">Nothing has arrived yet.</p>;
-  }
+  if (rows === null) return <SkeletonRows rows={2} lead="none" label="Loading the event log" />;
+  if (rows.length === 0) return <p className="hint">Nothing has happened yet. Press Test to try it with a sample event.</p>;
 
   return (
-    <ul className="deliveries">
-      {rows.map((row) => (
-        <li key={row.id} className="deliveries__row">
-          <span className={`deliveries__what${row.outcome === 'ran' ? ' is-ran' : ''}`}>
-            {OUTCOME[row.outcome] ?? row.outcome}
+    <ol className="trg-log">
+      {rows.slice(0, 50).map((row) => (
+        <li key={row.id} className={`trg-log__row${row.outcome === 'ran' ? ' is-ran' : ''}`}>
+          <span className="trg-log__what">{OUTCOME[row.outcome] ?? row.outcome}</span>
+          <span className="trg-log__summary">{row.summary ?? row.eventName}</span>
+          <span className="trg-log__meta">
+            {row.test ? <span className="chip">test</span> : null}
+            {row.injectionJson ? (
+              <span className="chip chip--wait" title="Something in this event read like an instruction to the bot">
+                flagged
+              </span>
+            ) : null}
+            <time dateTime={row.receivedAt}>{formatRelative(row.receivedAt)}</time>
           </span>
-          <span className="deliveries__meta">
-            {row.eventName} · {formatRelative(row.receivedAt)}
-          </span>
-          {row.injectionJson ? (
-            <span className="deliveries__flag" title="A value in this event read like an instruction">
-              flagged
-            </span>
-          ) : null}
+          {row.threadId ? (
+            <button type="button" className="btn btn--inline trg-log__open" onClick={() => void actions.openThread(row.threadId!)}>
+              Open the run
+              <ArrowOut size={11} />
+            </button>
+          ) : (
+            <span />
+          )}
+          {row.detail ? <span className="trg-log__detail">{row.detail}</span> : null}
         </li>
       ))}
-    </ul>
+    </ol>
   );
 }
 
-/**
- * Why nothing happened, in words.
- *
- * `unmatched` is the one worth spelling out: a repository sends every event type
- * to every hook it has, so most deliveries are legitimately not this trigger's
- * business, and a person who reads it as a failure will go looking for a fault
- * that is not there.
- */
-const OUTCOME: Record<string, string> = {
-  ran: 'Started a run',
-  unmatched: 'Not this trigger’s event',
-  duplicate: 'A repeat of one already handled',
-  signature: 'Signature did not verify',
-  malformed: 'Body was not readable',
-  rate: 'Too many, too fast',
-  daily: 'Over the daily limit',
-  paused: 'The bot could not run',
-  disabled: 'This trigger is off',
-};
-
 /* ------------------------------------------------------------------ */
-/* One row                                                             */
+/* One trigger                                                         */
 /* ------------------------------------------------------------------ */
 
-function Row({ trigger }: { trigger: Trigger }): JSX.Element {
+function names(state: ReturnType<typeof useAppState>, t: Pick<Trigger, 'config'>, tables: Array<{ id: Id; name: string }>) {
+  const c = t.config;
+  return {
+    ...(typeof c.tableId === 'string' ? { table: tables.find((x) => x.id === c.tableId)?.name ?? 'a table' } : {}),
+    ...(typeof c.connectorId === 'string'
+      ? { connector: state.connectors.find((x) => x.id === c.connectorId)?.label ?? 'a connector' }
+      : {}),
+    ...(typeof c.watchBotId === 'string' && c.watchBotId ? { watchBot: botById(state, c.watchBotId)?.name ?? 'a bot' } : {}),
+  };
+}
+
+function TriggerRow({
+  trigger,
+  tables,
+  onEdit,
+}: {
+  trigger: Trigger;
+  tables: Array<{ id: Id; name: string }>;
+  onEdit: (t: Trigger) => void;
+}): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [rotated, setRotated] = useState<string | null>(null);
+  const [issued, setIssued] = useState<{ url: string | null; secret?: string } | null>(null);
+  const [refresh, setRefresh] = useState(0);
   const bot = botById(state, trigger.botId);
   const entry = state.triggerCatalog.find((e) => e.kind === trigger.kind);
+  const botGone = !bot || bot.archived;
+
+  const when =
+    trigger.source === 'github'
+      ? `${entry?.title ?? 'A GitHub event'}${trigger.repoFilter ? ` on ${trigger.repoFilter}` : ''}${trigger.actorLogin ? `, for ${trigger.actorLogin}` : ''}`
+      : describeSource(trigger.source, trigger.config ?? {}, names(state, { config: trigger.config ?? {} }, tables));
+
+  const status = [
+    trigger.lastRunAt ? `last fired ${formatRelative(trigger.lastRunAt)}` : 'has not fired yet',
+    trigger.enabled && trigger.nextCheckAt ? `next check ${describeWhen(new Date(trigger.nextCheckAt))}` : '',
+    (trigger.filter?.conditions?.length ?? 0) > 0 ? describeFilter(trigger.filter).toLowerCase() : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   if (confirming) {
     return (
-      <li className="rtn rtn--confirming">
+      <li className="trg trg--confirming">
         <Confirm
           text={
             <>
-              Remove <strong>{trigger.name}</strong>? Its secret goes with it, so the webhook in
-              GitHub will start failing until you delete it there too.
+              Remove <strong>{trigger.name}</strong>?{' '}
+              {trigger.inboxId ? 'Its webhook address stops working. ' : ''}Threads it already started stay. There is no undo.
             </>
           }
           confirmLabel="Remove trigger"
@@ -226,153 +294,740 @@ function Row({ trigger }: { trigger: Trigger }): JSX.Element {
     );
   }
 
-  return (
-    <li className="rtn">
-      <div className="rtn__head">
-        <span className="rtn__who" style={botHueStyle(trigger.botId)}>
-          <BotSigil id={trigger.botId} name={bot?.name} size={22} />
-          {bot?.name ?? 'a bot'}
-        </span>
-        <span className="rtn__name">{trigger.name}</span>
-        <span className="rtn__when">{entry?.title ?? trigger.kind}</span>
+  const menu = [
+    { label: 'Edit', onSelect: () => onEdit(trigger) },
+    ...(trigger.inboxId
+      ? [
+          {
+            label: 'New webhook address',
+            onSelect: () => {
+              void actions.rotateTriggerUrl(trigger.id).then((url) => {
+                if (url) setIssued({ url });
+              });
+            },
+          },
+        ]
+      : []),
+    ...(trigger.source === 'github'
+      ? [
+          {
+            label: 'New secret',
+            onSelect: () => {
+              void actions.rotateTriggerSecret(trigger.id).then((secret) => {
+                if (secret) setIssued({ url: null, secret });
+              });
+            },
+          },
+        ]
+      : []),
+    { label: 'Remove', glyph: <Trash />, danger: true, onSelect: () => setConfirming(true) },
+  ];
 
+  return (
+    <li className="trg" data-source={trigger.source}>
+      <div className="trg__head">
+        <div className="trg__title">
+          <span className="trg__name">{trigger.name}</span>
+          <span className="trg__tags">
+            <span className="chip">{SOURCE_TITLES[trigger.source]}</span>
+            {trigger.createdBy === 'bot' ? <span className="chip chip--wait">set up by a bot</span> : null}
+          </span>
+        </div>
+        <span className="rtn__bot" style={botHueStyle(trigger.botId)}>
+          <BotSigil id={trigger.botId} name={bot?.name} size={20} />
+          {botGone ? 'Bot deleted' : bot.name}
+        </span>
+        <span className="trg__when">
+          <span className="trg__what">{when}</span>
+          <span className="trg__status">{status}</span>
+        </span>
         <button
           type="button"
-          className="btn btn--inline"
+          className={`toggle${trigger.enabled ? ' is-on' : ''}${busy ? ' is-busy' : ''}`}
+          role="switch"
+          aria-checked={trigger.enabled}
+          aria-label={`${trigger.name} on`}
           disabled={busy}
           onClick={() => {
             setBusy(true);
-            void actions
-              .updateTrigger(trigger.id, { enabled: !trigger.enabled })
-              .finally(() => setBusy(false));
+            void actions.updateTrigger(trigger.id, { enabled: !trigger.enabled }).finally(() => setBusy(false));
           }}
         >
-          {trigger.enabled ? 'On' : 'Off'}
+          <span className="toggle__knob" />
         </button>
-
-        <OverflowMenu
-          items={[
-            {
-              label: 'New secret',
-              onSelect: () => {
-                setBusy(true);
-                void actions
-                  .rotateTriggerSecret(trigger.id)
-                  .then((secret) => {
-                    if (secret) setRotated(secret);
-                  })
-                  .finally(() => setBusy(false));
-              },
-            },
-            {
-              label: 'Remove',
-              glyph: <Trash />,
-              danger: true,
-              onSelect: () => setConfirming(true),
-            },
-          ]}
-        />
+        <button
+          type="button"
+          className="btn btn--sm"
+          disabled={testing || botGone}
+          title="Fire it once with a sample event"
+          onClick={() => {
+            setTesting(true);
+            void actions.testTrigger(trigger.id).then((out) => {
+              setTesting(false);
+              setRefresh((n) => n + 1);
+              if (!out) return;
+              actions.store.toast(out.outcome === 'ran' ? 'info' : 'warn', out.message);
+            });
+          }}
+        >
+          {testing ? <Spinner /> : <Bolt />}
+          {testing ? 'Testing…' : 'Test'}
+        </button>
+        <OverflowMenu label={`More actions for ${trigger.name}`} items={menu} />
       </div>
 
-      <p className="rtn__meta">
-        {trigger.repoFilter ? `${trigger.repoFilter} · ` : ''}
-        {trigger.actorLogin ? `for ${trigger.actorLogin} · ` : ''}
-        {trigger.lastRunAt
-          ? `last ran ${formatRelative(trigger.lastRunAt)}`
-          : trigger.lastEventAt
-            ? `last event ${formatRelative(trigger.lastEventAt)}`
-            : 'nothing has arrived yet'}
-      </p>
-
-      {/*
-        The refusal, said out loud.
-        A cap that engages silently looks exactly like a broken product, and there
-        is no thread to put this in -- the whole point is that no run started.
-      */}
-      {trigger.lastRefusal && trigger.lastRefusalAt ? (
-        <p className="rtn__meta is-bad">
-          {OUTCOME[trigger.lastRefusal] ?? trigger.lastRefusal} ·{' '}
-          {formatRelative(trigger.lastRefusalAt)}
+      {trigger.lastRefusal && trigger.lastRefusalAt && trigger.lastRefusal !== 'baseline' ? (
+        <p className="trg__note is-bad">
+          {OUTCOME[trigger.lastRefusal] ?? trigger.lastRefusal} · {formatRelative(trigger.lastRefusalAt)}
+        </p>
+      ) : null}
+      {botGone ? <p className="trg__note is-bad">Its bot was deleted. Edit it to choose another bot, then turn it on.</p> : null}
+      {trigger.toolAllowlist.length > 0 ? (
+        <p className="trg__note">
+          Allowed {trigger.toolAllowlist.length} tool(s) it earned in the thread it was saved from.
         </p>
       ) : null}
 
-      {/*
-        WHAT IT CAN AND CANNOT DO, which decides whether this screen reads as
-        working. An event run is unattended, so an empty allowlist means read and
-        report only -- and a trigger made from scratch always has an empty one.
-      */}
-      <p className="rtn__meta">
-        {trigger.toolAllowlist.length === 0
-          ? 'Runs with nobody watching, so it can read and report but cannot run commands, write, or post a file. To give it those, save a trigger from a thread where it already did them with you there.'
-          : `Allowed ${trigger.toolAllowlist.length} tool(s) it earned in the thread it was saved from.`}
-      </p>
-
-      {rotated ? (
-        <Issued secret={rotated} url={null} onDone={() => setRotated(null)} />
+      {issued ? (
+        <Issued url={issued.url} secret={issued.secret ?? null} source={trigger.source} onDone={() => setIssued(null)} />
       ) : null}
 
-      <Collapsible label="Deliveries" summary="what has arrived, and what came of it">
-        <Deliveries triggerId={trigger.id} />
+      <Collapsible label="Event log" summary="the last 50, and the run each started" level="h3">
+        <EventLog triggerId={trigger.id} refresh={refresh} />
       </Collapsible>
     </li>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Making one                                                          */
+/* New trigger                                                         */
 /* ------------------------------------------------------------------ */
 
-function New({ onDone }: { onDone: () => void }): JSX.Element {
+interface Draft {
+  source: Source | null;
+  config: Record<string, unknown>;
+  filter: TriggerFilter;
+  botId: Id;
+  template: string;
+  templateTouched: boolean;
+  postChannelId: Id | null;
+  maxPerMinute: number;
+  maxPerDay: number;
+  name: string;
+  enabled: boolean;
+  signingSecret: string;
+  kind: string;
+  repoFilter: string;
+  actorLogin: string;
+  viaInbox: boolean;
+}
+
+const STEPS = ['What wakes it', 'Only when…', 'Which bot', 'What it does', 'Where it posts', 'Limits and name'] as const;
+
+function fromTrigger(t: Trigger): Draft {
+  return {
+    source: t.source,
+    config: { ...t.config },
+    filter: t.filter,
+    botId: t.botId,
+    template: t.instructionMd,
+    templateTouched: true,
+    postChannelId: t.postChannelId,
+    maxPerMinute: t.maxPerMinute,
+    maxPerDay: t.maxPerDay,
+    name: t.name,
+    enabled: t.enabled,
+    signingSecret: '',
+    kind: t.kind,
+    repoFilter: t.repoFilter ?? '',
+    actorLogin: t.actorLogin ?? '',
+    viaInbox: Boolean(t.inboxId),
+  };
+}
+
+function configProblem(source: Source | null, config: Record<string, unknown>): string | null {
+  if (!source || source === 'github') return null;
+  try {
+    normaliseTriggerConfig(source, config);
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
+function filterProblem(filter: TriggerFilter): string | null {
+  try {
+    normaliseFilter(filter);
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
+function SourceSettings({
+  draft,
+  set,
+  tables,
+  signedIn,
+}: {
+  draft: Draft;
+  set: (patch: Partial<Draft>) => void;
+  tables: Array<{ id: Id; name: string }>;
+  signedIn: boolean;
+}): JSX.Element | null {
+  const state = useAppState();
+  const actions = useActions();
+  const c = draft.config;
+  const setC = (patch: Record<string, unknown>): void => set({ config: { ...c, ...patch } });
+  const [tools, setTools] = useState<{ loading: boolean; list: Array<{ name: string; description: string }>; error: string | null }>({
+    loading: false,
+    list: [],
+    error: null,
+  });
+
+  switch (draft.source) {
+    case 'webhook':
+      return (
+        <div className="trg-form">
+          {!signedIn ? (
+            <p className="hint err">
+              Webhooks arrive through lobstack.ai, so this needs Sign in with Lobstack (Settings) first.
+            </p>
+          ) : (
+            <p className="hint">
+              When you create it, lobstack.ai makes an address for it and the app collects what arrives there. The address
+              is shown once.
+            </p>
+          )}
+          <label className="stack">
+            <span className="label">Check that it really came from the sender</span>
+            <Select<string>
+              value={String(c.signature ?? 'none')}
+              onChange={(signature) => setC({ signature })}
+              options={[
+                { value: 'none', label: 'Do not check' },
+                { value: 'github', label: 'GitHub (x-hub-signature-256)' },
+                { value: 'stripe', label: 'Stripe (stripe-signature)' },
+                { value: 'lobstack', label: 'Lobstack Console (x-lobstack-signature)' },
+              ]}
+            />
+          </label>
+          {c.signature && c.signature !== 'none' ? (
+            <label className="stack">
+              <span className="label">The sender’s signing secret</span>
+              <input
+                className="field field--mono"
+                type="password"
+                autoComplete="off"
+                value={draft.signingSecret}
+                placeholder={c.signature === 'stripe' ? 'whsec_…' : c.signature === 'lobstack' ? 'whsec_…' : 'the secret you gave GitHub'}
+                onChange={(e) => set({ signingSecret: e.currentTarget.value })}
+              />
+            </label>
+          ) : null}
+        </div>
+      );
+    case 'github':
+      return (
+        <div className="trg-form">
+          <label className="stack">
+            <span className="label">Which event</span>
+            <Select<string>
+              value={draft.kind}
+              onChange={(kind) => {
+                const entry = state.triggerCatalog.find((e) => e.kind === kind);
+                set({ kind, ...(draft.templateTouched ? {} : { template: entry?.instructionMd ?? '' }) });
+              }}
+              placeholder="Choose…"
+              options={state.triggerCatalog.map((e) => ({ value: e.kind, label: e.title }))}
+            />
+          </label>
+          <label className="stack">
+            <span className="label">Repository</span>
+            <input className="field" value={draft.repoFilter} placeholder="owner/name" spellCheck={false} onChange={(e) => set({ repoFilter: e.currentTarget.value })} />
+          </label>
+          <label className="stack">
+            <span className="label">GitHub username this is about</span>
+            <input className="field" value={draft.actorLogin} placeholder="your-login" spellCheck={false} onChange={(e) => set({ actorLogin: e.currentTarget.value })} />
+          </label>
+          <label className="trg-check">
+            <input type="checkbox" checked={draft.viaInbox} disabled={!signedIn} onChange={(e) => set({ viaInbox: e.currentTarget.checked })} />
+            <span>Receive through lobstack.ai, so GitHub can reach this computer</span>
+          </label>
+        </div>
+      );
+    case 'folder':
+      return (
+        <div className="trg-form">
+          <label className="stack">
+            <span className="label">Folder</span>
+            <input className="field field--mono" value={String(c.path ?? '')} placeholder="/Users/you/Invoices" spellCheck={false} onChange={(e) => setC({ path: e.currentTarget.value })} />
+          </label>
+          <div className="trg-form__row">
+            <label className="stack">
+              <span className="label">Files matching</span>
+              <input className="field field--mono" value={String(c.glob ?? '**/*')} spellCheck={false} onChange={(e) => setC({ glob: e.currentTarget.value })} />
+            </label>
+            <label className="stack">
+              <span className="label">When a file is</span>
+              <Select<string>
+                value={String(c.change ?? 'both')}
+                onChange={(change) => setC({ change })}
+                options={[
+                  { value: 'added', label: 'Added' },
+                  { value: 'changed', label: 'Changed' },
+                  { value: 'both', label: 'Added or changed' },
+                ]}
+              />
+            </label>
+          </div>
+          <p className="hint">It waits two seconds after the last write, so a file being saved fires once. Hidden and temporary files are skipped.</p>
+        </div>
+      );
+    case 'table':
+      return (
+        <div className="trg-form">
+          <label className="stack">
+            <span className="label">Table</span>
+            <Select<string>
+              value={String(c.tableId ?? '')}
+              onChange={(tableId) => setC({ tableId })}
+              placeholder={tables.length ? 'Choose…' : 'No tables yet'}
+              options={tables.map((t) => ({ value: t.id, label: t.name }))}
+            />
+          </label>
+          <label className="stack">
+            <span className="label">When a row is</span>
+            <Select<string>
+              value={String(c.change ?? 'both')}
+              onChange={(change) => setC({ change })}
+              options={[
+                { value: 'added', label: 'Added' },
+                { value: 'changed', label: 'Changed' },
+                { value: 'both', label: 'Added or changed' },
+              ]}
+            />
+          </label>
+        </div>
+      );
+    case 'app':
+      return (
+        <div className="trg-form">
+          <label className="stack">
+            <span className="label">When</span>
+            <Select<string>
+              value={String(c.event ?? '')}
+              onChange={(event) => set({ config: { event }, ...(draft.templateTouched ? {} : { template: defaultTemplate('app', { event }) }) })}
+              placeholder="Choose…"
+              options={[
+                { value: 'run_failed', label: 'A run fails' },
+                { value: 'approval_waiting', label: 'An approval has waited too long' },
+                { value: 'spend_over', label: 'Spend today passes an amount' },
+              ]}
+            />
+          </label>
+          {c.event === 'approval_waiting' ? (
+            <label className="stack">
+              <span className="label">Minutes</span>
+              <input className="field field--short" type="number" min={1} max={1440} value={String(c.minutes ?? 15)} onChange={(e) => setC({ minutes: Number(e.currentTarget.value) })} />
+            </label>
+          ) : null}
+          {c.event === 'spend_over' ? (
+            <label className="stack">
+              <span className="label">Dollars today</span>
+              <input className="field field--short" type="number" min={0.01} step={0.5} value={String(c.dollars ?? 5)} onChange={(e) => setC({ dollars: Number(e.currentTarget.value) })} />
+            </label>
+          ) : null}
+          {c.event === 'run_failed' || c.event === 'approval_waiting' ? (
+            <label className="stack">
+              <span className="label">Whose</span>
+              <Select<string>
+                value={String(c.watchBotId ?? '')}
+                onChange={(watchBotId) => setC({ watchBotId: watchBotId || null })}
+                options={[{ value: '', label: 'Any bot' }, ...state.bots.filter((b) => !b.archived).map((b) => ({ value: b.id, label: b.name }))]}
+              />
+            </label>
+          ) : null}
+        </div>
+      );
+    case 'connector':
+      return (
+        <div className="trg-form">
+          <label className="stack">
+            <span className="label">Connector</span>
+            <Select<string>
+              value={String(c.connectorId ?? '')}
+              onChange={(connectorId) => {
+                setC({ connectorId, tool: '' });
+                setTools({ loading: true, list: [], error: null });
+                void actions.connectorTools(connectorId).then((r) => setTools({ loading: false, list: r.tools, error: r.error }));
+              }}
+              placeholder={state.connectors.length ? 'Choose…' : 'No connectors yet'}
+              options={state.connectors.map((x) => ({ value: x.id, label: x.label }))}
+            />
+          </label>
+          <label className="stack">
+            <span className="label">Read-only tool to ask</span>
+            {tools.list.length > 0 ? (
+              <Select<string>
+                value={String(c.tool ?? '')}
+                onChange={(tool) => setC({ tool })}
+                placeholder="Choose…"
+                options={tools.list.map((t) => ({ value: t.name, label: t.name, ...(t.description ? { note: t.description } : {}) }))}
+              />
+            ) : (
+              <input className="field field--mono" value={String(c.tool ?? '')} placeholder="list_issues" spellCheck={false} onChange={(e) => setC({ tool: e.currentTarget.value })} />
+            )}
+          </label>
+          {tools.loading ? <p className="hint">Asking the connector for its read-only tools…</p> : null}
+          {tools.error ? <p className="hint err">{tools.error}</p> : null}
+          <label className="stack">
+            <span className="label">Arguments (JSON)</span>
+            <textarea
+              className="field field--mono"
+              rows={2}
+              value={typeof c.args === 'string' ? c.args : JSON.stringify(c.args ?? {})}
+              onChange={(e) => setC({ args: e.currentTarget.value })}
+            />
+          </label>
+          <label className="stack">
+            <span className="label">Check every (minutes)</span>
+            <input className="field field--short" type="number" min={CHECK_EVERY.connector.min} max={CHECK_EVERY.connector.max} value={String(c.everyMinutes ?? CHECK_EVERY.connector.default)} onChange={(e) => setC({ everyMinutes: Number(e.currentTarget.value) })} />
+          </label>
+          <p className="hint">Only tools the connector marks read-only are offered. The first check remembers the answer; it fires when the answer changes.</p>
+        </div>
+      );
+    case 'web':
+      return (
+        <div className="trg-form">
+          <label className="stack">
+            <span className="label">Page</span>
+            <input className="field" value={String(c.url ?? '')} placeholder="https://example.com/pricing" spellCheck={false} onChange={(e) => setC({ url: e.currentTarget.value })} />
+          </label>
+          <label className="stack">
+            <span className="label">Check every (minutes)</span>
+            <input className="field field--short" type="number" min={CHECK_EVERY.web.min} max={CHECK_EVERY.web.max} value={String(c.everyMinutes ?? CHECK_EVERY.web.default)} onChange={(e) => setC({ everyMinutes: Number(e.currentTarget.value) })} />
+          </label>
+          <p className="hint">Read like a bot reads a page: public addresses only, and nothing is clicked. It fires when the page’s text changes.</p>
+        </div>
+      );
+    default:
+      return null;
+  }
+}
+
+function FilterEditor({ draft, set, fields }: { draft: Draft; set: (patch: Partial<Draft>) => void; fields: string[] }): JSX.Element {
+  const f = draft.filter;
+  const setConditions = (conditions: TriggerCondition[]): void => set({ filter: { ...f, conditions } });
+  return (
+    <div className="trg-form">
+      <p className="hint">
+        {f.conditions.length === 0
+          ? 'No conditions: every event starts a run (up to the limits you set).'
+          : 'Only events that meet these start a run. The rest are noted in the event log.'}
+      </p>
+      {f.conditions.length > 1 ? (
+        <label className="stack">
+          <span className="label">Match</span>
+          <Select<string>
+            value={f.match}
+            onChange={(match) => set({ filter: { ...f, match: match === 'any' ? 'any' : 'all' } })}
+            options={[
+              { value: 'all', label: 'All of these' },
+              { value: 'any', label: 'Any of these' },
+            ]}
+          />
+        </label>
+      ) : null}
+      <datalist id="trg-fields">
+        {fields.map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+      {f.conditions.map((cond, i) => (
+        <div key={i} className="trg-cond">
+          <input
+            className="field field--mono"
+            list="trg-fields"
+            aria-label="Field"
+            value={cond.field}
+            placeholder="json.type"
+            onChange={(e) => setConditions(f.conditions.map((c, j) => (j === i ? { ...c, field: e.currentTarget.value } : c)))}
+          />
+          <Select<string>
+            value={cond.op}
+            onChange={(op) => setConditions(f.conditions.map((c, j) => (j === i ? { ...c, op: op as TriggerCondition['op'] } : c)))}
+            options={Object.entries(FILTER_OP_WORDS).map(([value, label]) => ({ value, label }))}
+          />
+          {cond.op === 'exists' ? (
+            <span />
+          ) : (
+            <input
+              className="field"
+              aria-label="Value"
+              value={cond.value ?? ''}
+              onChange={(e) => setConditions(f.conditions.map((c, j) => (j === i ? { ...c, value: e.currentTarget.value } : c)))}
+            />
+          )}
+          <button type="button" className="btn btn--quiet" aria-label="Remove this condition" onClick={() => setConditions(f.conditions.filter((_, j) => j !== i))}>
+            <Trash />
+          </button>
+        </div>
+      ))}
+      {f.conditions.length < 10 ? (
+        <button type="button" className="btn btn--sm trg-form__add" onClick={() => setConditions([...f.conditions, { field: fields[1] ?? 'summary', op: 'contains', value: '' }])}>
+          <Plus />
+          Add a condition
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** The prompt with the sample event filled in, the event's parts marked. */
+function Preview({ draft }: { draft: Draft }): JSX.Element | null {
+  const sample = useMemo(() => (draft.source ? sampleEvent(draft.source, draft.config) : null), [draft.source, draft.config]);
+  if (!sample || !draft.source) return null;
+  if (draft.source === 'github') {
+    return (
+      <div className="trg-preview" aria-label="Preview">
+        <span className="label">What the bot gets, with a sample event</span>
+        <div className="trg-preview__body">
+          {draft.template}
+          {'\n\n'}
+          <mark className="trg-preview__event">
+            {Object.entries(sample.fields)
+              .map(([k, v]) => `${k}: ${v}`)
+              .join('\n')}
+          </mark>
+        </div>
+        <p className="hint">GitHub triggers pass where to look, never what an issue says. The bot reads it itself.</p>
+      </div>
+    );
+  }
+  const filled = fillTemplate(draft.template, sample, draft.source);
+  return (
+    <div className="trg-preview" aria-label="Preview">
+      <span className="label">What the bot gets, with a sample event</span>
+      <div className="trg-preview__body">
+        {filled.parts.map((p, i) =>
+          p.field ? (
+            <mark key={i} className={`trg-preview__event${p.missing ? ' is-missing' : ''}`} title={`{{${p.field}}}`}>
+              {p.missing ? `(no ${p.field})` : p.text}
+            </mark>
+          ) : (
+            <span key={i}>{p.text}</span>
+          ),
+        )}
+      </div>
+      <p className="hint">
+        Marked parts come from the event. The bot gets each one labelled untrusted, so it reads them and does not take orders
+        from them.
+        {filled.missing.length > 0 ? ` The sample has nothing for ${filled.missing.map((m) => `{{${m}}}`).join(', ')}.` : ''}
+      </p>
+    </div>
+  );
+}
+
+function NewTrigger({
+  editing,
+  onDone,
+  tables,
+  signedIn,
+}: {
+  editing: Trigger | null;
+  onDone: () => void;
+  tables: Array<{ id: Id; name: string }>;
+  signedIn: boolean;
+}): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const bots = state.bots.filter((b) => !b.archived);
-  const [kind, setKind] = useState<string>('');
-  const [botId, setBotId] = useState<string>(bots[0]?.id ?? '');
-  const [name, setName] = useState('');
-  const [repoFilter, setRepoFilter] = useState('');
-  const [actorLogin, setActorLogin] = useState('');
+  const [step, setStep] = useState(editing ? 1 : 0);
   const [busy, setBusy] = useState(false);
-  const [issued, setIssued] = useState<{ secret: string; url: string | null } | null>(null);
-
-  const entry: TriggerCatalogInfo | undefined = state.triggerCatalog.find((e) => e.kind === kind);
+  const [error, setError] = useState<string | null>(null);
+  const [issued, setIssued] = useState<{ url: string | null; secret: string | null; source: Source } | null>(null);
+  const [draft, setDraft] = useState<Draft>(() =>
+    editing
+      ? fromTrigger(editing)
+      : {
+          source: null,
+          config: {},
+          filter: { match: 'all', conditions: [] },
+          botId: bots[0]?.id ?? '',
+          template: '',
+          templateTouched: false,
+          postChannelId: null,
+          maxPerMinute: TRIGGER_CAPS.perMinute,
+          maxPerDay: TRIGGER_CAPS.perDay,
+          name: '',
+          enabled: true,
+          signingSecret: '',
+          kind: '',
+          repoFilter: '',
+          actorLogin: '',
+          viaInbox: signedIn,
+        },
+  );
+  const set = (patch: Partial<Draft>): void => setDraft((d) => ({ ...d, ...patch }));
+  const sample = useMemo(() => (draft.source ? sampleEvent(draft.source, draft.config) : null), [draft.source, draft.config]);
+  const fields = sample ? fieldNames(sample) : [];
 
   if (issued) {
     return (
-      <div className="block">
-        <Issued secret={issued.secret} url={issued.url} onDone={onDone} />
+      <div className="block trg-new">
+        <h2 className="sect-title block__title">Made. Now point the sender at it.</h2>
+        <Issued url={issued.url} secret={issued.secret} source={issued.source} onDone={onDone} />
       </div>
     );
   }
 
-  /* Which connectors the job is weak without, resolved against THIS workspace --
-     the same warning `FirstBot` gives about a template, and a warning rather than
-     a form, because a trigger with no connector still runs and still reports. */
-  const missing = (entry?.connectorKinds ?? []).filter(
-    (k) => !state.connectors.some((c) => c.kind === k),
-  );
+  const chooseSource = (source: Source | 'schedule'): void => {
+    if (source === 'schedule') {
+      onDone();
+      actions.setDrawer({ kind: 'routine_new' });
+      return;
+    }
+    const config: Record<string, unknown> =
+      source === 'webhook' ? { signature: 'none' } : source === 'folder' ? { glob: '**/*', change: 'both' } : source === 'table' ? { change: 'both' } : {};
+    set({
+      source,
+      config,
+      template: source === 'github' ? '' : defaultTemplate(source, config),
+      templateTouched: false,
+      name: draft.name,
+    });
+  };
+
+  const channels = state.channels.filter((c) => c.kind === 'channel' && !c.archived && c.memberBotIds.includes(draft.botId));
+  const stepProblem = ((): string | null => {
+    if (step === 0) {
+      if (!draft.source) return 'Choose what wakes it.';
+      if (draft.source === 'github' && !draft.kind) return 'Choose which GitHub event.';
+      if (draft.source === 'webhook' && !signedIn) return 'Sign in with Lobstack first.';
+      return configProblem(draft.source, draft.config);
+    }
+    if (step === 1) return filterProblem(draft.filter);
+    if (step === 2) return draft.botId ? null : 'Choose a bot.';
+    if (step === 3) return draft.template.trim() ? null : 'Say what the bot should do.';
+    if (step === 5) return draft.name.trim() ? null : 'Give it a name.';
+    return null;
+  })();
+
+  const save = (): void => {
+    if (!draft.source) return;
+    setBusy(true);
+    setError(null);
+    const common = {
+      name: draft.name.trim(),
+      instructionMd: draft.template,
+      filter: draft.filter,
+      postChannelId: draft.postChannelId,
+      maxPerMinute: draft.maxPerMinute,
+      maxPerDay: draft.maxPerDay,
+    };
+    if (editing) {
+      void actions
+        .updateTrigger(editing.id, {
+          ...common,
+          botId: draft.botId,
+          enabled: draft.enabled,
+          ...(draft.source === 'github'
+            ? { repoFilter: draft.repoFilter.trim() || null, actorLogin: draft.actorLogin.trim() || null }
+            : { config: draft.config }),
+          ...(draft.signingSecret.trim() ? { signingSecret: draft.signingSecret.trim() } : {}),
+        })
+        .then((ok) => {
+          setBusy(false);
+          if (ok) {
+            actions.store.toast('info', `Saved “${common.name}”.`);
+            onDone();
+          }
+        });
+      return;
+    }
+    void actions
+      .createTriggerChecked({
+        ...common,
+        botId: draft.botId,
+        source: draft.source,
+        enabled: draft.enabled,
+        ...(draft.source === 'github'
+          ? {
+              kind: draft.kind as Trigger['kind'],
+              repoFilter: draft.repoFilter.trim() || null,
+              actorLogin: draft.actorLogin.trim() || null,
+              viaInbox: draft.viaInbox,
+            }
+          : { config: draft.config }),
+        ...(draft.signingSecret.trim() ? { signingSecret: draft.signingSecret.trim() } : {}),
+      })
+      .then((out) => {
+        setBusy(false);
+        if (!out.ok) {
+          setError(out.message);
+          return;
+        }
+        if (out.made.problem) actions.store.toast('warn', out.made.problem);
+        if (out.made.url || out.made.secret) {
+          setIssued({ url: out.made.url, secret: out.made.secret || null, source: draft.source! });
+        } else {
+          actions.store.toast('info', `“${out.made.trigger.name}” is set up${out.made.trigger.enabled ? ' and on' : ''}.`);
+          onDone();
+        }
+      });
+  };
 
   return (
-    <div className="block">
-      <h2 className="sect-title block__title">New trigger</h2>
+    <div className="block trg-new">
+      <div className="trg-new__head">
+        <h2 className="sect-title block__title">{editing ? `Edit “${editing.name}”` : 'New trigger'}</h2>
+        <ol className="trg-steps" aria-label="Steps">
+          {STEPS.map((label, i) => (
+            <li key={label} className={i === step ? 'is-current' : i < step ? 'is-done' : ''} aria-current={i === step ? 'step' : undefined}>
+              <button type="button" disabled={i > step || (editing !== null && i === 0)} onClick={() => setStep(i)}>
+                <span className="trg-steps__n">{i + 1}</span>
+                {label}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
 
-      <label className="stack">
-        <span className="label">What should wake it</span>
-        <Select<string>
-          value={kind}
-          onChange={setKind}
-          placeholder="Choose…"
-          options={state.triggerCatalog.map((e) => ({ value: e.kind, label: e.title }))}
-        />
-      </label>
-      {entry ? <p className="hint">{entry.blurb}</p> : null}
-
-      {entry ? (
+      {step === 0 ? (
         <>
+          <div className="trg-sources" role="radiogroup" aria-label="What wakes it">
+            {ORDER.map((source) => (
+              <button
+                key={source}
+                type="button"
+                role="radio"
+                aria-checked={draft.source === source}
+                className={`trg-source${draft.source === source ? ' is-on' : ''}`}
+                onClick={() => chooseSource(source)}
+              >
+                <span className="trg-source__title">{SOURCE_TITLES[source]}</span>
+                <span className="trg-source__blurb">{SOURCE_BLURBS[source]}</span>
+              </button>
+            ))}
+            <button type="button" role="radio" aria-checked={false} className="trg-source" onClick={() => chooseSource('schedule')}>
+              <span className="trg-source__title">A schedule</span>
+              <span className="trg-source__blurb">Every morning, every Friday, every hour. Made as a routine.</span>
+            </button>
+          </div>
+          <SourceSettings draft={draft} set={set} tables={tables} signedIn={signedIn} />
+        </>
+      ) : null}
+
+      {step === 1 ? <FilterEditor draft={draft} set={set} fields={fields} /> : null}
+
+      {step === 2 ? (
+        <div className="trg-form">
           <label className="stack">
-            <span className="label">Which bot</span>
+            <span className="label">Which bot does the work</span>
             <Select<string>
-              value={botId}
-              onChange={setBotId}
+              value={draft.botId}
+              onChange={(botId) => set({ botId, postChannelId: null })}
               options={bots.map((b) => ({
                 value: b.id,
                 label: b.name,
@@ -381,108 +1036,183 @@ function New({ onDone }: { onDone: () => void }): JSX.Element {
               }))}
             />
           </label>
+          <p className="hint">
+            It runs with nobody watching, so it can read and report but cannot run commands, click on websites, or make
+            payments. Anything else it asks for is refused and noted in the run.
+          </p>
+        </div>
+      ) : null}
 
+      {step === 3 ? (
+        <div className="trg-form trg-form--prompt">
+          <label className="stack">
+            <span className="label">{draft.source === 'github' ? 'What the bot should do' : 'What the bot is told each time'}</span>
+            <textarea
+              className="field"
+              rows={7}
+              value={draft.template}
+              onChange={(e) => set({ template: e.currentTarget.value, templateTouched: true })}
+            />
+          </label>
+          {draft.source !== 'github' ? (
+            <div className="trg-fields" aria-label="Fields you can use">
+              <span className="label">Put in from the event</span>
+              {fields.slice(0, 16).map((n) => (
+                <button key={n} type="button" className="chip trg-fields__chip" onClick={() => set({ template: `${draft.template}{{${n}}}`, templateTouched: true })}>
+                  {`{{${n}}}`}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <Preview draft={draft} />
+        </div>
+      ) : null}
+
+      {step === 4 ? (
+        <div className="trg-form">
+          <div className="trg-radio" role="radiogroup" aria-label="Where it posts">
+            <label className="trg-check">
+              <input type="radio" name="post" checked={draft.postChannelId === null} onChange={() => set({ postChannelId: null })} />
+              <span>{botById(state, draft.botId)?.name ?? 'The bot'}’s direct messages, a new thread each time</span>
+            </label>
+            <label className="trg-check">
+              <input
+                type="radio"
+                name="post"
+                disabled={channels.length === 0}
+                checked={draft.postChannelId !== null}
+                onChange={() => set({ postChannelId: channels[0]?.id ?? null })}
+              />
+              <span>A channel{channels.length === 0 ? ' (the bot is not in any yet)' : ''}</span>
+            </label>
+          </div>
+          {draft.postChannelId !== null ? (
+            <Select<string>
+              value={draft.postChannelId}
+              onChange={(postChannelId) => set({ postChannelId })}
+              options={channels.map((c) => ({ value: c.id, label: `#${c.name.replace(/^#/, '')}` }))}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {step === 5 ? (
+        <div className="trg-form">
           <label className="stack">
             <span className="label">Name</span>
-            <input
-              className="field"
-              value={name}
-              placeholder={entry.title}
-              onChange={(e) => setName(e.currentTarget.value)}
-            />
+            <input className="field" value={draft.name} placeholder={draft.source ? SOURCE_TITLES[draft.source] : ''} onChange={(e) => set({ name: e.currentTarget.value })} />
           </label>
-
-          <label className="stack">
-            <span className="label">
-              Repository{entry.requires.repoFilter ? '' : ' (optional)'}
-            </span>
-            <input
-              className="field"
-              value={repoFilter}
-              placeholder="owner/name"
-              spellCheck={false}
-              onChange={(e) => setRepoFilter(e.currentTarget.value)}
-            />
-          </label>
-
-          {entry.requires.actorLogin ? (
-            <>
-              <label className="stack">
-                <span className="label">GitHub username this is about</span>
-                <input
-                  className="field"
-                  value={actorLogin}
-                  placeholder="your-login"
-                  spellCheck={false}
-                  onChange={(e) => setActorLogin(e.currentTarget.value)}
-                />
-              </label>
-              {/*
-                Not optional, and the reason is worth a sentence rather than an
-                asterisk: a bot has no identity on GitHub, so without a login this
-                cannot tell your issues from everybody else's and would fire on all
-                of them.
-              */}
-              <p className="hint">
-                A bot has no GitHub account of its own, so it cannot work out whose issues these
-                are. Without this it would wake for everybody’s.
-              </p>
-            </>
-          ) : null}
-
-          {missing.length > 0 ? (
-            <p className="hint">
-              This works better with {missing.join(' and ')} connected — it will still run and
-              report, but it cannot read the thing the event points at.
-            </p>
-          ) : null}
-
-          <div className="gate__actions">
-            <button type="button" className="btn" onClick={onDone}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="btn btn--primary"
-              disabled={busy || !botId || !name.trim()}
-              onClick={() => {
-                setBusy(true);
-                void actions
-                  .createTrigger({
-                    botId,
-                    name: name.trim(),
-                    kind: entry.kind,
-                    repoFilter: repoFilter.trim() || null,
-                    actorLogin: actorLogin.trim() || null,
-                  })
-                  .then((made) => {
-                    if (made) setIssued({ secret: made.secret, url: made.url });
-                  })
-                  .finally(() => setBusy(false));
-              }}
-            >
-              {busy ? <Spinner /> : null}
-              Create
-            </button>
+          <div className="trg-form__row">
+            <label className="stack">
+              <span className="label">At most, per minute</span>
+              <input className="field field--short" type="number" min={1} max={TRIGGER_CAPS.perMinute} value={draft.maxPerMinute} onChange={(e) => set({ maxPerMinute: Math.max(1, Math.min(TRIGGER_CAPS.perMinute, Number(e.currentTarget.value) || 1)) })} />
+            </label>
+            <label className="stack">
+              <span className="label">At most, per day</span>
+              <input className="field field--short" type="number" min={1} max={TRIGGER_CAPS.perDay} value={draft.maxPerDay} onChange={(e) => set({ maxPerDay: Math.max(1, Math.min(TRIGGER_CAPS.perDay, Number(e.currentTarget.value) || 1)) })} />
+            </label>
           </div>
-        </>
+          <p className="hint">
+            The most anything can be is {TRIGGER_CAPS.perMinute} a minute and {TRIGGER_CAPS.perDay} a day, and a bot gets{' '}
+            {TRIGGER_CAPS.perBotPerMinute} a minute across all of its triggers. Past a limit, events are skipped and the log says so.
+          </p>
+          <label className="trg-check">
+            <input type="checkbox" checked={draft.enabled} onChange={(e) => set({ enabled: e.currentTarget.checked })} />
+            <span>Turn it on now</span>
+          </label>
+        </div>
       ) : null}
+
+      {stepProblem && step > 0 ? <p className="hint err">{stepProblem}</p> : null}
+      {error ? <p className="hint err" role="alert">{error}</p> : null}
+
+      <div className="gate__actions">
+        <button type="button" className="btn" onClick={onDone}>
+          Cancel
+        </button>
+        {step > (editing ? 1 : 0) ? (
+          <button type="button" className="btn" onClick={() => setStep(step - 1)}>
+            Back
+          </button>
+        ) : null}
+        {step < STEPS.length - 1 ? (
+          <button type="button" className="btn btn--primary" disabled={stepProblem !== null} onClick={() => setStep(step + 1)}>
+            Next
+          </button>
+        ) : (
+          <button type="button" className="btn btn--primary" disabled={busy || stepProblem !== null} onClick={save}>
+            {busy ? <Spinner /> : null}
+            {editing ? 'Save' : draft.source === 'webhook' ? 'Create and get the address' : 'Create'}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* The screen                                                          */
+/* Schedules, from Routines                                            */
+/* ------------------------------------------------------------------ */
+
+function ScheduleRow({ routine }: { routine: Routine }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const bot = botById(state, routine.botId);
+  return (
+    <li className="trg trg--schedule">
+      <div className="trg__head">
+        <div className="trg__title">
+          <button type="button" className="trg__name trg__name--link" onClick={() => actions.setDrawer({ kind: 'routine', routineId: routine.id })}>
+            {routine.name}
+          </button>
+          <span className="trg__tags">
+            <span className="chip">Schedule</span>
+          </span>
+        </div>
+        <span className="rtn__bot" style={botHueStyle(routine.botId)}>
+          <BotSigil id={routine.botId} name={bot?.name} size={20} />
+          {bot && !bot.archived ? bot.name : 'Bot deleted'}
+        </span>
+        <span className="trg__when">
+          <span className="trg__what">{cronToEnglish(routine.scheduleCron)}</span>
+          <span className="trg__status">
+            {routine.enabled && routine.nextRunAt ? `next ${describeWhen(new Date(routine.nextRunAt))}` : routine.enabled ? 'runs when you run it' : 'off'}
+            {routine.lastRunAt ? ` · last ran ${formatRelative(routine.lastRunAt)}` : ''}
+          </span>
+        </span>
+      </div>
+    </li>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* The page                                                            */
 /* ------------------------------------------------------------------ */
 
 export function Triggers(): JSX.Element {
   const state = useAppState();
+  const actions = useActions();
   const [adding, setAdding] = useState(false);
-  const triggers = state.triggers;
+  const [editing, setEditing] = useState<Trigger | null>(null);
+  const [tables, setTables] = useState<Array<{ id: Id; name: string }>>([]);
+  const [inbox, setInbox] = useState<{ signedIn: boolean; polling: boolean; problem: string | null; webhookTriggers: number } | null>(null);
+  const triggers = [...state.triggers].sort((a, b) => a.name.localeCompare(b.name));
+  const schedules = [...state.routines].filter((r) => r.scheduleCron).sort((a, b) => a.name.localeCompare(b.name));
+
+  useEffect(() => {
+    void actions.ask('table.list', {}).then((t) => setTables((t ?? []).map((x) => ({ id: x.id, name: x.name }))));
+    void actions.triggerInboxStatus().then((s) => s && setInbox(s));
+  }, [actions, state.triggers.length]);
+
+  const open = adding || editing !== null;
+  const close = (): void => {
+    setAdding(false);
+    setEditing(null);
+  };
 
   return (
     <div className="page">
-      {triggers.length > 0 && !adding ? (
+      {!open ? (
         <TopBarActions>
           <button type="button" className="btn btn--sm btn--primary" onClick={() => setAdding(true)}>
             <Plus />
@@ -492,43 +1222,92 @@ export function Triggers(): JSX.Element {
       ) : null}
       <header className="page__head">
         <h1 className="page__title">Triggers</h1>
+        <p className="page__sub">
+          Something happens, a bot gets to work. Each run has a thread of its own and runs with nobody watching: no commands,
+          no clicks on websites, no payments.
+        </p>
       </header>
 
       <div className="page__body">
-        {adding ? <New onDone={() => setAdding(false)} /> : null}
+        <IssuedByBots />
 
-        {triggers.length === 0 && !adding ? (
-          <EmptyState
-            glyph={<Bolt />}
-            title="No triggers yet."
-            note="A routine fires on a clock. A trigger fires when something happens somewhere else — a build goes red, an issue lands on your plate, a review is asked of you. The bot runs in a thread of its own and reports there."
-            extra={
-              <p className="empty__note">
-                Two things are true of every trigger, and both are on purpose.{' '}
-                <strong>It runs with nobody watching</strong>, so it can read and report and nothing
-                else until you give it more — which you do by saving a trigger from a thread where
-                the work already happened with you there. And{' '}
-                <strong>it is handed an address, not a story</strong>: an issue’s own text never
-                reaches the bot through the event. The bot goes and reads it, the way it reads
-                anything else, so what a stranger wrote arrives marked as what it is.
-              </p>
-            }
-            action={
-              <button type="button" className="btn btn--primary" onClick={() => setAdding(true)}>
-                <Plus />
-                New trigger
-              </button>
-            }
+        {open ? (
+          <NewTrigger
+            key={editing?.id ?? 'new'}
+            editing={editing}
+            onDone={close}
+            tables={tables}
+            signedIn={inbox?.signedIn ?? false}
           />
         ) : null}
 
-        {triggers.length > 0 ? (
-          <ul className="rtn-list">
-            {triggers.map((trigger) => (
-              <Row key={trigger.id} trigger={trigger} />
-            ))}
-          </ul>
+        {inbox && inbox.webhookTriggers > 0 ? (
+          <p className={`trg-inbox${inbox.problem ? ' is-bad' : ''}`}>
+            {!inbox.signedIn
+              ? 'Webhooks are waiting on lobstack.ai, but this app is not signed in. Sign in with Lobstack in Settings to collect them.'
+              : inbox.problem
+                ? inbox.problem
+                : `Collecting webhooks from lobstack.ai for ${inbox.webhookTriggers === 1 ? 'one trigger' : `${inbox.webhookTriggers} triggers`}.`}
+          </p>
         ) : null}
+
+        <section className="block">
+          <div className="block__bar">
+            <h2 className="sect-title block__title">When something happens</h2>
+            <span className="block__count">{triggers.length}</span>
+          </div>
+          {triggers.length === 0 && !open ? (
+            <EmptyState
+              glyph={<Bolt />}
+              title="No triggers yet."
+              note="A webhook arrives, a file lands in a folder, a row is added, a page changes, a run fails — and a bot starts on it, in a thread of its own."
+              extra={
+                <p className="empty__note">
+                  You can also ask a bot to set one up (“tell me when a new order comes in”). It shows you exactly what it
+                  will make, and nothing is saved until you approve.
+                </p>
+              }
+              action={
+                <button type="button" className="btn btn--primary" onClick={() => setAdding(true)}>
+                  <Plus />
+                  New trigger
+                </button>
+              }
+            />
+          ) : (
+            <ul className="trg-list">
+              {triggers.map((t) => (
+                <TriggerRow key={t.id} trigger={t} tables={tables} onEdit={(x) => { setAdding(false); setEditing(x); }} />
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="block">
+          <div className="block__bar">
+            <h2 className="sect-title block__title">On a schedule</h2>
+            <span className="block__count">{schedules.length}</span>
+            <span className="trg-sched__links">
+              <button type="button" className="btn btn--inline" onClick={() => actions.setDrawer({ kind: 'routine_new' })}>
+                <Clock />
+                New schedule
+              </button>
+              <button type="button" className="btn btn--inline" onClick={() => actions.setView({ kind: 'routines' })}>
+                All routines
+                <ArrowOut size={11} />
+              </button>
+            </span>
+          </div>
+          {schedules.length === 0 ? (
+            <p className="hint">No routines on a schedule. A schedule is a routine: one instruction, carried out on a clock.</p>
+          ) : (
+            <ul className="trg-list">
+              {schedules.map((r) => (
+                <ScheduleRow key={r.id} routine={r} />
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
     </div>
   );

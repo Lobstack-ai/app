@@ -356,3 +356,16 @@ export function draftFromCron(expr: string | null | undefined): ScheduleDraft {
 }
 
 export const WEEKDAY_NAMES = DAY_NAMES;
+
+/**
+ * This window's IANA time zone, sent with every schedule so the daemon reads
+ * "9am" as the person's 9am -- on both sides of a clock change, and on a
+ * daemon whose own clock is set somewhere else.
+ */
+export function localTimeZone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+}

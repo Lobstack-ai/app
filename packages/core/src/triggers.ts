@@ -1,4 +1,4 @@
-import type { TriggerKind, TriggerSource } from './domain.js';
+import type { GithubTriggerKind, TriggerSource } from './domain.js';
 
 /**
  * The trigger catalogue: what counts as an event worth waking a bot for.
@@ -47,7 +47,7 @@ export interface TriggerMatchConfig {
 }
 
 export interface TriggerCatalogEntry {
-  kind: TriggerKind;
+  kind: GithubTriggerKind;
   source: TriggerSource;
   /** The `X-GitHub-Event` value this kind accepts, and the only one. */
   eventName: 'check_run' | 'issues' | 'pull_request';
@@ -365,7 +365,7 @@ export function triggerEntry(kind: string): TriggerCatalogEntry | undefined {
  * decide what untrusted input starts a run.
  */
 export interface TriggerCatalogInfo {
-  kind: TriggerKind;
+  kind: GithubTriggerKind;
   source: TriggerSource;
   eventName: string;
   title: string;

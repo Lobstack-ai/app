@@ -163,6 +163,12 @@ export interface AppState {
    */
   triggers: Trigger[];
   triggerCatalog: TriggerCatalogInfo[];
+  /**
+   * Webhook addresses for triggers a bot set up, shown once. In memory only,
+   * like every other secret-bearing value: a reload loses it, and the Triggers
+   * page offers a new address instead.
+   */
+  issuedUrls: Array<{ triggerId: Id; name: string; url: string }>;
   /** Scheduled times missed while the app was closed. See MissedRoutines. */
   missedRoutines: RoutineMiss[];
   auth: Bootstrap['auth'] | null;
@@ -288,6 +294,7 @@ const EMPTY: AppState = {
   routines: [],
   triggers: [],
   triggerCatalog: [],
+  issuedUrls: [],
   missedRoutines: [],
   auth: null,
   models: [],
@@ -711,6 +718,10 @@ export class Store {
     this.set({ triggers });
   }
 
+  dismissIssued(triggerId: Id): void {
+    this.set({ issuedUrls: this.#state.issuedUrls.filter((i) => i.triggerId !== triggerId) });
+  }
+
   setTriggerCatalog(triggerCatalog: TriggerCatalogInfo[]): void {
     this.set({ triggerCatalog });
   }
@@ -829,9 +840,25 @@ export class Store {
         this.set({ triggers: upsert(this.#state.triggers, trigger) });
         return;
       }
+      case 'trigger.issued': {
+        const issued = data as EventPayloads['trigger.issued'];
+        this.set({
+          issuedUrls: [...this.#state.issuedUrls.filter((i) => i.triggerId !== issued.triggerId), issued],
+        });
+        this.toast('info', `A bot set up “${issued.name}”. Its webhook address is on the Triggers page, shown once.`);
+        break;
+      }
+      case 'routine.removed': {
+        const { routineId } = data as EventPayloads['routine.removed'];
+        this.set({ routines: this.#state.routines.filter((r) => r.id !== routineId) });
+        break;
+      }
       case 'trigger.removed': {
         const { triggerId } = data as EventPayloads['trigger.removed'];
-        this.set({ triggers: this.#state.triggers.filter((t) => t.id !== triggerId) });
+        this.set({
+          triggers: this.#state.triggers.filter((t) => t.id !== triggerId),
+          issuedUrls: this.#state.issuedUrls.filter((i) => i.triggerId !== triggerId),
+        });
         return;
       }
       case 'thread.updated': {

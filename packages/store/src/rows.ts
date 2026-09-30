@@ -173,15 +173,24 @@ const RUN_STATUSES = [
 ] as const;
 const STEP_KINDS = ['think', 'tool', 'message', 'error'] as const;
 const APPROVAL_STATES = ['pending', 'granted', 'denied', 'expired'] as const;
+/*
+ * Every `ApprovalKind`. A kind missing here is read back as 'other' -- which is
+ * what happened to `artifact` since it was added, and would have happened to
+ * `trigger`, quietly dropping the one field a trigger card is drawn from.
+ */
 const APPROVAL_KINDS = [
   'read',
   'write',
   'shell',
   'mcp',
   'url',
+  'artifact',
+  'trigger',
   'custom_tool',
   'other',
-] as const;
+] as const satisfies readonly ApprovalKind[];
+const _everyApprovalKind: (typeof APPROVAL_KINDS)[number] = null as unknown as ApprovalKind;
+void _everyApprovalKind;
 const CONNECTOR_TRANSPORTS = ['stdio', 'http'] as const;
 const CONNECTOR_STATUSES = ['unconfigured', 'ready', 'error'] as const;
 const CONNECTOR_CHECK_OUTCOMES = ['reachable', 'auth_failed', 'unreachable', 'misconfigured'] as const;
@@ -342,6 +351,7 @@ export interface ApprovalRow {
   decided_by_name: string | null;
   decided_via?: string | null;
   decided_via_label?: string | null;
+  choice?: string | null;
   remember_rule: string | null;
   decided_at: string | null;
   created_at: string;
@@ -394,6 +404,8 @@ export interface RoutineRow {
   last_run_at: string | null;
   next_run_at: string | null;
   created_at: string;
+  timezone?: string | null;
+  post_channel_id?: string | null;
 }
 
 export interface ArtifactRow {
@@ -797,6 +809,7 @@ export function toApproval(r: ApprovalRow): Approval {
     decidedByName: nullableStr(r.decided_by_name),
     decidedVia: r.decided_via === 'phone' ? 'phone' : null,
     decidedViaLabel: nullableStr(r.decided_via_label ?? null),
+    choice: r.choice === 'turn_on' ? 'turn_on' : null,
     state: oneOf<ApprovalState>(r.state, APPROVAL_STATES, 'pending'),
     rememberRule: nullableStr(r.remember_rule),
     decidedAt: nullableStr(r.decided_at),
@@ -823,6 +836,7 @@ export function fromApproval(a: Approval): ApprovalRow {
     decided_by_name: a.decidedByName ?? null,
     decided_via: a.decidedVia ?? null,
     decided_via_label: a.decidedViaLabel ?? null,
+    choice: a.choice ?? null,
     remember_rule: a.rememberRule,
     decided_at: a.decidedAt,
     created_at: a.createdAt,
@@ -1008,6 +1022,8 @@ export function toRoutine(r: RoutineRow): Routine {
     lastRunAt: nullableStr(r.last_run_at),
     nextRunAt: nullableStr(r.next_run_at),
     createdAt: str(r.created_at),
+    timezone: nullableStr(r.timezone ?? null),
+    postChannelId: nullableStr(r.post_channel_id ?? null),
   };
 }
 
@@ -1024,6 +1040,8 @@ export function fromRoutine(r: Routine): RoutineRow {
     last_run_at: r.lastRunAt,
     next_run_at: r.nextRunAt,
     created_at: r.createdAt,
+    timezone: r.timezone ?? null,
+    post_channel_id: r.postChannelId ?? null,
   };
 }
 

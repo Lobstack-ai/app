@@ -53,6 +53,7 @@ import {
   type Routine,
   type Skill,
   type Trigger,
+  type GithubTriggerKind,
 } from '@harness/core';
 import type { Store } from '@harness/store';
 import { mintTriggerSecret } from './events.js';
@@ -287,7 +288,8 @@ function triggerData(t: Trigger, botItemId: string): PackItemOf<'trigger'>['data
   return {
     bot: botItemId,
     name: t.name,
-    triggerKind: t.kind,
+    /* Only GitHub triggers travel in a pack (see the export loop), so this is one of the three. */
+    triggerKind: t.kind as GithubTriggerKind,
     instructionMd: t.instructionMd,
     toolAllowlist: [...t.toolAllowlist],
     repoFilter: t.repoFilter,
@@ -393,6 +395,12 @@ export function packFromWorkspace(deps: PackDeps, selection: PackSelection = {})
     if (botItem && botIds.has(r.botId)) stamp('routine', r.id, routineData(r, botItem));
   }
   for (const t of store.triggers.list()) {
+    /*
+     * The pack format carries the GitHub catalogue and nothing else yet. A
+     * folder path, a connector id or a lobstack.ai inbox is about THIS
+     * computer and account, and would arrive somewhere it means nothing.
+     */
+    if (t.source !== 'github' || t.kind === 'custom') continue;
     const botItem = botItems.get(t.botId);
     if (botItem && botIds.has(t.botId)) stamp('trigger', t.id, triggerData(t, botItem));
   }
@@ -962,7 +970,7 @@ export function applyPack(deps: PackDeps, pack: Pack, opts: ApplyOptions = {}): 
           }
           // Re-armed or disarmed by the scheduler's own rule (see routine.update).
           const merged = { ...store.routines.require(local.id), ...next };
-          next.nextRunAt = merged.enabled && merged.scheduleCron ? nextRunAt(merged.scheduleCron) : null;
+          next.nextRunAt = merged.enabled && merged.scheduleCron ? nextRunAt(merged.scheduleCron, new Date(), merged.timezone) : null;
           result.changed.routines.push(store.routines.update(local.id, next));
         },
         () => store.routines.remove(local.id),

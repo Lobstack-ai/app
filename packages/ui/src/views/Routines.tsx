@@ -3,7 +3,7 @@ import type { Routine } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
-import { cronToEnglish, describeWhen } from '../lib/cron.js';
+import { cronToEnglish, describeWhen, localTimeZone } from '../lib/cron.js';
 import { formatRelative } from '../lib/format.js';
 import { Pencil, Play, Plus, Spinner, Trash, Clock } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
@@ -84,11 +84,17 @@ function Row({ routine }: { routine: Routine }): JSX.Element {
 
       <span className="rtn__bot" style={botHueStyle(routine.botId)}>
         <BotSigil id={routine.botId} name={bot?.name} size={20} />
-        {bot?.name ?? 'Unknown'}
+        {bot && !bot.archived ? bot.name : 'Bot deleted'}
       </span>
 
       <span className="rtn__when">
-        <span className="rtn__sched">{cronToEnglish(routine.scheduleCron)}</span>
+        <span className="rtn__sched">
+          {cronToEnglish(routine.scheduleCron)}
+          {/* Only when it is not this window's own zone: then "09:00" needs saying whose. */}
+          {routine.scheduleCron && routine.timezone && routine.timezone !== localTimeZone()
+            ? ` (${routine.timezone.replace(/_/g, ' ')})`
+            : ''}
+        </span>
         <span className="rtn__runs">
           {`Last run ${formatRelative(routine.lastRunAt)}`}
           {routine.enabled && routine.nextRunAt
@@ -162,7 +168,12 @@ export function Routines(): JSX.Element {
       <header className="page__head">
         <h1 className="page__title">Routines</h1>
         <p className="page__sub">
-          One instruction, carried out on a clock. Write one, or save a thread that worked.
+          One instruction, carried out on a clock. Write one, or save a thread that worked. Schedules
+          also appear on{' '}
+          <button type="button" className="btn btn--inline" onClick={() => actions.setView({ kind: 'triggers' })}>
+            Triggers
+          </button>
+          , with everything else that wakes a bot.
         </p>
       </header>
 

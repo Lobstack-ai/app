@@ -19,6 +19,7 @@ import {
   EMPTY_SCHEDULE,
   isValidCron,
   type ScheduleDraft,
+  localTimeZone,
 } from '../lib/cron.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
 import { botPatch } from '../lib/botPatch.js';
@@ -1549,6 +1550,8 @@ function RoutineEditor({ routine }: { routine: Routine }): JSX.Element {
       instructionMd: draft.instructionMd,
       scheduleCron: cron,
       enabled: draft.enabled,
+      // Whoever saves the schedule is whose clock it is read on.
+      timezone: localTimeZone(),
     });
     setSaving(false);
     if (saved) actions.store.toast('info', `Saved “${saved.name}”.`);
@@ -1582,8 +1585,16 @@ function RoutineEditor({ routine }: { routine: Routine }): JSX.Element {
             </tr>
             <tr>
               <th scope="row">runs as</th>
-              <td className="args__plain">{bot?.name ?? 'unknown bot'}</td>
+              <td className="args__plain">
+                {bot && !bot.archived ? bot.name : 'a deleted bot — choose another above, then turn it on'}
+              </td>
             </tr>
+            {routine.timezone ? (
+              <tr>
+                <th scope="row">time zone</th>
+                <td className="args__plain">{routine.timezone.replace(/_/g, ' ')}</td>
+              </tr>
+            ) : null}
           </tbody>
         </table>
       </Section>

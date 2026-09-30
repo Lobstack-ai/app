@@ -1,4 +1,4 @@
-import type { Approval, Bot, Run } from '@harness/core';
+import type { Approval, Bot, Run, RoutineMiss } from '@harness/core';
 import type { EventBus } from './bus.js';
 import type { Store } from '@harness/store';
 import { log } from './logger.js';
@@ -123,6 +123,7 @@ export function attachNotifier(
 ): () => void {
   const coalesceMs = opts.coalesceMs ?? 60_000;
   const lastSentByBot = new Map<string, number>();
+  let lastMissed = store.routineMisses.listOpen().reduce((n, m) => n + m.occurrences, 0);
 
   const shouldSend = (botId: string): boolean => {
     const now = Date.now();
@@ -149,9 +150,39 @@ export function attachNotifier(
       return;
     }
 
-    if (event === 'run.updated' && opts.onFailure) {
+    /*
+     * Scheduled times that passed with the computer off or asleep. Only when
+     * the count grows: the same event is sent again when one is caught up or
+     * dismissed, and that is not news.
+     */
+    if (event === 'routine.missed') {
+      const { misses } = data as { misses: RoutineMiss[] };
+      const total = misses.reduce((n, m) => n + m.occurrences, 0);
+      const grew = total > lastMissed;
+      lastMissed = total;
+      if (!grew || misses.length === 0) return;
+      const names = misses
+        .map((m) => store.routines.get(m.routineId)?.name)
+        .filter((n): n is string => Boolean(n))
+        .slice(0, 3);
+      void notifier.send({
+        title: misses.length === 1 ? 'A routine was missed' : `${misses.length} routines were missed`,
+        body: `${names.join(', ')} did not run while the app was closed or the computer was asleep. Open the app to catch up.`,
+        priority: 'low',
+      });
+      return;
+    }
+
+    /*
+     * A failure with nobody watching -- a routine on schedule, or a trigger --
+     * is reported whatever `onFailure` says: the person was not there to see
+     * it, and the job it was meant to do did not happen.
+     */
+    if (event === 'run.updated') {
       const { run } = data as { run: Run };
       if (run.status !== 'failed' || !run.error) return;
+      const unwatched = run.initiator === 'routine' || run.initiator === 'event';
+      if (!unwatched && !opts.onFailure) return;
       // Failures are reported once per bot per window and never at high
       // priority: a failed run is waiting patiently, not blocking.
       if (!shouldSend(`fail:${run.botId}`)) return;

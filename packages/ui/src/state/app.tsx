@@ -49,6 +49,7 @@ import { queueComposerFill } from '../lib/composerFill.js';
 import { IDLE, connectedLine, waitingFor } from '../lib/lobstackSignIn.js';
 import { openUrl } from '../lib/openUrl.js';
 import { saveBytesAs } from '../lib/attachmentUrl.js';
+import { localTimeZone } from '../lib/cron.js';
 import { focusMainWindow } from '../lib/platform.js';
 import { Store, activeBotId, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
 
@@ -67,6 +68,8 @@ const EVENTS: EventName[] = [
   'routine.missed',
   'trigger.updated',
   'trigger.removed',
+  'trigger.issued',
+  'routine.removed',
   'bot.updated',
   'thread.updated',
   'artifact.created',
@@ -571,6 +574,62 @@ export class Actions {
     }
   }
 
+  /** Fire once with a sample event. The answer says what happened, in words. */
+  async testTrigger(triggerId: Id): Promise<MethodResults['trigger.test'] | null> {
+    try {
+      return await this.transport.request('trigger.test', { triggerId });
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  /** A new lobstack.ai address for a webhook trigger, shown once. */
+  async rotateTriggerUrl(triggerId: Id): Promise<string | null> {
+    try {
+      const { url } = await this.transport.request('trigger.rotateUrl', { triggerId });
+      return url;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  async triggerInboxStatus(): Promise<MethodResults['trigger.inboxStatus'] | null> {
+    try {
+      return await this.transport.request('trigger.inboxStatus', {});
+    } catch {
+      return null;
+    }
+  }
+
+  async connectorTools(connectorId: Id): Promise<{ tools: Array<{ name: string; description: string }>; error: string | null }> {
+    try {
+      const out = await this.transport.request('trigger.connectorTools', { connectorId });
+      return { tools: out.tools, error: null };
+    } catch (err) {
+      return { tools: [], error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** A trigger's create call, with its error handed back rather than toasted: the form shows it. */
+  async createTriggerChecked(
+    params: MethodParams['trigger.create'],
+  ): Promise<{ ok: true; made: MethodResults['trigger.create'] } | { ok: false; message: string }> {
+    try {
+      const made = await this.transport.request('trigger.create', params);
+      this.store.handle('trigger.updated', { trigger: made.trigger });
+      return { ok: true, made };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** Forget an address shown once. */
+  dismissIssued(triggerId: Id): void {
+    this.store.dismissIssued(triggerId);
+  }
+
   async refreshConnectors(): Promise<void> {
     try {
       this.store.setConnectors(await this.transport.request('connector.list', {}));
@@ -949,10 +1008,12 @@ export class Actions {
     approvalId: Id,
     decision: 'approve_once' | 'approve_for_session' | 'deny',
     feedback?: string,
+    choice?: 'turn_on',
   ): Promise<boolean> {
     try {
       const params: MethodParams['approval.decide'] = { approvalId, decision };
       if (feedback) params.feedback = feedback;
+      if (choice) params.choice = choice;
       await this.transport.request('approval.decide', params);
       await this.refreshApprovals();
       return true;
@@ -1043,7 +1104,11 @@ export class Actions {
 
   async saveRoutineFromThread(threadId: Id, name: string): Promise<void> {
     try {
-      const routine = await this.transport.request('routine.saveFromThread', { threadId, name });
+      const routine = await this.transport.request('routine.saveFromThread', {
+        threadId,
+        name,
+        timezone: localTimeZone(),
+      });
       this.store.handle('routine.updated', { routine });
       this.store.setView({ kind: 'routines' });
       this.store.setDrawer({ kind: 'routine', routineId: routine.id });
@@ -1134,6 +1199,7 @@ export class Actions {
         name: spec.name,
         instructionMd: spec.instructionMd,
         scheduleCron: spec.scheduleCron,
+        timezone: localTimeZone(),
       });
       // A routine is born enabled, which is what someone writing one almost
       // always wants. Turning it off at birth is the rare case, and costs the

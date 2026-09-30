@@ -38,7 +38,7 @@
 
 import { z } from 'zod';
 import { avatarProblem } from './avatars.js';
-import type { ApprovalKind, ApprovalPolicy, TriggerKind } from './domain.js';
+import type { ApprovalKind, ApprovalPolicy, GithubTriggerKind } from './domain.js';
 import { applyApprovalPolicy } from './prompt.js';
 import type { PermissionAsk } from './runtime.js';
 
@@ -73,7 +73,7 @@ export type PackItemKind = (typeof PACK_ITEM_KINDS)[number];
 /** The approval policies this format knows, as the app spells them. */
 export const PACK_APPROVAL_POLICIES = ['ask_always', 'ask_on_write', 'auto'] as const;
 
-/** The trigger kinds this format knows. Mirrors `TriggerKind`. */
+/** The GitHub trigger kinds this format knows. Mirrors `GithubTriggerKind`. Other sources do not travel in a pack yet. */
 export const PACK_TRIGGER_KINDS = ['ci_failed', 'issue_assigned', 'review_requested'] as const;
 
 /** The custom connector kinds, the only connectors a pack carries as items. */
@@ -82,7 +82,7 @@ export const PACK_CUSTOM_CONNECTOR_KINDS = ['http-mcp', 'stdio-mcp'] as const;
 // Compile-time checks that the lists above stay in step with the domain types.
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
 const _policies: Same<(typeof PACK_APPROVAL_POLICIES)[number], ApprovalPolicy> = true;
-const _triggers: Same<(typeof PACK_TRIGGER_KINDS)[number], TriggerKind> = true;
+const _triggers: Same<(typeof PACK_TRIGGER_KINDS)[number], GithubTriggerKind> = true;
 void _policies;
 void _triggers;
 

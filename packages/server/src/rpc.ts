@@ -75,7 +75,24 @@ import { installStarterSkill } from './seed.js';
 import { applyPack, fileLinkStore, importSummary, packFromWorkspace, type PackDeps } from './packs.js';
 import { resolveMentions } from './dispatch.js';
 import type { Orchestrator } from './orchestrator.js';
-import { assertValidCron, distilRoutine, grantedToolNames, nextRunAt, type Scheduler } from './routines.js';
+import {
+  assertTimeZone,
+  assertValidCron,
+  daemonTimeZone,
+  distilRoutine,
+  grantedToolNames,
+  nextRunAt,
+  type Scheduler,
+} from './routines.js';
+import { channelProblem } from './postTarget.js';
+import type { TriggerHub } from './triggers/hub.js';
+import {
+  createTrigger,
+  removeTrigger,
+  rotateUrl,
+  updateTrigger,
+  type TriggerServiceDeps,
+} from './triggers/service.js';
 import { mintTriggerSecret } from './events.js';
 import { tableHandlers } from './rpcTables.js';
 import { distilSkill, MAX_SKILL_CHARS } from './skills-distill.js';
@@ -166,6 +183,8 @@ export interface RpcDeps {
   /** "Sign in with Lobstack" for the engine. Injected by tests; otherwise one per daemon. */
   engineSignIn?: DeviceSignIn;
   scheduler: Scheduler;
+  /** Every trigger source, the inbox poller, and the Test button. Absent in some tests. */
+  triggers?: TriggerHub;
   vault: SecretVault;
   config: ServerConfig;
   /**
@@ -453,6 +472,32 @@ export const handlers: HandlerMap = {
     deps.store.bots.archive(p.botId);
     const bot = deps.store.bots.get(p.botId);
     if (bot) deps.bus.emit('bot.updated', { bot });
+    /*
+     * Its routines and triggers stop now, and say why. They stay -- with their
+     * instruction, schedule and history -- so moving one to another bot is an
+     * edit, not a rewrite. Left on, each would fail at every due time.
+     */
+    let paused = 0;
+    for (const routine of deps.store.routines.listByBot(p.botId)) {
+      if (!routine.enabled) continue;
+      deps.bus.emit('routine.updated', {
+        routine: deps.store.routines.update(routine.id, { enabled: false, nextRunAt: null }),
+      });
+      paused += 1;
+    }
+    for (const trigger of deps.store.triggers.list()) {
+      if (trigger.botId !== p.botId || !trigger.enabled) continue;
+      deps.bus.emit('trigger.updated', { trigger: deps.store.triggers.update(trigger.id, { enabled: false }) });
+      paused += 1;
+    }
+    if (paused > 0) {
+      deps.bus.emit('notice', {
+        level: 'info',
+        message: `Paused ${paused === 1 ? 'one routine or trigger' : `${paused} routines and triggers`} that ${
+          bot?.name ?? 'this bot'
+        } ran. Move them to another bot to turn them back on.`,
+      });
+    }
     deps.bus.emit('presence.updated', { presence: deps.store.presence() });
     return { ok: true };
   },
@@ -759,7 +804,14 @@ export const handlers: HandlerMap = {
   'approval.history': (p, deps) => deps.store.approvals.listDecided(p.limit ?? 50),
 
   'approval.decide': async (p, deps) => {
-    await deps.orchestrator.decideApproval(p.approvalId, p.decision, p.feedback, deps.caller);
+    await deps.orchestrator.decideApproval(
+      p.approvalId,
+      p.decision,
+      p.feedback,
+      deps.caller,
+      undefined,
+      p.choice === 'turn_on' ? 'turn_on' : null,
+    );
     return { ok: true };
   },
 
@@ -1688,98 +1740,89 @@ export const handlers: HandlerMap = {
   'trigger.catalog': () => TRIGGER_CATALOG_INFO,
 
   /**
-   * Make a trigger.
-   *
-   * `requires` from the catalogue is enforced HERE and not only in the UI,
-   * because the socket does no runtime validation of params -- the types are
-   * erased -- and the field it guards is the one that decides whose issues a
-   * trigger answers to. A `review_requested` trigger with no `actorLogin` would
-   * match nothing (the matcher refuses a null rather than treating it as a
-   * wildcard), so creating one is a trigger that silently never fires.
+   * Make a trigger. Every rule lives in `triggers/service.ts`, shared with a
+   * bot's `create_trigger`, so the screen and a bot cannot disagree about what
+   * a valid trigger is. `requires` from the GitHub catalogue is enforced there
+   * too: the socket does no runtime validation of params.
    */
-  'trigger.create': (p, deps) => {
-    const entry = triggerEntry(p.kind);
-    if (!entry) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'No such kind of trigger.');
-
-    const bot = deps.store.bots.get(p.botId);
-    if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such bot.');
-
-    const name = p.name.trim();
-    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A trigger needs a name.');
-
-    const actorLogin = cleanLogin(p.actorLogin);
-    const repoFilter = cleanRepo(p.repoFilter);
-    if (entry.requires.actorLogin && !actorLogin) {
-      throw new ProtocolError(
-        ErrorCodes.BAD_REQUEST,
-        `"${entry.title}" has to say whose it is: without a GitHub login it cannot tell ` +
-          `your issues from everybody else\'s, so it would never fire.`,
-      );
-    }
-    if (entry.requires.repoFilter && !repoFilter) {
-      throw new ProtocolError(
-        ErrorCodes.BAD_REQUEST,
-        `"${entry.title}" has to name a repository, as owner/name.`,
-      );
-    }
-
-    return makeTrigger(deps, {
-      botId: bot.id,
-      name,
-      kind: p.kind,
-      instructionMd: (p.instructionMd ?? entry.instructionMd).trim(),
-      repoFilter,
-      actorLogin,
-      toolAllowlist: [],
-      sourceThreadId: null,
-    });
+  'trigger.create': async (p, deps) => {
+    const made = await createTrigger(
+      triggerService(deps),
+      {
+        botId: p.botId,
+        name: p.name,
+        ...(p.source !== undefined ? { source: p.source } : {}),
+        ...(p.kind !== undefined ? { kind: p.kind } : {}),
+        ...(p.instructionMd !== undefined ? { instructionMd: p.instructionMd } : {}),
+        ...(p.repoFilter !== undefined ? { repoFilter: p.repoFilter } : {}),
+        ...(p.actorLogin !== undefined ? { actorLogin: p.actorLogin } : {}),
+        ...(p.config !== undefined ? { config: p.config } : {}),
+        ...(p.filter !== undefined ? { filter: p.filter } : {}),
+        ...(p.postChannelId !== undefined ? { postChannelId: p.postChannelId } : {}),
+        ...(p.maxPerMinute !== undefined ? { maxPerMinute: p.maxPerMinute } : {}),
+        ...(p.maxPerDay !== undefined ? { maxPerDay: p.maxPerDay } : {}),
+        ...(p.enabled !== undefined ? { enabled: p.enabled } : {}),
+        ...(p.signingSecret !== undefined ? { signingSecret: p.signingSecret } : {}),
+        ...(p.viaInbox !== undefined ? { viaInbox: p.viaInbox } : {}),
+      },
+      'person',
+    );
+    return made;
   },
 
   'trigger.update': (p, deps) => {
-    const current = deps.store.triggers.require(p.triggerId);
-    const entry = triggerEntry(current.kind);
-
-    const patch: Parameters<typeof deps.store.triggers.update>[1] = {};
-    if (p.name !== undefined) {
-      const name = p.name.trim();
-      if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A trigger needs a name.');
-      patch.name = name;
-    }
-    if (p.instructionMd !== undefined) patch.instructionMd = p.instructionMd.trim();
-    if (p.enabled !== undefined) patch.enabled = p.enabled;
-    if (p.repoFilter !== undefined) patch.repoFilter = cleanRepo(p.repoFilter);
-    if (p.actorLogin !== undefined) patch.actorLogin = cleanLogin(p.actorLogin);
-
-    /* The same rule as on create, so an edit cannot reach a state create refuses. */
-    if (entry?.requires.actorLogin && patch.actorLogin === null) {
-      throw new ProtocolError(
-        ErrorCodes.BAD_REQUEST,
-        'This kind of trigger cannot tell whose it is without a GitHub login.',
-      );
-    }
-
-    const trigger = deps.store.triggers.update(current.id, patch);
-    deps.bus.emit('trigger.updated', { trigger });
-    return trigger;
+    const { triggerId, ...patch } = p;
+    return updateTrigger(triggerService(deps), triggerId, patch);
   },
 
   'trigger.rotateSecret': (p, deps) => {
     const trigger = deps.store.triggers.require(p.triggerId);
+    if (trigger.source !== 'github') {
+      throw new ProtocolError(
+        ErrorCodes.BAD_REQUEST,
+        'Only a GitHub trigger has a secret this app makes. For a webhook, paste the sender’s own secret instead.',
+      );
+    }
     const secret = mintTriggerSecret();
     deps.vault.put(trigger.secretRef, { secret });
     rememberSecretForRedaction(secret);
     return { secret };
   },
 
-  'trigger.remove': (p, deps) => {
-    const trigger = deps.store.triggers.get(p.triggerId);
-    if (!trigger) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such trigger.');
-    /* The secret goes with it. A credential nothing points at is a credential
-       nobody will ever rotate. */
-    deps.vault.remove(trigger.secretRef);
-    deps.store.triggers.remove(trigger.id);
-    deps.bus.emit('trigger.removed', { triggerId: trigger.id });
+  'trigger.remove': async (p, deps) => {
+    await removeTrigger(triggerService(deps), p.triggerId);
     return { ok: true as const };
+  },
+
+  'trigger.test': async (p, deps) => {
+    const engine = deps.triggers?.engineFor(deps.store);
+    if (!engine) throw new ProtocolError(ErrorCodes.CONFLICT, 'Triggers are not running in this workspace.');
+    const out = await engine.test(p.triggerId);
+    if (out.outcome === 'ran') {
+      return { outcome: 'ran' as const, runId: out.runId, threadId: out.threadId, message: 'It ran with a sample event. The bot is working in a new thread.' };
+    }
+    return {
+      outcome: out.outcome,
+      runId: null,
+      threadId: null,
+      message: 'detail' in out && out.detail ? out.detail : TEST_REFUSALS[out.outcome] ?? 'It did not run.',
+    };
+  },
+
+  'trigger.rotateUrl': (p, deps) => rotateUrl(triggerService(deps), p.triggerId),
+
+  'trigger.inboxStatus': (_p, deps) =>
+    deps.triggers?.status() ?? { signedIn: false, polling: false, webhookTriggers: 0, lastPollAt: null, problem: null },
+
+  'trigger.connectorTools': async (p, deps) => {
+    try {
+      return { tools: await deps.connectors.readOnlyTools(p.connectorId) };
+    } catch (err) {
+      throw new ProtocolError(
+        ErrorCodes.CONFLICT,
+        `Could not ask that connector for its tools: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   },
 
   'trigger.events': (p, deps) => {
@@ -1842,6 +1885,9 @@ export const handlers: HandlerMap = {
       throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot does not exist.');
     }
     if (p.scheduleCron) assertValidCron(p.scheduleCron);
+    const timezone = assertTimeZone(p.timezone) ?? daemonTimeZone();
+    const channelIssue = channelProblem(deps.store, bot.id, p.postChannelId);
+    if (channelIssue) throw new ProtocolError(ErrorCodes.BAD_REQUEST, channelIssue);
 
     const created = deps.store.routines.create({
       botId: p.botId,
@@ -1853,12 +1899,16 @@ export const handlers: HandlerMap = {
       toolAllowlist: p.toolAllowlist ?? [],
       sourceThreadId: null,
       scheduleCron: p.scheduleCron ?? null,
+      timezone,
+      postChannelId: p.postChannelId ?? null,
     });
     // Arm it here: `routines.create` always stores a null next-run time, and
     // only the scheduler's boot pass fills those in, so a routine created after
     // boot would sit dormant until the next restart.
     const routine = created.scheduleCron
-      ? deps.store.routines.update(created.id, { nextRunAt: nextRunAt(created.scheduleCron) })
+      ? deps.store.routines.update(created.id, {
+          nextRunAt: nextRunAt(created.scheduleCron, new Date(), created.timezone),
+        })
       : created;
     deps.bus.emit('routine.updated', { routine });
     return routine;
@@ -1867,9 +1917,12 @@ export const handlers: HandlerMap = {
   'routine.saveFromThread': (p, deps) => {
     const name = p.name.trim();
     if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A routine needs a name.');
-    const routine = distilRoutine(deps.store, p.threadId, name, p.scheduleCron ?? null);
+    const timezone = assertTimeZone(p.timezone) ?? daemonTimeZone();
+    const routine = distilRoutine(deps.store, p.threadId, name, p.scheduleCron ?? null, timezone);
     const armed = routine.scheduleCron
-      ? deps.store.routines.update(routine.id, { nextRunAt: nextRunAt(routine.scheduleCron) })
+      ? deps.store.routines.update(routine.id, {
+          nextRunAt: nextRunAt(routine.scheduleCron, new Date(), routine.timezone),
+        })
       : routine;
     deps.bus.emit('routine.updated', { routine: armed });
     return armed;
@@ -1877,6 +1930,7 @@ export const handlers: HandlerMap = {
 
   'routine.update': (p, deps) => {
     if (p.patch.scheduleCron) assertValidCron(p.patch.scheduleCron);
+    const current = deps.store.routines.require(p.routineId);
     if (p.patch.botId !== undefined) {
       const target = deps.store.bots.get(p.patch.botId);
       if (!target || target.archived) {
@@ -1884,13 +1938,42 @@ export const handlers: HandlerMap = {
       }
     }
     const patch = { ...p.patch };
-    // Re-arm whenever the schedule or the enabled flag moves, so a routine
-    // never sits on a next-run time computed from an old expression.
-    if ('scheduleCron' in patch || 'enabled' in patch) {
-      const current = deps.store.routines.require(p.routineId);
-      const cron = patch.scheduleCron ?? current.scheduleCron;
+    // Bookkeeping the scheduler owns. A client that sent them back would be
+    // choosing when the routine next runs without going through the schedule.
+    delete patch.lastRunAt;
+    delete patch.nextRunAt;
+    if ('timezone' in patch) patch.timezone = assertTimeZone(patch.timezone) ?? daemonTimeZone();
+    if ('postChannelId' in patch || 'botId' in patch) {
+      const issue = channelProblem(
+        deps.store,
+        patch.botId ?? current.botId,
+        'postChannelId' in patch ? patch.postChannelId : current.postChannelId,
+      );
+      if (issue) throw new ProtocolError(ErrorCodes.BAD_REQUEST, issue);
+    }
+    /*
+     * A routine that cannot run -- its bot was deleted -- stays off until it is
+     * moved to a bot that exists. Turning it on otherwise would re-arm it only
+     * for the scheduler to pause it again at the next due time.
+     */
+    if (patch.enabled === true) {
+      const bot = deps.store.bots.get(patch.botId ?? current.botId);
+      if (!bot || bot.archived) {
+        throw new ProtocolError(
+          ErrorCodes.CONFLICT,
+          'The bot that ran this routine was deleted. Choose another bot, then turn it on.',
+        );
+      }
+    }
+    // Re-arm whenever the schedule, the zone or the enabled flag moves, so a
+    // routine never sits on a next-run time computed from an old expression --
+    // or, switched back on after a week off, on last week's time, which the
+    // next tick would take as due and run at once.
+    if ('scheduleCron' in patch || 'enabled' in patch || 'timezone' in patch) {
+      const cron = 'scheduleCron' in patch ? (patch.scheduleCron ?? null) : current.scheduleCron;
       const enabled = patch.enabled ?? current.enabled;
-      patch.nextRunAt = enabled && cron ? nextRunAt(cron) : null;
+      const tz = 'timezone' in patch ? patch.timezone : current.timezone;
+      patch.nextRunAt = enabled && cron ? nextRunAt(cron, new Date(), tz) : null;
     }
     const routine = deps.store.routines.update(p.routineId, patch);
     deps.bus.emit('routine.updated', { routine });
@@ -1906,7 +1989,13 @@ export const handlers: HandlerMap = {
   },
 
   'routine.remove': (p, deps) => {
+    const hadMiss = deps.store.routineMisses.listOpen().some((m) => m.routineId === p.routineId);
     deps.store.routines.remove(p.routineId);
+    // Said to every window, not only the one that pressed Delete.
+    deps.bus.emit('routine.removed', { routineId: p.routineId });
+    // Its open misses went with it (ON DELETE CASCADE); a banner offering to
+    // catch up on a routine that no longer exists would be a dead button.
+    if (hadMiss) deps.bus.emit('routine.missed', { misses: deps.store.routineMisses.listOpen() });
     return { ok: true };
   },
 
@@ -3045,30 +3134,29 @@ function makeTrigger(
  * GitHub would be a URL that cannot work, offered as though it could, which is
  * the one thing this product's copy is not allowed to do.
  */
+/** The trigger service for the workspace this call is about. */
+function triggerService(deps: RpcDeps): TriggerServiceDeps {
+  return (
+    deps.triggers?.service(deps.store, deps.bus) ?? {
+      store: deps.store,
+      bus: deps.bus,
+      vault: deps.vault,
+      inbox: () => null,
+      eventUrl: (id) => eventUrl(deps, id),
+    }
+  );
+}
+
+/** Why a Test did not run, in words. */
+const TEST_REFUSALS: Partial<Record<string, string>> = {
+  paused: 'The bot cannot run right now: it was deleted or is over its budget.',
+  rate: 'This trigger has reached its limit for this minute. Try again in a minute.',
+  daily: 'This trigger has reached its limit for today.',
+  filtered: 'The sample event did not pass this trigger’s filter, so nothing ran.',
+};
+
 function eventUrl(deps: RpcDeps, triggerId: Id): string | null {
   const base = deps.config.publicUrl ?? (deps.config.remote ? `http://${deps.config.host}:${deps.config.port}` : null);
   return base === null ? null : `${base.replace(/\/$/, '')}/events/${triggerId}`;
 }
 
-/** A GitHub login, or null. Shape-checked: it is compared against a payload. */
-function cleanLogin(raw: string | null | undefined): string | null {
-  const value = (raw ?? '').trim();
-  if (!value) return null;
-  if (!/^[A-Za-z0-9-]{1,39}$/.test(value)) {
-    throw new ProtocolError(ErrorCodes.BAD_REQUEST, `"${value}" is not a GitHub username.`);
-  }
-  return value;
-}
-
-/** `owner/name`, or null. */
-function cleanRepo(raw: string | null | undefined): string | null {
-  const value = (raw ?? '').trim();
-  if (!value) return null;
-  if (!/^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/.test(value)) {
-    throw new ProtocolError(
-      ErrorCodes.BAD_REQUEST,
-      `"${value}" is not a repository. Write it as owner/name.`,
-    );
-  }
-  return value;
-}

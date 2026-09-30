@@ -53,11 +53,8 @@ import { WITHHELD, collapseWhitespace, looksSecret, truncate } from './redaction
  * what to do instead. Models recover from a sentence; they do not recover from
  * a stack trace, they paste it into the chat.
  */
-export interface ToolOutcome {
-  text: string;
-  isError?: boolean;
-  image?: { data: string; mimeType: string };
-}
+export type { ToolOutcome } from './outcome.js';
+import type { ToolOutcome } from './outcome.js';
 
 export interface SessionOptions {
   userDataDir: string;

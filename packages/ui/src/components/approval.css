@@ -371,3 +371,51 @@
   font-size: var(--t-sm);
   color: var(--text-muted);
 }
+
+/*
+ * A trigger card: each line a separate thing to agree to, so a list of facts
+ * rather than an argument dump. The label column is narrow and quiet; the
+ * value is what gets read.
+ */
+.apr__trigger {
+  display: grid;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+
+.apr__facts {
+  display: grid;
+  gap: var(--s-1);
+  margin: 0;
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+}
+
+.apr__fact {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: var(--s-3);
+  font-size: var(--t-sm);
+}
+
+.apr__fact dt {
+  color: var(--text-muted);
+}
+
+.apr__fact dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.apr__trigger-note {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.apr__trigger .code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

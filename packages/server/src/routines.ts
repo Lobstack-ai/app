@@ -4,6 +4,7 @@ import parser from 'cron-parser';
 import type { EventBus } from './bus.js';
 import type { Orchestrator } from './orchestrator.js';
 import { describeGrantedWork, grantedToolNames } from './threadWork.js';
+import { channelFor } from './postTarget.js';
 
 /* Re-exported because `localTools.ts` has always reached for it here, and the
    two functions belong together in threadWork.ts. */
@@ -29,6 +30,7 @@ export function distilRoutine(
   threadId: Id,
   name: string,
   scheduleCron?: string | null,
+  timezone?: string | null,
 ): Routine {
   const thread = store.threads.require(threadId);
   const runs = store.runs.listByThread(threadId).filter((r) => r.status === 'done');
@@ -85,10 +87,19 @@ export function distilRoutine(
     toolAllowlist: toolNames,
     sourceThreadId: threadId,
     scheduleCron: scheduleCron ?? null,
+    timezone: timezone ?? daemonTimeZone(),
   });
 }
 
 export function assertValidCron(expression: string): void {
+  // Five fields, exactly. cron-parser also reads a six-field form with seconds,
+  // which the one-minute scheduler cannot honour and the window cannot show.
+  if (expression.trim().split(/\s+/).length !== 5) {
+    throw new ProtocolError(
+      ErrorCodes.BAD_REQUEST,
+      `"${expression}" is not a valid schedule. Use 5 fields, e.g. "0 8 * * 1-5" for weekdays at 8am.`,
+    );
+  }
   try {
     parser.parseExpression(expression);
   } catch {
@@ -97,6 +108,43 @@ export function assertValidCron(expression: string): void {
       `"${expression}" is not a valid schedule. Use 5 fields, e.g. "0 8 * * 1-5" for weekdays at 8am.`,
     );
   }
+}
+
+/** The zone this daemon's own clock is in: what a routine with no zone of its own means. */
+export function daemonTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
+/** A zone name this runtime knows, or null. "America/Chicago", "UTC", "Europe/London". */
+export function cleanTimeZone(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const zone = raw.trim();
+  if (zone.length > 64) return null;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return zone;
+  } catch {
+    return null;
+  }
+}
+
+export function assertTimeZone(raw: unknown): string | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const zone = cleanTimeZone(raw);
+  if (!zone) {
+    throw new ProtocolError(ErrorCodes.BAD_REQUEST, `"${String(raw)}" is not a time zone this app knows.`);
+  }
+  return zone;
+}
+
+/** Options for cron-parser: the routine's zone when it has one. */
+function cronOpts(tz: string | null | undefined): { tz?: string } {
+  const zone = cleanTimeZone(tz);
+  return zone ? { tz: zone } : {};
 }
 
 /**
@@ -110,6 +158,7 @@ export function missedTimes(
   expression: string,
   fromIso: string,
   now: Date,
+  tz?: string | null,
 ): { count: number; first: string; last: string } | null {
   const from = new Date(fromIso);
   if (Number.isNaN(from.getTime()) || from > now) return null;
@@ -117,6 +166,7 @@ export function missedTimes(
     const it = parser.parseExpression(expression, {
       currentDate: new Date(from.getTime() - 1),
       endDate: now,
+      ...cronOpts(tz),
     });
     let count = 0;
     let first: string | null = null;
@@ -133,24 +183,47 @@ export function missedTimes(
   }
 }
 
-export function nextRunAt(expression: string, from = new Date()): string | null {
+/**
+ * The next scheduled time strictly after `from`, read in `tz`.
+ *
+ * In the routine's own zone, so "0 9 * * *" is 9am on both sides of a clock
+ * change -- 15:00Z in Chicago winter, 14:00Z in summer -- and on a daemon whose
+ * system clock is set to UTC (a server, a container) rather than the person's.
+ * A time that does not exist on the spring-forward day runs once, an hour
+ * later; a time that happens twice in the autumn runs once.
+ */
+export function nextRunAt(expression: string, from = new Date(), tz?: string | null): string | null {
   try {
-    return parser.parseExpression(expression, { currentDate: from }).next().toISOString();
+    return parser.parseExpression(expression, { currentDate: from, ...cronOpts(tz) }).next().toISOString();
   } catch {
     return null;
   }
 }
 
 /**
+ * How late a tick may find a routine and still run it.
+ *
+ * A timer that wakes a few seconds or a couple of minutes late -- a busy
+ * machine, a laptop lid opened just after 9 -- is the app running and the
+ * person having left it to. A routine found an hour late is not that: the
+ * computer was asleep through it, and "Morning digest" arriving at 3pm with
+ * nobody asking is the burst `detectMissed` exists to prevent. Past this, the
+ * time is recorded as missed and the person decides, exactly as when the app
+ * was closed.
+ */
+export const LATE_GRACE_MS = 10 * 60_000;
+
+/**
  * The scheduler.
  *
- * A one-minute tick rather than a timer per routine: a laptop sleeps, a clock
- * jumps, a routine gets edited. Recomputing "is it due" from the stored
- * `nextRunAt` on every tick is boring and survives all three.
+ * One timer, woken at the top of every minute rather than every sixty seconds
+ * from whenever it started: a laptop sleeps, a clock jumps, a routine gets
+ * edited, and an interval drifts. Recomputing "is it due" from the stored
+ * `nextRunAt` on every tick, and aiming each tick at the next minute boundary
+ * from the clock as it is NOW, survives all four.
  *
- * Note the honest limitation of Phase 2: this only fires while the app is
- * running. That is precisely the gap Phase 3 closes by moving this same code
- * into a container.
+ * Note the honest limitation: this only fires while the app is running. Missed
+ * times are recorded and offered back (`routine_miss`), never run on their own.
  */
 /**
  * The conversation depth a routine's own run writes at.
@@ -160,34 +233,73 @@ export function nextRunAt(expression: string, from = new Date()): string | null 
  */
 const ROUTINE_START_DEPTH = 1;
 
+export interface SchedulerOptions {
+  /**
+   * A fixed interval instead of minute-aligned ticks. Tests use a long one so
+   * the timer never fires on its own and they drive `tick(now)` themselves.
+   */
+  intervalMs?: number;
+  /** The clock. Everything the scheduler decides is decided against this. */
+  now?: () => Date;
+  /** See `LATE_GRACE_MS`. */
+  lateGraceMs?: number;
+}
+
 export class Scheduler {
   private timer: NodeJS.Timeout | null = null;
+  private ticking = false;
+  private readonly now: () => Date;
+  private readonly lateGraceMs: number;
 
   constructor(
     private store: Store,
     private orchestrator: Orchestrator,
     private bus: EventBus,
-    private opts: { intervalMs?: number } = {},
-  ) {}
+    private opts: SchedulerOptions = {},
+  ) {
+    this.now = opts.now ?? (() => new Date());
+    this.lateGraceMs = opts.lateGraceMs ?? LATE_GRACE_MS;
+  }
 
-  start(now = new Date()): void {
+  start(now = this.now()): void {
     if (this.timer) return;
     this.detectMissed(now);
     // Arm every routine that lost its next-run time (first boot, or an edit).
     for (const routine of this.store.routines.scheduled()) {
       if (!routine.nextRunAt && routine.scheduleCron) {
-        this.arm(routine.id, routine.scheduleCron);
+        this.arm(routine.id, routine.scheduleCron, now, routine.timezone);
       }
     }
     this.store.routineMisses.markChecked(now.toISOString());
-    const interval = this.opts.intervalMs ?? 60_000;
-    this.timer = setInterval(() => void this.tick(), interval);
-    // Do not hold the process open on the scheduler alone.
+    if (this.opts.intervalMs !== undefined) {
+      this.timer = setInterval(() => void this.tick(), this.opts.intervalMs);
+      this.timer.unref?.();
+    } else {
+      this.scheduleNext();
+    }
+  }
+
+  /**
+   * Aim the next tick just past the next minute boundary, from the clock as it
+   * is now -- not sixty seconds after the last one. After a sleep the timer
+   * fires once, late, and this puts the following one back on the minute.
+   */
+  private scheduleNext(): void {
+    const now = Date.now();
+    const wait = 60_000 - (now % 60_000) + 250;
+    this.timer = setTimeout(() => {
+      void this.tick().finally(() => {
+        if (this.timer) this.scheduleNext();
+      });
+    }, wait);
     this.timer.unref?.();
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer);
+    if (this.timer) {
+      clearTimeout(this.timer);
+      clearInterval(this.timer);
+    }
     this.timer = null;
   }
 
@@ -207,25 +319,22 @@ export class Scheduler {
    * Record the scheduled times that passed while nothing was running, and
    * move each routine on to its next future time WITHOUT running it.
    *
-   * This used to be implicit: `start` left a past `nextRunAt` alone and the
-   * first tick fired it -- once, unattended, whether one run or a week of them
-   * had been missed, and with nothing said. A burst of unattended runs on
-   * launch is exactly what the approval model exists to prevent, and a
-   * silently dropped schedule is exactly what a person needs to know about.
-   * So they are written down (`routine_miss`) and surfaced, and catching up
-   * is a person's decision, run through the attended path (`catchUp`).
-   *
-   * Only at start. A tick that finds a routine a few minutes overdue -- a
-   * laptop that slept with the app open -- still runs it, as before: the app
-   * was running and the person left it to.
+   * At start, every overdue time counts: the app was closed. On a tick (see
+   * `tick`), only times later than `LATE_GRACE_MS` do -- the computer slept.
+   * Either way a burst of unattended runs is what the approval model exists to
+   * prevent and a silently dropped schedule is what a person needs to know
+   * about, so they are written down (`routine_miss`) and catching up is a
+   * person's decision, run through the attended path (`catchUp`).
    */
-  detectMissed(now = new Date()): RoutineMiss[] {
+  detectMissed(now = this.now(), only?: ReadonlySet<Id>): RoutineMiss[] {
     let found = false;
     for (const routine of this.store.routines.scheduled()) {
+      if (only && !only.has(routine.id)) continue;
       if (!routine.nextRunAt || !routine.scheduleCron) continue;
       if (new Date(routine.nextRunAt) > now) continue;
       const cron = routine.scheduleCron;
-      const missed = missedTimes(cron, routine.nextRunAt, now);
+      const tz = routine.timezone;
+      const missed = missedTimes(cron, routine.nextRunAt, now, tz);
       if (!missed) continue;
       // One transaction: recorded and re-armed together, or neither. A crash
       // between the two would otherwise either lose the record or, on the next
@@ -238,11 +347,11 @@ export class Scheduler {
           lastAt: missed.last,
           detectedAt: now.toISOString(),
           occurrencesAfter: (after) => {
-            const more = missedTimes(cron, new Date(new Date(after).getTime() + 1).toISOString(), now);
+            const more = missedTimes(cron, new Date(new Date(after).getTime() + 1).toISOString(), now, tz);
             return more?.count ?? 0;
           },
         });
-        return this.store.routines.update(routine.id, { nextRunAt: nextRunAt(cron, now) });
+        return this.store.routines.update(routine.id, { nextRunAt: nextRunAt(cron, now, tz) });
       });
       this.bus.emit('routine.updated', { routine: updated });
       found = true;
@@ -267,7 +376,7 @@ export class Scheduler {
     const started = await this.run(miss.routineId, {
       unattended: false,
       startedBy,
-      note: `_Started by hand to catch up: missed ${miss.occurrences === 1 ? 'once' : `${miss.occurrences} times`} while the app was closed._`,
+      note: `_Started by hand to catch up: missed ${miss.occurrences === 1 ? 'once' : `${miss.occurrences} times`} while the app was closed or the computer was asleep._`,
     });
     this.store.routineMisses.resolve(missId, 'caught_up');
     this.bus.emit('routine.missed', { misses: this.store.routineMisses.listOpen() });
@@ -279,17 +388,63 @@ export class Scheduler {
     this.bus.emit('routine.missed', { misses: this.store.routineMisses.listOpen() });
   }
 
-  /** Exposed so tests can drive time rather than wait for it. */
-  async tick(now = new Date()): Promise<Id[]> {
+  /**
+   * One pass. Exposed so tests can drive time rather than wait for it.
+   *
+   * Never runs twice at once: a pass that is still starting runs when the next
+   * timer fires would otherwise read the same `nextRunAt` and fire it again.
+   */
+  async tick(now = this.now()): Promise<Id[]> {
+    if (this.ticking) return [];
+    this.ticking = true;
+    try {
+      return await this.tickNow(now);
+    } finally {
+      this.ticking = false;
+    }
+  }
+
+  private async tickNow(now: Date): Promise<Id[]> {
     // The heartbeat "detect missed" measures from. Written every tick so a
     // crash, not only a clean quit, leaves an accurate "last alive".
     this.store.routineMisses.markChecked(now.toISOString());
+
+    /* Found far too late: the computer slept through it. Recorded, not run. */
+    const late = new Set(
+      this.store.routines
+        .scheduled()
+        .filter((r) => r.nextRunAt && now.getTime() - new Date(r.nextRunAt).getTime() > this.lateGraceMs)
+        .map((r) => r.id),
+    );
+    if (late.size > 0) this.detectMissed(now, late);
+
     const fired: Id[] = [];
     for (const routine of this.store.routines.scheduled()) {
       if (!routine.nextRunAt || !routine.scheduleCron) continue;
       if (new Date(routine.nextRunAt) > now) continue;
+
+      /* Its bot was deleted: pause it and say so once, rather than failing every time it is due. */
+      const bot = this.store.bots.get(routine.botId);
+      if (!bot || bot.archived) {
+        this.pauseForMissingBot(routine.id);
+        continue;
+      }
+
+      /*
+       * Still running from last time. A second copy would work the same inbox
+       * or write the same report in parallel; skip this time and say so.
+       */
+      if (this.stillRunning(routine.id)) {
+        this.arm(routine.id, routine.scheduleCron, now, routine.timezone);
+        this.bus.emit('notice', {
+          level: 'warn',
+          message: `“${routine.name}” was due again but its last run is still going, so this time was skipped.`,
+        });
+        continue;
+      }
+
       try {
-        const { runId } = await this.run(routine.id, { unattended: true });
+        const { runId } = await this.run(routine.id, { unattended: true, now });
         fired.push(runId);
       } catch (err) {
         this.bus.emit('notice', {
@@ -299,20 +454,49 @@ export class Scheduler {
           }`,
         });
         // Still re-arm, or a single failure silently retires the routine.
-        this.arm(routine.id, routine.scheduleCron, now);
+        this.arm(routine.id, routine.scheduleCron, now, routine.timezone);
       }
     }
     return fired;
   }
 
+  /** Is a run this routine started still going? */
+  stillRunning(routineId: Id): boolean {
+    return this.store.runs.active().some((r) => r.routineId === routineId);
+  }
+
+  /** Stop a routine whose bot is gone, and tell the person how to bring it back. */
+  pauseForMissingBot(routineId: Id): void {
+    const routine = this.store.routines.get(routineId);
+    if (!routine || !routine.enabled) return;
+    const updated = this.store.routines.update(routineId, { enabled: false, nextRunAt: null });
+    this.bus.emit('routine.updated', { routine: updated });
+    this.bus.emit('notice', {
+      level: 'warn',
+      message: `Paused “${routine.name}”: the bot that ran it was deleted. Move it to another bot to turn it back on.`,
+    });
+  }
+
   /** Run a routine now. Used by the scheduler and by the "Run now" button. */
   async run(
     routineId: Id,
-    opts: { unattended?: boolean; note?: string; startedBy?: string | null } = {},
+    opts: { unattended?: boolean; note?: string; startedBy?: string | null; now?: Date } = {},
   ): Promise<{ runId: Id }> {
     const routine = this.store.routines.require(routineId);
-    const bot = this.store.bots.require(routine.botId);
-    const channel = this.store.channels.dmFor(bot.id, bot.name);
+    const bot = this.store.bots.get(routine.botId);
+    if (!bot || bot.archived) {
+      throw new ProtocolError(
+        ErrorCodes.CONFLICT,
+        `The bot that ran “${routine.name}” was deleted. Choose another bot for it first.`,
+      );
+    }
+    if (!opts.unattended && this.stillRunning(routine.id)) {
+      throw new ProtocolError(
+        ErrorCodes.CONFLICT,
+        `“${routine.name}” is still running. Wait for it to finish, or stop it, before starting it again.`,
+      );
+    }
+    const channel = channelFor(this.store, bot, routine.postChannelId);
 
     const thread = this.store.threads.create({
       channelId: channel.id,
@@ -363,17 +547,27 @@ export class Scheduler {
       startDepth: ROUTINE_START_DEPTH,
     });
 
-    const updated = this.store.routines.update(routine.id, {
-      lastRunAt: new Date().toISOString(),
-      nextRunAt: routine.scheduleCron ? nextRunAt(routine.scheduleCron) : null,
-    });
-    this.bus.emit('routine.updated', { routine: updated });
+    /*
+     * Re-read: the routine may have been edited or switched off while the run
+     * was starting. Re-armed from the clock as it is now, in the routine's own
+     * zone, and only while it is on.
+     */
+    const now = opts.now ?? this.now();
+    const current = this.store.routines.get(routine.id);
+    if (current) {
+      const updated = this.store.routines.update(routine.id, {
+        lastRunAt: now.toISOString(),
+        nextRunAt:
+          current.enabled && current.scheduleCron ? nextRunAt(current.scheduleCron, now, current.timezone) : null,
+      });
+      this.bus.emit('routine.updated', { routine: updated });
+    }
 
     return { runId: started.runId };
   }
 
-  private arm(routineId: Id, cron: string, from = new Date()): void {
-    const next = nextRunAt(cron, from);
+  private arm(routineId: Id, cron: string, from = this.now(), tz?: string | null): void {
+    const next = nextRunAt(cron, from, tz);
     const updated = this.store.routines.update(routineId, { nextRunAt: next });
     this.bus.emit('routine.updated', { routine: updated });
   }

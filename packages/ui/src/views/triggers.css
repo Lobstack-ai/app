@@ -1,0 +1,451 @@
+/*
+ * Triggers.
+ *
+ * Tokens only (tokens.css rule 1): every colour here is a variable that the
+ * theme already redefines for dark, so the page has no second palette.
+ */
+
+.trg-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.trg {
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-ui);
+}
+
+.trg--confirming {
+  padding: var(--s-3) 0;
+}
+
+/* Name and tags, who, what and when, then the three controls. */
+.trg__head {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.2fr) minmax(96px, 0.7fr) minmax(180px, 1.8fr) auto auto auto;
+  align-items: center;
+  gap: var(--s-4);
+  min-height: 44px;
+}
+
+.trg--schedule .trg__head {
+  grid-template-columns: minmax(150px, 1.2fr) minmax(96px, 0.7fr) minmax(180px, 1.8fr);
+}
+
+.trg__title {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+}
+
+.trg__name {
+  font-weight: var(--w-medium);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.trg__name--link:hover {
+  color: var(--accent-key);
+}
+
+.trg__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+
+.trg__when {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.trg__what {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.trg__status {
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trg__note {
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.trg__note.is-bad {
+  color: var(--danger);
+}
+
+/* The event log's disclosure: a quiet line under the row, not a section heading. */
+.trg .collapse,
+.trg .collapse:last-of-type {
+  margin: var(--s-1) 0 0;
+}
+
+.trg .collapse__toggle {
+  min-height: 24px;
+  padding: 0;
+  font-size: var(--t-sm);
+}
+
+.trg .collapse__label {
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
+}
+
+.trg .collapse__summary {
+  margin-left: var(--s-1);
+  padding-left: 0;
+  font-size: var(--t-xs);
+}
+
+.trg .collapse__body {
+  padding-left: var(--s-6);
+}
+
+/* ---- The event log ------------------------------------------------ */
+
+.trg-log {
+  list-style: none;
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+}
+
+.trg-log__row {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  column-gap: var(--s-3);
+  row-gap: 2px;
+  padding: var(--s-2) 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-sm);
+}
+
+.trg-log__what {
+  color: var(--text-muted);
+}
+
+.trg-log__row.is-ran .trg-log__what {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.trg-log__summary {
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trg-log__meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+  white-space: nowrap;
+}
+
+.trg-log__open {
+  white-space: nowrap;
+}
+
+.trg-log__detail {
+  grid-column: 2 / -1;
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+}
+
+/* ---- The line about the inbox ------------------------------------- */
+
+.trg-inbox {
+  margin: 0 0 var(--s-4);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+}
+
+.trg-inbox.is-bad {
+  background: var(--warn-quiet);
+  color: var(--text);
+}
+
+.trg-issued .block {
+  margin-bottom: var(--s-4);
+}
+
+.trg-sched__links {
+  display: inline-flex;
+  gap: var(--s-3);
+  margin-left: auto;
+}
+
+/* ---- New trigger -------------------------------------------------- */
+
+.trg-new {
+  margin-bottom: var(--s-8);
+  padding: var(--s-5);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+}
+
+.trg-new__head {
+  display: grid;
+  gap: var(--s-3);
+  margin-bottom: var(--s-4);
+}
+
+.trg-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-2);
+  counter-reset: none;
+}
+
+.trg-steps button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-1) var(--s-2);
+  border-radius: var(--r-full);
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.trg-steps button:disabled {
+  cursor: default;
+}
+
+.trg-steps .is-done button {
+  color: var(--text-muted);
+}
+
+.trg-steps .is-current button {
+  color: var(--text);
+  background: var(--surface-sunken);
+  font-weight: var(--w-medium);
+}
+
+.trg-steps__n {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-full);
+  background: var(--surface-active);
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.trg-steps .is-current .trg-steps__n {
+  background: var(--accent-key);
+  color: var(--accent-ink);
+}
+
+.trg-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--s-2);
+  margin-bottom: var(--s-4);
+}
+
+.trg-source {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-1);
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.trg-source:hover {
+  background: var(--surface-hover);
+}
+
+.trg-source.is-on {
+  background: var(--accent-wash);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.trg-source__title {
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.trg-source__blurb {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  line-height: var(--lh-body);
+}
+
+.trg-form {
+  display: grid;
+  gap: var(--s-3);
+  max-width: 44rem;
+  margin-bottom: var(--s-4);
+}
+
+.trg-form--prompt {
+  max-width: none;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+}
+
+.trg-form--prompt > .stack,
+.trg-form--prompt > .trg-fields {
+  grid-column: 1;
+}
+
+.trg-form--prompt > .trg-preview {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.trg-form__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+}
+
+.trg-form__add {
+  justify-self: start;
+}
+
+.trg-cond {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  gap: var(--s-2);
+  align-items: center;
+}
+
+.trg-check {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--text);
+}
+
+.trg-radio {
+  display: grid;
+  gap: var(--s-2);
+}
+
+.trg-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.trg-fields .label {
+  width: 100%;
+}
+
+.trg-fields__chip {
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  cursor: pointer;
+}
+
+.trg-fields__chip:hover {
+  background: var(--surface-hover);
+}
+
+.trg-preview {
+  display: grid;
+  gap: var(--s-2);
+}
+
+.trg-preview__body {
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 22rem;
+  overflow: auto;
+  color: var(--text);
+}
+
+/* The parts that came from the event: what the bot gets labelled untrusted. */
+.trg-preview__event {
+  background: var(--warn-quiet);
+  color: var(--text);
+  border-radius: var(--r-sm);
+  box-shadow: 0 0 0 1px var(--warn-line);
+  padding: 0 2px;
+}
+
+.trg-preview__event.is-missing {
+  background: var(--danger-quiet);
+  box-shadow: 0 0 0 1px var(--danger-line);
+  color: var(--text-muted);
+}
+
+.issued .row-gap {
+  display: flex;
+  gap: var(--s-2);
+}
+
+.issued .row-gap .field {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 860px) {
+  .trg__head {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+  }
+
+  .trg__head .rtn__bot,
+  .trg__head .trg__when {
+    grid-column: 1 / -1;
+  }
+
+  .trg-form--prompt {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .trg-form--prompt > .trg-preview {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .trg-log__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
