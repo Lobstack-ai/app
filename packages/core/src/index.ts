@@ -21,3 +21,4 @@ export * from './chart.js';
 export * from './logo.js';
 export * from './oauth.js';
 export * from './report.js';
+export * from './relay/index.js';

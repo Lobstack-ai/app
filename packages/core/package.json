@@ -11,7 +11,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "relay:vectors": "tsx scripts/relay-vectors.ts"
   },
   "dependencies": {
     "zod": "^3.24.1"
