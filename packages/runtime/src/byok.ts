@@ -1144,6 +1144,10 @@ class ByokSession implements RuntimeSession {
       } catch {
         continue;
       }
+      // A vendor that fails after the stream opened says so in a frame; read
+      // it, or the failure shows as an empty reply.
+      const failed = (frame as { error?: { message?: string } }).error;
+      if (failed) throw new Error(failed.message?.trim() || 'the model ended the stream with an error');
 
       switch (frame.type) {
         case 'message_start': {

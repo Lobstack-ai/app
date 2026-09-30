@@ -948,12 +948,18 @@ class LobstackSession implements RuntimeSession {
         usage?: { prompt_tokens?: number; completion_tokens?: number };
         model?: string;
         x_lobstack?: LobstackUsageExtension;
+        error?: { message?: string; request_id?: string };
       };
       try {
         frame = JSON.parse(event);
       } catch {
         continue; // A partial frame is not worth killing a turn over.
       }
+      // Once a stream has started, the Gateway can only report a failure as a
+      // frame inside it (the status is already 200). Ignoring that frame turned
+      // "the provider refused this request" into an empty "No reply" with no
+      // explanation (Higgsfield, 2026-09-30).
+      if (frame.error) throw new Error(streamErrorMessage(frame.error));
       if (frame.model) servedModel = frame.model;
       if (frame.usage) usage = frame.usage;
       if (frame.x_lobstack) metered = frame.x_lobstack;
@@ -980,6 +986,12 @@ class LobstackSession implements RuntimeSession {
         if (tc.function?.arguments) existing.function.arguments += tc.function.arguments;
         calls.set(tc.index, existing);
       }
+    }
+
+    // Nothing at all -- no text, no tool call, no usage -- is a failure the
+    // Gateway did not name, not an answer. Say so instead of "No reply".
+    if (!text && calls.size === 0 && !usage) {
+      throw new Error('The model sent back nothing. Try again, and send a report if it keeps happening.');
     }
 
     const tokensIn = usage?.prompt_tokens ?? 0;
@@ -1013,6 +1025,12 @@ class LobstackSession implements RuntimeSession {
 /* ------------------------------------------------------------------ */
 /* Errors                                                              */
 /* ------------------------------------------------------------------ */
+
+/** An error frame inside a stream, in the same words as one before it. */
+function streamErrorMessage(err: { message?: string; request_id?: string }): string {
+  const base = err.message?.trim() || 'The model provider ended the reply with an error.';
+  return err.request_id ? `${base} (request ${err.request_id})` : base;
+}
 
 /** The Gateway's error shape, with its request id — which support will ask for. */
 async function gatewayError(res: Response): Promise<string> {

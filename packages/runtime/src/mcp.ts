@@ -32,8 +32,11 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
+import { ResultSchema } from '@modelcontextprotocol/sdk/types.js';
 
 import type { McpServerSpec } from '@harness/core';
+
+import { normalizeToolSchema, wireToolName } from './toolSchema.js';
 
 /** Wire separator between a server name and its tool. */
 export const NS = '__';
@@ -62,6 +65,59 @@ export interface McpServerStatus {
 /** A tool name is only valid to a provider if it matches this. */
 function safeName(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+}
+
+/** A tool as a server listed it, before anything is checked. */
+interface ListedTool {
+  name: string;
+  description?: string;
+  inputSchema?: unknown;
+  annotations?: { readOnlyHint?: boolean };
+}
+
+const MAX_TOOL_PAGES = 50;
+
+/**
+ * Every tool a server offers, across every page, without letting one odd tool
+ * lose the rest.
+ *
+ * `client.listTools` validates the whole list strictly and throws if ANY tool's
+ * `inputSchema.type` is not the literal "object" -- so a server with one
+ * sloppily described tool connected with a wall of validation JSON and zero
+ * tools (found with the Higgsfield fix, 2026-09-30). It also returns one page,
+ * and a server with many tools may split them across several.
+ *
+ * So the list is fetched with the protocol's loose result shape and checked
+ * here, one tool at a time: a tool with no name is skipped (and noted); every
+ * other tool is kept and its schema is made acceptable by normalizeToolSchema.
+ */
+async function listAllTools(client: Client, timeout: number, note: (m: string) => void): Promise<ListedTool[]> {
+  const out: ListedTool[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_TOOL_PAGES; page += 1) {
+    const res = (await client.request(
+      { method: 'tools/list', params: cursor ? { cursor } : {} },
+      ResultSchema,
+      { timeout },
+    )) as { tools?: unknown; nextCursor?: unknown };
+    const tools = Array.isArray(res.tools) ? res.tools : [];
+    for (const t of tools) {
+      const tool = t as Partial<ListedTool> | null;
+      if (!tool || typeof tool.name !== 'string' || !tool.name.trim()) {
+        note('skipped a tool with no name');
+        continue;
+      }
+      out.push({
+        name: tool.name,
+        description: typeof tool.description === 'string' ? tool.description : undefined,
+        inputSchema: tool.inputSchema,
+        annotations: tool.annotations && typeof tool.annotations === 'object' ? tool.annotations : undefined,
+      });
+    }
+    cursor = typeof res.nextCursor === 'string' && res.nextCursor ? res.nextCursor : undefined;
+    if (!cursor) break;
+  }
+  return out;
 }
 
 export function splitWireName(wire: string): { server: string; tool: string } | null {
@@ -224,20 +280,23 @@ export class McpPool {
       );
       await client.connect(await transportFor(spec), { timeout });
 
-      const listed = await client.listTools({}, { timeout });
+      const listed = { tools: await listAllTools(client, timeout, (m) => onNote?.(`${spec.name}: ${m}`)) };
       const allow = spec.tools ? new Set(spec.tools) : null;
 
+      // Names already in use by the OTHER servers; this server's own earlier
+      // entry (a reconnect) is being replaced.
+      const taken = new Set(this.tools().filter((t) => t.server !== name).map((t) => t.wireName));
       const tools: McpTool[] = (listed.tools ?? [])
         .filter((t) => !allow || allow.has(t.name))
         .map((t) => ({
-          wireName: `${name}${NS}${safeName(t.name)}`,
+          // At most 64 characters and unique: see toolSchema.ts.
+          wireName: wireToolName(name, t.name, taken, NS),
           server: name,
           tool: t.name,
           description: t.description ?? `${t.name} on ${name}`,
-          parameters: (t.inputSchema as Record<string, unknown>) ?? {
-            type: 'object',
-            properties: {},
-          },
+          // One schema a provider rejects fails every call the bot makes, not
+          // just calls to that tool (the Higgsfield "No reply", 2026-09-30).
+          parameters: normalizeToolSchema(t.inputSchema),
           // `readOnlyHint` is the server's own claim about its tool. Absent is
           // treated as "writes", which is the safe direction to be wrong in.
           readOnly: t.annotations?.readOnlyHint === true,
