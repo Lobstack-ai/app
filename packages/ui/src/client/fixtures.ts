@@ -15,6 +15,7 @@ import type {
   Message,
   MethodName,
   MethodParams,
+  PhoneRelayView,
   MethodResults,
   ProviderResult,
   ProviderView,
@@ -2023,6 +2024,39 @@ export class FixtureTransport implements Transport {
           auth = providerAuth();
           this.#emit('provider.changed', { engine: providerState.engine, auth });
           return { provider: providerView(), auth, models };
+        /* Approve from your phone: a pretend pairing that always works. */
+        case 'phone.status':
+          return phoneState;
+        case 'phone.pair':
+          phoneState = {
+            ...phoneState,
+            pairing: {
+              step: 'waiting',
+              pairingId: 'pr_fixture00000001',
+              url: 'https://www.lobstack.ai/approve/pair#p=pr_fixture00000001&s=fixture&k=fixture',
+              expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+            },
+          };
+          return phoneState;
+        case 'phone.pairConfirm':
+        case 'phone.pairCancel':
+          phoneState = {
+            ...phoneState,
+            pairing: null,
+            phones:
+              method === 'phone.pairConfirm'
+                ? [...phoneState.phones, { phoneId: 'ph_fixture00000001', label: 'iPhone · Safari', pairedAt: new Date().toISOString(), push: 'on' }]
+                : phoneState.phones,
+          };
+          return phoneState;
+        case 'phone.remove': {
+          const id = (params as MethodParams['phone.remove']).phoneId;
+          phoneState = { ...phoneState, phones: phoneState.phones.filter((x) => x.phoneId !== id) };
+          return phoneState;
+        }
+        case 'phone.setWindow':
+          phoneState = { ...phoneState, window: (params as MethodParams['phone.setWindow']).window };
+          return phoneState;
         default:
           return { ok: true };
       }
@@ -2641,6 +2675,9 @@ export class FixtureTransport implements Transport {
     return { provider: providerView(), auth, models };
   }
 }
+
+/** Settings › Phone approvals, pretending: signed in, nothing paired yet. */
+let phoneState: PhoneRelayView = { available: true, reason: null, phones: [], window: '1h', pairing: null, out: {} };
 
 let auth: Bootstrap['auth'] = {
   authenticated: true,

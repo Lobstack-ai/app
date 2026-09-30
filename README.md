@@ -543,7 +543,8 @@ Prompts and whatever a tool reads go to whichever engine you chose, because that
 is what running a model means. Connector traffic goes to that connector's
 service, and the app checks lobstack.ai for updates. Beyond that: no telemetry,
 no analytics, no crash reporting. A crash or failure report goes only when you
-press Send report, and you see it first.
+press Send report, and you see it first. If you pair a phone, sealed copies of
+waiting approval cards pass through lobstack.ai. It can't read them.
 
 ---
 

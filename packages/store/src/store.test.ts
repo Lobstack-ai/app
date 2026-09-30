@@ -1807,3 +1807,42 @@ describe('migration v25 -- who started a run, who decided, who connected', () =>
     store.close();
   });
 });
+
+describe('migration v26 -- where an answer came from', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-store-v26-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('adds decided_via to a database at 25; older answers read as from this computer', () => {
+    const file = join(dir, 'v25.sqlite');
+    const db = new Database(file);
+    applyPragmas(db);
+    migrate(db, MIGRATIONS.filter((m) => m.version <= 25));
+    db.close();
+
+    const store = openStore({ file, workspaceName: 'Test' });
+    const bot = makeBot(store);
+    const { run } = startRun(store, bot.id);
+    const make = (requestId: string) =>
+      store.approvals.create({
+        runId: run.id,
+        threadId: run.threadId,
+        botId: bot.id,
+        requestId,
+        kind: 'shell',
+        intention: 'Run the tests',
+        target: 'pnpm test',
+        detail: '',
+        detailJson: null,
+        initiator: 'person',
+      });
+    const desk = make('r1');
+    const phone = make('r2');
+    expect(store.approvals.decide(desk.id, 'granted', 'person').decidedVia).toBeNull();
+    const fromPhone = store.approvals.decide(phone.id, 'denied', 'person', null, null, { kind: 'phone', label: 'iPhone · Safari' });
+    expect(fromPhone.decidedVia).toBe('phone');
+    expect(fromPhone.decidedViaLabel).toBe('iPhone · Safari');
+    expect(store.approvals.require(phone.id).decidedViaLabel).toBe('iPhone · Safari');
+    expect(store.approvals.require(desk.id).decidedViaLabel).toBeNull();
+    store.close();
+  });
+});

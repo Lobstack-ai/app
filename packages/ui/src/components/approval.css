@@ -364,3 +364,10 @@
 .aprtrail__body > .apr--resolved:first-child {
   margin-top: var(--s-1);
 }
+
+/* Sealed for a paired phone and waiting there too (Settings › Phone approvals). */
+.apr__phone {
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}

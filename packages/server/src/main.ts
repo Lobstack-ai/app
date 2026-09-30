@@ -18,7 +18,10 @@ import { relayOrigin } from './connectors/signIn.js';
 import {
   gatewayClientId,
   isExistingInstall,
+  normaliseGatewayBaseUrl,
+  readCredential,
   readProviderSettings,
+  DEFAULT_LOBSTACK_BASE_URL,
   resolveProvider,
   webSearchAccess,
   LEGACY_DEFAULT_ENGINE,
@@ -28,6 +31,7 @@ import { RuntimeHost } from './runtimeHost.js';
 import { WorkspaceRegistry } from './workspaces/registry.js';
 import { WorkspaceManager } from './workspaces/manager.js';
 import { PeopleStore } from './people.js';
+import { PhoneRelay, RelayClient } from './relay/index.js';
 
 /**
  * Reported on the daemon's HTTP surface.
@@ -267,6 +271,32 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     });
   }
 
+  /*
+   * Approve from your phone. One for the install: the phones belong to this
+   * computer's Lobstack sign-in, whichever workspace a card comes from. It
+   * does nothing -- no request of any kind -- until a phone is paired.
+   */
+  const relayClient = (): RelayClient | null => {
+    const apiKey = readCredential(vault, 'lobstack') || config.lobstackApiKey;
+    if (!apiKey) return null;
+    const base =
+      normaliseGatewayBaseUrl(config.lobstackBaseUrl) ||
+      readProviderSettings(config.providerFile).lobstack.baseUrl ||
+      DEFAULT_LOBSTACK_BASE_URL;
+    try {
+      return new RelayClient({ origin: new URL(base).origin, apiKey, userAgent: `lobstack-app/${DAEMON_VERSION}` });
+    } catch {
+      return null;
+    }
+  };
+  const phoneRelay = new PhoneRelay({
+    vault,
+    client: relayClient,
+    // A phone answers as the owner of this daemon: on a shared server, the
+    // same rule as the desktop -- only the person who started a run approves it.
+    owner: () => ({ name: people.ownerName, role: 'admin', kind: 'owner' }),
+  });
+
   const workspaces = new WorkspaceManager({
     registry,
     runtime,
@@ -279,12 +309,25 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
      * webhook is the only way a person finds out that a bot in a workspace
      * they are not looking at is stuck waiting for them.
      */
-    onOpen: (handle) =>
-      attachNotifier(handle.bus, handle.store, notifier, {
+    onOpen: (handle) => {
+      const offNotify = attachNotifier(handle.bus, handle.store, notifier, {
         ...(config.publicUrl ? { publicUrl: config.publicUrl } : {}),
         onFailure: config.notifyOnFailure,
-      }),
+      });
+      // Every workspace's cards can reach the phone, not only the one on screen.
+      const offRelay = phoneRelay.attach({
+        id: handle.id,
+        store: handle.store,
+        bus: handle.bus,
+        orchestrator: handle.orchestrator,
+      });
+      return () => {
+        offNotify();
+        offRelay();
+      };
+    },
   });
+  void phoneRelay.start();
 
   workspaces.startSchedulers();
 
@@ -358,6 +401,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     vault,
     config,
     workspaces,
+    phoneRelay,
     daemonVersion: DAEMON_VERSION,
   };
 
@@ -495,6 +539,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     await new Promise<void>((done) => http.close(() => done()));
     // Every workspace, not the active one: they have all been running.
     mcpSignIn.stopAll();
+    phoneRelay.stop();
     await workspaces.shutdown();
     await runtime.stop().catch(() => undefined);
     process.exit(code);
