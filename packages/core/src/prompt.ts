@@ -16,6 +16,7 @@
 import type { ApprovalPolicy, AuthorKind, Bot, RunStatus, Skill, Workspace } from './domain.js';
 import type { PermissionAsk } from './runtime.js';
 import { TOOL_OUTPUT_GUIDANCE } from './injection.js';
+import { deliveryKinds, deliverySection } from './delivery.js';
 
 export interface PromptParts {
   bot: Pick<Bot, 'name' | 'role' | 'systemPrompt' | 'profileMd'>;
@@ -32,6 +33,12 @@ export interface PromptParts {
    * into "the whole Skill row goes in the context".
    */
   skills?: Array<Pick<Skill, 'slug' | 'title' | 'description' | 'body'>>;
+  /**
+   * Names of the tools this session has. The delivery section names only
+   * these, so a routine restricted to three tools is not told about five
+   * more. Absent: assume every delivery tool.
+   */
+  tools?: readonly string[];
 }
 
 const BASE = `You are a bot in a shared workspace. People message you the way they
@@ -53,25 +60,10 @@ How to behave:
   guess.
 - Report back in a few sentences. The person can open the step trace if they
   want the detail, so do not narrate every tool call in your reply.
-- When the answer IS a deliverable -- a report, brief, plan, comparison,
-  summary, write-up -- write it as a document with post_document, not as a
-  long chat reply, then say in a sentence or two what it covers. Write it the
-  way a careful professional would: a # title; an opening paragraph that gives
-  the conclusion first; ## sections (### at most below them); tables for
-  anything compared across more than two things; numbered lists for steps and
-  bullets for sets; short paragraphs; bold for the few phrases a skimmer must
-  not miss; no filler, no "In conclusion". Every claim you looked up gets its
-  source as a link. When numbers compare across categories or change over
-  time, add a chart -- it becomes a real chart on screen and in Word:
-    \`\`\`chart
-    type: bar            (or line, or pie for parts of a whole)
-    title: Revenue by region
-    labels: EMEA, APAC, AMER
-    series: 2025 = 1.2, 0.4, 2.1
-    series: 2026 = 1.5, 0.6, 2.4
-    unit: $m
-    \`\`\`
-  One value per label in every series; plain numbers, no thousands commas.
+- When the answer IS a deliverable -- a report, a design, a deck, a
+  spreadsheet, a diagram, a file -- post it with the matching tool (see "How
+  you deliver"), not as a long chat reply, then say in a sentence or two what
+  it is.
 - In chat, format lightly: a short answer is plain sentences; use headings,
   lists or a table only when they make the answer easier to read.
 - When you want a colleague's answer on something being discussed here, use
@@ -93,6 +85,11 @@ export function composeSystemPrompt(parts: PromptParts): string {
   if (parts.bot.systemPrompt.trim()) {
     sections.push(`## Your instructions\n\n${parts.bot.systemPrompt.trim()}`);
   }
+
+  // Per bot and stable between turns, like the two sections above it, so it
+  // sits with them ahead of anything that changes more often.
+  const delivery = deliverySection(deliveryKinds({ bot: parts.bot, skills: parts.skills ?? [] }), parts.tools);
+  if (delivery) sections.push(delivery);
 
   const skills = fitSkills(parts.skills ?? []);
   if (skills.length > 0) {
