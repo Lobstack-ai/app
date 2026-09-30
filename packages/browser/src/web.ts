@@ -25,7 +25,7 @@ import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import type { Readable } from 'node:stream';
-import type { ToolOutcome } from './session.js';
+import type { ToolOutcome } from './outcome.js';
 
 /* ------------------------------------------------------------------ */
 /* Limits                                                              */

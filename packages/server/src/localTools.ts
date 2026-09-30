@@ -3,7 +3,7 @@ import { nowIso } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import type { DispatchOutcome } from './dispatch.js';
-import { grantedToolNames, assertValidCron, nextRunAt } from './routines.js';
+import { grantedToolNames, assertValidCron, daemonTimeZone, nextRunAt } from './routines.js';
 import type { Renderer } from '@harness/browser/render';
 import { mediaTypeFor, readInside } from './artifacts.js';
 import type { ImageLookup } from './outputs/design.js';
@@ -11,6 +11,7 @@ import { drafts } from './outputs/drafts.js';
 import { buildOutputTools } from './outputTools.js';
 import { redact } from './vault.js';
 import { buildTableTools } from './tableTools.js';
+import { buildTriggerTools, type TriggerToolHost } from './triggers/tools.js';
 
 /**
  * Tools the harness implements itself.
@@ -76,6 +77,13 @@ const SPLIT_WAIT_MS = 180_000;
  * Read them inside a handler, never copy them out while building the tools.
  */
 export interface LocalToolContext {
+  /**
+   * Where `create_trigger` and its siblings make and change triggers. Absent:
+   * those tools are not offered (a test harness, a build with no trigger hub).
+   */
+  triggerHost?: TriggerToolHost | null;
+  /** Whether the run making the call has nobody watching. Read at call time. */
+  isUnattended?: () => boolean;
   store: Store;
   bus: EventBus;
   bot: Bot;
@@ -898,12 +906,15 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         toolAllowlist,
         sourceThreadId: ctx.threadId,
         scheduleCron: cron,
+        // A bot has no clock of its own; the daemon's zone is the honest default,
+        // and the person can change it on the Routines screen.
+        timezone: daemonTimeZone(),
       });
       // Arm it. `routines.create` always stores a null next-run time, and only
       // the scheduler's boot pass fills those in -- so a routine created after
       // boot would sit dormant until the next restart.
       const routine = cron
-        ? ctx.store.routines.update(created.id, { nextRunAt: nextRunAt(cron) })
+        ? ctx.store.routines.update(created.id, { nextRunAt: nextRunAt(cron, new Date(), created.timezone) })
         : created;
 
       ctx.bus.emit('routine.updated', { routine });
@@ -976,6 +987,20 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
 
   /* Tables: list, describe, query, add, update, delete, create. See tableTools.ts. */
   tools.push(...buildTableTools(ctx));
+
+  /* Triggers: list, and -- always with a person's approval -- create, update, delete. */
+  if (ctx.triggerHost) {
+    tools.push(
+      ...buildTriggerTools({
+        store: ctx.store,
+        bus: ctx.bus,
+        botId: ctx.bot.id,
+        runId: () => ctx.runId,
+        unattended: () => ctx.isUnattended?.() ?? false,
+        host: ctx.triggerHost,
+      }),
+    );
+  }
 
   return tools;
 }

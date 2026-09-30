@@ -35,6 +35,10 @@ import type {
   Trigger,
   TriggerEvent,
   TriggerKind,
+  GithubTriggerKind,
+  TriggerFilter,
+  TriggerRefusal,
+  TriggerSource,
   Run,
   Repo,
   Skill,
@@ -461,6 +465,8 @@ export interface MethodParams {
     approvalId: Id;
     decision: 'approve_once' | 'approve_for_session' | 'deny';
     feedback?: string;
+    /** A trigger card's "Approve and turn it on". Ignored on any other card. */
+    choice?: 'turn_on';
   };
 
   'connector.list': Record<string, never>;
@@ -608,10 +614,26 @@ export interface MethodParams {
   'trigger.create': {
     botId: Id;
     name: string;
-    kind: TriggerKind;
+    /** Omitted means `github`, with `kind` from the catalogue, as before v28. */
+    source?: TriggerSource;
+    kind?: TriggerKind;
+    /** The instruction; for sources other than GitHub, a template with {{fields}}. */
     instructionMd?: string;
     repoFilter?: string | null;
     actorLogin?: string | null;
+    /** The source's settings. See `normaliseTriggerConfig`. */
+    config?: Record<string, unknown>;
+    filter?: TriggerFilter;
+    /** A channel the bot is in. Null or omitted: the bot's direct messages. */
+    postChannelId?: Id | null;
+    maxPerMinute?: number;
+    maxPerDay?: number;
+    /** Made by a person, a trigger starts on unless this says otherwise. */
+    enabled?: boolean;
+    /** A webhook's signing secret, pasted from the sender. Goes to the vault. */
+    signingSecret?: string | null;
+    /** GitHub: receive through a lobstack.ai inbox, so a desktop app can get it. */
+    viaInbox?: boolean;
   };
   'trigger.update': {
     triggerId: Id;
@@ -620,7 +642,27 @@ export interface MethodParams {
     repoFilter?: string | null;
     actorLogin?: string | null;
     enabled?: boolean;
+    config?: Record<string, unknown>;
+    filter?: TriggerFilter;
+    postChannelId?: Id | null;
+    maxPerMinute?: number;
+    maxPerDay?: number;
+    botId?: Id;
+    /** Replace (a string) or remove (null) a webhook's signing secret. */
+    signingSecret?: string | null;
   };
+  /**
+   * Fire once, now, with a sample event -- the same path a real event takes,
+   * filter and caps included, marked as a test in the event log. Works on a
+   * trigger that is off, so it can be tried before it is trusted.
+   */
+  'trigger.test': { triggerId: Id };
+  /** A new lobstack.ai address for a webhook trigger. The old one stops working. */
+  'trigger.rotateUrl': { triggerId: Id };
+  /** Whether webhooks can arrive: signed in, polling, and what went wrong last. */
+  'trigger.inboxStatus': Record<string, never>;
+  /** A connector's read-only tools, for the connector-check picker. */
+  'trigger.connectorTools': { connectorId: Id };
   /**
    * A new secret, returned once. The old one stops working immediately.
    *
@@ -639,7 +681,7 @@ export interface MethodParams {
    * trigger earns an allowlist, since an event run is unattended and therefore
    * auto-denies everything it was not given.
    */
-  'trigger.saveFromThread': { threadId: Id; name: string; kind: TriggerKind };
+  'trigger.saveFromThread': { threadId: Id; name: string; kind: GithubTriggerKind };
 
   'skill.list': Record<string, never>;
   /**
@@ -716,9 +758,12 @@ export interface MethodParams {
     instructionMd: string;
     scheduleCron?: string | null;
     toolAllowlist?: string[];
+    /** The person's IANA time zone. Omitted: the daemon's own. */
+    timezone?: string | null;
+    postChannelId?: Id | null;
   };
   /** Distil a routine from a thread that already worked. */
-  'routine.saveFromThread': { threadId: Id; name: string; scheduleCron?: string };
+  'routine.saveFromThread': { threadId: Id; name: string; scheduleCron?: string; timezone?: string | null };
   'routine.update': { routineId: Id; patch: Partial<Omit<Routine, 'id'>> };
   'routine.run': { routineId: Id };
   /** Run a missed routine once, attended, and mark the miss resolved. */
@@ -1041,8 +1086,18 @@ export interface MethodResults {
   'trigger.list': Trigger[];
   'trigger.catalog': TriggerCatalogInfo[];
   /** `secret` is here and NOWHERE else. Shown once, then unreachable. */
-  'trigger.create': { trigger: Trigger; secret: string; url: string | null };
+  'trigger.create': { trigger: Trigger; secret: string; url: string | null; problem?: string | null };
   'trigger.update': Trigger;
+  'trigger.test': { outcome: 'ran' | TriggerRefusal; runId: Id | null; threadId: Id | null; message: string };
+  'trigger.rotateUrl': { url: string };
+  'trigger.inboxStatus': {
+    signedIn: boolean;
+    polling: boolean;
+    webhookTriggers: number;
+    lastPollAt: string | null;
+    problem: string | null;
+  };
+  'trigger.connectorTools': { tools: Array<{ name: string; description: string }> };
   'trigger.rotateSecret': { secret: string };
   'trigger.remove': { ok: true };
   'trigger.events': TriggerEvent[];
@@ -1397,9 +1452,16 @@ export interface EventPayloads {
   'repo.updated': { repo: Repo };
   'trigger.updated': { trigger: Trigger };
   'trigger.removed': { triggerId: Id };
+  /**
+   * A webhook address, shown once, for a trigger a bot set up. It goes to the
+   * window and never into a thread: the bot that made the trigger is not
+   * told it, because a thread is text the bot reads.
+   */
+  'trigger.issued': { triggerId: Id; name: string; url: string };
   'skill.updated': { skill: Skill };
   'skill.removed': { skillId: Id };
   'routine.updated': { routine: Routine };
+  'routine.removed': { routineId: Id };
   /** The full list of open misses, whenever it changes. */
   'routine.missed': { misses: RoutineMiss[] };
   'bot.updated': { bot: Bot };

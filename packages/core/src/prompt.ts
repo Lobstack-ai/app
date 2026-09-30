@@ -624,6 +624,29 @@ export function applyApprovalPolicy(
     movesMoney?: boolean;
   },
 ): PolicyOutcome {
+  /*
+   * A TRIGGER IS A PERSON'S DECISION, EVERY TIME. NOT EVEN `auto` SKIPS IT.
+   *
+   * Setting one up, changing one or removing one is persistent configuration:
+   * it decides what will run later with nobody watching, on whatever a
+   * stranger sends. So, like money, it asks on "Never ask", it ignores an
+   * "always allow" granted earlier, and -- unlike money -- a run with nobody
+   * watching cannot do it at all: a scheduled run that could create triggers
+   * could make itself a new way to be woken, and nobody would have said yes.
+   *
+   * Above the read-only line on purpose: a tool that claimed to be read-only
+   * and carried this kind is still asking to change configuration.
+   */
+  if (ask.kind === 'trigger') {
+    if (opts.unattended) {
+      return {
+        action: 'auto_deny',
+        reason: 'A run with nobody watching cannot set up or change triggers. Ask again when a person is there to approve it.',
+      };
+    }
+    return { action: 'ask' };
+  }
+
   // Read-only calls never need a human, whatever else is true.
   if (policy !== 'ask_always' && ask.readOnly) {
     return { action: 'auto_approve', reason: 'Read-only call.' };

@@ -269,6 +269,8 @@ export interface ApprovalRepo {
    * because the server lives inside `detailJson`.
    */
   listGrantedForBot(botId: Id, kind: Approval['kind'], limit?: number): Approval[];
+  /** Record an extra answer given with a yes. See `Approval.choice`. */
+  setChoice(id: Id, choice: 'turn_on' | null): Approval;
   create(
     input: Omit<
       Approval,
@@ -336,12 +338,24 @@ export interface TriggerRepo {
     sourceThreadId?: Id | null;
     repoFilter?: string | null;
     actorLogin?: string | null;
+    /* v28 */
+    source?: Trigger['source'];
+    config?: Record<string, unknown>;
+    filter?: Trigger['filter'];
+    postChannelId?: Id | null;
+    maxPerMinute?: number;
+    maxPerDay?: number;
+    createdBy?: Trigger['createdBy'];
+    inboxId?: Id | null;
+    enabled?: boolean;
   }): Trigger;
-  update(
-    id: Id,
-    patch: Partial<Omit<Trigger, 'id' | 'botId' | 'source' | 'createdAt'>>,
-  ): Trigger;
+  update(id: Id, patch: Partial<Omit<Trigger, 'id' | 'source' | 'createdAt'>>): Trigger;
   remove(id: Id): void;
+  /** The trigger fed by this lobstack.ai inbox, if this workspace has it. */
+  byInbox(inboxId: Id): Trigger | undefined;
+  /** What a polling source remembers between looks. Opaque to the store. */
+  getState(id: Id): Record<string, unknown>;
+  setState(id: Id, state: Record<string, unknown>): void;
   /** Cheap pre-check. The UNIQUE index is still the authority; see `recordEvent`. */
   seenDelivery(triggerId: Id, deliveryId: string): boolean;
   /**
@@ -356,8 +370,32 @@ export interface TriggerRepo {
     runId?: Id | null;
     threadId?: Id | null;
     injectionJson?: string | null;
+    summary?: string | null;
+    detail?: string | null;
+    test?: boolean;
+    receivedAt?: string;
   }): TriggerEvent | null;
   listEvents(triggerId: Id, limit?: number): TriggerEvent[];
+  /** Keep the newest `keep` events per trigger; the log is for reading, not for ever. */
+  pruneEvents(triggerId: Id, keep: number): void;
+
+  /* The inbox queue: written before ack, cleared once handled. */
+  storeInboxEvent(input: InboxEventInput): boolean;
+  openInboxEvents(limit?: number): InboxEventRow[];
+  markInboxEventHandled(id: string): void;
+}
+
+export interface InboxEventInput {
+  id: string;
+  inboxId: string;
+  receivedAt: string;
+  contentType: string;
+  headers: Record<string, string>;
+  body: string;
+}
+
+export interface InboxEventRow extends InboxEventInput {
+  storedAt: string;
 }
 
 export interface SkillRepo {
@@ -489,6 +527,8 @@ export interface RoutineRepo {
     toolAllowlist: string[];
     sourceThreadId?: Id | null;
     scheduleCron?: string | null;
+    timezone?: string | null;
+    postChannelId?: Id | null;
   }): Routine;
   /**
    * `botId` is patchable -- a routine can move to another bot. `createdAt` is
@@ -499,6 +539,7 @@ export interface RoutineRepo {
   remove(id: Id): void;
   /** Enabled routines with a cron schedule. */
   scheduled(): Routine[];
+  listByBot(botId: Id): Routine[];
 }
 
 export interface ArtifactRepo {

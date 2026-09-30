@@ -42,6 +42,7 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
                          remember_rule = ?, decided_at = ?
       WHERE id = ? RETURNING *`,
   );
+  const choiceStmt = db.prepare('UPDATE approval SET choice = ? WHERE id = ? RETURNING *');
   const rulesStmt = db.prepare(
     `SELECT DISTINCT remember_rule AS rule
        FROM approval
@@ -138,6 +139,11 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
       ) as
         | ApprovalRow
         | undefined;
+      if (!row) throw new Error(`approval not found: ${id}`);
+      return toApproval(row);
+    },
+    setChoice(id, choice) {
+      const row = choiceStmt.get(choice, id) as ApprovalRow | undefined;
       if (!row) throw new Error(`approval not found: ${id}`);
       return toApproval(row);
     },

@@ -799,6 +799,70 @@ CREATE TABLE bot_table_access (
 CREATE INDEX bot_table_access_table_idx ON bot_table_access(table_id);
 `;
 
+/*
+ * v28: one trigger framework, and routines that know whose clock they are on.
+ *
+ * TRIGGERS. A trigger is now a source + a filter + a bot + a prompt template +
+ * where to post + caps. `source` has existed since v21 with one value; the new
+ * sources keep their settings in `config_json` (validated by
+ * `normaliseTriggerConfig`, never trusted as stored) and their conditions in
+ * `filter_json`. Existing rows are GitHub triggers and read exactly as before:
+ * empty config, no filter, the old caps, posting to the bot's DMs.
+ *
+ * `inbox_id` names the lobstack.ai trigger inbox a webhook arrives through --
+ * the id only; the token is in the URL, shown once, and never stored here.
+ * `state_json` is what a polling source remembers between looks (a page's
+ * hash, a table's high-water mark), so a restart does not fire on everything.
+ *
+ * `trigger_inbox_event` is where an inbox delivery is written BEFORE it is
+ * acknowledged, so a crash between the two costs a repeat (which the primary
+ * key refuses) and never a loss. The body is cleared once the event has been
+ * handled: what it said reaches the run's prompt, and a table of bodies with
+ * no expiry and no reader is what v21 declined to keep.
+ *
+ * ROUTINES. `timezone` so "9am" is the person's 9am across a clock change and
+ * on a daemon whose clock is set elsewhere; null (every existing row) keeps
+ * the daemon's own zone, which is what those rows have always meant.
+ * `post_channel_id`: null is the bot's DMs, as before.
+ *
+ * APPROVALS. `choice` carries an extra answer given with a yes -- today only a
+ * trigger card's "turn it on".
+ */
+const V28 = `
+ALTER TABLE trigger ADD COLUMN config_json     TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE trigger ADD COLUMN filter_json     TEXT NOT NULL DEFAULT '{"match":"all","conditions":[]}';
+ALTER TABLE trigger ADD COLUMN post_channel_id TEXT REFERENCES channel(id) ON DELETE SET NULL;
+ALTER TABLE trigger ADD COLUMN max_per_minute  INTEGER NOT NULL DEFAULT 6;
+ALTER TABLE trigger ADD COLUMN max_per_day     INTEGER NOT NULL DEFAULT 100;
+ALTER TABLE trigger ADD COLUMN created_by      TEXT NOT NULL DEFAULT 'person';
+ALTER TABLE trigger ADD COLUMN inbox_id        TEXT;
+ALTER TABLE trigger ADD COLUMN last_check_at   TEXT;
+ALTER TABLE trigger ADD COLUMN next_check_at   TEXT;
+ALTER TABLE trigger ADD COLUMN state_json      TEXT;
+CREATE INDEX trigger_inbox_idx ON trigger(inbox_id);
+
+ALTER TABLE trigger_event ADD COLUMN summary TEXT;
+ALTER TABLE trigger_event ADD COLUMN detail  TEXT;
+ALTER TABLE trigger_event ADD COLUMN test    INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE trigger_inbox_event (
+  id            TEXT PRIMARY KEY,
+  inbox_id      TEXT NOT NULL,
+  received_at   TEXT NOT NULL,
+  content_type  TEXT NOT NULL DEFAULT '',
+  headers_json  TEXT NOT NULL DEFAULT '{}',
+  body          TEXT,
+  stored_at     TEXT NOT NULL,
+  handled_at    TEXT
+);
+CREATE INDEX trigger_inbox_event_open_idx ON trigger_inbox_event(handled_at, stored_at);
+
+ALTER TABLE routine ADD COLUMN timezone        TEXT;
+ALTER TABLE routine ADD COLUMN post_channel_id TEXT REFERENCES channel(id) ON DELETE SET NULL;
+
+ALTER TABLE approval ADD COLUMN choice TEXT;
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -1026,6 +1090,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'tables_and_clients',
     up: (db) => {
       db.exec(V27);
+    },
+  },
+  {
+    version: 28,
+    name: 'trigger_sources',
+    up: (db) => {
+      db.exec(V28);
     },
   },
 ];

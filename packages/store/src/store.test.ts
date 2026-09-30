@@ -754,6 +754,8 @@ describe('patch updates round-trip every field the type admits', () => {
       enabled: false,
       lastRunAt: '2026-09-01T02:00:00.000Z',
       nextRunAt: '2026-09-02T02:00:00.000Z',
+      timezone: 'America/Chicago',
+      postChannelId: thread.channelId,
     };
 
     const returned = store.routines.update(routine.id, patch);

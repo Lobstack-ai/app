@@ -45,6 +45,7 @@ import { log } from '../logger.js';
 import { RepoManager } from '../git.js';
 import { Orchestrator } from '../orchestrator.js';
 import { Scheduler } from '../routines.js';
+import type { TriggerToolHost } from '../triggers/tools.js';
 import { seedIfEmpty } from '../seed.js';
 import type { SecretVault } from '../vault.js';
 import type { AgentRuntime } from '@harness/core';
@@ -79,6 +80,8 @@ export interface WorkspaceManagerOptions {
   onOpen?: (handle: WorkspaceHandle) => (() => void) | void;
   /** Scheduler tick, exposed so a test can drive time rather than wait for it. */
   schedulerIntervalMs?: number;
+  /** Where each workspace's bots make triggers (`create_trigger`). */
+  triggerTools?: (ws: { id: string; store: Store; bus: EventBus }) => TriggerToolHost | null;
   /** The Gateway search for the built-in web tools, read at each run. See Orchestrator. */
   webSearch?: () => { url: string; apiKey: string } | null;
   /** The PDF and PNG renderer, one for the whole daemon. See Orchestrator. */
@@ -452,6 +455,9 @@ export class WorkspaceManager {
       attachmentDir: registry.dir(id),
       ...(this.opts.webSearch ? { webSearch: this.opts.webSearch } : {}),
       ...(this.opts.renderer ? { renderer: this.opts.renderer } : {}),
+      ...(this.opts.triggerTools
+        ? { triggerTools: () => this.opts.triggerTools!({ id, store, bus }) }
+        : {}),
     });
     orchestrator.reconcileOnBoot();
     const dispatcher = new Dispatcher(store, bus, orchestrator);

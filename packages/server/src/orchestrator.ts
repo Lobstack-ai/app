@@ -42,6 +42,7 @@ import { withBuiltinWeb, type ConnectorManager } from './connectors/manager.js';
 import { movesMoney } from './connectors/catalog.js';
 import type { TeammateDispatcher } from './dispatch.js';
 import { buildLocalTools } from './localTools.js';
+import type { TriggerToolHost } from './triggers/tools.js';
 import type { Renderer } from '@harness/browser/render';
 import type { ThreadImage } from './outputs/design.js';
 import type { RepoManager } from './git.js';
@@ -412,6 +413,11 @@ export class Orchestrator {
        * delivery tools post what needs no browser and say so.
        */
       renderer?: Renderer | null;
+      /**
+       * Where a bot's `create_trigger` makes triggers, read when a session
+       * starts. Absent or null: the trigger tools are not offered.
+       */
+      triggerTools?: () => TriggerToolHost | null;
     },
   ) {}
 
@@ -552,6 +558,8 @@ export class Orchestrator {
     feedback?: string,
     by?: Caller,
     via?: { kind: 'phone'; label: string },
+    /** A trigger card's "Approve and turn it on". Recorded on the row; ignored elsewhere. */
+    choice: 'turn_on' | null = null,
   ): Promise<void> {
     /*
      * Consent is an allowlist, not "anything that is not the word deny".
@@ -621,7 +629,15 @@ export class Orchestrator {
       via ?? null,
     );
     this.pendingAsks.delete(approval.requestId);
-    this.bus.emit('approval.resolved', { approval: updated });
+    /*
+     * Written before the session is told, so the tool's handler -- which runs
+     * the moment the engine hears "yes" -- reads the choice that came with it.
+     */
+    const decided =
+      choice && approval.kind === 'trigger' && decision !== 'deny'
+        ? this.store.approvals.setChoice(approvalId, choice)
+        : updated;
+    this.bus.emit('approval.resolved', { approval: decided });
 
     if (rule && live) live.sessionRules.add(rule);
 
@@ -1443,6 +1459,8 @@ export class Orchestrator {
     }
 
     const localTools = buildLocalTools({
+      triggerHost: this.opts.triggerTools?.() ?? null,
+      isUnattended: () => current().unattended,
       store: this.store,
       bus: this.bus,
       bot,
@@ -1998,7 +2016,8 @@ export class Orchestrator {
         target: ask.target,
         readOnly: ask.readOnly,
         // No "Always allow" on a payment: the policy would not read the rule anyway.
-        canRememberForSession: money ? false : ask.canRememberForSession,
+        // No "Always allow" on a payment or a trigger: the policy would not read the rule anyway.
+        canRememberForSession: money || ask.kind === 'trigger' ? false : ask.canRememberForSession,
         movesMoney: money,
         /*
          * Persisted because the rule is rebuilt from the ROW, not the ask --

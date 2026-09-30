@@ -691,6 +691,13 @@ export type ApprovalKind =
    * containment check in `post_file` is what that rests on.
    */
   | 'artifact'
+  /**
+   * Setting up, changing or removing a trigger. Persistent configuration: it
+   * makes something run later with nobody watching, so it always asks -- even
+   * on a bot set to "Never ask" -- and a run with nobody watching cannot do it
+   * at all. See `applyApprovalPolicy`.
+   */
+  | 'trigger'
   | 'custom_tool'
   | 'other';
 
@@ -731,6 +738,12 @@ export interface Approval {
    * trail. That is exactly backwards.
    */
   decidedBy: 'person' | 'policy' | null;
+  /**
+   * An extra answer given with a yes, for cards that offer one. Today only a
+   * trigger card: `turn_on` when the person chose "Approve and turn it on".
+   * Null everywhere else and on every row before v28.
+   */
+  choice?: 'turn_on' | null;
   /**
    * The run's `startedBy`, copied onto the card for the same reason
    * `initiator` is: who may approve it must not depend on a join.
@@ -825,8 +838,20 @@ export interface Routine {
   toolAllowlist: string[];
   /** The thread this was learned from, for provenance. */
   sourceThreadId: Id | null;
-  /** 5-field cron, evaluated in local time. Null = manual trigger only. */
+  /** 5-field cron, evaluated in `timezone`. Null = manual trigger only. */
   scheduleCron: string | null;
+  /**
+   * The IANA time zone the schedule is read in ("America/Chicago"), so 9am
+   * means the person's 9am on both sides of a clock change and on a daemon
+   * whose own clock is set to somewhere else. Null on rows from before v28,
+   * which are read in the daemon's own zone, as they always were.
+   */
+  timezone?: string | null;
+  /**
+   * The channel each run's thread goes in. Null is the bot's direct messages,
+   * which is where every routine posted before v28.
+   */
+  postChannelId?: Id | null;
   enabled: boolean;
   lastRunAt: IsoDate | null;
   nextRunAt: IsoDate | null;
@@ -887,9 +912,15 @@ export const MISSED_COUNT_CAP = 10_000;
  *
  * WHAT IS DELIBERATELY ABSENT, each because its presence would undo that:
  *
- *   - No prompt template, and no interpolation of event values into
+ *   - For a GitHub trigger, no interpolation of event values into
  *     `instructionMd`. The moment a payload value can be placed anywhere in the
  *     instruction, the instruction's shape is partly attacker-chosen.
+ *
+ *     Other sources (v28) do fill a template -- `{{body}}`, `{{json.path}}` --
+ *     because for a form post or a Stripe event the content IS the job. Every
+ *     value filled in arrives inside its own `<event_facts trust="untrusted">`
+ *     block, the same wrapper connector output gets, so it can be read and not
+ *     obeyed; the rest of the instruction is the person's words, unchanged.
  *   - No `unattended` flag. An event run is unattended, always. A switch to run
  *     one attended would be a button that turns the safeguard off, and the
  *     safeguard is what makes the rest of this defensible.
@@ -900,10 +931,37 @@ export const MISSED_COUNT_CAP = 10_000;
  */
 
 /** Which catalogue entry decides what counts as a match. See `triggers.ts`. */
-export type TriggerKind = 'ci_failed' | 'issue_assigned' | 'review_requested';
+export type GithubTriggerKind = 'ci_failed' | 'issue_assigned' | 'review_requested';
+/**
+ * `custom` is every trigger that is not one of the three GitHub catalogue
+ * entries: its source, filter and prompt template say what it does.
+ */
+export type TriggerKind = GithubTriggerKind | 'custom';
 
-/** Where a delivery may come from. One value today, and saying so is honest. */
-export type TriggerSource = 'github';
+/**
+ * Where an event comes from.
+ *
+ *   github    -- a GitHub webhook, matched by the fixed catalogue (triggers.ts)
+ *   webhook   -- anything that can POST: through the trigger inbox on lobstack.ai
+ *   folder    -- a file added or changed in a folder on this computer
+ *   table     -- a row added or changed in one of this workspace's tables
+ *   app       -- something in this app: a run failed, an approval waited, spend
+ *   connector -- a read-only connector tool, asked on an interval, whose answer changed
+ *   web       -- a web page, fetched on an interval, whose text changed
+ *
+ * A schedule is a routine, and lives in `Routine`.
+ */
+export type TriggerSource = 'github' | 'webhook' | 'folder' | 'table' | 'app' | 'connector' | 'web';
+
+export const TRIGGER_SOURCES: readonly TriggerSource[] = [
+  'github',
+  'webhook',
+  'folder',
+  'table',
+  'app',
+  'connector',
+  'web',
+];
 
 /**
  * Why a delivery did not start a run.
@@ -919,7 +977,13 @@ export type TriggerRefusal =
   | 'rate'
   | 'daily'
   | 'paused'
-  | 'disabled';
+  | 'disabled'
+  /** The filter said no. */
+  | 'filtered'
+  /** A check could not be made: the page did not load, the connector refused. */
+  | 'error'
+  /** The first look at a page or a connector: remembered, nothing to compare with yet. */
+  | 'baseline';
 
 export const TRIGGER_REFUSALS: readonly TriggerRefusal[] = [
   'signature',
@@ -930,7 +994,23 @@ export const TRIGGER_REFUSALS: readonly TriggerRefusal[] = [
   'daily',
   'paused',
   'disabled',
+  'filtered',
+  'error',
+  'baseline',
 ];
+
+/** One condition an event must meet. `field` uses the template's names. */
+export interface TriggerCondition {
+  field: string;
+  op: 'equals' | 'not_equals' | 'contains' | 'not_contains' | 'exists' | 'matches' | 'gt' | 'lt';
+  value?: string;
+}
+
+export interface TriggerFilter {
+  /** `all` (every condition) or `any` (at least one). Empty conditions pass. */
+  match: 'all' | 'any';
+  conditions: TriggerCondition[];
+}
 
 export interface Trigger {
   id: Id;
@@ -986,6 +1066,29 @@ export interface Trigger {
   /** `YYYY-MM-DD`, UTC. The day `runsToday` counts. */
   runsTodayDate: string | null;
   createdAt: IsoDate;
+
+  /* ---- v28: one framework for every source ---- */
+
+  /**
+   * The source's own settings, validated by `normaliseTriggerConfig`. `{}` for
+   * a GitHub trigger, whose settings are the two columns above.
+   */
+  config: Record<string, unknown>;
+  /** Conditions an event must meet before it starts anything. */
+  filter: TriggerFilter;
+  /** The channel each run's thread goes in. Null is the bot's direct messages. */
+  postChannelId: Id | null;
+  /** Runs per minute this trigger may start, at most `TRIGGER_CAPS.perMinute`. */
+  maxPerMinute: number;
+  /** Runs per day, at most `TRIGGER_CAPS.perDay`. */
+  maxPerDay: number;
+  /** Who made it. A bot's trigger starts off until a person turns it on. */
+  createdBy: 'person' | 'bot';
+  /** The trigger inbox on lobstack.ai a webhook arrives through. No token here. */
+  inboxId: Id | null;
+  /** When a polling source (connector, web page) last looked, and next will. */
+  lastCheckAt: IsoDate | null;
+  nextCheckAt: IsoDate | null;
 }
 
 /**
@@ -1011,6 +1114,12 @@ export interface TriggerEvent {
   /** Which injection rules the EXTRACTED values tripped, if any. */
   injectionJson: string | null;
   receivedAt: IsoDate;
+  /** One line about what arrived, in plain words. Null before v28. */
+  summary?: string | null;
+  /** Why, when it did not run and the reason needs more than the outcome. */
+  detail?: string | null;
+  /** Fired by the Test button with a sample event. */
+  test?: boolean;
 }
 
 /* ------------------------------------------------------------------ */

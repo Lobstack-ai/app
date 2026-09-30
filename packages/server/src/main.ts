@@ -5,7 +5,7 @@ import { loadConfig, loadProduct, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
 import { recordCrash, setPreviousCrash, takeCrash } from './report.js';
 import { createHttpServer } from './httpServer.js';
-import { EventIngress } from './events.js';
+import { TriggerHub } from './triggers/hub.js';
 import { attachNotifier, buildNotifier } from './notify.js';
 import { read as readAttachment } from './attachments.js';
 import { readModelFile } from './voice/model.js';
@@ -308,6 +308,34 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * key from Sign in with Lobstack.
    */
   let manager: WorkspaceManager | null = null;
+
+  /*
+   * Triggers, for every workspace: the sources, the GitHub ingress, and the
+   * one long-poll that collects webhooks from lobstack.ai. The poll makes no
+   * request at all until a webhook trigger exists and someone is signed in.
+   */
+  const triggerHub = new TriggerHub({
+    vault,
+    site: () => {
+      const apiKey = readCredential(vault, 'lobstack') || config.lobstackApiKey.trim();
+      if (!apiKey) return null;
+      const base =
+        normaliseGatewayBaseUrl(config.lobstackBaseUrl) ||
+        readProviderSettings(config.providerFile).lobstack.baseUrl ||
+        DEFAULT_LOBSTACK_BASE_URL;
+      try {
+        return { origin: new URL(base).origin, apiKey };
+      } catch {
+        return null;
+      }
+    },
+    userAgent: `lobstack-app/${DAEMON_VERSION}`,
+    eventUrl: (triggerId) => {
+      const base = config.publicUrl ?? (config.remote ? `http://${config.host}:${config.port}` : null);
+      return base === null ? null : `${base.replace(/\/$/, '')}/events/${triggerId}`;
+    },
+  });
+
   const sync = new SharedSync({
     host: {
       ids: () => manager?.list().filter((w) => !w.problem).map((w) => w.id) ?? [],
@@ -348,6 +376,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     webSearch: () => runtime.webSearch,
     vault,
     workDir: config.workDir,
+    // Where a bot's create_trigger makes triggers, per workspace.
+    triggerTools: (ws) => triggerHub.toolHost(ws.store, ws.bus),
     /*
      * One notifier per workspace, not one for the workspace on screen. A
      * webhook is the only way a person finds out that a bot in a workspace
@@ -366,10 +396,19 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
         orchestrator: handle.orchestrator,
       });
       const synced = sync.attach(handle);
+      // Every workspace's triggers fire, not only the one on screen.
+      const offTriggers = triggerHub.attach({
+        id: handle.id,
+        store: handle.store,
+        bus: handle.bus,
+        orchestrator: handle.orchestrator,
+        connectors: handle.connectors,
+      });
       return () => {
         offNotify();
         offRelay();
         synced();
+        offTriggers();
       };
     },
   });
@@ -378,6 +417,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
 
   workspaces.startSchedulers();
   sync.start();
+  triggerHub.start();
 
   // Said once, loudly, where a support thread will find it. The same list goes
   // to the client in `bootstrap` so Settings can show it without a log file.
@@ -451,51 +491,25 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     workspaces,
     phoneRelay,
     sync,
+    triggers: triggerHub,
     daemonVersion: DAEMON_VERSION,
   };
 
   /*
-   * Event ingress, one per workspace, built on first use.
-   *
-   * ROUTED BY TRIGGER ID ACROSS EVERY WORKSPACE, not against the active one.
-   * `workspaces.active()` is right for a socket, because a socket belongs to
-   * whoever is looking; it is wrong here. A webhook fires whether or not anybody
-   * has that workspace open, and delivering an event for workspace B into
-   * workspace A would start a run on the wrong bot with the wrong allowlist. The
-   * scan is a primary-key lookup per workspace and there are a handful.
+   * GitHub deliveries straight to this daemon (server mode), routed by trigger
+   * id ACROSS EVERY WORKSPACE rather than to the active one: a webhook fires
+   * whether or not anybody has that workspace open, and delivering workspace
+   * B's event into A would start a run on the wrong bot. The hub keeps one
+   * ingress per workspace, sharing that workspace's caps with its other sources.
    */
-  const ingresses = new Map<string, EventIngress>();
-  const ingressFor = (
-    triggerId: string,
-  ): { ingress: EventIngress; handle: ReturnType<typeof workspaces.active> } | null => {
-    for (const summary of workspaces.list()) {
-      const handle = workspaces.get(summary.id);
-      if (!handle?.store.triggers.get(triggerId)) continue;
-      let ingress = ingresses.get(summary.id);
-      if (!ingress) {
-        ingress = new EventIngress({
-          store: handle.store,
-          bus: handle.bus,
-          orchestrator: handle.orchestrator,
-          /* The secret never leaves the vault by any other route: `Trigger` has
-             no field for it, so `trigger.list` cannot carry one. */
-          secretFor: (trigger) => vault.get(trigger.secretRef).secret ?? null,
-        });
-        ingresses.set(summary.id, ingress);
-      }
-      return { ingress, handle };
-    }
-    return null;
-  };
-
   const http = createHttpServer({
     ...(config.uiDir ? { uiDir: config.uiDir } : {}),
     deliverEvent: async (input) => {
-      const found = ingressFor(input.triggerId);
+      const ingress = triggerHub.ingressFor(input.triggerId);
       /* An unknown id is indistinguishable from one in a workspace this daemon
          does not hold, and both are the same answer to the sender. */
-      if (!found) return 'not_found';
-      return found.ingress.deliver({
+      if (!ingress) return 'not_found';
+      return ingress.deliver({
         triggerId: input.triggerId,
         body: input.body,
         signature: input.signature,
@@ -590,6 +604,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     mcpSignIn.stopAll();
     phoneRelay.stop();
     sync.stop();
+    await triggerHub.stop();
     await workspaces.shutdown();
     await renderer.close();
     await runtime.stop().catch(() => undefined);

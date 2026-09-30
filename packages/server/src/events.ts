@@ -12,6 +12,8 @@ import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import type { Orchestrator } from './orchestrator.js';
 import { log } from './logger.js';
+import { channelFor } from './postTarget.js';
+import { TriggerLimiter } from './triggers/limits.js';
 
 /**
  * Event ingress. M3.1-M3.4.
@@ -42,26 +44,12 @@ import { log } from './logger.js';
  * conversation and would sit in somebody else's database forever.
  */
 
-/** Per trigger, per minute. In memory: a restart is also a minute of silence. */
-const MAX_EVENT_RUNS_PER_TRIGGER = 6;
-/**
- * Per bot, per minute, across all of its triggers.
- *
- * Five triggers on one bot, each comfortably under its own limit, is the width
- * problem `MAX_DISPATCHES_PER_RUN` exists for arriving through a different door.
+/*
+ * The caps -- six a minute per trigger, ten a minute per bot across all of its
+ * triggers, a hundred a day per trigger -- live in `triggers/limits.ts` now,
+ * shared with every other source. A person can lower a trigger's own two.
  */
-const MAX_EVENT_RUNS_PER_BOT = 10;
-/**
- * Per trigger, per UTC day. On the row, not in memory.
- *
- * The same split `dispatch.ts` argues for: a minute window can be lost to a
- * restart because a restart is also a minute of silence, but a day outlives any
- * restart, and an in-memory daily ceiling is one a crash loop removes.
- */
-const MAX_EVENT_RUNS_PER_TRIGGER_DAY = 100;
 const WINDOW_MS = 60_000;
-/** Sweep the windows above this many keys. Same idiom as `dispatch.ts`. */
-const SWEEP_ABOVE = 64;
 
 /** What a delivery did. `ran` or a reason it did not. */
 export type IngressOutcome =
@@ -117,10 +105,6 @@ export function signatureMatches(body: Buffer, secret: string, header: unknown):
   return timingSafeEqual(got, expected);
 }
 
-/** `YYYY-MM-DD`, UTC. The day `runsToday` counts. */
-function utcDay(now = new Date()): string {
-  return now.toISOString().slice(0, 10);
-}
 
 export interface EventIngressDeps {
   store: Store;
@@ -128,16 +112,21 @@ export interface EventIngressDeps {
   orchestrator: Orchestrator;
   /** Reads the trigger's signing secret out of the vault. */
   secretFor: (trigger: Trigger) => string | null;
+  /**
+   * The caps, shared with every other source in this workspace so a bot's
+   * ten-a-minute is ten across all of its triggers. Omitted: its own.
+   */
+  limiter?: TriggerLimiter;
 }
 
 export class EventIngress {
-  /** Per-trigger and per-bot minute windows, as timestamp lists. */
-  readonly #triggerHits = new Map<Id, number[]>();
-  readonly #botHits = new Map<Id, number[]>();
   /** One notice per trigger per window, not one per refused delivery. */
   readonly #noticed = new Map<Id, number>();
+  readonly #limiter: TriggerLimiter;
 
-  constructor(private deps: EventIngressDeps) {}
+  constructor(private deps: EventIngressDeps) {
+    this.#limiter = deps.limiter ?? new TriggerLimiter();
+  }
 
   /**
    * Handle one delivery.
@@ -156,7 +145,8 @@ export class EventIngress {
     deliveryId: string;
   }): Promise<IngressOutcome | 'not_found' | 'bad_signature'> {
     const trigger = this.deps.store.triggers.get(input.triggerId);
-    if (!trigger) return 'not_found';
+    /* Only GitHub triggers have a route here; every other source arrives its own way. */
+    if (!trigger || trigger.source !== 'github') return 'not_found';
 
     const secret = this.deps.secretFor(trigger);
     if (secret === null || !signatureMatches(input.body, secret, input.signature)) {
@@ -206,9 +196,9 @@ export class EventIngress {
     if (facts === null) return this.#refuse(trigger, input, 'unmatched');
 
     /* Limits, in increasing cost of being wrong. */
-    if (!this.#takeTrigger(trigger.id)) return this.#refuse(trigger, input, 'rate');
-    if (!this.#takeBot(trigger.botId)) return this.#refuse(trigger, input, 'rate');
-    if (!this.#takeDay(trigger)) return this.#refuse(trigger, input, 'daily');
+    if (!this.#limiter.takeTrigger(trigger)) return this.#refuse(trigger, input, 'rate');
+    if (!this.#limiter.takeBot(trigger.botId)) return this.#refuse(trigger, input, 'rate');
+    if (!this.#limiter.takeDay(this.deps.store, trigger)) return this.#refuse(trigger, input, 'daily');
 
     /*
      * Budget before any row is written.
@@ -240,7 +230,7 @@ export class EventIngress {
      * trigger -- grows without bound and puts an unrelated event's context into
      * every later run's prompt.
      */
-    const channel = store.channels.dmFor(bot.id, bot.name);
+    const channel = channelFor(store, bot, trigger.postChannelId);
     const thread = store.threads.create({
       channelId: channel.id,
       botId: bot.id,
@@ -289,7 +279,9 @@ export class EventIngress {
       runId: started.runId,
       threadId: thread.id,
       injectionJson: injection.flagged ? JSON.stringify(injection.matches) : null,
+      summary: facts.summary,
     });
+    store.triggers.pruneEvents(trigger.id, 200);
     const updated = store.triggers.update(trigger.id, { lastEventAt: now, lastRunAt: now });
     this.deps.bus.emit('trigger.updated', { trigger: updated });
 
@@ -333,7 +325,7 @@ export class EventIngress {
           level: 'warn',
           message:
             reason === 'daily'
-              ? `${trigger.name} has hit its limit of ${MAX_EVENT_RUNS_PER_TRIGGER_DAY} events today. Later deliveries are being dropped.`
+              ? `${trigger.name} has hit its limit of ${trigger.maxPerDay} events today. Later deliveries are being dropped.`
               : reason === 'paused'
                 ? `${trigger.name} received an event but its bot cannot run.`
                 : `${trigger.name} is receiving events faster than it can run them. Some are being dropped.`,
@@ -344,32 +336,6 @@ export class EventIngress {
     return { kind: 'refused', reason };
   }
 
-  #takeTrigger(id: Id): boolean {
-    return take(this.#triggerHits, id, MAX_EVENT_RUNS_PER_TRIGGER);
-  }
-
-  #takeBot(id: Id): boolean {
-    return take(this.#botHits, id, MAX_EVENT_RUNS_PER_BOT);
-  }
-
-  /**
-   * The daily ceiling, on the row.
-   *
-   * Read-modify-write rather than a counter increment, because the date has to be
-   * rolled in the same step: a trigger that fired 100 times yesterday must start
-   * today at zero, and a separate "reset at midnight" job is a thing that does not
-   * run when the process is not running.
-   */
-  #takeDay(trigger: Trigger): boolean {
-    const today = utcDay();
-    const count = trigger.runsTodayDate === today ? trigger.runsToday : 0;
-    if (count >= MAX_EVENT_RUNS_PER_TRIGGER_DAY) return false;
-    this.deps.store.triggers.update(trigger.id, {
-      runsToday: count + 1,
-      runsTodayDate: today,
-    });
-    return true;
-  }
 }
 
 /**
@@ -382,23 +348,3 @@ export class EventIngress {
  * often deliveries arrive.
  */
 export const EVENT_START_DEPTH = 1;
-
-function take(hits: Map<Id, number[]>, key: Id, limit: number): boolean {
-  const now = Date.now();
-  const recent = (hits.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
-  if (recent.length >= limit) {
-    hits.set(key, recent);
-    return false;
-  }
-  recent.push(now);
-  hits.set(key, recent);
-
-  if (hits.size > SWEEP_ABOVE) {
-    for (const [k, list] of hits) {
-      const live = list.filter((t) => now - t < WINDOW_MS);
-      if (live.length === 0) hits.delete(k);
-      else hits.set(k, live);
-    }
-  }
-  return true;
-}
