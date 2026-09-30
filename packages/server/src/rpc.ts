@@ -1,4 +1,5 @@
 import {
+  EMPTY_SHARING,
   ErrorCodes,
   MAX_MEMORY_BUDGET_CHARS,
   MIN_MEMORY_BUDGET_CHARS,
@@ -91,6 +92,7 @@ import {
   DEFAULT_LOBSTACK_BASE_URL,
   describeProviders,
   gatewayClientId,
+  hasCredential,
   isByokVendor,
   isSelectableEngine,
   normaliseGatewayBaseUrl,
@@ -105,6 +107,8 @@ import { DeviceSignIn, friendlyDeviceName, type DeviceOutcome } from './engineSi
 import type { RuntimeHost } from './runtimeHost.js';
 import type { WorkspaceManager } from './workspaces/manager.js';
 import { PeopleError, type PeopleStore } from './people.js';
+import { SharedHttpError, SharedOffline } from './sync/client.js';
+import { SharingError, type SharedSync } from './sync/engine.js';
 
 /**
  * Method dispatch.
@@ -197,6 +201,12 @@ export interface RpcDeps {
    * Every call from a socket has one: the owner, or a person.
    */
   caller?: Caller;
+  /**
+   * Shared workspaces through lobstack.ai (`sync/engine.ts`). Absent in a test
+   * harness and on a daemon running one database, where sharing says it is
+   * not available rather than pretending.
+   */
+  sync?: SharedSync;
 }
 
 /** The name to record for whoever made this call, or null. */
@@ -1930,6 +1940,8 @@ export const handlers: HandlerMap = {
         activeId: deps.workspaces.activeId,
       });
     }
+    // The knowledge page is shared; nothing else here emits an event the sync engine hears.
+    if (patch.knowledgeMd !== undefined && deps.workspaces) deps.sync?.saved(deps.workspaces.activeId);
     return workspace;
   },
 
@@ -2004,6 +2016,7 @@ export const handlers: HandlerMap = {
       throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That workspace no longer exists.');
     }
     workspaces.switchTo(p.workspaceId);
+    deps.sync?.touch(p.workspaceId);
     return switchResult(deps, workspaces);
   },
 
@@ -2053,6 +2066,76 @@ export const handlers: HandlerMap = {
     }
     await workspaces.remove(p.workspaceId);
     return switchResult(deps, workspaces);
+  },
+
+  /* ---------------- shared workspaces, through lobstack.ai ---------------- */
+
+  'share.status': (_p, deps) => {
+    if (!deps.sync || !deps.workspaces) return { ...EMPTY_SHARING, signedIn: hasCredential(deps.vault, 'lobstack') };
+    return deps.sync.view(deps.workspaces.activeId);
+  },
+  'share.teams': (_p, deps) => sharingCall(async () => ({ teams: await sharing(deps).sync.teams() })),
+  'share.available': (_p, deps) =>
+    sharingCall(async () => ({ workspaces: await sharing(deps).sync.available() })),
+  'share.start': (p, deps) => {
+    ownerOnly(deps);
+    const { sync, id } = sharing(deps);
+    const invite = (p.invite ?? []).map((e) => e.trim()).filter(Boolean);
+    return sharingCall(() => sync.share(id, p.teamId, invite));
+  },
+  'share.add': async (p, deps) => {
+    ownerOnly(deps);
+    const { sync } = sharing(deps);
+    const workspaces = requireWorkspaces(deps);
+    const id = await sharingCall(() => sync.add(p.sharedId));
+    workspaces.switchTo(id);
+    return switchResult(deps, workspaces);
+  },
+  'share.sync': (_p, deps) => {
+    const { sync, id } = sharing(deps);
+    return sharingCall(() => sync.syncNow(id));
+  },
+  'share.answer': (p, deps) => {
+    ownerOnly(deps);
+    const { sync, id } = sharing(deps);
+    return sharingCall(() => sync.answer(id, p.suggestionId, p.accept));
+  },
+  'share.resolve': (p, deps) => {
+    ownerOnly(deps);
+    const { sync, id } = sharing(deps);
+    return sharingCall(() => sync.resolve(id, p.itemId, p.choice));
+  },
+  'share.history': (p, deps) => {
+    const { sync, id } = sharing(deps);
+    return sharingCall(async () => ({ versions: await sync.history(id, p.itemId) }));
+  },
+  'share.restore': (p, deps) => {
+    ownerOnly(deps);
+    const { sync, id } = sharing(deps);
+    return sharingCall(() => sync.restore(id, p.itemId, p.version));
+  },
+  'share.members': (_p, deps) => {
+    const { sync, id } = sharing(deps);
+    return sharingCall(() => sync.members(id));
+  },
+  'share.invite': (p, deps) => {
+    ownerOnly(deps);
+    const { sync, id } = sharing(deps);
+    const email = p.email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That is not an email address.');
+    }
+    return sharingCall(() => sync.invite(id, email, p.role ?? 'member'));
+  },
+  'share.leave': (_p, deps) => {
+    ownerOnly(deps);
+    const { sync, id } = sharing(deps);
+    return sharingCall(() => sync.leave(id));
+  },
+  'share.stop': (_p, deps) => {
+    ownerOnly(deps);
+    const { sync, id } = sharing(deps);
+    return sharingCall(() => sync.stopSharing(id));
   },
 
   /* ---------------- packs: bots to and from a file ---------------- */
@@ -2348,6 +2431,47 @@ function packDeps(deps: RpcDeps): PackDeps {
     person: null,
     appVersion: deps.daemonVersion,
   };
+}
+
+/** The sync engine and the workspace on screen, or a sentence saying sharing is not here. */
+function sharing(deps: RpcDeps): { sync: SharedSync; id: string } {
+  if (!deps.sync || !deps.workspaces) {
+    throw new ProtocolError(ErrorCodes.CONFLICT, 'Sharing is not available here: this daemon runs a single database.');
+  }
+  return { sync: deps.sync, id: deps.workspaces.activeId };
+}
+
+/**
+ * Sharing acts with the Lobstack key of whoever runs this daemon, so on a
+ * server several people use, only that person may share, add, answer or leave.
+ */
+function ownerOnly(deps: RpcDeps): void {
+  if (deps.caller && deps.caller.kind !== 'owner') {
+    throw new ProtocolError(
+      ErrorCodes.FORBIDDEN,
+      'Only the person who runs this server can change how its workspaces are shared.',
+    );
+  }
+}
+
+/** The engine's and the site's answers as sentences for the window. */
+async function sharingCall<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof SharingError) throw new ProtocolError(ErrorCodes.BAD_REQUEST, err.message);
+    if (err instanceof SharedHttpError) {
+      const code = err.status === 403 ? ErrorCodes.FORBIDDEN : err.status === 404 ? ErrorCodes.NOT_FOUND : ErrorCodes.CONFLICT;
+      throw new ProtocolError(code, err.message);
+    }
+    if (err instanceof SharedOffline) {
+      throw new ProtocolError(
+        ErrorCodes.RUNTIME_UNAVAILABLE,
+        'lobstack.ai could not be reached. Check the connection and try again.',
+      );
+    }
+    throw err;
+  }
 }
 
 function readPack(text: string): Pack {

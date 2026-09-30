@@ -1,6 +1,6 @@
 # Spec: Shared workspaces — the sync wire contract
 
-Status: contract for the next build · 2026-09-29 · follows [shared-workspaces.md](./shared-workspaces.md) (approved)
+Status: built 2026-09-30 (site branch claude/shared-bots, app branch claude/shared-bots-app) · 2026-09-29 · follows [shared-workspaces.md](./shared-workspaces.md) (approved)
 
 This is what the website (lobstack repo: Next.js 16, Supabase, Vercel) and the app's sync engine (packages/server) both build against. The item format already exists in the app: `packages/core/src/packs.ts` (`packItemSchema`, format `lobstackPack: 1`). The rule that nothing shared can make a bot on your machine ask less already exists too: `planUpdate`, `planCreate` and `applyPack`. Nothing on the server applies that rule. The receiving app applies it, every time.
 
@@ -292,6 +292,18 @@ Returns **204**. It adds the caller to `left_user_ids`, so the workspace no long
 ### 4.9 `POST /api/v1/shared/{ws}/stop`
 
 Returns **204**. Owner or admin only. It sets `stopped_at`. Every later pull gets 410, and everyone keeps their local copy. Rows are kept for 30 days, then a cron job (new, under `src/app/api/cron`) deletes them.
+
+### 4.10 Around the sync routes: teams, members, invites
+
+Added in the build, because the app has only its device key and the Console's org routes take a browser session:
+
+| Route | Role | What it does |
+|---|---|---|
+| `GET /api/v1/shared/teams` | any | `{ teams: [{ id, name, slug, role, canShare }] }`, personal accounts left out. "Share this workspace… › pick your team". |
+| `GET /api/v1/shared/{ws}/members` | any | `{ team, role, canInvite, members: [{ name, email, role, you }], invites }`, from `org_members`; `invites` only for owner/admin. |
+| `POST /api/v1/shared/{ws}/invites` | admin | `{ email, role? }` → **201** `{ invite, emailDelivered, inviteUrl }`, the same `org_invites` row and email as the Console (`src/lib/org-invites.ts`). Already a member: **409**. |
+
+Rate limits: teams and members count as reads (60 a minute); invites 30 an hour.
 
 ## 5. When the app talks to it
 

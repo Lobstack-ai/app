@@ -27,6 +27,7 @@ import { readConnector, toolLabel } from '../lib/connector.js';
 import { APPROVAL_POLICIES } from '../lib/policy.js';
 import { Confirm } from './Menu.js';
 import { ScheduleBuilder } from './ScheduleBuilder.js';
+import { SharedLine } from './SharedLine.js';
 import { ArrowOut, Cross, Pencil, Play, Refresh, Spinner } from './Icon.js';
 import { AvatarPicker } from './AvatarPicker.js';
 import { RepoAdd } from './RepoPanel.js';
@@ -2003,12 +2004,15 @@ export function Drawer(): JSX.Element | null {
   let title = '';
   let subtitle = '';
   let body: JSX.Element | null = null;
+  /** "Shared · edited by Maaz 2 h ago · History", for a bot or routine in a shared workspace. */
+  let shared: JSX.Element | null = null;
 
   if (drawer.kind === 'bot') {
     const bot = botById(state, drawer.botId);
     if (!bot) return null;
     title = bot.name;
     subtitle = bot.role;
+    shared = <SharedLine kind="bot" localId={bot.id} name={bot.name} />;
     body = <BotEditor bot={bot} focus={drawer.focus} />;
   } else if (drawer.kind === 'channel') {
     const channel = state.channels.find((c) => c.id === drawer.channelId);
@@ -2045,6 +2049,7 @@ export function Drawer(): JSX.Element | null {
     if (!routine) return null;
     title = routine.name;
     subtitle = cronToEnglish(routine.scheduleCron);
+    shared = <SharedLine kind="routine" localId={routine.id} name={routine.name} />;
     body = <RoutineEditor routine={routine} />;
   }
 
@@ -2069,6 +2074,7 @@ export function Drawer(): JSX.Element | null {
           <div className="drawer__titles">
             <h2 className="drawer__title">{title}</h2>
             <p className="drawer__subtitle">{subtitle}</p>
+            {shared}
           </div>
           <button
             type="button"

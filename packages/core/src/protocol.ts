@@ -50,6 +50,14 @@ import type { PullRequestResult, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
 import type { PackImportSummary } from './packs.js';
+import type {
+  SharedAvailable,
+  SharedMembers,
+  SharedRole,
+  SharedTeam,
+  SharedVersion,
+  SharingView,
+} from './sharing.js';
 
 /**
  * The shape of this wire protocol. Bump it when a client and a daemon of
@@ -136,6 +144,11 @@ export interface WorkspaceSummary {
    * the user's, and is unreachable, and that row has to carry its own reason.
    */
   problem?: string;
+  /**
+   * Set when this workspace is shared with a Lobstack team: the switcher's
+   * "Shared · Lobstack Eng" badge. Absent for one that lives on this computer only.
+   */
+  shared?: { team: string; role: SharedRole };
 }
 
 /**
@@ -760,6 +773,43 @@ export interface MethodParams {
    */
   'pack.import': { text: string; accept?: string[] };
 
+  /* ---------------- shared workspaces, through lobstack.ai ---------------- */
+
+  /**
+   * Everything the window shows about sharing for the workspace on screen.
+   * Makes no network call: it reads what the last sync left on disk.
+   */
+  'share.status': Record<string, never>;
+  /** The Lobstack teams this person is in, and which they can share with. Needs Sign in with Lobstack. */
+  'share.teams': Record<string, never>;
+  /** Shared workspaces this person could add here, leaving out the ones already added. */
+  'share.available': Record<string, never>;
+  /**
+   * Share the workspace on screen with a team. Its bots, skills, templates,
+   * knowledge page, routines and custom connectors go to lobstack.ai; never a
+   * credential, a conversation, a repository or a bot's notes. `invite` is a
+   * list of email addresses to invite to the team straight after.
+   */
+  'share.start': { teamId: string; invite?: string[] };
+  /** Add a shared workspace to this computer, as a new workspace, and open it. */
+  'share.add': { sharedId: string };
+  /** Pull and push now, for the workspace on screen. */
+  'share.sync': Record<string, never>;
+  /** "Apply here" (`accept: true`) or "Keep asking" on a suggestion. */
+  'share.answer': { suggestionId: string; accept: boolean };
+  /** Settle a conflict: keep theirs, keep mine, or keep both. */
+  'share.resolve': { itemId: string; choice: 'theirs' | 'mine' | 'both' };
+  /** The last 20 versions of a shared item. */
+  'share.history': { itemId: string };
+  /** Make an old version the newest one, for everybody. */
+  'share.restore': { itemId: string; version: number };
+  'share.members': Record<string, never>;
+  'share.invite': { email: string; role?: 'admin' | 'member' | 'viewer' };
+  /** Stop receiving this workspace. This computer keeps its copy. */
+  'share.leave': Record<string, never>;
+  /** Stop sharing it for everyone (owner or admin). Everyone keeps a copy. */
+  'share.stop': Record<string, never>;
+
   'spend.summary': Record<string, never>;
 
   'provider.get': Record<string, never>;
@@ -983,6 +1033,21 @@ export interface MethodResults {
   'pack.export': { filename: string; text: string; items: number };
   'pack.preview': PackImportSummary;
   'pack.import': PackImportSummary;
+
+  'share.status': SharingView;
+  'share.teams': { teams: SharedTeam[] };
+  'share.available': { workspaces: SharedAvailable[] };
+  'share.start': SharingView;
+  'share.add': WorkspaceSwitch;
+  'share.sync': SharingView;
+  'share.answer': SharingView;
+  'share.resolve': SharingView;
+  'share.history': { versions: SharedVersion[] };
+  'share.restore': SharingView;
+  'share.members': SharedMembers;
+  'share.invite': { email: string; emailDelivered: boolean };
+  'share.leave': SharingView;
+  'share.stop': SharingView;
 
   'provider.get': ProviderView;
   'provider.set': ProviderResult;
@@ -1265,6 +1330,8 @@ export interface EventPayloads {
 
   /** Non-fatal, user-visible. Rendered as a toast. */
   'notice': { level: 'info' | 'warn' | 'error'; message: string };
+  /** Sharing changed for the workspace on screen: a pull landed, a push went, a conflict or suggestion arrived. */
+  'share.updated': SharingView;
 }
 
 export type EventName = keyof EventPayloads;

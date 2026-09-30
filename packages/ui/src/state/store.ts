@@ -30,7 +30,9 @@ import type {
   ToolCall,
   Workspace,
   WorkspaceSummary,
+  SharingView,
 } from '@harness/core';
+import { EMPTY_SHARING } from '@harness/core';
 import type { ConnectionStatus } from '../client/transport.js';
 import { IDLE, afterResult, afterStarted, type SignInPhase } from '../lib/lobstackSignIn.js';
 
@@ -196,6 +198,17 @@ export interface AppState {
    * single-user install looks exactly as it always has.
    */
   access: AccessView | null;
+  /**
+   * Whether the workspace on screen is shared with a Lobstack team, and what
+   * is waiting on the person: suggestions, conflicts, edits not yet sent.
+   * From `share.status` and the `share.updated` event; never fetched from the
+   * network by the window itself.
+   */
+  sharing: SharingView;
+  /** "Share this workspace…" is open. */
+  shareDialog: boolean;
+  /** The history of one shared item is open. */
+  sharedHistory: { itemId: string; name: string } | null;
 
   view: View;
   drawer: Drawer;
@@ -271,6 +284,9 @@ const EMPTY: AppState = {
   engineSignIn: IDLE,
   storage: null,
   access: null,
+  sharing: EMPTY_SHARING,
+  shareDialog: false,
+  sharedHistory: null,
   view: { kind: 'home' },
   drawer: null,
   paletteOpen: false,
@@ -421,6 +437,8 @@ export class Store {
       recentDecisions: [],
       spend: null,
       drawer: null,
+      sharing: EMPTY_SHARING,
+      sharedHistory: null,
     });
   }
 
@@ -841,6 +859,10 @@ export class Store {
       case 'notice': {
         const n = data as EventPayloads['notice'];
         this.toast(n.level, n.message);
+        return;
+      }
+      case 'share.updated': {
+        this.set({ sharing: data as EventPayloads['share.updated'] });
         return;
       }
       default:

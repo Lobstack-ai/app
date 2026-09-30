@@ -16,8 +16,11 @@ import { openFileVault } from './vault.js';
 import { MCP_CALLBACK_PATH, McpSignIn, callbackHtml } from './connectors/mcpAuth.js';
 import { relayOrigin } from './connectors/signIn.js';
 import {
+  DEFAULT_LOBSTACK_BASE_URL,
   gatewayClientId,
   isExistingInstall,
+  normaliseGatewayBaseUrl,
+  readCredential,
   readProviderSettings,
   resolveProvider,
   webSearchAccess,
@@ -28,6 +31,8 @@ import { RuntimeHost } from './runtimeHost.js';
 import { WorkspaceRegistry } from './workspaces/registry.js';
 import { WorkspaceManager } from './workspaces/manager.js';
 import { PeopleStore } from './people.js';
+import { SharedSync } from './sync/engine.js';
+import { catalogEntry } from './connectors/catalog.js';
 
 /**
  * Reported on the daemon's HTTP surface.
@@ -267,9 +272,43 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     });
   }
 
+  /*
+   * Shared workspaces, through lobstack.ai (sync/engine.ts). Built before the
+   * manager so each workspace is watched as it opens; the manager is reached
+   * through `manager`, which is set the moment it exists. A workspace nobody
+   * shared makes no call at all, and nothing is called without the Lobstack
+   * key from Sign in with Lobstack.
+   */
+  let manager: WorkspaceManager | null = null;
+  const sync = new SharedSync({
+    host: {
+      ids: () => manager?.list().filter((w) => !w.problem).map((w) => w.id) ?? [],
+      get: (id) => manager?.get(id),
+      create: (name) => {
+        if (!manager) throw new Error('workspaces are not open yet');
+        return manager.create(name).id;
+      },
+      announce: () => manager?.refresh(),
+    },
+    site: () => {
+      const apiKey = readCredential(vault, 'lobstack') || config.lobstackApiKey.trim();
+      if (!apiKey) return null;
+      const settings = readProviderSettings(config.providerFile);
+      const baseUrl =
+        normaliseGatewayBaseUrl(config.lobstackBaseUrl) || settings.lobstack.baseUrl || DEFAULT_LOBSTACK_BASE_URL;
+      return { baseUrl, apiKey };
+    },
+    vault,
+    labelFor: (kind) => catalogEntry(kind)?.label ?? kind,
+  });
+
   const workspaces = new WorkspaceManager({
     registry,
     runtime,
+    describe: (id) => {
+      const shared = sync.summary(id);
+      return shared ? { shared } : undefined;
+    },
     // Read at each run: switching engine in Settings switches this with it.
     webSearch: () => runtime.webSearch,
     vault,
@@ -279,14 +318,22 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
      * webhook is the only way a person finds out that a bot in a workspace
      * they are not looking at is stuck waiting for them.
      */
-    onOpen: (handle) =>
-      attachNotifier(handle.bus, handle.store, notifier, {
+    onOpen: (handle) => {
+      const notified = attachNotifier(handle.bus, handle.store, notifier, {
         ...(config.publicUrl ? { publicUrl: config.publicUrl } : {}),
         onFailure: config.notifyOnFailure,
-      }),
+      });
+      const synced = sync.attach(handle);
+      return () => {
+        if (typeof notified === 'function') notified();
+        synced();
+      };
+    },
   });
+  manager = workspaces;
 
   workspaces.startSchedulers();
+  sync.start();
 
   // Said once, loudly, where a support thread will find it. The same list goes
   // to the client in `bootstrap` so Settings can show it without a log file.
@@ -358,6 +405,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     vault,
     config,
     workspaces,
+    sync,
     daemonVersion: DAEMON_VERSION,
   };
 
@@ -495,6 +543,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     await new Promise<void>((done) => http.close(() => done()));
     // Every workspace, not the active one: they have all been running.
     mcpSignIn.stopAll();
+    sync.stop();
     await workspaces.shutdown();
     await runtime.stop().catch(() => undefined);
     process.exit(code);
