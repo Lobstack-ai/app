@@ -26,11 +26,14 @@ import type {
   Step,
   Thread,
   ThreadView,
+  Trigger,
+  TriggerEvent,
   ToolCall,
   Workspace,
 } from '@harness/core';
 import {
   EMPTY_SHARING,
+  TRIGGER_CATALOG_INFO,
   PROTOCOL_VERSION,
   TableError,
   buildRunTimeline,
@@ -1272,7 +1275,172 @@ const approvals: Approval[] = [
     decidedAt: iso(DAY),
     createdAt: iso(DAY + 5 * MIN),
   },
+  {
+    /*
+     * A bot asked to set up a trigger because the person said "tell me when a
+     * new order comes in". Persistent configuration, so it always asks -- and
+     * the card offers two strengths of yes, off being the default one.
+     */
+    id: 'apr_trigger',
+    runId: 'run_triage',
+    threadId: 'th_triage_morning',
+    botId: 'bot_triage',
+    requestId: 'rq_77b0c2',
+    kind: 'trigger',
+    intention: 'Set up a trigger: New shop order',
+    target: 'trigger:new:webhook:New shop order',
+    detail: [
+      'Name: New shop order',
+      'When: A webhook sent to its own lobstack.ai address, signed by Stripe',
+      'Filter: Only when json.type is “checkout.session.completed”',
+      'Bot: Triage',
+      'Posts to: #ops, a new thread each time',
+      'Limits: At most 6 a minute and 100 a day',
+      'It runs with nobody watching: no commands, no clicks on websites, no payments.',
+      '',
+      'What the bot will be told:',
+      'A new order came in. Say who ordered what, and flag anything unusual about the amount or the address.',
+      '',
+      'The order:',
+      '{{json.data.object}}',
+    ].join('\n'),
+    detailJson: JSON.stringify({
+      kind: 'trigger',
+      server: 'harness',
+      target: 'trigger:new:webhook:New shop order',
+      readOnly: false,
+      canRememberForSession: false,
+    }),
+    state: 'pending',
+    initiator: 'person',
+    decidedBy: null,
+    rememberRule: null,
+    decidedAt: null,
+    createdAt: iso(2 * MIN),
+  },
 ];
+
+/* ------------------------------------------------------------------ */
+/* Triggers                                                            */
+/* ------------------------------------------------------------------ */
+
+const TRIGGER_BASE = {
+  toolAllowlist: [] as string[],
+  sourceThreadId: null,
+  repoFilter: null,
+  actorLogin: null,
+  secretRef: 'trigger:fixture',
+  lastRefusalAt: null,
+  lastRefusal: null,
+  runsToday: 0,
+  runsTodayDate: null,
+  filter: { match: 'all' as const, conditions: [] },
+  postChannelId: null,
+  maxPerMinute: 6,
+  maxPerDay: 100,
+  createdBy: 'person' as const,
+  inboxId: null,
+  lastCheckAt: null,
+  nextCheckAt: null,
+};
+
+const triggers: Trigger[] = [
+  {
+    ...TRIGGER_BASE,
+    id: 'trg_orders',
+    botId: 'bot_ledger',
+    name: 'Console usage alerts',
+    kind: 'custom',
+    source: 'webhook',
+    instructionMd:
+      'The Lobstack Console sent an event. Say in two lines what happened and whether anyone needs to act.\n\nWhat arrived:\n{{body}}',
+    enabled: true,
+    config: { signature: 'lobstack' },
+    filter: { match: 'all', conditions: [{ field: 'headers.x-lobstack-event', op: 'contains', value: 'usage' }] },
+    postChannelId: 'ch_ops',
+    inboxId: 'inb_console',
+    lastEventAt: iso(14 * MIN),
+    lastRunAt: iso(14 * MIN),
+    createdAt: iso(6 * DAY),
+  },
+  {
+    ...TRIGGER_BASE,
+    id: 'trg_invoices',
+    botId: 'bot_ledger',
+    name: 'New invoice in the folder',
+    kind: 'custom',
+    source: 'folder',
+    instructionMd: 'A file changed in the folder I asked you to watch: {{path}} ({{change}}). Open it and summarise what it is.',
+    enabled: true,
+    config: { path: '/Users/sam/Documents/Invoices', glob: '**/*.pdf', change: 'added', debounceMs: 2000 },
+    maxPerDay: 40,
+    lastEventAt: iso(3 * HOUR),
+    lastRunAt: iso(3 * HOUR),
+    createdAt: iso(12 * DAY),
+  },
+  {
+    ...TRIGGER_BASE,
+    id: 'trg_pricing',
+    botId: 'bot_triage',
+    name: 'Competitor pricing page',
+    kind: 'custom',
+    source: 'web',
+    instructionMd: 'The page at {{url}} changed. Say what is different and whether it matters.\n\nWhat changed:\n{{changed}}',
+    enabled: true,
+    config: { url: 'https://example.com/pricing', everyMinutes: 60 },
+    lastEventAt: iso(40 * MIN),
+    lastRunAt: iso(2 * DAY),
+    lastCheckAt: iso(40 * MIN),
+    nextCheckAt: iso(-20 * MIN),
+    createdAt: iso(9 * DAY),
+  },
+  {
+    ...TRIGGER_BASE,
+    id: 'trg_failed',
+    botId: 'bot_repo',
+    name: 'When a run fails',
+    kind: 'custom',
+    source: 'app',
+    instructionMd: '{{bot}}’s run failed: {{error}}. Find out why and say what would fix it.',
+    enabled: false,
+    config: { event: 'run_failed', watchBotId: null },
+    createdBy: 'bot',
+    lastEventAt: null,
+    lastRunAt: null,
+    createdAt: iso(20 * MIN),
+  },
+  {
+    ...TRIGGER_BASE,
+    id: 'trg_ci',
+    botId: 'bot_repo',
+    name: 'api-gateway CI',
+    kind: 'ci_failed',
+    source: 'github',
+    instructionMd: 'A check run has failed. Find out why and report it.',
+    repoFilter: 'northwind/api-gateway',
+    enabled: true,
+    config: {},
+    inboxId: 'inb_github',
+    lastEventAt: iso(5 * HOUR),
+    lastRunAt: iso(5 * HOUR),
+    lastRefusalAt: iso(26 * MIN),
+    lastRefusal: 'unmatched',
+    createdAt: iso(30 * DAY),
+  },
+];
+
+const triggerEvents: Record<string, TriggerEvent[]> = {
+  trg_orders: [
+    { id: 'tev_1', triggerId: 'trg_orders', deliveryId: 'evt_1', eventName: 'usage.threshold', outcome: 'ran', runId: 'run_ledger', threadId: 'th_ledger_payout', injectionJson: null, receivedAt: iso(14 * MIN), summary: 'A webhook arrived: usage.threshold', detail: null, test: false },
+    { id: 'tev_2', triggerId: 'trg_orders', deliveryId: 'evt_2', eventName: 'key.created', outcome: 'filtered', runId: null, threadId: null, injectionJson: null, receivedAt: iso(52 * MIN), summary: 'A webhook arrived: key.created', detail: null, test: false },
+    { id: 'tev_3', triggerId: 'trg_orders', deliveryId: 'evt_3', eventName: 'usage.threshold', outcome: 'signature', runId: null, threadId: null, injectionJson: null, receivedAt: iso(3 * HOUR), summary: 'A webhook arrived: usage.threshold', detail: 'The x-lobstack-signature header did not match the secret.', test: false },
+    { id: 'tev_4', triggerId: 'trg_orders', deliveryId: 'test:1', eventName: 'webhook.test', outcome: 'ran', runId: 'run_ledger', threadId: 'th_ledger_payout', injectionJson: '[{"rule":"ignore-previous"}]', receivedAt: iso(6 * DAY), summary: 'A webhook arrived: order.created', detail: null, test: true },
+  ],
+  trg_pricing: [
+    { id: 'tev_5', triggerId: 'trg_pricing', deliveryId: 'change:a', eventName: 'web.changed', outcome: 'ran', runId: 'run_triage', threadId: 'th_triage_morning', injectionJson: null, receivedAt: iso(2 * DAY), summary: 'Pricing changed', detail: null, test: false },
+    { id: 'tev_6', triggerId: 'trg_pricing', deliveryId: 'baseline:a', eventName: 'web.check', outcome: 'baseline', runId: null, threadId: null, injectionJson: null, receivedAt: iso(9 * DAY), summary: 'First look: remembered what is there now. It fires the next time this changes.', detail: null, test: false },
+  ],
+};
 
 /* ------------------------------------------------------------------ */
 /* Connectors, routines, presence, spend                               */
@@ -2074,6 +2242,57 @@ export class FixtureTransport implements Transport {
           return this.#addSkillFromLibrary(String(p['slug'] ?? ''));
         case 'routine.list':
           return routines;
+        case 'trigger.list':
+          return triggers;
+        case 'trigger.catalog':
+          return TRIGGER_CATALOG_INFO;
+        case 'trigger.events':
+          return triggerEvents[String(p['triggerId'])] ?? [];
+        case 'trigger.inboxStatus':
+          return { signedIn: true, polling: true, webhookTriggers: 2, lastPollAt: iso(5_000), problem: null };
+        case 'trigger.connectorTools':
+          return { tools: [{ name: 'search_threads', description: 'Search mail threads' }, { name: 'list_labels', description: 'List labels' }] };
+        case 'trigger.test':
+          return { outcome: 'ran', runId: 'run_triage', threadId: 'th_triage_morning', message: 'It ran with a sample event. The bot is working in a new thread.' };
+        case 'trigger.rotateUrl':
+          return { url: 'https://www.lobstack.ai/api/hooks/inb_console.9Qm2vT7xKc4LwP8sR1yZ' };
+        case 'trigger.update': {
+          const q = params as MethodParams['trigger.update'];
+          const at = triggers.findIndex((t) => t.id === q.triggerId);
+          const { triggerId: _id, signingSecret: _s, ...patch } = q;
+          const next = { ...triggers[at]!, ...patch } as Trigger;
+          triggers[at] = next;
+          return next;
+        }
+        case 'trigger.create': {
+          const q = params as MethodParams['trigger.create'];
+          const made: Trigger = {
+            ...TRIGGER_BASE,
+            id: `trg_${Math.random().toString(36).slice(2, 8)}`,
+            botId: q.botId,
+            name: q.name,
+            kind: q.kind ?? 'custom',
+            source: q.source ?? 'github',
+            instructionMd: q.instructionMd ?? '',
+            enabled: q.enabled ?? true,
+            config: q.config ?? {},
+            filter: (q.filter as Trigger['filter']) ?? { match: 'all', conditions: [] },
+            postChannelId: q.postChannelId ?? null,
+            maxPerMinute: q.maxPerMinute ?? 6,
+            maxPerDay: q.maxPerDay ?? 100,
+            inboxId: q.source === 'webhook' ? 'inb_new' : null,
+            lastEventAt: null,
+            lastRunAt: null,
+            createdAt: new Date().toISOString(),
+          };
+          triggers.push(made);
+          return {
+            trigger: made,
+            secret: '',
+            url: q.source === 'webhook' ? 'https://www.lobstack.ai/api/hooks/inb_new.Xr7Kq2mW9vB4sT1nPz8L' : null,
+            problem: null,
+          };
+        }
         case 'routine.create':
           return this.#createRoutine(p as unknown as MethodParams['routine.create']);
         case 'routine.saveFromThread':

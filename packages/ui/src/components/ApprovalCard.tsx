@@ -54,6 +54,7 @@ const KIND_ASK: Record<ApprovalKind, string> = {
      works, and nobody has seen it. What it is asking for is to put it in
      front of you. */
   artifact: 'Wants to put a file in this conversation',
+  trigger: 'Wants to set up something that runs later, without you',
   custom_tool: 'Wants to use a tool',
   other: 'Wants your go-ahead',
 };
@@ -112,7 +113,49 @@ function structuredDetail(approval: Approval): ApprovalDetail | null {
   return parseJsonObject(approval.detailJson) as ApprovalDetail | null;
 }
 
+/**
+ * A trigger, in plain words: what fires it, the filter, the bot, where it
+ * posts, its limits -- then the prompt it will be given. Laid out as a list
+ * of facts because each line is a separate thing to agree to.
+ */
+function TriggerDetail({ detail }: { detail: string }): JSX.Element {
+  const [head, ...rest] = detail.split('\nWhat the bot will be told:\n');
+  const lines = (head ?? '').split('\n').filter((l) => l.trim());
+  const facts = lines.filter((l) => /^[A-Z][A-Za-z ]{1,20}: /.test(l)).map((l) => {
+    const i = l.indexOf(': ');
+    return [l.slice(0, i), l.slice(i + 2)] as const;
+  });
+  const notes = lines.filter((l) => !/^[A-Z][A-Za-z ]{1,20}: /.test(l));
+  const prompt = rest.join('\nWhat the bot will be told:\n').trim();
+  return (
+    <div className="apr__trigger">
+      <dl className="apr__facts">
+        {facts.map(([k, v]) => (
+          <div key={k} className="apr__fact">
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {notes.map((n) => (
+        <p key={n} className="apr__trigger-note">
+          {n}
+        </p>
+      ))}
+      {prompt ? (
+        <div className="apr__payload">
+          <span className="label">What the bot will be told</span>
+          <pre className="code">{prompt}</pre>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function Detail({ approval }: { approval: Approval }): JSX.Element | null {
+  if (approval.kind === 'trigger') {
+    return approval.detail ? <TriggerDetail detail={approval.detail} /> : null;
+  }
   if (approval.kind === 'write') {
     return approval.detail ? <DiffView detail={approval.detail} /> : null;
   }
@@ -212,11 +255,14 @@ export function ApprovalCard({
   const decide = (
     decision: 'approve_once' | 'approve_for_session' | 'deny',
     why?: string,
+    choice?: 'turn_on',
   ): void => {
     if (deciding) return;
     setDecidingSelf(true);
-    void actions.decide(approval.id, decision, why).finally(() => setDecidingSelf(false));
+    void actions.decide(approval.id, decision, why, choice).finally(() => setDecidingSelf(false));
   };
+  /* Setting up a new trigger: "yes" comes in two strengths, and off is the default one. */
+  const creatingTrigger = approval.kind === 'trigger' && approval.target.startsWith('trigger:new:');
 
   if (approval.state !== 'pending') {
     const verb =
@@ -253,14 +299,14 @@ export function ApprovalCard({
         <h3 className="apr__intent">{approval.intention}</h3>
       </header>
 
-      <p className="apr__target">{approval.target}</p>
+      {approval.kind === 'trigger' ? null : <p className="apr__target">{approval.target}</p>}
 
       <WhatIsNew novelty={structured?.novelty} />
 
       <p className="apr__meta">
         <span>{KIND_ASK[approval.kind]}</span>
         {shared && approval.startedBy ? <span>Started by {approval.startedBy}</span> : null}
-        {structured?.server ? <span>{structured.server}</span> : null}
+        {structured?.server && approval.kind !== 'trigger' ? <span>{structured.server}</span> : null}
         <span>{formatRelative(approval.createdAt)}</span>
         {structured?.readOnly ? <span className="chip chip--ok">read-only</span> : null}
         {showContext && bot ? (
@@ -312,6 +358,29 @@ export function ApprovalCard({
         <>
         {refusal ? <p className="apr__notice">{refusal}</p> : null}
         <div className="apr__actions">
+          {creatingTrigger ? (
+            <>
+              {/* Off is the default strength of yes, so it is the primary button. */}
+              <button
+                type="button"
+                className="btn btn--primary btn--tall"
+                disabled={deciding || refusal !== null}
+                onClick={() => decide('approve_once')}
+                title="Save it switched off. Turn it on from the Triggers page when you are ready."
+              >
+                {deciding ? <Spinner /> : <Check />}
+                {deciding ? 'Deciding…' : 'Approve, leave it off'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--tall"
+                disabled={deciding || refusal !== null}
+                onClick={() => decide('approve_once', undefined, 'turn_on')}
+              >
+                Approve and turn it on
+              </button>
+            </>
+          ) : (
           <button
             type="button"
             className="btn btn--primary btn--tall"
@@ -321,7 +390,8 @@ export function ApprovalCard({
             {deciding ? <Spinner /> : <Check />}
             {deciding ? 'Deciding…' : 'Approve'}
           </button>
-          {canRemember ? (
+          )}
+          {canRemember && approval.kind !== 'trigger' ? (
             <button
               type="button"
               className="btn btn--tall"

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { TRIGGER_CATALOG_INFO, type Trigger } from '@harness/core';
+import { TRIGGER_CATALOG_INFO, type Routine, type Trigger } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
-import { Store } from '../state/store.js';
+import { Store, type AppState } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { Triggers } from './Triggers.js';
 
@@ -10,17 +10,13 @@ import { Triggers } from './Triggers.js';
  * What this screen SAYS, which is the part that decides whether it reads as
  * working.
  *
- * Two behaviours here are correct and look like faults, and the only thing
- * standing between them and a bug report is a sentence:
- *
- *   - a trigger made from scratch can read and report and nothing else, because
- *     an event run is unattended and `applyApprovalPolicy` auto-denies every
- *     write and denies `shell` outright;
- *   - on a loopback daemon there is no URL GitHub could post to, so there is
- *     none to show.
+ * Two behaviours are correct and look like faults, and the only thing standing
+ * between them and a bug report is a sentence: a trigger runs with nobody
+ * watching (so no commands, no clicks, no payments), and a schedule is a
+ * routine (so it is listed here, but made and edited as one).
  */
 
-function render(triggers: Trigger[] = []): string {
+function render(triggers: Trigger[] = [], extra: Partial<AppState> = {}): string {
   const store = new Store();
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
@@ -31,6 +27,7 @@ function render(triggers: Trigger[] = []): string {
     triggers,
     triggerCatalog: TRIGGER_CATALOG_INFO,
     bots: [],
+    ...extra,
   });
   return renderToStaticMarkup(
     <RuntimeProvider runtime={{ store, actions, transport }}>
@@ -39,82 +36,139 @@ function render(triggers: Trigger[] = []): string {
   );
 }
 
-const trigger = (over: Partial<Trigger> = {}): Trigger =>
-  ({
-    id: 'trg_1',
-    botId: 'bot_1',
-    name: 'CI red',
-    kind: 'ci_failed',
-    source: 'github',
-    instructionMd: 'find out why',
-    toolAllowlist: [],
-    sourceThreadId: null,
-    repoFilter: 'acme/api',
-    actorLogin: null,
-    secretRef: 'trigger:x',
-    enabled: true,
-    lastEventAt: null,
-    lastRunAt: null,
-    lastRefusalAt: null,
-    lastRefusal: null,
-    runsToday: 0,
-    runsTodayDate: null,
-    createdAt: new Date().toISOString(),
-    ...over,
-  }) as Trigger;
+const trigger = (over: Partial<Trigger> = {}): Trigger => ({
+  id: 'trg_1',
+  botId: 'bot_1',
+  name: 'CI red',
+  kind: 'ci_failed',
+  source: 'github',
+  instructionMd: 'find out why',
+  toolAllowlist: [],
+  sourceThreadId: null,
+  repoFilter: 'acme/api',
+  actorLogin: null,
+  secretRef: 'trigger:x',
+  enabled: true,
+  lastEventAt: null,
+  lastRunAt: null,
+  lastRefusalAt: null,
+  lastRefusal: null,
+  runsToday: 0,
+  runsTodayDate: null,
+  createdAt: new Date().toISOString(),
+  config: {},
+  filter: { match: 'all', conditions: [] },
+  postChannelId: null,
+  maxPerMinute: 6,
+  maxPerDay: 100,
+  createdBy: 'person',
+  inboxId: null,
+  lastCheckAt: null,
+  nextCheckAt: null,
+  ...over,
+});
 
-describe('the empty state', () => {
-  it('says what a trigger is, against the thing it is not', () => {
-    /* "A routine fires on a clock, a trigger fires when something happens" is the
-       whole distinction, and the two sit next to each other in the rail. */
+describe('the page', () => {
+  it('says a trigger runs with nobody watching, and what that rules out', () => {
     const html = render();
-    expect(html).toContain('routine fires on a clock');
+    expect(html).toContain('runs with nobody watching');
+    expect(html).toContain('no commands');
+    expect(html).toContain('no payments');
   });
 
-  it('says both of the things that are true on purpose', () => {
-    const html = render();
-    /* Unattended, therefore narrow. */
-    expect(html).toContain('runs with nobody watching');
-    /* An address, not a story -- the rule the whole design rests on. */
-    expect(html).toContain('handed an address, not a story');
+  it('says a schedule is a routine, and lists schedules beside triggers', () => {
+    const routine = {
+      id: 'rtn_1',
+      botId: 'bot_1',
+      name: 'Morning sweep',
+      instructionMd: 'sweep',
+      toolAllowlist: [],
+      sourceThreadId: null,
+      scheduleCron: '30 6 * * 1-5',
+      enabled: true,
+      lastRunAt: null,
+      nextRunAt: new Date(Date.now() + 3_600_000).toISOString(),
+      createdAt: new Date().toISOString(),
+    } satisfies Routine;
+    expect(render()).toContain('A schedule is a routine');
+    const html = render([], { routines: [routine] });
+    expect(html).toContain('Morning sweep');
+    expect(html).toContain('On a schedule');
+  });
+
+  it('tells the person a bot can set one up, and that nothing is saved without approval', () => {
+    expect(render()).toContain('nothing is saved until you approve');
   });
 });
 
 describe('a trigger row', () => {
-  it('says what an empty allowlist means, rather than leaving it to be discovered', () => {
-    /*
-     * THE SENTENCE THIS SCREEN NEEDS MOST. Without it the first three triggers
-     * anybody makes appear broken: they read and report, every write is denied,
-     * and nothing on screen says that is the design.
-     */
-    const html = render([trigger()]);
-    expect(html).toContain('cannot run commands, write, or post a file');
-    expect(html).toContain('save a trigger from a thread');
+  it('says what fires it, in words, for a source that is not GitHub', () => {
+    const html = render([
+      trigger({
+        id: 'trg_2',
+        name: 'Invoices',
+        kind: 'custom',
+        source: 'folder',
+        config: { path: '/Users/sam/Invoices', glob: '**/*.pdf', change: 'added' },
+      }),
+    ]);
+    expect(html).toContain('A file matching **/*.pdf is added in /Users/sam/Invoices');
+    expect(html).toContain('A folder');
+    expect(html).toContain('Test');
+  });
+
+  it('marks a trigger a bot set up', () => {
+    const html = render([trigger({ createdBy: 'bot', enabled: false, kind: 'custom', source: 'app', config: { event: 'run_failed' } })]);
+    expect(html).toContain('set up by a bot');
+    expect(html).toContain('aria-checked="false"');
   });
 
   it('says what it earned when it did earn something', () => {
     const html = render([trigger({ toolAllowlist: ['github/get_issue', 'github/list_runs'] })]);
     expect(html).toContain('2 tool(s)');
-    expect(html).not.toContain('cannot run commands');
   });
 
   it('explains a refusal instead of showing a code', () => {
-    /*
-     * A cap that engages silently looks exactly like a broken product, and there
-     * is no thread to say it in -- the whole point is that no run started.
-     */
-    const html = render([
-      trigger({ lastRefusal: 'unmatched', lastRefusalAt: new Date().toISOString() }),
-    ]);
+    const html = render([trigger({ lastRefusal: 'unmatched', lastRefusalAt: new Date().toISOString() })]);
     expect(html).toContain('Not this trigger');
     expect(html).not.toContain('>unmatched<');
   });
 
+  it('says the filter in words', () => {
+    const html = render([
+      trigger({
+        kind: 'custom',
+        source: 'webhook',
+        config: { signature: 'stripe' },
+        filter: { match: 'all', conditions: [{ field: 'json.type', op: 'equals', value: 'charge.refunded' }] },
+      }),
+    ]);
+    expect(html).toContain('signed by Stripe');
+    expect(html).toContain('only when json.type is “charge.refunded”');
+  });
+
   it('never renders a secret, because no read can carry one', () => {
-    /* `Trigger` has no field for it by design. This asserts the type's promise is
-       kept on screen as well as in the protocol. */
     const html = render([trigger()]);
     expect(html).not.toContain('secretRef');
     expect(html).not.toContain('trigger:x');
+  });
+
+  it('survives a row from an older daemon that has no filter or config', () => {
+    const old = trigger();
+    delete (old as Partial<Trigger>).filter;
+    delete (old as Partial<Trigger>).config;
+    expect(() => render([old])).not.toThrow();
+  });
+});
+
+describe('a webhook address a bot made', () => {
+  it('is shown to the person, once, with Copy -- and says the bot was not told it', () => {
+    const html = render([], {
+      issuedUrls: [{ triggerId: 'trg_9', name: 'New order', url: 'https://www.lobstack.ai/api/hooks/inb_1.tok' }],
+    });
+    expect(html).toContain('A bot set up “New order”');
+    expect(html).toContain('https://www.lobstack.ai/api/hooks/inb_1.tok');
+    expect(html).toContain('The bot was not told this address');
+    expect(html).toContain('Copy');
   });
 });
