@@ -1,6 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createHttpServer } from './httpServer.js';
+import { SANDBOXED_PAGE_CSP, createHttpServer } from './httpServer.js';
 
 /**
  * The one route that hands a file back over HTTP.
@@ -63,6 +63,36 @@ describe('serving attachment content', () => {
     const res = await fetch(`${base}/attachments/${HASH}`);
     expect(res.headers.get('cache-control')).toContain('immutable');
     expect(res.headers.get('cache-control')).toContain('private');
+  });
+
+  /*
+   * The one place an attachment IS served as HTML: the viewer's "Run scripts
+   * in this page". Safe only because the response puts itself in a sandbox
+   * with no same-origin -- an opaque origin even when the address is opened
+   * directly -- and has no network. These are the properties, held.
+   */
+  it('serves an HTML page for scripts only inside a sandbox that is never this origin', async () => {
+    const base = await serve(() => Buffer.from('<script>parent.document</script>'));
+    const res = await fetch(`${base}/attachments/${HASH}/page`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    const csp = res.headers.get('content-security-policy') ?? '';
+    expect(csp).toBe(SANDBOXED_PAGE_CSP);
+    expect(csp.startsWith('sandbox allow-scripts;')).toBe(true);
+    expect(csp).not.toMatch(/allow-same-origin|allow-top-navigation|allow-popups|allow-forms/);
+    expect(csp).toContain("connect-src 'none'");
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("form-action 'none'");
+    expect(csp).toMatch(/frame-ancestors [^;]*'self'/);
+  });
+
+  it('404s the page route for a hash it does not have, and refuses writes', async () => {
+    const base = await serve(() => null);
+    expect((await fetch(`${base}/attachments/${HASH}/page`)).status).toBe(404);
+    const withFile = await serve(() => Buffer.from('x'));
+    expect((await fetch(`${withFile}/attachments/${HASH}/page`, { method: 'POST' })).status).toBe(405);
+    expect((await fetch(`${withFile}/attachments/nothash/page`)).status).not.toBe(200);
   });
 
   it('404s a hash it does not have, rather than erroring', async () => {

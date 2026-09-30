@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useActions, useAppState } from '../state/app.js';
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useActions, useAppState, useFileResolver } from '../state/app.js';
 import {
-  artifactText,
-  loadAttachmentUrl,
+  decodeText,
   openArtifactExternally,
-  previewKindFor,
   printDocument,
   saveArtifactAs,
   typeLabelFor,
@@ -12,36 +10,55 @@ import {
 import { formatBytes, formatRelative } from '../lib/format.js';
 import { Select } from './Select.js';
 import { renderMarkdown } from '../lib/markdown.js';
+import { resolveFormat, type PreviewKind } from '../lib/preview/formats.js';
+import { enhance } from '../lib/preview/enhance.js';
+import { useHighlighterVersion } from '../lib/preview/highlight.js';
+import type { Deck, Sheet, ZipEntry } from '../lib/preview/ooxml.js';
 import { Cross, Page, Spinner } from './Icon.js';
 import { useExitThen } from '../lib/presence.js';
 import { useSlidingIndicator } from '../lib/indicator.js';
+import { useFileData } from './preview/hooks.js';
+import { CodeView } from './preview/CodeView.js';
+import { CsvView } from './preview/CsvView.js';
+import { SvgView } from './preview/SvgView.js';
+import { HtmlFrame } from './preview/HtmlFrame.js';
+import { MermaidView } from './preview/MermaidView.js';
+import { MediaView } from './preview/MediaView.js';
+
+/* Renderers only the viewer uses load with the first file that needs one,
+   so the first window does not carry them. The thread's inline previews
+   (code, tables, pages, pictures, media) are imported directly above. */
+const JsonView = lazy(() => import('./preview/JsonView.js').then((m) => ({ default: m.JsonView })));
+const PdfView = lazy(() => import('./preview/PdfView.js').then((m) => ({ default: m.PdfView })));
+const SheetView = lazy(() => import('./preview/SheetView.js').then((m) => ({ default: m.SheetView })));
+const SlidesView = lazy(() => import('./preview/SlidesView.js').then((m) => ({ default: m.SlidesView })));
+const NotebookView = lazy(() => import('./preview/NotebookView.js').then((m) => ({ default: m.NotebookView })));
+const IcsView = lazy(() => import('./preview/MiscViews.js').then((m) => ({ default: m.IcsView })));
+const ZipView = lazy(() => import('./preview/MiscViews.js').then((m) => ({ default: m.ZipView })));
 import './artifactviewer.css';
+import './preview/preview.css';
 
 /*
  * Looking at a file a bot made.
  *
- * WHAT WAS WRONG. The chip was a button that called `downloadArtifact`, which
- * builds a blob URL and clicks an `<a download>`. In a browser tab that works.
- * In the desktop shell nothing happens AT ALL — no download handler is
- * registered on the webview, so WKWebView and WebKitGTK ignore the attribute
- * entirely. A bot could produce a PDF and hand you a chip that did nothing
- * when you clicked it, with no error, because from the page's point of view
- * the click succeeded.
+ * WHAT WAS WRONG, ONCE. The chip was a button that called `downloadArtifact`,
+ * which in the desktop shell did nothing at all -- no download handler is
+ * registered on the webview. Then the viewer drew images and text and sent
+ * everything else to the operating system, which was honest and not enough:
+ * a bot that writes a spreadsheet, a deck or a PDF should be able to show it.
  *
- * WHAT THIS DOES INSTEAD. Three answers, picked by what the file is:
+ * WHAT IT DOES NOW. The format table (lib/preview/formats.ts) names a
+ * renderer for each kind of file, and this component is the switch. Every
+ * renderer draws from markup this app builds, except two that cannot:
  *
- *   images  rendered here, from a blob typed by our own database row —
- *           `img-src blob:` is already allowed and this is the whole reason
- *           that rule exists.
- *   text    decoded and shown in a <pre>. Never as markup: `text/html` and
- *           SVG are documents this origin would execute, and showing their
- *           source is safe where rendering them is not.
- *   else    handed to the operating system, which already has a PDF viewer,
- *           a video player and a spreadsheet, none of which this app should
- *           be trying to become.
+ *   HTML  in a sandboxed frame without same-origin (HtmlFrame.tsx), scripts
+ *         off unless the person turns them on for this page.
+ *   SVG   sanitised, into an <img> from a blob (SvgView.tsx), never the DOM.
  *
- * And a Save a copy for all three, because looking at a file is not the same
- * as keeping it.
+ * Heavy parsers -- pdf.js, KaTeX, Mermaid, the Office readers -- are lazy
+ * chunks, loaded the first time a file needs them. Open (in the person's own
+ * app) and Save a copy are there for every file, because looking at a file is
+ * not the same as keeping or editing it.
  */
 
 export interface ViewerTarget {
@@ -60,6 +77,51 @@ export interface ViewerTarget {
   versions?: ViewerTarget[];
 }
 
+/** Kinds with two ways to look at them: [the rendered view, the source]. */
+const MODES: Partial<Record<PreviewKind, [string, string]>> = {
+  markdown: ['Document', 'Markdown'],
+  html: ['Page', 'Source'],
+  svg: ['Picture', 'Source'],
+  csv: ['Table', 'Source'],
+  json: ['Tree', 'Raw'],
+  mermaid: ['Diagram', 'Source'],
+  pptx: ['Slides', 'Outline'],
+};
+
+/** How much of a text file is decoded. Tables and trees need all of it. */
+const TEXT_LIMIT: Partial<Record<PreviewKind, number>> = {
+  csv: 8_000_000,
+  json: 8_000_000,
+  notebook: 20_000_000,
+  html: 4_000_000,
+  svg: 4_000_000,
+};
+
+type Parsed =
+  | { type: 'text'; text: string }
+  | { type: 'bytes'; bytes: Uint8Array }
+  | { type: 'sheets'; sheets: Sheet[] }
+  | { type: 'doc'; html: string }
+  | { type: 'deck'; deck: Deck }
+  | { type: 'zip'; entries: ZipEntry[] }
+  | { type: 'none' };
+
+const TEXT_KINDS = new Set<PreviewKind>(['markdown', 'text', 'code', 'json', 'csv', 'html', 'svg', 'notebook', 'mermaid', 'ics']);
+
+async function parse(kind: PreviewKind | null, bytes: Uint8Array): Promise<Parsed> {
+  if (!kind) return { type: 'none' };
+  if (TEXT_KINDS.has(kind)) return { type: 'text', text: decodeText(bytes, TEXT_LIMIT[kind] ?? 400_000) };
+  if (kind === 'pdf') return { type: 'bytes', bytes };
+  if (kind === 'xlsx' || kind === 'docx' || kind === 'pptx' || kind === 'zip') {
+    const office = await import('../lib/preview/ooxml.js');
+    if (kind === 'xlsx') return { type: 'sheets', sheets: office.readXlsx(bytes) };
+    if (kind === 'docx') return { type: 'doc', html: office.readDocx(bytes).html };
+    if (kind === 'pptx') return { type: 'deck', deck: office.readPptx(bytes) };
+    return { type: 'zip', entries: office.listZip(bytes) };
+  }
+  return { type: 'none' };
+}
+
 export function ArtifactViewer({
   target: latest,
   onClose: closeNow,
@@ -72,26 +134,49 @@ export function ArtifactViewer({
   const onClose = exit.close;
   const actions = useActions();
   const state = useAppState();
+  const resolveImage = useFileResolver();
   /* Which version is on screen. The latest unless someone picked another. */
   const [picked, setPicked] = useState(latest.sha256);
   useEffect(() => setPicked(latest.sha256), [latest.sha256]);
   const all = useMemo(() => [latest, ...(latest.versions ?? [])], [latest]);
   const target = all.find((v) => v.sha256 === picked) ?? latest;
-  const kind = previewKindFor(target.mediaType);
-  const [text, setText] = useState<string | null>(null);
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const resolved = resolveFormat(target.mediaType, target.name);
+  const kind = resolved?.kind ?? null;
+  const media = kind === 'image' || kind === 'audio' || kind === 'video';
+  const loaded = useFileData(target.sha256, (b) => parse(kind, b), kind !== null && !media);
+  const failed = loaded.error;
+  const data = loaded.value;
+  const text = data?.type === 'text' ? data.text : null;
   const [busy, setBusy] = useState<'open' | 'save' | 'print' | null>(null);
+
+  /* The second view (source, raw, outline), and whether this page's scripts run. */
+  const [source, setSource] = useState(false);
+  const [scripts, setScripts] = useState(false);
+  useEffect(() => {
+    setSource(false);
+    setScripts(false);
+  }, [target.sha256]);
+  const modes = MODES[kind ?? 'text'];
+  const modeSeg = useSlidingIndicator<HTMLDivElement>(source);
+
   /*
    * A Markdown file is a document, so it is shown as one: typeset, with the
-   * source a click away. It used to open as raw source in a <pre>, which is
-   * what "the formatting is rough" looked like from the outside -- the bot
-   * had written headings and tables, and the app showed the pound signs.
+   * source a click away. A Word file is converted to the same typeset page.
    */
-  const isDoc = /^text\/markdown\b/i.test(target.mediaType) || /\.md$/i.test(target.name);
-  const [source, setSource] = useState(false);
-  const modeSeg = useSlidingIndicator<HTMLDivElement>(source);
-  const docHtml = useMemo(() => (isDoc && text !== null ? renderMarkdown(text) : ''), [isDoc, text]);
+  const hv = useHighlighterVersion(kind === 'markdown' && text !== null && text.includes('```'));
+  const docHtml = useMemo(() => {
+    if (kind === 'markdown' && text !== null) return renderMarkdown(text, { resolveImage });
+    if (data?.type === 'doc') return data.html;
+    return '';
+    // `hv` is the highlighter arriving.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, text, data, resolveImage, hv]);
+  const article = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!docHtml || source) return undefined;
+    const e = enhance(article.current);
+    return e.cleanup;
+  }, [docHtml, source]);
 
   /* Escape closes it, like every other layer in this app. */
   useEffect(() => {
@@ -102,43 +187,25 @@ export function ArtifactViewer({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  /* Copy buttons inside a rendered document, delegated like the thread's. */
+  const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    let live = true;
-    let created: string | null = null;
-    setText(null);
-    setImageUrl(null);
-    setFailed(null);
-
-    if (kind === 'image') {
-      void loadAttachmentUrl(target.sha256, target.mediaType)
-        .then((url) => {
-          if (!live) {
-            URL.revokeObjectURL(url);
-            return;
-          }
-          created = url;
-          setImageUrl(url);
-        })
-        .catch((err: unknown) => {
-          if (live) setFailed(err instanceof Error ? err.message : 'It could not be loaded.');
-        });
-    } else if (kind === 'text') {
-      void artifactText(target.sha256)
-        .then((t) => {
-          if (live) setText(t);
-        })
-        .catch((err: unknown) => {
-          if (live) setFailed(err instanceof Error ? err.message : 'It could not be read.');
-        });
-    }
-
-    return () => {
-      live = false;
-      /* An object URL nobody revokes holds the whole file in memory for the
-         life of the document. */
-      if (created) URL.revokeObjectURL(created);
+    const el = body.current;
+    if (!el) return undefined;
+    const onClick = (e: MouseEvent): void => {
+      const t = e.target;
+      if (!(t instanceof Element)) return;
+      const button = t.closest<HTMLButtonElement>('[data-copy]');
+      if (!button || !el.contains(button)) return;
+      const code = button.closest('.code-block')?.querySelector('code');
+      void navigator.clipboard.writeText(code?.textContent ?? '').then(() => {
+        button.textContent = 'Copied';
+        window.setTimeout(() => (button.textContent = 'Copy'), 1400);
+      });
     };
-  }, [kind, target.sha256, target.mediaType]);
+    el.addEventListener('click', onClick);
+    return () => el.removeEventListener('click', onClick);
+  }, []);
 
   const act = (what: 'open' | 'save'): void => {
     setBusy(what);
@@ -161,6 +228,75 @@ export function ArtifactViewer({
       .finally(() => setBusy(null));
   };
 
+  const waiting = (
+    <p className="artv__waiting">
+      <Spinner /> Loading…
+    </p>
+  );
+
+  const renderBody = (): JSX.Element | null => {
+    if (failed) return <p className="hint err">{failed}</p>;
+    if (kind === null) {
+      /*
+       * Not an apology. The app draws the formats in lib/preview/formats.ts;
+       * for anything else the machine has something better, and the button
+       * next to this sentence opens it there.
+       */
+      return (
+        <p className="artv__handoff">
+          Open it in whatever you normally use for {typeLabelFor(target.mediaType, target.name)}.
+        </p>
+      );
+    }
+    if (media) {
+      return <MediaView sha256={target.sha256} mediaType={target.mediaType} name={target.name} kind={kind as 'image' | 'audio' | 'video'} />;
+    }
+    if (!data) return waiting;
+    if (data.type === 'text') {
+      const t = data.text;
+      switch (kind) {
+        case 'markdown':
+          return source ? (
+            <pre className="artv__text">{t}</pre>
+          ) : (
+            <article ref={article} className="doc prose" dangerouslySetInnerHTML={{ __html: docHtml }} />
+          );
+        case 'code':
+          return <CodeView text={t} language={resolved?.language ?? null} />;
+        case 'json':
+          return <JsonView text={t} raw={source} />;
+        case 'csv':
+          return source ? <CodeView text={t} language={null} /> : <CsvView text={t} name={target.name} />;
+        case 'html':
+          return source ? (
+            <CodeView text={t} language="xml" />
+          ) : (
+            <HtmlFrame text={t} sha256={target.sha256} title={target.title || target.name} scripts={scripts} />
+          );
+        case 'svg':
+          return source ? <CodeView text={t} language="xml" /> : <SvgView text={t} alt={target.title || target.name} />;
+        case 'notebook':
+          return <NotebookView text={t} />;
+        case 'mermaid':
+          return <MermaidView text={t} source={source} />;
+        case 'ics':
+          return <IcsView text={t} />;
+        default:
+          return <pre className="artv__text">{t}</pre>;
+      }
+    }
+    if (data.type === 'bytes') return <PdfView bytes={data.bytes} />;
+    if (data.type === 'sheets') return <SheetView sheets={data.sheets} />;
+    if (data.type === 'doc') {
+      return <article ref={article} className="doc prose" dangerouslySetInnerHTML={{ __html: docHtml }} />;
+    }
+    if (data.type === 'deck') return <SlidesView deck={data.deck} outline={source} />;
+    if (data.type === 'zip') return <ZipView entries={data.entries} />;
+    return null;
+  };
+
+  const printable = (kind === 'markdown' && text !== null) || data?.type === 'doc';
+
   return (
     <div className="artv" data-state={exit.state} role="dialog" aria-modal="true" aria-label={target.name}>
       {/* Click-away. A button rather than a div so it is reachable without a
@@ -176,6 +312,7 @@ export function ArtifactViewer({
             <span className="artv__name">{target.name}</span>
             <span className="artv__meta">
               {target.title ? `${target.title} · ` : ''}
+              {resolved?.format ? `${resolved.format.label} · ` : ''}
               {formatBytes(target.bytes)}
             </span>
           </span>
@@ -197,86 +334,65 @@ export function ArtifactViewer({
           </button>
         </header>
 
-        <div className="artv__body">
-          {failed ? <p className="hint err">{failed}</p> : null}
-
-          {!failed && kind === 'image' ? (
-            imageUrl ? (
-              <img className="artv__image" src={imageUrl} alt={target.name} />
-            ) : (
-              <p className="artv__waiting">
-                <Spinner /> Loading…
-              </p>
-            )
-          ) : null}
-
-          {!failed && kind === 'text' ? (
-            text === null ? (
-              <p className="artv__waiting">
-                <Spinner /> Loading…
-              </p>
-            ) : (
-              isDoc && !source ? (
-                <article className="doc prose" dangerouslySetInnerHTML={{ __html: docHtml }} />
-              ) : (
-                <pre className="artv__text">{text}</pre>
-              )
-            )
-          ) : null}
-
-          {!failed && kind === null ? (
-            /*
-             * Not an apology. This app is not a PDF viewer and should not
-             * pretend to be one — the machine already has something better,
-             * and the button next to this sentence opens it there.
-             */
-            <p className="artv__handoff">
-              Open it in whatever you normally use for {typeLabelFor(target.mediaType, target.name)}.
-            </p>
-          ) : null}
+        <div className={`artv__body artv__body--${kind ?? 'none'}`} ref={body} data-kind={kind ?? ''}>
+          <Suspense fallback={waiting}>{renderBody()}</Suspense>
         </div>
 
         <footer className="artv__foot">
-          {isDoc && text !== null ? (
-            <>
-              <div className="segmented artv__mode" role="radiogroup" aria-label="Show" ref={modeSeg}>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={!source}
-                  className={`segmented__btn${source ? '' : ' is-on'}`}
-                  onClick={() => setSource(false)}
-                >
-                  Document
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={source}
-                  className={`segmented__btn${source ? ' is-on' : ''}`}
-                  onClick={() => setSource(true)}
-                >
-                  Markdown
-                </button>
-              </div>
-              <span className="artv__spacer" />
-              <button
-                type="button"
-                className="btn"
-                disabled={busy !== null}
-                onClick={() => {
-                  setBusy('print');
-                  void printDocument(docHtml, target.title || target.name.replace(/\.md$/i, ''), state.workspace?.logo)
-                    .catch((err: unknown) =>
-                      actions.store.toast('error', err instanceof Error ? err.message : 'Could not print it.'),
-                    )
-                    .finally(() => setBusy(null));
-                }}
-              >
-                {busy === 'print' ? <Spinner /> : null}
-                Save as PDF…
-              </button>
-            </>
+          {modes && data && !failed ? (
+            <div className="segmented artv__mode" role="radiogroup" aria-label="Show" ref={modeSeg}>
+              {modes.map((label, i) => {
+                const on = (i === 1) === source;
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    className={`segmented__btn${on ? ' is-on' : ''}`}
+                    onClick={() => setSource(i === 1)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          {kind === 'html' && data && !source ? (
+            /*
+             * Off by default and per page: a bot's report rarely needs its
+             * scripts, and a page that does (a chart library, a calculator)
+             * still runs sandboxed, as an opaque origin, with no network.
+             */
+            <button
+              type="button"
+              className={`artv__toggle${scripts ? ' is-on' : ''}`}
+              aria-pressed={scripts}
+              onClick={() => setScripts((s) => !s)}
+              title="Scripts run sandboxed, with no access to the app or the network"
+            >
+              <span className="artv__toggle-box" aria-hidden="true" />
+              Run scripts in this page
+            </button>
+          ) : null}
+          <span className="artv__spacer" />
+          {printable ? (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy !== null}
+              onClick={() => {
+                setBusy('print');
+                void printDocument(docHtml, target.title || target.name.replace(/\.(md|docx)$/i, ''), state.workspace?.logo)
+                  .catch((err: unknown) =>
+                    actions.store.toast('error', err instanceof Error ? err.message : 'Could not print it.'),
+                  )
+                  .finally(() => setBusy(null));
+              }}
+            >
+              {busy === 'print' ? <Spinner /> : null}
+              Save as PDF…
+            </button>
           ) : null}
           <button
             type="button"

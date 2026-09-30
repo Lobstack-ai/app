@@ -2164,6 +2164,12 @@ export function useArtifacts(messageId: Id): Artifact[] {
   return store.getArtifacts(messageId);
 }
 
+/** Resolve a picture a reply refers to by name to a file in the open thread. */
+export function useFileResolver(): (ref: string) => { sha256: string; mediaType: string } | null {
+  const { store } = useRuntime();
+  return store.findThreadFile;
+}
+
 export function useMessage(id: Id): Message | undefined {
   const { store } = useRuntime();
   const { subscribe, snapshot } = useMemo(
