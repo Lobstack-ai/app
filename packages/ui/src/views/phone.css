@@ -1,0 +1,143 @@
+/*
+ * Settings › Phone approvals. Tokens only (tokens.css rule 1).
+ */
+
+.phone__lede {
+  max-width: var(--measure);
+  margin-bottom: var(--s-3);
+}
+
+.phone__rules {
+  max-width: var(--measure);
+  margin: 0 0 var(--s-5);
+  padding-left: var(--s-5);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+  line-height: 1.6;
+}
+
+.phone__gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.phone__gate .hint {
+  margin: 0;
+}
+
+.phone__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+
+.phone__panel {
+  max-width: 640px;
+  padding: var(--s-5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.phone__panel--qr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s-6);
+}
+
+.phone__panel-title {
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-body);
+  font-weight: var(--w-semi);
+  color: var(--text);
+}
+
+/* The code stays a code: a scanner needs dark on light whatever the theme. */
+.phone__qr {
+  flex: none;
+  width: 220px;
+  height: 220px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-quiet);
+}
+
+.phone__qr-bg {
+  fill: var(--qr-light);
+}
+
+.phone__qr-ink {
+  fill: var(--qr-dark);
+}
+
+.phone__qr-side {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.phone__steps {
+  margin: 0 0 var(--s-3);
+  padding-left: var(--s-5);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+  line-height: 1.6;
+}
+
+.phone__code {
+  margin: var(--s-3) 0;
+  padding: var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--t-display);
+  font-weight: var(--w-semi);
+  letter-spacing: 0.16em;
+  text-align: center;
+  color: var(--text);
+}
+
+.phone__code-inline {
+  font-family: var(--font-mono);
+}
+
+.phone__list {
+  max-width: 640px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.phone__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+}
+
+.phone__row + .phone__row {
+  border-top: 1px solid var(--border-quiet);
+}
+
+.phone__row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.phone__row-name {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.phone__row-meta {
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}

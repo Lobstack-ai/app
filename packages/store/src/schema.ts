@@ -736,6 +736,17 @@ ALTER TABLE approval ADD COLUMN decided_by_name TEXT;
 ALTER TABLE connector ADD COLUMN added_by TEXT;
 `;
 
+/*
+ * v26: where an answer came from. `decided_via` is 'phone' when a paired phone
+ * answered (approve from your phone), with the phone's name beside it so the
+ * trail reads "Approved from iPhone · Safari" after the phone is long gone.
+ * Null for the desktop and for the policy, which is every row before this.
+ */
+const V26 = `
+ALTER TABLE approval ADD COLUMN decided_via TEXT;
+ALTER TABLE approval ADD COLUMN decided_via_label TEXT;
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -949,6 +960,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'who_did_it',
     up: (db) => {
       db.exec(V25);
+    },
+  },
+  {
+    version: 26,
+    name: 'decided_via',
+    up: (db) => {
+      db.exec(V26);
     },
   },
 ];

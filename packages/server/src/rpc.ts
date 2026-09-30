@@ -105,6 +105,7 @@ import { DeviceSignIn, friendlyDeviceName, type DeviceOutcome } from './engineSi
 import type { RuntimeHost } from './runtimeHost.js';
 import type { WorkspaceManager } from './workspaces/manager.js';
 import { PeopleError, type PeopleStore } from './people.js';
+import type { PhoneRelay } from './relay/index.js';
 
 /**
  * Method dispatch.
@@ -188,6 +189,8 @@ export interface RpcDeps {
    * test harness and on a daemon built before people existed.
    */
   people?: PeopleStore;
+  /** Approve from your phone. Absent in a test harness that does not need it. */
+  phoneRelay?: PhoneRelay;
   /**
    * Who made THIS call. Set by `dispatch` for the one call, from the socket
    * it arrived on; never on the shared object `main.ts` builds.
@@ -204,10 +207,17 @@ function callerName(deps: RpcDeps): string | null {
   return deps.caller?.name ?? null;
 }
 
-function requireAdmin(deps: RpcDeps): void {
+function requireAdmin(deps: RpcDeps, message = 'Only an admin can add or remove people.'): void {
   if (deps.caller && deps.caller.role !== 'admin') {
-    throw new ProtocolError(ErrorCodes.FORBIDDEN, 'Only an admin can add or remove people.');
+    throw new ProtocolError(ErrorCodes.FORBIDDEN, message);
   }
+}
+
+function requirePhoneRelay(deps: RpcDeps): PhoneRelay {
+  if (!deps.phoneRelay) {
+    throw new ProtocolError(ErrorCodes.CONFLICT, 'This daemon does not do phone approvals.');
+  }
+  return deps.phoneRelay;
 }
 
 function requirePeople(deps: RpcDeps): PeopleStore {
@@ -2296,6 +2306,31 @@ export const handlers: HandlerMap = {
     if (!removed) throw new ProtocolError(ErrorCodes.NOT_FOUND, `${name || 'That person'} has no access to remove.`);
     log().info('people', 'removed a person', { name, by: callerName(deps) });
     return { ok: true };
+  },
+
+  /*
+   * Approve from your phone (relay/service.ts). One relay per install, not per
+   * workspace: the phones belong to this computer's Lobstack sign-in.
+   * Pairing, removing and the window are the owner's to change on a shared
+   * server, like the people list.
+   */
+  'phone.status': (_p, deps) => requirePhoneRelay(deps).refresh(),
+  'phone.pair': (_p, deps) => {
+    requireAdmin(deps, 'Only an admin can pair a phone with this computer.');
+    return requirePhoneRelay(deps).startPairing();
+  },
+  'phone.pairConfirm': (p, deps) => {
+    requireAdmin(deps, 'Only an admin can pair a phone with this computer.');
+    return requirePhoneRelay(deps).confirmPairing(String(p.pairingId ?? ''));
+  },
+  'phone.pairCancel': (p, deps) => requirePhoneRelay(deps).cancelPairing(String(p.pairingId ?? '')),
+  'phone.remove': (p, deps) => {
+    requireAdmin(deps, 'Only an admin can remove a phone.');
+    return requirePhoneRelay(deps).removePhone(String(p.phoneId ?? ''));
+  },
+  'phone.setWindow': (p, deps) => {
+    requireAdmin(deps, 'Only an admin can change this.');
+    return requirePhoneRelay(deps).setWindow(p.window);
   },
 
   'report.dismissCrash': () => {

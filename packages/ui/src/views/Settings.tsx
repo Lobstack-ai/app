@@ -31,6 +31,7 @@ import {
 } from '../lib/platform.js';
 import { useSlidingIndicator } from '../lib/indicator.js';
 import { SharingTab } from './Sharing.js';
+import { PhoneTab } from './PhoneApprovals.js';
 import './views.css';
 
 const THEMES: Array<{ value: ThemeChoice; label: string }> = [
@@ -659,6 +660,7 @@ const TABS: Array<{ id: SettingsTab; label: string; blurb: string }> = [
   { id: 'engine', label: 'AI engine', blurb: 'Which service answers your bots, and what each model costs.' },
   { id: 'memory', label: 'Memory', blurb: 'What every bot is told on every turn, and how much of it.' },
   { id: 'runs', label: 'Where it runs', blurb: 'This computer or a server, and where the data lives.' },
+  { id: 'phone', label: 'Phone approvals', blurb: 'Answer your bots from your phone when you’re away from here.' },
   { id: 'sharing', label: 'Sharing', blurb: 'The same bots on another computer, or for a teammate.' },
   { id: 'about', label: 'About & updates', blurb: 'Which version this is, and getting the next one.' },
 ];
@@ -708,6 +710,7 @@ export function Settings(): JSX.Element {
                 <DataSection />
               </>
             ) : null}
+            {tab === 'phone' ? <PhoneTab /> : null}
             {tab === 'sharing' ? <SharingTab /> : null}
             {tab === 'about' ? <AboutTab /> : null}
           </div>

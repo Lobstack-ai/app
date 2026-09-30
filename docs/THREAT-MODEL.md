@@ -46,6 +46,13 @@ at something hostile.
 - **Whatever a connector sends**, to that connector's service.
 - **A notification**, if you configure a webhook — title and one line, no
   thread content.
+- **Approval cards, sealed, if you pair a phone** (Settings › Phone approvals).
+  If you pair a phone, sealed copies of waiting approval cards pass through
+  lobstack.ai. It can't read them. Nothing goes until a phone is paired, only
+  while a card is waiting, and a phone's answer is acted on only after this
+  computer checks its signature. lobstack.ai sees that a card is waiting, its
+  size, and whether the answer was approve or deny. Payments can't be approved
+  from the phone. docs/specs/phone-approvals.md has the rest.
 - **A report, only when you press Send report**, and only after you have seen
   it: the app's version, your system and processor, the engine's name, what
   failed with its error and stack, the last 200 lines of the daemon log, and a
@@ -54,8 +61,9 @@ at something hostile.
   before it is shown. It goes to lobstack.ai through the daemon; nothing is
   sent automatically, queued, or retried.
 - **Nothing else.** No telemetry, no analytics, no automatic crash reports, no
-  update check unless the build has a channel. Beyond the engine, the sign-in
-  and a report you chose to send, there is no server of ours to phone.
+  update check unless the build has a channel. Beyond the engine, the sign-in,
+  a paired phone's cards and a report you chose to send, there is no server of
+  ours to phone.
 
 The log file never leaves your machine unless you send it — as a file, or as
 the last 200 lines of a report you pressed Send on — and does not contain

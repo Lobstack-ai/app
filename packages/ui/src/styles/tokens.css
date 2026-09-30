@@ -43,6 +43,12 @@
 :root {
   color-scheme: dark;
 
+  /* --- the pairing QR code ------------------------------------------
+     The same in every theme on purpose: phone cameras read dark modules
+     on a light ground, and an inverted code scans badly or not at all.  */
+  --qr-dark: #0a0a0b;
+  --qr-light: #ffffff;
+
   /* --- ground -------------------------------------------------------
      Near-black with a whisper of cool. Not #000: a true black kills the
      sense of depth and makes every surface above it look like a patch.

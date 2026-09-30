@@ -714,6 +714,13 @@ export interface Approval {
    */
   decidedByName?: string | null;
   /**
+   * Where the answer came from when it was not this window: `phone` for a
+   * phone paired for approvals. Null for the desktop and the policy.
+   */
+  decidedVia?: 'phone' | null;
+  /** The phone's name, for "Approved from iPhone · Safari". */
+  decidedViaLabel?: string | null;
+  /**
    * When granted with "always allow this", the rule we stored so the same
    * shape of call auto-approves next time.
    */

@@ -514,12 +514,18 @@ export class Orchestrator {
    * several people use, only the person who started the run may approve it;
    * anyone may deny. Absent means a caller inside this process (a test), which
    * is neither attributed nor refused.
+   *
+   * `via` says the answer came from somewhere other than a window: a paired
+   * phone (relay/service.ts), which is recorded so the trail reads "Approved
+   * from iPhone · Safari". A phone can only ever send `approve_once` or
+   * `deny`; "approve for this session" is refused here as well as there.
    */
   async decideApproval(
     approvalId: Id,
     decision: 'approve_once' | 'approve_for_session' | 'deny',
     feedback?: string,
     by?: Caller,
+    via?: { kind: 'phone'; label: string },
   ): Promise<void> {
     /*
      * Consent is an allowlist, not "anything that is not the word deny".
@@ -546,6 +552,10 @@ export class Orchestrator {
         `Unknown decision ${JSON.stringify(decision)}. ` +
           'Use approve_once, approve_for_session or deny.',
       );
+    }
+
+    if (via && decision === 'approve_for_session') {
+      throw new ProtocolError(ErrorCodes.FORBIDDEN, '"Approve for this session" is only on the computer.');
     }
 
     const approval = this.store.approvals.require(approvalId);
@@ -582,6 +592,7 @@ export class Orchestrator {
       'person',
       rule,
       by?.name ?? null,
+      via ?? null,
     );
     this.pendingAsks.delete(approval.requestId);
     this.bus.emit('approval.resolved', { approval: updated });

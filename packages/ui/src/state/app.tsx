@@ -68,6 +68,7 @@ const EVENTS: EventName[] = [
   'provider.signInStarted',
   'provider.signInResult',
   'workspace.updated',
+  'phone.updated',
   'notice',
 ];
 
@@ -283,6 +284,26 @@ export class Actions {
   }
 
   /* ---------------- people with access ---------------- */
+
+  /* ---------------- approve from your phone ---------------- */
+
+  /**
+   * Every phone call answers with the whole view, which lands in the store.
+   * A failure is toasted and answers false.
+   */
+  async phone<M extends 'phone.status' | 'phone.pair' | 'phone.pairConfirm' | 'phone.pairCancel' | 'phone.remove' | 'phone.setWindow'>(
+    method: M,
+    params: MethodParams[M],
+  ): Promise<boolean> {
+    try {
+      const phone = await this.transport.request(method, params);
+      this.store.set({ phone });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
 
   /** Null when the daemon keeps no list of people (an older one). */
   async listPeople(): Promise<MethodResults['people.list'] | null> {
