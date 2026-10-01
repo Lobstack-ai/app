@@ -496,3 +496,18 @@ under Home, per-system window chrome. Mid-build: "capitalize the menu items
   Windows or Mac: the frameless window and the native menu need #73's smoke
   test (Windows) and one look on a Mac before release.
 - Not done: the workspace "1" badge still reads only as a number.
+
+---
+
+# Agent workspace (2026-10-01): delegation, canvas, memory, hands
+
+Spec: `docs/specs/agent-workspace.md`. Each task is an issue on project #3, assigned to Brandon; the epics link their tasks.
+
+- [ ] E1 Memory service (0.11): E1.1–E1.6
+- [ ] E2 Past-chat recall and per-bot history (0.11): E2.1–E2.4
+- [ ] E3 Thinking dial (0.11): E3.1–E3.3
+- [ ] E4 Delegation 2.0 (0.12): E4.1–E4.5
+- [ ] E5 Artifacts canvas (0.12): E5.1–E5.4
+- [ ] E6 Router (0.12): E6.1–E6.2
+- [ ] E7 Taste profile (0.13): E7.1–E7.3
+- [ ] E8 Computer and browser use (0.13): E8.1–E8.3

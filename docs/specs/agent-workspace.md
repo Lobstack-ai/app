@@ -1,0 +1,296 @@
+# Agent workspace: delegation, a canvas, memory that is yours, and hands
+
+2026-10-01. Brandon: "Big scope of work read and plan." Eight areas:
+
+1. **Delegation.** Hand off a task, get a plan, let it run in the background, get a review card. Improve the delegation we already have.
+2. **Artifacts as the canvas.** Drafts, decks, apps and diagrams live and iterate beside the chat, the way Claude and Grok Bot do it; a pop-up modal stays for full screen. Not just doc and PDF. Artifacts are kept in Library.
+3. **Taste profile.** Bots learn your voice and aesthetic from the edits you accept and reject.
+4. **Thinking dial.** Choose Quick, Deliberate or Deep, and see the reasoning when you want it.
+5. **Past-chat recall.** Continuity that works like search, so "the thing we decided last week" resolves.
+6. **Per-bot conversation history.** Each bot keeps its own conversations instead of everything going into one session. Saved on the person's computer.
+7. **Computer and browser use.** Lobstack can act in apps and sites, not just talk about them.
+8. **Router and memory service.** A router that classifies intent as chat, delegate or create; a memory service that is user-owned, scoped and auditable.
+
+This spec covers what exists today, what changes, the order to build it in, and when each task counts as done. Every task is a GitHub issue on project #3, assigned to Brandon. The epic issues link their tasks.
+
+## Order, and why
+
+Memory is the foundation. Recall, taste, the router and delegation all read or write it, so it ships first, together with history and the thinking dial, which stand on their own.
+
+| Milestone | Epics | Sprints |
+|---|---|---|
+| **0.11 Bots that learn** | E1 Memory service · E2 Past-chat recall and per-bot history · E3 Thinking dial | 2–3 |
+| **0.12 Canvas** | E4 Delegation 2.0 · E5 Artifacts canvas · E6 Router | 3–4 |
+| **0.13 Hands and taste** (new) | E7 Taste profile · E8 Computer and browser use | 5–6 |
+
+Dependencies:
+
+- E2.3 (`search_history`) needs E2.1 (the index).
+- E6 needs E1 (it reads memory) and E4.1 (delegate has to exist before the router can choose it).
+- E7 needs E1 (taste is stored as memories) and E5.2 (edits in the canvas are the main signal).
+- E8.2 (desktop control) needs E8.3's approval and audit model in place first; the two land together.
+
+The 0.11 and 0.12 dates on GitHub (Oct 21 and Nov 11) are earlier than the sprint plan below supports. The issues carry the sprint dates; the milestone dates are Brandon's call.
+
+## Principles
+
+- **On the person's computer.** Memory, history, reasoning, feedback and screenshots stay in the local SQLite stores. Nothing here is sent anywhere new. Shared workspaces sync only what is already shared (see `shared-sync-protocol.md`), and user-scoped memory never syncs.
+- **The person owns it.** Everything a bot remembers can be seen, edited, exported and forgotten. A bot proposes; the person keeps.
+- **Visible.** Plans, reasoning, routing choices and actions are shown, and can be expanded. Nothing important happens off screen.
+- **Asks before acting.** Delegated work and computer use go through approvals. Computer use never runs unattended.
+- **Same look.** Plain CSS against `tokens.css`, no new colours or fonts, ink not red. The canvas, review card and thinking block reuse existing components.
+- **Honest copy.** The UI never claims more than the code does: no "learns everything", no "fully autonomous".
+
+---
+
+## E1 Memory service (0.11)
+
+**Today.**
+- `bot.profile_md` (a bot's notes; the `remember` tool appends to it) and `workspace.knowledge_md`.
+- `memory_budget_chars` (V16) caps what goes into the prompt; `composeMemorySections` and `fitMemory` in core trim to it.
+- Edited as free text in the drawer's Notes and in Settings → Memory.
+- No item-level history, no sources, no scopes beyond bot and workspace, no audit, no export.
+
+**Design.**
+- A `memory_item` table: `id`, `scope` (`user` | `workspace` | `bot` | `thread`), `scope_id`, `kind` (`fact` | `preference` | `decision` | `lesson` | `taste`), `text`, `source` (message, run, artifact, import or person), `source_ref`, `pinned`, `expires_at`, `created_by` (person or bot id), `created_at`, `updated_at`, `forgotten_at`. Searched through an FTS5 index.
+- **User scope** lives in `<dataDir>/me/memory.db`, outside every workspace, so it follows the person between workspaces and is never part of a shared workspace's sync.
+- **Lossless migration.** Today's `profile_md` and `knowledge_md` are split into items (one per line or bullet). The markdown views stay, rendered from items, so nothing anyone wrote is lost or reworded.
+- A `memory_event` table records every create, edit, use, forget and export: who, when, from which run, and the before and after text. "Why does the bot know this?" opens the item's events.
+- **Retrieval.** For each turn, rank items by scope (thread, then bot, then workspace, then user), pinned first, then FTS relevance to the message and recency, within `memory_budget_chars`. Each use is logged as a `use` event with the run id. Supersedes #89 (structured memory).
+- **Bot tools.**
+  - `remember({text, scope, kind})` writes an item; a user-scope write asks first.
+  - `recall_memory({query, scope?})` searches.
+  - `forget({id})` always asks.
+
+**Tasks.**
+
+| # | Task | Done when |
+|---|---|---|
+| E1.1 | `memory_item` table, FTS5 index, lossless migration from `profile_md` and `knowledge_md` | Migration test: every line of a seeded profile and knowledge file comes back as an item and re-renders byte-identical; FTS finds them. |
+| E1.2 | `memory_event` audit log and "Why does the bot know this?" | Every create, edit, use and forget path writes an event (test per path); the item's popover lists its events with run links. |
+| E1.3 | Scopes and the user store | User items sit in `me/memory.db`; switching workspace keeps them; a shared workspace's sync payload never contains a user-scope item (test). |
+| E1.4 | Relevant retrieval within the budget | The prompt holds pinned items plus the top-ranked rest under the budget; a 50-question fixture eval beats today's whole-file memory on recall without going over the budget. Closes #89. |
+| E1.5 | Memory page: list, filter, edit, pin, forget, export and import | One page under Settings → Memory with scope and kind filters; export writes JSON plus Markdown; import round-trips; forget hides the item from prompts immediately. |
+| E1.6 | Bot tools `remember` (with scope), `recall_memory`, `forget` | Tool tests; `forget` and user-scope writes raise an approval; the drawer shows "Remembered" with an undo. |
+
+## E2 Past-chat recall and per-bot history (0.11)
+
+**Today.**
+- `thread` (with `runtime_session_id` and `bot_id`) and `message` tables, per workspace, in `harness.db` on the person's computer.
+- Only the owning bot resumes a runtime session. `promptFor` sends the last 30 messages (`MAX_CONTEXT_MESSAGES`).
+- A bot's direct conversation tends to stay one long thread, so unrelated work piles into one session. There is no list of a bot's past conversations, no search over messages and no recall tool.
+
+**Design.**
+- **Per-bot history, like Claude's sidebar.** Opening a bot shows its conversations, newest first, each with a title (written by the light model after the first exchange, editable). **New Conversation** starts a fresh thread and a fresh runtime session; old ones resume their own session. Channel threads stay as they are, and each bot in a channel keeps its own runtime session per thread.
+- **Local by default.** History stays in `harness.db`. Settings → Data gets retention (keep forever, 90 days or 30 days) and export of one conversation or all of them as Markdown or JSON.
+- **Search.** An FTS5 index over message text and thread titles, backfilled once at migration and kept current by triggers. ⌘K searches messages; a hit opens the thread at that message.
+- **Recall tool.** `search_history({query, bot?, since?, until?})` returns snippets with thread links and dates. The bot cites them in its answer ("On Sep 24 in *Pricing review* you decided…").
+- **Decisions.** Messages a person marks as a decision (or a bot records with `remember` as kind `decision`) rank first in recall, so "the thing we decided last week" resolves to it.
+
+**Tasks.**
+
+| # | Task | Done when |
+|---|---|---|
+| E2.1 | FTS5 index over messages and thread titles, with backfill | A 50k-message fixture backfills in under 10 s; new messages are searchable at once; a search returns in under 50 ms. |
+| E2.2 | Per-bot conversation history | The bot view lists its conversations; New Conversation starts a new thread and session; an old one resumes its own session (test); retention and export work; nothing leaves the computer. |
+| E2.3 | `search_history` tool with citations | Fixture eval: 20 "what did we decide about X" questions return the right thread in the top three; the answer links to the message. |
+| E2.4 | Decisions, and message search in ⌘K | "Mark as decision" on a message; decisions rank first in recall; ⌘K shows a Messages group that opens at the message. |
+
+## E3 Thinking dial (0.11)
+
+**Today.**
+- `ModelPolicy {primary, light, heavy?}`, but runs use `primary` only. The Gateway maps its tiers in `TIER_MAP` (`runtime/src/lobstack.ts`).
+- Engines emit `{type: 'thinking'}` events (Copilot maps `assistant.reasoning`), but the stored `think` step keeps only its first line.
+- No effort setting, no reasoning UI.
+
+**Design.**
+- **Three settings**, per message (a control beside Send) and as a per-bot default:
+  - **Quick:** light model, no extended reasoning.
+  - **Deliberate:** primary model, moderate reasoning.
+  - **Deep:** heavy model where the policy has one, maximum reasoning.
+- **Mapped per engine:**
+  - Lobstack Gateway: tier plus `reasoning_effort`.
+  - BYOK Anthropic: `thinking.budget_tokens` (none, moderate, large).
+  - BYOK OpenAI: `reasoning_effort` (low, medium, high).
+  - Copilot: the control is hidden, because the engine decides.
+- A cost hint under the control, from the model catalogue's prices ("Deep is about 4× Quick").
+- **Reasoning is stored in full** (a `reasoning` column on the step, capped at 64 KB, kept on the computer) and shown as a collapsed **Thinking** block in the timeline, closed by default. A setting keeps it open.
+
+**Tasks.**
+
+| # | Task | Done when |
+|---|---|---|
+| E3.1 | Quick, Deliberate and Deep, per message and per bot, mapped per engine, with a cost hint | Request-body tests for each engine and setting; Copilot hides the control; the per-bot default persists; the hint matches catalogue prices. |
+| E3.2 | Capture and store the whole reasoning stream | The reasoning column holds the full text from each engine that streams it (fixture per engine); the 64 KB cap truncates with a marker. |
+| E3.3 | Collapsible Thinking block | Closed by default and opens on click; a setting keeps it open; screen readers get a labelled disclosure; screenshots in dark and light. |
+
+## E4 Delegation 2.0 (0.12)
+
+**Today.**
+- `ask_teammate` (waits for an answer), `handoff_to_bot` (fires and forgets, so no result comes back) and `split_work` (`awaitRuns`) in `server/src/localTools.ts`; `startHandoffRun` in `orchestrator.ts`.
+- Runs carry an `Initiator` (person, routine, handoff, dispatch, event).
+- `StepKind` is think, tool, message or error: there is no plan step. `routeModel('plan')` exists but nothing calls it. No review card.
+
+**Design.**
+- **A Job.** A new `job` entity groups the runs for one delegated task: `id`, `title`, `brief`, `origin_thread_id`, `owner_bot_id`, `status` (`planning` → `awaiting_plan` → `running` → `in_review` → `done` | `changes_requested` | `discarded`), `plan_json`, `result_summary`, artifact links and timestamps.
+- **Delegate**, from the composer (a Delegate button, or the router's choice) or from a bot's tool. It creates a job, which runs in the background by default.
+- **Plan first.** The bot writes a plan, a new `plan` step kind with numbered steps, the tools it expects to use and an estimate. The person sees a **plan card** with Approve, Edit and Cancel. Routines and triggers can be set to approve plans automatically, with the same rules as tool approvals.
+- **Background.** The origin thread shows a slim job row with live progress (step *n* of *m*). A notification arrives when it needs the person or when it finishes. Jobs also appear in Activity.
+- **Review card.** When the job finishes, a card posts to the origin thread and to Approvals: summary, what changed, artifacts (opening in the canvas), cost and time, and three actions: **Accept**, **Request Changes** (a note goes back to the same job, which re-plans) and **Discard**.
+- **Results come back.** `handoff_to_bot`, `ask_teammate` and `split_work` all post their result to the origin thread as a review card (handoff) or a reply (ask). Nothing is lost.
+
+**Tasks.**
+
+| # | Task | Done when |
+|---|---|---|
+| E4.1 | `job` entity and the Delegate action, background by default | Migration, RPC and UI action; a delegated job runs while the person keeps chatting in the same thread (e2e). |
+| E4.2 | Plan step and plan card | `StepKind` gains `plan`; the bot writes a plan before acting; the card supports Approve, Edit and Cancel; an edited plan is what runs (test); auto-approve is per routine or trigger. |
+| E4.3 | Background progress and notifications | The job row updates live; desktop and phone notifications on needs-you and done (respecting the existing notification settings); jobs listed under Activity. |
+| E4.4 | Review card in the thread and in Approvals | Accept, Request Changes and Discard work from either place; Request Changes re-plans with the note; Discard archives the job's artifacts and does not delete them. |
+| E4.5 | Results from `handoff_to_bot`, `ask_teammate` and `split_work` return to the origin thread | Test for each tool: the origin thread receives the result; `handoff_to_bot` posts a review card. |
+
+## E5 Artifacts canvas (0.12)
+
+**Today.**
+- `server/src/outputTools.ts` (`post_document`, `post_design`, `post_slides`, `post_spreadsheet`, `post_diagram`, `add_part`).
+- An `artifact` table (V14 `artifact_files`); versions are derived by grouping in `core/src/library.ts` (`groupVersions`).
+- `ArtifactViewer.tsx` is a full-screen modal. `ArtifactKind` is file, link, diff or table; there is no app kind. HTML runs in a sandboxed frame with scripts off by default.
+
+**Design.**
+- **The canvas** is a resizable pane to the right of the thread (it replaces the drawer while open; 40% by default, with the width remembered).
+  - Opens automatically when a bot posts an artifact, and from any artifact chip.
+  - A header shows the title, a version picker, Copy, Download, Open in Library and Full Screen (today's modal).
+  - Under 1100px it is a sheet over the thread; on a phone, a full-screen sheet.
+- **Iterate in place.**
+  - Documents: edit the text directly; the edit is saved as a new version with the person as author.
+  - Select text, a slide or a diagram node, then **Ask for a Change**: the comment goes to the bot with the selection attached, and the bot's revision becomes the next version.
+  - **Compare** shows the diff between two versions.
+- **Kinds.** Document, slides (a live deck with presenter view), diagram (Mermaid and the existing diagram tool, rendered live), spreadsheet, code, image, PDF and **app**.
+  - An app is HTML, CSS and JS that runs in a sandboxed frame (no same-origin, no top navigation, network off by default), talking to the canvas only by `postMessage`.
+  - The person turns scripts on per artifact, as today.
+- **Library.** An `artifact_version` table replaces derived grouping. Every artifact and version is in Library, filterable by kind, bot and thread, and opens in the canvas.
+
+**Tasks.**
+
+| # | Task | Done when |
+|---|---|---|
+| E5.1 | Side canvas beside the chat, with the modal kept for full screen | The canvas opens on post and on chip click; resizes with the width remembered; becomes a sheet under 1100px; keyboard and focus work; screenshots at 1440, 1000 and 390. |
+| E5.2 | Iterate in place: direct edit, Ask for a Change on a selection, version compare | An edit makes a person-authored version; a selection comment makes a bot revision that cites the selection; Compare diffs any two versions. |
+| E5.3 | App kind plus live slides and diagrams | The app runs sandboxed with `postMessage` only (a test proves it has no same-origin access and no network); slides present full screen; Mermaid renders live as it streams. |
+| E5.4 | `artifact_version` table; everything in Library opens in the canvas | Migration keeps every existing artifact and version (test); Library filters by kind, bot and thread; Open goes to the canvas. |
+
+## E6 Router (0.12)
+
+**Today.** A message goes to the bot it mentions, or the thread's bot (`Dispatcher.fromHuman`). The Gateway routes between models server-side. Nothing decides whether a message is a chat, a task to delegate or something to create.
+
+**Design.**
+- **Classify** each message a person sends as `chat`, `delegate` or `create` (with the artifact kind for create).
+  - Rules run first: an explicit "make a deck", an attachment plus "turn this into…", a slash command.
+  - Then the light model with a fixed prompt, given the message, the thread's last few turns and the bot's tools. It returns the class with a confidence score.
+  - Under 0.7 confidence, it is chat.
+- **Act on it.**
+  - Chat answers inline.
+  - Delegate creates a job (E4) and shows the plan card.
+  - Create starts the artifact in the canvas (E5).
+  - An **intent chip** on the message shows the choice ("Delegated", "Creating a deck"); one click changes it and re-routes.
+  - The thinking dial's setting and `routeModel` pick the model.
+- **Never overrides the person.** A mention picks the bot. An explicit Delegate or Create from the composer wins. The router only chooses among those three classes; it does not pick a different bot.
+- **Eval.** 200 labelled messages from fixtures and real (redacted) threads, at least 90% accuracy, with delegate precision of at least 95% (a wrong delegate costs more than a wrong chat).
+
+**Tasks.**
+
+| # | Task | Done when |
+|---|---|---|
+| E6.1 | Intent classifier (chat, delegate, create): rules plus the light model, with an eval | The eval passes at the bars above in CI (recorded model answers); it adds under 400 ms at p50; a mention or explicit choice is never overridden (test). |
+| E6.2 | Act on the route, with an intent chip that changes it in one click | Each class does its action; the chip re-routes and the change is logged as feedback for E7. |
+
+## E7 Taste profile (0.13)
+
+**Today.** The `remember` tool appends to `bot.profile_md`. A reason given on deny is not stored. `approval.remember_rule` exists. `skills-distill.ts` turns runs into skills. There are no thumbs, no edit tracking and no correction capture.
+
+**Design.**
+- **Collect.** A `feedback_event` table:
+  - `kind`: `accept`, `reject`, `edit` (a before-and-after diff from E5.2), `thumb_up`, `thumb_down`, `deny_reason`, `correction` (a person's reply that corrects the bot) or `reroute` (from E6.2).
+  - `bot_id`, `artifact_id` or `message_id`, `text`, `created_at`.
+  - Thumbs on bot messages and artifacts. Supersedes #87 (record outcomes).
+- **Learn.** After a job's review, or after every 10 events, the light model reads the recent events and proposes **taste memories**: kind `taste`, scope bot or user, for example "Prefers short headlines with no exclamation marks" or "Decks: one idea per slide, ink on white".
+  - Each proposal cites the events behind it.
+  - **Proposals are not kept until the person accepts them**: they appear in the Taste panel and as a quiet card after a review. Relates to #88 (review after work).
+- **Apply.** Accepted taste memories are always included, ahead of other memories, for create, design and writing work.
+  - A **Taste** panel on each bot (and one for the person) lists them with their evidence, plus edit, pin and forget.
+  - "Why this style?" on an artifact shows the taste items that shaped it.
+
+**Tasks.**
+
+| # | Task | Done when |
+|---|---|---|
+| E7.1 | `feedback_event` table: accept, reject, edit diffs, thumbs, deny reasons, corrections, reroutes | Each source writes an event (a test per source); thumbs show on messages and artifacts; deny asks for an optional reason. Closes #87. |
+| E7.2 | Taste extraction into proposed taste memories | Proposals cite their events; nothing is kept without acceptance; a fixture of 30 edits yields the expected three or more preferences. |
+| E7.3 | Apply taste to create and design work, plus the Taste panel | Accepted taste is in the prompt for create and design runs (test); the panel lists, edits and forgets; "Why this style?" works. |
+
+## E8 Computer and browser use (0.13)
+
+**Today.**
+- `packages/browser` gives bots 14 browser tools plus `web_search` and `web_fetch`, with a profile per bot. It runs headless (sign-in is headed).
+- `policy.ts` is deny-by-default per site. Unattended runs are refused acting browser calls.
+- There is no way to see what the browser is doing, and no control of the computer outside the browser.
+
+**Design.**
+- **A visible browser.** A live pane, in the canvas slot, streams the bot's browser (CDP screencast) while it acts. **Take Over** hands the person the mouse and keyboard; **Hand Back** returns control. Each acting step adds a screenshot to the timeline.
+- **Desktop control (Tauri shell, Windows and macOS first).** Tools for screen capture, mouse, keyboard and open-app.
+  - **Allowlist.** Only apps the person has added to an allowlist.
+  - **Approval.** Each action is approved, or a session is approved for one app for up to 10 minutes.
+  - **Kill hotkey.** A global hotkey (Ctrl+Alt+Esc) stops everything.
+  - **A visible frame**, an outline around the screen, while a bot has control.
+  - **Never unattended.** Routines and triggers cannot use it.
+- **Safety.**
+  - It uses OS permissions (macOS Accessibility and Screen Recording, asked through the OS, never worked around).
+  - An action audit (`computer_action`: tool, target app, before-and-after screenshots, approval id) is kept on the computer.
+  - Password and payment fields are detected and blocked; the bot asks the person to type them.
+  - A 20-task eval (forms, file save, settings toggles, multi-app copy-paste) is run before release, with results published in the PR.
+
+**Tasks.**
+
+| # | Task | Done when |
+|---|---|---|
+| E8.1 | Live browser pane with Take Over, plus screenshots in the timeline | The pane streams at 5 fps or more; Take Over and Hand Back work; each acting step has a screenshot; unattended runs are still refused acting calls (test). |
+| E8.2 | Desktop control in the Tauri shell: capture, mouse, keyboard, app allowlist, per-action approval, kill hotkey | Windows and macOS builds; the allowlist is enforced (test); the kill hotkey stops within 200 ms; routines cannot call it (test). |
+| E8.3 | Safety: OS permissions, action audit with screenshots, sensitive-field blocking, a 20-task eval | The audit row exists for every action; password and card fields are refused (test); the eval scores 15 of 20 or better, with results in the PR. |
+
+---
+
+## Schema changes, in order (lob-bot store, from migration 29)
+
+1. `memory_item` and `memory_fts`; the user store `me/memory.db` (E1.1, E1.3)
+2. `memory_event` (E1.2)
+3. `message_fts` and `thread_fts`, with backfill; `thread.title_source` (E2.1, E2.2)
+4. `step.reasoning`, `bot.thinking_default` (E3)
+5. `job`, step kind `plan` (E4)
+6. `artifact_version`, artifact kind `app` (E5)
+7. `feedback_event` (E7)
+8. `computer_action` (E8)
+
+Every migration is tested on a copy of a real 0.10 workspace before release, and none of them is lossy.
+
+## Sprints
+
+| Sprint | Dates | Tasks |
+|---|---|---|
+| 2 | Oct 9–22 | E1.1, E1.2, E1.3, E2.1, E2.2, E3.1, E3.2 |
+| 3 | Oct 23–Nov 5 | E1.4, E1.5, E1.6, E2.3, E2.4, E3.3, E4.1, E4.2, E5.1 |
+| 4 | Nov 6–19 | E4.3, E4.4, E4.5, E5.2, E5.3, E5.4, E6.1, E6.2 |
+| 5 | Nov 20–Dec 3 | E7.1, E7.2, E7.3, E8.1 |
+| 6 | Dec 4–17 | E8.2, E8.3 |
+
+## Out of scope
+
+- Cloud sync of history or memory beyond what shared workspaces already sync.
+- Linux desktop control (after Windows and macOS).
+- Training or fine-tuning models on a person's data. Taste is memory in the prompt, nothing more.
+- Voice.
+
+## Open questions for Brandon
+
+1. Should the 0.11 and 0.12 dates move to match the sprints (Nov 5 and Nov 19)?
+2. Does user-scope memory follow the person across devices through their Lobstack account (a later, opt-in feature), or stay on one computer for now? This spec assumes one computer.
+3. Desktop control is the riskiest item here. Should it ship behind a Labs switch in 0.13?
