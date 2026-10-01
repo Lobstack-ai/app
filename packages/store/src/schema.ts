@@ -865,6 +865,61 @@ ALTER TABLE approval ADD COLUMN choice TEXT;
 `;
 
 /**
+ * Past conversations, searchable (E2 in docs/specs/agent-workspace.md).
+ *
+ * `thread_session` gives every bot in a thread its own persisted engine
+ * session, not only the bot the thread was opened for -- the "session table"
+ * the orchestrator's comment on `runtime_session_id` asked for. Existing DM
+ * sessions are copied in, so nothing resumes cold.
+ *
+ * `message_fts` and `thread_fts` hold their own copy of the text (rowid = the
+ * row's rowid), so an update rewrites one row rather than needing the old text
+ * back, which a streamed reply changes many times. A body or title that is
+ * empty is not indexed.
+ */
+const V30 = `
+CREATE TABLE thread_session (
+  thread_id          TEXT NOT NULL REFERENCES thread(id) ON DELETE CASCADE,
+  bot_id             TEXT NOT NULL REFERENCES bot(id) ON DELETE CASCADE,
+  runtime_session_id TEXT NOT NULL,
+  updated_at         TEXT NOT NULL,
+  PRIMARY KEY (thread_id, bot_id)
+);
+INSERT INTO thread_session (thread_id, bot_id, runtime_session_id, updated_at)
+  SELECT id, bot_id, runtime_session_id, last_active_at FROM thread WHERE runtime_session_id IS NOT NULL;
+
+ALTER TABLE message ADD COLUMN decided_at TEXT;
+ALTER TABLE thread ADD COLUMN cleared_at TEXT;
+ALTER TABLE workspace ADD COLUMN history_retention_days INTEGER;
+
+CREATE VIRTUAL TABLE message_fts USING fts5(body, tokenize='porter unicode61');
+INSERT INTO message_fts(rowid, body) SELECT rowid, body_md FROM message WHERE body_md <> '';
+CREATE TRIGGER message_fts_ai AFTER INSERT ON message WHEN new.body_md <> '' BEGIN
+  INSERT INTO message_fts(rowid, body) VALUES (new.rowid, new.body_md);
+END;
+CREATE TRIGGER message_fts_au AFTER UPDATE OF body_md ON message BEGIN
+  DELETE FROM message_fts WHERE rowid = old.rowid;
+  INSERT INTO message_fts(rowid, body) SELECT new.rowid, new.body_md WHERE new.body_md <> '';
+END;
+CREATE TRIGGER message_fts_ad AFTER DELETE ON message BEGIN
+  DELETE FROM message_fts WHERE rowid = old.rowid;
+END;
+
+CREATE VIRTUAL TABLE thread_fts USING fts5(title, tokenize='porter unicode61');
+INSERT INTO thread_fts(rowid, title) SELECT rowid, title FROM thread WHERE title <> '';
+CREATE TRIGGER thread_fts_ai AFTER INSERT ON thread WHEN new.title <> '' BEGIN
+  INSERT INTO thread_fts(rowid, title) VALUES (new.rowid, new.title);
+END;
+CREATE TRIGGER thread_fts_au AFTER UPDATE OF title ON thread BEGIN
+  DELETE FROM thread_fts WHERE rowid = old.rowid;
+  INSERT INTO thread_fts(rowid, title) SELECT new.rowid, new.title WHERE new.title <> '';
+END;
+CREATE TRIGGER thread_fts_ad AFTER DELETE ON thread BEGIN
+  DELETE FROM thread_fts WHERE rowid = old.rowid;
+END;
+`;
+
+/**
  * Memory as items (see core/src/memory.ts). One row per line of a bot's notes
  * or the workspace's knowledge, plus items with no text behind them (thread
  * scope here; user scope in its own file, `me/memory.db`, with this same DDL).
@@ -1171,6 +1226,13 @@ export const MIGRATIONS: Migration[] = [
     up: (db) => {
       db.exec(MEMORY_DDL);
       backfillMemory(db);
+    },
+  },
+  {
+    version: 30,
+    name: 'history',
+    up: (db) => {
+      db.exec(V30);
     },
   },
 ];

@@ -1,4 +1,5 @@
 import {
+  HISTORY_RETENTION_CHOICES,
   cleanClientName,
   EMPTY_SHARING,
   ErrorCodes,
@@ -96,6 +97,7 @@ import {
 import { mintTriggerSecret } from './events.js';
 import { tableHandlers } from './rpcTables.js';
 import { memoryHandlers } from './rpcMemory.js';
+import { historyHandlers } from './rpcHistory.js';
 import { systemMemory } from './memory.js';
 import { distilSkill, MAX_SKILL_CHARS } from './skills-distill.js';
 import { rememberSecretForRedaction, type SecretVault } from './vault.js';
@@ -429,6 +431,8 @@ export const handlers: HandlerMap = {
   ...tableHandlers,
   /* Memory as items: see rpcMemory.ts. */
   ...memoryHandlers,
+  /* Past conversations: see rpcHistory.ts. */
+  ...historyHandlers,
 
   'system.auth': (_p, deps) => deps.runtime.auth(),
 
@@ -2059,7 +2063,17 @@ export const handlers: HandlerMap = {
       if (problem) throw new ProtocolError(ErrorCodes.BAD_REQUEST, problem);
     }
     if (patch.billTo !== undefined) patch.billTo = billToOrRefuse(patch.billTo);
+    if (patch.historyRetentionDays !== undefined && !HISTORY_RETENTION_CHOICES.includes(patch.historyRetentionDays)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Keep conversations forever, or for a year, 90 days or 30 days.');
+    }
     const workspace = deps.store.workspace.update(patch);
+    if (patch.historyRetentionDays) {
+      // Now, not at the next hourly sweep: the person just chose it and is looking.
+      for (const id of deps.store.history.clearOlderThan(patch.historyRetentionDays)) {
+        const thread = deps.store.threads.get(id);
+        if (thread) deps.bus.emit('thread.updated', { thread });
+      }
+    }
     if (patch.name !== undefined && deps.workspaces) {
       deps.workspaces.registry.rename(deps.workspaces.activeId, workspace.name);
       deps.bus.emit('workspace.updated', {
@@ -2728,6 +2742,7 @@ async function swapEngine(deps: RpcDeps, resolved: ResolvedProvider): Promise<Pr
         for (const thread of deps.store.threads.withRuntimeSessions()) {
           deps.store.threads.setRuntimeSession(thread.id, null);
         }
+        deps.store.history.clearSessions();
       }
     },
   );

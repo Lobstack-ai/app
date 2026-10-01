@@ -1613,37 +1613,25 @@ export class Orchestrator {
     };
 
     /*
-     * `thread.runtime_session_id` IS THE DM FAST-PATH, AND ONLY THAT.
+     * ONE ENGINE SESSION PER BOT PER CONVERSATION, AND EVERY ONE IS KEPT.
      *
-     * It is one column and a thread can now hold N bots' sessions, so it cannot
-     * mean "this thread's session" any more. Two ways out: give it a table, or
-     * narrow what it means. It is narrowed, deliberately.
+     * `thread_session` (migration 30) holds a session id for each (thread, bot)
+     * pair, so a channel bot that is not the thread's own resumes its engine
+     * session after a restart instead of starting cold. Before it, only
+     * `thread.runtime_session_id` existed -- one column for N bots -- and it
+     * was narrowed to the bot the thread was opened for.
      *
-     * What it means now: the persisted session belongs to `thread.bot_id` --
-     * the bot the thread was opened for -- and to nobody else. In a DM that is
-     * the only participant, so nothing changes and a conversation still resumes
-     * across a daemon restart, which is the case the column exists for. In a
-     * channel, every other bot's session lives in memory for the life of the
-     * process and is rebuilt from scratch after a restart.
+     * The pair is the guard, as it was: resuming another bot's session would
+     * hand this bot that bot's reasoning and tool results under a different
+     * system prompt. A session is only ever looked up under the bot asking.
      *
-     * What that costs, stated plainly: a channel bot that is not the thread's
-     * own loses the ENGINE's memory of the thread on restart. It does not lose
-     * the conversation -- `promptFor` re-sends the recent messages from our own
-     * transcript on every turn, which is the whole reason that exists -- so the
-     * failure is a colder start, not amnesia. A session table would fix the
-     * cold start and is the right change when somebody wants it; it is not
-     * worth a migration today.
-     *
-     * The important half is the guard. `createSession` used to resume
-     * `thread.runtimeSessionId` under WHICHEVER bot was invoked, which in a DM
-     * was harmless (same bot every time) and in a multi-bot thread would hand
-     * one bot the other's engine-side history: its reasoning, its tool results,
-     * its half of the conversation, under a different system prompt. That bug
-     * was reachable before this change and would have been reachable far more
-     * often after it. The pair check is what closes it.
+     * `thread.runtime_session_id` is still written for the thread's own bot.
+     * It is how a 0.10 database's DM sessions reached the new table (the
+     * migration copied them) and what `withRuntimeSessions` reports.
      */
-    const ownsPersistedSession = bot.id === thread.botId;
-    const resumeId = ownsPersistedSession ? thread.runtimeSessionId : null;
+    const ownsThread = bot.id === thread.botId;
+    const resumeId =
+      this.store.history.sessionFor(thread.id, bot.id) ?? (ownsThread ? thread.runtimeSessionId : null);
 
     const session = resumeId
       ? await this.runtime.resumeSession(resumeId, spec).catch(async (err: unknown) => {
@@ -1656,7 +1644,8 @@ export class Orchestrator {
         })
       : await this.runtime.startSession(spec);
 
-    if (ownsPersistedSession && session.sessionId !== thread.runtimeSessionId) {
+    if (session.sessionId !== resumeId) this.store.history.setSession(thread.id, bot.id, session.sessionId);
+    if (ownsThread && session.sessionId !== thread.runtimeSessionId) {
       const updated = this.store.threads.setRuntimeSession(thread.id, session.sessionId);
       this.bus.emit('thread.updated', { thread: updated });
     }

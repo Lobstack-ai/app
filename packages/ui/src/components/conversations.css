@@ -1,0 +1,142 @@
+/* The Conversations popover. See Conversations.tsx. Tokens only. */
+
+.convs {
+  position: relative;
+}
+
+.convs__panel {
+  position: absolute;
+  top: calc(100% + var(--s-1));
+  right: 0;
+  z-index: 40;
+  width: min(380px, calc(100vw - var(--s-8)));
+  max-height: min(520px, 70vh);
+  display: flex;
+  flex-direction: column;
+  padding: var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+  animation: menu-in var(--dur-fast) var(--ease);
+}
+
+.convs__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-1);
+}
+
+.convs__head .btn {
+  justify-content: center;
+}
+
+.convs__list {
+  flex: 1;
+  min-height: 0;
+  margin: var(--s-1) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.convs__empty {
+  padding: var(--s-4) var(--s-2);
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+}
+
+.convs__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  border-radius: var(--r-md);
+}
+
+.convs__row:hover,
+.convs__row:focus-within {
+  background: var(--surface-hover);
+}
+
+.convs__row.is-current {
+  background: var(--surface-active);
+}
+
+.convs__open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--s-2);
+  text-align: left;
+}
+
+.convs__title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: var(--t-ui);
+}
+
+.convs__when {
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+}
+
+.convs__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: var(--s-1);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.convs__row:hover .convs__actions,
+.convs__row:focus-within .convs__actions {
+  opacity: 1;
+}
+
+.convs__icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+}
+
+.convs__icon:hover {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.convs__rename {
+  flex: 1;
+  margin: var(--s-1);
+}
+
+.convs__foot {
+  margin: var(--s-2) var(--s-1) 0;
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+}
+
+@media (hover: none) {
+  .convs__actions {
+    opacity: 1;
+  }
+}
+
+/* The breadcrumb needs the room more than the word does; the icon and the
+   tooltip still say what it is. */
+@media (max-width: 1360px) {
+  .convs .thread-head__chip-name {
+    display: none;
+  }
+}

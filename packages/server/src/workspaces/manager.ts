@@ -401,6 +401,7 @@ export class WorkspaceManager {
       for (const thread of handle.store.threads.withRuntimeSessions()) {
         handle.store.threads.setRuntimeSession(thread.id, null);
       }
+      handle.store.history.clearSessions();
     }
   }
 

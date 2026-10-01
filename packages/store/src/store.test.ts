@@ -793,6 +793,7 @@ describe('patch updates round-trip every field the type admits', () => {
       // Not null: null is the column's default, and would read back the same
       // from an UPDATE that forgot it.
       billTo: 'Acme Corp',
+      historyRetentionDays: 90,
     };
 
     const returned = store.workspace.update(patch);

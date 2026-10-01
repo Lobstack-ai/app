@@ -113,6 +113,12 @@ export interface Toast {
 }
 
 export interface AppState {
+  /**
+   * A message to bring into view once its thread is open: a search result or
+   * a link to an earlier conversation. Cleared by the thread once it has
+   * scrolled there.
+   */
+  focusMessageId: Id | null;
   status: ConnectionStatus;
   ready: boolean;
   /**
@@ -313,6 +319,7 @@ const EMPTY: AppState = {
   paletteOpen: false,
   thread: null,
   threadLoading: false,
+  focusMessageId: null,
   messageIds: [],
   runs: [],
   threadApprovals: [],

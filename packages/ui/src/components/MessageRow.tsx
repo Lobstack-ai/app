@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Artifact, Attachment, Bot, DispatchRefusal, Id, Message } from '@harness/core';
 import { useActions, useAppState, useArtifacts, useAttachments, useFileResolver, useMessage } from '../state/app.js';
-import { firstHeading, parseMarkdown } from '@harness/core';
+import { firstHeading, parseHistoryLink, parseMarkdown } from '@harness/core';
+import type { Actions } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { formatBytes, formatClock } from '../lib/format.js';
 import { renderMarkdown } from '../lib/markdown.js';
@@ -26,8 +27,21 @@ import { useHighlighterVersion } from '../lib/preview/highlight.js';
  * barely-lifted ground with no avatar chrome at all. The timestamp is there
  * when you look for it and invisible when you are not.
  */
+/**
+ * A link a bot wrote to an earlier conversation (`search_history` hands them
+ * out) opens that conversation here, at the message, instead of a browser tab.
+ */
+function openHistoryLink(e: React.MouseEvent, actions: Actions): void {
+  const a = (e.target as HTMLElement).closest('a');
+  const link = a ? parseHistoryLink(a.getAttribute('href') ?? '') : null;
+  if (!link) return;
+  e.preventDefault();
+  void actions.openThreadAt(link.threadId, link.messageId);
+}
+
 export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   const state = useAppState();
+  const actions = useActions();
   const message = useMessage(id);
   const resolveImage = useFileResolver();
   const body = message?.bodyMd ?? '';
@@ -85,7 +99,10 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   const hasAttachments = attachments.length > 0;
 
   return (
-    <article className={`msg ${human ? 'msg--human' : 'msg--bot'}`}>
+    <article
+      className={`msg ${human ? 'msg--human' : 'msg--bot'}${message.decidedAt ? ' is-decision' : ''}`}
+      data-message-id={message.id}
+    >
       <header className="msg__head">
         {human ? null : <BotSigil id={bot?.id} name={bot?.name} size={24} />}
         <span className="msg__author">{human ? 'You' : (bot?.name ?? 'Bot')}</span>
@@ -104,14 +121,35 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
             asked {asked.name}
           </span>
         ) : null}
+        {message.decidedAt ? <span className="chip msg__decision">Decision</span> : null}
         <time className="msg__time" dateTime={message.createdAt}>
           {formatClock(message.createdAt)}
         </time>
+        {message.bodyMd.trim() ? (
+          <button
+            type="button"
+            className="msg__mark"
+            aria-pressed={Boolean(message.decidedAt)}
+            title={
+              message.decidedAt
+                ? 'Unmark as a decision'
+                : 'Mark as a decision: it comes first when anyone, or any bot, searches past conversations'
+            }
+            onClick={() => void actions.ask('message.markDecision', { messageId: message.id, decided: !message.decidedAt })}
+          >
+            {message.decidedAt ? 'Unmark Decision' : 'Mark as Decision'}
+          </button>
+        ) : null}
       </header>
       {hasAttachments ? <AttachmentStrip attachments={attachments} onView={setViewing} /> : null}
       <div className="msg__body">
         {message.bodyMd ? (
-          <div className="prose" ref={prose} dangerouslySetInnerHTML={{ __html: html }} />
+          <div
+            className="prose"
+            ref={prose}
+            onClick={(e) => openHistoryLink(e, actions)}
+            dangerouslySetInnerHTML={{ __html: html }}
+          />
         ) : hasAttachments ? null : (
           <p className="msg__thinking">
             <span className="dots">

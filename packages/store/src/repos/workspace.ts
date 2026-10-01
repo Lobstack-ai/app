@@ -11,7 +11,7 @@ export function makeWorkspaceRepo(db: Database, workspaceId: string): WorkspaceR
   const selectOne = db.prepare('SELECT * FROM workspace WHERE id = ?');
   const update = db.prepare(
     `UPDATE workspace SET name = ?, knowledge_md = ?, memory_budget_chars = ?, logo = ?, bill_to = ?,
-                          updated_at = ?
+                          history_retention_days = ?, updated_at = ?
      WHERE id = ? RETURNING *`,
   );
 
@@ -33,6 +33,8 @@ export function makeWorkspaceRepo(db: Database, workspaceId: string): WorkspaceR
         patch.logo === undefined ? current.logo : patch.logo,
         // Same rule: `null` is "no client" and must reach SQL.
         patch.billTo === undefined ? current.billTo : patch.billTo,
+        // `null` is "keep forever" and must reach SQL too.
+        patch.historyRetentionDays === undefined ? (current.historyRetentionDays ?? null) : patch.historyRetentionDays,
         nowIso(),
         workspaceId,
       ) as WorkspaceRow | undefined;

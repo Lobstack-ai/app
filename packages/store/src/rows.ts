@@ -208,6 +208,8 @@ export interface WorkspaceRow {
   memory_budget_chars: number;
   logo: string | null;
   bill_to: string | null;
+  /** Migration 30. Null keeps conversations forever. */
+  history_retention_days?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -252,6 +254,8 @@ export interface ThreadRow {
   created_at: string;
   last_active_at: string;
   skill_hint_dismissed_at: string | null;
+  /** Migration 30; absent on a row read by an older query. */
+  cleared_at?: string | null;
 }
 
 export interface MessageRow {
@@ -267,6 +271,8 @@ export interface MessageRow {
   parent_id: string | null;
   trigger_depth: number;
   created_at: string;
+  /** Migration 30. Read only; set by `history.markDecision`. */
+  decided_at?: string | null;
 }
 
 export interface AttachmentRow {
@@ -439,6 +445,8 @@ export function toWorkspace(r: WorkspaceRow): Workspace {
         : DEFAULT_MEMORY_BUDGET_CHARS,
     logo: typeof r.logo === 'string' && r.logo ? r.logo : null,
     billTo: nullableStr(r.bill_to) || null,
+    historyRetentionDays:
+      typeof r.history_retention_days === 'number' && r.history_retention_days > 0 ? r.history_retention_days : null,
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
   };
@@ -548,6 +556,7 @@ export function toThread(r: ThreadRow): Thread {
     createdAt: str(r.created_at),
     lastActiveAt: str(r.last_active_at),
     skillHintDismissedAt: nullableStr(r.skill_hint_dismissed_at),
+    clearedAt: nullableStr(r.cleared_at ?? null),
   };
 }
 
@@ -594,6 +603,7 @@ export function toMessage(r: MessageRow): Message {
     parentId: r.parent_id == null ? null : str(r.parent_id),
     triggerDepth: Number(r.trigger_depth ?? 0),
     createdAt: str(r.created_at),
+    decidedAt: nullableStr(r.decided_at ?? null),
   };
 }
 

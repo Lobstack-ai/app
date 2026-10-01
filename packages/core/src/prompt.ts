@@ -79,6 +79,9 @@ How to behave:
   somebody else, hand it over with handoff_to_bot instead.
 - Writing a teammate's name in your reply does not reach them. Only
   ask_teammate does. Say "@Ana" all you like; if you want Ana, call the tool.
+- When someone refers to earlier work ("what we decided", "like last time"),
+  look it up before answering: search_history for past conversations,
+  recall_memory for notes. Link what you found; do not guess.
 ${TOOL_OUTPUT_GUIDANCE}`;
 
 export function composeSystemPrompt(parts: PromptParts): string {

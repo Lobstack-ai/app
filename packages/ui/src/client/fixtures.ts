@@ -2369,6 +2369,42 @@ export class FixtureTransport implements Transport {
         }
         case 'memory.import':
           return { imported: 0, skipped: 0 };
+        case 'history.search': {
+          const q = String(p['query'] ?? '').toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+          const hits = [];
+          for (const m of messages) {
+            const id = m.id;
+            const body = m.bodyMd;
+            const at = q.map((w) => body.toLowerCase().indexOf(w)).find((i) => i >= 0);
+            if (at === undefined) continue;
+            const thread = threads.find((t) => t.id === m.threadId);
+            if (!thread) continue;
+            const start = Math.max(0, at - 40);
+            hits.push({
+              threadId: thread.id, threadTitle: thread.title, channelId: thread.channelId, botId: thread.botId,
+              messageId: id, authorKind: m.authorKind, authorId: m.authorId,
+              snippet: (start > 0 ? '…' : '') + body.slice(start, at + 80), at: m.createdAt, decided: Boolean(m.decidedAt), rank: 0,
+            });
+            if (hits.length >= 8) break;
+          }
+          return { hits };
+        }
+        case 'thread.rename': {
+          const thread = threads.find((t) => t.id === p['threadId'])!;
+          thread.title = String(p['title']);
+          this.#emit('thread.updated', { thread });
+          return thread;
+        }
+        case 'thread.export':
+          return { name: 'conversation.md', mediaType: 'text/markdown', content: '# Conversation' };
+        case 'history.export':
+          return { name: 'conversations.json', json: '{}', count: 0 };
+        case 'message.markDecision': {
+          const m = messages.find((x) => x.id === p['messageId'])!;
+          m.decidedAt = p['decided'] ? new Date().toISOString() : null;
+          this.#emit('message.updated', { message: m });
+          return m;
+        }
         case 'bot.memoryPreview': {
           // The same two core functions the daemon uses, so the demo trims
           // exactly as a real workspace would.

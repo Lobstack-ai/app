@@ -40,6 +40,12 @@ export interface Workspace {
    * its own instead: `Bot.billTo`. See clients.ts.
    */
   billTo: string | null;
+  /**
+   * How long a conversation is kept after its last message, in days, before
+   * its words are cleared (what it cost and the files it made stay). Null or
+   * absent: forever. Everything stays on this computer either way.
+   */
+  historyRetentionDays?: number | null;
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }
@@ -441,6 +447,12 @@ export interface Thread {
    * and a nag. See `shouldSuggestSkill` in core for the rest of the rule.
    */
   skillHintDismissedAt: IsoDate | null;
+  /**
+   * When the workspace's history retention cleared this conversation's words,
+   * or null. The thread stays listed (and its cost and files stay); its
+   * messages read as cleared.
+   */
+  clearedAt?: IsoDate | null;
 }
 
 export type AuthorKind = 'human' | 'bot' | 'system';
@@ -519,6 +531,12 @@ export interface Message {
    */
   triggerDepth: number;
   createdAt: IsoDate;
+  /**
+   * When someone marked this message as a decision, or null. Decisions rank
+   * first when past conversations are searched, so "the thing we decided last
+   * week" finds the decision rather than the discussion around it.
+   */
+  decidedAt?: IsoDate | null;
 }
 
 /* ------------------------------------------------------------------ */

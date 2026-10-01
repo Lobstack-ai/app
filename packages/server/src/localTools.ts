@@ -1,5 +1,5 @@
 import type { Bot, Id, LocalToolSpec, MemoryItem, MemoryKind, Message } from '@harness/core';
-import { rankRecall } from '@harness/core';
+import { historyLink, rankRecall, snippetMarkdown } from '@harness/core';
 import { nowIso } from '@harness/core';
 import type { MemoryRepo, Store } from '@harness/store';
 import type { EventBus } from './bus.js';
@@ -357,6 +357,57 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
       return {
         ok: true,
         found: items.map((i) => ({ id: i.id, scope: i.scope, kind: i.kind, text: i.text, updated: i.updatedAt.slice(0, 10) })),
+      };
+    },
+  });
+
+  tools.push({
+    name: 'search_history',
+    description:
+      'Search past conversations in this workspace -- yours and other bots\' -- for what was said or ' +
+      'decided. Use it when someone refers to earlier work ("what we decided last week", "the pricing we ' +
+      'agreed", "like last time") instead of guessing. Messages marked as decisions come first. Cite what ' +
+      'you use with the link each result gives, so the person can open it.',
+    readOnly: true,
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Words to look for: "pricing decision", "launch date".' },
+        only_mine: { type: 'boolean', description: 'Only conversations you were in. Default false.' },
+        since: { type: 'string', description: 'ISO date: only messages on or after it.' },
+        until: { type: 'string', description: 'ISO date: only messages on or before it.' },
+      },
+      required: ['query'],
+    },
+    handler: async (args) => {
+      const a = (args ?? {}) as { query?: unknown; only_mine?: unknown; since?: unknown; until?: unknown };
+      const query = asString(a.query).trim();
+      if (!query) return { ok: false, error: 'query was empty' };
+      const iso = (v: unknown): string | undefined => {
+        const t = Date.parse(asString(v));
+        return Number.isFinite(t) ? new Date(t).toISOString() : undefined;
+      };
+      const since = iso(a.since);
+      const until = iso(a.until);
+      const hits = ctx.store.history
+        .search(query, {
+          ...(a.only_mine === true ? { botId: ctx.bot.id } : {}),
+          ...(since ? { since } : {}),
+          ...(until ? { until } : {}),
+          limit: 8,
+        })
+        // This conversation is already in front of the bot.
+        .filter((h) => h.threadId !== ctx.threadId);
+      return {
+        ok: true,
+        found: hits.map((h) => ({
+          conversation: h.threadTitle || 'Untitled conversation',
+          date: h.at.slice(0, 10),
+          decision: h.decided,
+          from: h.authorKind === 'human' ? 'the person' : h.authorKind === 'bot' ? (ctx.store.bots.get(h.authorId ?? '')?.name ?? 'a bot') : null,
+          excerpt: snippetMarkdown(h.snippet),
+          link: historyLink(h.threadId, h.messageId),
+        })),
       };
     },
   });

@@ -8,6 +8,8 @@
  */
 
 import type {
+  HistoryHit,
+  HistorySearch,
   MemoryActor,
   MemoryEvent,
   MemoryItem,
@@ -53,7 +55,7 @@ import type {
 export interface WorkspaceRepo {
   get(): Workspace;
   update(
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo'>>,
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays'>>,
   ): Workspace;
 }
 
@@ -587,6 +589,23 @@ export interface ArtifactRepo {
   }): Artifact;
 }
 
+export interface HistoryRepo {
+  /** Messages and conversation titles matching free text. Decisions first. */
+  search(text: string, opts?: HistorySearch): HistoryHit[];
+  /** The engine session a bot holds in a thread, or null. One per (thread, bot). */
+  sessionFor(threadId: Id, botId: Id): string | null;
+  setSession(threadId: Id, botId: Id, sessionId: string | null): void;
+  /** Forget every session id (the engine was replaced). Returns how many. */
+  clearSessions(): number;
+  markDecision(messageId: Id, decided: boolean): Message;
+  /**
+   * Clear the words of every conversation idle longer than `days`: messages,
+   * prompts, tool arguments and results. Costs, runs and files stay. Returns
+   * the cleared thread ids.
+   */
+  clearOlderThan(days: number, now?: Date): Id[];
+}
+
 export interface NewMemoryItem {
   scope: MemoryScope;
   scopeId: string;
@@ -643,6 +662,8 @@ export interface Store {
   readonly tables: TableRepo;
   /** Memory items for this workspace's bots, knowledge and threads. See repos/memory.ts. */
   readonly memory: MemoryRepo;
+  /** Search over past conversations, per-bot sessions, decisions, retention. See repos/history.ts. */
+  readonly history: HistoryRepo;
 
   /**
    * How many rows -- in EITHER table -- still point at this blob.

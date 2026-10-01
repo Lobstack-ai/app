@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MemoryList } from './MemoryList.js';
 import {
+  HISTORY_RETENTION_CHOICES,
   MAX_MEMORY_BUDGET_CHARS,
   MIN_MEMORY_BUDGET_CHARS,
   formatUsd,
@@ -34,6 +35,8 @@ import {
 import { useSlidingIndicator } from '../lib/indicator.js';
 import { SharingTab } from './Sharing.js';
 import { PhoneTab } from './PhoneApprovals.js';
+import { Select, type SelectOption } from '../components/Select.js';
+import { saveBytesAs } from '../lib/attachmentUrl.js';
 import './views.css';
 
 const THEMES: Array<{ value: ThemeChoice; label: string }> = [
@@ -702,7 +705,12 @@ export function Settings(): JSX.Element {
               <h2 className="settings__title">{current.label}</h2>
               <p className="settings__blurb">{current.blurb}</p>
             </header>
-            {tab === 'general' ? <GeneralTab /> : null}
+            {tab === 'general' ? (
+              <>
+                <GeneralTab />
+                <HistorySection />
+              </>
+            ) : null}
             {tab === 'engine' ? <EngineTab /> : null}
             {tab === 'memory' ? <MemoryTab /> : null}
             {tab === 'runs' ? (
@@ -1026,6 +1034,54 @@ function MemoryTab(): JSX.Element {
         </p>
       </section>
     </>
+  );
+}
+
+const RETENTION_OPTIONS: SelectOption<string>[] = HISTORY_RETENTION_CHOICES.map((d) => ({
+  value: d === null ? 'forever' : String(d),
+  label: d === null ? 'Forever' : d === 365 ? 'For a year' : `For ${d} days`,
+}));
+
+/**
+ * How long conversations are kept, and a way to take them all with you.
+ *
+ * Everything is on this computer whatever this says. What it changes is when
+ * the words of an idle conversation are cleared; what it cost and the files it
+ * made are kept, because Spend and Library are not conversations.
+ */
+function HistorySection(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const days = state.workspace?.historyRetentionDays ?? null;
+  return (
+    <section className="sect">
+      <h3 className="sect__title">Conversations</h3>
+      <label className="stack">
+        <span className="label">Keep conversations</span>
+        <Select
+          value={days === null ? 'forever' : String(days)}
+          options={RETENTION_OPTIONS}
+          ariaLabel="Keep conversations"
+          className="field--short"
+          onChange={(v) => void actions.updateWorkspace({ historyRetentionDays: v === 'forever' ? null : Number(v) })}
+        />
+      </label>
+      <p className="hint">
+        Kept on this computer either way. After this long without a message, a conversation’s words are cleared;
+        what it cost and any files it made stay in Spend and Library.
+      </p>
+      <button
+        type="button"
+        className="btn btn--sm"
+        onClick={() =>
+          void actions.ask('history.export', {}).then((got) =>
+            got ? saveBytesAs(got.name, new TextEncoder().encode(got.json), 'application/json') : undefined,
+          )
+        }
+      >
+        Export All Conversations
+      </button>
+    </section>
   );
 }
 

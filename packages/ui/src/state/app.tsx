@@ -788,6 +788,12 @@ export class Actions {
     }
   }
 
+  /** Open a conversation and bring one message into view (search results, history links). */
+  async openThreadAt(threadId: Id, messageId: Id | null = null): Promise<void> {
+    await this.openThread(threadId);
+    if (messageId) this.store.set({ focusMessageId: messageId });
+  }
+
   /** Open a bot's DM: its most recent thread, or a fresh one. */
   async openBot(botId: Id): Promise<void> {
     const state = this.store.getSnapshot();
@@ -1716,7 +1722,7 @@ export class Actions {
   }
 
   async updateWorkspace(
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo'>>,
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays'>>,
   ): Promise<boolean> {
     try {
       const workspace = await this.transport.request('workspace.update', { patch });

@@ -54,6 +54,7 @@ import type { LedgerFilter, LedgerSummary } from './ledger.js';
 import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } from './tables.js';
 import type { HomeOverview, LibraryEntry } from './library.js';
 import type { MemoryEvent, MemoryItem, MemoryKind, MemoryScope } from './memory.js';
+import type { HistoryHit } from './history.js';
 import type { PullRequestResult, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
@@ -778,7 +779,7 @@ export interface MethodParams {
    */
   'bot.memoryPreview': { botId: Id };
   'workspace.update': {
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo'>>;
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays'>>;
   };
 
   /** Every workspace on this install, with what each one is waiting on. */
@@ -914,6 +915,16 @@ export interface MethodParams {
   'memory.export': Record<string, never>;
   /** A file `memory.export` wrote. Items already present (same scope and text) are skipped. */
   'memory.import': { json: string };
+
+  /** Past conversations, searched on this computer. Decisions first. */
+  'history.search': { query: string; botId?: Id; channelId?: Id; since?: IsoDate; until?: IsoDate; limit?: number };
+  /** Every conversation (or one bot's), as JSON, for the person to save. */
+  'history.export': { botId?: Id };
+  'thread.rename': { threadId: Id; title: string };
+  /** One conversation as Markdown (default) or JSON, for the person to save. */
+  'thread.export': { threadId: Id; format?: 'markdown' | 'json' };
+  /** Mark a message as a decision, or unmark it. Decisions rank first in search. */
+  'message.markDecision': { messageId: Id; decided: boolean };
 
   'provider.get': Record<string, never>;
   /**
@@ -1212,6 +1223,11 @@ export interface MethodResults {
   'memory.events': { item: MemoryItem; events: MemoryEvent[] };
   'memory.export': { json: string; markdown: string; count: number };
   'memory.import': { imported: number; skipped: number };
+  'history.search': { hits: HistoryHit[] };
+  'history.export': { name: string; json: string; count: number };
+  'thread.rename': Thread;
+  'thread.export': { name: string; mediaType: string; content: string };
+  'message.markDecision': Message;
 
   /** `canSend` is false for a build with no report address: Copy still works. */
   'report.prepare': { base: ReportBase; canSend: boolean };

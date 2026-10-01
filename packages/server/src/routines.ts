@@ -1,6 +1,7 @@
 import { MISSED_COUNT_CAP, ProtocolError, ErrorCodes, type Id, type Routine, type RoutineMiss } from '@harness/core';
 import type { Store } from '@harness/store';
 import parser from 'cron-parser';
+import { log } from './logger.js';
 import type { EventBus } from './bus.js';
 import type { Orchestrator } from './orchestrator.js';
 import { describeGrantedWork, grantedToolNames } from './threadWork.js';
@@ -404,10 +405,35 @@ export class Scheduler {
     }
   }
 
+  /** When the history setting last cleared old conversations. See `sweepHistory`. */
+  private lastHistorySweep = 0;
+
+  /**
+   * Clear the words of conversations older than the workspace's history
+   * setting, at most once an hour. Here because the scheduler is the one thing
+   * that already wakes up on its own in every open workspace.
+   */
+  sweepHistory(now: Date): void {
+    if (now.getTime() - this.lastHistorySweep < 3_600_000) return;
+    this.lastHistorySweep = now.getTime();
+    const days = this.store.workspace.get().historyRetentionDays;
+    if (!days) return;
+    const cleared = this.store.history.clearOlderThan(days, now);
+    for (const id of cleared) {
+      const thread = this.store.threads.get(id);
+      if (thread) this.bus.emit('thread.updated', { thread });
+    }
+  }
+
   private async tickNow(now: Date): Promise<Id[]> {
     // The heartbeat "detect missed" measures from. Written every tick so a
     // crash, not only a clean quit, leaves an accurate "last alive".
     this.store.routineMisses.markChecked(now.toISOString());
+    try {
+      this.sweepHistory(now);
+    } catch (err) {
+      log().warn('scheduler', 'history sweep failed; will try again', { err });
+    }
 
     /* Found far too late: the computer slept through it. Recorded, not run. */
     const late = new Set(
