@@ -115,6 +115,17 @@ export function attachmentBytes(sha256: string): Promise<Uint8Array> {
   return p;
 }
 
+/**
+ * Bytes this window already has, for a file it just wrote (a version saved in
+ * the canvas): content-addressed, so putting them in the cache cannot be
+ * wrong, and the canvas opens the new version without a round trip.
+ */
+export function primeAttachmentBytes(sha256: string, bytes: Uint8Array): void {
+  BYTES.set(sha256, Promise.resolve(bytes));
+  SIZES.set(sha256, bytes.byteLength);
+  trim();
+}
+
 function trim(): void {
   let total = [...SIZES.values()].reduce((a, b) => a + b, 0);
   for (const key of BYTES.keys()) {

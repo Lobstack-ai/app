@@ -4,7 +4,8 @@ import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { formatBytes, formatRelative } from '../lib/format.js';
-import { ArtifactViewer, type ViewerTarget } from '../components/ArtifactViewer.js';
+import { artifactTarget, type ViewerTarget } from '../components/ArtifactViewer.js';
+import { openInCanvas } from '../components/Canvas.js';
 import { BotSigil } from '../components/Sigil.js';
 import { Select } from '../components/Select.js';
 import { Page, Search } from '../components/Icon.js';
@@ -31,23 +32,13 @@ type Kind = NonNullable<MethodParams['artifact.list']['kind']>;
 
 const KINDS: Array<[Kind, string]> = [
   ['documents', 'Documents'],
+  ['apps', 'Apps'],
   ['files', 'Other files'],
   ['all', 'Everything'],
 ];
 
-function toTarget(a: Artifact): ViewerTarget {
-  return {
-    sha256: a.sha256,
-    name: a.name,
-    mediaType: a.mediaType,
-    bytes: a.bytes,
-    title: a.title,
-    createdAt: a.createdAt,
-  };
-}
-
 export function entryTarget(e: LibraryEntry): ViewerTarget {
-  return { ...toTarget(e.artifact), versions: e.versions.map(toTarget) };
+  return { ...artifactTarget(e.artifact), versions: e.versions.map(artifactTarget) };
 }
 
 /** What kind of file, in a word, for the icon's caption. */
@@ -110,7 +101,7 @@ export function LibraryRows({
                     type="button"
                     className="lib__export"
                     title={`Open ${x.name}`}
-                    onClick={() => onOpenFile?.(toTarget(x))}
+                    onClick={() => onOpenFile?.(artifactTarget(x))}
                   >
                     {typeWord(x)}
                   </button>
@@ -152,7 +143,10 @@ export function Library(): JSX.Element {
   const [query, setQuery] = useState('');
   const [botId, setBotId] = useState('');
   const [entries, setEntries] = useState<LibraryEntry[] | null>(null);
-  const [viewing, setViewing] = useState<ViewerTarget | null>(null);
+  const [threadId, setThreadId] = useState('');
+  /* Conversations seen in any listing so far, for the filter: the list of
+     them is what Library already knows, not a second fetch. */
+  const seen = useRef(new Map<string, string>());
   const seq = useRef(0);
 
   useEffect(() => {
@@ -161,19 +155,28 @@ export function Library(): JSX.Element {
     const t = setTimeout(
       () => {
         void actions
-          .library({ kind, limit: 300, ...(query.trim() ? { query: query.trim() } : {}), ...(botId ? { botId } : {}) })
+          .library({
+            kind,
+            limit: 300,
+            ...(query.trim() ? { query: query.trim() } : {}),
+            ...(botId ? { botId } : {}),
+            ...(threadId ? { threadId } : {}),
+          })
           .then((list) => {
-            if (list && mine === seq.current) setEntries(list);
+            if (!list || mine !== seq.current) return;
+            for (const e of list) seen.current.set(e.threadId, e.threadTitle || 'Untitled conversation');
+            setEntries(list);
           });
       },
       query ? 220 : 0,
     );
     return () => clearTimeout(t);
     // Presence moves when a run ends, which is when a new file can exist.
-  }, [actions, kind, query, botId, state.presence, state.workspace?.id]);
+  }, [actions, kind, query, botId, threadId, state.presence, state.workspace?.id]);
 
   const bots = useMemo(() => state.bots.filter((b) => !b.archived), [state.bots]);
-  const filtered = query.trim() !== '' || botId !== '';
+  const filtered = query.trim() !== '' || botId !== '' || threadId !== '';
+  const conversations = [...seen.current.entries()].sort((a, b) => a[1].localeCompare(b[1]));
 
   return (
     <div className="page">
@@ -219,6 +222,15 @@ export function Library(): JSX.Element {
             onChange={setBotId}
             options={[{ value: '', label: 'All bots' }, ...bots.map((b) => ({ value: b.id, label: b.name }))]}
           />
+          {conversations.length > 1 || threadId ? (
+            <Select
+              className="lib-tools__bot"
+              ariaLabel="Conversation"
+              value={threadId}
+              onChange={setThreadId}
+              options={[{ value: '', label: 'All conversations' }, ...conversations.map(([value, label]) => ({ value, label }))]}
+            />
+          ) : null}
         </div>
 
         {entries === null ? (
@@ -230,16 +242,18 @@ export function Library(): JSX.Element {
             <EmptyState
               tight
               glyph={<Page />}
-              title={kind === 'files' ? 'No other files yet.' : 'No documents yet.'}
-              note="Ask any bot for something “as a document” — a brief, a report, meeting notes — and it lands here as a page you can export to Word or PDF. Routines that write a report on a schedule keep every version."
+              title={kind === 'files' ? 'No other files yet.' : kind === 'apps' ? 'No apps yet.' : 'No documents yet.'}
+              note={
+                kind === 'apps'
+                  ? 'Ask a bot to build a small tool — a calculator, a checklist, a chart with controls — and it opens beside the conversation, running sandboxed with no network.'
+                  : 'Ask any bot for something “as a document” — a brief, a report, meeting notes — and it lands here as a page you can export to Word or PDF. Routines that write a report on a schedule keep every version.'
+              }
             />
           )
         ) : (
-          <LibraryRows entries={entries} onOpen={(e) => setViewing(entryTarget(e))} onOpenFile={setViewing} />
+          <LibraryRows entries={entries} onOpen={(e) => openInCanvas(entryTarget(e))} onOpenFile={openInCanvas} />
         )}
       </div>
-
-      {viewing ? <ArtifactViewer target={viewing} onClose={() => setViewing(null)} /> : null}
     </div>
   );
 }

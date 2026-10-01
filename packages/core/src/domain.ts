@@ -1172,7 +1172,11 @@ export interface TriggerEvent {
 /* Artifacts                                                           */
 /* ------------------------------------------------------------------ */
 
-export type ArtifactKind = 'file' | 'link' | 'diff' | 'table';
+/**
+ * `app` is a small interactive page a bot built (post_app): HTML, CSS and JS
+ * that run sandboxed in the canvas, talking to it only by postMessage.
+ */
+export type ArtifactKind = 'file' | 'link' | 'diff' | 'table' | 'app';
 
 export interface Artifact {
   id: Id;
@@ -1199,6 +1203,17 @@ export interface Artifact {
   sha256: string;
   metaJson: string;
   createdAt: IsoDate;
+  /**
+   * The version series this belongs to: the id of its first version. Every
+   * new version of a document -- a bot posting the same name again, a person
+   * editing it, a revision asked for on a selection -- joins its series.
+   * Migration 33; absent on the wire from an older daemon.
+   */
+  seriesId?: Id | null;
+  /** 1 for the first version of its series. */
+  version?: number;
+  /** Who wrote this version. */
+  author?: 'bot' | 'person';
 }
 
 /* ------------------------------------------------------------------ */

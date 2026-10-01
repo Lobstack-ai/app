@@ -584,11 +584,15 @@ export interface ArtifactRepo {
    * matches name or title, case-insensitively.
    */
   listAll(opts: {
-    kind?: 'documents' | 'files' | 'all';
+    kind?: 'documents' | 'files' | 'apps' | 'all';
     query?: string;
     botId?: Id;
+    threadId?: Id;
     limit: number;
   }): Array<{ artifact: Artifact; botId: Id; threadId: Id }>;
+  get(id: Id): Artifact | undefined;
+  /** Every version in this artifact's series, newest first. */
+  versions(id: Id): Artifact[];
   create(input: {
     runId: Id;
     messageId?: Id | null;
@@ -600,6 +604,9 @@ export interface ArtifactRepo {
     bytes?: number;
     sha256?: string;
     meta?: Record<string, unknown>;
+    /** Join this series explicitly (a person's edit, a requested revision). */
+    seriesId?: Id | null;
+    author?: 'bot' | 'person';
   }): Artifact;
 }
 

@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import type { LocalToolSpec, Repo } from '@harness/core';
-import { unifiedDiff } from './lineDiff.js';
+import { unifiedDiff } from '@harness/core';
 
 /**
  * Changing a file, with the change on the card before it is made.

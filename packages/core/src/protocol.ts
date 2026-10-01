@@ -52,7 +52,7 @@ import type { AuthStatus, ModelDescriptor } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
 import type { LedgerFilter, LedgerSummary } from './ledger.js';
 import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } from './tables.js';
-import type { HomeOverview, LibraryEntry } from './library.js';
+import type { ArtifactDetail, HomeOverview, LibraryEntry } from './library.js';
 import type { MemoryEvent, MemoryItem, MemoryKind, MemoryScope } from './memory.js';
 import type { HistoryHit } from './history.js';
 import type { Effort } from './effort.js';
@@ -575,7 +575,22 @@ export interface MethodParams {
    * rewritten weekly is one entry with versions. `limit` caps rows fetched
    * before grouping.
    */
-  'artifact.list': { kind?: 'documents' | 'files' | 'all'; query?: string; botId?: Id; limit?: number };
+  'artifact.list': { kind?: 'documents' | 'files' | 'apps' | 'all'; query?: string; botId?: Id; threadId?: Id; limit?: number };
+  /** One artifact with every version in its series, newest first (E5, the canvas). */
+  'artifact.get': { artifactId: Id };
+  /**
+   * A person's edit, saved as the next version of the series. Text formats
+   * only: the canvas edits what it can show as text.
+   */
+  'artifact.saveVersion': { artifactId: Id; text: string };
+  /**
+   * "Ask for a Change": the instruction, with the selected passage, goes to
+   * the bot that made it, in the conversation it came from; its revision is
+   * the next version.
+   */
+  'artifact.requestChange': { artifactId: Id; instruction: string; selection?: string };
+  /** A unified diff between two versions of the same series. */
+  'artifact.compare': { fromId: Id; toId: Id };
   /** Re-run the clone or fetch. The way out of `error` without deleting anything. */
   'repo.refresh': { repoId: Id };
   'repo.remove': { repoId: Id };
@@ -1095,6 +1110,10 @@ export interface MethodResults {
   'document.docx': { name: string; base64: string };
   'home.overview': HomeOverview;
   'artifact.list': LibraryEntry[];
+  'artifact.get': ArtifactDetail;
+  'artifact.saveVersion': Artifact;
+  'artifact.requestChange': { messageId: Id; runId: Id; botId: Id };
+  'artifact.compare': { diff: string; from: Artifact; to: Artifact; identical: boolean };
   'repo.probe': {
     reachable: boolean;
     needsAuth: boolean;

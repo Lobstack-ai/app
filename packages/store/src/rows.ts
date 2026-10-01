@@ -195,7 +195,7 @@ void _everyApprovalKind;
 const CONNECTOR_TRANSPORTS = ['stdio', 'http'] as const;
 const CONNECTOR_STATUSES = ['unconfigured', 'ready', 'error'] as const;
 const CONNECTOR_CHECK_OUTCOMES = ['reachable', 'auth_failed', 'unreachable', 'misconfigured'] as const;
-const ARTIFACT_KINDS = ['file', 'link', 'diff', 'table'] as const;
+const ARTIFACT_KINDS = ['file', 'link', 'diff', 'table', 'app'] as const;
 
 /* ------------------------------------------------------------------ */
 /* Row shapes                                                          */
@@ -436,6 +436,10 @@ export interface ArtifactRow {
   sha256: string;
   meta_json: string;
   created_at: string;
+  /** Migration 33. */
+  series_id?: string | null;
+  version?: number | null;
+  author?: string | null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1089,6 +1093,9 @@ export function toArtifact(r: ArtifactRow): Artifact {
     sha256: str(r.sha256),
     metaJson: str(r.meta_json, '{}'),
     createdAt: str(r.created_at),
+    seriesId: r.series_id ? str(r.series_id) : null,
+    version: Number(r.version) > 0 ? Number(r.version) : 1,
+    author: r.author === 'person' ? 'person' : 'bot',
   };
 }
 
@@ -1106,6 +1113,9 @@ export function fromArtifact(a: Artifact): ArtifactRow {
     sha256: a.sha256,
     meta_json: a.metaJson,
     created_at: a.createdAt,
+    series_id: a.seriesId ?? a.id,
+    version: a.version ?? 1,
+    author: a.author ?? 'bot',
   };
 }
 

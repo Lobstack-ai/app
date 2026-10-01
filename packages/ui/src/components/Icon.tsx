@@ -294,6 +294,36 @@ export const ArrowOut = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/** Full screen: four corners pulled out. */
+export const Expand = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M2.8 6V2.8H6M10 2.8h3.2V6M13.2 10v3.2H10M6 13.2H2.8V10" />
+  </Svg>
+);
+
+/** Copy: one sheet over another. */
+export const CopyIcon = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="5.4" y="5.4" width="7.8" height="7.8" rx="1.2" />
+    <path d="M10.6 5.4V3.6a.8.8 0 0 0-.8-.8H3.6a.8.8 0 0 0-.8.8v6.2a.8.8 0 0 0 .8.8h1.8" />
+  </Svg>
+);
+
+/** Save a copy: an arrow down onto a line. */
+export const Download = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M8 2.6v7.6M4.8 7 8 10.2 11.2 7M3 13.2h10" />
+  </Svg>
+);
+
+/** Two versions side by side. */
+export const Compare = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="2.6" y="2.6" width="4.6" height="10.8" rx="1" />
+    <rect x="8.8" y="2.6" width="4.6" height="10.8" rx="1" />
+  </Svg>
+);
+
 /** Skills. A page with lines on it: a skill is a file, and the icon says so. */
 export const Page = (p: Props): JSX.Element => (
   <Svg {...p}>

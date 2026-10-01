@@ -4,6 +4,7 @@ import { botById, channelById, totalPending, type AppState } from './state/store
 import { Rail } from './components/Rail.js';
 import { ThreadView } from './components/Thread.js';
 import { Drawer } from './components/Drawer.js';
+import { CanvasHost } from './components/Canvas.js';
 import { Toasts } from './components/Toasts.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { MissedRoutines } from './components/MissedRoutines.js';
@@ -456,6 +457,7 @@ export function App(): JSX.Element {
         <CommandPalette />
         <ShortcutsSheet />
       </main>
+      <CanvasHost />
     </div>
     </div>
   );

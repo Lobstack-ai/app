@@ -1,0 +1,384 @@
+/*
+ * The canvas: a file beside the conversation (Canvas.tsx).
+ *
+ * Wide: a pane in the shell's row, after the centre, its width set inline
+ * from what the person dragged it to. Narrower than 1100px: a sheet over the
+ * conversation with the drawer's scrim, positioned in `.app` so it stays
+ * under the menu bar. A phone: the whole screen. The body
+ * inside is the viewer's own (`.artv__body`), so a file looks the same here
+ * as full screen.
+ */
+
+.canvas {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-width: 0;
+  height: 100%;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  outline: none;
+  animation: canvas-in var(--dur) var(--ease);
+}
+
+@keyframes canvas-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+.canvas--sheet {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(640px, 92vw);
+  height: auto;
+  border-left: 0;
+  box-shadow: var(--shadow-pop);
+  z-index: 41;
+}
+
+.canvas__scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--overlay);
+  z-index: 40;
+  animation: fade var(--dur) var(--ease);
+}
+
+@media (max-width: 760px) {
+  .canvas--sheet {
+    width: 100%;
+  }
+}
+
+/* The edge to drag: wide and invisible, with a hairline on hover and focus. */
+.canvas__grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 2;
+  touch-action: none;
+}
+
+.canvas__grip::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.canvas__grip:hover::after,
+.canvas__grip:focus-visible::after {
+  background: var(--accent-line);
+}
+
+.canvas__grip:focus-visible {
+  outline: none;
+}
+
+.canvas__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  flex: none;
+  min-height: var(--header-h);
+  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4);
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.canvas__glyph {
+  display: flex;
+  flex: none;
+  color: var(--text-faint);
+}
+
+.canvas__id {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.canvas__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.canvas__meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.canvas__from {
+  font-size: inherit;
+}
+
+.canvas__versions {
+  flex: none;
+  width: auto;
+  min-width: 8.5rem;
+}
+
+.canvas__tools {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.canvas__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.canvas__icon:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.canvas__icon:disabled {
+  opacity: 0.5;
+}
+
+/* The three bodies -- the file, the editor, the diff -- each fill what is left. */
+.canvas__view,
+.canvas__edit,
+.canvas__compare {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.canvas__view > .artv__body {
+  flex: 1;
+}
+
+/* A document in a 40% pane: the page keeps its margins, just less of them. */
+.canvas .doc.prose {
+  padding: var(--s-8) clamp(var(--s-5), 4vw, var(--s-10));
+}
+
+.canvas__edit {
+  background: var(--surface-sunken);
+}
+
+.canvas__editor {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: var(--s-5);
+  border: 0;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  line-height: 1.7;
+  tab-size: 2;
+}
+
+.canvas__editor:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent-line);
+}
+
+.canvas__compare {
+  overflow: auto;
+  padding: var(--s-4);
+  background: var(--surface-sunken);
+}
+
+/* Prose wraps: a changed sentence is read, not scrolled sideways to. */
+.canvas__compare .diff__line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Ask for a Change: the passage, then the request, over the footer. */
+.canvas__ask {
+  display: grid;
+  gap: var(--s-2);
+  flex: none;
+  padding: var(--s-3) var(--s-4) 0;
+  border-top: 1px solid var(--border-quiet);
+  animation: canvas-ask var(--dur) var(--ease);
+}
+
+@keyframes canvas-ask {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.canvas__quote {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: var(--s-2) var(--s-8) var(--s-2) var(--s-3);
+  border-left: 2px solid var(--accent-line);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  background: var(--accent-wash);
+}
+
+.canvas__quote-label {
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: var(--text-faint);
+}
+
+.canvas__quote blockquote {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  color: var(--text-muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.canvas__unquote {
+  position: absolute;
+  top: var(--s-2);
+  right: var(--s-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+}
+
+.canvas__unquote:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.canvas__whole {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.canvas__instruction {
+  resize: vertical;
+}
+
+.canvas__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  padding: var(--s-3) var(--s-4);
+  border-top: 1px solid var(--border-quiet);
+}
+
+.canvas__ask + .canvas__foot {
+  border-top: 0;
+}
+
+.canvas__mode {
+  flex: none;
+}
+
+.canvas__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+/* Present: the deck alone, one slide a screen. */
+.artv__body--pptx:fullscreen {
+  padding: 0;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  background: var(--bg);
+}
+
+.artv__body--pptx:fullscreen .deck {
+  max-width: none;
+  gap: 0;
+}
+
+.artv__body--pptx:fullscreen .deck__item {
+  display: grid;
+  place-items: center;
+  height: 100vh;
+  scroll-snap-align: start;
+}
+
+.artv__body--pptx:fullscreen .deck__slide {
+  width: min(100vw, calc(100vh * 16 / 9));
+}
+
+.artv__body--pptx:fullscreen .deck__num {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas,
+  .canvas__ask,
+  .canvas__scrim {
+    animation: none;
+  }
+}
+
+/*
+ * Beside a pane, the centre is a middle-width window whatever the screen is,
+ * so the top bar makes the trade it makes at 1280px: the save chips give up
+ * their words, and the palette key its label.
+ */
+.app:has(> .canvas:not(.canvas--sheet)) .topbar .thread-head__chip--save .thread-head__chip-name,
+.app:has(> .canvas:not(.canvas--sheet)) .topbar__search .kbd,
+.app:has(> .canvas:not(.canvas--sheet)) .topbar .crumbs__item:not(.is-kept),
+.app:has(> .canvas:not(.canvas--sheet)) .topbar .crumbs__item.is-kept .crumbs__sep {
+  display: none;
+}
+
+/* A phone: the name gets the first row; versions and tools the second. */
+@media (max-width: 760px) {
+  .canvas__head {
+    flex-wrap: wrap;
+    row-gap: var(--s-2);
+  }
+
+  .canvas__id {
+    flex: 1 1 calc(100% - 32px);
+  }
+
+  .canvas__versions {
+    margin-right: auto;
+  }
+}

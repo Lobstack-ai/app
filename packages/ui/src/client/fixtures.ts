@@ -57,7 +57,10 @@ import {
   type MemoryEvent,
   type MemoryItem,
   type Job,
+  unifiedDiff,
+  type ArtifactDetail,
 } from '@harness/core';
+import { attachmentBytes, primeAttachmentBytes } from '../lib/attachmentUrl.js';
 import {
   DEFAULT_SHELL_NETWORK_ALLOW,
   MODEL_CATALOG,
@@ -2530,6 +2533,35 @@ export class FixtureTransport implements Transport {
           return { url: 'https://github.com/northwind/api-gateway/pull/412', number: 412, created: true, manual: false };
         case 'artifact.list':
           return libraryList(p as MethodParams['artifact.list']);
+        case 'artifact.get':
+          return fixtureArtifactDetail(String(p['artifactId']));
+        case 'artifact.saveVersion':
+          return (async () => {
+            const base = fixtureArtifactDetail(String(p['artifactId'])).artifact;
+            const bytes = new TextEncoder().encode(String(p['text'] ?? ''));
+            const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+            const sha256 = [...digest].map((b) => b.toString(16).padStart(2, '0')).join('');
+            primeAttachmentBytes(sha256, bytes);
+            const series = base.seriesId ?? base.id;
+            const top = Math.max(...allFixtureArtifacts().filter((a) => (a.seriesId ?? a.id) === series).map((a) => a.version ?? 1));
+            const next: Artifact = { ...base, id: `art_edit_${Date.now()}`, messageId: null, sha256, bytes: bytes.byteLength, createdAt: new Date().toISOString(), seriesId: series, version: top + 1, author: 'person' };
+            canvasEdits.push(next);
+            this.#emit('artifact.created', { artifact: next });
+            return next;
+          })();
+        case 'artifact.requestChange': {
+          const d = fixtureArtifactDetail(String(p['artifactId']));
+          return { messageId: 'msg_fixture_change', runId: 'run_fixture_change', botId: d.botId };
+        }
+        case 'artifact.compare': {
+          const from = fixtureArtifactDetail(String(p['fromId'])).artifact;
+          const to = fixtureArtifactDetail(String(p['toId'])).artifact;
+          const text = async (a: Artifact): Promise<string> => new TextDecoder().decode(await attachmentBytes(a.sha256));
+          return Promise.all([text(from), text(to)]).then(([before, after]) => {
+            const diff = unifiedDiff({ path: to.name, before, after });
+            return { diff, from, to, identical: diff === '' };
+          });
+        }
         case 'provider.get':
           return providerView();
         case 'provider.set':
@@ -3902,6 +3934,61 @@ const BOARD_PACK_ARTIFACTS: Artifact[] = [
 ];
 
 messages.push(...BOARD_PACK_MESSAGES);
+/*
+ * The canvas (E5): a board letter in two versions -- the bot's, then the
+ * person's edit -- and an app, so the version picker, Compare and an app
+ * running sandboxed are all on screen in a demo. Real files, in
+ * `public/attachments/<sha256>`.
+ */
+const LETTER_V1: Artifact = {
+  id: 'art_bp_letter',
+  runId: 'run_board_pack',
+  messageId: 'msg_bp_3',
+  kind: 'file',
+  title: 'Q3 letter to the board',
+  uri: '',
+  name: 'q3-board-letter.md',
+  mediaType: 'text/markdown',
+  bytes: 764,
+  sha256: '6ef8ada64d76b33692c2d65f0b091174fcad298ffbf6a8423adedd443a862afe',
+  metaJson: '{}',
+  createdAt: iso(4 * HOUR + 2 * MIN),
+  seriesId: 'art_bp_letter',
+  version: 1,
+  author: 'bot',
+};
+const LETTER_V2: Artifact = {
+  ...LETTER_V1,
+  id: 'art_bp_letter_2',
+  messageId: null,
+  bytes: 900,
+  sha256: 'aa38bf3d1ef7208e7f5d00973aa653855c6cccc49aa362b63f208909eff42769',
+  createdAt: iso(3 * HOUR),
+  version: 2,
+  author: 'person',
+};
+const RUNWAY_APP: Artifact = {
+  id: 'art_bp_app',
+  runId: 'run_board_pack',
+  messageId: 'msg_bp_5',
+  kind: 'app',
+  title: 'Runway calculator',
+  uri: '',
+  name: 'runway-calculator.html',
+  mediaType: 'text/html',
+  bytes: 2_843,
+  sha256: '2269c57f435b149633d2d3f4a9ecf16587b93f934ae559ebc6d7a1a03d628bce',
+  metaJson: '{}',
+  createdAt: iso(4 * HOUR),
+  seriesId: 'art_bp_app',
+  version: 1,
+  author: 'bot',
+};
+BOARD_PACK_ARTIFACTS.unshift(LETTER_V1);
+BOARD_PACK_ARTIFACTS.push(RUNWAY_APP);
+/** Versions saved in this window: a person's edits in the canvas. */
+const canvasEdits: Artifact[] = [LETTER_V2];
+
 DEMO_ARTIFACTS.push(...BOARD_PACK_ARTIFACTS);
 
 const DEMO_ATTACHMENTS: Attachment[] = [
@@ -3973,6 +4060,7 @@ const LIBRARY_ARTIFACTS: Array<{ artifact: Artifact; botId: string; threadId: st
     threadId: 'th_fastify',
   },
   { artifact: DEMO_ARTIFACTS[0]!, botId: 'bot_repo', threadId: 'th_fastify' },
+  ...[LETTER_V1, LETTER_V2, RUNWAY_APP].map((artifact) => ({ artifact, botId: 'bot_ledger', threadId: 'th_board_pack' })),
   {
     artifact: {
       id: 'art_payout',
@@ -4017,16 +4105,42 @@ function isDocument(a: Artifact): boolean {
 
 function libraryList(p: MethodParams['artifact.list']): LibraryEntry[] {
   const q = (p.query ?? '').trim().toLowerCase();
-  const rows = LIBRARY_ARTIFACTS.filter(({ artifact: a, botId }) => {
+  const rows = LIBRARY_ARTIFACTS.filter((r) => {
+    const { artifact: a, botId } = r;
     if (p.kind === 'documents' && !isDocument(a)) return false;
-    if (p.kind === 'files' && isDocument(a)) return false;
+    if (p.kind === 'files' && (isDocument(a) || a.kind === 'app')) return false;
+    if (p.kind === 'apps' && a.kind !== 'app') return false;
     if (p.botId && botId !== p.botId) return false;
+    if (p.threadId && r.threadId !== p.threadId) return false;
     if (q && !a.name.toLowerCase().includes(q) && !a.title.toLowerCase().includes(q)) return false;
     return true;
   })
     .sort((x, y) => Date.parse(y.artifact.createdAt) - Date.parse(x.artifact.createdAt))
     .map((r) => ({ ...r, threadTitle: threads.find((t) => t.id === r.threadId)?.title ?? '' }));
   return groupVersions(rows).slice(0, p.limit ?? 300);
+}
+
+function allFixtureArtifacts(): Artifact[] {
+  const all = new Map<string, Artifact>();
+  for (const a of [...DEMO_ARTIFACTS, ...LIBRARY_ARTIFACTS.map((r) => r.artifact), ...canvasEdits]) all.set(a.id, a);
+  return [...all.values()];
+}
+
+function fixtureArtifactDetail(id: string): ArtifactDetail {
+  const all = allFixtureArtifacts();
+  const artifact = all.find((a) => a.id === id);
+  if (!artifact) throw new RequestError('NOT_FOUND', 'That file no longer exists.');
+  const row = LIBRARY_ARTIFACTS.find((r) => r.artifact.id === id || (r.artifact.seriesId ?? r.artifact.id) === artifact.seriesId);
+  const msg = artifact.messageId ? messages.find((m) => m.id === artifact.messageId) : undefined;
+  const threadId = row?.threadId ?? msg?.threadId ?? '';
+  const series = artifact.seriesId ?? artifact.id;
+  return {
+    artifact,
+    botId: row?.botId ?? msg?.authorId ?? '',
+    threadId,
+    threadTitle: threads.find((t) => t.id === threadId)?.title ?? '',
+    versions: all.filter((a) => (a.seriesId ?? a.id) === series).sort((a, b) => (b.version ?? 1) - (a.version ?? 1)),
+  };
 }
 
 /*

@@ -1,4 +1,5 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import type { Artifact, ArtifactKind, Id } from '@harness/core';
 import { useActions, useAppState, useFileResolver } from '../state/app.js';
 import {
   decodeText,
@@ -75,6 +76,29 @@ export interface ViewerTarget {
    * and offers these in a menu.
    */
   versions?: ViewerTarget[];
+  /** Set for a file a bot made (not a person's attachment): the canvas can edit, ask and compare. */
+  artifactId?: Id;
+  kind?: ArtifactKind;
+  seriesId?: Id | null;
+  version?: number;
+  author?: 'bot' | 'person';
+}
+
+/** A bot's file as the viewer and the canvas open it. */
+export function artifactTarget(a: Artifact): ViewerTarget {
+  return {
+    sha256: a.sha256,
+    name: a.name,
+    mediaType: a.mediaType,
+    bytes: a.bytes,
+    ...(a.title ? { title: a.title } : {}),
+    createdAt: a.createdAt,
+    artifactId: a.id,
+    kind: a.kind,
+    seriesId: a.seriesId ?? a.id,
+    ...(a.version ? { version: a.version } : {}),
+    ...(a.author ? { author: a.author } : {}),
+  };
 }
 
 /** Kinds with two ways to look at them: [the rendered view, the source]. */
@@ -122,24 +146,28 @@ async function parse(kind: PreviewKind | null, bytes: Uint8Array): Promise<Parse
   return { type: 'none' };
 }
 
-export function ArtifactViewer({
-  target: latest,
-  onClose: closeNow,
-}: {
-  target: ViewerTarget;
-  onClose: () => void;
-}): JSX.Element {
-  // Every way out (Escape, the scrim, the close button) plays the exit first.
-  const exit = useExitThen(closeNow);
-  const onClose = exit.close;
-  const actions = useActions();
-  const state = useAppState();
+/** What `useArtifactBody` gives the frame around it: the body, and what it knows about the file. */
+export interface ArtifactBody {
+  kind: PreviewKind | null;
+  format: string | null;
+  /** The file's words, for a text format, once loaded. */
+  text: string | null;
+  /** A rendered document's HTML (Markdown or Word), for printing. */
+  docHtml: string;
+  loaded: boolean;
+  failed: string | null;
+  /** [rendered, source] when the format has two views. */
+  modes: [string, string] | undefined;
+  element: ReactNode;
+  bodyRef: RefObject<HTMLDivElement>;
+}
+
+/**
+ * The body of a file, drawn: shared by the full-screen viewer and the canvas,
+ * so the two can never disagree about how a file looks.
+ */
+export function useArtifactBody(target: ViewerTarget, { source, scripts }: { source: boolean; scripts: boolean }): ArtifactBody {
   const resolveImage = useFileResolver();
-  /* Which version is on screen. The latest unless someone picked another. */
-  const [picked, setPicked] = useState(latest.sha256);
-  useEffect(() => setPicked(latest.sha256), [latest.sha256]);
-  const all = useMemo(() => [latest, ...(latest.versions ?? [])], [latest]);
-  const target = all.find((v) => v.sha256 === picked) ?? latest;
   const resolved = resolveFormat(target.mediaType, target.name);
   const kind = resolved?.kind ?? null;
   const media = kind === 'image' || kind === 'audio' || kind === 'video';
@@ -147,17 +175,6 @@ export function ArtifactViewer({
   const failed = loaded.error;
   const data = loaded.value;
   const text = data?.type === 'text' ? data.text : null;
-  const [busy, setBusy] = useState<'open' | 'save' | 'print' | null>(null);
-
-  /* The second view (source, raw, outline), and whether this page's scripts run. */
-  const [source, setSource] = useState(false);
-  const [scripts, setScripts] = useState(false);
-  useEffect(() => {
-    setSource(false);
-    setScripts(false);
-  }, [target.sha256]);
-  const modes = MODES[kind ?? 'text'];
-  const modeSeg = useSlidingIndicator<HTMLDivElement>(source);
 
   /*
    * A Markdown file is a document, so it is shown as one: typeset, with the
@@ -178,15 +195,6 @@ export function ArtifactViewer({
     return e.cleanup;
   }, [docHtml, source]);
 
-  /* Escape closes it, like every other layer in this app. */
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   /* Copy buttons inside a rendered document, delegated like the thread's. */
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -206,27 +214,6 @@ export function ArtifactViewer({
     el.addEventListener('click', onClick);
     return () => el.removeEventListener('click', onClick);
   }, []);
-
-  const act = (what: 'open' | 'save'): void => {
-    setBusy(what);
-    const run =
-      what === 'open'
-        ? openArtifactExternally(target.sha256, target.name).then(() => true)
-        : saveArtifactAs(target.sha256, target.name);
-    void run
-      .then((done) => {
-        /* `false` is a cancelled save dialog. Saying nothing is the correct
-           response to somebody pressing Cancel. */
-        if (what === 'save' && done) actions.store.toast('info', `Saved ${target.name}.`);
-      })
-      .catch((err: unknown) => {
-        actions.store.toast(
-          'error',
-          err instanceof Error ? err.message : 'That file could not be opened.',
-        );
-      })
-      .finally(() => setBusy(null));
-  };
 
   const waiting = (
     <p className="artv__waiting">
@@ -295,7 +282,87 @@ export function ArtifactViewer({
     return null;
   };
 
-  const printable = (kind === 'markdown' && text !== null) || data?.type === 'doc';
+  return {
+    kind,
+    format: resolved?.format?.label ?? null,
+    text,
+    docHtml,
+    loaded: Boolean(data) || media,
+    failed,
+    modes: MODES[kind ?? 'text'],
+    bodyRef: body,
+    element: (
+      <div className={`artv__body artv__body--${kind ?? 'none'}`} ref={body} data-kind={kind ?? ''}>
+        <Suspense fallback={waiting}>{renderBody()}</Suspense>
+      </div>
+    ),
+  };
+}
+
+export function ArtifactViewer({
+  target: latest,
+  onClose: closeNow,
+}: {
+  target: ViewerTarget;
+  onClose: () => void;
+}): JSX.Element {
+  // Every way out (Escape, the scrim, the close button) plays the exit first.
+  const exit = useExitThen(closeNow);
+  const onClose = exit.close;
+  const actions = useActions();
+  const state = useAppState();
+  /* Which version is on screen. The latest unless someone picked another. */
+  const [picked, setPicked] = useState(latest.sha256);
+  useEffect(() => setPicked(latest.sha256), [latest.sha256]);
+  const all = useMemo(() => [latest, ...(latest.versions ?? [])], [latest]);
+  const target = all.find((v) => v.sha256 === picked) ?? latest;
+  const [busy, setBusy] = useState<'open' | 'save' | 'print' | null>(null);
+
+  /* The second view (source, raw, outline), and whether this page's scripts
+     run. An app's do from the start: running is what an app is for, and it is
+     sandboxed exactly as a page with scripts turned on. */
+  const [source, setSource] = useState(false);
+  const [scripts, setScripts] = useState(target.kind === 'app');
+  useEffect(() => {
+    setSource(false);
+    setScripts(target.kind === 'app');
+  }, [target.sha256, target.kind]);
+  const view = useArtifactBody(target, { source, scripts });
+  const { kind, docHtml, failed, modes } = view;
+  const data = view.loaded ? true : null;
+  const modeSeg = useSlidingIndicator<HTMLDivElement>(source);
+
+  /* Escape closes it, like every other layer in this app. */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const act = (what: 'open' | 'save'): void => {
+    setBusy(what);
+    const run =
+      what === 'open'
+        ? openArtifactExternally(target.sha256, target.name).then(() => true)
+        : saveArtifactAs(target.sha256, target.name);
+    void run
+      .then((done) => {
+        /* `false` is a cancelled save dialog. Saying nothing is the correct
+           response to somebody pressing Cancel. */
+        if (what === 'save' && done) actions.store.toast('info', `Saved ${target.name}.`);
+      })
+      .catch((err: unknown) => {
+        actions.store.toast(
+          'error',
+          err instanceof Error ? err.message : 'That file could not be opened.',
+        );
+      })
+      .finally(() => setBusy(null));
+  };
+
+  const printable = Boolean(docHtml);
 
   return (
     <div className="artv" data-state={exit.state} role="dialog" aria-modal="true" aria-label={target.name}>
@@ -312,7 +379,7 @@ export function ArtifactViewer({
             <span className="artv__name">{target.name}</span>
             <span className="artv__meta">
               {target.title ? `${target.title} · ` : ''}
-              {resolved?.format ? `${resolved.format.label} · ` : ''}
+              {view.format ? `${view.format} · ` : ''}
               {formatBytes(target.bytes)}
             </span>
           </span>
@@ -334,9 +401,7 @@ export function ArtifactViewer({
           </button>
         </header>
 
-        <div className={`artv__body artv__body--${kind ?? 'none'}`} ref={body} data-kind={kind ?? ''}>
-          <Suspense fallback={waiting}>{renderBody()}</Suspense>
-        </div>
+        {view.element}
 
         <footer className="artv__foot">
           {modes && data && !failed ? (
@@ -358,7 +423,7 @@ export function ArtifactViewer({
               })}
             </div>
           ) : null}
-          {kind === 'html' && data && !source ? (
+          {kind === 'html' && data && !source && target.kind !== 'app' ? (
             /*
              * Off by default and per page: a bot's report rarely needs its
              * scripts, and a page that does (a chart library, a calculator)

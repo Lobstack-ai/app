@@ -1284,6 +1284,7 @@ export class Orchestrator {
     title: string;
     mediaType: string;
     data: Buffer;
+    kind?: 'file' | 'app';
   }): Promise<{ ok: true; bytes: number } | { ok: false; error: string }> {
     const dir = this.opts.attachmentDir;
     if (!dir) return { ok: false, error: 'This workspace has nowhere to keep files.' };
@@ -1323,7 +1324,7 @@ export class Orchestrator {
     const artifact = this.store.artifacts.create({
       runId: input.runId,
       messageId: input.messageId,
-      kind: 'file',
+      kind: input.kind ?? 'file',
       title: input.title,
       name: accepted.name,
       mediaType: accepted.mediaType,

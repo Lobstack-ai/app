@@ -100,6 +100,7 @@ import { tableHandlers } from './rpcTables.js';
 import { memoryHandlers } from './rpcMemory.js';
 import { historyHandlers } from './rpcHistory.js';
 import { jobHandlers } from './rpcJobs.js';
+import { artifactHandlers } from './rpcArtifacts.js';
 import type { JobService } from './jobs.js';
 import { systemMemory } from './memory.js';
 import { distilSkill, MAX_SKILL_CHARS } from './skills-distill.js';
@@ -440,6 +441,8 @@ export const handlers: HandlerMap = {
   ...historyHandlers,
   /* Delegated jobs: see rpcJobs.ts. */
   ...jobHandlers,
+  /* The canvas: versions, edits, changes, compare. See rpcArtifacts.ts. */
+  ...artifactHandlers,
 
   'system.auth': (_p, deps) => deps.runtime.auth(),
 
@@ -1300,6 +1303,7 @@ export const handlers: HandlerMap = {
       kind: p.kind ?? 'all',
       ...(p.query ? { query: p.query } : {}),
       ...(p.botId ? { botId: p.botId } : {}),
+      ...(p.threadId ? { threadId: p.threadId } : {}),
       limit: Math.max(1, Math.min(500, p.limit ?? 300)),
     }),
 
@@ -2579,7 +2583,7 @@ export const handlers: HandlerMap = {
 /** The library, grouped: see `groupVersions`. */
 function library(
   deps: RpcDeps,
-  opts: { kind: 'documents' | 'files' | 'all'; query?: string; botId?: Id; limit: number },
+  opts: { kind: 'documents' | 'files' | 'apps' | 'all'; query?: string; botId?: Id; threadId?: Id; limit: number },
 ): LibraryEntry[] {
   const titles = new Map<Id, string>();
   const title = (threadId: Id): string => {

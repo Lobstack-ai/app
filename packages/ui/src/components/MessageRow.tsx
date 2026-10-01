@@ -11,7 +11,8 @@ import { Page, Paperclip } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 import { ThinkingBlock, reasoningSteps } from './ThinkingBlock.js';
 import { JobCard } from './JobCard.js';
-import { ArtifactViewer, type ViewerTarget } from './ArtifactViewer.js';
+import { ArtifactViewer, artifactTarget, type ViewerTarget } from './ArtifactViewer.js';
+import { openInCanvas } from './Canvas.js';
 import { InlinePreview, inlineKind, isInteractive } from './preview/InlinePreview.js';
 import { enhance, needsEnhance } from '../lib/preview/enhance.js';
 import { useHighlighterVersion } from '../lib/preview/highlight.js';
@@ -181,7 +182,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
         * the file. Putting them in the same place would make "here is the
         * report I made" render above the sentence introducing it.
         */}
-      {artifacts.length > 0 ? <ArtifactStrip artifacts={artifacts} onView={setViewing} /> : null}
+      {artifacts.length > 0 ? <ArtifactStrip artifacts={artifacts} onView={openInCanvas} /> : null}
       {!human && message.bodyMd && worthKeeping(message.bodyMd) ? (
         <KeepAs markdown={message.bodyMd} html={html} author={bot?.name} />
       ) : null}
@@ -411,14 +412,8 @@ function ArtifactStrip({
   artifacts: Artifact[];
   onView: (t: ViewerTarget) => void;
 }): JSX.Element {
-  const view = (a: Artifact): void =>
-    onView({
-      sha256: a.sha256,
-      name: a.name,
-      mediaType: a.mediaType,
-      bytes: a.bytes,
-      ...(a.title ? { title: a.title } : {}),
-    });
+  /* A bot's file opens in the canvas beside the conversation (Canvas.tsx). */
+  const view = (a: Artifact): void => onView(artifactTarget(a));
   /*
    * Files worth a glance get a card -- the preview on top, the same chip
    * underneath -- and the rest stay chips. Cards first, so a row of chips is

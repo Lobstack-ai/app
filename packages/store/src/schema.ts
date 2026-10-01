@@ -1285,6 +1285,46 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 33,
+    name: 'artifact_versions',
+    /*
+     * Every artifact joins a version series (E5): the same bot posting the
+     * same name again, a person editing it, a revision asked for on a
+     * selection. Existing rows are put into series the way Library already
+     * grouped them -- same bot, same name, oldest first -- so every existing
+     * artifact and version keeps its place.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE artifact ADD COLUMN series_id TEXT;
+        ALTER TABLE artifact ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE artifact ADD COLUMN author TEXT NOT NULL DEFAULT 'bot';
+        CREATE INDEX artifact_series_idx ON artifact(series_id, version);
+      `);
+      const rows = db
+        .prepare(
+          `SELECT a.id, a.name, r.bot_id FROM artifact a JOIN run r ON r.id = a.run_id
+            ORDER BY a.created_at ASC, a.rowid ASC`,
+        )
+        .all() as Array<{ id: string; name: string; bot_id: string }>;
+      const series = new Map<string, { id: string; n: number }>();
+      const set = db.prepare('UPDATE artifact SET series_id = ?, version = ? WHERE id = ?');
+      for (const r of rows) {
+        const key = r.name.trim() ? `${r.bot_id}\u0000${r.name.trim().toLowerCase()}` : `id\u0000${r.id}`;
+        const s = series.get(key);
+        if (s) {
+          s.n += 1;
+          set.run(s.id, s.n, r.id);
+        } else {
+          series.set(key, { id: r.id, n: 1 });
+          set.run(r.id, 1, r.id);
+        }
+      }
+      // Artifacts with no run row (none should exist) still get a series of their own.
+      db.exec('UPDATE artifact SET series_id = id WHERE series_id IS NULL');
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */

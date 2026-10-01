@@ -162,6 +162,8 @@ export interface LocalToolContext {
     title: string;
     mediaType: string;
     data: Buffer;
+    /** `app` for post_app's pages; a file otherwise. */
+    kind?: 'file' | 'app';
   }) => Promise<{ ok: true; bytes: number } | { ok: false; error: string }>;
   /**
    * The headless browser that turns pages into PDFs and PNGs. Absent or null
