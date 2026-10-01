@@ -1363,6 +1363,30 @@ fn show_dialog(_message: &str) {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// Ctrl+Alt+Esc: the desktop-control kill switch (E8.2).
+///
+/// A global shortcut, so it works while a bot is driving another app and this
+/// window does not have focus. It tells the window, which calls the daemon's
+/// `computer.stop`: every run using the computer is interrupted and every
+/// further action refused until the person resumes it in Settings → Labs. The
+/// window is the one place that already holds the daemon connection; a second
+/// path from Rust would be a second thing to keep right.
+fn kill_switch() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
+    let combo = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Escape);
+    tauri_plugin_global_shortcut::Builder::new()
+        .with_shortcuts([combo])
+        .unwrap_or_else(|_| tauri_plugin_global_shortcut::Builder::new())
+        .with_handler(move |app, shortcut, event| {
+            if event.state() == ShortcutState::Pressed && shortcut == &combo {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.eval("window.dispatchEvent(new CustomEvent('lobstack:computer-stop'))");
+                }
+            }
+        })
+        .build()
+}
+
 pub fn run() {
     let context = tauri::generate_context!();
 
@@ -1409,6 +1433,7 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(kill_switch())
         .manage(DaemonProcess(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             daemon_info,

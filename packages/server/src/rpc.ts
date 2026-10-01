@@ -1,4 +1,6 @@
 import {
+  isEffort,
+  HISTORY_RETENTION_CHOICES,
   cleanClientName,
   EMPTY_SHARING,
   ErrorCodes,
@@ -47,11 +49,19 @@ import {
   packFileName,
   parsePack,
   serialisePack,
+  CHAT,
+  CREATE_KINDS,
+  looksLikeCorrection,
+  withoutSlash,
+  type DispatchedRun,
+  type Message,
+  type RouteDecision,
 } from '@harness/core';
+import { createPrompt, personRoute, routeFor } from './router.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readdir } from 'node:fs/promises';
-import type { Store } from '@harness/store';
+import type { MemoryRepo, Store } from '@harness/store';
 import type { InboundAttachment } from '@harness/core';
 import {
   AttachmentRefused,
@@ -95,6 +105,17 @@ import {
 } from './triggers/service.js';
 import { mintTriggerSecret } from './events.js';
 import { tableHandlers } from './rpcTables.js';
+import { memoryHandlers } from './rpcMemory.js';
+import { historyHandlers } from './rpcHistory.js';
+import { jobHandlers } from './rpcJobs.js';
+import { artifactHandlers } from './rpcArtifacts.js';
+import { tasteHandlers } from './rpcTaste.js';
+import { browserHandlers } from './rpcBrowser.js';
+import type { LiveBrowserHub } from './liveBrowser.js';
+import type { DesktopService } from './desktop/service.js';
+import type { TasteService } from './taste.js';
+import type { JobService } from './jobs.js';
+import { systemMemory } from './memory.js';
 import { distilSkill, MAX_SKILL_CHARS } from './skills-distill.js';
 import { rememberSecretForRedaction, type SecretVault } from './vault.js';
 import {
@@ -141,6 +162,22 @@ import { SharingError, type SharedSync } from './sync/engine.js';
 
 export interface RpcDeps {
   store: Store;
+  /**
+   * The person's own memory (`me/memory.db`), outside every workspace. Absent
+   * in tests that do not need it and when the file could not be opened; the
+   * Memory page then shows workspace memory only.
+   */
+  userMemory?: MemoryRepo | null;
+  /** Delegation for the active workspace. Absent in tests that do not need it. */
+  /** Desktop control for the workspace on screen (E8.2). */
+  desktop?: DesktopService;
+  /** Whether this computer has a desktop driver at all (macOS, Windows). */
+  desktopSupported?: boolean;
+  /** The live browser view (E8.1). Absent on a daemon without it. */
+  liveBrowser?: LiveBrowserHub;
+  /** Taste (E7): feedback and proposed preferences. Absent on a daemon without it. */
+  taste?: TasteService;
+  jobs?: JobService;
   /**
    * This daemon's release, reported in the bootstrap so a client whose
    * `protocolVersion` does not match can name what it reached rather than say
@@ -419,6 +456,18 @@ export const handlers: HandlerMap = {
 
   /* Run timelines, the run ledger, and tables: see rpcTables.ts. */
   ...tableHandlers,
+  /* Memory as items: see rpcMemory.ts. */
+  ...memoryHandlers,
+  /* Past conversations: see rpcHistory.ts. */
+  ...historyHandlers,
+  /* Delegated jobs: see rpcJobs.ts. */
+  ...jobHandlers,
+  /* The canvas: versions, edits, changes, compare. See rpcArtifacts.ts. */
+  ...artifactHandlers,
+  /* Taste: thumbs, proposals, kept preferences. See rpcTaste.ts. */
+  ...tasteHandlers,
+  /* Watching and taking over a bot's browser. See rpcBrowser.ts. */
+  ...browserHandlers,
 
   'system.auth': (_p, deps) => deps.runtime.auth(),
 
@@ -459,6 +508,9 @@ export const handlers: HandlerMap = {
     if (p.patch.avatar !== undefined) refuseBadAvatar(p.patch.avatar);
     const patch = { ...p.patch };
     if (patch.billTo !== undefined) patch.billTo = billToOrRefuse(patch.billTo);
+    if (patch.thinkingDefault !== undefined && patch.thinkingDefault !== null && !isEffort(patch.thinkingDefault)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Thinking is Quick, Deliberate or Deep.');
+    }
     const bot = deps.store.bots.update(p.botId, patch);
     deps.bus.emit('bot.updated', { bot });
     deps.bus.emit('presence.updated', { presence: deps.store.presence() });
@@ -733,7 +785,17 @@ export const handlers: HandlerMap = {
     const targets = [...new Set([...(p.botId ? [p.botId] : []), ...mentioned])];
     const botIds = targets.length > 0 ? targets : [thread.botId];
 
-    const message = deps.store.messages.create({
+    /*
+     * Chat, delegate or create (router.ts). Decided before the message is
+     * written, so it arrives with its chip; for the same bot that was going
+     * to answer anyway.
+     */
+    const route = await routeFor(
+      { store: deps.store, runtime: deps.runtime, canDelegate: Boolean(deps.jobs) },
+      { thread, botIds, text: body, attachments: inbound.length },
+    );
+
+    const created = deps.store.messages.create({
       threadId: p.threadId,
       authorKind: 'human',
       authorId: 'user',
@@ -742,6 +804,13 @@ export const handlers: HandlerMap = {
       // defaulted, because this is the one place the depth counter starts.
       triggerDepth: 0,
     });
+    let message = route === CHAT ? created : deps.store.messages.setRoute(created.id, route);
+
+    /* A reply that corrects the bot ("no, the Tuesday numbers") is feedback (E7). */
+    if (deps.taste && looksLikeCorrection(body)) {
+      const prior = deps.store.messages.listByThread(thread.id).filter((m) => m.id !== created.id).at(-1);
+      if (prior?.authorKind === 'bot') deps.taste.record({ kind: 'correction', botId: prior.authorId, messageId: created.id, text: body });
+    }
 
     /*
      * Bytes to disk, then the row.
@@ -766,9 +835,26 @@ export const handlers: HandlerMap = {
     deps.bus.emit('message.created', { message, attachments: stored });
     deps.store.threads.touch(p.threadId);
 
+    /* Delegate: a job, with its card here and its work in a thread of its own. */
+    if (route.intent === 'delegate' && deps.jobs) {
+      const handed = await handOff(deps, message, route);
+      return handed;
+    }
+
     // Whoever sent the message started the runs it sets off; on a shared
     // server they are the only one who can approve what those runs ask for.
-    const dispatched = await deps.dispatcher.fromHuman(message, botIds, { startedBy: callerName(deps) });
+    const dispatched = await deps.dispatcher.fromHuman(message, botIds, {
+      startedBy: callerName(deps),
+      ...(isEffort(p.effort) ? { effort: p.effort } : {}),
+      ...(route.intent === 'create' && route.kind
+        ? { promptForModel: createPrompt(body, route.kind) }
+        : route.source === 'person'
+          ? { promptForModel: withoutSlash(body) }
+          : {}),
+    });
+    if (route !== CHAT && dispatched[0]) {
+      message = deps.store.messages.setRoute(message.id, { ...route, runId: dispatched[0].runId });
+    }
     const first = dispatched[0];
     if (!first) {
       throw new ProtocolError(ErrorCodes.INTERNAL, 'The message reached nobody.');
@@ -779,6 +865,55 @@ export const handlers: HandlerMap = {
       throw new ProtocolError(ErrorCodes.INTERNAL, 'The run started without a message to fill.');
     }
     return { message, botMessage, runId: first.runId, dispatched };
+  },
+
+  'message.reroute': async (p, deps) => {
+    const message = deps.store.messages.get(p.messageId);
+    if (!message || message.authorKind !== 'human') throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That message is not there to reroute.');
+    if (p.intent !== 'chat' && p.intent !== 'delegate' && p.intent !== 'create') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Chat, delegate or create.');
+    if (p.intent === 'create' && (!p.kind || !CREATE_KINDS.includes(p.kind))) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Say what to make.');
+    if (p.intent === 'delegate' && !deps.jobs) throw new ProtocolError(ErrorCodes.CONFLICT, 'Delegation is not available in this workspace.');
+    const thread = deps.store.threads.require(message.threadId);
+    const before: RouteDecision = message.route ?? { ...CHAT, botId: thread.botId };
+    if (before.intent === p.intent && (p.intent !== 'create' || before.kind === p.kind)) return { message, botMessage: null };
+
+    /* Undo what the first reading set going, if it is still going. */
+    if (before.jobId) {
+      const job = deps.store.jobs.get(before.jobId);
+      if (job && (job.status === 'in_review' || job.status === 'done')) {
+        throw new ProtocolError(ErrorCodes.CONFLICT, 'That job has already come back for review. Accept or discard it there.');
+      }
+      if (job && !['cancelled', 'discarded', 'failed'].includes(job.status)) await deps.jobs?.cancel(job.id);
+    }
+    if (before.runId && deps.store.runs.active().some((r) => r.id === before.runId)) {
+      await deps.orchestrator.interrupt(before.runId);
+      await deps.orchestrator.waitFor(before.runId).catch(() => undefined);
+    }
+
+    const route = personRoute({ ...before, botId: before.botId ?? thread.botId }, p.intent, p.kind);
+    deps.taste?.record({
+      kind: 'reroute',
+      botId: route.botId ?? null,
+      messageId: message.id,
+      text: message.bodyMd.slice(0, 1000),
+      before: before.intent === 'create' ? `create:${before.kind}` : before.intent,
+      after: p.intent === 'create' ? `create:${p.kind}` : p.intent,
+    });
+    if (route.intent === 'delegate') {
+      const handed = await handOff(deps, message, route);
+      return { message: handed.message, botMessage: handed.botMessage };
+    }
+    const { runId, messageId } = await deps.orchestrator.startRun({
+      threadId: message.threadId,
+      botId: route.botId!,
+      prompt: message.bodyMd,
+      ...(route.intent === 'create' && route.kind ? { promptForModel: createPrompt(message.bodyMd, route.kind) } : { promptForModel: withoutSlash(message.bodyMd) }),
+      trigger: { messageId: message.id, depth: message.triggerDepth },
+      startedBy: callerName(deps),
+    });
+    const routed = deps.store.messages.setRoute(message.id, { ...route, runId });
+    deps.bus.emit('message.updated', { message: routed });
+    return { message: routed, botMessage: deps.store.messages.get(messageId) ?? null };
   },
 
   /* ---------------- runs ---------------- */
@@ -804,6 +939,11 @@ export const handlers: HandlerMap = {
   'approval.history': (p, deps) => deps.store.approvals.listDecided(p.limit ?? 50),
 
   'approval.decide': async (p, deps) => {
+    /* A reason given with a deny is feedback (E7). Read before deciding: the card moves on. */
+    if (p.decision === 'deny' && p.feedback?.trim() && deps.taste) {
+      const approval = deps.store.approvals.get(p.approvalId);
+      if (approval) deps.taste.record({ kind: 'deny_reason', botId: approval.botId, text: p.feedback.trim() });
+    }
     await deps.orchestrator.decideApproval(
       p.approvalId,
       p.decision,
@@ -1273,6 +1413,7 @@ export const handlers: HandlerMap = {
       kind: p.kind ?? 'all',
       ...(p.query ? { query: p.query } : {}),
       ...(p.botId ? { botId: p.botId } : {}),
+      ...(p.threadId ? { threadId: p.threadId } : {}),
       limit: Math.max(1, Math.min(500, p.limit ?? 300)),
     }),
 
@@ -2049,7 +2190,23 @@ export const handlers: HandlerMap = {
       if (problem) throw new ProtocolError(ErrorCodes.BAD_REQUEST, problem);
     }
     if (patch.billTo !== undefined) patch.billTo = billToOrRefuse(patch.billTo);
+    if (patch.routeWithModel !== undefined) patch.routeWithModel = patch.routeWithModel === true;
+    if (patch.labsDesktop !== undefined) patch.labsDesktop = patch.labsDesktop === true;
+    if (patch.desktopApps !== undefined) {
+      if (!Array.isArray(patch.desktopApps)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'The app list must be a list of names.');
+      patch.desktopApps = [...new Set(patch.desktopApps.map((a) => String(a).replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80)).filter(Boolean))].slice(0, 50);
+    }
+    if (patch.historyRetentionDays !== undefined && !HISTORY_RETENTION_CHOICES.includes(patch.historyRetentionDays)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Keep conversations forever, or for a year, 90 days or 30 days.');
+    }
     const workspace = deps.store.workspace.update(patch);
+    if (patch.historyRetentionDays) {
+      // Now, not at the next hourly sweep: the person just chose it and is looking.
+      for (const id of deps.store.history.clearOlderThan(patch.historyRetentionDays)) {
+        const thread = deps.store.threads.get(id);
+        if (thread) deps.bus.emit('thread.updated', { thread });
+      }
+    }
     if (patch.name !== undefined && deps.workspaces) {
       deps.workspaces.registry.rename(deps.workspaces.activeId, workspace.name);
       deps.bus.emit('workspace.updated', {
@@ -2066,8 +2223,9 @@ export const handlers: HandlerMap = {
     const bot = deps.store.bots.require(p.botId);
     const workspace = deps.store.workspace.get();
     const fitted = fitMemory(bot.profileMd, workspace.knowledgeMd, workspace.memoryBudgetChars);
+    const { userSection } = systemMemory(deps.store, deps.userMemory, bot, workspace, { record: false });
     return {
-      text: composeMemorySections({ bot, workspace }).join('\n\n'),
+      text: composeMemorySections({ bot, workspace, userMemory: userSection }).join('\n\n'),
       budgetChars: fitted.budgetChars,
       totalChars: fitted.totalChars,
       keptChars: fitted.keptChars,
@@ -2539,9 +2697,33 @@ export const handlers: HandlerMap = {
  * error in words, never a silent public clone of a private repository.
  */
 /** The library, grouped: see `groupVersions`. */
+/**
+ * Hand a person's message to its bot as a job (the router chose delegate, or
+ * the person did with the chip). The card in this conversation is the reply.
+ */
+async function handOff(
+  deps: RpcDeps,
+  message: Message,
+  route: RouteDecision,
+): Promise<{ message: Message; botMessage: Message; runId: Id; dispatched: DispatchedRun[] }> {
+  const botId = route.botId!;
+  const job = await deps.jobs!.delegate({
+    originThreadId: message.threadId,
+    botId,
+    brief: withoutSlash(message.bodyMd),
+    startedBy: callerName(deps),
+  });
+  const card = job.originMessageId ? deps.store.messages.get(job.originMessageId) : undefined;
+  const run = deps.store.runs.listByThread(job.threadId).at(-1);
+  if (!card || !run) throw new ProtocolError(ErrorCodes.INTERNAL, 'The job started without its card.');
+  const routed = deps.store.messages.setRoute(message.id, { ...route, jobId: job.id });
+  deps.bus.emit('message.updated', { message: routed });
+  return { message: routed, botMessage: card, runId: run.id, dispatched: [{ botId, runId: run.id, messageId: card.id }] };
+}
+
 function library(
   deps: RpcDeps,
-  opts: { kind: 'documents' | 'files' | 'all'; query?: string; botId?: Id; limit: number },
+  opts: { kind: 'documents' | 'files' | 'apps' | 'all'; query?: string; botId?: Id; threadId?: Id; limit: number },
 ): LibraryEntry[] {
   const titles = new Map<Id, string>();
   const title = (threadId: Id): string => {
@@ -2717,6 +2899,7 @@ async function swapEngine(deps: RpcDeps, resolved: ResolvedProvider): Promise<Pr
         for (const thread of deps.store.threads.withRuntimeSessions()) {
           deps.store.threads.setRuntimeSession(thread.id, null);
         }
+        deps.store.history.clearSessions();
       }
     },
   );

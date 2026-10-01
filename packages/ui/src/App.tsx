@@ -4,6 +4,8 @@ import { botById, channelById, totalPending, type AppState } from './state/store
 import { Rail } from './components/Rail.js';
 import { ThreadView } from './components/Thread.js';
 import { Drawer } from './components/Drawer.js';
+import { CanvasHost } from './components/Canvas.js';
+import { ComputerBar } from './components/ComputerBar.js';
 import { Toasts } from './components/Toasts.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { MissedRoutines } from './components/MissedRoutines.js';
@@ -20,6 +22,7 @@ import { Connectors } from './views/Connectors.js';
 import { Skills } from './views/Skills.js';
 import { Routines } from './views/Routines.js';
 import { Triggers } from './views/Triggers.js';
+import { Jobs } from './views/Jobs.js';
 import { Spend } from './views/Spend.js';
 import { Runs } from './views/Runs.js';
 import { RunView } from './views/RunView.js';
@@ -222,6 +225,8 @@ function page(state: AppState): JSX.Element {
       return <Triggers />;
     case 'spend':
       return <Spend />;
+    case 'jobs':
+      return <Jobs />;
     case 'runs':
       return <Runs />;
     case 'run':
@@ -427,6 +432,7 @@ export function App(): JSX.Element {
   return (
     <div className="shell">
     <TitleBar />
+    <ComputerBar />
     <div className={`app${navOpen ? ' is-nav-open' : ''}`}>
       <MobileBar onMenu={() => setNavOpen(true)} />
       <div
@@ -453,6 +459,7 @@ export function App(): JSX.Element {
         <CommandPalette />
         <ShortcutsSheet />
       </main>
+      <CanvasHost />
     </div>
     </div>
   );

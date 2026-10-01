@@ -1,6 +1,8 @@
-import type { Bot, Id, LocalToolSpec, Message } from '@harness/core';
+import type { Bot, DesktopAction, Id, LocalToolSpec, MemoryItem, MemoryKind, Message } from '@harness/core';
+import { describeDesktopAction, historyLink, rankRecall, snippetMarkdown } from '@harness/core';
 import { nowIso } from '@harness/core';
-import type { Store } from '@harness/store';
+import type { MemoryRepo, Store } from '@harness/store';
+import type { JobHooks } from './orchestrator.js';
 import type { EventBus } from './bus.js';
 import type { DispatchOutcome } from './dispatch.js';
 import { grantedToolNames, assertValidCron, daemonTimeZone, nextRunAt } from './routines.js';
@@ -85,6 +87,13 @@ export interface LocalToolContext {
   /** Whether the run making the call has nobody watching. Read at call time. */
   isUnattended?: () => boolean;
   store: Store;
+  /** The person's own memory, for `remember_about_person` and recall. Absent: neither. */
+  userMemory?: MemoryRepo | null;
+  /**
+   * Delegation, when this thread is a job's working thread: `propose_plan`,
+   * `plan_progress` and `submit_for_review` are offered only then.
+   */
+  jobs?: JobHooks | null;
   bus: EventBus;
   bot: Bot;
   threadId: Id;
@@ -153,7 +162,17 @@ export interface LocalToolContext {
     title: string;
     mediaType: string;
     data: Buffer;
+    /** `app` for post_app's pages; a file otherwise. */
+    kind?: 'file' | 'app';
   }) => Promise<{ ok: true; bytes: number } | { ok: false; error: string }>;
+  /**
+   * The person's computer (E8.2), only when Labs is on, this computer has a
+   * driver, and a person is watching. See desktop/service.ts.
+   */
+  desktop?: {
+    lastApp: () => string;
+    act: (action: DesktopAction) => Promise<unknown>;
+  };
   /**
    * The headless browser that turns pages into PDFs and PNGs. Absent or null
    * on a daemon without one; the delivery tools then post what they can and
@@ -226,37 +245,290 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
   /* ---------------------------------------------------------------- */
   /* remember                                                          */
   /* ---------------------------------------------------------------- */
+  const memoryActor = { kind: 'bot' as const, id: ctx.bot.id };
+  const kindParam = {
+    type: 'string',
+    enum: ['fact', 'preference', 'decision', 'lesson'],
+    description:
+      'fact: something true about the work. preference: how the person likes things done. ' +
+      'decision: something that was decided, so it can be found later. lesson: a mistake not to repeat.',
+  };
+  /** One line, redacted: it ends up in prompts and in plaintext on disk. */
+  const memoryLine = (raw: unknown): { ok: true; text: string } | { ok: false; error: string } => {
+    const text = asString(raw).replace(/\s*\n+\s*/g, ' ').trim();
+    if (!text) return { ok: false, error: 'fact was empty' };
+    if (text.length > 400) return { ok: false, error: 'Too long. One line, under 400 characters.' };
+    // The tool description asks the model not to write secrets here. That is
+    // a request, not a control -- so it gets the same redaction as any other
+    // model output.
+    return { ok: true, text: redact(text) };
+  };
+  const asKind = (raw: unknown): MemoryKind => (['fact', 'preference', 'decision', 'lesson'].includes(raw as string) ? (raw as MemoryKind) : 'fact');
+  const announce = (item: MemoryItem): void => {
+    ctx.bus.emit('memory.changed', { scope: item.scope, scopeId: item.scopeId });
+    if (item.scope === 'bot') {
+      const bot = ctx.store.bots.get(item.scopeId);
+      if (bot) ctx.bus.emit('bot.updated', { bot });
+    }
+  };
+
   tools.push({
     name: 'remember',
     description:
-      'Write a durable fact or preference into your own memory, so you apply it in every future ' +
-      'conversation. Use this when the person corrects you, states a preference, or tells you ' +
-      'something about how they want work done. Keep each entry to one line. Do not record ' +
-      'secrets, credentials, or anything that will be stale next week.',
+      'Write a durable fact, preference, decision or lesson into memory, so it is applied in future ' +
+      'conversations. Use this when the person corrects you, states a preference, decides something, or ' +
+      'tells you how they want work done. One line each. Do not record secrets, credentials, or anything ' +
+      'that will be stale next week. scope: "bot" (default) is your own notes; "workspace" is shared ' +
+      'knowledge every bot here reads; "thread" matters only in this conversation. For something about ' +
+      'the person themselves, use remember_about_person instead.',
     readOnly: false,
     parameters: {
       type: 'object',
       properties: {
-        fact: {
-          type: 'string',
-          description: 'One line, phrased so it still makes sense months from now.',
-        },
+        fact: { type: 'string', description: 'One line, phrased so it still makes sense months from now.' },
+        kind: kindParam,
+        scope: { type: 'string', enum: ['bot', 'workspace', 'thread'], description: 'Where it applies. Default: bot.' },
       },
       required: ['fact'],
     },
     handler: async (args) => {
-      const fact = asString((args as { fact?: unknown } | null)?.fact).trim();
-      if (!fact) return { ok: false, error: 'fact was empty' };
-      if (fact.length > 400) {
-        return { ok: false, error: 'Too long. One line, under 400 characters.' };
-      }
-      // The tool description asks the model not to write secrets here. That is
-      // a request, not a control -- and this line ends up in the system prompt
-      // of every future turn and in plaintext on disk, so it gets the same
-      // redaction as any other model output.
-      const updated = ctx.store.bots.appendProfile(ctx.bot.id, `- ${redact(fact)}`);
-      ctx.bus.emit('bot.updated', { bot: updated });
-      return { ok: true, remembered: fact };
+      const a = (args ?? {}) as { fact?: unknown; kind?: unknown; scope?: unknown };
+      const line = memoryLine(a.fact);
+      if (!line.ok) return line;
+      const scope = a.scope === 'workspace' || a.scope === 'thread' ? a.scope : 'bot';
+      const scopeId = scope === 'bot' ? ctx.bot.id : scope === 'thread' ? ctx.threadId : ctx.store.workspace.get().id;
+      const item = ctx.store.memory.create(
+        { scope, scopeId, text: line.text, kind: asKind(a.kind), source: 'remember', sourceRef: ctx.runMessageId },
+        memoryActor,
+        ctx.runId,
+      );
+      announce(item);
+      return { ok: true, remembered: line.text, id: item.id, scope };
+    },
+  });
+
+  if (ctx.userMemory) {
+    const userMemory = ctx.userMemory;
+    tools.push({
+      name: 'remember_about_person',
+      kind: 'memory',
+      description:
+        "Write something about the person you work for into THEIR memory: who they are, how they like to " +
+        'work, what they care about. Every bot in every workspace on this computer reads it, so the person ' +
+        'is asked first. One line. Only what they told you, never a guess about them, and never anything ' +
+        'sensitive (health, money, beliefs) unless they asked you to keep it.',
+      readOnly: false,
+      intentionFor: (args) => `Remember about you: ${asString((args as { fact?: unknown } | null)?.fact).slice(0, 200)}`,
+      parameters: {
+        type: 'object',
+        properties: {
+          fact: { type: 'string', description: 'One line about the person, in their words where possible.' },
+          kind: kindParam,
+        },
+        required: ['fact'],
+      },
+      handler: async (args) => {
+        const a = (args ?? {}) as { fact?: unknown; kind?: unknown };
+        const line = memoryLine(a.fact);
+        if (!line.ok) return line;
+        const item = userMemory.create(
+          { scope: 'user', scopeId: 'me', text: line.text, kind: asKind(a.kind), source: 'remember', sourceRef: ctx.runMessageId },
+          memoryActor,
+          ctx.runId,
+        );
+        announce(item);
+        return { ok: true, remembered: line.text, id: item.id, scope: 'user' };
+      },
+    });
+  }
+
+  tools.push({
+    name: 'recall_memory',
+    description:
+      'Search memory -- your notes, this workspace\'s knowledge, notes for this conversation and what is ' +
+      'known about the person -- for anything about a topic. Use it before answering a question that ' +
+      'depends on something decided or learned earlier. Returns matching notes with their ids and dates.',
+    readOnly: true,
+    parameters: {
+      type: 'object',
+      properties: { query: { type: 'string', description: 'Words to look for: "pricing decision", "deploy schedule".' } },
+      required: ['query'],
+    },
+    handler: async (args) => {
+      const query = asString((args as { query?: unknown } | null)?.query).trim();
+      if (!query) return { ok: false, error: 'query was empty' };
+      const workspaceId = ctx.store.workspace.get().id;
+      const hits = ctx.store.memory.search(query, {
+        scopes: [
+          { scope: 'thread', scopeId: ctx.threadId },
+          { scope: 'bot', scopeId: ctx.bot.id },
+          { scope: 'workspace', scopeId: workspaceId },
+        ],
+        limit: 20,
+      });
+      if (ctx.userMemory) hits.push(...ctx.userMemory.search(query, { scopes: [{ scope: 'user', scopeId: 'me' }], limit: 10 }));
+      const items = rankRecall(hits).slice(0, 12);
+      ctx.store.memory.recordUse(items.filter((i) => i.scope !== 'user').map((i) => i.id), memoryActor, ctx.runId);
+      ctx.userMemory?.recordUse(items.filter((i) => i.scope === 'user').map((i) => i.id), memoryActor, ctx.runId);
+      return {
+        ok: true,
+        found: items.map((i) => ({ id: i.id, scope: i.scope, kind: i.kind, text: i.text, updated: i.updatedAt.slice(0, 10) })),
+      };
+    },
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* delegation: only in a job's own thread                           */
+  /* ---------------------------------------------------------------- */
+  if (ctx.jobs) {
+    const jobs = ctx.jobs;
+    tools.push({
+      name: 'propose_plan',
+      description:
+        'Propose how you will do the delegated task, before doing any of it. The person approves or ' +
+        'edits the plan, then you carry it out. Numbered steps a person can read in a few seconds; ' +
+        'the tools you expect to use; a rough estimate of time or cost.',
+      // It changes nothing outside this job, so it never needs an approval.
+      readOnly: true,
+      parameters: {
+        type: 'object',
+        properties: {
+          summary: { type: 'string', description: 'One or two sentences: what you will do and why this way.' },
+          steps: { type: 'array', items: { type: 'string' }, description: 'The steps, in order. At most 12.' },
+          tools: { type: 'array', items: { type: 'string' }, description: 'Tools or connectors you expect to use.' },
+          estimate: { type: 'string', description: 'Rough time or cost: "about 10 minutes".' },
+        },
+        required: ['summary', 'steps'],
+      },
+      handler: async (args) => {
+        try {
+          const res = await jobs.proposePlan(ctx.threadId, ctx.runId, (args ?? {}) as Record<string, unknown>);
+          return {
+            ok: true,
+            note: res.approvedAlready
+              ? 'The plan is approved. End this turn now; the work starts in the next one.'
+              : 'The plan is with the person. End this turn now and do not start the work: it begins when they approve.',
+          };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        }
+      },
+    });
+    tools.push({
+      name: 'plan_progress',
+      description: 'Mark a step of your approved plan as done, by its number, so the person can see how far along the work is.',
+      readOnly: true,
+      parameters: { type: 'object', properties: { step: { type: 'number', description: 'The step just finished, from 1.' } }, required: ['step'] },
+      handler: async (args) => {
+        const n = Math.floor(Number((args as { step?: unknown } | null)?.step));
+        if (!Number.isFinite(n) || n < 1) return { ok: false, error: 'step must be a number from 1.' };
+        try {
+          jobs.progress(ctx.threadId, n);
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        }
+      },
+    });
+    tools.push({
+      name: 'submit_for_review',
+      description:
+        'Hand the finished work back for review. A short account of what you did, what to look at, and ' +
+        'anything you could not do. Any files you posted are shown with it.',
+      readOnly: true,
+      parameters: { type: 'object', properties: { summary: { type: 'string', description: 'What you did, in a few sentences.' } }, required: ['summary'] },
+      handler: async (args) => {
+        try {
+          jobs.submit(ctx.threadId, redact(asString((args as { summary?: unknown } | null)?.summary)));
+          return { ok: true, note: 'Submitted. Finish your turn with a one-line note; the person reviews it on their card.' };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        }
+      },
+    });
+  }
+
+  tools.push({
+    name: 'search_history',
+    description:
+      'Search past conversations in this workspace -- yours and other bots\' -- for what was said or ' +
+      'decided. Use it when someone refers to earlier work ("what we decided last week", "the pricing we ' +
+      'agreed", "like last time") instead of guessing. Messages marked as decisions come first. Cite what ' +
+      'you use with the link each result gives, so the person can open it.',
+    readOnly: true,
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Words to look for: "pricing decision", "launch date".' },
+        only_mine: { type: 'boolean', description: 'Only conversations you were in. Default false.' },
+        since: { type: 'string', description: 'ISO date: only messages on or after it.' },
+        until: { type: 'string', description: 'ISO date: only messages on or before it.' },
+      },
+      required: ['query'],
+    },
+    handler: async (args) => {
+      const a = (args ?? {}) as { query?: unknown; only_mine?: unknown; since?: unknown; until?: unknown };
+      const query = asString(a.query).trim();
+      if (!query) return { ok: false, error: 'query was empty' };
+      const iso = (v: unknown): string | undefined => {
+        const t = Date.parse(asString(v));
+        return Number.isFinite(t) ? new Date(t).toISOString() : undefined;
+      };
+      const since = iso(a.since);
+      const until = iso(a.until);
+      const hits = ctx.store.history
+        .search(query, {
+          ...(a.only_mine === true ? { botId: ctx.bot.id } : {}),
+          ...(since ? { since } : {}),
+          ...(until ? { until } : {}),
+          limit: 8,
+        })
+        // This conversation is already in front of the bot.
+        .filter((h) => h.threadId !== ctx.threadId);
+      return {
+        ok: true,
+        found: hits.map((h) => ({
+          conversation: h.threadTitle || 'Untitled conversation',
+          date: h.at.slice(0, 10),
+          decision: h.decided,
+          from: h.authorKind === 'human' ? 'the person' : h.authorKind === 'bot' ? (ctx.store.bots.get(h.authorId ?? '')?.name ?? 'a bot') : null,
+          excerpt: snippetMarkdown(h.snippet),
+          link: historyLink(h.threadId, h.messageId),
+        })),
+      };
+    },
+  });
+
+  tools.push({
+    name: 'forget_memory',
+    kind: 'memory',
+    description:
+      'Forget one note from memory, by the id recall_memory gave you. Use it when a note is wrong or out ' +
+      'of date and the person agrees. The person is always asked first, and can restore it later.',
+    readOnly: false,
+    intentionFor: (args) => asString((args as { why?: unknown } | null)?.why).slice(0, 200),
+    detailFor: (args) => {
+      const id = asString((args as { id?: unknown } | null)?.id);
+      const item = ctx.store.memory.get(id) ?? ctx.userMemory?.get(id);
+      if (!item || item.forgottenAt) throw new Error('No note with that id. Use recall_memory to find it.');
+      return `Forget: ${item.text}`;
+    },
+    parameters: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'The note id, from recall_memory.' },
+        why: { type: 'string', description: 'One sentence the person will read: why it should go.' },
+      },
+      required: ['id', 'why'],
+    },
+    handler: async (args) => {
+      const id = asString((args as { id?: unknown } | null)?.id);
+      const mine = ctx.store.memory.get(id);
+      const repo = mine ? ctx.store.memory : ctx.userMemory?.get(id) ? ctx.userMemory : null;
+      if (!repo) return { ok: false, error: 'No note with that id. Use recall_memory to find it.' };
+      const item = repo.forget(id, memoryActor, ctx.runId);
+      announce(item);
+      return { ok: true, forgotten: item.text };
     },
   });
 
@@ -403,6 +675,103 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         publishArtifact,
         renderer: ctx.renderer ?? null,
         ...(ctx.readThreadImage ? { images: ctx.readThreadImage } : {}),
+      }),
+    );
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* computer_* (E8.2)                                                 */
+  /* ---------------------------------------------------------------- */
+  /*
+   * The person's computer. Offered only when the orchestrator passed
+   * `desktop` -- Labs on, a driver here, a person watching -- and every call
+   * asks (kind `computer`, applyApprovalPolicy), whatever the bot is set to.
+   * The target is the app, so "for this session" covers one app for ten
+   * minutes. The rules the model cannot be trusted with -- the allowlist,
+   * passwords, payments, the kill switch -- are checked again in the daemon
+   * when the action runs (desktop/service.ts).
+   */
+  const desktop = ctx.desktop;
+  if (desktop) {
+    const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : Number.NaN);
+    const computerTool = (spec: {
+      name: string;
+      description: string;
+      parameters: Record<string, unknown>;
+      action: (a: Record<string, unknown>) => DesktopAction | string;
+    }): LocalToolSpec => ({
+      name: spec.name,
+      description: spec.description,
+      readOnly: false,
+      kind: 'computer',
+      targetFor: (args) => {
+        const a = (args ?? {}) as Record<string, unknown>;
+        const app = spec.name === 'computer_open_app' ? asString(a.app) : desktop.lastApp();
+        return `computer ${app || 'the screen'}`;
+      },
+      intentionFor: (args) => {
+        const act = spec.action((args ?? {}) as Record<string, unknown>);
+        return typeof act === 'string' ? 'Use the computer' : describeDesktopAction(act, desktop.lastApp());
+      },
+      parameters: spec.parameters,
+      handler: async (args) => {
+        const act = spec.action((args ?? {}) as Record<string, unknown>);
+        if (typeof act === 'string') return { ok: false, error: act };
+        return desktop.act(act);
+      },
+    });
+    tools.push(
+      computerTool({
+        name: 'computer_screenshot',
+        description:
+          "See the person's screen. Returns a picture and its size; click coordinates use the same size. Look before you act, " +
+          'and again after: it is how you know what happened. Only the apps the person allowed can be used.',
+        parameters: { type: 'object', properties: {} },
+        action: () => ({ kind: 'screenshot' }),
+      }),
+      computerTool({
+        name: 'computer_click',
+        description: 'Click at a point on the screen, in the coordinates of the last screenshot. Only in an allowed app.',
+        parameters: {
+          type: 'object',
+          properties: {
+            x: { type: 'number' },
+            y: { type: 'number' },
+            button: { type: 'string', enum: ['left', 'right'] },
+            double: { type: 'boolean', description: 'Double-click.' },
+          },
+          required: ['x', 'y'],
+        },
+        action: (a) =>
+          Number.isFinite(num(a.x)) && Number.isFinite(num(a.y))
+            ? { kind: 'click', x: num(a.x), y: num(a.y), ...(a.button === 'right' ? { button: 'right' as const } : {}), ...(a.double === true ? { double: true } : {}) }
+            : 'x and y must be numbers from the last screenshot.',
+      }),
+      computerTool({
+        name: 'computer_type',
+        description:
+          'Type text into the app in front, where its cursor is. Never a password, a card number or bank details: those are ' +
+          'refused, and you ask the person to type them.',
+        parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+        action: (a) => (asString(a.text) ? { kind: 'type', text: asString(a.text) } : 'text was empty.'),
+      }),
+      computerTool({
+        name: 'computer_key',
+        description: 'Press a key or a shortcut in the app in front: "enter", "tab", "escape", "cmd+s", "ctrl+shift+t".',
+        parameters: { type: 'object', properties: { keys: { type: 'string' } }, required: ['keys'] },
+        action: (a) => (asString(a.keys) ? { kind: 'key', keys: asString(a.keys) } : 'keys was empty.'),
+      }),
+      computerTool({
+        name: 'computer_scroll',
+        description: 'Scroll the app in front: positive dy scrolls down, negative up, in pixels.',
+        parameters: { type: 'object', properties: { dy: { type: 'number' } }, required: ['dy'] },
+        action: (a) => (Number.isFinite(num(a.dy)) ? { kind: 'scroll', dy: num(a.dy) } : 'dy must be a number.'),
+      }),
+      computerTool({
+        name: 'computer_open_app',
+        description: "Open (or bring to the front) one of the apps the person allowed, by its name, e.g. \"Notes\" or \"excel\".",
+        parameters: { type: 'object', properties: { app: { type: 'string' } }, required: ['app'] },
+        action: (a) => (asString(a.app).trim() ? { kind: 'open_app', app: asString(a.app).trim() } : 'app was empty.'),
       }),
     );
   }

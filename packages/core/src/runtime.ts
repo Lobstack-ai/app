@@ -262,6 +262,13 @@ export type RuntimeEvent =
   | { type: 'message'; text: string }
   /** Model reasoning summary, when the model emits one. */
   | { type: 'thinking'; text: string }
+  /**
+   * A piece of reasoning as it streams (Anthropic extended thinking, a
+   * Gateway model that returns `reasoning_content`). Consecutive deltas are
+   * one block: the orchestrator appends them to one `think` step, which a
+   * text delta or a tool call closes.
+   */
+  | { type: 'thinking_delta'; text: string }
   /** A tool call started. */
   | {
       type: 'tool_start';
@@ -329,7 +336,7 @@ export interface RuntimeSession {
    * Optional, and every existing caller still compiles: a turn with no images
    * is exactly the turn this took before.
    */
-  send(prompt: string, images?: readonly RuntimeImage[]): Promise<void>;
+  send(prompt: string, images?: readonly RuntimeImage[], opts?: TurnOptions): Promise<void>;
   /** Resolve a suspended permission request. */
   decide(requestId: string, decision: PermissionDecision): void;
   /** Ask the agent to stop the current turn. */
@@ -402,6 +409,24 @@ export interface RuntimeCapabilities {
   images: boolean;
   /** Media types this engine accepts, when it accepts any. */
   imageMediaTypes: readonly string[];
+  /**
+   * Whether the thinking dial means anything here: the engine takes a model
+   * per turn (`TurnOptions.model`). False for Copilot, which picks for itself,
+   * so the UI does not offer a control that would do nothing. Absent: false.
+   */
+  effort?: boolean;
+}
+
+/**
+ * How one turn should be run, from the thinking dial (effort.ts). Both
+ * optional: absent means the session's own model and no extended reasoning,
+ * which is how every turn ran before the dial.
+ */
+export interface TurnOptions {
+  /** The model for this turn and the tool calls inside it. */
+  model?: string;
+  /** Ask for extended reasoning where the engine can do it safely. */
+  reasoning?: boolean;
 }
 
 /** What every vendor in this repo supports, where it supports anything. */
@@ -440,4 +465,29 @@ export interface AgentRuntime {
    * approval must be able to finish after the process restarts.
    */
   resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession>;
+}
+
+/**
+ * A local tool's result may carry pictures for the model to look at (the
+ * desktop's screenshot, E8.2) under this key: `{ ..., [TOOL_IMAGES]: [...] }`.
+ * The engines that take images move them out of the text result and in front
+ * of the model, the same way an MCP tool's images go; the rest of the result
+ * is the tool's text as usual. They never reach the database: `tool_end`
+ * carries the result without them.
+ */
+export const TOOL_IMAGES = '__images';
+
+export interface ToolImage {
+  mediaType: string;
+  base64: string;
+}
+
+/** Separate a local tool's result from the pictures it carries. */
+export function splitToolImages(out: unknown): { result: unknown; images: ToolImage[] } {
+  if (!out || typeof out !== 'object' || !(TOOL_IMAGES in out)) return { result: out, images: [] };
+  const { [TOOL_IMAGES]: raw, ...rest } = out as Record<string, unknown>;
+  const images = (Array.isArray(raw) ? raw : []).filter(
+    (i): i is ToolImage => Boolean(i) && typeof (i as ToolImage).mediaType === 'string' && typeof (i as ToolImage).base64 === 'string',
+  );
+  return { result: rest, images };
 }

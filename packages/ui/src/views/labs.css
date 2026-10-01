@@ -1,0 +1,99 @@
+/* Settings → Labs (Labs.tsx). */
+
+.labs__note,
+.labs__halted {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin: var(--s-2) 0;
+  padding: var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.labs__halted {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.labs__halted span {
+  flex: 1;
+}
+
+.labs__apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-3);
+  padding: 0;
+  list-style: none;
+}
+
+.labs__app {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: 28px;
+  padding: 0 var(--s-1) 0 var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  font-size: var(--t-sm);
+}
+
+.labs__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-full);
+  color: var(--text-faint);
+}
+
+.labs__remove:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.labs__add {
+  display: flex;
+  gap: var(--s-2);
+  max-width: 28rem;
+}
+
+.labs__audit {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+
+.labs__row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 2px var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  background: var(--surface);
+  font-size: var(--t-sm);
+}
+
+.labs__outcome,
+.labs__when {
+  color: var(--text-faint);
+}
+
+.labs__row.is-refused .labs__outcome {
+  color: var(--text);
+}
+
+.labs__why {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+}

@@ -8,6 +8,19 @@
  */
 
 import type {
+  Effort,
+  Job,
+  JobOrigin,
+  JobPlan,
+  JobStatus,
+  HistoryHit,
+  HistorySearch,
+  MemoryActor,
+  MemoryEvent,
+  MemoryItem,
+  MemoryKind,
+  MemoryScope,
+  RecallHit,
   Attachment,
   Approval,
   ApprovalState,
@@ -28,6 +41,13 @@ import type {
   Id,
   Initiator,
   Message,
+  RouteDecision,
+  ComputerAction,
+  FeedbackEvent,
+  FeedbackKind,
+  ProposedTaste,
+  TasteProposal,
+  TasteStatus,
   Repo,
   RepoState,
   Routine,
@@ -47,7 +67,7 @@ import type {
 export interface WorkspaceRepo {
   get(): Workspace;
   update(
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo'>>,
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps'>>,
   ): Workspace;
 }
 
@@ -120,9 +140,13 @@ export interface MessageRepo {
     parentId?: Id | null;
     /** How many bot hops produced this. Omitted means 0 — a human's depth. */
     triggerDepth?: number;
+    /** The delegated job this message is the card for. */
+    jobId?: Id | null;
   }): Message;
   setBody(id: Id, bodyMd: string): Message;
   appendBody(id: Id, chunk: string): Message;
+  /** How the router read this message (migration 34). Null clears it. */
+  setRoute(id: Id, route: RouteDecision | null): Message;
 }
 
 export interface AttachmentRepo {
@@ -152,6 +176,8 @@ export interface RunRepo {
     routineId?: Id | null;
     /** Who set this going. Required: a default here is how the column becomes a lie. */
     initiator: Initiator;
+    /** The thinking dial for this run. See `Run.effort`. */
+    effort?: Effort | null;
     /** The person who started it, by name, on a shared server. See `Run.startedBy`. */
     startedBy?: string | null;
     /** The client it is billed to. See `Run.client`. */
@@ -221,6 +247,13 @@ export interface StepRepo {
       summary?: string;
     },
   ): Step;
+  /**
+   * Add streamed reasoning to a `think` step, in SQL so many small chunks are
+   * cheap. Capped at REASONING_CAP characters, with a marker when cut.
+   */
+  appendReasoning(id: Id, chunk: string): Step;
+  /** The browser after this step acted (E8.1). */
+  setScreenshot(id: Id, sha: string): Step;
   spendByModel(sinceIso: string): Array<{ model: string; usd: number; tokensIn: number; tokensOut: number }>;
   /** Month-to-date savings, grouped by what each was measured against. */
   savingsByBaseline(
@@ -562,11 +595,15 @@ export interface ArtifactRepo {
    * matches name or title, case-insensitively.
    */
   listAll(opts: {
-    kind?: 'documents' | 'files' | 'all';
+    kind?: 'documents' | 'files' | 'apps' | 'all';
     query?: string;
     botId?: Id;
+    threadId?: Id;
     limit: number;
   }): Array<{ artifact: Artifact; botId: Id; threadId: Id }>;
+  get(id: Id): Artifact | undefined;
+  /** Every version in this artifact's series, newest first. */
+  versions(id: Id): Artifact[];
   create(input: {
     runId: Id;
     messageId?: Id | null;
@@ -578,7 +615,133 @@ export interface ArtifactRepo {
     bytes?: number;
     sha256?: string;
     meta?: Record<string, unknown>;
+    /** Join this series explicitly (a person's edit, a requested revision). */
+    seriesId?: Id | null;
+    author?: 'bot' | 'person';
   }): Artifact;
+}
+
+export interface ComputerActionRepo {
+  record(input: {
+    runId?: Id | null;
+    botId?: Id | null;
+    tool: ComputerAction['tool'];
+    app?: string;
+    detail?: Record<string, unknown>;
+    outcome: ComputerAction['outcome'];
+    error?: string | null;
+    approvalId?: Id | null;
+    beforeSha?: string | null;
+    afterSha?: string | null;
+  }): ComputerAction;
+  /** Newest first. */
+  list(filter?: { runId?: Id; limit?: number }): ComputerAction[];
+}
+
+export interface FeedbackRepo {
+  record(input: {
+    kind: FeedbackKind;
+    botId?: Id | null;
+    messageId?: Id | null;
+    artifactId?: Id | null;
+    jobId?: Id | null;
+    text?: string;
+    before?: string;
+    after?: string;
+  }): FeedbackEvent;
+  get(id: Id): FeedbackEvent | undefined;
+  /** Oldest first, the newest `limit`. `botId: null` is events with no bot. */
+  list(filter?: { botId?: Id | null; unread?: boolean; limit?: number; ids?: Id[] }): FeedbackEvent[];
+  markRead(ids: Id[]): void;
+  propose(p: ProposedTaste): TasteProposal;
+  proposal(id: Id): TasteProposal | undefined;
+  /** Newest first. */
+  proposals(filter?: { botId?: Id; scope?: 'bot' | 'user'; status?: TasteStatus }): TasteProposal[];
+  /** Proposed → kept or dismissed, once. Undefined when it was already decided. */
+  decide(id: Id, status: 'kept' | 'dismissed', opts?: { text?: string; memoryId?: Id }): TasteProposal | undefined;
+  /** Every preference ever proposed, by `tasteKey`, so none is proposed twice. */
+  keys(): Set<string>;
+}
+
+export interface JobRepo {
+  get(id: Id): Job | undefined;
+  /** The job a thread is the working thread of. */
+  forThread(threadId: Id): Job | undefined;
+  list(filter?: { originThreadId?: Id; botId?: Id; open?: boolean; limit?: number }): Job[];
+  create(input: {
+    title: string;
+    brief: string;
+    ownerBotId: Id;
+    threadId: Id;
+    originThreadId?: Id | null;
+    origin: JobOrigin;
+    fromBotId?: Id | null;
+    status?: JobStatus;
+    autoApprovePlan?: boolean;
+  }): Job;
+  setOriginMessage(id: Id, messageId: Id): Job;
+  /**
+   * Change status, if the rules allow it (`canMoveJob`), with what the move
+   * carries. Throws `JobMoveError` otherwise.
+   */
+  move(
+    id: Id,
+    to: JobStatus,
+    extra?: { resultSummary?: string | null; reviewNote?: string | null; plan?: JobPlan | null; force?: boolean },
+  ): Job;
+  setPlan(id: Id, plan: JobPlan | null): Job;
+}
+
+export interface HistoryRepo {
+  /** Messages and conversation titles matching free text. Decisions first. */
+  search(text: string, opts?: HistorySearch): HistoryHit[];
+  /** The engine session a bot holds in a thread, or null. One per (thread, bot). */
+  sessionFor(threadId: Id, botId: Id): string | null;
+  setSession(threadId: Id, botId: Id, sessionId: string | null): void;
+  /** Forget every session id (the engine was replaced). Returns how many. */
+  clearSessions(): number;
+  markDecision(messageId: Id, decided: boolean): Message;
+  /**
+   * Clear the words of every conversation idle longer than `days`: messages,
+   * prompts, tool arguments and results. Costs, runs and files stay. Returns
+   * the cleared thread ids.
+   */
+  clearOlderThan(days: number, now?: Date): Id[];
+}
+
+export interface NewMemoryItem {
+  scope: MemoryScope;
+  scopeId: string;
+  text: string;
+  kind?: MemoryKind;
+  source?: string;
+  sourceRef?: string | null;
+  pinned?: boolean;
+  expiresAt?: string | null;
+}
+
+export interface MemoryRepo {
+  get(id: string): MemoryItem | undefined;
+  list(filter?: { scope?: MemoryScope; scopeId?: string; kind?: MemoryKind; includeForgotten?: boolean }): MemoryItem[];
+  /** For a text-backed scope the line is appended to its text too. */
+  create(input: NewMemoryItem, actor: MemoryActor, runId?: string | null): MemoryItem;
+  edit(id: string, text: string, actor: MemoryActor, runId?: string | null): MemoryItem;
+  setPinned(id: string, pinned: boolean, actor: MemoryActor): MemoryItem;
+  setKind(id: string, kind: MemoryKind, actor: MemoryActor): MemoryItem;
+  forget(id: string, actor: MemoryActor, runId?: string | null): MemoryItem;
+  restore(id: string, actor: MemoryActor): MemoryItem;
+  /** Line the items of a text-backed scope up with its text as it is now. */
+  reconcileText(scope: MemoryScope, scopeId: string, md: string, actor: MemoryActor, opts?: { source?: string; runId?: string | null }): void;
+  /** Full-text search within the given scopes. */
+  search(text: string, opts: { scopes: Array<{ scope: MemoryScope; scopeId: string }>; limit?: number }): RecallHit[];
+  events(itemId: string): MemoryEvent[];
+  /**
+   * Note that items reached a prompt. `quiet` counts the use without an event:
+   * the system prompt carries every note that fits on every session, and an
+   * event for each would bury the ones that matter (recalled for one turn).
+   */
+  recordUse(ids: readonly string[], actor: MemoryActor, runId?: string | null, opts?: { quiet?: boolean }): void;
+  recordExport(ids: readonly string[], actor: MemoryActor): void;
 }
 
 export interface Store {
@@ -600,6 +763,16 @@ export interface Store {
   readonly routineMisses: RoutineMissRepo;
   readonly artifacts: ArtifactRepo;
   readonly tables: TableRepo;
+  /** Memory items for this workspace's bots, knowledge and threads. See repos/memory.ts. */
+  readonly memory: MemoryRepo;
+  /** Search over past conversations, per-bot sessions, decisions, retention. See repos/history.ts. */
+  readonly history: HistoryRepo;
+  /** Delegated jobs. See repos/jobs.ts and core/src/jobs.ts. */
+  readonly jobs: JobRepo;
+  /** Feedback events and taste proposals (E7). See repos/feedback.ts and core/src/taste.ts. */
+  readonly feedback: FeedbackRepo;
+  /** The desktop action audit (E8.3). See repos/computer.ts and core/src/computer.ts. */
+  readonly computerActions: ComputerActionRepo;
 
   /**
    * How many rows -- in EITHER table -- still point at this blob.

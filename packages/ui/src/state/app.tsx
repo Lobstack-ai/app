@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from 'react';
 import type {
+  Effort,
   Bootstrap,
   Bot,
   Channel,
@@ -788,6 +789,12 @@ export class Actions {
     }
   }
 
+  /** Open a conversation and bring one message into view (search results, history links). */
+  async openThreadAt(threadId: Id, messageId: Id | null = null): Promise<void> {
+    await this.openThread(threadId);
+    if (messageId) this.store.set({ focusMessageId: messageId });
+  }
+
   /** Open a bot's DM: its most recent thread, or a fresh one. */
   async openBot(botId: Id): Promise<void> {
     const state = this.store.getSnapshot();
@@ -900,6 +907,7 @@ export class Actions {
     body: string,
     botId?: Id,
     attachments: InboundAttachment[] = [],
+    effort?: Effort,
   ): Promise<void> {
     const state = this.store.getSnapshot();
     const thread = state.thread;
@@ -909,6 +917,7 @@ export class Actions {
     const params: MethodParams['message.send'] = { threadId: thread.id, body };
     if (botId) params.botId = botId;
     if (attachments.length > 0) params.attachments = attachments;
+    if (effort) params.effort = effort;
     try {
       const { message, botMessage } = await this.transport.request('message.send', params);
       // Both bubbles come back in the response, so the pending bot bubble is on
@@ -1716,7 +1725,7 @@ export class Actions {
   }
 
   async updateWorkspace(
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo'>>,
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps'>>,
   ): Promise<boolean> {
     try {
       const workspace = await this.transport.request('workspace.update', { patch });

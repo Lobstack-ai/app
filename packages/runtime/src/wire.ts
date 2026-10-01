@@ -54,6 +54,13 @@ export interface WireToolCall {
 /** The delta on one streamed Chat Completions choice. */
 export interface StreamChoiceDelta {
   content?: string | null;
+  /**
+   * Reasoning, from the OpenAI-compatible providers that stream it
+   * (DeepSeek's `reasoning_content`, OpenRouter-style `reasoning`). Shown in
+   * the run's Thinking block; never part of the reply.
+   */
+  reasoning_content?: string | null;
+  reasoning?: string | null;
   tool_calls?: {
     index: number;
     id?: string;
@@ -618,4 +625,10 @@ export class TurnWatch {
         return [event];
     }
   }
+}
+
+/** The reasoning in one streamed delta, whichever name the provider used, or ''. */
+export function reasoningOf(delta: StreamChoiceDelta): string {
+  const r = delta.reasoning_content ?? delta.reasoning;
+  return typeof r === 'string' ? r : '';
 }

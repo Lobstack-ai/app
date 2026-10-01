@@ -45,6 +45,7 @@ import { join } from 'node:path';
 
 import { McpPool, type McpResultImage } from './mcp.js';
 import {
+  reasoningOf,
   controlSignal,
   describeError,
   freshState,
@@ -72,6 +73,7 @@ import {
   type CutOffReason,
 } from './wire.js';
 import {
+  type TurnOptions,
   CLIENT_TAG_HEADER,
   clientTagFor,
   COMMON_IMAGE_MEDIA_TYPES,
@@ -90,6 +92,7 @@ import {
   type RuntimeEventHandler,
   type RuntimeSession,
   type StartSessionSpec,
+  splitToolImages,
 } from '@harness/core';
 
 /* ------------------------------------------------------------------ */
@@ -453,8 +456,17 @@ class LobstackSession implements RuntimeSession {
     };
   }
 
-  send(prompt: string, images: readonly RuntimeImage[] = []): Promise<void> {
-    const run = this.queue.then(() => this.runTurn(prompt, images));
+  /** The thinking dial for the turn in progress. See TurnOptions. */
+  private turn: TurnOptions = {};
+
+  send(prompt: string, images: readonly RuntimeImage[] = [], opts: TurnOptions = {}): Promise<void> {
+    const run = this.queue.then(() => {
+      // The Gateway takes a model per call, so the dial's model applies to
+      // this turn and every tool round inside it. It does not take a caller's
+      // reasoning setting today, so `reasoning` is not sent (see effort.ts).
+      this.turn = opts;
+      return this.runTurn(prompt, images);
+    });
     this.queue = run.then(
       () => undefined,
       () => undefined,
@@ -733,8 +745,10 @@ class LobstackSession implements RuntimeSession {
     }
 
     try {
-      const out = await local.handler(parsed, shown);
+      const { result: out, images } = splitToolImages(await local.handler(parsed, shown));
       this.pushToolResult(call, localToolOutput(local.name, out));
+      /* A local tool's pictures (the desktop's screen): in front of the model, never in the database. */
+      if (images.length) this.roundImages.push({ label: local.name, images });
       this.emit({ type: 'tool_end', toolCallId: call.id, ok: true, result: out });
     } catch (err) {
       const msg = describeError(err);
@@ -911,8 +925,9 @@ class LobstackSession implements RuntimeSession {
     const started = Date.now();
     this.controller = new AbortController();
 
+    const model = this.turn.model?.trim() || this.state.model;
     const body: Record<string, unknown> = {
-      model: this.state.model,
+      model,
       messages: this.state.messages,
       stream: true,
       stream_options: { include_usage: true },
@@ -948,7 +963,7 @@ class LobstackSession implements RuntimeSession {
     let text = '';
     const calls = new Map<number, WireToolCall>();
     let usage: { prompt_tokens?: number; completion_tokens?: number } | null = null;
-    let servedModel = this.state.model;
+    let servedModel = model;
     let metered: LobstackUsageExtension | null = null;
     let hitLength = false;
 
@@ -978,6 +993,9 @@ class LobstackSession implements RuntimeSession {
       if (frame.choices?.[0]?.finish_reason === 'length') hitLength = true;
       const delta = frame.choices?.[0]?.delta;
       if (!delta) continue;
+
+      const thought = reasoningOf(delta);
+      if (thought) this.emit({ type: 'thinking_delta', text: thought });
 
       if (typeof delta.content === 'string' && delta.content.length > 0) {
         text += delta.content;
@@ -1223,7 +1241,7 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
      * provider, which surfaces as a tool error naming the vendor's schema. The
      * honest thing this layer can say is that the transport carries it.
      */
-    capabilities: { images: true, imageMediaTypes: COMMON_IMAGE_MEDIA_TYPES },
+    capabilities: { images: true, imageMediaTypes: COMMON_IMAGE_MEDIA_TYPES, effort: true },
 
     // Nothing to connect to: the Gateway is a request away and holds no
     // session. Deliberately does NOT verify the key — a bad one must reach the

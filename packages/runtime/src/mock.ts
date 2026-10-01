@@ -35,6 +35,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
+  type TurnOptions,
   MODEL_CATALOG,
   estimateCostUsd,
   COMMON_IMAGE_MEDIA_TYPES,
@@ -445,7 +446,7 @@ function safeFileName(sessionId: string): string {
  * same. Nothing in the product reads this.
  */
 export interface MockTurnRecord {
-  last: { prompt: string; images: RuntimeImage[] } | null;
+  last: { prompt: string; images: RuntimeImage[]; opts?: TurnOptions } | null;
 }
 
 class MockSession implements RuntimeSession {
@@ -511,7 +512,10 @@ class MockSession implements RuntimeSession {
     };
   }
 
-  send(prompt: string, images: readonly RuntimeImage[] = []): Promise<void> {
+  /** The thinking dial for the turn in progress, as the real engines keep it. */
+  private turn: TurnOptions = {};
+
+  send(prompt: string, images: readonly RuntimeImage[] = [], opts: TurnOptions = {}): Promise<void> {
     /*
      * What arrived is recorded, not just acted on.
      *
@@ -521,8 +525,11 @@ class MockSession implements RuntimeSession {
      * assert that the orchestrator's text/image split actually did what it
      * says.
      */
-    this.record.last = { prompt, images: images.map((i) => ({ ...i })) };
-    const run = this.queue.then(() => this.runTurn(prompt, images));
+    this.record.last = { prompt, images: images.map((i) => ({ ...i })), opts: { ...opts } };
+    const run = this.queue.then(() => {
+      this.turn = opts;
+      return this.runTurn(prompt, images);
+    });
     // Keep the chain alive even when a turn rejects, so the next send still runs.
     this.queue = run.then(
       () => undefined,
@@ -596,6 +603,13 @@ class MockSession implements RuntimeSession {
     const started = Date.now();
     this.state.turns += 1;
     this.state.history.push({ role: 'user', text: prompt });
+    // Deep asks for reasoning: stream a little, the way a real engine does,
+    // so the Thinking block can be built and tested against something.
+    if (this.turn.reasoning) {
+      for (const piece of ['Weighing the request. ', 'Checking what was asked against what I know. ', 'Then answering.']) {
+        this.emit({ type: 'thinking_delta', text: piece });
+      }
+    }
 
     if (wantsFailure(prompt)) {
       await this.pause();
@@ -675,11 +689,11 @@ class MockSession implements RuntimeSession {
     this.emit({
       type: 'usage',
       usage: {
-        model: this.state.model,
+        model: this.turn.model?.trim() || this.state.model,
         tokensIn,
         tokensOut,
         tokensCached,
-        costUsd: estimateCostUsd(this.state.model, tokensIn, tokensOut, tokensCached),
+        costUsd: estimateCostUsd(this.turn.model?.trim() || this.state.model, tokensIn, tokensOut, tokensCached),
         costBasis: 'estimated' as const,
         latencyMs,
       },
@@ -948,7 +962,7 @@ export function createMockRuntime(
     // Accepts images so the attachment path can be exercised end to end
     // without a vendor in the room. The mock does nothing with them beyond
     // saying how many arrived, which is what makes it useful in a test.
-    capabilities: { images: true, imageMediaTypes: COMMON_IMAGE_MEDIA_TYPES },
+    capabilities: { images: true, imageMediaTypes: COMMON_IMAGE_MEDIA_TYPES, effort: true },
 
     async start(): Promise<void> {
       started = true;

@@ -23,6 +23,16 @@ export interface LibraryEntry {
   exports: Artifact[];
 }
 
+/** One artifact as the canvas opens it: the version asked for and its whole series. */
+export interface ArtifactDetail {
+  artifact: Artifact;
+  botId: Id;
+  threadId: Id;
+  threadTitle: string;
+  /** Every version in the series, newest first, including `artifact`. */
+  versions: Artifact[];
+}
+
 export interface LibraryRow {
   artifact: Artifact;
   botId: Id;
@@ -58,8 +68,17 @@ export function groupVersions(rows: LibraryRow[]): LibraryEntry[] {
   const grouped: LibraryEntry[] = [];
   const byKey = new Map<string, LibraryEntry>();
   for (const row of rows) {
+    /*
+     * The series when the daemon recorded one (migration 33): a person's edit
+     * and a requested revision join it explicitly. Otherwise the old rule,
+     * same bot and same name, which is also how the migration assigned them.
+     */
     const name = row.artifact.name.trim().toLowerCase();
-    const key = name ? `${row.botId}\u0000${name}` : `id\u0000${row.artifact.id}`;
+    const key = row.artifact.seriesId
+      ? `series\u0000${row.artifact.seriesId}`
+      : name
+        ? `${row.botId}\u0000${name}`
+        : `id\u0000${row.artifact.id}`;
     const existing = byKey.get(key);
     if (existing) existing.versions.push(row.artifact);
     else {
@@ -92,6 +111,72 @@ export function groupVersions(rows: LibraryRow[]): LibraryEntry[] {
     head.exports.push(e.artifact);
     return false;
   });
+}
+
+/**
+ * Of the files one post made, the one to open: the page over its Word copy,
+ * the web page over a design's PNG and PDF, the deck over its PDF. Used to
+ * open the canvas once per post rather than once per file.
+ */
+export function leadArtifact<T extends Pick<Artifact, 'name' | 'kind'>>(files: readonly T[]): T | null {
+  let best: T | null = null;
+  let bestRank = Infinity;
+  for (const f of files) {
+    const rank = f.kind === 'app' ? -1 : (RANK[ext(f.name)] ?? 20);
+    if (rank < bestRank) {
+      best = f;
+      bestRank = rank;
+    }
+  }
+  return best;
+}
+
+/**
+ * What a bot is told when a person asks for a change to something it made.
+ *
+ * The current text goes with it (capped), because "make the second paragraph
+ * shorter" means nothing without it, and the model's own session may no longer
+ * hold the version the person is looking at -- they may have edited it.
+ * The file name is spelled out: posting under the same name is what makes the
+ * revision the next version rather than a new document.
+ */
+export function revisionPrompt(input: {
+  name: string;
+  title: string;
+  instruction: string;
+  selection?: string;
+  text: string | null;
+  version: number;
+}): string {
+  const cap = 60_000;
+  const text = input.text === null ? null : input.text.length > cap ? `${input.text.slice(0, cap)}\n[…cut at ${cap.toLocaleString('en-US')} characters]` : input.text;
+  const quote = (t: string): string => t.trim().split('\n').map((l) => `> ${l}`).join('\n');
+  const parts = [
+    `The person asked for a change to **${input.title || input.name}** (\`${input.name}\`, version ${input.version}).`,
+    '',
+    input.selection?.trim() ? `They selected this passage:\n${quote(input.selection.slice(0, 4000))}\n` : 'They did not select a passage; the request is about the whole thing.\n',
+    `What they want:\n${quote(input.instruction)}`,
+  ];
+  if (text !== null) parts.push('', `The current version, in full:\n\n\`\`\`\n${text}\n\`\`\``);
+  parts.push(
+    '',
+    `Make the change and post the whole revised file under exactly the same name, \`${input.name}\`, so it becomes the next ` +
+      'version. Use the same tool that made it (post_document, post_design, post_app, post_diagram...) with the same title, ' +
+      'or post_file with that filename. Change only what was asked; keep the rest as it is. Then say in a sentence what you changed.',
+  );
+  return parts.join('\n');
+}
+
+/**
+ * Whether the canvas can edit this as text and diff its versions: Markdown,
+ * plain text, code, CSV, JSON, HTML, SVG, Mermaid. Not Word, PDF, decks,
+ * workbooks or pictures -- those are shown, and changed by asking the bot.
+ */
+export function isEditableText(mediaType: string, name: string): boolean {
+  const m = mediaType.toLowerCase().split(';')[0]!.trim();
+  if (m.startsWith('text/')) return true;
+  if (/^application\/(json|xml|javascript|x-yaml|yaml|toml|sql|x-sh)$/.test(m) || m === 'image/svg+xml') return true;
+  return /\.(md|markdown|txt|csv|tsv|json|html?|svg|mmd|mermaid|ya?ml|toml|xml|js|ts|tsx|jsx|css|py|rb|go|rs|sh|sql)$/i.test(name.trim());
 }
 
 function stem(name: string): string {

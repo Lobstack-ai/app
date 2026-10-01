@@ -38,6 +38,8 @@ export function botPatch(draft: Bot): MethodParams['bot.update']['patch'] {
     // Who this bot's runs are billed to, over the workspace's. Checked by the
     // daemon, which refuses a name the Gateway could not take as a tag.
     billTo: draft.billTo,
+    // Where the thinking dial starts for this bot. Null is Deliberate.
+    thinkingDefault: draft.thinkingDefault ?? null,
   };
 }
 

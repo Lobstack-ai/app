@@ -9,6 +9,7 @@ import { DOC_THEMES, markdownToHtmlPage, type DocTheme, type Paper } from './out
 import { deckHtml, deckPptx, deckTheme, layoutDeck, SLIDE_LAYOUTS, type SlideInput } from './outputs/slides.js';
 import { PALETTE_NAMES, PALETTES, SIZE_NAMES, TOOLKIT_GUIDE } from './outputs/toolkit.js';
 import { buildSpreadsheet, COLUMN_FORMATS, type SheetInput } from './outputs/xlsx.js';
+import { appDocument } from './outputs/app.js';
 import type { Store } from '@harness/store';
 
 /**
@@ -39,7 +40,7 @@ export interface OutputToolContext {
   store: Store;
   bot: Bot;
   threadId: Id;
-  publishArtifact: (input: { name: string; title: string; mediaType: string; data: Buffer }) => Promise<{ ok: true; bytes: number } | { ok: false; error: string }>;
+  publishArtifact: (input: { name: string; title: string; mediaType: string; data: Buffer; kind?: 'file' | 'app' }) => Promise<{ ok: true; bytes: number } | { ok: false; error: string }>;
   /** The headless renderer. Absent or null: PDF and PNG are skipped with a note. */
   renderer?: Renderer | null;
   /** Images in this thread, by file name. */
@@ -63,7 +64,7 @@ const today = (): string => new Date().toISOString().slice(0, 10);
 type OutFile = { name: string; title: string; data: Buffer };
 
 /** Tools this module provides, in the order they are offered. */
-export const OUTPUT_TOOL_NAMES = ['post_document', 'post_design', 'post_slides', 'post_spreadsheet', 'post_diagram'] as const;
+export const OUTPUT_TOOL_NAMES = ['post_document', 'post_design', 'post_slides', 'post_spreadsheet', 'post_diagram', 'post_app'] as const;
 
 export function buildOutputTools(ctx: OutputToolContext): LocalToolSpec[] {
   const store = ctx.drafts ?? drafts;
@@ -615,6 +616,69 @@ export function buildOutputTools(ctx: OutputToolContext): LocalToolSpec[] {
       if (!out.ok) return out;
       store.clear(owner, 'post_diagram', title);
       return { ok: true, posted: out.posted, ...(notes.length ? { note: notes.join(' ') } : {}) };
+    },
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* post_app                                                          */
+  /* ---------------------------------------------------------------- */
+  /*
+   * A small interactive page: a calculator, a checklist, a chart you can
+   * filter. It opens in the canvas and runs there in a sandboxed frame -- an
+   * opaque origin with no network -- so the most it can do is draw itself and
+   * talk to the canvas by postMessage. See outputs/app.ts.
+   */
+  tools.push({
+    name: 'post_app',
+    description:
+      'Make a small interactive app the person can use right here -- a calculator, a checklist, a filterable table, a ' +
+      'chart with controls, a quiz. Write the HTML for the body, plus optional CSS and JavaScript. It runs in a sandbox ' +
+      'with no network: no fetch, no remote scripts, fonts or images, no storage shared with the app. Put any data it ' +
+      'needs inline in the JavaScript. It opens beside the conversation. To revise it, post again with the same title. ' +
+      'Long app? Send the first part of the HTML with add_part (tool "post_app", same title), then call this with the rest.',
+    readOnly: false,
+    kind: 'artifact',
+    targetFor: (args) => `post_app ${asString((args as { title?: unknown } | null)?.title).trim() || 'an app'}`,
+    intentionFor: (args) => {
+      const title = asString((args as { title?: unknown } | null)?.title).replace(/\s+/g, ' ').trim();
+      return title ? `Post the app “${title}”` : 'Post an app';
+    },
+    detailFor: (args) => {
+      const a = (args ?? {}) as { title?: unknown; html?: unknown; css?: unknown; js?: unknown };
+      const title = asString(a.title).trim();
+      const n = heldText('post_app', title, '\n', asString(a.html)).length + asString(a.css).length + asString(a.js).length;
+      return `**${title || 'App'}** — ${n.toLocaleString('en-US')} characters of HTML, CSS and JavaScript, run sandboxed with no network.`;
+    },
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'What it is, e.g. "Loan calculator". Also the file name.' },
+        html: { type: 'string', description: 'The body markup. No <html> or <head> needed.' },
+        css: { type: 'string', description: 'Styles. Optional.' },
+        js: { type: 'string', description: 'Script, run after the body. Optional. No imports, no network.' },
+      },
+      required: ['title', 'html'],
+    },
+    handler: async (args) => {
+      if (args === null || typeof args !== 'object') return { ok: false, error: NO_ARGS };
+      const a = args as Record<string, unknown>;
+      const title = asString(a.title).trim();
+      if (!title) return { ok: false, error: 'title was empty' };
+      const parts = held('post_app', title).length;
+      const html = heldText('post_app', title, '\n', asString(a.html));
+      if (!html.trim()) return { ok: false, error: 'html was empty' };
+      const built = appDocument({ title, html, css: asString(a.css), js: asString(a.js) });
+      if (!built.ok) return { ok: false, error: built.error };
+      const name = `${documentSlug(title)}.html`;
+      const out = await ctx.publishArtifact({ name, title, mediaType: 'text/html', data: Buffer.from(built.page, 'utf8'), kind: 'app' });
+      if (!out.ok) return out;
+      store.clear(owner, 'post_app', title);
+      return {
+        ok: true,
+        posted: [name],
+        ...(parts ? { joinedParts: parts + 1 } : {}),
+        ...(built.removed.length ? { note: `Removed: ${built.removed.join('; ')}. Nothing loads from the network in an app.` } : {}),
+      };
     },
   });
 

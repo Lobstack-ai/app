@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { approveRefusal, wasWatched, type Approval, type Bot } from '@harness/core';
+import { approveRefusal, jobNeedsPerson, wasWatched, type Approval, type Bot } from '@harness/core';
+import { JobCard } from '../components/JobCard.js';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
@@ -192,6 +193,33 @@ function Resolved({ decided }: { decided: Approval[] }): JSX.Element | null {
  * newest first, grouped by who is asking, one keystroke per answer, and a
  * history you can open when you want to check yourself.
  */
+/**
+ * Delegated jobs that need the person: a plan to approve or a result to
+ * review (E4). Above the tool approvals, because a plan unblocks a whole job.
+ */
+function DelegatedWaiting(): JSX.Element | null {
+  const actions = useActions();
+  const [ids, setIds] = useState<string[]>([]);
+  useEffect(() => {
+    const load = (): void =>
+      void actions.ask('job.list', { open: true }).then((jobs) => setIds((jobs ?? []).filter((j) => jobNeedsPerson(j.status)).map((j) => j.id)));
+    load();
+    return actions.listen('job.updated', load);
+  }, [actions]);
+  if (ids.length === 0) return null;
+  return (
+    <section className="inbox-group" aria-label="Delegated work">
+      <header className="inbox-group__head">
+        <span className="inbox-group__name">Delegated work</span>
+        <span className="inbox-group__count">{ids.length} waiting</span>
+      </header>
+      {ids.map((id) => (
+        <JobCard key={id} jobId={id} />
+      ))}
+    </section>
+  );
+}
+
 export function ApprovalInbox(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -319,6 +347,7 @@ export function ApprovalInbox(): JSX.Element {
       </header>
 
       <div className="page__body page__body--inbox">
+        <DelegatedWaiting />
         {empty ? (
           <EmptyState
             glyph={<Inbox />}

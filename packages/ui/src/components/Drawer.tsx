@@ -1,3 +1,4 @@
+import { TastePanel } from './TastePanel.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Bot,
@@ -44,11 +45,13 @@ import { BotBrowserSignIn, ConnectorSignIn, signsInDirectly, useSignInAvailable 
 import { Collapsible } from './Collapsible.js';
 import { usePresence } from '../lib/presence.js';
 import { Tooltip } from './Tooltip.js';
+import { engineHasEffort } from './EffortPicker.js';
+import { DEFAULT_EFFORT, EFFORT_LABEL, EFFORTS, type Effort } from '@harness/core';
 
 
 /** Why the Light and Heavy model controls are disabled. Shown in a Tooltip, and in each control's name. */
 export const TIER_NOT_ACTIVE =
-  'Not active yet: every run uses the primary model. This setting is kept for when tiers are wired.';
+  'Not used on this engine: it picks its own model. This setting is kept for an engine that takes one per message.';
 
 function Section({
   title,
@@ -222,6 +225,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
    * you go somewhere else to find out by how much. Ten times is the gap
    * between tiers; showing the number is cheaper than describing it.
    */
+  const tiersLive = engineHasEffort(state.engine);
   const modelOptions = useMemo(
     () =>
       state.models.map((m) => ({
@@ -391,6 +395,14 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         <MemoryPreview botId={bot.id} />
       </Section>
 
+      <Section title="Taste" id="bot-taste">
+        <p className="drawer__prose">
+          How you like {bot.name}’s work, noticed from your edits, corrections and thumbs. A preference you keep is read
+          before everything {bot.name} makes.
+        </p>
+        <TastePanel botId={bot.id} who={bot.name} />
+      </Section>
+
       <Section title="Approvals">
         <div className="radios" role="radiogroup" aria-label="Approval policy">
           {APPROVAL_POLICIES.map((p) => (
@@ -424,50 +436,59 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             />
           </label>
           {/*
-            Light and Heavy are stored and shown, and do nothing yet.
-
-            Every run is served by Primary: the session is started with
-            `modelPolicy.primary` and nothing else is read. The jobs Light was
-            meant for -- triage, summaries, titles, routine distillation -- are
-            all done today without a model call, and there are no planning
-            turns for Heavy to take. Rather than route on a guess that would
-            change somebody's bill, the two controls say so and cannot be
-            changed. The values are kept, so nothing a person chose is lost
-            when this is wired.
+            Light and Heavy are what the thinking dial reaches for: Quick runs
+            on Light, Deep on Heavy (effort.ts). On Copilot there is no dial --
+            the engine picks its own model -- so there they are shown and
+            cannot be changed, and say why, rather than look like they do
+            something.
           */}
-          <Tooltip tip={TIER_NOT_ACTIVE}>
+          <Tooltip tip={tiersLive ? 'Used when you pick Quick for a message' : TIER_NOT_ACTIVE}>
             <label className="stack">
-              <span className="label">
-                Light · coming soon
-              </span>
+              <span className="label">Light · for Quick</span>
               <Select<string>
                 value={draft.modelPolicy.light}
-                onChange={() => undefined}
+                onChange={(light) => patch({ modelPolicy: { ...draft.modelPolicy, light } })}
                 options={modelOptions}
-                disabled
-                ariaLabel={`Light model: ${TIER_NOT_ACTIVE}`}
+                disabled={!tiersLive}
+                ariaLabel={tiersLive ? 'Light model, used by Quick' : `Light model: ${TIER_NOT_ACTIVE}`}
               />
             </label>
           </Tooltip>
         </div>
-        <Tooltip tip={TIER_NOT_ACTIVE}>
+        <Tooltip tip={tiersLive ? 'Used when you pick Deep for a message' : TIER_NOT_ACTIVE}>
           <label className="stack">
-            <span className="label">
-              Heavy · coming soon
-            </span>
+            <span className="label">Heavy · for Deep</span>
             <Select<string>
               value={draft.modelPolicy.heavy ?? ''}
-              onChange={() => undefined}
+              onChange={(heavy) => patch({ modelPolicy: { ...draft.modelPolicy, heavy: heavy || undefined } })}
               options={[{ value: '', label: 'Same as primary' }, ...modelOptions]}
-              disabled
-              ariaLabel={`Heavy model: ${TIER_NOT_ACTIVE}`}
+              disabled={!tiersLive}
+              ariaLabel={tiersLive ? 'Heavy model, used by Deep' : `Heavy model: ${TIER_NOT_ACTIVE}`}
             />
           </label>
         </Tooltip>
-        <p className="hint">
-          Every run uses the primary model. Light and Heavy are not active yet: nothing chooses
-          between tiers today, so changing them would change nothing.
-        </p>
+        {tiersLive ? (
+          <>
+            <label className="stack">
+              <span className="label">Thinking by default</span>
+              <Select<Effort>
+                value={draft.thinkingDefault ?? DEFAULT_EFFORT}
+                onChange={(thinkingDefault) => patch({ thinkingDefault })}
+                options={EFFORTS.map((e) => ({ value: e, label: EFFORT_LABEL[e] }))}
+                ariaLabel="Thinking by default"
+              />
+            </label>
+            <p className="hint">
+              Deliberate runs on Primary. Pick Quick or Deep for one message beside the message box; this sets where
+              each conversation starts.
+            </p>
+          </>
+        ) : (
+          <p className="hint">
+            Every run uses the primary model: this engine chooses for itself, so Light, Heavy and the thinking dial are
+            not used here.
+          </p>
+        )}
       </Section>
 
       {/*

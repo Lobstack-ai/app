@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { MemoryList } from './MemoryList.js';
+import { TastePanel } from '../components/TastePanel.js';
+import { LabsTab } from './Labs.js';
 import {
+  HISTORY_RETENTION_CHOICES,
   MAX_MEMORY_BUDGET_CHARS,
   MIN_MEMORY_BUDGET_CHARS,
   formatUsd,
@@ -33,6 +37,8 @@ import {
 import { useSlidingIndicator } from '../lib/indicator.js';
 import { SharingTab } from './Sharing.js';
 import { PhoneTab } from './PhoneApprovals.js';
+import { Select, type SelectOption } from '../components/Select.js';
+import { saveBytesAs } from '../lib/attachmentUrl.js';
 import './views.css';
 
 const THEMES: Array<{ value: ThemeChoice; label: string }> = [
@@ -659,10 +665,11 @@ function UpdateSection(): JSX.Element | null {
 const TABS: Array<{ id: SettingsTab; label: string; blurb: string }> = [
   { id: 'general', label: 'General', blurb: 'The workspace’s name and how the app looks.' },
   { id: 'engine', label: 'AI engine', blurb: 'Which service answers your bots, and what each model costs.' },
-  { id: 'memory', label: 'Memory', blurb: 'What every bot is told on every turn, and how much of it.' },
+  { id: 'memory', label: 'Memory', blurb: 'What your bots remember, where each note came from, and what you want forgotten.' },
   { id: 'runs', label: 'Where it runs', blurb: 'This computer or a server, and where the data lives.' },
   { id: 'phone', label: 'Phone approvals', blurb: 'Answer your bots from your phone when you’re away from here.' },
   { id: 'sharing', label: 'Sharing', blurb: 'The same bots on another computer, or for a teammate.' },
+  { id: 'labs', label: 'Labs', blurb: 'Early features, off until you turn them on.' },
   { id: 'about', label: 'About & updates', blurb: 'Which version this is, and getting the next one.' },
 ];
 
@@ -701,7 +708,13 @@ export function Settings(): JSX.Element {
               <h2 className="settings__title">{current.label}</h2>
               <p className="settings__blurb">{current.blurb}</p>
             </header>
-            {tab === 'general' ? <GeneralTab /> : null}
+            {tab === 'general' ? (
+              <>
+                <GeneralTab />
+                <HistorySection />
+                <RoutingSection />
+              </>
+            ) : null}
             {tab === 'engine' ? <EngineTab /> : null}
             {tab === 'memory' ? <MemoryTab /> : null}
             {tab === 'runs' ? (
@@ -713,6 +726,7 @@ export function Settings(): JSX.Element {
             ) : null}
             {tab === 'phone' ? <PhoneTab /> : null}
             {tab === 'sharing' ? <SharingTab /> : null}
+            {tab === 'labs' ? <LabsTab /> : null}
             {tab === 'about' ? <AboutTab /> : null}
           </div>
         </div>
@@ -969,6 +983,17 @@ function MemoryTab(): JSX.Element {
 
   return (
     <>
+      <MemoryList />
+
+      <section className="sect">
+        <h3 className="sect__title">Your taste</h3>
+        <p className="hint">
+          Preferences that show across your bots — noticed from your edits, corrections and thumbs, kept in your own
+          memory on this computer, and read by every bot. Each bot’s own taste is on its profile.
+        </p>
+        <TastePanel botId={null} who="your bots" />
+      </section>
+
       <section className="sect">
         <label className="stack">
           <span className="label">
@@ -1023,6 +1048,89 @@ function MemoryTab(): JSX.Element {
         </p>
       </section>
     </>
+  );
+}
+
+const RETENTION_OPTIONS: SelectOption<string>[] = HISTORY_RETENTION_CHOICES.map((d) => ({
+  value: d === null ? 'forever' : String(d),
+  label: d === null ? 'Forever' : d === 365 ? 'For a year' : `For ${d} days`,
+}));
+
+/**
+ * How long conversations are kept, and a way to take them all with you.
+ *
+ * Everything is on this computer whatever this says. What it changes is when
+ * the words of an idle conversation are cleared; what it cost and the files it
+ * made are kept, because Spend and Library are not conversations.
+ */
+function HistorySection(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const days = state.workspace?.historyRetentionDays ?? null;
+  return (
+    <section className="sect">
+      <h3 className="sect__title">Conversations</h3>
+      <label className="stack">
+        <span className="label">Keep conversations</span>
+        <Select
+          value={days === null ? 'forever' : String(days)}
+          options={RETENTION_OPTIONS}
+          ariaLabel="Keep conversations"
+          className="field--short"
+          onChange={(v) => void actions.updateWorkspace({ historyRetentionDays: v === 'forever' ? null : Number(v) })}
+        />
+      </label>
+      <p className="hint">
+        Kept on this computer either way. After this long without a message, a conversation’s words are cleared;
+        what it cost and any files it made stay in Spend and Library.
+      </p>
+      <button
+        type="button"
+        className="btn btn--sm"
+        onClick={() =>
+          void actions.ask('history.export', {}).then((got) =>
+            got ? saveBytesAs(got.name, new TextEncoder().encode(got.json), 'application/json') : undefined,
+          )
+        }
+      >
+        Export All Conversations
+      </button>
+    </section>
+  );
+}
+
+/**
+ * The router (E6). Rules decide by default; this lets the bot's light model
+ * read the messages the rules are unsure of. Off unless turned on, because it
+ * is a model call on each of those messages.
+ */
+function RoutingSection(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const on = state.workspace?.routeWithModel === true;
+  return (
+    <section className="sect">
+      <h3 className="sect__title">Routing</h3>
+      <p className="hint">
+        A message that asks for a file is made as one and opens beside the conversation; one that hands off background
+        work becomes a delegated job; everything else is answered in the conversation. The chip on your message shows
+        which, and changes it in one click. You can also start a message with /delegate, /doc, /deck, /sheet, /design,
+        /diagram, /app or /chat.
+      </p>
+      <label className="check check--wide">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(e) => void actions.updateWorkspace({ routeWithModel: e.target.checked })}
+        />
+        <span className="check__label">Let the light model help: route messages the rules are unsure of, and suggest taste</span>
+      </label>
+      <p className="hint">
+        A short call to the bot’s light model for each such message, and one when taste looks for patterns; neither is
+        counted in Spend. Anything it is unsure of is answered in the conversation, and nothing it suggests is kept
+        until you keep it.
+      </p>
+    </section>
   );
 }
 

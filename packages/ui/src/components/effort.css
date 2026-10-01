@@ -1,0 +1,92 @@
+/* The thinking dial. See EffortPicker.tsx. Tokens only. */
+
+.effort {
+  position: relative;
+  display: inline-flex;
+}
+
+.effort__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.effort__btn:hover,
+.effort__btn[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* Anything but the default is worth seeing at a glance. */
+.effort__btn.is-set {
+  color: var(--text);
+}
+
+.effort__menu {
+  position: absolute;
+  bottom: calc(100% + var(--s-1));
+  left: 0;
+  z-index: 40;
+  width: 300px;
+  margin: 0;
+  padding: var(--s-1);
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+  animation: menu-in var(--dur-fast) var(--ease);
+}
+
+.effort__item {
+  display: flex;
+  gap: var(--s-2);
+  width: 100%;
+  padding: var(--s-2);
+  border-radius: var(--r-md);
+  text-align: left;
+}
+
+.effort__item:hover,
+.effort__item:focus-visible {
+  background: var(--surface-active);
+  outline: none;
+}
+
+.effort__check {
+  display: block;
+  flex: none;
+  width: 12px;
+  padding-top: 3px;
+  color: var(--text);
+}
+
+.effort__body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.effort__name {
+  color: var(--text);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+}
+
+.effort__what {
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+}
+
+.effort__model {
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+  overflow-wrap: anywhere;
+}

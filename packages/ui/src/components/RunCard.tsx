@@ -1,3 +1,6 @@
+import { canvasState } from '../lib/canvasState.js';
+import { loadAttachmentUrl } from '../lib/attachmentUrl.js';
+import { openInCanvas } from './Canvas.js';
 import { useEffect, useState } from 'react';
 import { combineSavings, describeSaving, formatUsd } from '@harness/core';
 import type { Run, RunStatus, Step, ToolCall } from '@harness/core';
@@ -43,12 +46,60 @@ function useElapsed(run: Run): number {
   return Math.max(0, end - Date.parse(run.startedAt));
 }
 
+const REMEMBER_TOOLS = new Set(['remember', 'remember_about_person']);
+
+/** What a `remember` call wrote, when it wrote something. */
+export function rememberedBy(call: ToolCall | undefined | null): { id: string; remembered: string } | null {
+  if (!call || !REMEMBER_TOOLS.has(call.tool.split(/[./]/).pop() ?? '') || !call.resultJson) return null;
+  try {
+    const r = JSON.parse(call.resultJson) as { ok?: boolean; id?: string; remembered?: string };
+    return r.ok && r.id && r.remembered ? { id: r.id, remembered: r.remembered } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A note a bot wrote down, said in the run where it happened, with the way
+ * to take it back. Forgetting is reversible from Settings → Memory, so one
+ * click here is safe.
+ */
+function RememberedNote({ id, text }: { id: string; text: string }): JSX.Element {
+  const actions = useActions();
+  const [undone, setUndone] = useState(false);
+  return (
+    <p className="step__mem">
+      {undone ? 'Forgotten. ' : 'Remembered: '}
+      {undone ? null : <span className="step__mem-text">{text}</span>}
+      {' · '}
+      {undone ? (
+        <button
+          type="button"
+          className="linkish"
+          onClick={() => void actions.ask('memory.restore', { id }).then((r) => r && setUndone(false))}
+        >
+          Put it back
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="linkish"
+          onClick={() => void actions.ask('memory.forget', { id }).then((r) => r && setUndone(true))}
+        >
+          Undo
+        </button>
+      )}
+    </p>
+  );
+}
+
 /** What each kind of step is, for the dot's tooltip and its screen-reader name. */
 const KIND_LABEL: Record<Step['kind'], string> = {
   think: 'Thought',
   tool: 'Tool call',
   message: 'Reply',
   error: 'Error',
+  plan: 'Plan',
 };
 
 /**
@@ -98,6 +149,7 @@ function StepRow({
   // One function decides the word, here and in the run's footer and in Spend.
   // "saved" is only ever earned by a baseline the caller named.
   const saving = describeSaving(step);
+  const remembered = rememberedBy(toolCall);
 
   const line = (
     <>
@@ -174,6 +226,10 @@ function StepRow({
           </div>
         )
       ) : null}
+
+      {remembered ? <RememberedNote id={remembered.id} text={remembered.remembered} /> : null}
+
+      {step.screenshotSha ? <StepShot sha={step.screenshotSha} index={index} summary={step.summary} /> : null}
 
       {saving ? (
         <p
@@ -267,6 +323,12 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
             {parts.length > 1 ? ` · ${parts.slice(1).join(' · ')}` : null}
           </span>
         </button>
+        {live && steps.some((s) => s.summary.startsWith('browser/browser_')) ? (
+          /* The bot is browsing: watch it, and take the page over if need be (E8.1). */
+          <button type="button" className="run__stop" onClick={() => canvasState.openBrowser(run.botId)}>
+            Watch the Browser
+          </button>
+        ) : null}
         {live ? (
           <button
             type="button"
@@ -365,5 +427,41 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
         </div>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * The browser just after this step acted on it (E8.1): a small picture in the
+ * timeline, opening full size in the canvas. Fetched only when the trace is
+ * open, which is the only time this renders.
+ */
+function StepShot({ sha, index, summary }: { sha: string; index: number; summary: string }): JSX.Element {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    let made: string | null = null;
+    void loadAttachmentUrl(sha, 'image/jpeg').then(
+      (u) => {
+        if (!live) return URL.revokeObjectURL(u);
+        made = u;
+        setUrl(u);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [sha]);
+  const name = `step-${index}-browser.jpg`;
+  return (
+    <button
+      type="button"
+      className="step__shot"
+      aria-label={`The browser after step ${index}`}
+      onClick={() => openInCanvas({ sha256: sha, name, mediaType: 'image/jpeg', bytes: 0, title: `After step ${index}: ${summary}` })}
+    >
+      {url ? <img src={url} alt="" /> : <span className="step__shot-wait" />}
+    </button>
   );
 }

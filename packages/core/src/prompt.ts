@@ -24,6 +24,13 @@ export interface PromptParts {
     /** See `fitMemory`. Absent means the default budget. */
     memoryBudgetChars?: number;
   };
+  /**
+   * What is known about the person, already rendered (see
+   * `userMemorySection` in memory.ts). Kept on this computer and in no
+   * workspace, so it reaches every bot in every workspace. Absent or empty:
+   * no section.
+   */
+  userMemory?: string;
   /** Other bots in the same channel, so handoff targets are addressable. */
   teammates: Array<{ name: string; role: string }>;
   /**
@@ -72,6 +79,9 @@ How to behave:
   somebody else, hand it over with handoff_to_bot instead.
 - Writing a teammate's name in your reply does not reach them. Only
   ask_teammate does. Say "@Ana" all you like; if you want Ana, call the tool.
+- When someone refers to earlier work ("what we decided", "like last time"),
+  look it up before answering: search_history for past conversations,
+  recall_memory for notes. Link what you found; do not guess.
 ${TOOL_OUTPUT_GUIDANCE}`;
 
 export function composeSystemPrompt(parts: PromptParts): string {
@@ -134,7 +144,7 @@ export function composeSystemPrompt(parts: PromptParts): string {
  * the same function that sends it, not by a second rendering that could drift.
  */
 export function composeMemorySections(
-  parts: Pick<PromptParts, 'bot' | 'workspace'>,
+  parts: Pick<PromptParts, 'bot' | 'workspace' | 'userMemory'>,
 ): string[] {
   const sections: string[] = [];
   const memory = fitMemory(
@@ -162,6 +172,11 @@ export function composeMemorySections(
   if (memory.omitted.notes > 0) {
     sections.push(memoryOmittedMarker(memory.omitted));
   }
+
+  // Last: it changes least often of the three only for one person, but it is
+  // the one a bot in another workspace may never have seen, so it closes the
+  // memory block rather than splitting it.
+  if (parts.userMemory?.trim()) sections.push(parts.userMemory.trim());
   return sections;
 }
 
@@ -622,6 +637,8 @@ export function applyApprovalPolicy(
      * never by the model, and never from the tool's name.
      */
     movesMoney?: boolean;
+    /** A person approved this bot on this app "for this session" less than ten minutes ago (E8.2). */
+    computerGrant?: boolean;
   },
 ): PolicyOutcome {
   /*
@@ -642,6 +659,35 @@ export function applyApprovalPolicy(
       return {
         action: 'auto_deny',
         reason: 'A run with nobody watching cannot set up or change triggers. Ask again when a person is there to approve it.',
+      };
+    }
+    return { action: 'ask' };
+  }
+
+  /*
+   * THE PERSON'S COMPUTER (E8.2). Every action asks, on every policy, above
+   * the read-only line (a screenshot shows whatever is on the screen). An
+   * "always allow" granted earlier is not read: the only standing grant is
+   * the daemon's ten-minute one for one app (`computerGrant`). And nobody
+   * watching means no computer at all.
+   */
+  if (ask.kind === 'computer') {
+    if (opts.unattended) {
+      return {
+        action: 'auto_deny',
+        reason: 'A run with nobody watching never uses the computer. Ask again when a person is there.',
+      };
+    }
+    if (opts.computerGrant) return { action: 'auto_approve', reason: 'Approved for this app for ten minutes.' };
+    return { action: 'ask' };
+  }
+
+  /* The person's own memory, and forgetting: the same rule, for the same reason. */
+  if (ask.kind === 'memory') {
+    if (opts.unattended) {
+      return {
+        action: 'auto_deny',
+        reason: 'A run with nobody watching cannot write to your own memory or forget anything. Ask again when a person is there to approve it.',
       };
     }
     return { action: 'ask' };

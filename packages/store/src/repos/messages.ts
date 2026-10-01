@@ -11,12 +11,13 @@ export function makeMessageRepo(db: Database): MessageRepo {
   const insert = db.prepare(
     `INSERT INTO message (id, thread_id, author_kind, author_id, body_md, handoff_from_bot_id,
                           asked_bot_id, refusal_reason, refusal_bot_id,
-                          parent_id, trigger_depth, created_at)
+                          parent_id, trigger_depth, created_at, job_id)
      VALUES (@id, @thread_id, @author_kind, @author_id, @body_md, @handoff_from_bot_id,
              @asked_bot_id, @refusal_reason, @refusal_bot_id,
-             @parent_id, @trigger_depth, @created_at)`,
+             @parent_id, @trigger_depth, @created_at, @job_id)`,
   );
   const setBodyStmt = db.prepare('UPDATE message SET body_md = ? WHERE id = ? RETURNING *');
+  const setRouteStmt = db.prepare('UPDATE message SET route_json = ? WHERE id = ? RETURNING *');
   /**
    * One statement, concatenating inside SQLite. Streaming deltas arrive faster
    * than a read-modify-write round trip can keep up with, and two overlapping
@@ -51,9 +52,15 @@ export function makeMessageRepo(db: Database): MessageRepo {
         // message on a bot's behalf must say so, or the brake never engages.
         triggerDepth: input.triggerDepth ?? 0,
         createdAt: nowIso(),
+        jobId: input.jobId ?? null,
       };
       insert.run(fromMessage(message));
       return message;
+    },
+    setRoute(id, route) {
+      const row = setRouteStmt.get(route ? JSON.stringify(route) : null, id) as MessageRow | undefined;
+      if (!row) throw new Error(`message not found: ${id}`);
+      return toMessage(row);
     },
     setBody(id, bodyMd) {
       const row = setBodyStmt.get(bodyMd, id) as MessageRow | undefined;

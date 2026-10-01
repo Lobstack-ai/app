@@ -13,6 +13,7 @@ import { BotIntro } from './Readiness.js';
 import { Bookmark, Branch, Folder, Spark } from './Icon.js';
 import { SkeletonThread } from './Skeleton.js';
 import { TopBarActions } from './TopBar.js';
+import { ConversationsButton } from './Conversations.js';
 import './thread.css';
 
 function SaveAsRoutine({ threadId, title }: { threadId: string; title: string }): JSX.Element {
@@ -239,8 +240,24 @@ export function ThreadView(): JSX.Element {
   useEffect(() => setChangesOpen(false), [thread?.id]);
 
   useEffect(() => {
+    // A message asked for by a search or a link wins over "newest at the bottom".
+    if (state.focusMessageId) return;
     bottom.current?.scrollIntoView({ block: 'end' });
-  }, [state.messageIds.length, thread?.id]);
+  }, [state.messageIds.length, thread?.id, state.focusMessageId]);
+
+  /* Bring the asked-for message into view once it is on the page, mark it for
+     a moment so the eye finds it, then let go of the request. */
+  useEffect(() => {
+    const id = state.focusMessageId;
+    if (!id) return undefined;
+    const el = list.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
+    if (!el) return undefined;
+    el.scrollIntoView({ block: 'center' });
+    el.classList.add('is-focus');
+    actions.store.set({ focusMessageId: null });
+    const t = window.setTimeout(() => el.classList.remove('is-focus'), 2400);
+    return () => window.clearTimeout(t);
+  }, [state.focusMessageId, state.messageIds.length, actions]);
 
   /* The panel belongs to the thread it was opened from. Leaving it open across
      a switch would show the next bot's binding under the previous bot's name
@@ -380,6 +397,7 @@ export function ThreadView(): JSX.Element {
         can do to the thread sits on its right. Same controls, same order.
       */}
       <TopBarActions>
+        <ConversationsButton />
         {/* In a channel the trail names the channel, so the bot who has been
             answering is a chip here -- once the thread has started; see
             above for why not before. */}

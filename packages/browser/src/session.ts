@@ -40,7 +40,7 @@ import {
   pageExtractText,
   type DescribedElement,
 } from './page-scripts.js';
-import { WITHHELD, collapseWhitespace, looksSecret, truncate } from './redaction.js';
+import { WITHHELD, collapseWhitespace, containsCardNumber, looksSecret, truncate } from './redaction.js';
 
 /* ------------------------------------------------------------------ */
 /* Shapes                                                              */
@@ -116,6 +116,39 @@ export class BrowserSession {
    * mapper turn it back into the sentence the policy actually wrote.
    */
   private lastBlocked: { url: string; reason: string } | null = null;
+
+  /**
+   * Who is driving (E8.1). `person` after Take Over in the app: every tool
+   * that acts is refused until they hand it back, so a bot and a person never
+   * fight over one mouse. Reading is still allowed -- it changes nothing.
+   */
+  private driver: 'bot' | 'person' = 'bot';
+
+  get control(): 'bot' | 'person' {
+    return this.driver;
+  }
+
+  setControl(who: 'bot' | 'person'): void {
+    this.driver = who;
+  }
+
+  /** The tab the tools act on, if a browser is running. Never starts one: watching is not a reason to launch. */
+  activePage(): Page | null {
+    if (!this.context) return null;
+    const pages = this.livePages(this.context);
+    return pages[Math.min(Math.max(this.activeIndex, 0), pages.length - 1)] ?? null;
+  }
+
+  /** The refusal every acting tool gives while the person has the browser. */
+  private personHasIt(): ToolOutcome | null {
+    if (this.driver !== 'person') return null;
+    return {
+      text:
+        'The person has taken over this browser in the app. Do not act on it now: say what you were about to do, ' +
+        'and wait for them to hand it back. Reading (browser_current, browser_read) still works.',
+      isError: true,
+    };
+  }
 
   constructor(options: SessionOptions) {
     this.policy = options.policy;
@@ -415,6 +448,8 @@ export class BrowserSession {
   /* ---------------------------------------------------------------- */
 
   async navigate(rawUrl: string): Promise<ToolOutcome> {
+    const held = this.personHasIt();
+    if (held) return held;
     const url = normaliseUrl(rawUrl);
     const decision = this.policy.allows(url);
     if (!decision.ok) return { text: decision.reason as string, isError: true };
@@ -644,6 +679,8 @@ export class BrowserSession {
 
   async click(ref: number): Promise<ToolOutcome> {
     return this.guarded(`clicking [${ref}]`, async () => {
+      const held = this.personHasIt();
+      if (held) return held;
       const resolved = await this.resolveRef(ref);
       if ('error' in resolved) return resolved.error;
 
@@ -656,6 +693,8 @@ export class BrowserSession {
 
   async type(ref: number, text: string, submit = false): Promise<ToolOutcome> {
     return this.guarded(`typing into [${ref}]`, async () => {
+      const held = this.personHasIt();
+      if (held) return held;
       const resolved = await this.resolveRef(ref);
       if ('error' in resolved) return resolved.error;
 
@@ -663,6 +702,15 @@ export class BrowserSession {
       // the credential was in the bot's context, which means it is in a
       // transcript and a provider's logs. The sign-in script exists so that
       // never has to happen.
+      /* Card numbers and bank details: the person types those, never a bot (E8.3). */
+      if (resolved.described.paymentField || containsCardNumber(text)) {
+        return {
+          text:
+            `Refused: [${ref}] is a payment field (or that is a card number), and bots in this system do not ` +
+            `type payment details. Ask the person to type it themselves, then carry on.`,
+          isError: true,
+        };
+      }
       if (resolved.described.role === 'password' || resolved.described.valueWithheld) {
         return {
           text:
@@ -691,6 +739,8 @@ export class BrowserSession {
 
   async select(ref: number, value: string): Promise<ToolOutcome> {
     return this.guarded(`selecting in [${ref}]`, async () => {
+      const held = this.personHasIt();
+      if (held) return held;
       const resolved = await this.resolveRef(ref);
       if ('error' in resolved) return resolved.error;
 
@@ -721,6 +771,8 @@ export class BrowserSession {
   }
 
   async back(): Promise<ToolOutcome> {
+    const held = this.personHasIt();
+    if (held) return held;
     return this.guarded('going back', async () => {
       const page = await this.currentPage();
       this.lastBlocked = null;
@@ -734,6 +786,8 @@ export class BrowserSession {
   }
 
   async reload(): Promise<ToolOutcome> {
+    const held = this.personHasIt();
+    if (held) return held;
     return this.guarded('reloading', async () => {
       const page = await this.currentPage();
       this.lastBlocked = null;
@@ -746,6 +800,8 @@ export class BrowserSession {
   }
 
   async newTab(url?: string): Promise<ToolOutcome> {
+    const held = this.personHasIt();
+    if (held) return held;
     const target = url ? normaliseUrl(url) : null;
     if (target) {
       const decision = this.policy.allows(target);
@@ -775,6 +831,8 @@ export class BrowserSession {
   }
 
   async closeTab(index: number): Promise<ToolOutcome> {
+    const held = this.personHasIt();
+    if (held) return held;
     return this.guarded(`closing tab ${index}`, async () => {
       const context = await this.ensureContext();
       const pages = this.livePages(context);

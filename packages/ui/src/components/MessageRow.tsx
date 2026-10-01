@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Artifact, Attachment, Bot, DispatchRefusal, Id, Message } from '@harness/core';
 import { useActions, useAppState, useArtifacts, useAttachments, useFileResolver, useMessage } from '../state/app.js';
-import { firstHeading, parseMarkdown } from '@harness/core';
+import { firstHeading, parseHistoryLink, parseMarkdown } from '@harness/core';
+import type { Actions } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { formatBytes, formatClock } from '../lib/format.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { attachmentHref, downloadArtifact, loadAttachmentUrl, printDocument, saveBytesAs } from '../lib/attachmentUrl.js';
-import { Page, Paperclip } from './Icon.js';
+import { Page, Paperclip, ThumbDown, ThumbUp } from './Icon.js';
 import { BotSigil } from './Sigil.js';
-import { ArtifactViewer, type ViewerTarget } from './ArtifactViewer.js';
+import { ThinkingBlock, reasoningSteps } from './ThinkingBlock.js';
+import { JobCard } from './JobCard.js';
+import { ArtifactViewer, artifactTarget, type ViewerTarget } from './ArtifactViewer.js';
+import { openInCanvas } from './Canvas.js';
+import { RouteChip } from './RouteChip.js';
 import { InlinePreview, inlineKind, isInteractive } from './preview/InlinePreview.js';
 import { enhance, needsEnhance } from '../lib/preview/enhance.js';
 import { useHighlighterVersion } from '../lib/preview/highlight.js';
@@ -26,8 +31,21 @@ import { useHighlighterVersion } from '../lib/preview/highlight.js';
  * barely-lifted ground with no avatar chrome at all. The timestamp is there
  * when you look for it and invisible when you are not.
  */
+/**
+ * A link a bot wrote to an earlier conversation (`search_history` hands them
+ * out) opens that conversation here, at the message, instead of a browser tab.
+ */
+function openHistoryLink(e: React.MouseEvent, actions: Actions): void {
+  const a = (e.target as HTMLElement).closest('a');
+  const link = a ? parseHistoryLink(a.getAttribute('href') ?? '') : null;
+  if (!link) return;
+  e.preventDefault();
+  void actions.openThreadAt(link.threadId, link.messageId);
+}
+
 export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   const state = useAppState();
+  const actions = useActions();
   const message = useMessage(id);
   const resolveImage = useFileResolver();
   const body = message?.bodyMd ?? '';
@@ -83,9 +101,15 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
    * forever, and the dots would spin under it for the life of the thread.
    */
   const hasAttachments = attachments.length > 0;
+  /* What the bot reasoned before this reply, when the engine showed it. */
+  const run = human ? undefined : state.runs.find((r) => r.messageId === message.id);
+  const thinking = run ? reasoningSteps(state.runDetails[run.id]?.steps) : [];
 
   return (
-    <article className={`msg ${human ? 'msg--human' : 'msg--bot'}`}>
+    <article
+      className={`msg ${human ? 'msg--human' : 'msg--bot'}${message.decidedAt ? ' is-decision' : ''}`}
+      data-message-id={message.id}
+    >
       <header className="msg__head">
         {human ? null : <BotSigil id={bot?.id} name={bot?.name} size={24} />}
         <span className="msg__author">{human ? 'You' : (bot?.name ?? 'Bot')}</span>
@@ -104,14 +128,41 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
             asked {asked.name}
           </span>
         ) : null}
+        {message.decidedAt ? <span className="chip msg__decision">Decision</span> : null}
+        {human && message.bodyMd.trim() ? <RouteChip message={message} /> : null}
         <time className="msg__time" dateTime={message.createdAt}>
           {formatClock(message.createdAt)}
         </time>
+        {!human && message.bodyMd.trim() ? <Thumbs messageId={message.id} /> : null}
+        {message.bodyMd.trim() ? (
+          <button
+            type="button"
+            className="msg__mark"
+            aria-pressed={Boolean(message.decidedAt)}
+            title={
+              message.decidedAt
+                ? 'Unmark as a decision'
+                : 'Mark as a decision: it comes first when anyone, or any bot, searches past conversations'
+            }
+            onClick={() => void actions.ask('message.markDecision', { messageId: message.id, decided: !message.decidedAt })}
+          >
+            {message.decidedAt ? 'Unmark Decision' : 'Mark as Decision'}
+          </button>
+        ) : null}
       </header>
       {hasAttachments ? <AttachmentStrip attachments={attachments} onView={setViewing} /> : null}
-      <div className="msg__body">
+      {message.jobId && !human ? (
+        <JobCard jobId={message.jobId} />
+      ) : null}
+      {thinking.length > 0 ? <ThinkingBlock steps={thinking} effort={run?.effort ?? null} live={!message.bodyMd && run?.status === 'running'} /> : null}
+      <div className="msg__body" hidden={Boolean(message.jobId && !human)}>
         {message.bodyMd ? (
-          <div className="prose" ref={prose} dangerouslySetInnerHTML={{ __html: html }} />
+          <div
+            className="prose"
+            ref={prose}
+            onClick={(e) => openHistoryLink(e, actions)}
+            dangerouslySetInnerHTML={{ __html: html }}
+          />
         ) : hasAttachments ? null : (
           <p className="msg__thinking">
             <span className="dots">
@@ -123,6 +174,8 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
           </p>
         )}
       </div>
+      {/* The brief at the top of a job's own thread carries the job's card under it. */}
+      {message.jobId && human ? <JobCard jobId={message.jobId} /> : null}
       {/*
         * AFTER the body, where attachments are before it.
         *
@@ -132,7 +185,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
         * the file. Putting them in the same place would make "here is the
         * report I made" render above the sentence introducing it.
         */}
-      {artifacts.length > 0 ? <ArtifactStrip artifacts={artifacts} onView={setViewing} /> : null}
+      {artifacts.length > 0 ? <ArtifactStrip artifacts={artifacts} onView={openInCanvas} /> : null}
       {!human && message.bodyMd && worthKeeping(message.bodyMd) ? (
         <KeepAs markdown={message.bodyMd} html={html} author={bot?.name} />
       ) : null}
@@ -362,14 +415,8 @@ function ArtifactStrip({
   artifacts: Artifact[];
   onView: (t: ViewerTarget) => void;
 }): JSX.Element {
-  const view = (a: Artifact): void =>
-    onView({
-      sha256: a.sha256,
-      name: a.name,
-      mediaType: a.mediaType,
-      bytes: a.bytes,
-      ...(a.title ? { title: a.title } : {}),
-    });
+  /* A bot's file opens in the canvas beside the conversation (Canvas.tsx). */
+  const view = (a: Artifact): void => onView(artifactTarget(a));
   /*
    * Files worth a glance get a card -- the preview on top, the same chip
    * underneath -- and the rest stay chips. Cards first, so a row of chips is
@@ -486,5 +533,28 @@ function KeepAs({ markdown, html, author }: { markdown: string; html: string; au
         <Page size={13} /> PDF
       </button>
     </div>
+  );
+}
+
+/**
+ * Thumbs on a bot's reply (E7). A thumbs down asks nothing: a correction in
+ * the next message says more, and taste reads that too.
+ */
+function Thumbs({ messageId }: { messageId: string }): JSX.Element {
+  const actions = useActions();
+  const [given, setGiven] = useState<'up' | 'down' | null>(null);
+  const give = (up: boolean): void => {
+    setGiven(up ? 'up' : 'down');
+    void actions.ask('feedback.thumb', { messageId, up });
+  };
+  return (
+    <span className={`msg__thumbs${given ? ' is-given' : ''}`}>
+      <button type="button" className="msg__thumb" aria-pressed={given === 'up'} aria-label="Good reply" title="Good reply" onClick={() => give(true)}>
+        <ThumbUp size={13} />
+      </button>
+      <button type="button" className="msg__thumb" aria-pressed={given === 'down'} aria-label="Not what I wanted" title="Not what I wanted" onClick={() => give(false)}>
+        <ThumbDown size={13} />
+      </button>
+    </span>
   );
 }

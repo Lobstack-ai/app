@@ -5,6 +5,8 @@
  * implementation of it.
  */
 
-export { openStore, monthStartIso } from './store.js';
+export { openStore, openUserMemory, monthStartIso } from './store.js';
+export { OWNER, SYSTEM_ACTOR, replaceLine } from './repos/memory.js';
 export { MIGRATIONS, migrate, applyPragmas, currentVersion, type Migration } from './schema.js';
 export * from './types.js';
+export { JobMoveError } from './repos/jobs.js';

@@ -922,3 +922,123 @@
     opacity: 1;
   }
 }
+
+/* ── Decisions and focus (E2) ── */
+
+/* Like the time: there when you look for it. */
+.msg__mark {
+  margin-left: auto;
+  padding: 2px var(--s-2);
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.msg:hover .msg__mark,
+.msg__mark:focus-visible {
+  opacity: 1;
+}
+
+.msg__mark:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* Ink, like every other emphasis here: a decision is marked, not coloured. */
+.msg__decision {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.msg.is-focus {
+  border-radius: var(--r-md);
+  box-shadow: 0 0 0 var(--s-2) var(--surface-active);
+  background: var(--surface-active);
+  transition: box-shadow var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+/*
+ * The intent chip (RouteChip.tsx): a chip that is also the way to change it.
+ * Quiet on a plain chat, there on hover like Mark as Decision.
+ */
+.msg__route {
+  display: inline-flex;
+}
+
+.msg__route.is-quiet {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.msg:hover .msg__route.is-quiet,
+.msg__route.is-quiet:focus-within {
+  opacity: 1;
+}
+
+.msg__route-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.msg__route-btn:hover,
+.msg__route-btn[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.msg__route.is-quiet .msg__route-btn {
+  border-color: transparent;
+  color: var(--text-faint);
+}
+
+/* Thumbs on a bot's reply (E7): there on hover, and stay once given. */
+.msg__thumbs {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.msg:hover .msg__thumbs,
+.msg__thumbs:focus-within,
+.msg__thumbs.is-given {
+  opacity: 1;
+}
+
+.msg__thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+}
+
+.msg__thumb:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.msg__thumb[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--surface-active);
+}
+
+.msg__thumbs + .msg__mark {
+  margin-left: 0;
+}

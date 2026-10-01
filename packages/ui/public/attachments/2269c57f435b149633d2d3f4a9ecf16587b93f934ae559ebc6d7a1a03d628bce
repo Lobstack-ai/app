@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="lob-bot post_app">
+<title>Runway calculator</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+html{color-scheme:light dark;-webkit-text-size-adjust:100%}
+body{margin:0;padding:24px;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:CanvasText;background:Canvas}
+button,input,select,textarea{font:inherit}
+h1{font-size:20px;margin:0 0 4px;letter-spacing:-.01em}
+p.sub{margin:0 0 20px;opacity:.65;font-size:13px}
+label{display:grid;gap:4px;font-size:13px;margin-bottom:14px}
+input[type=range]{width:100%}
+.row{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.out{margin-top:20px;padding:16px;border-radius:12px;border:1px solid color-mix(in srgb,CanvasText 14%,transparent)}
+.big{font-size:32px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:4px;background:color-mix(in srgb,CanvasText 10%,transparent);margin-top:12px;overflow:hidden}
+.bar i{display:block;height:100%;background:CanvasText;border-radius:4px}
+</style>
+</head>
+<body>
+<h1>Runway calculator</h1>
+<p class="sub">Cash, burn and growth from the Q3 numbers. Move the sliders.</p>
+<label><span class="row"><span>Cash in the bank</span><b id="cv"></b></span><input id="cash" type="range" min="2" max="20" step="0.1" value="9.4"></label>
+<label><span class="row"><span>Monthly burn</span><b id="bv"></b></span><input id="burn" type="range" min="100" max="1200" step="10" value="610"></label>
+<label><span class="row"><span>Monthly revenue growth</span><b id="gv"></b></span><input id="growth" type="range" min="0" max="10" step="0.5" value="1"></label>
+<div class="out"><div class="row"><span>Runway</span></div><div class="big" id="runway"></div><div class="bar"><i id="fill"></i></div></div>
+<script>
+const $=(id)=>document.getElementById(id);
+function update(){
+  const cash=+$('cash').value*1e6, burn=+$('burn').value*1e3, g=+$('growth').value/100;
+  $('cv').textContent='$'+(+$('cash').value).toFixed(1)+'M';
+  $('bv').textContent='$'+$('burn').value+'K';
+  $('gv').textContent=$('growth').value+'%';
+  let left=cash, rev=1.6e6/3, m=0;
+  const base=rev;
+  while(left>0&&m<120){ rev*=1+g; left-=Math.max(0,burn-(rev-base)); m++; }
+  $('runway').textContent=m>=120?'10+ years':(m+' months');
+  $('fill').style.width=Math.min(100,m/48*100)+'%';
+}
+for(const id of ['cash','burn','growth']) $(id).addEventListener('input',update);
+update();
+</script>
+</body>
+</html>

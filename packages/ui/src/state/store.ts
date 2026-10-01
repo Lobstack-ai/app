@@ -42,7 +42,7 @@ import { IDLE, afterResult, afterStarted, type SignInPhase } from '../lib/lobsta
 /* ------------------------------------------------------------------ */
 
 /** The parts of Settings, in the order its sub-navigation lists them. */
-export type SettingsTab = 'general' | 'engine' | 'memory' | 'runs' | 'phone' | 'sharing' | 'about';
+export type SettingsTab = 'general' | 'engine' | 'memory' | 'runs' | 'phone' | 'sharing' | 'labs' | 'about';
 
 /** The two halves of Skills: what is installed, and what can be. */
 export type SkillsTab = 'installed' | 'library';
@@ -68,6 +68,7 @@ export type View =
   /** `tab` opens the Library tab directly -- ⌘K's "Browse skills". */
   | { kind: 'skills'; tab?: SkillsTab }
   | { kind: 'spend' }
+  | { kind: 'jobs' }
   /** Every run with its cost and client, filterable, and the invoice CSV. */
   | { kind: 'runs'; client?: string | null }
   /** One run as a timeline. Opened from a reply's step trace or from Runs. */
@@ -113,6 +114,12 @@ export interface Toast {
 }
 
 export interface AppState {
+  /**
+   * A message to bring into view once its thread is open: a search result or
+   * a link to an earlier conversation. Cleared by the thread once it has
+   * scrolled there.
+   */
+  focusMessageId: Id | null;
   status: ConnectionStatus;
   ready: boolean;
   /**
@@ -313,6 +320,7 @@ const EMPTY: AppState = {
   paletteOpen: false,
   thread: null,
   threadLoading: false,
+  focusMessageId: null,
   messageIds: [],
   runs: [],
   threadApprovals: [],

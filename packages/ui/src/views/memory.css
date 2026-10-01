@@ -1,0 +1,176 @@
+/* The Memory page. See MemoryList.tsx. Tokens only; no colour of its own. */
+
+.mem__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.mem__head-actions {
+  display: flex;
+  gap: var(--s-2);
+}
+
+.mem__add {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  max-width: var(--measure);
+  margin: var(--s-3) 0;
+}
+
+.mem__add .field {
+  flex: 1;
+}
+
+.mem__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-3) 0;
+}
+
+.mem__search {
+  flex: 1 1 200px;
+  max-width: 300px;
+  height: var(--h-md);
+}
+
+.mem__filters .mem__select {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 190px;
+}
+
+.mem__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+}
+
+.mem__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border-quiet);
+}
+
+.mem__empty {
+  padding: var(--s-4) 0;
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+}
+
+.mem__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s-3);
+  padding: var(--s-3) 0;
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.mem__row.is-forgotten .mem__text {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+
+.mem__pin {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.mem__pin:hover:not(:disabled),
+.mem__pin:focus-visible {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.mem__pin.is-on {
+  color: var(--text);
+}
+
+.mem__pin.is-on svg {
+  fill: currentColor;
+}
+
+.mem__body {
+  min-width: 0;
+}
+
+.mem__text {
+  display: block;
+  width: 100%;
+  padding: 3px 0;
+  text-align: left;
+  color: var(--text);
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+  overflow-wrap: anywhere;
+  border-radius: var(--r-sm);
+}
+
+.mem__text:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.mem__edit {
+  width: 100%;
+}
+
+.mem__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-3);
+  margin: var(--s-1) 0 0;
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+}
+
+.mem__trail {
+  margin: var(--s-2) 0 0;
+  padding: var(--s-2) var(--s-3);
+  list-style: none;
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+}
+
+.mem__trail li + li {
+  margin-top: var(--s-1);
+}
+
+.mem__trail-when {
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.mem__trail-diff {
+  color: var(--text);
+}
+
+.mem__actions {
+  display: flex;
+  gap: var(--s-1);
+}
+
+@media (max-width: 760px) {
+  .mem__row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .mem__actions {
+    grid-column: 2;
+  }
+}

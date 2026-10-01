@@ -52,7 +52,14 @@ import type { AuthStatus, ModelDescriptor } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
 import type { LedgerFilter, LedgerSummary } from './ledger.js';
 import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } from './tables.js';
-import type { HomeOverview, LibraryEntry } from './library.js';
+import type { ArtifactDetail, HomeOverview, LibraryEntry } from './library.js';
+import type { MemoryEvent, MemoryItem, MemoryKind, MemoryScope } from './memory.js';
+import type { HistoryHit } from './history.js';
+import type { Effort } from './effort.js';
+import type { Job, JobPlan } from './jobs.js';
+import type { CreateKind, Intent } from './router.js';
+import type { FeedbackEvent, TasteProposal } from './taste.js';
+import type { ComputerAction } from './computer.js';
 import type { PullRequestResult, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
@@ -380,6 +387,13 @@ export interface ThreadView {
 }
 
 /** One bot that a message actually got moving, and the bubble it will fill. */
+/** The person's input on a bot's browser after Take Over (E8.1). */
+export type LiveBrowserInput =
+  | { kind: 'click'; x: number; y: number }
+  | { kind: 'key'; key: string }
+  | { kind: 'type'; text: string }
+  | { kind: 'scroll'; dy: number };
+
 export interface DispatchedRun {
   botId: Id;
   runId: Id;
@@ -436,6 +450,8 @@ export interface MethodParams {
     threadId: Id;
     body: string;
     botId?: Id;
+    /** The thinking dial for this message. Absent: the bot's own default. */
+    effort?: Effort;
     /**
      * Files the person attached, base64 over this socket.
      *
@@ -569,7 +585,53 @@ export interface MethodParams {
    * rewritten weekly is one entry with versions. `limit` caps rows fetched
    * before grouping.
    */
-  'artifact.list': { kind?: 'documents' | 'files' | 'all'; query?: string; botId?: Id; limit?: number };
+  'artifact.list': { kind?: 'documents' | 'files' | 'apps' | 'all'; query?: string; botId?: Id; threadId?: Id; limit?: number };
+  /** One artifact with every version in its series, newest first (E5, the canvas). */
+  'artifact.get': { artifactId: Id };
+  /**
+   * A person's edit, saved as the next version of the series. Text formats
+   * only: the canvas edits what it can show as text.
+   */
+  'artifact.saveVersion': { artifactId: Id; text: string };
+  /**
+   * "Ask for a Change": the instruction, with the selected passage, goes to
+   * the bot that made it, in the conversation it came from; its revision is
+   * the next version.
+   */
+  'artifact.requestChange': { artifactId: Id; instruction: string; selection?: string };
+  /** A unified diff between two versions of the same series. */
+  'artifact.compare': { fromId: Id; toId: Id };
+  /**
+   * The intent chip: handle a message differently from how the router read
+   * it. Undoes what the first choice set going (stops its run, cancels its
+   * job) and does the new one. Recorded on the message, for E7.
+   */
+  'message.reroute': { messageId: Id; intent: Intent; kind?: CreateKind };
+  /** A thumb on a bot's reply or file, with an optional word on why (E7). */
+  'feedback.thumb': { messageId?: Id; artifactId?: Id; up: boolean; note?: string };
+  /** Taste for a bot, or the person's own (no botId): what is proposed and what is kept. */
+  'taste.list': { botId?: Id };
+  /** Keep a proposed preference, as it is or reworded. */
+  'taste.keep': { proposalId: Id; text?: string };
+  'taste.dismiss': { proposalId: Id };
+  /** Look for patterns now, rather than at the next tenth event. */
+  'taste.learn': { botId?: Id };
+  /** "Why this style?": the taste in force when a file was made. */
+  'artifact.taste': { artifactId: Id };
+  /** Watch a bot's browser live (E8.1). `ok: false` when it has no browser running. */
+  'browser.watch': { botId: Id };
+  'browser.unwatch': { botId: Id };
+  /** Take Over (the person drives; the bot's acting tools are refused) or Hand Back. */
+  'browser.control': { botId: Id; action: 'takeover' | 'handback' };
+  /** The person's input while they have the browser, in the frame's CSS pixels. */
+  'browser.input': { botId: Id; event: LiveBrowserInput };
+  /** The kill switch: stop every bot using the computer, and refuse until resumed. */
+  'computer.stop': Record<string, never>;
+  'computer.resume': Record<string, never>;
+  /** Whether desktop control can run here, and whether it is stopped. */
+  'computer.status': Record<string, never>;
+  /** The desktop action audit, newest first. */
+  'computer.audit': { runId?: Id; limit?: number };
   /** Re-run the clone or fetch. The way out of `error` without deleting anything. */
   'repo.refresh': { repoId: Id };
   'repo.remove': { repoId: Id };
@@ -777,7 +839,7 @@ export interface MethodParams {
    */
   'bot.memoryPreview': { botId: Id };
   'workspace.update': {
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo'>>;
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps'>>;
   };
 
   /** Every workspace on this install, with what each one is waiting on. */
@@ -895,6 +957,48 @@ export interface MethodParams {
   'table.exportCsv': { tableId: Id };
   /** What one bot may do with one table. `null` takes its access away. */
   'table.setAccess': { tableId: Id; botId: Id; mode: TableAccessMode | null };
+
+  /**
+   * Memory as items: the person's own (scope `user`, on this computer, in every
+   * workspace), this workspace's knowledge, each bot's notes and per-thread
+   * notes. Without filters, everything live in all of them.
+   */
+  'memory.list': { scope?: MemoryScope; scopeId?: string; includeForgotten?: boolean };
+  /** `scopeId` is the bot or thread id; ignored for `user` and `workspace`. */
+  'memory.create': { scope: MemoryScope; scopeId?: string; text: string; kind?: MemoryKind; pinned?: boolean };
+  'memory.update': { id: string; text?: string; kind?: MemoryKind; pinned?: boolean };
+  'memory.forget': { id: string };
+  'memory.restore': { id: string };
+  /** One item and everything that happened to it: "Why does the bot know this?" */
+  'memory.events': { id: string };
+  /** Everything live, as JSON (re-importable) and Markdown (readable). */
+  'memory.export': Record<string, never>;
+  /** A file `memory.export` wrote. Items already present (same scope and text) are skipped. */
+  'memory.import': { json: string };
+
+  /** Past conversations, searched on this computer. Decisions first. */
+  'history.search': { query: string; botId?: Id; channelId?: Id; since?: IsoDate; until?: IsoDate; limit?: number };
+  /** Every conversation (or one bot's), as JSON, for the person to save. */
+  'history.export': { botId?: Id };
+  'thread.rename': { threadId: Id; title: string };
+  /** One conversation as Markdown (default) or JSON, for the person to save. */
+  'thread.export': { threadId: Id; format?: 'markdown' | 'json' };
+  /** Mark a message as a decision, or unmark it. Decisions rank first in search. */
+  'message.markDecision': { messageId: Id; decided: boolean };
+
+  /**
+   * Delegate a task to a bot (jobs.ts): it plans first, the person approves,
+   * it works in the background, the person reviews. `threadId` is where the
+   * card goes -- the conversation the person is in.
+   */
+  'job.create': { threadId: Id | null; botId: Id; brief: string };
+  'job.list': { originThreadId?: Id; open?: boolean };
+  'job.get': { jobId: Id };
+  /** Approve the plan (as it is, or edited), or cancel the job. */
+  'job.decidePlan': { jobId: Id; action: 'approve' | 'cancel'; plan?: JobPlan };
+  /** Accept the result, ask for changes (with a note), or discard it. */
+  'job.review': { jobId: Id; action: 'accept' | 'changes' | 'discard'; note?: string };
+  'job.cancel': { jobId: Id };
 
   'provider.get': Record<string, never>;
   /**
@@ -1047,6 +1151,25 @@ export interface MethodResults {
   'document.docx': { name: string; base64: string };
   'home.overview': HomeOverview;
   'artifact.list': LibraryEntry[];
+  'artifact.get': ArtifactDetail;
+  'artifact.saveVersion': Artifact;
+  'artifact.requestChange': { messageId: Id; runId: Id; botId: Id };
+  'artifact.compare': { diff: string; from: Artifact; to: Artifact; identical: boolean };
+  'message.reroute': { message: Message; botMessage: Message | null };
+  'feedback.thumb': FeedbackEvent;
+  'taste.list': { proposals: TasteProposal[]; kept: MemoryItem[]; events: FeedbackEvent[] };
+  'taste.keep': { proposal: TasteProposal; item: MemoryItem };
+  'taste.dismiss': TasteProposal;
+  'taste.learn': TasteProposal[];
+  'artifact.taste': MemoryItem[];
+  'browser.watch': { ok: boolean };
+  'browser.unwatch': { ok: true };
+  'browser.control': { ok: boolean };
+  'browser.input': { ok: boolean };
+  'computer.stop': { stopped: number };
+  'computer.resume': { ok: true };
+  'computer.status': { supported: boolean; platform: string; halted: boolean };
+  'computer.audit': ComputerAction[];
   'repo.probe': {
     reachable: boolean;
     needsAuth: boolean;
@@ -1183,6 +1306,27 @@ export interface MethodResults {
   'table.importCsv': { added: number; addedColumns: string[] };
   'table.exportCsv': { name: string; csv: string };
   'table.setAccess': TableAccess[];
+
+  /** `userAvailable` is false when the personal memory file could not be opened. */
+  'memory.list': { items: MemoryItem[]; userAvailable: boolean };
+  'memory.create': MemoryItem;
+  'memory.update': MemoryItem;
+  'memory.forget': MemoryItem;
+  'memory.restore': MemoryItem;
+  'memory.events': { item: MemoryItem; events: MemoryEvent[] };
+  'memory.export': { json: string; markdown: string; count: number };
+  'memory.import': { imported: number; skipped: number };
+  'history.search': { hits: HistoryHit[] };
+  'history.export': { name: string; json: string; count: number };
+  'thread.rename': Thread;
+  'thread.export': { name: string; mediaType: string; content: string };
+  'message.markDecision': Message;
+  'job.create': Job;
+  'job.list': Job[];
+  'job.get': Job;
+  'job.decidePlan': Job;
+  'job.review': Job;
+  'job.cancel': Job;
 
   /** `canSend` is false for a build with no report address: Copy still works. */
   'report.prepare': { base: ReportBase; canSend: boolean };
@@ -1465,6 +1609,20 @@ export interface EventPayloads {
   /** The full list of open misses, whenever it changes. */
   'routine.missed': { misses: RoutineMiss[] };
   'bot.updated': { bot: Bot };
+  /** A delegated job moved: status, plan, progress or result. */
+  'job.updated': { job: Job };
+  /** Something the person did that taste learns from (E7). */
+  'feedback.recorded': { event: FeedbackEvent };
+  /** Taste proposals were made, kept or dismissed. */
+  'taste.updated': { proposals: TasteProposal[] };
+  /** A frame of a bot's browser, while someone watches (E8.1). JPEG, base64. */
+  'browser.frame': { botId: Id; frame: { data: string; w: number; h: number; url: string; title: string } };
+  /** Who drives a bot's browser, and whether one is running. */
+  'browser.state': { botId: Id; control: 'bot' | 'person'; url: string; running: boolean };
+  /** Desktop control (E8.2): a bot has the computer now, or the kill switch was pressed. */
+  'computer.state': { halted: boolean; active: boolean; botId?: Id; app?: string };
+  /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */
+  'memory.changed': { scope: MemoryScope; scopeId: string };
   'thread.updated': { thread: Thread };
   'artifact.created': { artifact: Artifact };
   /**

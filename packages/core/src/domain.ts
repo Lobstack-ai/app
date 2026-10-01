@@ -1,3 +1,5 @@
+import type { RouteDecision } from './router.js';
+import type { Effort } from './effort.js';
 /**
  * Domain model for the harness.
  *
@@ -40,6 +42,21 @@ export interface Workspace {
    * its own instead: `Bot.billTo`. See clients.ts.
    */
   billTo: string | null;
+  /**
+   * How long a conversation is kept after its last message, in days, before
+   * its words are cleared (what it cost and the files it made stay). Null or
+   * absent: forever. Everything stays on this computer either way.
+   */
+  historyRetentionDays?: number | null;
+  /**
+   * Let the bot's light model route messages the rules are unsure of (E6).
+   * Off by default: it is a model call on every such message.
+   */
+  routeWithModel?: boolean;
+  /** Settings → Labs: bots may use this computer's apps (E8.2). Off by default. */
+  labsDesktop?: boolean;
+  /** The apps a bot may use when Labs is on, by name. Empty: none. */
+  desktopApps?: string[];
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }
@@ -134,6 +151,12 @@ export interface Bot {
    * Null means the workspace's `billTo` applies. See clients.ts.
    */
   billTo: string | null;
+  /**
+   * The thinking dial's default for this bot: Quick, Deliberate or Deep (see
+   * effort.ts). Null or absent: Deliberate, which is how every bot ran before
+   * the dial existed. A person can pick another for one message.
+   */
+  thinkingDefault?: Effort | null;
   archived: boolean;
   createdAt: IsoDate;
   updatedAt: IsoDate;
@@ -441,6 +464,12 @@ export interface Thread {
    * and a nag. See `shouldSuggestSkill` in core for the rest of the rule.
    */
   skillHintDismissedAt: IsoDate | null;
+  /**
+   * When the workspace's history retention cleared this conversation's words,
+   * or null. The thread stays listed (and its cost and files stay); its
+   * messages read as cleared.
+   */
+  clearedAt?: IsoDate | null;
 }
 
 export type AuthorKind = 'human' | 'bot' | 'system';
@@ -519,6 +548,20 @@ export interface Message {
    */
   triggerDepth: number;
   createdAt: IsoDate;
+  /**
+   * When someone marked this message as a decision, or null. Decisions rank
+   * first when past conversations are searched, so "the thing we decided last
+   * week" finds the decision rather than the discussion around it.
+   */
+  decidedAt?: IsoDate | null;
+  /** The delegated job this message is the card for (jobs.ts), or null. */
+  jobId?: Id | null;
+  /**
+   * How the router read a person's message (router.ts): chat, delegate or
+   * create. Null or absent for plain chat nobody routed, and for every
+   * message from a bot. Migration 34.
+   */
+  route?: RouteDecision | null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -578,9 +621,15 @@ export interface Run {
    * before this was recorded. Optional on the wire, like `startedBy`.
    */
   client?: string | null;
+  /** The thinking dial for this run (effort.ts). Null for runs from before it existed. */
+  effort?: Effort | null;
 }
 
-export type StepKind = 'think' | 'tool' | 'message' | 'error';
+/**
+ * `plan` is a delegated job's plan (jobs.ts): the step a person approves or
+ * edits before any work is done.
+ */
+export type StepKind = 'think' | 'tool' | 'message' | 'error' | 'plan';
 
 /**
  * What a reported saving was measured against.
@@ -637,6 +686,17 @@ export interface Step {
   baselineCostUsd: number | null;
   latencyMs: number;
   createdAt: IsoDate;
+  /**
+   * For a `think` step, everything the model said while reasoning, as the
+   * engine streamed it (capped at 64 KB). On this computer only. Null when
+   * the engine shows no reasoning, and on steps from before it was kept.
+   */
+  reasoning?: string | null;
+  /**
+   * A picture of the bot's browser just after this step acted on it (E8.1):
+   * the content hash of a JPEG in the workspace's file store. Migration 36.
+   */
+  screenshotSha?: string | null;
 }
 
 export interface ToolCall {
@@ -698,6 +758,19 @@ export type ApprovalKind =
    * at all. See `applyApprovalPolicy`.
    */
   | 'trigger'
+  /**
+   * Writing down something about the PERSON (their own memory, which every bot
+   * in every workspace reads) or forgetting anything. Both outlast the run and
+   * reach beyond it, so -- like a trigger -- they always ask, and a run with
+   * nobody watching cannot do them.
+   */
+  | 'memory'
+  /**
+   * Using the person's computer: the screen, the mouse, the keyboard, an app
+   * (E8.2, computer.ts). Always asks, even on "Never ask"; never unattended;
+   * "for this session" is one app for ten minutes.
+   */
+  | 'computer'
   | 'custom_tool'
   | 'other';
 
@@ -1126,7 +1199,11 @@ export interface TriggerEvent {
 /* Artifacts                                                           */
 /* ------------------------------------------------------------------ */
 
-export type ArtifactKind = 'file' | 'link' | 'diff' | 'table';
+/**
+ * `app` is a small interactive page a bot built (post_app): HTML, CSS and JS
+ * that run sandboxed in the canvas, talking to it only by postMessage.
+ */
+export type ArtifactKind = 'file' | 'link' | 'diff' | 'table' | 'app';
 
 export interface Artifact {
   id: Id;
@@ -1153,6 +1230,17 @@ export interface Artifact {
   sha256: string;
   metaJson: string;
   createdAt: IsoDate;
+  /**
+   * The version series this belongs to: the id of its first version. Every
+   * new version of a document -- a bot posting the same name again, a person
+   * editing it, a revision asked for on a selection -- joins its series.
+   * Migration 33; absent on the wire from an older daemon.
+   */
+  seriesId?: Id | null;
+  /** 1 for the first version of its series. */
+  version?: number;
+  /** Who wrote this version. */
+  author?: 'bot' | 'person';
 }
 
 /* ------------------------------------------------------------------ */

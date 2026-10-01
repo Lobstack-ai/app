@@ -231,3 +231,9 @@
     flex: 1;
   }
 }
+
+/* A menu that opens under a chip at the start of a line, not a "⋯" at its end. */
+.menu__pop--left {
+  right: auto;
+  left: 0;
+}

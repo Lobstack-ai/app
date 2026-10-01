@@ -9,6 +9,7 @@
 
 import { DEFAULT_SHELL_NETWORK_ALLOW } from '@harness/core';
 import type { Database } from 'better-sqlite3';
+import { backfillMemory } from './repos/memory.js';
 
 export interface Migration {
   version: number;
@@ -863,6 +864,120 @@ ALTER TABLE routine ADD COLUMN post_channel_id TEXT REFERENCES channel(id) ON DE
 ALTER TABLE approval ADD COLUMN choice TEXT;
 `;
 
+/**
+ * Past conversations, searchable (E2 in docs/specs/agent-workspace.md).
+ *
+ * `thread_session` gives every bot in a thread its own persisted engine
+ * session, not only the bot the thread was opened for -- the "session table"
+ * the orchestrator's comment on `runtime_session_id` asked for. Existing DM
+ * sessions are copied in, so nothing resumes cold.
+ *
+ * `message_fts` and `thread_fts` hold their own copy of the text (rowid = the
+ * row's rowid), so an update rewrites one row rather than needing the old text
+ * back, which a streamed reply changes many times. A body or title that is
+ * empty is not indexed.
+ */
+const V30 = `
+CREATE TABLE thread_session (
+  thread_id          TEXT NOT NULL REFERENCES thread(id) ON DELETE CASCADE,
+  bot_id             TEXT NOT NULL REFERENCES bot(id) ON DELETE CASCADE,
+  runtime_session_id TEXT NOT NULL,
+  updated_at         TEXT NOT NULL,
+  PRIMARY KEY (thread_id, bot_id)
+);
+INSERT INTO thread_session (thread_id, bot_id, runtime_session_id, updated_at)
+  SELECT id, bot_id, runtime_session_id, last_active_at FROM thread WHERE runtime_session_id IS NOT NULL;
+
+ALTER TABLE message ADD COLUMN decided_at TEXT;
+ALTER TABLE thread ADD COLUMN cleared_at TEXT;
+ALTER TABLE workspace ADD COLUMN history_retention_days INTEGER;
+
+CREATE VIRTUAL TABLE message_fts USING fts5(body, tokenize='porter unicode61');
+INSERT INTO message_fts(rowid, body) SELECT rowid, body_md FROM message WHERE body_md <> '';
+CREATE TRIGGER message_fts_ai AFTER INSERT ON message WHEN new.body_md <> '' BEGIN
+  INSERT INTO message_fts(rowid, body) VALUES (new.rowid, new.body_md);
+END;
+CREATE TRIGGER message_fts_au AFTER UPDATE OF body_md ON message BEGIN
+  DELETE FROM message_fts WHERE rowid = old.rowid;
+  INSERT INTO message_fts(rowid, body) SELECT new.rowid, new.body_md WHERE new.body_md <> '';
+END;
+CREATE TRIGGER message_fts_ad AFTER DELETE ON message BEGIN
+  DELETE FROM message_fts WHERE rowid = old.rowid;
+END;
+
+CREATE VIRTUAL TABLE thread_fts USING fts5(title, tokenize='porter unicode61');
+INSERT INTO thread_fts(rowid, title) SELECT rowid, title FROM thread WHERE title <> '';
+CREATE TRIGGER thread_fts_ai AFTER INSERT ON thread WHEN new.title <> '' BEGIN
+  INSERT INTO thread_fts(rowid, title) VALUES (new.rowid, new.title);
+END;
+CREATE TRIGGER thread_fts_au AFTER UPDATE OF title ON thread BEGIN
+  DELETE FROM thread_fts WHERE rowid = old.rowid;
+  INSERT INTO thread_fts(rowid, title) SELECT new.rowid, new.title WHERE new.title <> '';
+END;
+CREATE TRIGGER thread_fts_ad AFTER DELETE ON thread BEGIN
+  DELETE FROM thread_fts WHERE rowid = old.rowid;
+END;
+`;
+
+/**
+ * Memory as items (see core/src/memory.ts). One row per line of a bot's notes
+ * or the workspace's knowledge, plus items with no text behind them (thread
+ * scope here; user scope in its own file, `me/memory.db`, with this same DDL).
+ *
+ * `memory_fts` is an external-content index over `text`, kept current by the
+ * three triggers, so a search never reads a stale copy. Forgotten items stay
+ * in the table (their history is the point) and are filtered out by queries.
+ */
+export const MEMORY_DDL = `
+CREATE TABLE IF NOT EXISTS memory_item (
+  id            TEXT PRIMARY KEY,
+  scope         TEXT NOT NULL,
+  scope_id      TEXT NOT NULL,
+  kind          TEXT NOT NULL DEFAULT 'fact',
+  text          TEXT NOT NULL,
+  pinned        INTEGER NOT NULL DEFAULT 0,
+  source        TEXT NOT NULL DEFAULT 'edit',
+  source_ref    TEXT,
+  ord           INTEGER NOT NULL DEFAULT 0,
+  created_by_kind TEXT NOT NULL DEFAULT 'person',
+  created_by_id TEXT NOT NULL DEFAULT 'owner',
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  expires_at    TEXT,
+  forgotten_at  TEXT,
+  last_used_at  TEXT,
+  use_count     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS memory_item_scope_idx ON memory_item(scope, scope_id, forgotten_at, ord);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+  text, content='memory_item', content_rowid='rowid', tokenize='porter unicode61'
+);
+CREATE TRIGGER IF NOT EXISTS memory_item_ai AFTER INSERT ON memory_item BEGIN
+  INSERT INTO memory_fts(rowid, text) VALUES (new.rowid, new.text);
+END;
+CREATE TRIGGER IF NOT EXISTS memory_item_ad AFTER DELETE ON memory_item BEGIN
+  INSERT INTO memory_fts(memory_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+END;
+CREATE TRIGGER IF NOT EXISTS memory_item_au AFTER UPDATE OF text ON memory_item BEGIN
+  INSERT INTO memory_fts(memory_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+  INSERT INTO memory_fts(rowid, text) VALUES (new.rowid, new.text);
+END;
+
+CREATE TABLE IF NOT EXISTS memory_event (
+  id          TEXT PRIMARY KEY,
+  item_id     TEXT NOT NULL REFERENCES memory_item(id) ON DELETE CASCADE,
+  action      TEXT NOT NULL,
+  actor_kind  TEXT NOT NULL,
+  actor_id    TEXT NOT NULL,
+  run_id      TEXT,
+  before_text TEXT,
+  after_text  TEXT,
+  at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS memory_event_item_idx ON memory_event(item_id, at);
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -1097,6 +1212,206 @@ export const MIGRATIONS: Migration[] = [
     name: 'trigger_sources',
     up: (db) => {
       db.exec(V28);
+    },
+  },
+  {
+    version: 29,
+    name: 'memory_items',
+    /*
+     * Every non-blank line of every bot's notes and of the workspace's
+     * knowledge becomes an item, in order, attributed to the migration. The
+     * texts themselves are not touched: they stay what people read and edit,
+     * and the items mirror them from here on (see core/src/memory.ts).
+     */
+    up: (db) => {
+      db.exec(MEMORY_DDL);
+      backfillMemory(db);
+    },
+  },
+  {
+    version: 30,
+    name: 'history',
+    up: (db) => {
+      db.exec(V30);
+    },
+  },
+  {
+    version: 31,
+    name: 'thinking_dial',
+    /* E3: the full reasoning of a think step, a bot's default effort, and the effort a run used. */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE step ADD COLUMN reasoning TEXT;
+        ALTER TABLE bot ADD COLUMN thinking_default TEXT;
+        ALTER TABLE run ADD COLUMN effort TEXT;
+      `);
+    },
+  },
+  {
+    version: 32,
+    name: 'jobs',
+    /*
+     * Delegated work (E4; core/src/jobs.ts). A job runs in a thread of its own
+     * and has a card -- a message carrying its id -- in the conversation it
+     * came from. Deleting either thread leaves the job, so its history and
+     * cost stay findable.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE job (
+          id                  TEXT PRIMARY KEY,
+          title               TEXT NOT NULL,
+          brief               TEXT NOT NULL,
+          owner_bot_id        TEXT NOT NULL REFERENCES bot(id) ON DELETE CASCADE,
+          thread_id           TEXT REFERENCES thread(id) ON DELETE SET NULL,
+          origin_thread_id    TEXT REFERENCES thread(id) ON DELETE SET NULL,
+          origin_message_id   TEXT REFERENCES message(id) ON DELETE SET NULL,
+          origin              TEXT NOT NULL DEFAULT 'person',
+          from_bot_id         TEXT REFERENCES bot(id) ON DELETE SET NULL,
+          status              TEXT NOT NULL DEFAULT 'planning',
+          plan_json           TEXT,
+          auto_approve_plan   INTEGER NOT NULL DEFAULT 0,
+          plan_approved_at    TEXT,
+          result_summary      TEXT,
+          review_note         TEXT,
+          created_at          TEXT NOT NULL,
+          updated_at          TEXT NOT NULL,
+          finished_at         TEXT
+        );
+        CREATE INDEX job_status_idx ON job(status, updated_at);
+        CREATE INDEX job_thread_idx ON job(thread_id);
+        CREATE INDEX job_origin_idx ON job(origin_thread_id);
+        ALTER TABLE message ADD COLUMN job_id TEXT REFERENCES job(id) ON DELETE SET NULL;
+      `);
+    },
+  },
+  {
+    version: 33,
+    name: 'artifact_versions',
+    /*
+     * Every artifact joins a version series (E5): the same bot posting the
+     * same name again, a person editing it, a revision asked for on a
+     * selection. Existing rows are put into series the way Library already
+     * grouped them -- same bot, same name, oldest first -- so every existing
+     * artifact and version keeps its place.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE artifact ADD COLUMN series_id TEXT;
+        ALTER TABLE artifact ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE artifact ADD COLUMN author TEXT NOT NULL DEFAULT 'bot';
+        CREATE INDEX artifact_series_idx ON artifact(series_id, version);
+      `);
+      const rows = db
+        .prepare(
+          `SELECT a.id, a.name, r.bot_id FROM artifact a JOIN run r ON r.id = a.run_id
+            ORDER BY a.created_at ASC, a.rowid ASC`,
+        )
+        .all() as Array<{ id: string; name: string; bot_id: string }>;
+      const series = new Map<string, { id: string; n: number }>();
+      const set = db.prepare('UPDATE artifact SET series_id = ?, version = ? WHERE id = ?');
+      for (const r of rows) {
+        const key = r.name.trim() ? `${r.bot_id}\u0000${r.name.trim().toLowerCase()}` : `id\u0000${r.id}`;
+        const s = series.get(key);
+        if (s) {
+          s.n += 1;
+          set.run(s.id, s.n, r.id);
+        } else {
+          series.set(key, { id: r.id, n: 1 });
+          set.run(r.id, 1, r.id);
+        }
+      }
+      // Artifacts with no run row (none should exist) still get a series of their own.
+      db.exec('UPDATE artifact SET series_id = id WHERE series_id IS NULL');
+    },
+  },
+  {
+    version: 34,
+    name: 'message_route',
+    /*
+     * The router (E6): how a person's message was read -- chat, delegate or
+     * create -- kept on the message so the chip can show it and a change made
+     * with the chip is a record, not a guess (feedback for E7). And whether
+     * the workspace lets the light model route what the rules are unsure of.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE message ADD COLUMN route_json TEXT;
+        ALTER TABLE workspace ADD COLUMN route_with_model INTEGER NOT NULL DEFAULT 0;
+      `);
+    },
+  },
+  {
+    version: 35,
+    name: 'taste',
+    /*
+     * Taste (E7): what the person did -- edits with their before and after,
+     * thumbs, deny reasons, corrections, reviews, reroutes -- and the
+     * preferences proposed from it, which are kept only when the person says
+     * so (a kept one becomes a memory item of kind `taste`).
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE feedback_event (
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          bot_id TEXT,
+          message_id TEXT,
+          artifact_id TEXT,
+          job_id TEXT,
+          text TEXT NOT NULL DEFAULT '',
+          before_text TEXT,
+          after_text TEXT,
+          created_at TEXT NOT NULL,
+          read_at TEXT
+        );
+        CREATE INDEX feedback_event_bot_idx ON feedback_event(bot_id, read_at, created_at);
+        CREATE TABLE taste_proposal (
+          id TEXT PRIMARY KEY,
+          scope TEXT NOT NULL,
+          bot_id TEXT,
+          text TEXT NOT NULL,
+          evidence_json TEXT NOT NULL DEFAULT '[]',
+          source TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'proposed',
+          memory_id TEXT,
+          created_at TEXT NOT NULL,
+          decided_at TEXT
+        );
+        CREATE INDEX taste_proposal_bot_idx ON taste_proposal(bot_id, status);
+      `);
+    },
+  },
+  {
+    version: 36,
+    name: 'computer_use',
+    /*
+     * Computer and browser use (E8). A picture of the browser after each step
+     * that acted on it; an audit row for every desktop action (what, on which
+     * app, the screen before and after, the approval that allowed it); and the
+     * workspace's Labs switch for desktop control, off.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE step ADD COLUMN screenshot_sha TEXT;
+        ALTER TABLE workspace ADD COLUMN labs_desktop INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE workspace ADD COLUMN desktop_apps_json TEXT NOT NULL DEFAULT '[]';
+        CREATE TABLE computer_action (
+          id TEXT PRIMARY KEY,
+          run_id TEXT,
+          bot_id TEXT,
+          tool TEXT NOT NULL,
+          app TEXT NOT NULL DEFAULT '',
+          detail_json TEXT NOT NULL DEFAULT '{}',
+          outcome TEXT NOT NULL,
+          error TEXT,
+          approval_id TEXT,
+          before_sha TEXT,
+          after_sha TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX computer_action_run_idx ON computer_action(run_id, created_at);
+      `);
     },
   },
 ];

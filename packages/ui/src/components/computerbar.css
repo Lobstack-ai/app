@@ -1,0 +1,39 @@
+/* While a bot has the computer: one bar, ink, across the top of the window (ComputerBar.tsx). */
+.computerbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  flex: none;
+  padding: var(--s-2) var(--s-4);
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--t-sm);
+}
+
+.computerbar__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--bg);
+  animation: computerbar-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes computerbar-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.computerbar__text {
+  flex: 1;
+}
+
+.computerbar .btn {
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .computerbar__dot {
+    animation: none;
+  }
+}

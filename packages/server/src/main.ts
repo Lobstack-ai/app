@@ -1,6 +1,10 @@
-import { existsSync } from 'node:fs';
+import type { Connector } from '@harness/core';
+import { LiveBrowserHub } from './liveBrowser.js';
+import { driverForPlatform } from './desktop/driver.js';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRuntime } from '@harness/runtime';
+import { openUserMemory } from '@harness/store';
 import { loadConfig, loadProduct, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
 import { recordCrash, setPreviousCrash, takeCrash } from './report.js';
@@ -364,7 +368,53 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * never makes a PDF never starts one.
    */
   const renderer = createRenderer();
-  const workspaces = new WorkspaceManager({
+  /*
+   * The person's own memory: one file beside the workspaces, read by every
+   * one of them and synced by none (see sync/engine.ts, which only ever reads
+   * a workspace's own database). If it cannot be opened the app still runs,
+   * without the "About you" section, and says why in the log.
+   */
+  let userMemory: ReturnType<typeof openUserMemory> | null = null;
+  try {
+    mkdirSync(join(config.dataDir, 'me'), { recursive: true });
+    userMemory = openUserMemory(join(config.dataDir, 'me', 'memory.db'));
+  } catch (err) {
+    log().warn('main', 'could not open the personal memory file; continuing without it', { err });
+  }
+
+  /*
+   * The live browser view (E8.1): one for the daemon, emitting on whichever
+   * workspace is on screen, and looking for a bot's browser under the
+   * built-in profile and each browser connector's.
+   */
+  const liveBrowser: LiveBrowserHub = new LiveBrowserHub(
+    { emit: (event, data) => workspaces.active().bus.emit(event, data) },
+    (botId): string[] => [
+      `default--${botId}`,
+      ...workspaces
+        .active()
+        .store.connectors.list()
+        .filter((c: Connector) => c.kind === 'browser')
+        .map((c: Connector) => {
+          let base = 'default';
+          try {
+            const v = (JSON.parse(c.configJson || '{}') as { profile?: unknown }).profile;
+            if (typeof v === 'string' && v.trim()) base = v.trim();
+          } catch {
+            /* a damaged config: the default profile */
+          }
+          return `${base}--${botId}`;
+        }),
+    ],
+  );
+
+  /* The desktop driver (E8.2): macOS and Windows; none elsewhere. */
+  const desktopDriver = driverForPlatform();
+
+  const workspaces: WorkspaceManager = new WorkspaceManager({
+    liveBrowser,
+    desktopDriver,
+    userMemory,
     registry,
     runtime,
     renderer,
@@ -486,6 +536,17 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     get scheduler() {
       return workspaces.active().scheduler;
     },
+    get jobs() {
+      return workspaces.active().jobs;
+    },
+    get taste() {
+      return workspaces.active().taste;
+    },
+    liveBrowser,
+    get desktop() {
+      return workspaces.active().desktop;
+    },
+    desktopSupported: desktopDriver !== null,
     vault,
     config,
     workspaces,
@@ -493,6 +554,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     sync,
     triggers: triggerHub,
     daemonVersion: DAEMON_VERSION,
+    userMemory,
   };
 
   /*
@@ -606,6 +668,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     sync.stop();
     await triggerHub.stop();
     await workspaces.shutdown();
+    userMemory?.close();
     await renderer.close();
     await runtime.stop().catch(() => undefined);
     process.exit(code);

@@ -27,6 +27,7 @@ import {
   SidebarIcon,
   ChevronRight,
 } from './Icon.js';
+import { snippetParts, type HistoryHit } from '@harness/core';
 import { usePresence } from '../lib/presence.js';
 import './palette.css';
 
@@ -127,6 +128,7 @@ export function paletteGroups(
     view('skills', 'Skills', 'What your bots have been taught', <Page />, () => actions.setView({ kind: 'skills' })),
     view('runs', 'Runs', 'Every run, its cost and who it was for', <Timeline />, () => actions.setView({ kind: 'runs' })),
     view('spend', 'Spend', 'Month to date', <Coins />, () => actions.setView({ kind: 'spend' })),
+    view('jobs', 'Jobs', 'Delegated work', <Timeline />, () => actions.setView({ kind: 'jobs' })),
     view('settings', 'Settings', 'Workspace and engine', <Gear />, () => actions.setView({ kind: 'settings' })),
   ];
 
@@ -189,7 +191,23 @@ export function paletteGroups(
   return groups.filter((g) => g.entries.length > 0);
 }
 
-/** Cmd/Ctrl+K. Recent, bots, channels, views, then things to do. */
+/** Search hits as palette rows: the words that matched, then where and when. */
+export function messageEntries(state: AppState, actions: Actions, hits: readonly HistoryHit[]): Entry[] {
+  return hits.map((h) => {
+    const words = snippetParts(h.snippet).map((p) => p.text).join('').replace(/\s+/g, ' ').trim();
+    const who = h.messageId ? '' : 'Conversation name · ';
+    const bot = state.bots.find((b) => b.id === h.botId)?.name;
+    return {
+      id: `msg:${h.messageId ?? h.threadId}`,
+      label: words || h.threadTitle || 'Untitled conversation',
+      hint: `${h.decided ? 'Decision · ' : ''}${who}${h.threadTitle || 'Untitled'}${bot ? ` · ${bot}` : ''} · ${h.at.slice(0, 10)}`,
+      glyph: glyph(<Timeline />),
+      run: () => void actions.openThreadAt(h.threadId, h.messageId),
+    };
+  });
+}
+
+/** Cmd/Ctrl+K. Recent, bots, channels, views, then things to do; past messages as you type. */
 export function CommandPalette(): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
@@ -205,12 +223,36 @@ export function CommandPalette(): JSX.Element | null {
     }
   }, [state.paletteOpen]);
 
-  const groups = useMemo(
-    () => (state.paletteOpen ? paletteGroups(state, actions, history, rail, query) : []),
+  /*
+   * Past conversations, searched as you type (three letters or more, after a
+   * short pause so each keystroke is not a query). Last, under everything the
+   * palette already had, because jumping somewhere is still what it is for.
+   */
+  const [found, setFound] = useState<{ query: string; hits: HistoryHit[] }>({ query: '', hits: [] });
+  useEffect(() => {
+    const q = query.trim();
+    if (!state.paletteOpen || q.length < 3) {
+      setFound({ query: '', hits: [] });
+      return undefined;
+    }
+    const t = window.setTimeout(() => {
+      void actions.transport
+        .request('history.search', { query: q, limit: 8 })
+        .then((r) => setFound({ query: q, hits: r.hits }))
+        .catch(() => setFound({ query: q, hits: [] }));
+    }, 180);
+    return () => window.clearTimeout(t);
+  }, [query, state.paletteOpen, actions]);
+
+  const groups = useMemo(() => {
+    if (!state.paletteOpen) return [];
+    const base = paletteGroups(state, actions, history, rail, query);
+    const messages = messageEntries(state, actions, found.query === query.trim() ? found.hits : []);
+    return messages.length ? [...base, { heading: 'Messages', entries: messages }] : base;
     // `history` is one object for the life of the app; its version is what
     // `useNavHistory` re-renders on, and a re-render recomputes this.
-    [state, actions, history, rail, query, history.getVersion()],
-  );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, actions, history, rail, query, history.getVersion(), found]);
   const entries = useMemo(() => groups.flatMap((g) => g.entries), [groups]);
 
   const presence = usePresence(state.paletteOpen);
@@ -245,7 +287,7 @@ export function CommandPalette(): JSX.Element | null {
           <input
             autoFocus
             className="palette__input"
-            placeholder="Go to a bot, a channel, a view, or do something…"
+            placeholder="Go to a bot, a channel, a view, search past messages, or do something…"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Artifact } from './domain.js';
-import { groupVersions } from './library.js';
+import { groupVersions, isEditableText, leadArtifact, revisionPrompt } from './library.js';
 
 const art = (id: string, name: string, createdAt: string): Artifact =>
   ({ id, name, createdAt, runId: 'r', messageId: null, kind: 'file', title: '', uri: '', mediaType: 'text/markdown', bytes: 1, sha256: id, metaJson: '{}' }) as Artifact;
@@ -63,5 +63,44 @@ describe('one deliverable, several files', () => {
     expect(out[0]!.exports.map((a) => a.id)).toEqual(['p1', 'p2', 'pdf']);
     expect(out[1]!.exports.map((a) => a.id)).toEqual(['deckpdf']);
     expect(out[2]!.exports.map((a) => a.id)).toEqual(['c']);
+  });
+});
+
+describe('the canvas helpers (E5)', () => {
+  it('groups by the recorded series first, so a renamed version still sits with its series', () => {
+    const s = (a: Artifact, seriesId: string): Artifact => ({ ...a, seriesId });
+    const out = groupVersions([
+      { artifact: s(art('v2', 'plan.md', '2'), 'v1'), botId: 'b1', threadId: 't', threadTitle: '' },
+      { artifact: s(art('v1', 'Plan.md', '1'), 'v1'), botId: 'b1', threadId: 't', threadTitle: '' },
+      { artifact: s(art('o1', 'plan.md', '0'), 'o1'), botId: 'b1', threadId: 't', threadTitle: '' },
+    ]);
+    expect(out.map((e) => [e.artifact.id, e.versions.map((v) => v.id)])).toEqual([['v2', ['v1']], ['o1', []]]);
+  });
+
+  it('opens the page of a post, not its Word copy, PNG or PDF; an app before anything', () => {
+    const f = (name: string, kind: Artifact['kind'] = 'file') => ({ name, kind });
+    expect(leadArtifact([f('poster.png'), f('poster.pdf'), f('poster.html')])!.name).toBe('poster.html');
+    expect(leadArtifact([f('memo.docx'), f('memo.md')])!.name).toBe('memo.md');
+    expect(leadArtifact([f('calc.html', 'app'), f('notes.md')])!.name).toBe('calc.html');
+    expect(leadArtifact([])).toBeNull();
+  });
+
+  it('knows which files it can edit as text', () => {
+    expect(isEditableText('text/markdown', 'a.md')).toBe(true);
+    expect(isEditableText('application/json', 'a')).toBe(true);
+    expect(isEditableText('application/octet-stream', 'flow.mmd')).toBe(true);
+    expect(isEditableText('application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'a.docx')).toBe(false);
+    expect(isEditableText('application/pdf', 'a.pdf')).toBe(false);
+    expect(isEditableText('image/png', 'a.png')).toBe(false);
+  });
+
+  it('tells the bot the selection, the request, the current text and the name to post under', () => {
+    const p = revisionPrompt({ name: 'plan.md', title: 'Plan', instruction: 'Shorter', selection: 'Line one\nLine two', text: 'All of it', version: 4 });
+    expect(p).toContain('version 4');
+    expect(p).toContain('> Line one\n> Line two');
+    expect(p).toContain('> Shorter');
+    expect(p).toContain('All of it');
+    expect(p).toContain('exactly the same name, `plan.md`');
+    expect(revisionPrompt({ name: 'd.pptx', title: '', instruction: 'x', text: null, version: 1 })).not.toContain('current version, in full');
   });
 });

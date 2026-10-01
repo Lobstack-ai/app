@@ -1058,3 +1058,27 @@ describe('a local tool’s own card', () => {
     }
   });
 });
+
+describe('the thinking dial on the Gateway', () => {
+  it('sends the dial’s model for the turn, no reasoning setting, and shows streamed reasoning', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: async (u, init) => {
+        if (String(u).includes('/chat/completions')) bodies.push(JSON.parse(String((init as RequestInit).body)));
+        return String(u).includes('/models')
+          ? modelsResponse()
+          : okResponse(sseBody([{ choices: [{ delta: { reasoning: 'Thinking it over.' } }] }, textFrame('Done'), USAGE]));
+      },
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi', [], { model: 'claude-opus-5', reasoning: true });
+    expect(bodies[0]!.model).toBe('claude-opus-5');
+    expect(bodies[0]!.reasoning_effort).toBeUndefined();
+    expect(bodies[0]!.thinking).toBeUndefined();
+    expect(events.find((e) => e.type === 'thinking_delta')).toEqual({ type: 'thinking_delta', text: 'Thinking it over.' });
+    await s.send('again');
+    expect(bodies[1]!.model).toBe(SPEC().model);
+  });
+});

@@ -1,0 +1,41 @@
+/* A bot's browser, live (LiveBrowser.tsx). The canvas's frame, a page inside it. */
+
+.lbr__banner {
+  flex: none;
+  margin: 0;
+  padding: var(--s-2) var(--s-4);
+  border-bottom: 1px solid var(--border-quiet);
+  background: var(--accent-wash);
+  font-size: var(--t-sm);
+  color: var(--text);
+}
+
+.lbr__stage {
+  display: grid;
+  place-items: start center;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--s-4);
+  background: var(--surface-sunken);
+  outline: none;
+}
+
+.lbr__frame {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-md);
+  user-select: none;
+}
+
+/* Yours: an ink ring round the page, and a pointer that says it takes clicks. */
+.lbr__stage.is-yours .lbr__frame {
+  cursor: pointer;
+  box-shadow: 0 0 0 2px var(--text);
+}
+
+.lbr__stage.is-yours:focus-visible .lbr__frame {
+  box-shadow: 0 0 0 3px var(--edge-focus);
+}

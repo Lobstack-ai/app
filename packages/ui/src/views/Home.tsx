@@ -14,7 +14,8 @@ import { botById, knownRepos, presenceFor, type AppState } from '../state/store.
 import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
 import { useReadinessFix } from '../components/Readiness.js';
-import { ArtifactViewer, type ViewerTarget } from '../components/ArtifactViewer.js';
+import type { ViewerTarget } from '../components/ArtifactViewer.js';
+import { openInCanvas } from '../components/Canvas.js';
 import { BotSigil } from '../components/Sigil.js';
 import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { entryTarget } from './Library.js';
@@ -581,7 +582,6 @@ export function Home(): JSX.Element {
 export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
   const state = useAppState();
   const [hidden, setHidden] = useState(readHidden);
-  const [viewing, setViewing] = useState<ViewerTarget | null>(null);
 
   const working = data?.working.length ?? 0;
   const waiting = state.pendingApprovals.length;
@@ -619,7 +619,7 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
             />
           </div>
           <aside className="home__aside">
-            <Documents docs={data?.documents} onOpen={setViewing} />
+            <Documents docs={data?.documents} onOpen={openInCanvas} />
             <ComingUp />
             {hidden && data && !(data.firstRun.realTasks > 0 && data.firstRun.documents > 0) ? (
               <button
@@ -637,7 +637,6 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
         </div>
       </div>
 
-      {viewing ? <ArtifactViewer target={viewing} onClose={() => setViewing(null)} /> : null}
     </div>
   );
 }

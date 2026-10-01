@@ -173,6 +173,19 @@
   opacity: 1;
 }
 
+/* The thinking dial on the left, the keyboard hint after it. */
+.composer__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  max-width: var(--measure);
+  margin: var(--s-2) auto 0;
+}
+
+.composer__foot .composer__hint {
+  margin: 0;
+}
+
 .composer__blocked {
   max-width: var(--measure);
   margin: var(--s-2) auto 0;
@@ -501,4 +514,25 @@
 .composer__box.is-dragging {
   border-color: var(--edge-focus);
   background: var(--accent-quiet);
+}
+
+/* Delegate: a toggle in the same quiet voice as the thinking dial. */
+.composer__mode {
+  height: 22px;
+  padding: 0 var(--s-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.composer__mode:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.composer__mode.is-on {
+  border-color: var(--text);
+  color: var(--text);
 }

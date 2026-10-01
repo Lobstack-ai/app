@@ -29,6 +29,8 @@ export interface DescribedElement {
   value: string | null;
   /** True when the value was withheld rather than absent. */
   valueWithheld: boolean;
+  /** A card, bank or expiry field (PAYMENT_FIELD_RE). A bot never types into one. */
+  paymentField?: boolean;
   visible: boolean;
   disabled: boolean;
 }
@@ -174,6 +176,9 @@ export function pageDescribeElements(elements: Element[]): DescribedElement[] {
   // this function is serialised into the page and cannot close over anything.
   const secretRe =
     /pass(word|phrase|code)?|secret|token|otp|mfa|2fa|auth|credential|session|cookie|cvv|cvc|\bpin\b|\bssn\b|(^|[^a-z])(api[-_ ]?)?key([^a-z]|$)/i;
+  // Must stay in step with PAYMENT_FIELD_RE in redaction.ts, for the same reason.
+  const paymentRe =
+    /cc-(number|exp|csc|name|type)|card.?(number|no\b|num)|credit.?card|debit.?card|\bexpir|security.?code|\biban\b|routing.?(number|no)|account.?(number|no\b)|sort.?code|\bbic\b|swift/i;
 
   const text = (value: string | null | undefined): string =>
     (value ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -263,6 +268,7 @@ export function pageDescribeElements(elements: Element[]): DescribedElement[] {
 
     let value: string | null = null;
     let valueWithheld = false;
+    let paymentField = false;
 
     if (
       el instanceof HTMLInputElement ||
@@ -279,7 +285,10 @@ export function pageDescribeElements(elements: Element[]): DescribedElement[] {
         label,
       ].join(' ');
 
-      if (type === 'password' || type === 'file' || secretRe.test(fingerprint)) {
+      if (paymentRe.test(fingerprint)) {
+        paymentField = true;
+        valueWithheld = true;
+      } else if (type === 'password' || type === 'file' || secretRe.test(fingerprint)) {
         // The value is not read at all, so it cannot leak by accident later.
         valueWithheld = true;
       } else {
@@ -294,6 +303,7 @@ export function pageDescribeElements(elements: Element[]): DescribedElement[] {
       label,
       value,
       valueWithheld,
+      paymentField,
       visible: visibleOf(el),
       disabled: el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true',
     };

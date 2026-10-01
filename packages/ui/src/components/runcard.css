@@ -164,6 +164,13 @@
   opacity: 1;
 }
 
+/* A plan is a decision point: a ring, not a dot. */
+.step__kind--plan {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--text);
+  opacity: 1;
+}
+
 .step__text {
   flex: 1;
   min-width: 0;
@@ -364,4 +371,42 @@
 
 .run__open {
   font-size: inherit;
+}
+
+/* A note a bot wrote down during this run, with its undo. */
+.step__mem {
+  margin: var(--s-1) 0 0 var(--s-6);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+}
+
+.step__mem-text {
+  color: var(--text);
+}
+
+/* The browser after a step that acted on it (E8.1). */
+.step__shot {
+  display: block;
+  width: 168px;
+  margin: var(--s-1) 0 var(--s-2) var(--s-6);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+}
+
+.step__shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.step__shot-wait {
+  display: block;
+  aspect-ratio: 16 / 10;
+}
+
+.step__shot:hover {
+  border-color: var(--text-faint);
 }

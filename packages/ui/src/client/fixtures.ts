@@ -52,7 +52,18 @@ import {
   skillLibrary,
   starterSkill,
   type ReportPayload,
+  memoryLines,
+  renderMemory,
+  type MemoryEvent,
+  type MemoryItem,
+  type Job,
+  unifiedDiff,
+  type ArtifactDetail,
+  type FeedbackEvent,
+  type TasteProposal,
+  type ComputerAction,
 } from '@harness/core';
+import { attachmentBytes, primeAttachmentBytes } from '../lib/attachmentUrl.js';
 import {
   DEFAULT_SHELL_NETWORK_ALLOW,
   MODEL_CATALOG,
@@ -260,6 +271,17 @@ const channels: Channel[] = [
 
 const threads: Thread[] = [
   {
+    id: 'th_job_audit',
+    channelId: 'ch_dm_repo',
+    title: 'Audit the other services for Fastify 4 call sites',
+    runtimeSessionId: null,
+    botId: 'bot_repo',
+    status: 'open',
+    createdAt: iso(2 * MIN),
+    lastActiveAt: iso(1 * MIN),
+    skillHintDismissedAt: null,
+  },
+  {
     id: 'th_fastify',
     channelId: 'ch_dm_repo',
     title: 'Bump Fastify to 5 in api-gateway',
@@ -355,6 +377,20 @@ const DIFF = [
 ].join('\n');
 
 const messages: Message[] = [
+  {
+    id: 'msg_job_card',
+    threadId: 'th_fastify',
+    authorKind: 'bot',
+    authorId: 'bot_repo',
+    bodyMd: 'Delegated to Repo Watcher: Audit the other services for Fastify 4 call sites',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(30 * 1000),
+    jobId: 'job_audit',
+  },
   {
     id: 'msg_1',
     threadId: 'th_fastify',
@@ -725,6 +761,8 @@ interface StepSeed {
   costUsd: number;
   latencyMs: number;
   agoMs: number;
+  /** What the model reasoned, for a think step that streamed it. */
+  reasoning?: string;
   /** The Gateway's baseline, when the seed is modelling a Gateway step. */
   savingsUsd?: number;
   baselineModel?: string;
@@ -846,6 +884,12 @@ const stepSeeds: StepSeed[] = [
     runId: 'run_1',
     kind: 'think',
     summary: 'Compare the breaking list against our four call sites and two plugins',
+    reasoning:
+      'The changelog lists eleven breaking changes, but only the ones that touch what we call matter.\n\n' +
+      'We call reply.status() in four places and register two plugins, @fastify/cors and @fastify/helmet. ' +
+      'Of the eleven, three apply: the reply.status chaining change, the plugin encapsulation change, and the removed ' +
+      'logger option. The first one bites in server.ts, where the status call is chained after send.\n\n' +
+      'So: bump the three packages, move the one status() call before send(), and leave the rest alone.',
     model: 'claude-sonnet-5',
     tokensIn: 44_010,
     tokensOut: 1_180,
@@ -1128,6 +1172,7 @@ const toolCalls: ToolCall[] = [];
       baselineCostUsd: seed.baselineCostUsd ?? null,
       latencyMs: seed.latencyMs,
       createdAt: iso(seed.agoMs),
+      reasoning: seed.reasoning ?? null,
     });
     if (seed.tool) {
       toolCalls.push({
@@ -2323,6 +2368,110 @@ export class FixtureTransport implements Transport {
           return { ok: true };
         case 'workspace.update':
           return this.#updateWorkspace(p['patch'] as Partial<Workspace>);
+        case 'memory.list': {
+          const all = this.#memory();
+          return { items: p['includeForgotten'] ? all : all.filter((i) => !i.forgottenAt), userAvailable: true };
+        }
+        case 'memory.create': {
+          const scope = p['scope'] as MemoryItem['scope'];
+          const scopeId = scope === 'user' ? 'me' : scope === 'workspace' ? workspace.id : String(p['scopeId']);
+          const item = this.#memItem(scope, scopeId, String(p['text']), this.#memory().length, { kind: 'person', id: 'owner' });
+          if (p['pinned']) item.pinned = true;
+          if (p['kind']) item.kind = p['kind'] as MemoryItem['kind'];
+          this.#memoryItems!.push(item);
+          this.#memEvent(item.id, 'create', null, item.text);
+          this.#emit('memory.changed', { scope, scopeId });
+          return item;
+        }
+        case 'memory.update':
+        case 'memory.forget':
+        case 'memory.restore': {
+          const item = this.#memory().find((i) => i.id === p['id'])!;
+          const now = new Date().toISOString();
+          if (method === 'memory.forget') item.forgottenAt = now;
+          if (method === 'memory.restore') item.forgottenAt = null;
+          if (typeof p['text'] === 'string') {
+            this.#memEvent(item.id, 'edit', item.text, p['text']);
+            item.text = p['text'];
+          }
+          if (typeof p['pinned'] === 'boolean') item.pinned = p['pinned'];
+          if (typeof p['kind'] === 'string') item.kind = p['kind'] as MemoryItem['kind'];
+          item.updatedAt = now;
+          this.#emit('memory.changed', { scope: item.scope, scopeId: item.scopeId });
+          return item;
+        }
+        case 'memory.events': {
+          const item = this.#memory().find((i) => i.id === p['id'])!;
+          return { item, events: this.#memoryEvents.filter((e) => e.itemId === item.id) };
+        }
+        case 'memory.export': {
+          const items = this.#memory().filter((i) => !i.forgottenAt);
+          return { json: JSON.stringify({ format: 'lobstack-memory', version: 1, items }, null, 2), markdown: renderMemory(items), count: items.length };
+        }
+        case 'memory.import':
+          return { imported: 0, skipped: 0 };
+        case 'job.get':
+          return fixtureJobs.find((j) => j.id === p['jobId']);
+        case 'job.list':
+          return p['open'] ? fixtureJobs.filter((j) => !['done', 'discarded', 'cancelled', 'failed'].includes(j.status)) : fixtureJobs;
+        case 'job.decidePlan':
+        case 'job.review':
+        case 'job.cancel': {
+          const job = fixtureJobs.find((j) => j.id === p['jobId'])!;
+          const action = String(p['action'] ?? 'cancel');
+          job.status =
+            method === 'job.cancel' || action === 'cancel'
+              ? 'cancelled'
+              : method === 'job.decidePlan'
+                ? 'running'
+                : action === 'accept'
+                  ? 'done'
+                  : action === 'discard'
+                    ? 'discarded'
+                    : 'planning';
+          if (p['plan']) job.plan = p['plan'] as Job['plan'];
+          job.updatedAt = new Date().toISOString();
+          this.#emit('job.updated', { job });
+          return job;
+        }
+        case 'job.create':
+          return fixtureJobs[0];
+        case 'history.search': {
+          const q = String(p['query'] ?? '').toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+          const hits = [];
+          for (const m of messages) {
+            const id = m.id;
+            const body = m.bodyMd;
+            const at = q.map((w) => body.toLowerCase().indexOf(w)).find((i) => i >= 0);
+            if (at === undefined) continue;
+            const thread = threads.find((t) => t.id === m.threadId);
+            if (!thread) continue;
+            const start = Math.max(0, at - 40);
+            hits.push({
+              threadId: thread.id, threadTitle: thread.title, channelId: thread.channelId, botId: thread.botId,
+              messageId: id, authorKind: m.authorKind, authorId: m.authorId,
+              snippet: (start > 0 ? '…' : '') + body.slice(start, at + 80), at: m.createdAt, decided: Boolean(m.decidedAt), rank: 0,
+            });
+            if (hits.length >= 8) break;
+          }
+          return { hits };
+        }
+        case 'thread.rename': {
+          const thread = threads.find((t) => t.id === p['threadId'])!;
+          thread.title = String(p['title']);
+          this.#emit('thread.updated', { thread });
+          return thread;
+        }
+        case 'thread.export':
+          return { name: 'conversation.md', mediaType: 'text/markdown', content: '# Conversation' };
+        case 'history.export':
+          return { name: 'conversations.json', json: '{}', count: 0 };
+        case 'message.markDecision': {
+          const m = messages.find((x) => x.id === p['messageId'])!;
+          m.decidedAt = p['decided'] ? new Date().toISOString() : null;
+          this.#emit('message.updated', { message: m });
+          return m;
+        }
         case 'bot.memoryPreview': {
           // The same two core functions the daemon uses, so the demo trims
           // exactly as a real workspace would.
@@ -2387,6 +2536,113 @@ export class FixtureTransport implements Transport {
           return { url: 'https://github.com/northwind/api-gateway/pull/412', number: 412, created: true, manual: false };
         case 'artifact.list':
           return libraryList(p as MethodParams['artifact.list']);
+        case 'artifact.get':
+          return fixtureArtifactDetail(String(p['artifactId']));
+        case 'artifact.saveVersion':
+          return (async () => {
+            const base = fixtureArtifactDetail(String(p['artifactId'])).artifact;
+            const bytes = new TextEncoder().encode(String(p['text'] ?? ''));
+            const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+            const sha256 = [...digest].map((b) => b.toString(16).padStart(2, '0')).join('');
+            primeAttachmentBytes(sha256, bytes);
+            const series = base.seriesId ?? base.id;
+            const top = Math.max(...allFixtureArtifacts().filter((a) => (a.seriesId ?? a.id) === series).map((a) => a.version ?? 1));
+            const next: Artifact = { ...base, id: `art_edit_${Date.now()}`, messageId: null, sha256, bytes: bytes.byteLength, createdAt: new Date().toISOString(), seriesId: series, version: top + 1, author: 'person' };
+            canvasEdits.push(next);
+            this.#emit('artifact.created', { artifact: next });
+            return next;
+          })();
+        case 'taste.list': {
+          const botId = (p['botId'] as string | undefined) ?? null;
+          const proposals = fixtureTaste.filter((x) => (botId ? x.botId === botId : x.scope === 'user') && x.status !== 'dismissed');
+          const kept = this.#memory().filter((i) => i.kind === 'taste' && !i.forgottenAt && (botId ? i.scope === 'bot' && i.scopeId === botId : i.scope === 'user'));
+          return { proposals, kept, events: fixtureFeedback.filter((e) => proposals.some((x) => x.evidence.includes(e.id))) };
+        }
+        case 'taste.keep':
+        case 'taste.dismiss': {
+          const prop = fixtureTaste.find((x) => x.id === p['proposalId'])!;
+          prop.status = method === 'taste.keep' ? 'kept' : 'dismissed';
+          prop.decidedAt = new Date().toISOString();
+          if (method === 'taste.keep') {
+            const item = this.#memItem(prop.scope, prop.botId ?? 'me', `- [pin] ${String(p['text'] ?? prop.text)}`, 97, { kind: 'person', id: 'owner' }, true);
+            item.kind = 'taste';
+            this.#memory().push(item);
+            prop.memoryId = item.id;
+            this.#emit('taste.updated', { proposals: [prop] });
+            return { proposal: prop, item };
+          }
+          this.#emit('taste.updated', { proposals: [prop] });
+          return prop;
+        }
+        case 'taste.learn':
+          return [];
+        case 'feedback.thumb':
+          return { id: `fbk_${Date.now()}`, kind: p['up'] ? 'thumb_up' : 'thumb_down', botId: null, messageId: (p['messageId'] as string) ?? null, artifactId: (p['artifactId'] as string) ?? null, jobId: null, text: '', createdAt: new Date().toISOString(), readAt: null };
+        case 'artifact.taste': {
+          const a = fixtureArtifactDetail(String(p['artifactId']));
+          return this.#memory().filter((i) => i.kind === 'taste' && !i.forgottenAt && ((i.scope === 'bot' && i.scopeId === a.botId) || i.scope === 'user') && i.createdAt <= a.artifact.createdAt);
+        }
+        case 'browser.watch': {
+          /* A demo browser: the revenue chart, as if a bot had it open. */
+          const botId = String(p['botId']);
+          void attachmentBytes('4a862857acbab3f3bf1bb4ba4ab0695a018a9fc1dc932cb3fbb63c49b8b18b77')
+            .then((bytes) => {
+              let bin = '';
+              for (const b of bytes) bin += String.fromCharCode(b);
+              this.#emit('browser.state', { botId, control: 'bot', url: 'https://dashboard.example.com/q3', running: true });
+              this.#emit('browser.frame', { botId, frame: { data: btoa(bin), w: 1200, h: 800, url: 'https://dashboard.example.com/q3', title: 'Q3 revenue · Dashboard' } });
+            })
+            .catch(() => undefined);
+          return { ok: true };
+        }
+        case 'browser.unwatch':
+          return { ok: true };
+        case 'computer.status':
+          return { supported: true, platform: 'darwin', halted: fixtureHalted };
+        case 'computer.stop':
+          fixtureHalted = true;
+          this.#emit('computer.state', { halted: true, active: false });
+          return { stopped: 0 };
+        case 'computer.resume':
+          fixtureHalted = false;
+          this.#emit('computer.state', { halted: false, active: false });
+          return { ok: true };
+        case 'computer.audit':
+          return FIXTURE_AUDIT;
+        case 'browser.control':
+          this.#emit('browser.state', { botId: String(p['botId']), control: p['action'] === 'takeover' ? 'person' : 'bot', url: 'https://dashboard.example.com/q3', running: true });
+          return { ok: true };
+        case 'browser.input':
+          return { ok: true };
+        case 'message.reroute': {
+          const m = messages.find((x) => x.id === p['messageId']);
+          if (!m) throw new RequestError('NOT_FOUND', 'That message is not there to reroute.');
+          const before = m.route ?? { intent: 'chat' as const, confidence: 1, source: 'default' as const, reason: 'A conversation' };
+          const intent = p['intent'] as 'chat' | 'delegate' | 'create';
+          m.route = {
+            intent,
+            ...(intent === 'create' ? { kind: p['kind'] as NonNullable<Message['route']>['kind'] } : {}),
+            confidence: 1,
+            source: 'person',
+            reason: 'You changed it',
+            previous: { intent: before.intent, ...(before.kind ? { kind: before.kind } : {}), source: before.source },
+          };
+          this.#emit('message.updated', { message: m });
+          return { message: m, botMessage: null };
+        }
+        case 'artifact.requestChange': {
+          const d = fixtureArtifactDetail(String(p['artifactId']));
+          return { messageId: 'msg_fixture_change', runId: 'run_fixture_change', botId: d.botId };
+        }
+        case 'artifact.compare': {
+          const from = fixtureArtifactDetail(String(p['fromId'])).artifact;
+          const to = fixtureArtifactDetail(String(p['toId'])).artifact;
+          const text = async (a: Artifact): Promise<string> => new TextDecoder().decode(await attachmentBytes(a.sha256));
+          return Promise.all([text(from), text(to)]).then(([before, after]) => {
+            const diff = unifiedDiff({ path: to.name, before, after });
+            return { diff, from, to, identical: diff === '' };
+          });
+        }
         case 'provider.get':
           return providerView();
         case 'provider.set':
@@ -3184,6 +3440,66 @@ export class FixtureTransport implements Transport {
     return bot;
   }
 
+  #memoryItems: MemoryItem[] | null = null;
+  #memoryEvents: MemoryEvent[] = [];
+
+  /** Memory as items, made from the demo's notes the way migration 29 makes them. */
+  #memory(): MemoryItem[] {
+    if (this.#memoryItems) return this.#memoryItems;
+    const items: MemoryItem[] = [];
+    const migration = { kind: 'system' as const, id: 'migration' };
+    for (const bot of bots) memoryLines(bot.profileMd).forEach((t, i) => items.push(this.#memItem('bot', bot.id, t, i, migration)));
+    memoryLines(workspace.knowledgeMd).forEach((t, i) => items.push(this.#memItem('workspace', workspace.id, t, i, migration)));
+    const owner = { kind: 'person' as const, id: 'owner' };
+    ['Based in Chicago', 'Prefers short answers with the decision first', 'Ink on white for anything visual; no red'].forEach((t, i) =>
+      items.push(this.#memItem('user', 'me', t, i, owner, i === 0)),
+    );
+    /* Kept taste (E7): the Ledger bot's, and one of the person's own. */
+    const ledgerTaste = this.#memItem('bot', 'bot_ledger', '- [pin] Lead with the number, then the reason.', 98, owner, true);
+    ledgerTaste.kind = 'taste';
+    items.push(ledgerTaste);
+    const myTaste = this.#memItem('user', 'me', '- [pin] No exclamation marks.', 9, owner, true);
+    myTaste.kind = 'taste';
+    myTaste.createdAt = '2026-09-20T15:00:00.000Z';
+    items.push(myTaste);
+    const firstBot = bots[0];
+    if (firstBot) {
+      const decided = this.#memItem('bot', firstBot.id, '- We decided to price the Pro plan at $49 a month', 99, { kind: 'bot', id: firstBot.id });
+      decided.kind = 'decision';
+      decided.useCount = 4;
+      items.push(decided);
+      this.#memEvent(decided.id, 'create', null, decided.text, 'run_demo');
+    }
+    this.#memoryItems = items;
+    return items;
+  }
+
+  #memItem(scope: MemoryItem['scope'], scopeId: string, text: string, ord: number, by: MemoryItem['createdBy'], pinned = false): MemoryItem {
+    const at = '2026-09-24T15:00:00.000Z';
+    return {
+      id: `mem_demo_${scope}_${scopeId}_${ord}_${Math.random().toString(36).slice(2, 6)}`,
+      scope,
+      scopeId,
+      kind: scope === 'user' ? 'preference' : 'fact',
+      text,
+      pinned: pinned || /\[pin\]/i.test(text),
+      source: by.kind === 'system' ? 'migration' : 'edit',
+      sourceRef: null,
+      ord,
+      createdBy: by,
+      createdAt: at,
+      updatedAt: at,
+      expiresAt: null,
+      forgottenAt: null,
+      lastUsedAt: null,
+      useCount: 0,
+    };
+  }
+
+  #memEvent(itemId: string, action: MemoryEvent['action'], before: string | null, after: string | null, runId: string | null = null): void {
+    this.#memoryEvents.push({ id: `mev_${this.#memoryEvents.length}`, itemId, action, actor: { kind: 'person', id: 'owner' }, runId, before, after, at: new Date().toISOString() });
+  }
+
   #updateWorkspace(patch: Partial<Workspace>): Workspace {
     Object.assign(workspace, patch, { updatedAt: new Date().toISOString() });
     return workspace;
@@ -3247,6 +3563,38 @@ const models: Bootstrap['models'] = MODEL_CATALOG;
  * the stored choice is Copilot -- the same shape a launch flag produces, minus
  * `overridden`.
  */
+const fixtureJobs: Job[] = [
+  {
+    id: 'job_audit',
+    title: 'Audit the other services for Fastify 4 call sites',
+    brief: 'Audit the other services for Fastify 4 call sites, so we know what else the upgrade touches.',
+    ownerBotId: 'bot_repo',
+    threadId: 'th_job_audit',
+    originThreadId: 'th_fastify',
+    originMessageId: 'msg_job_card',
+    origin: 'person',
+    fromBotId: null,
+    status: 'awaiting_plan',
+    plan: {
+      summary: 'Search every service for the three v5 breaking patterns, then list what changes where.',
+      steps: [
+        { text: 'List the services that depend on fastify 4' },
+        { text: 'Search each for reply.status(), the logger option and plugin encapsulation' },
+        { text: 'Write a table: service, file, change needed' },
+      ],
+      tools: ['shell', 'post_spreadsheet'],
+      estimate: 'About ten minutes',
+    },
+    autoApprovePlan: false,
+    planApprovedAt: null,
+    resultSummary: null,
+    reviewNote: null,
+    createdAt: iso(2 * MIN),
+    updatedAt: iso(1 * MIN),
+    finishedAt: null,
+  },
+];
+
 const providerState = {
   engine: 'mock' as string,
   configured: 'copilot' as 'copilot' | 'lobstack' | 'byok',
@@ -3374,6 +3722,7 @@ const BOARD_PACK_MESSAGES: Message[] = [
     parentId: null,
     triggerDepth: 0,
     createdAt: iso(5 * HOUR),
+    route: { intent: 'create', kind: 'document', confidence: 0.9, source: 'rule', reason: 'You asked for it as a document', botId: 'bot_ledger' },
   },
   {
     id: 'msg_bp_2',
@@ -3675,6 +4024,111 @@ const BOARD_PACK_ARTIFACTS: Artifact[] = [
 ];
 
 messages.push(...BOARD_PACK_MESSAGES);
+/*
+ * The canvas (E5): a board letter in two versions -- the bot's, then the
+ * person's edit -- and an app, so the version picker, Compare and an app
+ * running sandboxed are all on screen in a demo. Real files, in
+ * `public/attachments/<sha256>`.
+ */
+const LETTER_V1: Artifact = {
+  id: 'art_bp_letter',
+  runId: 'run_board_pack',
+  messageId: 'msg_bp_3',
+  kind: 'file',
+  title: 'Q3 letter to the board',
+  uri: '',
+  name: 'q3-board-letter.md',
+  mediaType: 'text/markdown',
+  bytes: 764,
+  sha256: '6ef8ada64d76b33692c2d65f0b091174fcad298ffbf6a8423adedd443a862afe',
+  metaJson: '{}',
+  createdAt: iso(4 * HOUR + 2 * MIN),
+  seriesId: 'art_bp_letter',
+  version: 1,
+  author: 'bot',
+};
+const LETTER_V2: Artifact = {
+  ...LETTER_V1,
+  id: 'art_bp_letter_2',
+  messageId: null,
+  bytes: 900,
+  sha256: 'aa38bf3d1ef7208e7f5d00973aa653855c6cccc49aa362b63f208909eff42769',
+  createdAt: iso(3 * HOUR),
+  version: 2,
+  author: 'person',
+};
+const RUNWAY_APP: Artifact = {
+  id: 'art_bp_app',
+  runId: 'run_board_pack',
+  messageId: 'msg_bp_5',
+  kind: 'app',
+  title: 'Runway calculator',
+  uri: '',
+  name: 'runway-calculator.html',
+  mediaType: 'text/html',
+  bytes: 2_843,
+  sha256: '2269c57f435b149633d2d3f4a9ecf16587b93f934ae559ebc6d7a1a03d628bce',
+  metaJson: '{}',
+  createdAt: iso(4 * HOUR),
+  seriesId: 'art_bp_app',
+  version: 1,
+  author: 'bot',
+};
+BOARD_PACK_ARTIFACTS.unshift(LETTER_V1);
+BOARD_PACK_ARTIFACTS.push(RUNWAY_APP);
+/*
+ * Taste (E7): two suggestions for the Ledger bot, with the edits behind them,
+ * so the Taste panel and the card after a review have something to show.
+ */
+const fixtureFeedback: FeedbackEvent[] = [1, 2, 3, 4, 5].map((n) => ({
+  id: `fbk_demo_${n}`,
+  kind: n <= 3 ? ('edit' as const) : ('correction' as const),
+  botId: 'bot_ledger',
+  messageId: null,
+  artifactId: n <= 3 ? 'art_bp_letter_2' : null,
+  jobId: null,
+  text: n === 4 ? 'Too long, make it shorter' : n === 5 ? 'Shorter please' : '',
+  createdAt: iso((10 - n) * HOUR),
+  readAt: iso(HOUR),
+}));
+const fixtureTaste: TasteProposal[] = [
+  {
+    id: 'tst_demo_short',
+    scope: 'bot',
+    botId: 'bot_ledger',
+    text: 'Keep it short: cut what is not needed.',
+    evidence: ['fbk_demo_1', 'fbk_demo_2', 'fbk_demo_4', 'fbk_demo_5'],
+    source: 'shorter',
+    status: 'proposed',
+    memoryId: null,
+    createdAt: iso(HOUR),
+    decidedAt: null,
+  },
+  {
+    id: 'tst_demo_heads',
+    scope: 'bot',
+    botId: 'bot_ledger',
+    text: 'Headings in sentence case, not Title Case.',
+    evidence: ['fbk_demo_2', 'fbk_demo_3'],
+    source: 'sentence-case-headings',
+    status: 'proposed',
+    memoryId: null,
+    createdAt: iso(HOUR),
+    decidedAt: null,
+  },
+];
+
+/* Desktop control (E8.2): the kill switch's state, and a short record. */
+let fixtureHalted = false;
+const FIXTURE_AUDIT: ComputerAction[] = [
+  { id: 'cxa_3', runId: 'run_board_pack', botId: 'bot_ledger', tool: 'type', app: 'Numbers', detail: { kind: 'type', chars: 412 }, outcome: 'refused', error: 'The window in front ("Sign in to iCloud") looks like a sign-in or a payment. Bots never type passwords or payment details: ask the person to type it themselves.', approvalId: null, beforeSha: null, afterSha: null, createdAt: iso(3 * HOUR + 4 * MIN) },
+  { id: 'cxa_2', runId: 'run_board_pack', botId: 'bot_ledger', tool: 'click', app: 'Numbers', detail: { kind: 'click', x: 412, y: 220 }, outcome: 'done', error: null, approvalId: 'apr_x', beforeSha: null, afterSha: null, createdAt: iso(3 * HOUR + 5 * MIN) },
+  { id: 'cxa_1', runId: 'run_board_pack', botId: 'bot_ledger', tool: 'open_app', app: 'Finder', detail: { kind: 'open_app', app: 'Numbers' }, outcome: 'done', error: null, approvalId: 'apr_x', beforeSha: null, afterSha: null, createdAt: iso(3 * HOUR + 6 * MIN) },
+];
+
+/** Versions saved in this window: a person's edits in the canvas. */
+const canvasEdits: Artifact[] = [LETTER_V2];
+
 DEMO_ARTIFACTS.push(...BOARD_PACK_ARTIFACTS);
 
 const DEMO_ATTACHMENTS: Attachment[] = [
@@ -3746,6 +4200,7 @@ const LIBRARY_ARTIFACTS: Array<{ artifact: Artifact; botId: string; threadId: st
     threadId: 'th_fastify',
   },
   { artifact: DEMO_ARTIFACTS[0]!, botId: 'bot_repo', threadId: 'th_fastify' },
+  ...[LETTER_V1, LETTER_V2, RUNWAY_APP].map((artifact) => ({ artifact, botId: 'bot_ledger', threadId: 'th_board_pack' })),
   {
     artifact: {
       id: 'art_payout',
@@ -3790,16 +4245,42 @@ function isDocument(a: Artifact): boolean {
 
 function libraryList(p: MethodParams['artifact.list']): LibraryEntry[] {
   const q = (p.query ?? '').trim().toLowerCase();
-  const rows = LIBRARY_ARTIFACTS.filter(({ artifact: a, botId }) => {
+  const rows = LIBRARY_ARTIFACTS.filter((r) => {
+    const { artifact: a, botId } = r;
     if (p.kind === 'documents' && !isDocument(a)) return false;
-    if (p.kind === 'files' && isDocument(a)) return false;
+    if (p.kind === 'files' && (isDocument(a) || a.kind === 'app')) return false;
+    if (p.kind === 'apps' && a.kind !== 'app') return false;
     if (p.botId && botId !== p.botId) return false;
+    if (p.threadId && r.threadId !== p.threadId) return false;
     if (q && !a.name.toLowerCase().includes(q) && !a.title.toLowerCase().includes(q)) return false;
     return true;
   })
     .sort((x, y) => Date.parse(y.artifact.createdAt) - Date.parse(x.artifact.createdAt))
     .map((r) => ({ ...r, threadTitle: threads.find((t) => t.id === r.threadId)?.title ?? '' }));
   return groupVersions(rows).slice(0, p.limit ?? 300);
+}
+
+function allFixtureArtifacts(): Artifact[] {
+  const all = new Map<string, Artifact>();
+  for (const a of [...DEMO_ARTIFACTS, ...LIBRARY_ARTIFACTS.map((r) => r.artifact), ...canvasEdits]) all.set(a.id, a);
+  return [...all.values()];
+}
+
+function fixtureArtifactDetail(id: string): ArtifactDetail {
+  const all = allFixtureArtifacts();
+  const artifact = all.find((a) => a.id === id);
+  if (!artifact) throw new RequestError('NOT_FOUND', 'That file no longer exists.');
+  const row = LIBRARY_ARTIFACTS.find((r) => r.artifact.id === id || (r.artifact.seriesId ?? r.artifact.id) === artifact.seriesId);
+  const msg = artifact.messageId ? messages.find((m) => m.id === artifact.messageId) : undefined;
+  const threadId = row?.threadId ?? msg?.threadId ?? '';
+  const series = artifact.seriesId ?? artifact.id;
+  return {
+    artifact,
+    botId: row?.botId ?? msg?.authorId ?? '',
+    threadId,
+    threadTitle: threads.find((t) => t.id === threadId)?.title ?? '',
+    versions: all.filter((a) => (a.seriesId ?? a.id) === series).sort((a, b) => (b.version ?? 1) - (a.version ?? 1)),
+  };
 }
 
 /*

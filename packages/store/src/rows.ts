@@ -20,6 +20,7 @@ import {
   type ApprovalState,
   type Artifact,
   type ArtifactKind,
+  type RouteDecision,
   type AuthorKind,
   type BaselineReason,
   type CostBasis,
@@ -171,7 +172,7 @@ const RUN_STATUSES = [
   'blocked',
   'cancelled',
 ] as const;
-const STEP_KINDS = ['think', 'tool', 'message', 'error'] as const;
+const STEP_KINDS = ['think', 'tool', 'message', 'error', 'plan'] as const;
 const APPROVAL_STATES = ['pending', 'granted', 'denied', 'expired'] as const;
 /*
  * Every `ApprovalKind`. A kind missing here is read back as 'other' -- which is
@@ -186,6 +187,8 @@ const APPROVAL_KINDS = [
   'url',
   'artifact',
   'trigger',
+  'memory',
+  'computer',
   'custom_tool',
   'other',
 ] as const satisfies readonly ApprovalKind[];
@@ -194,7 +197,7 @@ void _everyApprovalKind;
 const CONNECTOR_TRANSPORTS = ['stdio', 'http'] as const;
 const CONNECTOR_STATUSES = ['unconfigured', 'ready', 'error'] as const;
 const CONNECTOR_CHECK_OUTCOMES = ['reachable', 'auth_failed', 'unreachable', 'misconfigured'] as const;
-const ARTIFACT_KINDS = ['file', 'link', 'diff', 'table'] as const;
+const ARTIFACT_KINDS = ['file', 'link', 'diff', 'table', 'app'] as const;
 
 /* ------------------------------------------------------------------ */
 /* Row shapes                                                          */
@@ -207,6 +210,13 @@ export interface WorkspaceRow {
   memory_budget_chars: number;
   logo: string | null;
   bill_to: string | null;
+  /** Migration 30. Null keeps conversations forever. */
+  history_retention_days?: number | null;
+  /** Migration 34. */
+  route_with_model?: number | null;
+  /** Migration 36. */
+  labs_desktop?: number | null;
+  desktop_apps_json?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -227,6 +237,8 @@ export interface BotRow {
   avatar: string | null;
   bill_to: string | null;
   archived: number;
+  /** Migration 31. */
+  thinking_default?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -251,6 +263,8 @@ export interface ThreadRow {
   created_at: string;
   last_active_at: string;
   skill_hint_dismissed_at: string | null;
+  /** Migration 30; absent on a row read by an older query. */
+  cleared_at?: string | null;
 }
 
 export interface MessageRow {
@@ -266,6 +280,12 @@ export interface MessageRow {
   parent_id: string | null;
   trigger_depth: number;
   created_at: string;
+  /** Migration 30. Read only; set by `history.markDecision`. */
+  decided_at?: string | null;
+  /** Migration 32. */
+  job_id?: string | null;
+  /** Migration 34. JSON of a RouteDecision; set by `messages.setRoute`. */
+  route_json?: string | null;
 }
 
 export interface AttachmentRow {
@@ -297,6 +317,8 @@ export interface RunRow {
   initiator: string;
   started_by: string | null;
   client: string | null;
+  /** Migration 31. */
+  effort?: string | null;
 }
 
 export interface StepRow {
@@ -317,6 +339,10 @@ export interface StepRow {
   cost_basis: string | null;
   latency_ms: number;
   created_at: string;
+  /** Migration 31. */
+  reasoning?: string | null;
+  /** Migration 36. */
+  screenshot_sha?: string | null;
 }
 
 export interface ToolCallRow {
@@ -421,6 +447,10 @@ export interface ArtifactRow {
   sha256: string;
   meta_json: string;
   created_at: string;
+  /** Migration 33. */
+  series_id?: string | null;
+  version?: number | null;
+  author?: string | null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -438,6 +468,11 @@ export function toWorkspace(r: WorkspaceRow): Workspace {
         : DEFAULT_MEMORY_BUDGET_CHARS,
     logo: typeof r.logo === 'string' && r.logo ? r.logo : null,
     billTo: nullableStr(r.bill_to) || null,
+    historyRetentionDays:
+      typeof r.history_retention_days === 'number' && r.history_retention_days > 0 ? r.history_retention_days : null,
+    routeWithModel: r.route_with_model === 1,
+    labsDesktop: r.labs_desktop === 1,
+    desktopApps: readApps(r.desktop_apps_json ?? null),
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
   };
@@ -476,6 +511,7 @@ export function toBot(r: BotRow): Bot {
     repoId: r.repo_id ? str(r.repo_id) : null,
     avatar: r.avatar ? str(r.avatar) : null,
     billTo: r.bill_to ? str(r.bill_to) : null,
+    thinkingDefault: isEffort(r.thinking_default) ? r.thinking_default : null,
     archived: intToBool(r.archived),
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
@@ -498,6 +534,7 @@ export function fromBot(b: Bot): BotRow {
     repo_id: b.repoId,
     avatar: b.avatar,
     bill_to: b.billTo,
+    thinking_default: b.thinkingDefault ?? null,
     archived: boolToInt(b.archived),
     created_at: b.createdAt,
     updated_at: b.updatedAt,
@@ -547,6 +584,7 @@ export function toThread(r: ThreadRow): Thread {
     createdAt: str(r.created_at),
     lastActiveAt: str(r.last_active_at),
     skillHintDismissedAt: nullableStr(r.skill_hint_dismissed_at),
+    clearedAt: nullableStr(r.cleared_at ?? null),
   };
 }
 
@@ -593,7 +631,31 @@ export function toMessage(r: MessageRow): Message {
     parentId: r.parent_id == null ? null : str(r.parent_id),
     triggerDepth: Number(r.trigger_depth ?? 0),
     createdAt: str(r.created_at),
+    decidedAt: nullableStr(r.decided_at ?? null),
+    jobId: nullableStr(r.job_id ?? null),
+    route: readRoute(r.route_json ?? null),
   };
+}
+
+/** The Labs app allowlist: names, trimmed, no blanks, at most fifty. */
+function readApps(json: string | null): string[] {
+  try {
+    const v = JSON.parse(json ?? '[]') as unknown;
+    return Array.isArray(v) ? v.map(String).map((s) => s.trim()).filter(Boolean).slice(0, 50) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A stored route, or null when there is none or it does not read. */
+function readRoute(json: string | null): RouteDecision | null {
+  if (!json) return null;
+  try {
+    const v = JSON.parse(json) as RouteDecision;
+    return v && (v.intent === 'chat' || v.intent === 'delegate' || v.intent === 'create') ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 export function fromMessage(m: Message): MessageRow {
@@ -610,6 +672,7 @@ export function fromMessage(m: Message): MessageRow {
     parent_id: m.parentId,
     trigger_depth: m.triggerDepth,
     created_at: m.createdAt,
+    job_id: m.jobId ?? null,
   };
 }
 
@@ -664,6 +727,7 @@ export function toRun(r: RunRow): Run {
     initiator: toInitiator(r.initiator),
     startedBy: nullableStr(r.started_by),
     client: nullableStr(r.client),
+    effort: isEffort(r.effort) ? r.effort : null,
   };
 }
 
@@ -686,6 +750,7 @@ export function fromRun(r: Run): RunRow {
     initiator: r.initiator,
     started_by: r.startedBy ?? null,
     client: r.client ?? null,
+    effort: r.effort ?? null,
   };
 }
 
@@ -712,6 +777,8 @@ export function toStep(r: StepRow): Step {
     costBasis: toCostBasis(r.cost_basis),
     latencyMs: num(r.latency_ms),
     createdAt: str(r.created_at),
+    reasoning: nullableStr(r.reasoning ?? null),
+    screenshotSha: nullableStr(r.screenshot_sha ?? null),
   };
 }
 
@@ -1063,6 +1130,9 @@ export function toArtifact(r: ArtifactRow): Artifact {
     sha256: str(r.sha256),
     metaJson: str(r.meta_json, '{}'),
     createdAt: str(r.created_at),
+    seriesId: r.series_id ? str(r.series_id) : null,
+    version: Number(r.version) > 0 ? Number(r.version) : 1,
+    author: r.author === 'person' ? 'person' : 'bot',
   };
 }
 
@@ -1080,6 +1150,9 @@ export function fromArtifact(a: Artifact): ArtifactRow {
     sha256: a.sha256,
     meta_json: a.metaJson,
     created_at: a.createdAt,
+    series_id: a.seriesId ?? a.id,
+    version: a.version ?? 1,
+    author: a.author ?? 'bot',
   };
 }
 
@@ -1093,7 +1166,7 @@ export function fromArtifact(a: Artifact): ArtifactRow {
  * throwing, so nothing failed. The list lives beside the type in
  * `@harness/core` now, with a compile-time assertion that the two agree.
  */
-import { INITIATORS } from '@harness/core';
+import { INITIATORS, isEffort } from '@harness/core';
 export { INITIATORS };
 
 /** Narrow a stored initiator, defaulting to the interactive case. */

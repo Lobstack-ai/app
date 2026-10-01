@@ -33,6 +33,7 @@ describe('the palette', () => {
       'Skills',
       'Runs',
       'Spend',
+      'Jobs',
       'Settings',
     ]);
   });

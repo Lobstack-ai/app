@@ -1,4 +1,11 @@
+import type { LiveBrowserHub } from './liveBrowser.js';
+import type { DesktopService } from './desktop/service.js';
 import {
+  DEFAULT_EFFORT,
+  modelForEffort,
+  wantsReasoning,
+  type Effort,
+  type TurnOptions,
   applyApprovalPolicy,
   approveRefusal,
   billToFor,
@@ -32,8 +39,13 @@ import {
   type TextAttachment,
   type Thread,
   MAX_ARTIFACTS_PER_RUN,
+  BROWSER_ACTING_TOOLS,
+  BROWSER_SERVER,
+  COMPUTER_SESSION_MS,
+  type DesktopAction,
 } from '@harness/core';
-import type { Store } from '@harness/store';
+import type { MemoryRepo, Store } from '@harness/store';
+import { recallForTurn, systemMemory } from './memory.js';
 import { read as readAttachment } from './attachments.js';
 import { acceptArtifact, storeArtifact } from './artifacts.js';
 import { ensureScratch } from './scratch.js';
@@ -124,6 +136,19 @@ interface LiveSession {
    */
   currentRunId: Id | null;
   lastActiveAt: number;
+  /** Memory items already in this session's system prompt. See memory.ts. */
+  memoryInPrompt: Set<string>;
+}
+
+/**
+ * What the orchestrator needs from delegation (jobs.ts), kept to an interface
+ * so neither file imports the other's class.
+ */
+export interface JobHooks {
+  adoptHandoff(input: { threadId: Id; ownerBotId: Id; fromBotId: Id; brief: string; originThreadId: Id }): unknown;
+  proposePlan(threadId: Id, runId: Id, raw: { summary?: unknown; steps?: unknown; tools?: unknown; estimate?: unknown }): Promise<{ approvedAlready: boolean }>;
+  progress(threadId: Id, step: number): unknown;
+  submit(threadId: Id, summary: string): unknown;
 }
 
 interface ActiveRun {
@@ -138,11 +163,18 @@ interface ActiveRun {
    * it by hand.
    */
   startedBy: string | null;
+  /** The thinking dial this run uses. */
+  effort: Effort;
+  /**
+   * The `think` step reasoning is streaming into, and when the window last
+   * heard about it. A text delta or a tool call closes it.
+   */
+  thinking: { stepId: Id; text: string; emittedAt: number } | null;
   /** Resolves when the run reaches a terminal state. */
   done: Promise<void>;
   settle: (err?: Error) => void;
   /** Steps opened but not yet completed, keyed by the runtime's tool call id. */
-  openToolSteps: Map<string, { stepId: Id; toolCallId: Id; startedAt: number }>;
+  openToolSteps: Map<string, { stepId: Id; toolCallId: Id; startedAt: number; server?: string; tool?: string }>;
   /**
    * The question this run put to a person, if it put one.
    *
@@ -206,6 +238,11 @@ export interface StartRunInput {
   unattended?: boolean;
   /** Restrict this run to a subset of tools (routines carry an allowlist). */
   toolAllowlist?: string[];
+  /**
+   * The thinking dial for this run (effort.ts). Absent: the bot's default,
+   * then Deliberate -- which is how every run worked before the dial.
+   */
+  effort?: Effort;
   /**
    * How many handoffs deep this task already is.
    *
@@ -408,11 +445,21 @@ export class Orchestrator {
        */
       webSearch?: () => { url: string; apiKey: string } | null;
       /**
+       * The person's own memory (`me/memory.db`), shared by every workspace on
+       * this install. Absent: no user-scope section and no user recall.
+       */
+      userMemory?: MemoryRepo | null;
+      /**
        * The headless browser that prints documents, designs and decks to PDF
        * and PNG. Shared by every workspace, and absent in tests, where the
        * delivery tools post what needs no browser and say so.
        */
       renderer?: Renderer | null;
+      /**
+       * The live browser view (E8.1). Used here for one thing: a picture of a
+       * bot's browser after each step that acted on it, for the timeline.
+       */
+      liveBrowser?: LiveBrowserHub | null;
       /**
        * Where a bot's `create_trigger` makes triggers, read when a session
        * starts. Absent or null: the trigger tools are not offered.
@@ -502,6 +549,7 @@ export class Orchestrator {
       initiator: input.initiator ?? 'person',
       startedBy: input.startedBy ?? null,
       client,
+      effort: input.effort ?? bot.thinkingDefault ?? DEFAULT_EFFORT,
     });
     this.bus.emit('run.updated', { run });
     this.emitPresence();
@@ -517,6 +565,8 @@ export class Orchestrator {
       botId: bot.id,
       messageId: botMessage.id,
       startedBy: input.startedBy ?? null,
+      effort: run.effort ?? DEFAULT_EFFORT,
+      thinking: null,
       done,
       settle,
       openToolSteps: new Map(),
@@ -640,6 +690,10 @@ export class Orchestrator {
     this.bus.emit('approval.resolved', { approval: decided });
 
     if (rule && live) live.sessionRules.add(rule);
+    /* Desktop: "for this session" is this app, for ten minutes (computer.ts). */
+    if (approval.kind === 'computer' && decision === 'approve_for_session') {
+      this.computerGrants.set(`${approval.botId}\u0000${approval.target}`, Date.now() + COMPUTER_SESSION_MS);
+    }
 
     if (!live) {
       // The session died between the ask and the answer -- the daemon
@@ -834,6 +888,39 @@ export class Orchestrator {
    * that two bots were talking in has to release both, and a version of this
    * that closed only one would leak the other for the life of the process.
    */
+  /**
+   * Let go of one bot's live session in a thread, keeping its persisted id, so
+   * the next run resumes the same engine session with a fresh tool list.
+   * Delegation uses it between planning (narrow tools) and doing (all of them).
+   */
+  async releaseSession(threadId: Id, botId: Id): Promise<void> {
+    const key = sessionKey(threadId, botId);
+    if (this.sessions.has(key)) await this.closeSessionByKey(key);
+  }
+
+  /** Delegated jobs, attached after construction like the dispatcher. See jobs.ts. */
+  private jobs: JobHooks | null = null;
+
+  attachJobs(jobs: JobHooks): void {
+    this.jobs = jobs;
+  }
+
+  /** Desktop control for this workspace (E8.2). See desktop/service.ts. */
+  private desktop: DesktopService | null = null;
+
+  /** "For this session" on a desktop approval: bot and app → until when (ms). */
+  private readonly computerGrants = new Map<string, number>();
+
+  attachDesktop(desktop: DesktopService): void {
+    this.desktop = desktop;
+  }
+
+  /** The approval that let this run's latest desktop action go ahead, for the audit. */
+  private lastComputerApproval(runId: Id): Id | null {
+    const granted = this.store.approvals.listByRun(runId).filter((a) => a.kind === 'computer' && a.state === 'granted');
+    return granted.at(-1)?.id ?? null;
+  }
+
   async closeSession(threadId: Id): Promise<void> {
     for (const key of [...this.sessions.keys()]) {
       if (threadOfKey(key) === threadId) await this.closeSessionByKey(key);
@@ -961,10 +1048,10 @@ export class Orchestrator {
       );
     }
 
-    const prompt = this.promptFor(thread, bot, active, input);
+    const prompt = this.withRecall(this.promptFor(thread, bot, active, input), thread, bot, active, input, live);
     const { images, prompt: withAttachments } = this.attachmentsFor(active, input, prompt);
     try {
-      await live.session.send(withAttachments, images);
+      await live.session.send(withAttachments, images, this.turnOptions(bot, active.effort));
       if (!active.cancelled) this.finishRun(active, 'done', null);
     } catch (err) {
       if (!active.cancelled) this.finishRun(active, 'failed', errorMessage(err));
@@ -1098,6 +1185,41 @@ export class Orchestrator {
     return { prompt: text, images: canSeeImages ? images : [] };
   }
 
+  /**
+   * What the thinking dial asks of the engine for one turn. Nothing on an
+   * engine that picks its own model (Copilot): the dial is not offered there.
+   */
+  private turnOptions(bot: Bot, effort: Effort): TurnOptions | undefined {
+    if (!this.runtime.capabilities.effort) return undefined;
+    return { model: modelForEffort(bot.modelPolicy, effort), reasoning: wantsReasoning(effort) };
+  }
+
+  /** End the reasoning block in progress: its first line becomes the step's summary. */
+  private closeThinking(active: ActiveRun): void {
+    const open = active.thinking;
+    if (!open) return;
+    active.thinking = null;
+    const summary = firstLine(redact(open.text)).slice(0, 160) || 'Thinking';
+    const step = this.store.steps.complete(open.stepId, { summary });
+    this.bus.emit('step.updated', { step, toolCall: null });
+  }
+
+  /**
+   * The turn's instruction with any notes from memory that bear on it and are
+   * not already in the system prompt. See memory.ts.
+   */
+  private withRecall(prompt: string, thread: Thread, bot: Bot, active: ActiveRun, input: StartRunInput, live: LiveSession): string {
+    const recalled = recallForTurn(this.store, this.opts.userMemory, {
+      query: input.prompt,
+      threadId: thread.id,
+      botId: bot.id,
+      workspaceId: this.store.workspace.get().id,
+      exclude: live.memoryInPrompt,
+      runId: active.runId,
+    });
+    return recalled.block ? `${prompt}\n\n${recalled.block}` : prompt;
+  }
+
   private promptFor(
     thread: Thread,
     bot: Bot,
@@ -1193,6 +1315,7 @@ export class Orchestrator {
     title: string;
     mediaType: string;
     data: Buffer;
+    kind?: 'file' | 'app';
   }): Promise<{ ok: true; bytes: number } | { ok: false; error: string }> {
     const dir = this.opts.attachmentDir;
     if (!dir) return { ok: false, error: 'This workspace has nowhere to keep files.' };
@@ -1232,7 +1355,7 @@ export class Orchestrator {
     const artifact = this.store.artifacts.create({
       runId: input.runId,
       messageId: input.messageId,
-      kind: 'file',
+      kind: input.kind ?? 'file',
       title: input.title,
       name: accepted.name,
       mediaType: accepted.mediaType,
@@ -1241,6 +1364,29 @@ export class Orchestrator {
     });
     this.bus.emit('artifact.created', { artifact });
     return { ok: true, bytes: accepted.bytes };
+  }
+
+  /**
+   * A picture of a bot's browser just after a step acted on it (E8.1), kept
+   * on the step for the timeline. Best effort and never in the way: no live
+   * view, no running browser, or a slow one, and the step simply has none.
+   * Not sent to the model -- it already has the page's text, and a picture
+   * per click would cost more than the click.
+   */
+  private screenshotStep(botId: Id, stepId: Id): void {
+    const hub = this.opts.liveBrowser;
+    const dir = this.opts.attachmentDir;
+    if (!hub || !dir) return;
+    void hub
+      .shot(botId)
+      .then((jpeg) => {
+        if (!jpeg) return;
+        const accepted = acceptArtifact({ name: 'step.jpg', mediaType: 'image/jpeg', data: jpeg });
+        storeArtifact(dir, accepted);
+        const step = this.store.steps.setScreenshot(stepId, accepted.sha256);
+        this.bus.emit('step.updated', { step, toolCall: null });
+      })
+      .catch(() => undefined);
   }
 
   /**
@@ -1458,10 +1604,15 @@ export class Orchestrator {
       }
     }
 
+    /* The person's computer (E8.2): offered with Labs on and a person watching. Read the app in front now, for the first card. */
+    const desktopOffered = Boolean(this.desktop?.available()) && !active.unattended;
+    if (desktopOffered) void this.desktop?.prime(bot.id);
     const localTools = buildLocalTools({
       triggerHost: this.opts.triggerTools?.() ?? null,
       isUnattended: () => current().unattended,
+      jobs: this.jobs && this.store.jobs.forThread(thread.id) ? this.jobs : null,
       store: this.store,
+      userMemory: this.opts.userMemory ?? null,
       bus: this.bus,
       bot,
       threadId: thread.id,
@@ -1516,6 +1667,24 @@ export class Orchestrator {
        * to a child that overruns it, which is nothing.
        */
       awaitRuns: (runIds, timeoutMs) => this.awaitRuns(runIds, timeoutMs),
+      /*
+       * The person's computer (E8.2): only when Labs is on here, this
+       * computer has a driver, and somebody is watching. Never unattended --
+       * the approval policy refuses that as well, so either alone holds.
+       */
+      ...(desktopOffered
+        ? {
+            desktop: {
+              lastApp: () => this.desktop?.lastApp(bot.id) ?? '',
+              act: (action: DesktopAction) => {
+                const run = current();
+                if (!this.desktop) return Promise.resolve({ ok: false, text: 'Desktop control is not available.' });
+                if (run.unattended) return Promise.resolve({ ok: false, text: 'A run with nobody watching never uses the computer.' });
+                return this.desktop.act(action, { runId: run.runId, botId: bot.id, approvalId: this.lastComputerApproval(run.runId) });
+              },
+            },
+          }
+        : {}),
       // Withheld from an unattended run. The tool's whole premise is that it
       // speaks in front of a person who can read it and answer -- at 3am there
       // is nobody there, so every claim in its description is false and the only
@@ -1565,7 +1734,15 @@ export class Orchestrator {
      * session has -- a routine limited to three tools is not told about five
      * more.
      */
-    const systemPrompt = composeSystemPrompt({ bot, workspace, teammates, skills, tools: allowed.map((t) => t.name) });
+    const sysMemory = systemMemory(this.store, this.opts.userMemory, bot, workspace);
+    const systemPrompt = composeSystemPrompt({
+      bot,
+      workspace,
+      teammates,
+      skills,
+      tools: allowed.map((t) => t.name),
+      userMemory: sysMemory.userSection,
+    });
 
     const spec = {
       threadId: thread.id,
@@ -1580,37 +1757,25 @@ export class Orchestrator {
     };
 
     /*
-     * `thread.runtime_session_id` IS THE DM FAST-PATH, AND ONLY THAT.
+     * ONE ENGINE SESSION PER BOT PER CONVERSATION, AND EVERY ONE IS KEPT.
      *
-     * It is one column and a thread can now hold N bots' sessions, so it cannot
-     * mean "this thread's session" any more. Two ways out: give it a table, or
-     * narrow what it means. It is narrowed, deliberately.
+     * `thread_session` (migration 30) holds a session id for each (thread, bot)
+     * pair, so a channel bot that is not the thread's own resumes its engine
+     * session after a restart instead of starting cold. Before it, only
+     * `thread.runtime_session_id` existed -- one column for N bots -- and it
+     * was narrowed to the bot the thread was opened for.
      *
-     * What it means now: the persisted session belongs to `thread.bot_id` --
-     * the bot the thread was opened for -- and to nobody else. In a DM that is
-     * the only participant, so nothing changes and a conversation still resumes
-     * across a daemon restart, which is the case the column exists for. In a
-     * channel, every other bot's session lives in memory for the life of the
-     * process and is rebuilt from scratch after a restart.
+     * The pair is the guard, as it was: resuming another bot's session would
+     * hand this bot that bot's reasoning and tool results under a different
+     * system prompt. A session is only ever looked up under the bot asking.
      *
-     * What that costs, stated plainly: a channel bot that is not the thread's
-     * own loses the ENGINE's memory of the thread on restart. It does not lose
-     * the conversation -- `promptFor` re-sends the recent messages from our own
-     * transcript on every turn, which is the whole reason that exists -- so the
-     * failure is a colder start, not amnesia. A session table would fix the
-     * cold start and is the right change when somebody wants it; it is not
-     * worth a migration today.
-     *
-     * The important half is the guard. `createSession` used to resume
-     * `thread.runtimeSessionId` under WHICHEVER bot was invoked, which in a DM
-     * was harmless (same bot every time) and in a multi-bot thread would hand
-     * one bot the other's engine-side history: its reasoning, its tool results,
-     * its half of the conversation, under a different system prompt. That bug
-     * was reachable before this change and would have been reachable far more
-     * often after it. The pair check is what closes it.
+     * `thread.runtime_session_id` is still written for the thread's own bot.
+     * It is how a 0.10 database's DM sessions reached the new table (the
+     * migration copied them) and what `withRuntimeSessions` reports.
      */
-    const ownsPersistedSession = bot.id === thread.botId;
-    const resumeId = ownsPersistedSession ? thread.runtimeSessionId : null;
+    const ownsThread = bot.id === thread.botId;
+    const resumeId =
+      this.store.history.sessionFor(thread.id, bot.id) ?? (ownsThread ? thread.runtimeSessionId : null);
 
     const session = resumeId
       ? await this.runtime.resumeSession(resumeId, spec).catch(async (err: unknown) => {
@@ -1623,7 +1788,8 @@ export class Orchestrator {
         })
       : await this.runtime.startSession(spec);
 
-    if (ownsPersistedSession && session.sessionId !== thread.runtimeSessionId) {
+    if (session.sessionId !== resumeId) this.store.history.setSession(thread.id, bot.id, session.sessionId);
+    if (ownsThread && session.sessionId !== thread.runtimeSessionId) {
       const updated = this.store.threads.setRuntimeSession(thread.id, session.sessionId);
       this.bus.emit('thread.updated', { thread: updated });
     }
@@ -1637,6 +1803,7 @@ export class Orchestrator {
       sessionRules: new Set(),
       currentRunId: active.runId,
       lastActiveAt: Date.now(),
+      memoryInPrompt: sysMemory.inPrompt,
     };
     this.liveSessions.set(key, live);
     try {
@@ -1688,6 +1855,7 @@ export class Orchestrator {
 
     switch (event.type) {
       case 'text_delta': {
+        this.closeThinking(active);
         const text = redact(event.text);
         this.store.messages.appendBody(active.messageId, text);
         this.bus.emit('message.delta', {
@@ -1721,16 +1889,37 @@ export class Orchestrator {
       }
 
       case 'thinking': {
-        const step = this.store.steps.create({
+        this.closeThinking(active);
+        const created = this.store.steps.create({
           runId: active.runId,
           kind: 'think',
           summary: firstLine(redact(event.text)) || 'Thinking',
         });
+        // The whole of it, not only the first line: see Step.reasoning.
+        const step = event.text.trim() ? this.store.steps.appendReasoning(created.id, redact(event.text)) : created;
         this.bus.emit('step.created', { step, toolCall: null });
         return;
       }
 
+      case 'thinking_delta': {
+        const chunk = redact(event.text);
+        if (!active.thinking) {
+          const step = this.store.steps.create({ runId: active.runId, kind: 'think', summary: 'Thinking' });
+          active.thinking = { stepId: step.id, text: '', emittedAt: 0 };
+          this.bus.emit('step.created', { step, toolCall: null });
+        }
+        active.thinking.text += chunk;
+        const step = this.store.steps.appendReasoning(active.thinking.stepId, chunk);
+        // A few times a second, not per token: the window re-renders the run on each.
+        if (Date.now() - active.thinking.emittedAt > 250) {
+          active.thinking.emittedAt = Date.now();
+          this.bus.emit('step.updated', { step, toolCall: null });
+        }
+        return;
+      }
+
       case 'tool_start': {
+        this.closeThinking(active);
         const step = this.store.steps.create({
           runId: active.runId,
           kind: 'tool',
@@ -1750,6 +1939,8 @@ export class Orchestrator {
           stepId: step.id,
           toolCallId: toolCall.id,
           startedAt: Date.now(),
+          server: event.server,
+          tool: event.tool,
         });
         this.bus.emit('step.created', { step, toolCall });
         return;
@@ -1813,6 +2004,7 @@ export class Orchestrator {
             : `${toolCall.server}/${toolCall.tool} — failed`,
         });
         this.bus.emit('step.updated', { step, toolCall });
+        if (open.server === BROWSER_SERVER && open.tool && BROWSER_ACTING_TOOLS.has(open.tool)) this.screenshotStep(active.botId, open.stepId);
         return;
       }
 
@@ -1911,6 +2103,7 @@ export class Orchestrator {
     const outcome = applyApprovalPolicy(bot.approvalPolicy, ask, remembered, {
       unattended: active.unattended,
       movesMoney: money,
+      computerGrant: ask.kind === 'computer' && (this.computerGrants.get(`${bot.id}\u0000${redact(ask.target)}`) ?? 0) > Date.now(),
     });
 
     /*
@@ -2017,7 +2210,7 @@ export class Orchestrator {
         readOnly: ask.readOnly,
         // No "Always allow" on a payment: the policy would not read the rule anyway.
         // No "Always allow" on a payment or a trigger: the policy would not read the rule anyway.
-        canRememberForSession: money || ask.kind === 'trigger' ? false : ask.canRememberForSession,
+        canRememberForSession: money || ask.kind === 'trigger' || ask.kind === 'memory' ? false : ask.canRememberForSession,
         movesMoney: money,
         /*
          * Persisted because the rule is rebuilt from the ROW, not the ask --
@@ -2173,6 +2366,17 @@ export class Orchestrator {
     });
     this.bus.emit('message.created', { message });
 
+    // A job, so the result comes back to the conversation it was handed over
+    // from as a review card (E4.5). Before the run starts: a fast run must not
+    // finish before there is a job for it to finish.
+    this.jobs?.adoptHandoff({
+      threadId: thread.id,
+      ownerBotId: target.id,
+      fromBotId: from.id,
+      brief: input.context ? `${input.task}\n\n${input.context}` : input.task,
+      originThreadId: input.fromThreadId,
+    });
+
     const { runId } = await this.startRun({
       threadId: thread.id,
       botId: target.id,
@@ -2219,7 +2423,9 @@ export class Orchestrator {
     error: string | null,
   ): void {
     if (!this.runs.has(active.runId)) return; // already settled
+    this.closeThinking(active);
     this.runs.delete(active.runId);
+    this.desktop?.released(active.runId);
 
     // Release anything the run is still holding. Without this, a run that
     // fails while an approval is pending leaves the bot showing "needs you"
