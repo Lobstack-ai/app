@@ -103,6 +103,8 @@ export const artifactHandlers: { [M in Methods]: Handler<M> } = {
       author: 'person',
     });
     deps.bus.emit('artifact.created', { artifact });
+    /* The edit, before and after: the strongest signal taste has (E7). */
+    deps.taste?.record({ kind: 'edit', botId: where(deps, base).botId, artifactId: artifact.id, before: textOf(deps, base) ?? '', after: text });
     return artifact;
   },
 

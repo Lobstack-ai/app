@@ -7,7 +7,7 @@ import { botById } from '../state/store.js';
 import { formatBytes, formatClock } from '../lib/format.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { attachmentHref, downloadArtifact, loadAttachmentUrl, printDocument, saveBytesAs } from '../lib/attachmentUrl.js';
-import { Page, Paperclip } from './Icon.js';
+import { Page, Paperclip, ThumbDown, ThumbUp } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 import { ThinkingBlock, reasoningSteps } from './ThinkingBlock.js';
 import { JobCard } from './JobCard.js';
@@ -133,6 +133,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
         <time className="msg__time" dateTime={message.createdAt}>
           {formatClock(message.createdAt)}
         </time>
+        {!human && message.bodyMd.trim() ? <Thumbs messageId={message.id} /> : null}
         {message.bodyMd.trim() ? (
           <button
             type="button"
@@ -532,5 +533,28 @@ function KeepAs({ markdown, html, author }: { markdown: string; html: string; au
         <Page size={13} /> PDF
       </button>
     </div>
+  );
+}
+
+/**
+ * Thumbs on a bot's reply (E7). A thumbs down asks nothing: a correction in
+ * the next message says more, and taste reads that too.
+ */
+function Thumbs({ messageId }: { messageId: string }): JSX.Element {
+  const actions = useActions();
+  const [given, setGiven] = useState<'up' | 'down' | null>(null);
+  const give = (up: boolean): void => {
+    setGiven(up ? 'up' : 'down');
+    void actions.ask('feedback.thumb', { messageId, up });
+  };
+  return (
+    <span className={`msg__thumbs${given ? ' is-given' : ''}`}>
+      <button type="button" className="msg__thumb" aria-pressed={given === 'up'} aria-label="Good reply" title="Good reply" onClick={() => give(true)}>
+        <ThumbUp size={13} />
+      </button>
+      <button type="button" className="msg__thumb" aria-pressed={given === 'down'} aria-label="Not what I wanted" title="Not what I wanted" onClick={() => give(false)}>
+        <ThumbDown size={13} />
+      </button>
+    </span>
   );
 }

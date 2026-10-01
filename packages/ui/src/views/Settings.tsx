@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MemoryList } from './MemoryList.js';
+import { TastePanel } from '../components/TastePanel.js';
 import {
   HISTORY_RETENTION_CHOICES,
   MAX_MEMORY_BUDGET_CHARS,
@@ -982,6 +983,15 @@ function MemoryTab(): JSX.Element {
       <MemoryList />
 
       <section className="sect">
+        <h3 className="sect__title">Your taste</h3>
+        <p className="hint">
+          Preferences that show across your bots — noticed from your edits, corrections and thumbs, kept in your own
+          memory on this computer, and read by every bot. Each bot’s own taste is on its profile.
+        </p>
+        <TastePanel botId={null} who="your bots" />
+      </section>
+
+      <section className="sect">
         <label className="stack">
           <span className="label">
             Shared knowledge
@@ -1110,11 +1120,12 @@ function RoutingSection(): JSX.Element {
           checked={on}
           onChange={(e) => void actions.updateWorkspace({ routeWithModel: e.target.checked })}
         />
-        <span className="check__label">Let the light model route messages the rules are unsure of</span>
+        <span className="check__label">Let the light model help: route messages the rules are unsure of, and suggest taste</span>
       </label>
       <p className="hint">
-        One short call to the bot’s light model for each such message, not counted in Spend. Anything it is unsure of
-        is answered in the conversation.
+        A short call to the bot’s light model for each such message, and one when taste looks for patterns; neither is
+        counted in Spend. Anything it is unsure of is answered in the conversation, and nothing it suggests is kept
+        until you keep it.
       </p>
     </section>
   );

@@ -42,6 +42,11 @@ import type {
   Initiator,
   Message,
   RouteDecision,
+  FeedbackEvent,
+  FeedbackKind,
+  ProposedTaste,
+  TasteProposal,
+  TasteStatus,
   Repo,
   RepoState,
   Routine,
@@ -613,6 +618,31 @@ export interface ArtifactRepo {
   }): Artifact;
 }
 
+export interface FeedbackRepo {
+  record(input: {
+    kind: FeedbackKind;
+    botId?: Id | null;
+    messageId?: Id | null;
+    artifactId?: Id | null;
+    jobId?: Id | null;
+    text?: string;
+    before?: string;
+    after?: string;
+  }): FeedbackEvent;
+  get(id: Id): FeedbackEvent | undefined;
+  /** Oldest first, the newest `limit`. `botId: null` is events with no bot. */
+  list(filter?: { botId?: Id | null; unread?: boolean; limit?: number; ids?: Id[] }): FeedbackEvent[];
+  markRead(ids: Id[]): void;
+  propose(p: ProposedTaste): TasteProposal;
+  proposal(id: Id): TasteProposal | undefined;
+  /** Newest first. */
+  proposals(filter?: { botId?: Id; scope?: 'bot' | 'user'; status?: TasteStatus }): TasteProposal[];
+  /** Proposed → kept or dismissed, once. Undefined when it was already decided. */
+  decide(id: Id, status: 'kept' | 'dismissed', opts?: { text?: string; memoryId?: Id }): TasteProposal | undefined;
+  /** Every preference ever proposed, by `tasteKey`, so none is proposed twice. */
+  keys(): Set<string>;
+}
+
 export interface JobRepo {
   get(id: Id): Job | undefined;
   /** The job a thread is the working thread of. */
@@ -719,6 +749,8 @@ export interface Store {
   readonly history: HistoryRepo;
   /** Delegated jobs. See repos/jobs.ts and core/src/jobs.ts. */
   readonly jobs: JobRepo;
+  /** Feedback events and taste proposals (E7). See repos/feedback.ts and core/src/taste.ts. */
+  readonly feedback: FeedbackRepo;
 
   /**
    * How many rows -- in EITHER table -- still point at this blob.

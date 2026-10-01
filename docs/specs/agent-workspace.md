@@ -245,6 +245,12 @@ Milestone dates follow the sprints (Brandon, 2026-10-01): 0.11 on Nov 5, 0.12 on
 | E7.2 | Taste extraction into proposed taste memories | Proposals cite their events; nothing is kept without acceptance; a fixture of 30 edits yields the expected three or more preferences. |
 | E7.3 | Apply taste to create and design work, plus the Taste panel | Accepted taste is in the prompt for create and design runs (test); the panel lists, edits and forgets; "Why this style?" works. |
 
+**As built (0.13 work, on branch `claude/agent-workspace`).**
+- **Collect** (migration 35 `feedback_event`): an edit saved in the canvas (before and after, 20 KB each), thumbs on replies (hover) and on files (canvas header), a reason typed on a deny, a reply that reads as a correction ("no, …", "actually …", "make it shorter"), a job accepted, discarded or sent back with a note, and a route changed with the chip. A test per source. #87's "record outcomes" is covered by accept/reject.
+- **Learn** (`core/taste.ts`): every tenth unread event for a bot, after each job review, or on "Look for Patterns Now". Detectors that count and cite: no exclamation marks, shorter, short sentences, sentence-case headings, no emoji, plain words, bullets, British spelling, each needing two or three matching events and reading both edits and what the person said. A preference shown across two or more bots is proposed as the person's. The light model adds up to three freer proposals when the workspace's "Let the light model help" switch is on (the routing switch, renamed); evidence it cites that it was not shown is dropped. Nothing is proposed twice. The 30-edit fixture yields four preferences.
+- **Keep** (migration 35 `taste_proposal`): proposed → kept (as is or reworded) or dismissed, once. A kept preference is a pinned memory item of kind `taste` -- the bot's notes, or the person's own memory file for one across bots -- so it is in the system prompt ahead of other notes for every run, not only create and design runs (a superset of the spec, and one less rule). A test checks the next run's system prompt.
+- **Where it shows**: Taste on each bot's profile and "Your taste" in Settings → Memory (suggestions with "noticed from 3 edits and 1 correction", Keep / Reword / Dismiss, kept ones with Forget); up to two suggestions under a job's card after its review; "Why this style?" in the canvas lists the taste that was kept, and not yet forgotten, when the file was made.
+
 ## E8 Computer and browser use (0.13)
 
 **Today.**

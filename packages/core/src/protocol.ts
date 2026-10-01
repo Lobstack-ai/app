@@ -58,6 +58,7 @@ import type { HistoryHit } from './history.js';
 import type { Effort } from './effort.js';
 import type { Job, JobPlan } from './jobs.js';
 import type { CreateKind, Intent } from './router.js';
+import type { FeedbackEvent, TasteProposal } from './taste.js';
 import type { PullRequestResult, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
@@ -598,6 +599,17 @@ export interface MethodParams {
    * job) and does the new one. Recorded on the message, for E7.
    */
   'message.reroute': { messageId: Id; intent: Intent; kind?: CreateKind };
+  /** A thumb on a bot's reply or file, with an optional word on why (E7). */
+  'feedback.thumb': { messageId?: Id; artifactId?: Id; up: boolean; note?: string };
+  /** Taste for a bot, or the person's own (no botId): what is proposed and what is kept. */
+  'taste.list': { botId?: Id };
+  /** Keep a proposed preference, as it is or reworded. */
+  'taste.keep': { proposalId: Id; text?: string };
+  'taste.dismiss': { proposalId: Id };
+  /** Look for patterns now, rather than at the next tenth event. */
+  'taste.learn': { botId?: Id };
+  /** "Why this style?": the taste in force when a file was made. */
+  'artifact.taste': { artifactId: Id };
   /** Re-run the clone or fetch. The way out of `error` without deleting anything. */
   'repo.refresh': { repoId: Id };
   'repo.remove': { repoId: Id };
@@ -1122,6 +1134,12 @@ export interface MethodResults {
   'artifact.requestChange': { messageId: Id; runId: Id; botId: Id };
   'artifact.compare': { diff: string; from: Artifact; to: Artifact; identical: boolean };
   'message.reroute': { message: Message; botMessage: Message | null };
+  'feedback.thumb': FeedbackEvent;
+  'taste.list': { proposals: TasteProposal[]; kept: MemoryItem[]; events: FeedbackEvent[] };
+  'taste.keep': { proposal: TasteProposal; item: MemoryItem };
+  'taste.dismiss': TasteProposal;
+  'taste.learn': TasteProposal[];
+  'artifact.taste': MemoryItem[];
   'repo.probe': {
     reachable: boolean;
     needsAuth: boolean;
@@ -1563,6 +1581,10 @@ export interface EventPayloads {
   'bot.updated': { bot: Bot };
   /** A delegated job moved: status, plan, progress or result. */
   'job.updated': { job: Job };
+  /** Something the person did that taste learns from (E7). */
+  'feedback.recorded': { event: FeedbackEvent };
+  /** Taste proposals were made, kept or dismissed. */
+  'taste.updated': { proposals: TasteProposal[] };
   /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */
   'memory.changed': { scope: MemoryScope; scopeId: string };
   'thread.updated': { thread: Thread };

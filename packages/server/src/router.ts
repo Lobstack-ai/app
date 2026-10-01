@@ -21,7 +21,7 @@ import {
   type Thread,
 } from '@harness/core';
 import type { Store } from '@harness/store';
-import { log } from './logger.js';
+import { askLightModel } from './lightModel.js';
 
 /** How long the light model gets. Past this the message is chat, and the person is not kept waiting. */
 export const ROUTER_MODEL_TIMEOUT_MS = 1500;
@@ -40,46 +40,17 @@ export async function classifyWithModel(
   input: { thread: Thread; bot: Bot; text: string; attachments: number; recent: string[] },
   timeoutMs = ROUTER_MODEL_TIMEOUT_MS,
 ): Promise<RouteDecision | null> {
-  const model = input.bot.modelPolicy.light || input.bot.modelPolicy.primary;
-  /* The call closes its own session, so one that loses the race to the
-     timeout still tidies up after itself when it does finish. */
-  const work = (async (): Promise<RouteDecision | null> => {
-    const session = await runtime.startSession({
+  const text = await askLightModel(
+    runtime,
+    {
       threadId: input.thread.id,
-      botId: input.bot.id,
-      systemPrompt: 'You classify messages. Reply with one line of JSON and nothing else.',
-      model,
-      mcpServers: [],
-      localTools: [],
-    });
-    try {
-      let text = '';
-      const done = new Promise<void>((resolve) => {
-        session.on((e) => {
-          if (e.type === 'text_delta') text += e.text;
-          else if (e.type === 'message') text = e.text;
-          else if (e.type === 'idle' || e.type === 'error') resolve();
-        });
-      });
-      await session.send(classifierPrompt({ text: input.text, attachments: input.attachments, recent: input.recent }));
-      await done;
-      return parseClassifierAnswer(text);
-    } finally {
-      void session.close().catch(() => undefined);
-    }
-  })().catch((err: unknown) => {
-    log().warn('router', 'the light model could not route a message', { err });
-    return null;
-  });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), timeoutMs);
-  });
-  try {
-    return await Promise.race([work, timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
+      bot: input.bot,
+      system: 'You classify messages. Reply with one line of JSON and nothing else.',
+      prompt: classifierPrompt({ text: input.text, attachments: input.attachments, recent: input.recent }),
+    },
+    timeoutMs,
+  );
+  return text === null ? null : parseClassifierAnswer(text);
 }
 
 /**

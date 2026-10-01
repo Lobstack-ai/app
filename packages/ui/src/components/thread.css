@@ -1003,3 +1003,42 @@
   border-color: transparent;
   color: var(--text-faint);
 }
+
+/* Thumbs on a bot's reply (E7): there on hover, and stay once given. */
+.msg__thumbs {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.msg:hover .msg__thumbs,
+.msg__thumbs:focus-within,
+.msg__thumbs.is-given {
+  opacity: 1;
+}
+
+.msg__thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+}
+
+.msg__thumb:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.msg__thumb[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--surface-active);
+}
+
+.msg__thumbs + .msg__mark {
+  margin-left: 0;
+}

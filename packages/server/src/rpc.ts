@@ -51,6 +51,7 @@ import {
   serialisePack,
   CHAT,
   CREATE_KINDS,
+  looksLikeCorrection,
   withoutSlash,
   type DispatchedRun,
   type Message,
@@ -108,6 +109,8 @@ import { memoryHandlers } from './rpcMemory.js';
 import { historyHandlers } from './rpcHistory.js';
 import { jobHandlers } from './rpcJobs.js';
 import { artifactHandlers } from './rpcArtifacts.js';
+import { tasteHandlers } from './rpcTaste.js';
+import type { TasteService } from './taste.js';
 import type { JobService } from './jobs.js';
 import { systemMemory } from './memory.js';
 import { distilSkill, MAX_SKILL_CHARS } from './skills-distill.js';
@@ -163,6 +166,8 @@ export interface RpcDeps {
    */
   userMemory?: MemoryRepo | null;
   /** Delegation for the active workspace. Absent in tests that do not need it. */
+  /** Taste (E7): feedback and proposed preferences. Absent on a daemon without it. */
+  taste?: TasteService;
   jobs?: JobService;
   /**
    * This daemon's release, reported in the bootstrap so a client whose
@@ -450,6 +455,8 @@ export const handlers: HandlerMap = {
   ...jobHandlers,
   /* The canvas: versions, edits, changes, compare. See rpcArtifacts.ts. */
   ...artifactHandlers,
+  /* Taste: thumbs, proposals, kept preferences. See rpcTaste.ts. */
+  ...tasteHandlers,
 
   'system.auth': (_p, deps) => deps.runtime.auth(),
 
@@ -788,6 +795,12 @@ export const handlers: HandlerMap = {
     });
     let message = route === CHAT ? created : deps.store.messages.setRoute(created.id, route);
 
+    /* A reply that corrects the bot ("no, the Tuesday numbers") is feedback (E7). */
+    if (deps.taste && looksLikeCorrection(body)) {
+      const prior = deps.store.messages.listByThread(thread.id).filter((m) => m.id !== created.id).at(-1);
+      if (prior?.authorKind === 'bot') deps.taste.record({ kind: 'correction', botId: prior.authorId, messageId: created.id, text: body });
+    }
+
     /*
      * Bytes to disk, then the row.
      *
@@ -867,6 +880,14 @@ export const handlers: HandlerMap = {
     }
 
     const route = personRoute({ ...before, botId: before.botId ?? thread.botId }, p.intent, p.kind);
+    deps.taste?.record({
+      kind: 'reroute',
+      botId: route.botId ?? null,
+      messageId: message.id,
+      text: message.bodyMd.slice(0, 1000),
+      before: before.intent === 'create' ? `create:${before.kind}` : before.intent,
+      after: p.intent === 'create' ? `create:${p.kind}` : p.intent,
+    });
     if (route.intent === 'delegate') {
       const handed = await handOff(deps, message, route);
       return { message: handed.message, botMessage: handed.botMessage };
@@ -907,6 +928,11 @@ export const handlers: HandlerMap = {
   'approval.history': (p, deps) => deps.store.approvals.listDecided(p.limit ?? 50),
 
   'approval.decide': async (p, deps) => {
+    /* A reason given with a deny is feedback (E7). Read before deciding: the card moves on. */
+    if (p.decision === 'deny' && p.feedback?.trim() && deps.taste) {
+      const approval = deps.store.approvals.get(p.approvalId);
+      if (approval) deps.taste.record({ kind: 'deny_reason', botId: approval.botId, text: p.feedback.trim() });
+    }
     await deps.orchestrator.decideApproval(
       p.approvalId,
       p.decision,

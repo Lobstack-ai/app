@@ -382,3 +382,41 @@
     margin-right: auto;
   }
 }
+
+.canvas__sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 var(--s-1);
+  align-self: center;
+  background: var(--border);
+}
+
+/* "Why this style?": the taste in force when the file was made. */
+.canvas__why {
+  position: relative;
+  flex: none;
+  padding: var(--s-3) var(--s-8) var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--border-quiet);
+  background: var(--surface-raised);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.canvas__why p {
+  margin: 0;
+}
+
+.canvas__why ul {
+  margin: var(--s-2) 0 0;
+  padding-left: var(--s-5);
+  color: var(--text);
+}
+
+.canvas__why-scope {
+  color: var(--text-faint);
+}
+
+.canvas__tools .menu__btn {
+  width: 28px;
+  height: 28px;
+}

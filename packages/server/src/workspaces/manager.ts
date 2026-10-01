@@ -38,6 +38,7 @@ import type { Renderer } from '@harness/browser/render';
 import type { EventName, EventPayloads, WorkspaceSummary } from '@harness/core';
 import { openStore, type MemoryRepo, type Store } from '@harness/store';
 import { JobService } from '../jobs.js';
+import { TasteService } from '../taste.js';
 import { join } from 'node:path';
 import { EventBus } from '../bus.js';
 import { ConnectorManager } from '../connectors/manager.js';
@@ -67,6 +68,8 @@ export interface WorkspaceHandle {
   readonly scheduler: Scheduler;
   /** Delegated jobs (jobs.ts). */
   readonly jobs: JobService;
+  /** Feedback and taste (taste.ts). */
+  readonly taste: TasteService;
 }
 
 export interface WorkspaceManagerOptions {
@@ -471,6 +474,8 @@ export class WorkspaceManager {
     orchestrator.attachDispatcher(dispatcher);
     const jobs = new JobService(store, bus, orchestrator);
     orchestrator.attachJobs(jobs);
+    const taste = new TasteService(store, bus, { runtime: this.opts.runtime, userMemory: this.opts.userMemory ?? null });
+    jobs.attachTaste(taste);
     const scheduler = new Scheduler(store, orchestrator, bus, {
       ...(this.opts.schedulerIntervalMs !== undefined
         ? { intervalMs: this.opts.schedulerIntervalMs }
@@ -498,6 +503,7 @@ export class WorkspaceManager {
       dispatcher,
       scheduler,
       jobs,
+      taste,
     };
     this.handles.set(id, handle);
 

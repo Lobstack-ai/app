@@ -38,6 +38,7 @@ import { makeRoutineMissRepo } from './repos/routineMisses.js';
 import { makeMemoryRepo, OWNER } from './repos/memory.js';
 import { makeHistoryRepo } from './repos/history.js';
 import { makeJobRepo } from './repos/jobs.js';
+import { makeFeedbackRepo } from './repos/feedback.js';
 import type { BotRepo, MemoryRepo, OpenStoreOptions, Store, WorkspaceRepo } from './types.js';
 
 /** First instant of the current month, UTC. The billing period everything is measured against. */
@@ -133,6 +134,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const memory = makeMemoryRepo(db);
   const history = makeHistoryRepo(db);
   const jobs = makeJobRepo(db);
+  const feedback = makeFeedbackRepo(db);
   keepMemoryInStep(bots, workspace, memory, workspaceId);
 
   const latestRunStatus = db.prepare(
@@ -235,6 +237,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     memory,
     history,
     jobs,
+    feedback,
     presence,
     spendSummary,
     tx<T>(fn: () => T): T {

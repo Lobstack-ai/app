@@ -1,3 +1,4 @@
+import { TastePanel } from './TastePanel.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Bot,
@@ -392,6 +393,14 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         <h4 className="sub-title">What it has learned</h4>
         <Notes value={draft.profileMd} onChange={(profileMd) => patch({ profileMd })} />
         <MemoryPreview botId={bot.id} />
+      </Section>
+
+      <Section title="Taste" id="bot-taste">
+        <p className="drawer__prose">
+          How you like {bot.name}’s work, noticed from your edits, corrections and thumbs. A preference you keep is read
+          before everything {bot.name} makes.
+        </p>
+        <TastePanel botId={bot.id} who={bot.name} />
       </Section>
 
       <Section title="Approvals">

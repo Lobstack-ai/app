@@ -4,6 +4,7 @@ import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { BotSigil } from './Sigil.js';
 import { Check, Plus, Cross } from './Icon.js';
+import { TasteProposals } from './TastePanel.js';
 import './jobcard.css';
 
 /**
@@ -183,6 +184,11 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
           </button>
         ) : null}
       </div>
+
+      {/* After a review: what the review taught, as a quiet suggestion (E7). Nothing is kept unless kept here. */}
+      {!compact && (job.status === 'done' || job.status === 'discarded' || job.status === 'changes_requested') ? (
+        <TasteProposals botId={job.ownerBotId} limit={2} compact />
+      ) : null}
     </section>
   );
 }

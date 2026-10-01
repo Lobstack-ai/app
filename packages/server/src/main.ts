@@ -505,6 +505,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     get jobs() {
       return workspaces.active().jobs;
     },
+    get taste() {
+      return workspaces.active().taste;
+    },
     vault,
     config,
     workspaces,

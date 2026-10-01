@@ -38,3 +38,4 @@ export * from './effort.js';
 export * from './jobs.js';
 export * from './router.js';
 export { diffLines, splitLines, unifiedDiff } from './lineDiff.js';
+export * from './taste.js';

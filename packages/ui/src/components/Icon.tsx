@@ -294,6 +294,20 @@ export const ArrowOut = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/** A thumb up: this was right. */
+export const ThumbUp = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M5.4 7.2 7.8 2.6c.9 0 1.6.7 1.6 1.6v2.2h3a1.2 1.2 0 0 1 1.2 1.4l-.8 4.4a1.2 1.2 0 0 1-1.2 1H5.4M5.4 7.2v6M5.4 7.2H3.2v6h2.2" />
+  </Svg>
+);
+
+/** A thumb down: this was not. */
+export const ThumbDown = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M10.6 8.8 8.2 13.4c-.9 0-1.6-.7-1.6-1.6V9.6h-3a1.2 1.2 0 0 1-1.2-1.4l.8-4.4a1.2 1.2 0 0 1 1.2-1h6.2M10.6 8.8v-6M10.6 8.8h2.2v-6h-2.2" />
+  </Svg>
+);
+
 /** Full screen: four corners pulled out. */
 export const Expand = (p: Props): JSX.Element => (
   <Svg {...p}>

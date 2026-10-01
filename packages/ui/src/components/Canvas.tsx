@@ -12,7 +12,10 @@ import { ArtifactViewer, artifactTarget, useArtifactBody, type ViewerTarget } fr
 import { DiffView } from './DiffView.js';
 import { Select } from './Select.js';
 import { Tooltip } from './Tooltip.js';
-import { ArrowOut, Compare, CopyIcon, Cross, Download, Expand, Page, Pencil, Play, Speech, Spinner } from './Icon.js';
+import { OverflowMenu } from './Menu.js';
+import { ArrowOut, Compare, CopyIcon, Cross, Download, Expand, Page, Pencil, Play, Spark, Speech, Spinner, ThumbDown, ThumbUp } from './Icon.js';
+import { plain } from './TastePanel.js';
+import type { MemoryItem } from '@harness/core';
 import './canvas.css';
 
 /*
@@ -120,6 +123,8 @@ function Canvas({ target, width, band, focus }: { target: ViewerTarget; width: n
   const [revising, setRevising] = useState<string | null>(null);
   const [compareWith, setCompareWith] = useState<Id | null>(null);
   const [diff, setDiff] = useState<{ text: string; identical: boolean } | { error: string } | null>(null);
+  const [thumb, setThumb] = useState<'up' | 'down' | null>(null);
+  const [why, setWhy] = useState<MemoryItem[] | null>(null);
 
   const id = target.artifactId ?? null;
   const editable = id !== null && isEditableText(target.mediaType, target.name);
@@ -151,6 +156,8 @@ function Canvas({ target, width, band, focus }: { target: ViewerTarget; width: n
     setScripts(target.kind === 'app');
     setSelection('');
     setDiff(null);
+    setThumb(null);
+    setWhy(null);
   }, [target.sha256, target.kind]);
 
   /* Focus comes here when the person opened it, never when a bot did. */
@@ -374,17 +381,67 @@ function Canvas({ target, width, band, focus }: { target: ViewerTarget; width: n
             ? iconButton('Compare versions', <Compare size={15} />, startCompare)
             : null}
           <span className="canvas__tools">
-            {view.text !== null ? iconButton('Copy', <CopyIcon size={15} />, copy) : null}
-            {iconButton('Save a copy…', <Download size={15} />, saveCopy, busy === 'download')}
-            {iconButton('Open in its own app', <ArrowOut size={15} />, () =>
-              void openArtifactExternally(target.sha256, target.name).catch((err: unknown) =>
-                toast('error', err instanceof Error ? err.message : 'That file could not be opened.'),
-              ),
-            )}
+            {id && detail ? (
+              <>
+                {iconButton(thumb === 'up' ? 'Marked good' : 'Good', <ThumbUp size={15} />, () => {
+                  setThumb('up');
+                  void actions.ask('feedback.thumb', { artifactId: id, up: true });
+                })}
+                {iconButton(thumb === 'down' ? 'Marked not right' : 'Not what I wanted', <ThumbDown size={15} />, () => {
+                  setThumb('down');
+                  void actions.ask('feedback.thumb', { artifactId: id, up: false });
+                })}
+                {iconButton('Why this style?', <Spark size={15} />, () =>
+                  why ? setWhy(null) : void actions.ask('artifact.taste', { artifactId: id }).then((items) => setWhy(items ?? [])),
+                )}
+                <span className="canvas__sep" aria-hidden="true" />
+              </>
+            ) : null}
+            <OverflowMenu
+              label="More for this file"
+              items={[
+                ...(view.text !== null ? [{ label: 'Copy', glyph: <CopyIcon size={14} />, onSelect: copy }] : []),
+                { label: 'Save a Copy…', glyph: <Download size={14} />, onSelect: saveCopy },
+                {
+                  label: 'Open in Its Own App',
+                  glyph: <ArrowOut size={14} />,
+                  onSelect: () =>
+                    void openArtifactExternally(target.sha256, target.name).catch((err: unknown) =>
+                      toast('error', err instanceof Error ? err.message : 'That file could not be opened.'),
+                    ),
+                },
+              ]}
+            />
             {iconButton('Full screen', <Expand size={15} />, () => setFull(true))}
             {iconButton('Close', <Cross size={15} />, close)}
           </span>
         </header>
+
+        {why ? (
+          <div className="canvas__why" role="note" aria-label="Why this style">
+            {why.length === 0 ? (
+              <p>
+                No kept taste shaped this. Suggestions from your edits and thumbs appear on {bot?.name ?? 'the bot'}’s
+                profile under Taste; one you keep applies to everything made after it.
+              </p>
+            ) : (
+              <>
+                <p>The taste {bot?.name ?? 'the bot'} had when this was made:</p>
+                <ul>
+                  {why.map((m) => (
+                    <li key={m.id}>
+                      {plain(m.text)}
+                      <span className="canvas__why-scope">{m.scope === 'user' ? ' · yours, across bots' : ''}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <button type="button" className="canvas__unquote" aria-label="Close" onClick={() => setWhy(null)}>
+              <Cross size={11} />
+            </button>
+          </div>
+        ) : null}
 
         {mode === 'edit' ? (
           <div className="canvas__edit">

@@ -59,6 +59,8 @@ import {
   type Job,
   unifiedDiff,
   type ArtifactDetail,
+  type FeedbackEvent,
+  type TasteProposal,
 } from '@harness/core';
 import { attachmentBytes, primeAttachmentBytes } from '../lib/attachmentUrl.js';
 import {
@@ -2549,6 +2551,36 @@ export class FixtureTransport implements Transport {
             this.#emit('artifact.created', { artifact: next });
             return next;
           })();
+        case 'taste.list': {
+          const botId = (p['botId'] as string | undefined) ?? null;
+          const proposals = fixtureTaste.filter((x) => (botId ? x.botId === botId : x.scope === 'user') && x.status !== 'dismissed');
+          const kept = this.#memory().filter((i) => i.kind === 'taste' && !i.forgottenAt && (botId ? i.scope === 'bot' && i.scopeId === botId : i.scope === 'user'));
+          return { proposals, kept, events: fixtureFeedback.filter((e) => proposals.some((x) => x.evidence.includes(e.id))) };
+        }
+        case 'taste.keep':
+        case 'taste.dismiss': {
+          const prop = fixtureTaste.find((x) => x.id === p['proposalId'])!;
+          prop.status = method === 'taste.keep' ? 'kept' : 'dismissed';
+          prop.decidedAt = new Date().toISOString();
+          if (method === 'taste.keep') {
+            const item = this.#memItem(prop.scope, prop.botId ?? 'me', `- [pin] ${String(p['text'] ?? prop.text)}`, 97, { kind: 'person', id: 'owner' }, true);
+            item.kind = 'taste';
+            this.#memory().push(item);
+            prop.memoryId = item.id;
+            this.#emit('taste.updated', { proposals: [prop] });
+            return { proposal: prop, item };
+          }
+          this.#emit('taste.updated', { proposals: [prop] });
+          return prop;
+        }
+        case 'taste.learn':
+          return [];
+        case 'feedback.thumb':
+          return { id: `fbk_${Date.now()}`, kind: p['up'] ? 'thumb_up' : 'thumb_down', botId: null, messageId: (p['messageId'] as string) ?? null, artifactId: (p['artifactId'] as string) ?? null, jobId: null, text: '', createdAt: new Date().toISOString(), readAt: null };
+        case 'artifact.taste': {
+          const a = fixtureArtifactDetail(String(p['artifactId']));
+          return this.#memory().filter((i) => i.kind === 'taste' && !i.forgottenAt && ((i.scope === 'bot' && i.scopeId === a.botId) || i.scope === 'user') && i.createdAt <= a.artifact.createdAt);
+        }
         case 'message.reroute': {
           const m = messages.find((x) => x.id === p['messageId']);
           if (!m) throw new RequestError('NOT_FOUND', 'That message is not there to reroute.');
@@ -3389,6 +3421,14 @@ export class FixtureTransport implements Transport {
     ['Based in Chicago', 'Prefers short answers with the decision first', 'Ink on white for anything visual; no red'].forEach((t, i) =>
       items.push(this.#memItem('user', 'me', t, i, owner, i === 0)),
     );
+    /* Kept taste (E7): the Ledger bot's, and one of the person's own. */
+    const ledgerTaste = this.#memItem('bot', 'bot_ledger', '- [pin] Lead with the number, then the reason.', 98, owner, true);
+    ledgerTaste.kind = 'taste';
+    items.push(ledgerTaste);
+    const myTaste = this.#memItem('user', 'me', '- [pin] No exclamation marks.', 9, owner, true);
+    myTaste.kind = 'taste';
+    myTaste.createdAt = '2026-09-20T15:00:00.000Z';
+    items.push(myTaste);
     const firstBot = bots[0];
     if (firstBot) {
       const decided = this.#memItem('bot', firstBot.id, '- We decided to price the Pro plan at $49 a month', 99, { kind: 'bot', id: firstBot.id });
@@ -4003,6 +4043,48 @@ const RUNWAY_APP: Artifact = {
 };
 BOARD_PACK_ARTIFACTS.unshift(LETTER_V1);
 BOARD_PACK_ARTIFACTS.push(RUNWAY_APP);
+/*
+ * Taste (E7): two suggestions for the Ledger bot, with the edits behind them,
+ * so the Taste panel and the card after a review have something to show.
+ */
+const fixtureFeedback: FeedbackEvent[] = [1, 2, 3, 4, 5].map((n) => ({
+  id: `fbk_demo_${n}`,
+  kind: n <= 3 ? ('edit' as const) : ('correction' as const),
+  botId: 'bot_ledger',
+  messageId: null,
+  artifactId: n <= 3 ? 'art_bp_letter_2' : null,
+  jobId: null,
+  text: n === 4 ? 'Too long, make it shorter' : n === 5 ? 'Shorter please' : '',
+  createdAt: iso((10 - n) * HOUR),
+  readAt: iso(HOUR),
+}));
+const fixtureTaste: TasteProposal[] = [
+  {
+    id: 'tst_demo_short',
+    scope: 'bot',
+    botId: 'bot_ledger',
+    text: 'Keep it short: cut what is not needed.',
+    evidence: ['fbk_demo_1', 'fbk_demo_2', 'fbk_demo_4', 'fbk_demo_5'],
+    source: 'shorter',
+    status: 'proposed',
+    memoryId: null,
+    createdAt: iso(HOUR),
+    decidedAt: null,
+  },
+  {
+    id: 'tst_demo_heads',
+    scope: 'bot',
+    botId: 'bot_ledger',
+    text: 'Headings in sentence case, not Title Case.',
+    evidence: ['fbk_demo_2', 'fbk_demo_3'],
+    source: 'sentence-case-headings',
+    status: 'proposed',
+    memoryId: null,
+    createdAt: iso(HOUR),
+    decidedAt: null,
+  },
+];
+
 /** Versions saved in this window: a person's edits in the canvas. */
 const canvasEdits: Artifact[] = [LETTER_V2];
 

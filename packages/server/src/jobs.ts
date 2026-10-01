@@ -20,6 +20,7 @@
  * Nothing waits forever on a model remembering a tool.
  */
 
+import type { TasteService } from './taste.js';
 import {
   changesPrompt,
   cleanPlan,
@@ -219,15 +220,38 @@ export class JobService {
     return running;
   }
 
+  /** Taste (E7) hears every review: accepted, discarded, or sent back with a note. */
+  attachTaste(taste: TasteService): void {
+    this.taste = taste;
+  }
+
+  private taste: TasteService | null = null;
+
+  /** A review is feedback; after one, taste looks for a pattern (spec E7). */
+  private reviewed(job: Job, kind: 'accept' | 'reject' | 'correction', text: string): void {
+    if (!this.taste) return;
+    this.taste.record({ kind, botId: job.ownerBotId, jobId: job.id, text });
+    void this.taste.learn(job.ownerBotId);
+  }
+
   async review(jobId: Id, action: 'accept' | 'changes' | 'discard', note?: string): Promise<Job> {
     const job = this.store.jobs.get(jobId);
     if (!job) throw new JobMoveError('That job no longer exists.');
-    if (action === 'accept') return this.changed(this.store.jobs.move(job.id, 'done'));
+    if (action === 'accept') {
+      const done = this.changed(this.store.jobs.move(job.id, 'done'));
+      this.reviewed(done, 'accept', note?.trim() ?? '');
+      return done;
+    }
     // Files stay in Library either way; a discarded job's are marked as such there.
-    if (action === 'discard') return this.changed(this.store.jobs.move(job.id, 'discarded'));
+    if (action === 'discard') {
+      const gone = this.changed(this.store.jobs.move(job.id, 'discarded'));
+      this.reviewed(gone, 'reject', note?.trim() ?? '');
+      return gone;
+    }
     const text = (note ?? '').trim();
     if (!text) throw new JobMoveError('Say what should change.');
     this.changed(this.store.jobs.move(job.id, 'changes_requested', { reviewNote: text }));
+    this.reviewed(job, 'correction', text);
     const asked = this.store.messages.create({ threadId: job.threadId, authorKind: 'human', authorId: 'user', bodyMd: text });
     this.bus.emit('message.created', { message: asked });
     // The job re-plans with the note (spec E4), unless no person approves its plans.

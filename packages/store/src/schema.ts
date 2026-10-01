@@ -1341,6 +1341,47 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 35,
+    name: 'taste',
+    /*
+     * Taste (E7): what the person did -- edits with their before and after,
+     * thumbs, deny reasons, corrections, reviews, reroutes -- and the
+     * preferences proposed from it, which are kept only when the person says
+     * so (a kept one becomes a memory item of kind `taste`).
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE feedback_event (
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          bot_id TEXT,
+          message_id TEXT,
+          artifact_id TEXT,
+          job_id TEXT,
+          text TEXT NOT NULL DEFAULT '',
+          before_text TEXT,
+          after_text TEXT,
+          created_at TEXT NOT NULL,
+          read_at TEXT
+        );
+        CREATE INDEX feedback_event_bot_idx ON feedback_event(bot_id, read_at, created_at);
+        CREATE TABLE taste_proposal (
+          id TEXT PRIMARY KEY,
+          scope TEXT NOT NULL,
+          bot_id TEXT,
+          text TEXT NOT NULL,
+          evidence_json TEXT NOT NULL DEFAULT '[]',
+          source TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'proposed',
+          memory_id TEXT,
+          created_at TEXT NOT NULL,
+          decided_at TEXT
+        );
+        CREATE INDEX taste_proposal_bot_idx ON taste_proposal(bot_id, status);
+      `);
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */
