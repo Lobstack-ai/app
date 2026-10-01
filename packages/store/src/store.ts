@@ -40,11 +40,20 @@ import { makeHistoryRepo } from './repos/history.js';
 import { makeJobRepo } from './repos/jobs.js';
 import { makeFeedbackRepo } from './repos/feedback.js';
 import { makeComputerActionRepo } from './repos/computer.js';
+import { makeUsageRepo } from './repos/usage.js';
 import type { BotRepo, MemoryRepo, OpenStoreOptions, Store, WorkspaceRepo } from './types.js';
 
-/** First instant of the current month, UTC. The billing period everything is measured against. */
+/**
+ * First instant of the current month on this computer's clock, as an ISO
+ * instant. The period Spend, budgets and the run ledger are measured over.
+ *
+ * Local, not UTC: the daemon runs on the person's own machine, and "this
+ * month" means their month. In UTC the window opened at 7pm on the last day
+ * of the previous month for anyone in the Americas, and the label -- formatted
+ * in local time -- read "September" all through the 1st of October.
+ */
 export function monthStartIso(now = new Date()): string {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+  return new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
 }
 
 /**
@@ -137,6 +146,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const jobs = makeJobRepo(db);
   const feedback = makeFeedbackRepo(db);
   const computerActions = makeComputerActionRepo(db);
+  const usage = makeUsageRepo(db);
   keepMemoryInStep(bots, workspace, memory, workspaceId);
 
   const latestRunStatus = db.prepare(
@@ -146,7 +156,11 @@ export function openStore(opts: OpenStoreOptions): Store {
   function presence(): BotPresence[] {
     const since = monthStartIso();
     const pending = approvals.countPendingByBot();
+    // A bot's month is its runs plus the side calls made for it (routing,
+    // taste): a budget that ignored them would be overspent without knowing.
+    const side = usage.since(since).sideByBot;
     const spend = new Map(runs.spendByBot(since).map((r) => [r.botId, r.usd] as const));
+    for (const [botId, usd] of side) spend.set(botId, (toMicros(spend.get(botId) ?? 0) + toMicros(usd)) / 1_000_000);
 
     const running = new Map<Id, number>();
     const active = new Map<Id, number>();
@@ -188,17 +202,42 @@ export function openStore(opts: OpenStoreOptions): Store {
     const names = new Map(
       bots.list({ includeArchived: true }).map((b) => [b.id, b.name] as const),
     );
-    const byBot = runs.spendByBot(monthStart).map((r) => ({
-      botId: r.botId,
-      botName: names.get(r.botId) ?? r.botId,
-      usd: r.usd,
-      runs: r.runs,
-    }));
-    const byModel = steps.spendByModel(monthStart);
+    const ledger = usage.since(monthStart);
+    const fromRuns = new Map(runs.spendByBot(monthStart).map((r) => [r.botId, r] as const));
+    const botIds = new Set<Id>([...fromRuns.keys(), ...ledger.sideByBot.keys()]);
+    const byBot = [...botIds]
+      .map((botId) => {
+        const r = fromRuns.get(botId);
+        const sideUsd = ledger.sideByBot.get(botId) ?? 0;
+        return {
+          botId,
+          botName: names.get(botId) ?? 'A removed bot',
+          usd: (toMicros(r?.usd ?? 0) + toMicros(sideUsd)) / 1_000_000,
+          runs: r?.runs ?? 0,
+          requests: ledger.requestsByBot.get(botId) ?? 0,
+          sideUsd,
+        };
+      })
+      .sort((a, b) => b.usd - a.usd);
+    // Side calls for no bot in particular still cost money; they are in the total.
+    const unattributedSide =
+      ledger.bySource.reduce((sum, s) => sum + toMicros(s.usd), 0) -
+      [...ledger.sideByBot.values()].reduce((sum, usd) => sum + toMicros(usd), 0);
     const savings = steps.savingsByBaseline(monthStart);
     // In millionths, like each bot's figure, so the total is exactly their sum.
-    const totalUsd = byBot.reduce((sum, b) => sum + toMicros(b.usd), 0) / 1_000_000;
-    return { workspaceId, monthStart, totalUsd, byBot, byModel, savings };
+    const totalUsd = (byBot.reduce((sum, b) => sum + toMicros(b.usd), 0) + Math.max(0, unattributedSide)) / 1_000_000;
+    return {
+      workspaceId,
+      monthStart,
+      totalUsd,
+      byBot,
+      byModel: ledger.byModel,
+      requests: ledger.requests,
+      basis: ledger.basis,
+      incompleteRequests: ledger.incomplete,
+      bySource: ledger.bySource,
+      savings,
+    };
   }
 
   /**
@@ -241,6 +280,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     jobs,
     feedback,
     computerActions,
+    usage,
     presence,
     spendSummary,
     tx<T>(fn: () => T): T {

@@ -883,8 +883,9 @@
 
 .total {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--s-3);
+  gap: var(--s-1) var(--s-3);
   margin-bottom: var(--s-10);
 }
 
@@ -970,11 +971,66 @@
 .total__caveat {
   font-size: var(--t-sm);
   color: var(--text-faint);
+  white-space: nowrap;
 }
 
 .total__caveat::before {
   content: '·';
   margin-right: var(--s-2);
+}
+
+/* The token table: what a vendor's dashboard counts, in its columns. */
+.usage-table__wrap {
+  overflow-x: auto;
+  border-top: 1px solid var(--border-quiet);
+}
+
+.usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-table th,
+.usage-table td {
+  padding: var(--s-2) var(--s-3);
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.usage-table thead th {
+  font-weight: var(--w-medium);
+  color: var(--text-faint);
+}
+
+.usage-table th[scope='row'],
+.usage-table thead th:first-child {
+  text-align: left;
+  padding-left: 0;
+  font-weight: var(--w-normal);
+  color: var(--text);
+}
+
+.usage-table thead th:first-child {
+  color: var(--text-faint);
+}
+
+/* Flush right, so Cost lines up with the bars' amounts above it. */
+.usage-table th:last-child,
+.usage-table td:last-child {
+  padding-right: 0;
+}
+
+.usage-table tfoot th,
+.usage-table tfoot td {
+  font-weight: var(--w-semi);
+  border-bottom: 0;
+}
+
+.spend__side {
+  margin-top: var(--s-3);
 }
 
 /* ---------------------------------------------------------------- */

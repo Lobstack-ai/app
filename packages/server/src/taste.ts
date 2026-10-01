@@ -84,6 +84,7 @@ export class TasteService {
             runtime,
             { threadId: thread.id, bot, system: 'You find style preferences in feedback. Reply with JSON only.', prompt: tastePrompt(mine) },
             MODEL_TIMEOUT_MS,
+            { store: this.store, source: 'taste' },
           );
           for (const p of text ? parseTasteAnswer(text, mine) : []) {
             const k = tasteKey('bot', bot.id, p.text);

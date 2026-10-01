@@ -488,16 +488,19 @@ function normaliseUsage(
     model: string;
   },
   fallbackModel: string,
-): { model: string; tokensIn: number; tokensOut: number; tokensCached: number; latencyMs: number } {
+): { model: string; tokensIn: number; tokensOut: number; tokensCached: number; tokensCacheWrite: number; latencyMs: number } {
   const model = data.model || fallbackModel;
   const cached = data.cacheReadTokens ?? 0;
   const reported = data.inputTokens ?? 0;
-  const fresh = (reported >= cached ? reported - cached : reported) + (data.cacheWriteTokens ?? 0);
+  const fresh = reported >= cached ? reported - cached : reported;
   return {
     model,
     tokensIn: fresh,
     tokensOut: data.outputTokens ?? 0,
     tokensCached: cached,
+    // Its own line now, priced at the cache-write rate, instead of being
+    // folded into fresh input at the plain input rate.
+    tokensCacheWrite: data.cacheWriteTokens ?? 0,
     latencyMs: data.duration ?? 0,
   };
 }
@@ -593,6 +596,7 @@ class SessionStream {
               usage.tokensIn,
               usage.tokensOut,
               usage.tokensCached,
+              usage.tokensCacheWrite,
             ),
             // Always an estimate here, and in a stronger sense than the word
             // usually carries: Copilot bills a flat subscription and a quota of

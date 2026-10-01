@@ -176,6 +176,16 @@ describe('thread lifecycle', () => {
 
       store.steps.complete(step.id, { ...usage, summary: `called ${spec.tool}` });
       store.runs.addUsage(run.id, usage);
+      // As the orchestrator does: every request also goes in the ledger.
+      store.usage.record({
+        source: 'turn',
+        botId: bot.id,
+        runId: run.id,
+        stepId: step.id,
+        model: 'claude-sonnet-5',
+        ...usage,
+        costBasis: 'estimated',
+      });
     });
 
     // An approval interrupts the run, then the human grants it.
@@ -237,11 +247,22 @@ describe('thread lifecycle', () => {
     expect(summary.workspaceId).toBe(store.workspace.get().id);
     expect(summary.totalUsd).toBeCloseTo(stepTotal.costUsd, 10);
     expect(summary.byBot).toEqual([
-      { botId: bot.id, botName: bot.name, usd: expect.closeTo(stepTotal.costUsd, 10), runs: 1 },
+      {
+        botId: bot.id,
+        botName: bot.name,
+        usd: expect.closeTo(stepTotal.costUsd, 10),
+        runs: 1,
+        requests: usages.length,
+        sideUsd: 0,
+      },
     ]);
+    expect(summary.requests).toBe(usages.length);
+    expect(summary.basis).toEqual({ metered: 0, estimated: usages.length, unpriced: 0 });
     expect(summary.byModel).toHaveLength(1);
     expect(summary.byModel[0]?.model).toBe('claude-sonnet-5');
     expect(summary.byModel[0]?.tokensIn).toBe(stepTotal.tokensIn);
+    expect(summary.byModel[0]?.tokensCached).toBe(stepTotal.tokensCached);
+    expect(summary.byModel[0]?.usd).toBeCloseTo(stepTotal.costUsd, 5);
     store.close();
   });
 

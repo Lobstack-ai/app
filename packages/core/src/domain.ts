@@ -599,6 +599,8 @@ export interface Run {
   tokensIn: number;
   tokensOut: number;
   tokensCached: number;
+  /** Input written into the vendor's prompt cache. Migration 37; absent before it. */
+  tokensCacheWrite?: number;
   costUsd: number;
   startedAt: IsoDate;
   endedAt: IsoDate | null;
@@ -662,6 +664,8 @@ export interface Step {
   tokensIn: number;
   tokensOut: number;
   tokensCached: number;
+  /** Input written into the vendor's prompt cache. Migration 37; absent before it. */
+  tokensCacheWrite?: number;
   costUsd: number;
   /**
    * How `costUsd` is known, for a model call: `metered` is the Lobstack
@@ -1404,12 +1408,37 @@ export interface BotPresence {
   budgetPaused: boolean;
 }
 
+/** Why a model request was made. A turn is a bot working; the rest are the app's own side jobs. */
+export type ModelCallSource = 'turn' | 'router' | 'taste';
+
 export interface SpendSummary {
   workspaceId: Id;
+  /** First instant of this month on this computer's clock. Label it in local time. */
   monthStart: IsoDate;
   totalUsd: number;
-  byBot: Array<{ botId: Id; botName: string; usd: number; runs: number }>;
-  byModel: Array<{ model: string; usd: number; tokensIn: number; tokensOut: number }>;
+  /**
+   * Per bot. `usd` is its runs plus its side calls; `requests` is every model
+   * request made for it, the number a vendor's dashboard counts.
+   */
+  byBot: Array<{ botId: Id; botName: string; usd: number; runs: number; requests: number; sideUsd: number }>;
+  /** Per model, every kind of token the vendor bills, each counted once. */
+  byModel: Array<{
+    model: string;
+    usd: number;
+    requests: number;
+    tokensIn: number;
+    tokensOut: number;
+    tokensCached: number;
+    tokensCacheWrite: number;
+  }>;
+  /** Every model request this month, from the request ledger. */
+  requests: number;
+  /** How the month's figures are known, as request counts. Only an all-metered month is a bill. */
+  basis: Record<CostBasis, number>;
+  /** Requests that stopped part-way and were still counted, because the vendor bills them. */
+  incompleteRequests: number;
+  /** The app's own model calls -- routing messages, learning taste -- by kind. */
+  bySource: Array<{ source: ModelCallSource; usd: number; requests: number }>;
   /**
    * Month-to-date savings, grouped by what each was measured against.
    *

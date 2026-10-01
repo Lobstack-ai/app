@@ -562,3 +562,22 @@ Brandon: "you need to create a Skill or tool so bots can manage and modify Table
 - [ ] libraryTools: `list_files`, `read_file`
 - [ ] tests for each tool, and for the `setup` policy
 - [ ] verify, typecheck, release notes
+
+## Spend that matches the vendor (2026-10-01)
+
+Report: BYOK through a reseller, app Spend $0.169 / 23k in / 4.3k out; provider $2.88 / 21 requests / 92.7k in / 665.9k cache read / 430.6k cache write / 4.3k out.
+
+- [x] Anthropic cache writes (`cache_creation_input_tokens`, 5m/1h split) read and priced ($2.50 / $4 per M on Sonnet 5)
+- [x] Usage read from `message_delta` too (cumulative; proxies put real input counts there)
+- [x] Chat Completions: `cached_tokens` / `cache_write_tokens` split out of `prompt_tokens`
+- [x] A call that fails or is stopped part-way still reports what it read (`incomplete`)
+- [x] Usage after a run was cancelled charged to that run, not dropped
+- [x] Router and taste side calls recorded and charged to their bot (budgets include them)
+- [x] Request ledger `model_call` (migration 37, backfilled from steps); Spend shows requests, cache read/write per model
+- [x] Dated / vendor-prefixed model ids priced (`canonicalModelId`)
+- [x] Month window and label in local time (was UTC, read "September" on Oct 1)
+- [x] Caveat from each request's cost basis, not the selected engine
+
+### Review
+All tests pass (core 502, store 81, runtime 133, ui 634, server 1095), typecheck, verify 132. Spend screen checked at 1440 and 390 in fixtures.
+Not reconcilable from the app: a reseller's own rates. At Anthropic list price the reported tokens come to ~$1.44 (5m writes) to ~$2.08 (1h writes) vs the reseller's $2.88.

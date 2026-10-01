@@ -271,6 +271,19 @@ describe('the run timeline, from a real run', () => {
 /* ------------------------------------------------------------------ */
 
 describe('the run ledger', () => {
+  it('counts every request the Gateway answered, in the request ledger, as metered', async () => {
+    const a = makeBot('Scout');
+    w.gw.cost = 0.1;
+    await runOnce(a);
+    await runOnce(a);
+    const spend = await w.call<SpendSummary>('spend.summary');
+    expect(spend.requests).toBeGreaterThan(0);
+    expect(spend.requests).toBe(w.gw.requests.length);
+    expect(spend.basis).toEqual({ metered: spend.requests, estimated: 0, unpriced: 0 });
+    expect(spend.byBot.find((r) => r.botId === a.id)?.requests).toBe(spend.requests);
+    expect(spend.byModel[0]).toMatchObject({ model: 'claude-sonnet-5', requests: spend.requests, tokensIn: 1000 * spend.requests });
+  });
+
   it('reconciles with Spend exactly, and its CSV adds up to the same total', async () => {
     const a = makeBot('Scout');
     const b = makeBot('Ledger');

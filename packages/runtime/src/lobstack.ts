@@ -44,6 +44,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { McpPool, type McpResultImage } from './mcp.js';
+import { newMeter, readOpenAiUsage, type Meter } from './meter.js';
 import {
   reasoningOf,
   controlSignal,
@@ -999,80 +1000,91 @@ class LobstackSession implements RuntimeSession {
 
     let text = '';
     const calls = new Map<number, WireToolCall>();
-    let usage: { prompt_tokens?: number; completion_tokens?: number } | null = null;
-    let servedModel = model;
+    const meter = newMeter(model);
     let metered: LobstackUsageExtension | null = null;
     let hitLength = false;
 
-    for await (const event of sseEvents(res.body)) {
-      if (event === '[DONE]') break;
-      let frame: {
-        choices?: { delta?: StreamChoiceDelta; finish_reason?: string | null }[];
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
-        model?: string;
-        x_lobstack?: LobstackUsageExtension;
-        error?: { message?: string; request_id?: string };
-      };
-      try {
-        frame = JSON.parse(event);
-      } catch {
-        continue; // A partial frame is not worth killing a turn over.
-      }
-      // Once a stream has started, the Gateway can only report a failure as a
-      // frame inside it (the status is already 200). Ignoring that frame turned
-      // "the provider refused this request" into an empty "No reply" with no
-      // explanation (Higgsfield, 2026-09-30).
-      if (frame.error) throw new Error(streamErrorMessage(frame.error));
-      if (frame.model) servedModel = frame.model;
-      if (frame.usage) usage = frame.usage;
-      if (frame.x_lobstack) metered = frame.x_lobstack;
-
-      if (frame.choices?.[0]?.finish_reason === 'length') hitLength = true;
-      const delta = frame.choices?.[0]?.delta;
-      if (!delta) continue;
-
-      const thought = reasoningOf(delta);
-      if (thought) this.emit({ type: 'thinking_delta', text: thought });
-
-      if (typeof delta.content === 'string' && delta.content.length > 0) {
-        text += delta.content;
-        this.emit({ type: 'text_delta', text: delta.content });
-      }
-
-      // Tool calls arrive in fragments keyed by index, with the name in the
-      // first and the arguments spread across many.
-      for (const tc of delta.tool_calls ?? []) {
-        const existing = calls.get(tc.index) ?? {
-          id: tc.id ?? newId('tc'),
-          type: 'function' as const,
-          function: { name: '', arguments: '' },
+    try {
+      for await (const event of sseEvents(res.body)) {
+        if (event === '[DONE]') break;
+        let frame: {
+          choices?: { delta?: StreamChoiceDelta; finish_reason?: string | null }[];
+          usage?: unknown;
+          model?: string;
+          x_lobstack?: LobstackUsageExtension;
+          error?: { message?: string; request_id?: string };
         };
-        if (tc.id) existing.id = tc.id;
-        if (tc.function?.name) existing.function.name = tc.function.name;
-        if (tc.function?.arguments) existing.function.arguments += tc.function.arguments;
-        calls.set(tc.index, existing);
+        try {
+          frame = JSON.parse(event);
+        } catch {
+          continue; // A partial frame is not worth killing a turn over.
+        }
+        // Once a stream has started, the Gateway can only report a failure as a
+        // frame inside it (the status is already 200). Ignoring that frame turned
+        // "the provider refused this request" into an empty "No reply" with no
+        // explanation (Higgsfield, 2026-09-30).
+        if (frame.error) throw new Error(streamErrorMessage(frame.error));
+        if (frame.model) meter.model = frame.model;
+        if (frame.usage) readOpenAiUsage(meter, frame.usage);
+        if (frame.x_lobstack) metered = frame.x_lobstack;
+
+        if (frame.choices?.[0]?.finish_reason === 'length') hitLength = true;
+        const delta = frame.choices?.[0]?.delta;
+        if (!delta) continue;
+
+        const thought = reasoningOf(delta);
+        if (thought) this.emit({ type: 'thinking_delta', text: thought });
+
+        if (typeof delta.content === 'string' && delta.content.length > 0) {
+          text += delta.content;
+          this.emit({ type: 'text_delta', text: delta.content });
+        }
+
+        // Tool calls arrive in fragments keyed by index, with the name in the
+        // first and the arguments spread across many.
+        for (const tc of delta.tool_calls ?? []) {
+          const existing = calls.get(tc.index) ?? {
+            id: tc.id ?? newId('tc'),
+            type: 'function' as const,
+            function: { name: '', arguments: '' },
+          };
+          if (tc.id) existing.id = tc.id;
+          if (tc.function?.name) existing.function.name = tc.function.name;
+          if (tc.function?.arguments) existing.function.arguments += tc.function.arguments;
+          calls.set(tc.index, existing);
+        }
       }
+    } catch (err) {
+      // A stream that failed after its usage frame was still billed. Rare on
+      // the Gateway (usage comes last), but counted when it happens.
+      if (meter.seen) await this.emitUsage(meter, metered, started, true);
+      throw err;
     }
 
     // Nothing at all -- no text, no tool call, no usage -- is a failure the
     // Gateway did not name, not an answer. Say so instead of "No reply".
-    if (!text && calls.size === 0 && !usage) {
+    if (!text && calls.size === 0 && !meter.seen) {
       throw new Error('The model sent back nothing. Try again, and send a report if it keeps happening.');
     }
 
-    const tokensIn = usage?.prompt_tokens ?? 0;
-    const tokensOut = usage?.completion_tokens ?? 0;
-    const priced = await this.priceTurn(metered, servedModel, tokensIn, tokensOut);
+    await this.emitUsage(meter, metered, started, false);
+    return { text, toolCalls: [...calls.values()], hitLength };
+  }
+
+  private async emitUsage(meter: Meter, metered: LobstackUsageExtension | null, started: number, incomplete: boolean): Promise<void> {
+    // The rate card knows input and output only, so cached and written input
+    // are priced as fresh there: an estimate that runs high, not under.
+    const allIn = meter.tokensIn + meter.tokensCached + meter.tokensCacheWrite;
+    const priced = await this.priceTurn(metered, meter.model, allIn, meter.tokensOut);
     this.emit({
       type: 'usage',
       usage: {
-        model: servedModel,
-        tokensIn,
-        tokensOut,
-        // The Gateway does not report a cache split. Claiming zero cached is
-        // the safe direction: it prices every input token at the fresh rate,
-        // so an estimate here runs high rather than under.
-        tokensCached: 0,
+        model: meter.model,
+        tokensIn: meter.tokensIn,
+        tokensOut: meter.tokensOut,
+        tokensCached: meter.tokensCached,
+        tokensCacheWrite: meter.tokensCacheWrite,
+        ...(incomplete ? { incomplete: true } : {}),
         costUsd: priced.costUsd,
         costBasis: priced.basis,
         // Straight off the receipt, unaggregated and uninterpreted. What the
@@ -1083,8 +1095,6 @@ class LobstackSession implements RuntimeSession {
         latencyMs: Date.now() - started,
       },
     });
-
-    return { text, toolCalls: [...calls.values()], hitLength };
   }
 }
 

@@ -109,6 +109,94 @@ function Savings({ rows }: { rows: SpendSummary['savings'] }): JSX.Element | nul
 }
 
 /* ------------------------------------------------------------------ */
+/* Tokens                                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Every kind of token the vendor bills, by model, in the columns a vendor's
+ * own dashboard uses -- requests, input, cache read, cache write, output -- so
+ * the two can be read side by side. Cache writes are the column that was
+ * missing, and on a long agent turn usually the largest line of the bill.
+ */
+function Tokens({ spend }: { spend: SpendSummary }): JSX.Element | null {
+  const rows = spend.byModel;
+  if (rows.length === 0) return null;
+  const sum = (k: 'requests' | 'tokensIn' | 'tokensCached' | 'tokensCacheWrite' | 'tokensOut') =>
+    rows.reduce((n, r) => n + r[k], 0);
+  return (
+    <div className="usage-table__wrap">
+      <table className="usage-table">
+        <thead>
+          <tr>
+            <th scope="col">Model</th>
+            <th scope="col">Requests</th>
+            <th scope="col">Input</th>
+            <th scope="col">Cache read</th>
+            <th scope="col">Cache write</th>
+            <th scope="col">Output</th>
+            <th scope="col">Cost</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((m) => (
+            <tr key={m.model}>
+              <th scope="row">{m.model}</th>
+              <td>{m.requests}</td>
+              <td>{formatTokens(m.tokensIn)}</td>
+              <td>{formatTokens(m.tokensCached)}</td>
+              <td>{formatTokens(m.tokensCacheWrite)}</td>
+              <td>{formatTokens(m.tokensOut)}</td>
+              <td>{formatUsd(m.usd)}</td>
+            </tr>
+          ))}
+        </tbody>
+        {rows.length > 1 ? (
+          <tfoot>
+            <tr>
+              <th scope="row">All models</th>
+              <td>{sum('requests')}</td>
+              <td>{formatTokens(sum('tokensIn'))}</td>
+              <td>{formatTokens(sum('tokensCached'))}</td>
+              <td>{formatTokens(sum('tokensCacheWrite'))}</td>
+              <td>{formatTokens(sum('tokensOut'))}</td>
+              <td>{formatUsd(rows.reduce((n, r) => n + r.usd, 0))}</td>
+            </tr>
+          </tfoot>
+        ) : null}
+      </table>
+    </div>
+  );
+}
+
+const SOURCE_LABEL = { turn: 'bots working', router: 'routing messages', taste: 'learning taste' } as const;
+
+/**
+ * What the figures are, decided by how each request was priced, not by which
+ * engine is selected now: a month can mix engines, and one estimated request
+ * makes the total an estimate.
+ */
+function caveatOf(spend: SpendSummary): { short: string; long: string } {
+  const { metered, estimated, unpriced } = spend.basis;
+  const all = metered + estimated + unpriced;
+  if (all > 0 && metered === all) {
+    return {
+      short: 'metered by the Lobstack Gateway',
+      long: 'Metered by the Lobstack Gateway; the same figures are in your Console.',
+    };
+  }
+  const missing =
+    unpriced > 0
+      ? ` ${unpriced} request${unpriced === 1 ? '' : 's'} used a model with no published rate here, so ${unpriced === 1 ? 'its' : 'their'} tokens are counted and ${unpriced === 1 ? 'its' : 'their'} cost is not.`
+      : '';
+  return {
+    short: unpriced > 0 ? `estimated · ${unpriced} unpriced` : 'estimated, not a bill',
+    long:
+      'Estimated from the tokens each vendor reported and its published per-token rates, cache reads and writes included. It is not a bill: a key bought through a reseller is billed at the reseller’s own rates, which can differ.' +
+      missing,
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /* Budgets                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -196,8 +284,9 @@ export function Spend(): JSX.Element {
     month: 'long',
     year: 'numeric',
   });
-  const nothing = spend.totalUsd <= 0 && spend.byBot.length === 0;
-  const metered = state.engine === 'lobstack';
+  const nothing = spend.totalUsd <= 0 && spend.byBot.length === 0 && spend.requests === 0;
+  const caveat = caveatOf(spend);
+  const side = spend.bySource.filter((s) => s.source !== 'turn' && s.requests > 0);
 
   return (
     <div className="page">
@@ -231,7 +320,10 @@ export function Spend(): JSX.Element {
             <section className="total">
               <span className="total__usd">{formatUsd(spend.totalUsd)}</span>
               <span className="total__credits">{usdToCredits(spend.totalUsd)} credits</span>
-              <span className="total__caveat">{metered ? 'metered by the Lobstack Gateway' : 'estimated, not a bill'}</span>
+              <span className="total__caveat">
+                {spend.requests} request{spend.requests === 1 ? '' : 's'}
+              </span>
+              <span className="total__caveat">{caveat.short}</span>
             </section>
 
             <section className="block">
@@ -242,13 +334,22 @@ export function Spend(): JSX.Element {
                   key: b.botId,
                   label: b.botName,
                   usd: b.usd,
-                  note: `${b.runs} run${b.runs === 1 ? '' : 's'}`,
+                  note: `${b.runs} run${b.runs === 1 ? '' : 's'} · ${b.requests} request${b.requests === 1 ? '' : 's'}`,
                   hue: botHueStyle(b.botId),
                   openLabel: `Open ${b.botName}'s budget`,
                   onOpen: () =>
                     actions.setDrawer({ kind: 'bot', botId: b.botId, focus: 'budget' }),
                 }))}
               />
+              {side.length > 0 ? (
+                <p className="hint spend__side">
+                  Includes the app's own model calls for these bots:{' '}
+                  {side
+                    .map((s) => `${SOURCE_LABEL[s.source]}, ${s.requests} request${s.requests === 1 ? '' : 's'} (${formatUsd(s.usd)})`)
+                    .join('; ')}
+                  .
+                </p>
+              ) : null}
             </section>
 
             <section className="block">
@@ -259,9 +360,21 @@ export function Spend(): JSX.Element {
                   key: m.model,
                   label: m.model,
                   usd: m.usd,
-                  note: `${formatTokens(m.tokensIn)} in · ${formatTokens(m.tokensOut)} out`,
+                  note: `${m.requests} request${m.requests === 1 ? '' : 's'}`,
                 }))}
               />
+            </section>
+
+            <section className="block">
+              <h2 className="sect-title block__title">Tokens</h2>
+              <Tokens spend={spend} />
+              {spend.incompleteRequests > 0 ? (
+                <p className="hint spend__side">
+                  {spend.incompleteRequests} request{spend.incompleteRequests === 1 ? '' : 's'} stopped part-way (an
+                  error, or stopped by you) and {spend.incompleteRequests === 1 ? 'is' : 'are'} counted anyway: the
+                  vendor bills what it had already read.
+                </p>
+              ) : null}
             </section>
 
             <section className="block">
@@ -274,15 +387,11 @@ export function Spend(): JSX.Element {
           </>
         )}
 
-        {/* Who is counting decides what this line may claim. On the Gateway the
+        {/* Who counted decides what this line may claim. On the Gateway the
             count is ours and it is the one the Console bills from; on Copilot or
             a vendor key it is our arithmetic on published rates, and saying
             more than that would be claiming someone else's invoice. */}
-        <p className="hint hint--strong">
-          {metered
-            ? 'Metered by the Lobstack Gateway; the same figures are in your Console.'
-            : 'Every figure here is an estimate, computed from published per-token rates at the time of the call. It is not a bill.'}
-        </p>
+        <p className="hint hint--strong">{caveat.long}</p>
       </div>
     </div>
   );

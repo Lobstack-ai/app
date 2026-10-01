@@ -1414,6 +1414,55 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 37,
+    name: 'usage_ledger',
+    /*
+     * Spend that matches the vendor's dashboard (2026-10-01: the app showed
+     * $0.17 for a month the key's provider billed $2.88).
+     *
+     * - `tokens_cache_write` on step and run: input written into the prompt
+     *   cache, billed above the input rate and never recorded before.
+     * - `model_call`: one row per model request, whatever made it -- a bot's
+     *   turn, or the app's own side jobs (routing a message, learning taste),
+     *   which had no run to hang off and so were never counted. No foreign
+     *   keys: a request was billed whether or not its bot, run or thread
+     *   still exists. `incomplete` marks a request that stopped part-way and
+     *   was counted anyway, because the vendor bills what it read.
+     * - Backfilled from the model-call steps already recorded, so this month's
+     *   Spend does not restart at zero.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE step ADD COLUMN tokens_cache_write INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE run ADD COLUMN tokens_cache_write INTEGER NOT NULL DEFAULT 0;
+        CREATE TABLE model_call (
+          id TEXT PRIMARY KEY,
+          source TEXT NOT NULL DEFAULT 'turn',
+          bot_id TEXT,
+          run_id TEXT,
+          step_id TEXT,
+          model TEXT NOT NULL DEFAULT '',
+          tokens_in INTEGER NOT NULL DEFAULT 0,
+          tokens_out INTEGER NOT NULL DEFAULT 0,
+          tokens_cached INTEGER NOT NULL DEFAULT 0,
+          tokens_cache_write INTEGER NOT NULL DEFAULT 0,
+          cost_usd REAL NOT NULL DEFAULT 0,
+          cost_basis TEXT NOT NULL DEFAULT 'estimated',
+          incomplete INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX model_call_created_idx ON model_call(created_at);
+        CREATE INDEX model_call_bot_idx ON model_call(bot_id, created_at);
+        INSERT INTO model_call (id, source, bot_id, run_id, step_id, model, tokens_in, tokens_out,
+                                tokens_cached, tokens_cache_write, cost_usd, cost_basis, incomplete, created_at)
+        SELECT 'mc_' || s.id, 'turn', r.bot_id, s.run_id, s.id, s.model, s.tokens_in, s.tokens_out,
+               s.tokens_cached, 0, s.cost_usd, COALESCE(s.cost_basis, 'estimated'), 0, s.created_at
+          FROM step s JOIN run r ON r.id = s.run_id
+         WHERE s.model IS NOT NULL AND s.model <> '';
+      `);
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */

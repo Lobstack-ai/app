@@ -31,14 +31,15 @@ export const ROUTER_MODEL_TIMEOUT_MS = 1500;
  * failure or after the timeout: routing must never be why a message did not
  * send.
  *
- * Not counted against the bot's spend: it is a few hundred tokens, made only
- * when the workspace turned it on (Settings → General), and saying so there
- * is the honest version of counting it.
+ * Made only when the workspace turned it on (Settings → General). Counted
+ * against the bot it routed for, under "routing" in Spend, when the caller
+ * passes the ledger.
  */
 export async function classifyWithModel(
   runtime: AgentRuntime,
   input: { thread: Thread; bot: Bot; text: string; attachments: number; recent: string[] },
   timeoutMs = ROUTER_MODEL_TIMEOUT_MS,
+  store?: Store,
 ): Promise<RouteDecision | null> {
   const text = await askLightModel(
     runtime,
@@ -49,6 +50,7 @@ export async function classifyWithModel(
       prompt: classifierPrompt({ text: input.text, attachments: input.attachments, recent: input.recent }),
     },
     timeoutMs,
+    store ? { store, source: 'router' } : undefined,
   );
   return text === null ? null : parseClassifierAnswer(text);
 }
@@ -73,7 +75,12 @@ export async function routeFor(
         .listByThread(input.thread.id)
         .slice(-4)
         .map((m) => `${m.authorKind === 'human' ? 'Person' : 'Bot'}: ${m.bodyMd}`);
-      model = await classifyWithModel(deps.runtime, { thread: input.thread, bot, text: input.text, attachments: input.attachments, recent });
+      model = await classifyWithModel(
+        deps.runtime,
+        { thread: input.thread, bot, text: input.text, attachments: input.attachments, recent },
+        ROUTER_MODEL_TIMEOUT_MS,
+        deps.store,
+      );
     }
   }
   const decision = decideRoute(rules, model);
