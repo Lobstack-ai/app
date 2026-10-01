@@ -43,6 +43,53 @@ function useElapsed(run: Run): number {
   return Math.max(0, end - Date.parse(run.startedAt));
 }
 
+const REMEMBER_TOOLS = new Set(['remember', 'remember_about_person']);
+
+/** What a `remember` call wrote, when it wrote something. */
+export function rememberedBy(call: ToolCall | undefined | null): { id: string; remembered: string } | null {
+  if (!call || !REMEMBER_TOOLS.has(call.tool.split(/[./]/).pop() ?? '') || !call.resultJson) return null;
+  try {
+    const r = JSON.parse(call.resultJson) as { ok?: boolean; id?: string; remembered?: string };
+    return r.ok && r.id && r.remembered ? { id: r.id, remembered: r.remembered } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A note a bot wrote down, said in the run where it happened, with the way
+ * to take it back. Forgetting is reversible from Settings → Memory, so one
+ * click here is safe.
+ */
+function RememberedNote({ id, text }: { id: string; text: string }): JSX.Element {
+  const actions = useActions();
+  const [undone, setUndone] = useState(false);
+  return (
+    <p className="step__mem">
+      {undone ? 'Forgotten. ' : 'Remembered: '}
+      {undone ? null : <span className="step__mem-text">{text}</span>}
+      {' · '}
+      {undone ? (
+        <button
+          type="button"
+          className="linkish"
+          onClick={() => void actions.ask('memory.restore', { id }).then((r) => r && setUndone(false))}
+        >
+          Put it back
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="linkish"
+          onClick={() => void actions.ask('memory.forget', { id }).then((r) => r && setUndone(true))}
+        >
+          Undo
+        </button>
+      )}
+    </p>
+  );
+}
+
 /** What each kind of step is, for the dot's tooltip and its screen-reader name. */
 const KIND_LABEL: Record<Step['kind'], string> = {
   think: 'Thought',
@@ -98,6 +145,7 @@ function StepRow({
   // One function decides the word, here and in the run's footer and in Spend.
   // "saved" is only ever earned by a baseline the caller named.
   const saving = describeSaving(step);
+  const remembered = rememberedBy(toolCall);
 
   const line = (
     <>
@@ -174,6 +222,8 @@ function StepRow({
           </div>
         )
       ) : null}
+
+      {remembered ? <RememberedNote id={remembered.id} text={remembered.remembered} /> : null}
 
       {saving ? (
         <p

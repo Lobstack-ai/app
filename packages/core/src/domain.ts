@@ -698,6 +698,13 @@ export type ApprovalKind =
    * at all. See `applyApprovalPolicy`.
    */
   | 'trigger'
+  /**
+   * Writing down something about the PERSON (their own memory, which every bot
+   * in every workspace reads) or forgetting anything. Both outlast the run and
+   * reach beyond it, so -- like a trigger -- they always ask, and a run with
+   * nobody watching cannot do them.
+   */
+  | 'memory'
   | 'custom_tool'
   | 'other';
 

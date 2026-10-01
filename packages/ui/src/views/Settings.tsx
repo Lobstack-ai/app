@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { MemoryList } from './MemoryList.js';
 import {
   MAX_MEMORY_BUDGET_CHARS,
   MIN_MEMORY_BUDGET_CHARS,
@@ -659,7 +660,7 @@ function UpdateSection(): JSX.Element | null {
 const TABS: Array<{ id: SettingsTab; label: string; blurb: string }> = [
   { id: 'general', label: 'General', blurb: 'The workspace’s name and how the app looks.' },
   { id: 'engine', label: 'AI engine', blurb: 'Which service answers your bots, and what each model costs.' },
-  { id: 'memory', label: 'Memory', blurb: 'What every bot is told on every turn, and how much of it.' },
+  { id: 'memory', label: 'Memory', blurb: 'What your bots remember, where each note came from, and what you want forgotten.' },
   { id: 'runs', label: 'Where it runs', blurb: 'This computer or a server, and where the data lives.' },
   { id: 'phone', label: 'Phone approvals', blurb: 'Answer your bots from your phone when you’re away from here.' },
   { id: 'sharing', label: 'Sharing', blurb: 'The same bots on another computer, or for a teammate.' },
@@ -969,6 +970,8 @@ function MemoryTab(): JSX.Element {
 
   return (
     <>
+      <MemoryList />
+
       <section className="sect">
         <label className="stack">
           <span className="label">

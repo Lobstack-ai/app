@@ -52,6 +52,10 @@ import {
   skillLibrary,
   starterSkill,
   type ReportPayload,
+  memoryLines,
+  renderMemory,
+  type MemoryEvent,
+  type MemoryItem,
 } from '@harness/core';
 import {
   DEFAULT_SHELL_NETWORK_ALLOW,
@@ -2323,6 +2327,48 @@ export class FixtureTransport implements Transport {
           return { ok: true };
         case 'workspace.update':
           return this.#updateWorkspace(p['patch'] as Partial<Workspace>);
+        case 'memory.list': {
+          const all = this.#memory();
+          return { items: p['includeForgotten'] ? all : all.filter((i) => !i.forgottenAt), userAvailable: true };
+        }
+        case 'memory.create': {
+          const scope = p['scope'] as MemoryItem['scope'];
+          const scopeId = scope === 'user' ? 'me' : scope === 'workspace' ? workspace.id : String(p['scopeId']);
+          const item = this.#memItem(scope, scopeId, String(p['text']), this.#memory().length, { kind: 'person', id: 'owner' });
+          if (p['pinned']) item.pinned = true;
+          if (p['kind']) item.kind = p['kind'] as MemoryItem['kind'];
+          this.#memoryItems!.push(item);
+          this.#memEvent(item.id, 'create', null, item.text);
+          this.#emit('memory.changed', { scope, scopeId });
+          return item;
+        }
+        case 'memory.update':
+        case 'memory.forget':
+        case 'memory.restore': {
+          const item = this.#memory().find((i) => i.id === p['id'])!;
+          const now = new Date().toISOString();
+          if (method === 'memory.forget') item.forgottenAt = now;
+          if (method === 'memory.restore') item.forgottenAt = null;
+          if (typeof p['text'] === 'string') {
+            this.#memEvent(item.id, 'edit', item.text, p['text']);
+            item.text = p['text'];
+          }
+          if (typeof p['pinned'] === 'boolean') item.pinned = p['pinned'];
+          if (typeof p['kind'] === 'string') item.kind = p['kind'] as MemoryItem['kind'];
+          item.updatedAt = now;
+          this.#emit('memory.changed', { scope: item.scope, scopeId: item.scopeId });
+          return item;
+        }
+        case 'memory.events': {
+          const item = this.#memory().find((i) => i.id === p['id'])!;
+          return { item, events: this.#memoryEvents.filter((e) => e.itemId === item.id) };
+        }
+        case 'memory.export': {
+          const items = this.#memory().filter((i) => !i.forgottenAt);
+          return { json: JSON.stringify({ format: 'lobstack-memory', version: 1, items }, null, 2), markdown: renderMemory(items), count: items.length };
+        }
+        case 'memory.import':
+          return { imported: 0, skipped: 0 };
         case 'bot.memoryPreview': {
           // The same two core functions the daemon uses, so the demo trims
           // exactly as a real workspace would.
@@ -3182,6 +3228,58 @@ export class FixtureTransport implements Transport {
     Object.assign(bot, patch, { updatedAt: new Date().toISOString() });
     this.#emit('bot.updated', { bot });
     return bot;
+  }
+
+  #memoryItems: MemoryItem[] | null = null;
+  #memoryEvents: MemoryEvent[] = [];
+
+  /** Memory as items, made from the demo's notes the way migration 29 makes them. */
+  #memory(): MemoryItem[] {
+    if (this.#memoryItems) return this.#memoryItems;
+    const items: MemoryItem[] = [];
+    const migration = { kind: 'system' as const, id: 'migration' };
+    for (const bot of bots) memoryLines(bot.profileMd).forEach((t, i) => items.push(this.#memItem('bot', bot.id, t, i, migration)));
+    memoryLines(workspace.knowledgeMd).forEach((t, i) => items.push(this.#memItem('workspace', workspace.id, t, i, migration)));
+    const owner = { kind: 'person' as const, id: 'owner' };
+    ['Based in Chicago', 'Prefers short answers with the decision first', 'Ink on white for anything visual; no red'].forEach((t, i) =>
+      items.push(this.#memItem('user', 'me', t, i, owner, i === 0)),
+    );
+    const firstBot = bots[0];
+    if (firstBot) {
+      const decided = this.#memItem('bot', firstBot.id, '- We decided to price the Pro plan at $49 a month', 99, { kind: 'bot', id: firstBot.id });
+      decided.kind = 'decision';
+      decided.useCount = 4;
+      items.push(decided);
+      this.#memEvent(decided.id, 'create', null, decided.text, 'run_demo');
+    }
+    this.#memoryItems = items;
+    return items;
+  }
+
+  #memItem(scope: MemoryItem['scope'], scopeId: string, text: string, ord: number, by: MemoryItem['createdBy'], pinned = false): MemoryItem {
+    const at = '2026-09-24T15:00:00.000Z';
+    return {
+      id: `mem_demo_${scope}_${scopeId}_${ord}_${Math.random().toString(36).slice(2, 6)}`,
+      scope,
+      scopeId,
+      kind: scope === 'user' ? 'preference' : 'fact',
+      text,
+      pinned: pinned || /\[pin\]/i.test(text),
+      source: by.kind === 'system' ? 'migration' : 'edit',
+      sourceRef: null,
+      ord,
+      createdBy: by,
+      createdAt: at,
+      updatedAt: at,
+      expiresAt: null,
+      forgottenAt: null,
+      lastUsedAt: null,
+      useCount: 0,
+    };
+  }
+
+  #memEvent(itemId: string, action: MemoryEvent['action'], before: string | null, after: string | null, runId: string | null = null): void {
+    this.#memoryEvents.push({ id: `mev_${this.#memoryEvents.length}`, itemId, action, actor: { kind: 'person', id: 'owner' }, runId, before, after, at: new Date().toISOString() });
   }
 
   #updateWorkspace(patch: Partial<Workspace>): Workspace {

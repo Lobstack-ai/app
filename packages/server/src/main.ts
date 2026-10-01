@@ -1,6 +1,7 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRuntime } from '@harness/runtime';
+import { openUserMemory } from '@harness/store';
 import { loadConfig, loadProduct, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
 import { recordCrash, setPreviousCrash, takeCrash } from './report.js';
@@ -364,7 +365,22 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * never makes a PDF never starts one.
    */
   const renderer = createRenderer();
+  /*
+   * The person's own memory: one file beside the workspaces, read by every
+   * one of them and synced by none (see sync/engine.ts, which only ever reads
+   * a workspace's own database). If it cannot be opened the app still runs,
+   * without the "About you" section, and says why in the log.
+   */
+  let userMemory: ReturnType<typeof openUserMemory> | null = null;
+  try {
+    mkdirSync(join(config.dataDir, 'me'), { recursive: true });
+    userMemory = openUserMemory(join(config.dataDir, 'me', 'memory.db'));
+  } catch (err) {
+    log().warn('main', 'could not open the personal memory file; continuing without it', { err });
+  }
+
   const workspaces = new WorkspaceManager({
+    userMemory,
     registry,
     runtime,
     renderer,
@@ -493,6 +509,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     sync,
     triggers: triggerHub,
     daemonVersion: DAEMON_VERSION,
+    userMemory,
   };
 
   /*
@@ -606,6 +623,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     sync.stop();
     await triggerHub.stop();
     await workspaces.shutdown();
+    userMemory?.close();
     await renderer.close();
     await runtime.stop().catch(() => undefined);
     process.exit(code);

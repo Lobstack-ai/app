@@ -24,6 +24,13 @@ export interface PromptParts {
     /** See `fitMemory`. Absent means the default budget. */
     memoryBudgetChars?: number;
   };
+  /**
+   * What is known about the person, already rendered (see
+   * `userMemorySection` in memory.ts). Kept on this computer and in no
+   * workspace, so it reaches every bot in every workspace. Absent or empty:
+   * no section.
+   */
+  userMemory?: string;
   /** Other bots in the same channel, so handoff targets are addressable. */
   teammates: Array<{ name: string; role: string }>;
   /**
@@ -134,7 +141,7 @@ export function composeSystemPrompt(parts: PromptParts): string {
  * the same function that sends it, not by a second rendering that could drift.
  */
 export function composeMemorySections(
-  parts: Pick<PromptParts, 'bot' | 'workspace'>,
+  parts: Pick<PromptParts, 'bot' | 'workspace' | 'userMemory'>,
 ): string[] {
   const sections: string[] = [];
   const memory = fitMemory(
@@ -162,6 +169,11 @@ export function composeMemorySections(
   if (memory.omitted.notes > 0) {
     sections.push(memoryOmittedMarker(memory.omitted));
   }
+
+  // Last: it changes least often of the three only for one person, but it is
+  // the one a bot in another workspace may never have seen, so it closes the
+  // memory block rather than splitting it.
+  if (parts.userMemory?.trim()) sections.push(parts.userMemory.trim());
   return sections;
 }
 
@@ -642,6 +654,17 @@ export function applyApprovalPolicy(
       return {
         action: 'auto_deny',
         reason: 'A run with nobody watching cannot set up or change triggers. Ask again when a person is there to approve it.',
+      };
+    }
+    return { action: 'ask' };
+  }
+
+  /* The person's own memory, and forgetting: the same rule, for the same reason. */
+  if (ask.kind === 'memory') {
+    if (opts.unattended) {
+      return {
+        action: 'auto_deny',
+        reason: 'A run with nobody watching cannot write to your own memory or forget anything. Ask again when a person is there to approve it.',
       };
     }
     return { action: 'ask' };

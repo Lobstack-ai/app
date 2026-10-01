@@ -33,7 +33,8 @@ import {
   type Thread,
   MAX_ARTIFACTS_PER_RUN,
 } from '@harness/core';
-import type { Store } from '@harness/store';
+import type { MemoryRepo, Store } from '@harness/store';
+import { recallForTurn, systemMemory } from './memory.js';
 import { read as readAttachment } from './attachments.js';
 import { acceptArtifact, storeArtifact } from './artifacts.js';
 import { ensureScratch } from './scratch.js';
@@ -124,6 +125,8 @@ interface LiveSession {
    */
   currentRunId: Id | null;
   lastActiveAt: number;
+  /** Memory items already in this session's system prompt. See memory.ts. */
+  memoryInPrompt: Set<string>;
 }
 
 interface ActiveRun {
@@ -407,6 +410,11 @@ export class Orchestrator {
        * bots search in their own browser.
        */
       webSearch?: () => { url: string; apiKey: string } | null;
+      /**
+       * The person's own memory (`me/memory.db`), shared by every workspace on
+       * this install. Absent: no user-scope section and no user recall.
+       */
+      userMemory?: MemoryRepo | null;
       /**
        * The headless browser that prints documents, designs and decks to PDF
        * and PNG. Shared by every workspace, and absent in tests, where the
@@ -961,7 +969,7 @@ export class Orchestrator {
       );
     }
 
-    const prompt = this.promptFor(thread, bot, active, input);
+    const prompt = this.withRecall(this.promptFor(thread, bot, active, input), thread, bot, active, input, live);
     const { images, prompt: withAttachments } = this.attachmentsFor(active, input, prompt);
     try {
       await live.session.send(withAttachments, images);
@@ -1096,6 +1104,22 @@ export class Orchestrator {
       text += `\n\n_(Could not read: ${unreadable.join(', ')}.)_`;
     }
     return { prompt: text, images: canSeeImages ? images : [] };
+  }
+
+  /**
+   * The turn's instruction with any notes from memory that bear on it and are
+   * not already in the system prompt. See memory.ts.
+   */
+  private withRecall(prompt: string, thread: Thread, bot: Bot, active: ActiveRun, input: StartRunInput, live: LiveSession): string {
+    const recalled = recallForTurn(this.store, this.opts.userMemory, {
+      query: input.prompt,
+      threadId: thread.id,
+      botId: bot.id,
+      workspaceId: this.store.workspace.get().id,
+      exclude: live.memoryInPrompt,
+      runId: active.runId,
+    });
+    return recalled.block ? `${prompt}\n\n${recalled.block}` : prompt;
   }
 
   private promptFor(
@@ -1462,6 +1486,7 @@ export class Orchestrator {
       triggerHost: this.opts.triggerTools?.() ?? null,
       isUnattended: () => current().unattended,
       store: this.store,
+      userMemory: this.opts.userMemory ?? null,
       bus: this.bus,
       bot,
       threadId: thread.id,
@@ -1565,7 +1590,15 @@ export class Orchestrator {
      * session has -- a routine limited to three tools is not told about five
      * more.
      */
-    const systemPrompt = composeSystemPrompt({ bot, workspace, teammates, skills, tools: allowed.map((t) => t.name) });
+    const sysMemory = systemMemory(this.store, this.opts.userMemory, bot, workspace);
+    const systemPrompt = composeSystemPrompt({
+      bot,
+      workspace,
+      teammates,
+      skills,
+      tools: allowed.map((t) => t.name),
+      userMemory: sysMemory.userSection,
+    });
 
     const spec = {
       threadId: thread.id,
@@ -1637,6 +1670,7 @@ export class Orchestrator {
       sessionRules: new Set(),
       currentRunId: active.runId,
       lastActiveAt: Date.now(),
+      memoryInPrompt: sysMemory.inPrompt,
     };
     this.liveSessions.set(key, live);
     try {
@@ -2017,7 +2051,7 @@ export class Orchestrator {
         readOnly: ask.readOnly,
         // No "Always allow" on a payment: the policy would not read the rule anyway.
         // No "Always allow" on a payment or a trigger: the policy would not read the rule anyway.
-        canRememberForSession: money || ask.kind === 'trigger' ? false : ask.canRememberForSession,
+        canRememberForSession: money || ask.kind === 'trigger' || ask.kind === 'memory' ? false : ask.canRememberForSession,
         movesMoney: money,
         /*
          * Persisted because the rule is rebuilt from the ROW, not the ask --

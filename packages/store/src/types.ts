@@ -8,6 +8,12 @@
  */
 
 import type {
+  MemoryActor,
+  MemoryEvent,
+  MemoryItem,
+  MemoryKind,
+  MemoryScope,
+  RecallHit,
   Attachment,
   Approval,
   ApprovalState,
@@ -581,6 +587,41 @@ export interface ArtifactRepo {
   }): Artifact;
 }
 
+export interface NewMemoryItem {
+  scope: MemoryScope;
+  scopeId: string;
+  text: string;
+  kind?: MemoryKind;
+  source?: string;
+  sourceRef?: string | null;
+  pinned?: boolean;
+  expiresAt?: string | null;
+}
+
+export interface MemoryRepo {
+  get(id: string): MemoryItem | undefined;
+  list(filter?: { scope?: MemoryScope; scopeId?: string; kind?: MemoryKind; includeForgotten?: boolean }): MemoryItem[];
+  /** For a text-backed scope the line is appended to its text too. */
+  create(input: NewMemoryItem, actor: MemoryActor, runId?: string | null): MemoryItem;
+  edit(id: string, text: string, actor: MemoryActor, runId?: string | null): MemoryItem;
+  setPinned(id: string, pinned: boolean, actor: MemoryActor): MemoryItem;
+  setKind(id: string, kind: MemoryKind, actor: MemoryActor): MemoryItem;
+  forget(id: string, actor: MemoryActor, runId?: string | null): MemoryItem;
+  restore(id: string, actor: MemoryActor): MemoryItem;
+  /** Line the items of a text-backed scope up with its text as it is now. */
+  reconcileText(scope: MemoryScope, scopeId: string, md: string, actor: MemoryActor, opts?: { source?: string; runId?: string | null }): void;
+  /** Full-text search within the given scopes. */
+  search(text: string, opts: { scopes: Array<{ scope: MemoryScope; scopeId: string }>; limit?: number }): RecallHit[];
+  events(itemId: string): MemoryEvent[];
+  /**
+   * Note that items reached a prompt. `quiet` counts the use without an event:
+   * the system prompt carries every note that fits on every session, and an
+   * event for each would bury the ones that matter (recalled for one turn).
+   */
+  recordUse(ids: readonly string[], actor: MemoryActor, runId?: string | null, opts?: { quiet?: boolean }): void;
+  recordExport(ids: readonly string[], actor: MemoryActor): void;
+}
+
 export interface Store {
   readonly workspace: WorkspaceRepo;
   readonly bots: BotRepo;
@@ -600,6 +641,8 @@ export interface Store {
   readonly routineMisses: RoutineMissRepo;
   readonly artifacts: ArtifactRepo;
   readonly tables: TableRepo;
+  /** Memory items for this workspace's bots, knowledge and threads. See repos/memory.ts. */
+  readonly memory: MemoryRepo;
 
   /**
    * How many rows -- in EITHER table -- still point at this blob.

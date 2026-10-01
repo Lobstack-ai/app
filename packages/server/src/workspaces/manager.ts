@@ -36,7 +36,7 @@
 
 import type { Renderer } from '@harness/browser/render';
 import type { EventName, EventPayloads, WorkspaceSummary } from '@harness/core';
-import { openStore, type Store } from '@harness/store';
+import { openStore, type MemoryRepo, type Store } from '@harness/store';
 import { join } from 'node:path';
 import { EventBus } from '../bus.js';
 import { ConnectorManager } from '../connectors/manager.js';
@@ -86,6 +86,8 @@ export interface WorkspaceManagerOptions {
   webSearch?: () => { url: string; apiKey: string } | null;
   /** The PDF and PNG renderer, one for the whole daemon. See Orchestrator. */
   renderer?: Renderer | null;
+  /** The person's own memory, one for the whole install. See Orchestrator. */
+  userMemory?: MemoryRepo | null;
   /**
    * What else the switcher should say about a workspace: whether it is shared
    * with a Lobstack team (`sync/engine.ts`). Read at each `list()`, from memory.
@@ -455,6 +457,7 @@ export class WorkspaceManager {
       attachmentDir: registry.dir(id),
       ...(this.opts.webSearch ? { webSearch: this.opts.webSearch } : {}),
       ...(this.opts.renderer ? { renderer: this.opts.renderer } : {}),
+      ...(this.opts.userMemory ? { userMemory: this.opts.userMemory } : {}),
       ...(this.opts.triggerTools
         ? { triggerTools: () => this.opts.triggerTools!({ id, store, bus }) }
         : {}),

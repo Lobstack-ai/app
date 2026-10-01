@@ -53,6 +53,7 @@ import type { RunTimeline } from './timeline.js';
 import type { LedgerFilter, LedgerSummary } from './ledger.js';
 import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } from './tables.js';
 import type { HomeOverview, LibraryEntry } from './library.js';
+import type { MemoryEvent, MemoryItem, MemoryKind, MemoryScope } from './memory.js';
 import type { PullRequestResult, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
@@ -896,6 +897,24 @@ export interface MethodParams {
   /** What one bot may do with one table. `null` takes its access away. */
   'table.setAccess': { tableId: Id; botId: Id; mode: TableAccessMode | null };
 
+  /**
+   * Memory as items: the person's own (scope `user`, on this computer, in every
+   * workspace), this workspace's knowledge, each bot's notes and per-thread
+   * notes. Without filters, everything live in all of them.
+   */
+  'memory.list': { scope?: MemoryScope; scopeId?: string; includeForgotten?: boolean };
+  /** `scopeId` is the bot or thread id; ignored for `user` and `workspace`. */
+  'memory.create': { scope: MemoryScope; scopeId?: string; text: string; kind?: MemoryKind; pinned?: boolean };
+  'memory.update': { id: string; text?: string; kind?: MemoryKind; pinned?: boolean };
+  'memory.forget': { id: string };
+  'memory.restore': { id: string };
+  /** One item and everything that happened to it: "Why does the bot know this?" */
+  'memory.events': { id: string };
+  /** Everything live, as JSON (re-importable) and Markdown (readable). */
+  'memory.export': Record<string, never>;
+  /** A file `memory.export` wrote. Items already present (same scope and text) are skipped. */
+  'memory.import': { json: string };
+
   'provider.get': Record<string, never>;
   /**
    * Choose an engine and, optionally, set its credential.
@@ -1184,6 +1203,16 @@ export interface MethodResults {
   'table.exportCsv': { name: string; csv: string };
   'table.setAccess': TableAccess[];
 
+  /** `userAvailable` is false when the personal memory file could not be opened. */
+  'memory.list': { items: MemoryItem[]; userAvailable: boolean };
+  'memory.create': MemoryItem;
+  'memory.update': MemoryItem;
+  'memory.forget': MemoryItem;
+  'memory.restore': MemoryItem;
+  'memory.events': { item: MemoryItem; events: MemoryEvent[] };
+  'memory.export': { json: string; markdown: string; count: number };
+  'memory.import': { imported: number; skipped: number };
+
   /** `canSend` is false for a build with no report address: Copy still works. */
   'report.prepare': { base: ReportBase; canSend: boolean };
   /** The site's reference for the report, to quote back. */
@@ -1465,6 +1494,8 @@ export interface EventPayloads {
   /** The full list of open misses, whenever it changes. */
   'routine.missed': { misses: RoutineMiss[] };
   'bot.updated': { bot: Bot };
+  /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */
+  'memory.changed': { scope: MemoryScope; scopeId: string };
   'thread.updated': { thread: Thread };
   'artifact.created': { artifact: Artifact };
   /**

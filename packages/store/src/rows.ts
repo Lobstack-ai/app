@@ -186,6 +186,7 @@ const APPROVAL_KINDS = [
   'url',
   'artifact',
   'trigger',
+  'memory',
   'custom_tool',
   'other',
 ] as const satisfies readonly ApprovalKind[];

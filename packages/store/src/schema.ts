@@ -9,6 +9,7 @@
 
 import { DEFAULT_SHELL_NETWORK_ALLOW } from '@harness/core';
 import type { Database } from 'better-sqlite3';
+import { backfillMemory } from './repos/memory.js';
 
 export interface Migration {
   version: number;
@@ -863,6 +864,65 @@ ALTER TABLE routine ADD COLUMN post_channel_id TEXT REFERENCES channel(id) ON DE
 ALTER TABLE approval ADD COLUMN choice TEXT;
 `;
 
+/**
+ * Memory as items (see core/src/memory.ts). One row per line of a bot's notes
+ * or the workspace's knowledge, plus items with no text behind them (thread
+ * scope here; user scope in its own file, `me/memory.db`, with this same DDL).
+ *
+ * `memory_fts` is an external-content index over `text`, kept current by the
+ * three triggers, so a search never reads a stale copy. Forgotten items stay
+ * in the table (their history is the point) and are filtered out by queries.
+ */
+export const MEMORY_DDL = `
+CREATE TABLE IF NOT EXISTS memory_item (
+  id            TEXT PRIMARY KEY,
+  scope         TEXT NOT NULL,
+  scope_id      TEXT NOT NULL,
+  kind          TEXT NOT NULL DEFAULT 'fact',
+  text          TEXT NOT NULL,
+  pinned        INTEGER NOT NULL DEFAULT 0,
+  source        TEXT NOT NULL DEFAULT 'edit',
+  source_ref    TEXT,
+  ord           INTEGER NOT NULL DEFAULT 0,
+  created_by_kind TEXT NOT NULL DEFAULT 'person',
+  created_by_id TEXT NOT NULL DEFAULT 'owner',
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  expires_at    TEXT,
+  forgotten_at  TEXT,
+  last_used_at  TEXT,
+  use_count     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS memory_item_scope_idx ON memory_item(scope, scope_id, forgotten_at, ord);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+  text, content='memory_item', content_rowid='rowid', tokenize='porter unicode61'
+);
+CREATE TRIGGER IF NOT EXISTS memory_item_ai AFTER INSERT ON memory_item BEGIN
+  INSERT INTO memory_fts(rowid, text) VALUES (new.rowid, new.text);
+END;
+CREATE TRIGGER IF NOT EXISTS memory_item_ad AFTER DELETE ON memory_item BEGIN
+  INSERT INTO memory_fts(memory_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+END;
+CREATE TRIGGER IF NOT EXISTS memory_item_au AFTER UPDATE OF text ON memory_item BEGIN
+  INSERT INTO memory_fts(memory_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+  INSERT INTO memory_fts(rowid, text) VALUES (new.rowid, new.text);
+END;
+
+CREATE TABLE IF NOT EXISTS memory_event (
+  id          TEXT PRIMARY KEY,
+  item_id     TEXT NOT NULL REFERENCES memory_item(id) ON DELETE CASCADE,
+  action      TEXT NOT NULL,
+  actor_kind  TEXT NOT NULL,
+  actor_id    TEXT NOT NULL,
+  run_id      TEXT,
+  before_text TEXT,
+  after_text  TEXT,
+  at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS memory_event_item_idx ON memory_event(item_id, at);
+`;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -1097,6 +1157,20 @@ export const MIGRATIONS: Migration[] = [
     name: 'trigger_sources',
     up: (db) => {
       db.exec(V28);
+    },
+  },
+  {
+    version: 29,
+    name: 'memory_items',
+    /*
+     * Every non-blank line of every bot's notes and of the workspace's
+     * knowledge becomes an item, in order, attributed to the migration. The
+     * texts themselves are not touched: they stay what people read and edit,
+     * and the items mirror them from here on (see core/src/memory.ts).
+     */
+    up: (db) => {
+      db.exec(MEMORY_DDL);
+      backfillMemory(db);
     },
   },
 ];

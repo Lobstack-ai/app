@@ -32,3 +32,4 @@ export * from './clients.js';
 export * from './tables.js';
 export * from './timeline.js';
 export * from './ledger.js';
+export * from './memory.js';

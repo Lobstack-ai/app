@@ -365,3 +365,14 @@
 .run__open {
   font-size: inherit;
 }
+
+/* A note a bot wrote down during this run, with its undo. */
+.step__mem {
+  margin: var(--s-1) 0 0 var(--s-6);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+}
+
+.step__mem-text {
+  color: var(--text);
+}

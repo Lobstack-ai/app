@@ -51,7 +51,7 @@ import {
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readdir } from 'node:fs/promises';
-import type { Store } from '@harness/store';
+import type { MemoryRepo, Store } from '@harness/store';
 import type { InboundAttachment } from '@harness/core';
 import {
   AttachmentRefused,
@@ -95,6 +95,8 @@ import {
 } from './triggers/service.js';
 import { mintTriggerSecret } from './events.js';
 import { tableHandlers } from './rpcTables.js';
+import { memoryHandlers } from './rpcMemory.js';
+import { systemMemory } from './memory.js';
 import { distilSkill, MAX_SKILL_CHARS } from './skills-distill.js';
 import { rememberSecretForRedaction, type SecretVault } from './vault.js';
 import {
@@ -141,6 +143,12 @@ import { SharingError, type SharedSync } from './sync/engine.js';
 
 export interface RpcDeps {
   store: Store;
+  /**
+   * The person's own memory (`me/memory.db`), outside every workspace. Absent
+   * in tests that do not need it and when the file could not be opened; the
+   * Memory page then shows workspace memory only.
+   */
+  userMemory?: MemoryRepo | null;
   /**
    * This daemon's release, reported in the bootstrap so a client whose
    * `protocolVersion` does not match can name what it reached rather than say
@@ -419,6 +427,8 @@ export const handlers: HandlerMap = {
 
   /* Run timelines, the run ledger, and tables: see rpcTables.ts. */
   ...tableHandlers,
+  /* Memory as items: see rpcMemory.ts. */
+  ...memoryHandlers,
 
   'system.auth': (_p, deps) => deps.runtime.auth(),
 
@@ -2066,8 +2076,9 @@ export const handlers: HandlerMap = {
     const bot = deps.store.bots.require(p.botId);
     const workspace = deps.store.workspace.get();
     const fitted = fitMemory(bot.profileMd, workspace.knowledgeMd, workspace.memoryBudgetChars);
+    const { userSection } = systemMemory(deps.store, deps.userMemory, bot, workspace, { record: false });
     return {
-      text: composeMemorySections({ bot, workspace }).join('\n\n'),
+      text: composeMemorySections({ bot, workspace, userMemory: userSection }).join('\n\n'),
       budgetChars: fitted.budgetChars,
       totalChars: fitted.totalChars,
       keptChars: fitted.keptChars,

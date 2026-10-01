@@ -16,7 +16,7 @@ import {
   type PresenceState,
   type SpendSummary,
 } from '@harness/core';
-import { applyPragmas, migrate } from './schema.js';
+import { applyPragmas, migrate, MEMORY_DDL } from './schema.js';
 import { makeApprovalRepo } from './repos/approvals.js';
 import { makeArtifactRepo } from './repos/artifacts.js';
 import { makeTableRepo } from './repos/tables.js';
@@ -35,7 +35,8 @@ import { makeThreadRepo } from './repos/threads.js';
 import { makeToolCallRepo } from './repos/toolCalls.js';
 import { makeWorkspaceRepo } from './repos/workspace.js';
 import { makeRoutineMissRepo } from './repos/routineMisses.js';
-import type { OpenStoreOptions, Store } from './types.js';
+import { makeMemoryRepo, OWNER } from './repos/memory.js';
+import type { BotRepo, MemoryRepo, OpenStoreOptions, Store, WorkspaceRepo } from './types.js';
 
 /** First instant of the current month, UTC. The billing period everything is measured against. */
 export function monthStartIso(now = new Date()): string {
@@ -60,6 +61,46 @@ function ensureWorkspace(db: Database.Database, workspaceName: string): string {
      VALUES (?, ?, '', ?, ?)`,
   ).run(id, workspaceName, now, now);
   return id;
+}
+
+/**
+ * Whatever changes a bot's notes or the workspace's knowledge -- a person in
+ * Notes or Settings, a pack, a shared workspace syncing, the old `remember`
+ * path -- the memory items follow. Wrapped here, at the one place every write
+ * goes through, rather than at each caller, so no caller can forget to.
+ */
+function keepMemoryInStep(bots: BotRepo, workspace: WorkspaceRepo, memory: MemoryRepo, workspaceId: string): void {
+  const update = bots.update.bind(bots);
+  bots.update = (id, patch) => {
+    const bot = update(id, patch);
+    if (patch.profileMd !== undefined) memory.reconcileText('bot', id, bot.profileMd, OWNER);
+    return bot;
+  };
+  const append = bots.appendProfile.bind(bots);
+  bots.appendProfile = (id, line) => {
+    const bot = append(id, line);
+    memory.reconcileText('bot', id, bot.profileMd, { kind: 'bot', id }, { source: 'remember' });
+    return bot;
+  };
+  const wsUpdate = workspace.update.bind(workspace);
+  workspace.update = (patch) => {
+    const ws = wsUpdate(patch);
+    if (patch.knowledgeMd !== undefined) memory.reconcileText('workspace', workspaceId, ws.knowledgeMd, OWNER);
+    return ws;
+  };
+}
+
+/**
+ * The person's own memory, outside every workspace: `<dataDir>/me/memory.db`.
+ * Items only (scope `user`), never part of a shared workspace's sync, and kept
+ * on this computer.
+ */
+export function openUserMemory(file: string): MemoryRepo & { close(): void } {
+  const db = new Database(file);
+  applyPragmas(db);
+  db.exec(MEMORY_DDL);
+  const repo = makeMemoryRepo(db);
+  return Object.assign(repo, { close: () => db.close() });
 }
 
 export function openStore(opts: OpenStoreOptions): Store {
@@ -87,6 +128,8 @@ export function openStore(opts: OpenStoreOptions): Store {
   const routineMisses = makeRoutineMissRepo(db, workspaceId);
   const artifacts = makeArtifactRepo(db);
   const tables = makeTableRepo(db);
+  const memory = makeMemoryRepo(db);
+  keepMemoryInStep(bots, workspace, memory, workspaceId);
 
   const latestRunStatus = db.prepare(
     'SELECT status FROM run WHERE bot_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1',
@@ -185,6 +228,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     routineMisses,
     artifacts,
     tables,
+    memory,
     presence,
     spendSummary,
     tx<T>(fn: () => T): T {
