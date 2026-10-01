@@ -709,6 +709,7 @@ export function Settings(): JSX.Element {
               <>
                 <GeneralTab />
                 <HistorySection />
+                <RoutingSection />
               </>
             ) : null}
             {tab === 'engine' ? <EngineTab /> : null}
@@ -1081,6 +1082,40 @@ function HistorySection(): JSX.Element {
       >
         Export All Conversations
       </button>
+    </section>
+  );
+}
+
+/**
+ * The router (E6). Rules decide by default; this lets the bot's light model
+ * read the messages the rules are unsure of. Off unless turned on, because it
+ * is a model call on each of those messages.
+ */
+function RoutingSection(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const on = state.workspace?.routeWithModel === true;
+  return (
+    <section className="sect">
+      <h3 className="sect__title">Routing</h3>
+      <p className="hint">
+        A message that asks for a file is made as one and opens beside the conversation; one that hands off background
+        work becomes a delegated job; everything else is answered in the conversation. The chip on your message shows
+        which, and changes it in one click. You can also start a message with /delegate, /doc, /deck, /sheet, /design,
+        /diagram, /app or /chat.
+      </p>
+      <label className="check check--wide">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(e) => void actions.updateWorkspace({ routeWithModel: e.target.checked })}
+        />
+        <span className="check__label">Let the light model route messages the rules are unsure of</span>
+      </label>
+      <p className="hint">
+        One short call to the bot’s light model for each such message, not counted in Spend. Anything it is unsure of
+        is answered in the conversation.
+      </p>
     </section>
   );
 }

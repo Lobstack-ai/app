@@ -958,3 +958,48 @@
   background: var(--surface-active);
   transition: box-shadow var(--dur) var(--ease), background var(--dur) var(--ease);
 }
+
+/*
+ * The intent chip (RouteChip.tsx): a chip that is also the way to change it.
+ * Quiet on a plain chat, there on hover like Mark as Decision.
+ */
+.msg__route {
+  display: inline-flex;
+}
+
+.msg__route.is-quiet {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.msg:hover .msg__route.is-quiet,
+.msg__route.is-quiet:focus-within {
+  opacity: 1;
+}
+
+.msg__route-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.msg__route-btn:hover,
+.msg__route-btn[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.msg__route.is-quiet .msg__route-btn {
+  border-color: transparent;
+  color: var(--text-faint);
+}

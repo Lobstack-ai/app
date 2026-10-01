@@ -36,4 +36,5 @@ export * from './memory.js';
 export * from './history.js';
 export * from './effort.js';
 export * from './jobs.js';
+export * from './router.js';
 export { diffLines, splitLines, unifiedDiff } from './lineDiff.js';

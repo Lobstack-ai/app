@@ -80,9 +80,17 @@ export interface MenuItem {
 export function OverflowMenu({
   items,
   label = 'More actions',
+  trigger,
+  triggerClassName,
+  align = 'right',
 }: {
   items: MenuItem[];
   label?: string;
+  /** What the button shows instead of "⋯" -- a chip that opens its choices. */
+  trigger?: ReactNode;
+  triggerClassName?: string;
+  /** Which edge of the trigger the menu lines up with. */
+  align?: 'left' | 'right';
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const presence = usePresence(open);
@@ -113,7 +121,7 @@ export function OverflowMenu({
       <button
         type="button"
         ref={button}
-        className="menu__btn"
+        className={triggerClassName ?? 'menu__btn'}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -126,11 +134,11 @@ export function OverflowMenu({
           }
         }}
       >
-        <More />
+        {trigger ?? <More />}
       </button>
       {presence.mounted ? (
         <div
-          className="menu__pop"
+          className={`menu__pop${align === 'left' ? ' menu__pop--left' : ''}`}
           id={id}
           role="menu"
           data-state={presence.state}

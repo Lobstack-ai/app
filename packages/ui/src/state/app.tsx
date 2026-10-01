@@ -1725,7 +1725,7 @@ export class Actions {
   }
 
   async updateWorkspace(
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays'>>,
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel'>>,
   ): Promise<boolean> {
     try {
       const workspace = await this.transport.request('workspace.update', { patch });

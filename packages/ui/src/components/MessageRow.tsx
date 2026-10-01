@@ -13,6 +13,7 @@ import { ThinkingBlock, reasoningSteps } from './ThinkingBlock.js';
 import { JobCard } from './JobCard.js';
 import { ArtifactViewer, artifactTarget, type ViewerTarget } from './ArtifactViewer.js';
 import { openInCanvas } from './Canvas.js';
+import { RouteChip } from './RouteChip.js';
 import { InlinePreview, inlineKind, isInteractive } from './preview/InlinePreview.js';
 import { enhance, needsEnhance } from '../lib/preview/enhance.js';
 import { useHighlighterVersion } from '../lib/preview/highlight.js';
@@ -128,6 +129,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
           </span>
         ) : null}
         {message.decidedAt ? <span className="chip msg__decision">Decision</span> : null}
+        {human && message.bodyMd.trim() ? <RouteChip message={message} /> : null}
         <time className="msg__time" dateTime={message.createdAt}>
           {formatClock(message.createdAt)}
         </time>

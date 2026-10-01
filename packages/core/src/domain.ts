@@ -1,3 +1,4 @@
+import type { RouteDecision } from './router.js';
 import type { Effort } from './effort.js';
 /**
  * Domain model for the harness.
@@ -47,6 +48,11 @@ export interface Workspace {
    * absent: forever. Everything stays on this computer either way.
    */
   historyRetentionDays?: number | null;
+  /**
+   * Let the bot's light model route messages the rules are unsure of (E6).
+   * Off by default: it is a model call on every such message.
+   */
+  routeWithModel?: boolean;
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }
@@ -546,6 +552,12 @@ export interface Message {
   decidedAt?: IsoDate | null;
   /** The delegated job this message is the card for (jobs.ts), or null. */
   jobId?: Id | null;
+  /**
+   * How the router read a person's message (router.ts): chat, delegate or
+   * create. Null or absent for plain chat nobody routed, and for every
+   * message from a bot. Migration 34.
+   */
+  route?: RouteDecision | null;
 }
 
 /* ------------------------------------------------------------------ */

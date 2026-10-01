@@ -166,7 +166,7 @@ export class Dispatcher implements TeammateDispatcher {
   async fromHuman(
     message: Message,
     botIds: Id[],
-    opts: { startedBy?: string | null; effort?: Effort } = {},
+    opts: { startedBy?: string | null; effort?: Effort; promptForModel?: string } = {},
   ): Promise<DispatchedRun[]> {
     // A person speaking is consent for the conversation to continue, so the
     // thread's bot-turn window starts again. Without this, one busy exchange
@@ -184,6 +184,8 @@ export class Dispatcher implements TeammateDispatcher {
           threadId: message.threadId,
           botId,
           prompt: message.bodyMd,
+          /* The router's addition ("make it with post_slides"), when it chose create. */
+          ...(opts.promptForModel ? { promptForModel: opts.promptForModel } : {}),
           trigger: { messageId: message.id, depth: message.triggerDepth },
           startedBy: opts.startedBy ?? null,
           ...(opts.effort ? { effort: opts.effort } : {}),

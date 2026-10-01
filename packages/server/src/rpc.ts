@@ -49,7 +49,14 @@ import {
   packFileName,
   parsePack,
   serialisePack,
+  CHAT,
+  CREATE_KINDS,
+  withoutSlash,
+  type DispatchedRun,
+  type Message,
+  type RouteDecision,
 } from '@harness/core';
+import { createPrompt, personRoute, routeFor } from './router.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readdir } from 'node:fs/promises';
@@ -760,7 +767,17 @@ export const handlers: HandlerMap = {
     const targets = [...new Set([...(p.botId ? [p.botId] : []), ...mentioned])];
     const botIds = targets.length > 0 ? targets : [thread.botId];
 
-    const message = deps.store.messages.create({
+    /*
+     * Chat, delegate or create (router.ts). Decided before the message is
+     * written, so it arrives with its chip; for the same bot that was going
+     * to answer anyway.
+     */
+    const route = await routeFor(
+      { store: deps.store, runtime: deps.runtime, canDelegate: Boolean(deps.jobs) },
+      { thread, botIds, text: body, attachments: inbound.length },
+    );
+
+    const created = deps.store.messages.create({
       threadId: p.threadId,
       authorKind: 'human',
       authorId: 'user',
@@ -769,6 +786,7 @@ export const handlers: HandlerMap = {
       // defaulted, because this is the one place the depth counter starts.
       triggerDepth: 0,
     });
+    let message = route === CHAT ? created : deps.store.messages.setRoute(created.id, route);
 
     /*
      * Bytes to disk, then the row.
@@ -793,12 +811,26 @@ export const handlers: HandlerMap = {
     deps.bus.emit('message.created', { message, attachments: stored });
     deps.store.threads.touch(p.threadId);
 
+    /* Delegate: a job, with its card here and its work in a thread of its own. */
+    if (route.intent === 'delegate' && deps.jobs) {
+      const handed = await handOff(deps, message, route);
+      return handed;
+    }
+
     // Whoever sent the message started the runs it sets off; on a shared
     // server they are the only one who can approve what those runs ask for.
     const dispatched = await deps.dispatcher.fromHuman(message, botIds, {
       startedBy: callerName(deps),
       ...(isEffort(p.effort) ? { effort: p.effort } : {}),
+      ...(route.intent === 'create' && route.kind
+        ? { promptForModel: createPrompt(body, route.kind) }
+        : route.source === 'person'
+          ? { promptForModel: withoutSlash(body) }
+          : {}),
     });
+    if (route !== CHAT && dispatched[0]) {
+      message = deps.store.messages.setRoute(message.id, { ...route, runId: dispatched[0].runId });
+    }
     const first = dispatched[0];
     if (!first) {
       throw new ProtocolError(ErrorCodes.INTERNAL, 'The message reached nobody.');
@@ -809,6 +841,47 @@ export const handlers: HandlerMap = {
       throw new ProtocolError(ErrorCodes.INTERNAL, 'The run started without a message to fill.');
     }
     return { message, botMessage, runId: first.runId, dispatched };
+  },
+
+  'message.reroute': async (p, deps) => {
+    const message = deps.store.messages.get(p.messageId);
+    if (!message || message.authorKind !== 'human') throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That message is not there to reroute.');
+    if (p.intent !== 'chat' && p.intent !== 'delegate' && p.intent !== 'create') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Chat, delegate or create.');
+    if (p.intent === 'create' && (!p.kind || !CREATE_KINDS.includes(p.kind))) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Say what to make.');
+    if (p.intent === 'delegate' && !deps.jobs) throw new ProtocolError(ErrorCodes.CONFLICT, 'Delegation is not available in this workspace.');
+    const thread = deps.store.threads.require(message.threadId);
+    const before: RouteDecision = message.route ?? { ...CHAT, botId: thread.botId };
+    if (before.intent === p.intent && (p.intent !== 'create' || before.kind === p.kind)) return { message, botMessage: null };
+
+    /* Undo what the first reading set going, if it is still going. */
+    if (before.jobId) {
+      const job = deps.store.jobs.get(before.jobId);
+      if (job && (job.status === 'in_review' || job.status === 'done')) {
+        throw new ProtocolError(ErrorCodes.CONFLICT, 'That job has already come back for review. Accept or discard it there.');
+      }
+      if (job && !['cancelled', 'discarded', 'failed'].includes(job.status)) await deps.jobs?.cancel(job.id);
+    }
+    if (before.runId && deps.store.runs.active().some((r) => r.id === before.runId)) {
+      await deps.orchestrator.interrupt(before.runId);
+      await deps.orchestrator.waitFor(before.runId).catch(() => undefined);
+    }
+
+    const route = personRoute({ ...before, botId: before.botId ?? thread.botId }, p.intent, p.kind);
+    if (route.intent === 'delegate') {
+      const handed = await handOff(deps, message, route);
+      return { message: handed.message, botMessage: handed.botMessage };
+    }
+    const { runId, messageId } = await deps.orchestrator.startRun({
+      threadId: message.threadId,
+      botId: route.botId!,
+      prompt: message.bodyMd,
+      ...(route.intent === 'create' && route.kind ? { promptForModel: createPrompt(message.bodyMd, route.kind) } : { promptForModel: withoutSlash(message.bodyMd) }),
+      trigger: { messageId: message.id, depth: message.triggerDepth },
+      startedBy: callerName(deps),
+    });
+    const routed = deps.store.messages.setRoute(message.id, { ...route, runId });
+    deps.bus.emit('message.updated', { message: routed });
+    return { message: routed, botMessage: deps.store.messages.get(messageId) ?? null };
   },
 
   /* ---------------- runs ---------------- */
@@ -2080,6 +2153,7 @@ export const handlers: HandlerMap = {
       if (problem) throw new ProtocolError(ErrorCodes.BAD_REQUEST, problem);
     }
     if (patch.billTo !== undefined) patch.billTo = billToOrRefuse(patch.billTo);
+    if (patch.routeWithModel !== undefined) patch.routeWithModel = patch.routeWithModel === true;
     if (patch.historyRetentionDays !== undefined && !HISTORY_RETENTION_CHOICES.includes(patch.historyRetentionDays)) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Keep conversations forever, or for a year, 90 days or 30 days.');
     }
@@ -2581,6 +2655,30 @@ export const handlers: HandlerMap = {
  * error in words, never a silent public clone of a private repository.
  */
 /** The library, grouped: see `groupVersions`. */
+/**
+ * Hand a person's message to its bot as a job (the router chose delegate, or
+ * the person did with the chip). The card in this conversation is the reply.
+ */
+async function handOff(
+  deps: RpcDeps,
+  message: Message,
+  route: RouteDecision,
+): Promise<{ message: Message; botMessage: Message; runId: Id; dispatched: DispatchedRun[] }> {
+  const botId = route.botId!;
+  const job = await deps.jobs!.delegate({
+    originThreadId: message.threadId,
+    botId,
+    brief: withoutSlash(message.bodyMd),
+    startedBy: callerName(deps),
+  });
+  const card = job.originMessageId ? deps.store.messages.get(job.originMessageId) : undefined;
+  const run = deps.store.runs.listByThread(job.threadId).at(-1);
+  if (!card || !run) throw new ProtocolError(ErrorCodes.INTERNAL, 'The job started without its card.');
+  const routed = deps.store.messages.setRoute(message.id, { ...route, jobId: job.id });
+  deps.bus.emit('message.updated', { message: routed });
+  return { message: routed, botMessage: card, runId: run.id, dispatched: [{ botId, runId: run.id, messageId: card.id }] };
+}
+
 function library(
   deps: RpcDeps,
   opts: { kind: 'documents' | 'files' | 'apps' | 'all'; query?: string; botId?: Id; threadId?: Id; limit: number },

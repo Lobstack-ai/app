@@ -57,6 +57,7 @@ import type { MemoryEvent, MemoryItem, MemoryKind, MemoryScope } from './memory.
 import type { HistoryHit } from './history.js';
 import type { Effort } from './effort.js';
 import type { Job, JobPlan } from './jobs.js';
+import type { CreateKind, Intent } from './router.js';
 import type { PullRequestResult, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
@@ -591,6 +592,12 @@ export interface MethodParams {
   'artifact.requestChange': { artifactId: Id; instruction: string; selection?: string };
   /** A unified diff between two versions of the same series. */
   'artifact.compare': { fromId: Id; toId: Id };
+  /**
+   * The intent chip: handle a message differently from how the router read
+   * it. Undoes what the first choice set going (stops its run, cancels its
+   * job) and does the new one. Recorded on the message, for E7.
+   */
+  'message.reroute': { messageId: Id; intent: Intent; kind?: CreateKind };
   /** Re-run the clone or fetch. The way out of `error` without deleting anything. */
   'repo.refresh': { repoId: Id };
   'repo.remove': { repoId: Id };
@@ -798,7 +805,7 @@ export interface MethodParams {
    */
   'bot.memoryPreview': { botId: Id };
   'workspace.update': {
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays'>>;
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel'>>;
   };
 
   /** Every workspace on this install, with what each one is waiting on. */
@@ -1114,6 +1121,7 @@ export interface MethodResults {
   'artifact.saveVersion': Artifact;
   'artifact.requestChange': { messageId: Id; runId: Id; botId: Id };
   'artifact.compare': { diff: string; from: Artifact; to: Artifact; identical: boolean };
+  'message.reroute': { message: Message; botMessage: Message | null };
   'repo.probe': {
     reachable: boolean;
     needsAuth: boolean;

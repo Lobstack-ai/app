@@ -1325,6 +1325,22 @@ export const MIGRATIONS: Migration[] = [
       db.exec('UPDATE artifact SET series_id = id WHERE series_id IS NULL');
     },
   },
+  {
+    version: 34,
+    name: 'message_route',
+    /*
+     * The router (E6): how a person's message was read -- chat, delegate or
+     * create -- kept on the message so the chip can show it and a change made
+     * with the chip is a record, not a guess (feedback for E7). And whether
+     * the workspace lets the light model route what the rules are unsure of.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE message ADD COLUMN route_json TEXT;
+        ALTER TABLE workspace ADD COLUMN route_with_model INTEGER NOT NULL DEFAULT 0;
+      `);
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */

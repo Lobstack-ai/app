@@ -20,6 +20,7 @@ import {
   type ApprovalState,
   type Artifact,
   type ArtifactKind,
+  type RouteDecision,
   type AuthorKind,
   type BaselineReason,
   type CostBasis,
@@ -210,6 +211,8 @@ export interface WorkspaceRow {
   bill_to: string | null;
   /** Migration 30. Null keeps conversations forever. */
   history_retention_days?: number | null;
+  /** Migration 34. */
+  route_with_model?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -277,6 +280,8 @@ export interface MessageRow {
   decided_at?: string | null;
   /** Migration 32. */
   job_id?: string | null;
+  /** Migration 34. JSON of a RouteDecision; set by `messages.setRoute`. */
+  route_json?: string | null;
 }
 
 export interface AttachmentRow {
@@ -459,6 +464,7 @@ export function toWorkspace(r: WorkspaceRow): Workspace {
     billTo: nullableStr(r.bill_to) || null,
     historyRetentionDays:
       typeof r.history_retention_days === 'number' && r.history_retention_days > 0 ? r.history_retention_days : null,
+    routeWithModel: r.route_with_model === 1,
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
   };
@@ -619,7 +625,19 @@ export function toMessage(r: MessageRow): Message {
     createdAt: str(r.created_at),
     decidedAt: nullableStr(r.decided_at ?? null),
     jobId: nullableStr(r.job_id ?? null),
+    route: readRoute(r.route_json ?? null),
   };
+}
+
+/** A stored route, or null when there is none or it does not read. */
+function readRoute(json: string | null): RouteDecision | null {
+  if (!json) return null;
+  try {
+    const v = JSON.parse(json) as RouteDecision;
+    return v && (v.intent === 'chat' || v.intent === 'delegate' || v.intent === 'create') ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 export function fromMessage(m: Message): MessageRow {

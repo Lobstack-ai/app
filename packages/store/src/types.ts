@@ -41,6 +41,7 @@ import type {
   Id,
   Initiator,
   Message,
+  RouteDecision,
   Repo,
   RepoState,
   Routine,
@@ -60,7 +61,7 @@ import type {
 export interface WorkspaceRepo {
   get(): Workspace;
   update(
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays'>>,
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel'>>,
   ): Workspace;
 }
 
@@ -138,6 +139,8 @@ export interface MessageRepo {
   }): Message;
   setBody(id: Id, bodyMd: string): Message;
   appendBody(id: Id, chunk: string): Message;
+  /** How the router read this message (migration 34). Null clears it. */
+  setRoute(id: Id, route: RouteDecision | null): Message;
 }
 
 export interface AttachmentRepo {

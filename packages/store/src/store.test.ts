@@ -796,6 +796,8 @@ describe('patch updates round-trip every field the type admits', () => {
       // from an UPDATE that forgot it.
       billTo: 'Acme Corp',
       historyRetentionDays: 90,
+      // Not false: false is the default.
+      routeWithModel: true,
     };
 
     const returned = store.workspace.update(patch);

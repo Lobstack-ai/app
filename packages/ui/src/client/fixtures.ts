@@ -2549,6 +2549,22 @@ export class FixtureTransport implements Transport {
             this.#emit('artifact.created', { artifact: next });
             return next;
           })();
+        case 'message.reroute': {
+          const m = messages.find((x) => x.id === p['messageId']);
+          if (!m) throw new RequestError('NOT_FOUND', 'That message is not there to reroute.');
+          const before = m.route ?? { intent: 'chat' as const, confidence: 1, source: 'default' as const, reason: 'A conversation' };
+          const intent = p['intent'] as 'chat' | 'delegate' | 'create';
+          m.route = {
+            intent,
+            ...(intent === 'create' ? { kind: p['kind'] as NonNullable<Message['route']>['kind'] } : {}),
+            confidence: 1,
+            source: 'person',
+            reason: 'You changed it',
+            previous: { intent: before.intent, ...(before.kind ? { kind: before.kind } : {}), source: before.source },
+          };
+          this.#emit('message.updated', { message: m });
+          return { message: m, botMessage: null };
+        }
         case 'artifact.requestChange': {
           const d = fixtureArtifactDetail(String(p['artifactId']));
           return { messageId: 'msg_fixture_change', runId: 'run_fixture_change', botId: d.botId };
@@ -3633,6 +3649,7 @@ const BOARD_PACK_MESSAGES: Message[] = [
     parentId: null,
     triggerDepth: 0,
     createdAt: iso(5 * HOUR),
+    route: { intent: 'create', kind: 'document', confidence: 0.9, source: 'rule', reason: 'You asked for it as a document', botId: 'bot_ledger' },
   },
   {
     id: 'msg_bp_2',

@@ -17,6 +17,7 @@ export function makeMessageRepo(db: Database): MessageRepo {
              @parent_id, @trigger_depth, @created_at, @job_id)`,
   );
   const setBodyStmt = db.prepare('UPDATE message SET body_md = ? WHERE id = ? RETURNING *');
+  const setRouteStmt = db.prepare('UPDATE message SET route_json = ? WHERE id = ? RETURNING *');
   /**
    * One statement, concatenating inside SQLite. Streaming deltas arrive faster
    * than a read-modify-write round trip can keep up with, and two overlapping
@@ -55,6 +56,11 @@ export function makeMessageRepo(db: Database): MessageRepo {
       };
       insert.run(fromMessage(message));
       return message;
+    },
+    setRoute(id, route) {
+      const row = setRouteStmt.get(route ? JSON.stringify(route) : null, id) as MessageRow | undefined;
+      if (!row) throw new Error(`message not found: ${id}`);
+      return toMessage(row);
     },
     setBody(id, bodyMd) {
       const row = setBodyStmt.get(bodyMd, id) as MessageRow | undefined;
