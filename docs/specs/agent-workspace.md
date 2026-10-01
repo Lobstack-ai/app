@@ -30,7 +30,7 @@ Dependencies:
 - E7 needs E1 (taste is stored as memories) and E5.2 (edits in the canvas are the main signal).
 - E8.2 (desktop control) needs E8.3's approval and audit model in place first; the two land together.
 
-The 0.11 and 0.12 dates on GitHub (Oct 21 and Nov 11) are earlier than the sprint plan below supports. The issues carry the sprint dates; the milestone dates are Brandon's call.
+Milestone dates follow the sprints (Brandon, 2026-10-01): 0.11 on Nov 5, 0.12 on Nov 19, 0.13 on Dec 17.
 
 ## Principles
 
@@ -237,7 +237,7 @@ The 0.11 and 0.12 dates on GitHub (Oct 21 and Nov 11) are earlier than the sprin
 
 **Design.**
 - **A visible browser.** A live pane, in the canvas slot, streams the bot's browser (CDP screencast) while it acts. **Take Over** hands the person the mouse and keyboard; **Hand Back** returns control. Each acting step adds a screenshot to the timeline.
-- **Desktop control (Tauri shell, Windows and macOS first).** Tools for screen capture, mouse, keyboard and open-app.
+- **Desktop control (Tauri shell, Windows and macOS first), behind Settings → Labs, off by default.** Tools for screen capture, mouse, keyboard and open-app.
   - **Allowlist.** Only apps the person has added to an allowlist.
   - **Approval.** Each action is approved, or a session is approved for one app for up to 10 minutes.
   - **Kill hotkey.** A global hotkey (Ctrl+Alt+Esc) stops everything.
@@ -289,8 +289,8 @@ Every migration is tested on a copy of a real 0.10 workspace before release, and
 - Training or fine-tuning models on a person's data. Taste is memory in the prompt, nothing more.
 - Voice.
 
-## Open questions for Brandon
+## Decisions (Brandon, 2026-10-01)
 
-1. Should the 0.11 and 0.12 dates move to match the sprints (Nov 5 and Nov 19)?
-2. Does user-scope memory follow the person across devices through their Lobstack account (a later, opt-in feature), or stay on one computer for now? This spec assumes one computer.
-3. Desktop control is the riskiest item here. Should it ship behind a Labs switch in 0.13?
+1. Milestone dates move to match the sprints: 0.11 Nov 5, 0.12 Nov 19, 0.13 Dec 17.
+2. User-scope memory stays on one computer. Syncing it through the Lobstack account is a later, opt-in feature.
+3. Desktop control ships behind a **Labs** switch (Settings → Labs), off by default.
