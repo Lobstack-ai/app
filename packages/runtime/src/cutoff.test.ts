@@ -154,7 +154,11 @@ describe('a tool call cut off at the length limit (the Gateway engine)', () => {
     const events = collect(s);
     await s.send('write the brief');
 
-    expect(bodies).toHaveLength(3);
+    // Three tries, then one call with tools off to answer with what there is.
+    // This fake ignores that and asks for the tool again, so the turn ends
+    // with the reason it stopped.
+    expect(bodies).toHaveLength(4);
+    expect(bodies[3]!.tool_choice).toBe('none');
     const err = events.find((e) => e.type === 'error');
     expect(err?.type === 'error' && err.message).toMatch(/post_document failed the same way 3 times/);
   });

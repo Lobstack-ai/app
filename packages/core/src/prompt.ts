@@ -682,6 +682,22 @@ export function applyApprovalPolicy(
     return { action: 'ask' };
   }
 
+  /*
+   * Changing how the workspace is set up -- a table's shape, a routine, a
+   * skill, or deleting one: the same rule as a trigger, for the same reason.
+   * It changes what every later run does, so it is a person's decision each
+   * time, and never one made at 3am with nobody there.
+   */
+  if (ask.kind === 'setup') {
+    if (opts.unattended) {
+      return {
+        action: 'auto_deny',
+        reason: 'A run with nobody watching cannot change how tables, routines or skills are set up. Ask again when a person is there to approve it.',
+      };
+    }
+    return { action: 'ask' };
+  }
+
   /* The person's own memory, and forgetting: the same rule, for the same reason. */
   if (ask.kind === 'memory') {
     if (opts.unattended) {

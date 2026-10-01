@@ -519,3 +519,46 @@ Built on `claude/agent-workspace` (draft PR #135); each epic is its own commit.
 - Verified here: `pnpm verify` 132 passed; typecheck clean; `cargo check` of the shell (Linux); tests core 499, store 76, server 1080, UI 634, browser 89, runtime 126. The live browser view against real Chromium (5+ distinct fps, Take Over, the token). The app sandbox in Chromium. Screenshots of the canvas, the chip, taste, Labs and the live pane in fixture mode.
 - Not verified, and why: desktop control on macOS and Windows (no such machine here); the global Ctrl+Alt+Esc there; the 20-task eval (`docs/evals/computer-use.md`), which needs both plus an image-capable model; the router on real messages (the eval set was written by the same hand as the rules).
 - Needs Brandon: run E8.2/E8.3 on a Mac and a Windows PC and the eval; decide whether the whole-screen outline is needed before 0.13; migrations 29–36 on a copy of a real 0.10 workspace.
+
+---
+
+# Bots manage the workspace (2026-10-01, Brandon)
+
+Brandon: "you need to create a Skill or tool so bots can manage and modify Tables and every other tool or artifact." His Prospecting bot could not add columns to a table it had been given.
+
+## Gaps found (things a person can change in the app that a bot could not)
+
+| Object | A bot could | It could not |
+|---|---|---|
+| Tables | list, describe, query, add/update/delete rows, create | add, rename or remove columns; rename the table or change its description; delete a table |
+| Routines | create (`save_routine`) | list, change the instruction, schedule or on/off state, delete |
+| Skills | nothing | list, read, write or edit a skill, attach or detach one, delete |
+| Files | post new ones (a same-name re-post becomes the next version) | list the Library or read a file it or someone else made |
+| Triggers | list, create, update, delete | — |
+| Memory | remember, recall, forget | — |
+
+## Rules
+
+- Reads never ask.
+- Adding columns is an ordinary write: it follows the bot's approval setting.
+- Changing what a table, a routine or a skill IS, or deleting one, is a new approval kind, `setup`, which behaves like `trigger`:
+  - it always asks, even on "Never ask";
+  - "always allow" is never offered and never read;
+  - a run with nobody watching cannot do it.
+- A bot reaches only what it can already reach:
+  - tables shared with it (change access for anything that changes);
+  - its own routines;
+  - skills in its workspace, attaching and detaching only on itself;
+  - files it made or files in the thread it is in.
+- Each tool runs the same code as the screen. Routine and skill changes move out of rpc.ts into small services that both rpc.ts and the tools call.
+
+## Tasks
+
+- [ ] core: approval kind `setup`, and its rule in `applyApprovalPolicy`
+- [ ] server: `routines/service.ts` and `skills/service.ts` (extracted from rpc.ts, with rpc.ts calling them)
+- [ ] tableTools: `add_columns`, `update_column`, `remove_column`, `update_table`, `delete_table`
+- [ ] routineTools: `list_routines`, `update_routine`, `delete_routine`
+- [ ] skillTools: `list_skills`, `read_skill`, `save_skill`, `attach_skill`, `detach_skill`, `delete_skill`
+- [ ] libraryTools: `list_files`, `read_file`
+- [ ] tests for each tool, and for the `setup` policy
+- [ ] verify, typecheck, release notes

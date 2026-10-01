@@ -43,6 +43,7 @@ import {
   BROWSER_SERVER,
   COMPUTER_SESSION_MS,
   type DesktopAction,
+  isEditableText,
 } from '@harness/core';
 import type { MemoryRepo, Store } from '@harness/store';
 import { recallForTurn, systemMemory } from './memory.js';
@@ -1627,6 +1628,14 @@ export class Orchestrator {
       },
       /* The same directory the engine is told is "here". */
       workingDir: workspaceDir,
+      /* `read_file`: a file's words from the blob store, text kinds only. */
+      readArtifactText: this.opts.attachmentDir
+        ? (artifact) => {
+            if (!isEditableText(artifact.mediaType, artifact.name) || !artifact.sha256) return null;
+            const data = readAttachment(this.opts.attachmentDir!, artifact.sha256);
+            return data ? data.toString('utf8') : null;
+          }
+        : null,
       publishArtifact: (file) => {
         const run = current();
         return this.publishArtifact({
@@ -2210,7 +2219,8 @@ export class Orchestrator {
         readOnly: ask.readOnly,
         // No "Always allow" on a payment: the policy would not read the rule anyway.
         // No "Always allow" on a payment or a trigger: the policy would not read the rule anyway.
-        canRememberForSession: money || ask.kind === 'trigger' || ask.kind === 'memory' ? false : ask.canRememberForSession,
+        canRememberForSession:
+          money || ask.kind === 'trigger' || ask.kind === 'memory' || ask.kind === 'setup' ? false : ask.canRememberForSession,
         movesMoney: money,
         /*
          * Persisted because the rule is rebuilt from the ROW, not the ask --

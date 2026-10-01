@@ -24,7 +24,6 @@ import {
   type MethodResults,
   type ThreadView,
   type WorkspaceSwitch,
-  parseSkillFile,
   renderSkillFile,
   skillLibrary,
   slugify,
@@ -95,6 +94,8 @@ import {
   type Scheduler,
 } from './routines.js';
 import { channelProblem } from './postTarget.js';
+import { removeRoutine, updateRoutine } from './routineService.js';
+import { addSkill, removeSkill, updateSkill } from './skillService.js';
 import type { TriggerHub } from './triggers/hub.js';
 import {
   createTrigger,
@@ -116,7 +117,7 @@ import type { DesktopService } from './desktop/service.js';
 import type { TasteService } from './taste.js';
 import type { JobService } from './jobs.js';
 import { systemMemory } from './memory.js';
-import { distilSkill, MAX_SKILL_CHARS } from './skills-distill.js';
+import { distilSkill } from './skills-distill.js';
 import { rememberSecretForRedaction, type SecretVault } from './vault.js';
 import {
   ReportSendError,
@@ -1701,56 +1702,10 @@ export const handlers: HandlerMap = {
    * it is prompt content and every engine has a prompt. Requiring a signed-in
    * Lobstack account to use one would make a portable artefact non-portable.
    */
-  'skill.add': (p, deps) => {
-    const text = p.text ?? '';
-    if (!text.trim()) {
-      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'There is nothing to add — the text is empty.');
-    }
-    // A skill is prompt content, and prompt content is billed on every turn of
-    // every bot it is bound to. A runaway paste is a standing cost, not a
-    // one-off, so it is refused at the door with the size named.
-    if (text.length > MAX_SKILL_CHARS) {
-      throw new ProtocolError(
-        ErrorCodes.BAD_REQUEST,
-        `That skill is ${Math.round(text.length / 1000)}k characters. The limit is ` +
-          `${MAX_SKILL_CHARS / 1000}k, because a skill goes into the prompt on every ` +
-          `turn of every bot that uses it.`,
-      );
-    }
-
-    const parsed = parseSkillFile(text, p.slugHint ?? undefined);
-    const { skill, replaced } = deps.store.skills.upsert({
-      slug: parsed.slug,
-      title: parsed.title,
-      description: parsed.description,
-      body: parsed.body,
-      version: parsed.version,
-      author: parsed.author,
-      license: parsed.license,
-      category: parsed.category,
-      tags: parsed.tags,
-      source: p.sourcePath ? 'folder' : 'paste',
-      sourcePath: p.sourcePath ?? null,
-    });
-
-    deps.bus.emit('skill.updated', { skill });
-    return { skill, replaced, warnings: parsed.warnings };
-  },
+  'skill.add': (p, deps) => addSkill(deps, { text: p.text ?? '', slugHint: p.slugHint ?? null, sourcePath: p.sourcePath ?? null }),
 
   'skill.remove': (p, deps) => {
-    deps.store.skills.require(p.skillId);
-    // Unbind it everywhere first, for the same reason `connector.remove` does:
-    // a bot left pointing at a skill that no longer exists silently composes a
-    // shorter prompt on every run and never says why.
-    for (const bot of deps.store.bots.list({ includeArchived: true })) {
-      if (!bot.skillIds.includes(p.skillId)) continue;
-      const updated = deps.store.bots.update(bot.id, {
-        skillIds: bot.skillIds.filter((id) => id !== p.skillId),
-      });
-      deps.bus.emit('bot.updated', { bot: updated });
-    }
-    deps.store.skills.remove(p.skillId);
-    deps.bus.emit('skill.removed', { skillId: p.skillId });
+    removeSkill(deps, p.skillId);
     return { ok: true };
   },
 
@@ -1777,41 +1732,17 @@ export const handlers: HandlerMap = {
    * a body is not a limit. A paste being refused while a typed edit of the same
    * 80,000 characters succeeds is the shape of that bug.
    */
-  'skill.update': (p, deps) => {
-    const existing = deps.store.skills.require(p.skillId);
-
-    if (p.body !== undefined && p.body.length > MAX_SKILL_CHARS) {
-      throw new ProtocolError(
-        ErrorCodes.BAD_REQUEST,
-        `A skill can be at most ${MAX_SKILL_CHARS.toLocaleString()} characters; this one is ` +
-          `${p.body.length.toLocaleString()}. It is sent to the model on every turn, so the ` +
-          `limit is about the bill as much as the context window.`,
-      );
-    }
-    if (p.title !== undefined && !p.title.trim()) {
-      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A skill needs a title.');
-    }
-
-    /*
-     * Only the fields that were sent. Spreading `p` would put `skillId` into the
-     * patch and, worse, make every absent field explicitly `undefined` -- which
-     * `edit` reads as "leave alone" anyway, but only by luck rather than because
-     * this said so.
-     */
-    const patch: Parameters<typeof deps.store.skills.edit>[1] = {};
-    if (p.title !== undefined) patch.title = p.title.trim();
-    if (p.description !== undefined) patch.description = p.description.trim();
-    if (p.body !== undefined) patch.body = p.body;
-    if (p.version !== undefined) patch.version = p.version.trim();
-    if (p.author !== undefined) patch.author = p.author.trim();
-    if (p.license !== undefined) patch.license = p.license.trim();
-    if (p.category !== undefined) patch.category = p.category.trim();
-    if (p.tags !== undefined) patch.tags = p.tags.map((t) => t.trim()).filter(Boolean);
-
-    const skill = deps.store.skills.edit(existing.id, patch);
-    deps.bus.emit('skill.updated', { skill });
-    return skill;
-  },
+  'skill.update': (p, deps) =>
+    updateSkill(deps, p.skillId, {
+      ...(p.title !== undefined ? { title: p.title } : {}),
+      ...(p.description !== undefined ? { description: p.description } : {}),
+      ...(p.body !== undefined ? { body: p.body } : {}),
+      ...(p.version !== undefined ? { version: p.version } : {}),
+      ...(p.author !== undefined ? { author: p.author } : {}),
+      ...(p.license !== undefined ? { license: p.license } : {}),
+      ...(p.category !== undefined ? { category: p.category } : {}),
+      ...(p.tags !== undefined ? { tags: p.tags } : {}),
+    }),
 
   /** Hand the file back out, so a skill can leave for another agent. */
   'skill.export': (p, deps) => {
@@ -2069,57 +2000,7 @@ export const handlers: HandlerMap = {
     return armed;
   },
 
-  'routine.update': (p, deps) => {
-    if (p.patch.scheduleCron) assertValidCron(p.patch.scheduleCron);
-    const current = deps.store.routines.require(p.routineId);
-    if (p.patch.botId !== undefined) {
-      const target = deps.store.bots.get(p.patch.botId);
-      if (!target || target.archived) {
-        throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot does not exist.');
-      }
-    }
-    const patch = { ...p.patch };
-    // Bookkeeping the scheduler owns. A client that sent them back would be
-    // choosing when the routine next runs without going through the schedule.
-    delete patch.lastRunAt;
-    delete patch.nextRunAt;
-    if ('timezone' in patch) patch.timezone = assertTimeZone(patch.timezone) ?? daemonTimeZone();
-    if ('postChannelId' in patch || 'botId' in patch) {
-      const issue = channelProblem(
-        deps.store,
-        patch.botId ?? current.botId,
-        'postChannelId' in patch ? patch.postChannelId : current.postChannelId,
-      );
-      if (issue) throw new ProtocolError(ErrorCodes.BAD_REQUEST, issue);
-    }
-    /*
-     * A routine that cannot run -- its bot was deleted -- stays off until it is
-     * moved to a bot that exists. Turning it on otherwise would re-arm it only
-     * for the scheduler to pause it again at the next due time.
-     */
-    if (patch.enabled === true) {
-      const bot = deps.store.bots.get(patch.botId ?? current.botId);
-      if (!bot || bot.archived) {
-        throw new ProtocolError(
-          ErrorCodes.CONFLICT,
-          'The bot that ran this routine was deleted. Choose another bot, then turn it on.',
-        );
-      }
-    }
-    // Re-arm whenever the schedule, the zone or the enabled flag moves, so a
-    // routine never sits on a next-run time computed from an old expression --
-    // or, switched back on after a week off, on last week's time, which the
-    // next tick would take as due and run at once.
-    if ('scheduleCron' in patch || 'enabled' in patch || 'timezone' in patch) {
-      const cron = 'scheduleCron' in patch ? (patch.scheduleCron ?? null) : current.scheduleCron;
-      const enabled = patch.enabled ?? current.enabled;
-      const tz = 'timezone' in patch ? patch.timezone : current.timezone;
-      patch.nextRunAt = enabled && cron ? nextRunAt(cron, new Date(), tz) : null;
-    }
-    const routine = deps.store.routines.update(p.routineId, patch);
-    deps.bus.emit('routine.updated', { routine });
-    return routine;
-  },
+  'routine.update': (p, deps) => updateRoutine(deps, p.routineId, p.patch),
 
   'routine.run': (p, deps) =>
     deps.scheduler.run(p.routineId, { unattended: false, startedBy: callerName(deps) }),
@@ -2130,13 +2011,7 @@ export const handlers: HandlerMap = {
   },
 
   'routine.remove': (p, deps) => {
-    const hadMiss = deps.store.routineMisses.listOpen().some((m) => m.routineId === p.routineId);
-    deps.store.routines.remove(p.routineId);
-    // Said to every window, not only the one that pressed Delete.
-    deps.bus.emit('routine.removed', { routineId: p.routineId });
-    // Its open misses went with it (ON DELETE CASCADE); a banner offering to
-    // catch up on a routine that no longer exists would be a dead button.
-    if (hadMiss) deps.bus.emit('routine.missed', { misses: deps.store.routineMisses.listOpen() });
+    removeRoutine(deps, p.routineId);
     return { ok: true };
   },
 

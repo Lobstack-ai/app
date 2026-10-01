@@ -737,8 +737,12 @@ describe('the BYOK tool loop', () => {
       apiKey: 'sk-test',
       vendor: 'openai',
       maxToolRounds: 3,
-      fetchImpl: async () => {
+      fetchImpl: async (_url, init) => {
         rounds += 1;
+        const body = JSON.parse(String(init?.body ?? '{}')) as { tool_choice?: unknown };
+        if (body.tool_choice === 'none') {
+          return okStream(openAiStream([{ choices: [{ delta: { content: 'Here is what I have.' } }] }, OPENAI_USAGE]));
+        }
         return okStream(
           openAiStream([
             { choices: [{ delta: { tool_calls: [{ index: 0, id: `c${rounds}`, function: { name: 'spin', arguments: '{}' } }] } }] },
@@ -751,9 +755,41 @@ describe('the BYOK tool loop', () => {
     const events = collect(s);
     await s.send('go');
 
-    expect(rounds).toBe(3);
-    const err = events.find((e) => e.type === 'error');
-    expect(err?.type === 'error' && err.message).toContain('3 tool rounds');
+    // Three rounds, then one call with tools off that has to answer.
+    expect(rounds).toBe(4);
+    expect(events.find((e) => e.type === 'error')).toBeUndefined();
+    expect(events.find((e) => e.type === 'message')).toMatchObject({ text: 'Here is what I have.' });
+  });
+
+  it('switches tools off the Anthropic way for the wrap-up call', async () => {
+    const tool: LocalToolSpec = { name: 'spin', description: 'x', parameters: { type: 'object', properties: {} }, readOnly: true, handler: async () => 'again' };
+    const bodies: Array<Record<string, unknown>> = [];
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      maxToolRounds: 1,
+      fetchImpl: async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        bodies.push(body);
+        if (body.tool_choice) return okStream(anthropicTextTurn('Done with what I had.'));
+        return okStream(
+          anthropicStream([
+            { type: 'message_start', message: { model: 'claude-sonnet-5', usage: { input_tokens: 10, output_tokens: 0 } } },
+            { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'tu_1', name: 'spin', input: {} } },
+            { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{}' } },
+            { type: 'content_block_stop', index: 0 },
+            { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } },
+            { type: 'message_stop' },
+          ]),
+        );
+      },
+    });
+    const s = await rt.startSession(SPEC([tool], 'claude-sonnet-5'));
+    const events = collect(s);
+    await s.send('go');
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]!.tool_choice).toEqual({ type: 'none' });
+    expect(events.find((e) => e.type === 'message')).toMatchObject({ text: 'Done with what I had.' });
   });
 
   it('surfaces the vendor\'s message when the request itself is refused', async () => {

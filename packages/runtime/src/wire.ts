@@ -578,6 +578,9 @@ function failureOf(event: Extract<RuntimeEvent, { type: 'tool_end' }>): string |
 export class TurnWatch {
   private readonly tools = new Map<string, { name: string; args: string }>();
   private readonly guard = new RepeatFailureGuard();
+  /** Failures this turn, per tool, and the ones not yet passed to the model as a note. */
+  private readonly failures = new Map<string, number>();
+  private pending: string[] = [];
   private hadText = false;
   private afterTool = false;
   stop: string | null = null;
@@ -585,9 +588,22 @@ export class TurnWatch {
   begin(): void {
     this.tools.clear();
     this.guard.reset();
+    this.failures.clear();
+    this.pending = [];
     this.hadText = false;
     this.afterTool = false;
     this.stop = null;
+  }
+
+  /**
+   * Notes for the model about tools that keep failing this turn: at the
+   * second failure of a tool and every second one after. Taken once, after a
+   * round; see `failingToolNote`.
+   */
+  takeNotes(): string[] {
+    const out = this.pending;
+    this.pending = [];
+    return out;
   }
 
   /** The events to deliver in place of `event`. */
@@ -615,9 +631,13 @@ export class TurnWatch {
       case 'tool_end': {
         this.afterTool = true;
         const error = failureOf(event);
-        if (error && !this.stop) {
+        if (error) {
           const t = this.tools.get(event.toolCallId);
-          this.stop = this.guard.note(t?.name ?? 'a tool', t?.args ?? '', error);
+          const name = t?.name ?? 'a tool';
+          const n = (this.failures.get(name) ?? 0) + 1;
+          this.failures.set(name, n);
+          if (n >= 2 && n % 2 === 0) this.pending.push(failingToolNote(name, n));
+          if (!this.stop) this.stop = this.guard.note(name, t?.args ?? '', error);
         }
         return [event];
       }
@@ -625,6 +645,74 @@ export class TurnWatch {
         return [event];
     }
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Running out of rounds without running out of an answer              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * How many model round trips one turn may take before it must answer.
+ *
+ * Was 12, and 12 ended real research mid-flight: "find agencies that need
+ * lobstack.ai" spent its rounds on searches and fetches, some of which failed,
+ * and the run ended as "Stopped after 12 tool rounds without a final answer"
+ * with nothing to show for $0.08. Research takes rounds. The cap is still a
+ * cap -- every round is a billable call -- but reaching it no longer means
+ * failing: see `wrapUpNote`.
+ */
+export const DEFAULT_MAX_TOOL_ROUNDS = 25;
+
+/** From this many rounds left, each round's results carry a note to start wrapping up. */
+export const WRAP_UP_ROUNDS = 3;
+
+/** Prefix for anything the app (not a tool) adds to a tool result, so the model can tell them apart. */
+const APP_NOTE = '[Note from the Lobstack app]';
+
+/** A tool has failed `n` times this turn: change approach rather than retry. */
+export function failingToolNote(name: string, n: number): string {
+  return (
+    `${APP_NOTE} ${name} has failed ${n} times this turn. Do not keep retrying it the same way. Try a different ` +
+    `approach: another tool, another source or a different query. If none is likely to work, answer with what ` +
+    `you have and say plainly what you could not reach.`
+  );
+}
+
+/** The turn is nearly out of rounds. */
+export function roundsLeftNote(left: number): string {
+  return (
+    `${APP_NOTE} ${left} tool round${left === 1 ? '' : 's'} left in this turn. Finish the most useful part now, ` +
+    `then give your answer with what you have.`
+  );
+}
+
+/**
+ * The turn is out of rounds, or a tool kept failing the same way: answer now,
+ * without tools. The model is asked for what a person would want from a
+ * colleague in the same spot -- the results so far, what did not work, and
+ * the next step -- instead of the run ending as an error with nothing in it.
+ */
+export function wrapUpNote(reason: string): string {
+  return (
+    `${APP_NOTE} ${reason} No more tools can be used in this turn. Answer the person now: give the useful ` +
+    `results you have so far, say briefly what you could not do and why, and suggest the next step -- another ` +
+    `source to try, something they could give you, or what to ask you next. Do not apologise at length.`
+  );
+}
+
+/** Append app notes to the last tool result in a transcript, in place. True when there was one. */
+export function appendToLastToolResult(messages: Array<{ role: string; content?: unknown }>, notes: readonly string[]): boolean {
+  if (notes.length === 0) return false;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i]!;
+    if (m.role !== 'tool') continue;
+    if (typeof m.content === 'string') {
+      m.content = `${m.content}\n\n${notes.join('\n\n')}`;
+      return true;
+    }
+    return false;
+  }
+  return false;
 }
 
 /** The reasoning in one streamed delta, whichever name the provider used, or ''. */

@@ -771,6 +771,16 @@ export type ApprovalKind =
    * "for this session" is one app for ten minutes.
    */
   | 'computer'
+  /**
+   * Changing how the workspace is set up: what a table is (its name, a
+   * column's name or choices, removing a column, deleting the table), a
+   * routine (its instruction, schedule or on/off state, deleting it) or a skill
+   * (writing one, attaching or detaching it, deleting it). It outlasts the run
+   * and changes what later runs do, so -- like a trigger -- it always asks,
+   * "always allow" is never offered, and a run with nobody watching cannot do
+   * it. See `applyApprovalPolicy`.
+   */
+  | 'setup'
   | 'custom_tool'
   | 'other';
 

@@ -189,6 +189,7 @@ const APPROVAL_KINDS = [
   'trigger',
   'memory',
   'computer',
+  'setup',
   'custom_tool',
   'other',
 ] as const satisfies readonly ApprovalKind[];

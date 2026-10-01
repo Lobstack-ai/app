@@ -71,6 +71,11 @@ import {
   cutOffToolMessage,
   cutOffStepError,
   type CutOffReason,
+  appendToLastToolResult,
+  DEFAULT_MAX_TOOL_ROUNDS,
+  roundsLeftNote,
+  WRAP_UP_ROUNDS,
+  wrapUpNote,
 } from './wire.js';
 import {
   type TurnOptions,
@@ -125,7 +130,6 @@ export interface LobstackRuntimeOptions {
 
 const DEFAULT_BASE_URL = 'https://lobstack.ai';
 const DEFAULT_CLIENT_NAME = 'lobstack-app';
-const DEFAULT_MAX_TOOL_ROUNDS = 12;
 
 /**
  * The reply limit asked of the Gateway on every call.
@@ -583,16 +587,15 @@ class LobstackSession implements RuntimeSession {
         if (this.cancelled) return this.finishEarly();
         /* After the WHOLE round, once every tool_call_id has been answered. */
         this.flushToolImages();
-        if (this.watch.stop) {
-          this.emit({ type: 'error', message: this.watch.stop });
-          return;
-        }
+        if (this.watch.stop) return await this.wrapUp(this.watch.stop);
+        /* Notes for the next round: a tool that keeps failing, and rounds running out. */
+        const notes = this.watch.takeNotes();
+        const left = this.opts.maxToolRounds - (round + 1);
+        if (left > 0 && left <= WRAP_UP_ROUNDS) notes.push(roundsLeftNote(left));
+        if (appendToLastToolResult(this.state.messages, notes)) this.save();
       }
 
-      this.emit({
-        type: 'error',
-        message: `Stopped after ${this.opts.maxToolRounds} tool rounds without a final answer.`,
-      });
+      return await this.wrapUp(`This turn has used all ${this.opts.maxToolRounds} of its tool rounds.`);
     } catch (err) {
       if (this.cancelled) return this.finishEarly();
       this.emit({ type: 'error', message: describeError(err) });
@@ -600,6 +603,36 @@ class LobstackSession implements RuntimeSession {
   }
 
   private async finishEarly(): Promise<void> {
+    this.save();
+    this.emit({ type: 'idle' });
+  }
+
+  /**
+   * Out of rounds, or a tool failing the same way again and again: one last
+   * model call with tools switched off, asked for the results so far, what did
+   * not work and the next step. A turn that ran out of road still ends in an
+   * answer a person can use; only if that call fails too does it end as an
+   * error, with the reason it stopped.
+   */
+  private async wrapUp(reason: string): Promise<void> {
+    appendToLastToolResult(this.state.messages, [wrapUpNote(reason)]);
+    this.save();
+    let text = '';
+    try {
+      const result = await this.callModel({ tools: false });
+      if (this.cancelled) return this.finishEarly();
+      text = result.text.trim();
+    } catch (err) {
+      if (this.cancelled) return this.finishEarly();
+      this.emit({ type: 'error', message: `${reason} ${describeError(err)}` });
+      return;
+    }
+    if (!text) {
+      this.emit({ type: 'error', message: reason });
+      return;
+    }
+    this.state.messages.push({ role: 'assistant', content: text });
+    this.emit({ type: 'message', text });
     this.save();
     this.emit({ type: 'idle' });
   }
@@ -921,7 +954,7 @@ class LobstackSession implements RuntimeSession {
     return { costUsd: 0, basis: 'unpriced' };
   }
 
-  private async callModel(): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean }> {
+  private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean }> {
     const started = Date.now();
     this.controller = new AbortController();
 
@@ -934,7 +967,11 @@ class LobstackSession implements RuntimeSession {
       max_tokens: GATEWAY_MAX_TOKENS,
     };
     const tools = toWireTools(this.spec.localTools, this.mcp.tools());
-    if (tools.length > 0) body.tools = tools;
+    if (tools.length > 0) {
+      body.tools = tools;
+      /* The wrap-up call: the tools stay declared (the transcript uses them) but none may be called. */
+      if (opts.tools === false) body.tool_choice = 'none';
+    }
 
     /*
      * Who this call is billed to, read now rather than at session start: the

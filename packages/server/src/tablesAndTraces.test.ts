@@ -25,7 +25,7 @@ import { EventBus } from './bus.js';
 import { ConnectorManager } from './connectors/manager.js';
 import { Orchestrator } from './orchestrator.js';
 import { dispatch, type RpcDeps } from './rpc.js';
-import { buildTableTools, TABLE_READ_TOOLS, TABLE_WRITE_TOOLS } from './tableTools.js';
+import { buildTableTools, TABLE_READ_TOOLS, TABLE_SETUP_TOOLS, TABLE_WRITE_TOOLS } from './tableTools.js';
 import { memoryVault } from './vault.js';
 
 /**
@@ -341,7 +341,7 @@ function askFor(tool: LocalToolSpec, args: unknown): PermissionAsk {
 describe('table tools and their approvals', () => {
   it('reads never ask; every write goes through the bot’s approval setting', () => {
     const tools = toolsFor(makeBot('Scout'));
-    expect([...tools.keys()].sort()).toEqual([...TABLE_READ_TOOLS, ...TABLE_WRITE_TOOLS].sort());
+    expect([...tools.keys()].sort()).toEqual([...TABLE_READ_TOOLS, ...TABLE_WRITE_TOOLS, ...TABLE_SETUP_TOOLS].sort());
     for (const name of TABLE_READ_TOOLS) {
       const tool = tools.get(name)!;
       expect(tool.readOnly, name).toBe(true);
@@ -358,6 +358,16 @@ describe('table tools and their approvals', () => {
       expect(applyApprovalPolicy('ask_on_write', ask, new Set(), { unattended: false }).action).toBe('ask');
       expect(applyApprovalPolicy('ask_on_write', ask, new Set(), { unattended: true }).action).toBe('auto_deny');
       expect(applyApprovalPolicy('auto', ask, new Set(), { unattended: true }).action).toBe('auto_approve');
+    }
+    // Changing what a table IS asks every time: on "Never ask", past an
+    // earlier "always allow", and never with nobody watching.
+    for (const name of TABLE_SETUP_TOOLS) {
+      const tool = tools.get(name)!;
+      expect(tool.readOnly, name).toBe(false);
+      expect(kindForLocal(tool), name).toBe('setup');
+      const ask = askFor(tool, { table: 'Leads', column: 'Status' });
+      expect(applyApprovalPolicy('auto', ask, new Set([ask.target]), { unattended: false }).action).toBe('ask');
+      expect(applyApprovalPolicy('auto', ask, new Set(), { unattended: true }).action).toBe('auto_deny');
     }
   });
 

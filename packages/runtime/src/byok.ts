@@ -71,6 +71,11 @@ import {
   cutOffToolMessage,
   cutOffStepError,
   type CutOffReason,
+  appendToLastToolResult,
+  DEFAULT_MAX_TOOL_ROUNDS,
+  roundsLeftNote,
+  WRAP_UP_ROUNDS,
+  wrapUpNote,
 } from './wire.js';
 import {
   MODEL_CATALOG,
@@ -130,7 +135,6 @@ const VENDOR_BASE_URL: Record<ByokVendor, string> = {
 };
 
 const DEFAULT_CLIENT_NAME = 'lobstack-app';
-const DEFAULT_MAX_TOOL_ROUNDS = 12;
 
 /**
  * The version of the Messages API this file was written against.
@@ -735,16 +739,15 @@ class ByokSession implements RuntimeSession {
         /* After the WHOLE round, once every tool_call_id has been answered. */
         this.flushToolImages();
         if (this.cancelled) return this.finishEarly();
-        if (this.watch.stop) {
-          this.emit({ type: 'error', message: this.watch.stop });
-          return;
-        }
+        if (this.watch.stop) return await this.wrapUp(this.watch.stop);
+        /* Notes for the next round: a tool that keeps failing, and rounds running out. */
+        const notes = this.watch.takeNotes();
+        const left = this.maxToolRounds - (round + 1);
+        if (left > 0 && left <= WRAP_UP_ROUNDS) notes.push(roundsLeftNote(left));
+        if (appendToLastToolResult(this.state.messages, notes)) this.save();
       }
 
-      this.emit({
-        type: 'error',
-        message: `Stopped after ${this.maxToolRounds} tool rounds without a final answer.`,
-      });
+      return await this.wrapUp(`This turn has used all ${this.maxToolRounds} of its tool rounds.`);
     } catch (err) {
       if (this.cancelled) return this.finishEarly();
       this.emit({ type: 'error', message: describeError(err) });
@@ -752,6 +755,36 @@ class ByokSession implements RuntimeSession {
   }
 
   private async finishEarly(): Promise<void> {
+    this.save();
+    this.emit({ type: 'idle' });
+  }
+
+  /**
+   * Out of rounds, or a tool failing the same way again and again: one last
+   * model call with tools switched off, asked for the results so far, what did
+   * not work and the next step. A turn that ran out of road still ends in an
+   * answer a person can use; only if that call fails too does it end as an
+   * error, with the reason it stopped.
+   */
+  private async wrapUp(reason: string): Promise<void> {
+    appendToLastToolResult(this.state.messages, [wrapUpNote(reason)]);
+    this.save();
+    let text = '';
+    try {
+      const result = await this.callModel({ tools: false });
+      if (this.cancelled) return this.finishEarly();
+      text = result.text.trim();
+    } catch (err) {
+      if (this.cancelled) return this.finishEarly();
+      this.emit({ type: 'error', message: `${reason} ${describeError(err)}` });
+      return;
+    }
+    if (!text) {
+      this.emit({ type: 'error', message: reason });
+      return;
+    }
+    this.state.messages.push({ role: 'assistant', content: text });
+    this.emit({ type: 'message', text });
     this.save();
     this.emit({ type: 'idle' });
   }
@@ -1013,7 +1046,7 @@ class ByokSession implements RuntimeSession {
   /* -------------------------------------------------------------- */
 
   /** One streamed model call, in whichever wire format this runtime speaks. */
-  private async callModel(): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; thinking?: AnthropicThinking[] }> {
+  private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; thinking?: AnthropicThinking[] }> {
     const started = Date.now();
     this.controller = new AbortController();
     const anthropic = this.endpoint.vendor === 'anthropic';
@@ -1021,7 +1054,7 @@ class ByokSession implements RuntimeSession {
     const res = await this.f(completionsUrl(this.endpoint), {
       method: 'POST',
       headers: headersFor(this.endpoint, true),
-      body: JSON.stringify(anthropic ? this.anthropicBody() : this.openAiBody()),
+      body: JSON.stringify(anthropic ? this.anthropicBody(opts) : this.openAiBody(opts)),
       signal: this.controller.signal,
     });
 
@@ -1055,7 +1088,7 @@ class ByokSession implements RuntimeSession {
     };
   }
 
-  private openAiBody(): Record<string, unknown> {
+  private openAiBody(opts: { tools?: boolean } = {}): Record<string, unknown> {
     const body: Record<string, unknown> = {
       model: this.turnModel(),
       messages: toOpenAiMessages(this.system, this.state.messages),
@@ -1065,11 +1098,15 @@ class ByokSession implements RuntimeSession {
       stream_options: { include_usage: true },
     };
     const tools = toWireTools(this.spec.localTools, this.mcp.tools());
-    if (tools.length > 0) body.tools = tools;
+    if (tools.length > 0) {
+      body.tools = tools;
+      /* The wrap-up call: the tools stay declared (the transcript uses them) but none may be called. */
+      if (opts.tools === false) body.tool_choice = 'none';
+    }
     return body;
   }
 
-  private anthropicBody(): Record<string, unknown> {
+  private anthropicBody(opts: { tools?: boolean } = {}): Record<string, unknown> {
     const thinking = this.thinkingOn();
     const body: Record<string, unknown> = {
       model: this.turnModel(),
@@ -1082,7 +1119,10 @@ class ByokSession implements RuntimeSession {
     };
     if (thinking) body.thinking = { type: 'enabled', budget_tokens: ANTHROPIC_THINKING_BUDGET };
     const tools = toAnthropicTools(this.spec.localTools, this.mcp.tools());
-    if (tools.length > 0) body.tools = tools;
+    if (tools.length > 0) {
+      body.tools = tools;
+      if (opts.tools === false) body.tool_choice = { type: 'none' };
+    }
     return body;
   }
 
