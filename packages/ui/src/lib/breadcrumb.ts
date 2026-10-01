@@ -1,6 +1,7 @@
 import type { Id } from '@harness/core';
 import { botById, channelById, type AppState, type Drawer, type View } from '../state/store.js';
 import { displayChannelName } from './channel.js';
+import { sectionOf } from './sections.js';
 
 /**
  * Where you are, as a trail.
@@ -107,12 +108,25 @@ export function crumbsFor(state: AppState): Crumb[] {
     ];
   }
 
+  /*
+   * The rail's rooms (lib/sections.ts): the room is a crumb of its own, so the
+   * trail says where the page lives -- "Activity › Spend" -- and the room's
+   * name is the same word the rail and the Go menu use for it.
+   */
+  const section = sectionOf(view.kind);
+  const room: Crumb[] = section ? [{ id: section.id, label: section.label, keepOnPhone: true }] : [];
+
   // A run sits under the list it came from, so the way back is one click.
   if (view.kind === 'run') {
-    return [ws, { id: 'runs', label: VIEW_LABEL.runs, to: { view: { kind: 'runs' } } }, { id: 'run', label: VIEW_LABEL.run }];
+    return [
+      ws,
+      ...room,
+      { id: 'runs', label: VIEW_LABEL.runs, to: { view: { kind: 'runs' } } },
+      { id: 'run', label: VIEW_LABEL.run },
+    ];
   }
 
-  return [ws, { id: view.kind, label: VIEW_LABEL[view.kind] }];
+  return [ws, ...room, { id: view.kind, label: VIEW_LABEL[view.kind] }];
 }
 
 /** The last crumb: what the phone bar calls the page. */

@@ -1,6 +1,6 @@
 import type { PresenceState } from '@harness/core';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { readRailFoot, useActions, useAppState, writeRailFoot } from '../state/app.js';
+import { useState, type ReactNode } from 'react';
+import { useActions, useAppState } from '../state/app.js';
 import {
   activeBotId,
   knownRepos,
@@ -12,36 +12,27 @@ import {
 } from '../state/store.js';
 import { bareChannelName } from '../lib/channel.js';
 import {
-  ChevronDown,
-  ChevronRight,
-  Coins,
-  Grid,
   Timeline,
   Gear,
   Hash,
   Inbox,
-  Clock,
-  Page,
   Plug,
   Plus,
   Trash,
   Bolt,
-  More,
   Home as HomeIcon,
   Library as LibraryIcon,
 } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 import { botReadiness, readinessLevel } from '@harness/core';
-import { ContextMenu, Confirm, focusFirstItem, onMenuKeyDown, type MenuItem } from './Menu.js';
+import { ContextMenu, Confirm, type MenuItem } from './Menu.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
 import { DaemonWhy } from './DaemonWhy.js';
 import { Tooltip } from './Tooltip.js';
 import { TipWithKey } from './Kbd.js';
-import { usePresence } from '../lib/presence.js';
 import { railState, useRail } from '../lib/railState.js';
 import { isMacPlatform, shortcutLabel } from '../lib/shortcuts.js';
-import type { View } from '../state/store.js';
-import { LobstackMark } from './LobstackMark.js';
+import { sectionById, sectionEntry, sectionOf, type SectionId } from '../lib/sections.js';
 import './rail.css';
 
 const PRESENCE_LABEL: Record<PresenceState, string> = {
@@ -166,110 +157,20 @@ function SectionHead({
 }
 
 /*
- * The rows behind "More", in order.
+ * The rail's footer: three rooms and Settings.
  *
- * Triggers sits next to Routines because they are the same question with a
- * different answer: a routine fires on a clock, a trigger fires when something
- * happens somewhere else. Putting them apart would make a person look for one
- * in the place they found the other.
+ * It was "More", a fold of eight rows. Open, it grew over the lists above it,
+ * and at 820px tall the channel rows were pushed out of view -- the rail spent
+ * its height on plumbing and hid the work. Brandon, 2026-10-01: "there is a lot
+ * going on in the menu." The eight are grouped by the question a person brings
+ * (lib/sections.ts), each room is one row, and nothing folds: four rows always,
+ * on the full rail and the icon rail alike.
  */
-type MoreKind = 'routines' | 'triggers' | 'connectors' | 'tables' | 'skills' | 'runs' | 'spend' | 'settings';
-/* Tables sits with Connectors: both are what a bot is given to work with.
-   Runs sits with Spend: the same money, one run at a time. */
-const MORE: Array<{ kind: MoreKind; label: string; glyph: JSX.Element }> = [
-  { kind: 'routines', label: 'Routines', glyph: <Clock /> },
-  { kind: 'triggers', label: 'Triggers', glyph: <Bolt /> },
-  { kind: 'connectors', label: 'Connectors', glyph: <Plug /> },
-  { kind: 'tables', label: 'Tables', glyph: <Grid /> },
-  { kind: 'skills', label: 'Skills', glyph: <Page /> },
-  { kind: 'runs', label: 'Runs', glyph: <Timeline /> },
-  { kind: 'spend', label: 'Spend', glyph: <Coins /> },
-  { kind: 'settings', label: 'Settings', glyph: <Gear /> },
+const ROOMS: Array<{ id: SectionId; glyph: JSX.Element }> = [
+  { id: 'automations', glyph: <Bolt /> },
+  { id: 'tools', glyph: <Plug /> },
+  { id: 'activity', glyph: <Timeline /> },
 ];
-
-/** One run is still Runs, as far as where-you-are goes. */
-const isHere = (kind: MoreKind, view: View['kind']): boolean => kind === view || (kind === 'runs' && view === 'run');
-
-/**
- * "More", on the icon rail.
- *
- * A fold that opens six rows downward inside a 64px column is six icons with
- * no names and no room to explain them, so on the icon rail the same six are a
- * menu that opens beside it -- the rail's own furniture (`.menu__pop`, the menu
- * keys in Menu.tsx) rather than a new kind of popup.
- */
-function RailMoreMenu({ view, onGo }: { view: View; onGo: (kind: MoreKind) => void }): JSX.Element {
-  const [open, setOpen] = useState(false);
-  const presence = usePresence(open);
-  const box = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const here = MORE.some((m) => isHere(m.kind, view.kind));
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onDown = (e: MouseEvent): void => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false);
-    };
-    globalThis.addEventListener('mousedown', onDown);
-    return () => globalThis.removeEventListener('mousedown', onDown);
-  }, [open]);
-
-  useEffect(() => {
-    if (open) focusFirstItem(box.current);
-  }, [open]);
-
-  return (
-    <div className="rail-more" ref={box}>
-      <Tooltip tip="More" side="right">
-        <button
-          type="button"
-          ref={button}
-          className={`rail-row${here ? ' is-active' : ''}`}
-          aria-label="More"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <span className="rail-row__glyph">
-            <More />
-          </span>
-        </button>
-      </Tooltip>
-      {presence.mounted ? (
-        <div
-          className="menu__pop menu__pop--rail"
-          role="menu"
-          aria-label="More"
-          data-state={presence.state}
-          onAnimationEnd={presence.onAnimationEnd}
-          onKeyDown={(e) =>
-            onMenuKeyDown(e, (reason) => {
-              setOpen(false);
-              if (reason === 'escape') button.current?.focus();
-            })
-          }
-        >
-          {MORE.map((m) => (
-            <button
-              key={m.kind}
-              type="button"
-              role="menuitem"
-              className={`menu__item${isHere(m.kind, view.kind) ? ' is-current' : ''}`}
-              aria-current={isHere(m.kind, view.kind) ? 'true' : undefined}
-              onClick={() => {
-                setOpen(false);
-                onGo(m.kind);
-              }}
-            >
-              <span className="menu__glyph">{m.glyph}</span>
-              {m.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
 
 /** What a right-click in the rail landed on. */
 type RailTarget =
@@ -301,10 +202,6 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
    * the one that opens the confirm), so each carries its own copy of the
    * point it should appear at.
    */
-  /* Read once, from localStorage or the viewport width. Lazy, because
-     `readRailFoot` touches `matchMedia` and `localStorage` and there is no
-     reason to do that on every render. */
-  const [footOpen, setFootOpen] = useState(readRailFoot);
   const [menu, setMenu] = useState<{ x: number; y: number; target: RailTarget } | null>(null);
   const [confirm, setConfirm] = useState<{ x: number; y: number; target: RailTarget } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -325,27 +222,10 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   return (
     <nav className={`rail${collapsed ? ' is-collapsed' : ''}`} aria-label="Workspace">
       {/*
-        The mark alone, with no wordmark beside it.
-
-        The name was there twice over: in this line and in the title bar three
-        pixels above it, which is the one place an OS guarantees to put it. A
-        product that says its own name twice in the top-left corner is using the
-        widest row of the rail to tell you something you cannot have failed to
-        notice.
-
-        It is not aria-hidden any more, and that matters more than it looks.
-        While the wordmark was rendered the mark was decoration and hiding it
-        was right; with the wordmark gone, hiding it too would leave the header
-        with no accessible name at all. So the alt text carries what the removed
-        text used to say.
+        No mark here any more. The menu bar above the window (TitleBar.tsx)
+        is the window's top edge now, and the workspace -- the thing every row
+        below belongs to -- is the first thing in the rail.
       */}
-      <header className="rail-head">
-        {/* Drawn, not a bitmap: sharp at every zoom, and in the theme's
-            colours. See LobstackMark.tsx. */}
-        <LobstackMark className="mark" size={24} title={state.product?.displayName ?? ''} />
-        {/* The ⌘K hint that sat here is a button in the top bar now, where it
-            is on every view and can be clicked. */}
-      </header>
 
       {conn ? (
         <button
@@ -391,6 +271,31 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               <HomeIcon />
             </span>
             <span className="rail-row__name">Home</span>
+          </RailRow>
+          {/* Under Home: asking is the product, so what is waiting on you is
+              never below the fold. */}
+          <RailRow
+            active={state.view.kind === 'approvals'}
+            onClick={go(() => actions.setView({ kind: 'approvals' }))}
+            tip={
+              collapsed ? (
+                <TipWithKey
+                  label={pending > 0 ? `Approvals · ${pending} pending` : 'Approvals'}
+                  shortcut="approvals"
+                />
+              ) : undefined
+            }
+          >
+            <span className="rail-row__glyph">
+              <Inbox />
+            </span>
+            <span className="rail-row__name">Approvals</span>
+            {pending > 0 ? (
+              <span className="badge" title={`${pending} pending`}>
+                {pending}
+              </span>
+            ) : null}
+            {pending > 0 ? <span className="rail-dot" aria-hidden="true" /> : null}
           </RailRow>
           <RailRow
             active={state.view.kind === 'library'}
@@ -457,7 +362,9 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                     before anybody asks it to and watches it fail. Working or
                     waiting states still win: they are what is true right now.
                   */}
-                  {notReady ? (
+                  {/* One signal per row: a waiting count says "needs you" on its
+                      own, so the pip steps aside for it. */}
+                  {waiting > 0 ? null : notReady ? (
                     <span
                       className="pip pip--blocked"
                       role="img"
@@ -534,79 +441,36 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
       </div>
 
       {/*
-        THE BOTTOM MENU FOLDS, AND APPROVALS DOES NOT FOLD WITH IT.
-
-        Seven rows lived here permanently. Six of them are places you go
-        occasionally; one of them is the only ambient signal in the whole app
-        that a bot is blocked waiting on a human, because it carries the pending
-        badge. `ApprovalTrail` already writes the rule this follows: fold the
-        repetitive, never fold the thing that needs a decision. A fold that hid
-        that badge would turn the one urgent row into a row you have to remember
-        to go and look for.
-
-        (Repositories used to be the fourth row. It is not a destination any
-        more -- it is a chip in the thread header and a panel under it, where
-        the bot it belongs to actually is.)
+        Three rooms and Settings, always open (see ROOMS). Approvals is not
+        here any more: it moved up under Home, where the pending badge -- the
+        one ambient sign that a bot is waiting on a person -- is the second
+        thing in the rail, not the last.
       */}
-      <footer className={`rail-foot${footOpen && !collapsed ? ' is-open' : ''}`}>
+      <footer className="rail-foot">
+        {ROOMS.map(({ id, glyph }) => {
+          const room = sectionById(id);
+          return (
+            <RailRow
+              key={id}
+              active={sectionOf(state.view.kind)?.id === id}
+              onClick={go(() => actions.setView(sectionEntry(id)))}
+              tip={collapsed ? `${room.label} · ${room.holds}` : undefined}
+            >
+              <span className="rail-row__glyph">{glyph}</span>
+              <span className="rail-row__name">{room.label}</span>
+            </RailRow>
+          );
+        })}
         <RailRow
-          active={state.view.kind === 'approvals'}
-          onClick={go(() => actions.setView({ kind: 'approvals' }))}
-          tip={
-            collapsed ? (
-              <TipWithKey
-                label={pending > 0 ? `Approvals · ${pending} pending` : 'Approvals'}
-                shortcut="approvals"
-              />
-            ) : undefined
-          }
+          active={state.view.kind === 'settings'}
+          onClick={go(() => actions.setView({ kind: 'settings' }))}
+          tip={collapsed ? <TipWithKey label="Settings" shortcut="settings" /> : undefined}
         >
           <span className="rail-row__glyph">
-            <Inbox />
+            <Gear />
           </span>
-          <span className="rail-row__name">Approvals</span>
-          {pending > 0 ? (
-            <span className="badge" title={`${pending} pending`}>
-              {pending}
-            </span>
-          ) : null}
-          {pending > 0 ? <span className="rail-dot" aria-hidden="true" /> : null}
+          <span className="rail-row__name">Settings</span>
         </RailRow>
-
-        {collapsed ? (
-          <RailMoreMenu view={state.view} onGo={(kind) => go(() => actions.setView({ kind }))()} />
-        ) : (
-          <>
-            <button
-              type="button"
-              className="rail-foot__toggle"
-              aria-expanded={footOpen}
-              onClick={() => {
-                const next = !footOpen;
-                setFootOpen(next);
-                writeRailFoot(next);
-              }}
-            >
-              <span className="rail-row__glyph">
-                {footOpen ? <ChevronDown /> : <ChevronRight />}
-              </span>
-              <span className="rail-row__name">More</span>
-            </button>
-
-            {footOpen
-              ? MORE.map((m) => (
-                  <RailRow
-                    key={m.kind}
-                    active={isHere(m.kind, state.view.kind)}
-                    onClick={go(() => actions.setView({ kind: m.kind }))}
-                  >
-                    <span className="rail-row__glyph">{m.glyph}</span>
-                    <span className="rail-row__name">{m.label}</span>
-                  </RailRow>
-                ))
-              : null}
-          </>
-        )}
       </footer>
 
       {/*

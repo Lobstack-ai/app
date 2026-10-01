@@ -1,0 +1,57 @@
+/*
+ * A room's tabs (SectionTabs.tsx). Aligned to the page's own content column
+ * (the same padding rule as .page__head), so the tabs sit over the title they
+ * belong to rather than at the window's edge.
+ */
+.room {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.room--wide {
+  --page-max: 84rem;
+}
+
+.room__tabs {
+  flex: none;
+  display: flex;
+  gap: var(--s-5);
+  padding-left: max(var(--gutter), calc((100% - var(--page-max)) / 2));
+  padding-right: max(var(--gutter), calc((100% - var(--page-max)) / 2));
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.room__tab {
+  position: relative;
+  height: 40px;
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.room__tab:hover {
+  color: var(--text);
+}
+
+.room__tab.is-on {
+  color: var(--text);
+}
+
+.room__tab.is-on::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.room__page {
+  flex: 1;
+  min-height: 0;
+}

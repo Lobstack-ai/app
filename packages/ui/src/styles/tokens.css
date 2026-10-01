@@ -275,6 +275,8 @@
   --drawer-w: 420px;
   --measure: 46rem;
   --header-h: 52px;
+  /* The menu bar / title bar above everything (TitleBar.tsx). Not drawn on a Mac. */
+  --titlebar-h: 34px;
   /* How wide a page's content may get, and the least space either side of it.
      Pages centre themselves in whatever the window leaves them (see
      views.css), so these are the only two numbers that decide the fit. */

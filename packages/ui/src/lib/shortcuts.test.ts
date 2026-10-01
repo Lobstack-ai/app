@@ -28,13 +28,14 @@ describe('shortcuts', () => {
   it('maps every key in the table', () => {
     const on = (k: string, code?: string) => matchShortcut(key(k, { ctrlKey: true, ...(code ? { code } : {}) }), false);
     expect(on('1')).toBe('home');
-    expect(on('2')).toBe('library');
-    expect(on('3')).toBe('approvals');
+    expect(on('2')).toBe('approvals');
+    expect(on('3')).toBe('library');
     expect(on('b')).toBe('rail');
     expect(on('B')).toBe('rail');
     expect(on('.')).toBe('drawer');
     expect(on('[')).toBe('back');
     expect(on(']')).toBe('forward');
+    expect(on(',')).toBe('settings');
     // A layout where the bracket key produces another character.
     expect(on('ü', 'BracketLeft')).toBe('back');
     expect(on('k')).toBeNull();

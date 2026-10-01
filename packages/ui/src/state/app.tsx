@@ -107,46 +107,6 @@ export function applyTheme(choice: ThemeChoice): void {
   }
 }
 
-/* ------------------------------------------------------------------ */
-/* The rail's bottom menu                                              */
-/* ------------------------------------------------------------------ */
-
-const RAIL_FOOT_KEY = 'harness.railFoot';
-
-/*
- * Seven rows of destinations at 38px each sat permanently at the bottom of the
- * rail -- about 290px on a desktop and 336px on a phone, where they grow to
- * 46px -- for places most people open once a week. The bot and channel lists
- * above them got whatever was left.
- *
- * They fold now, and the fold is remembered, because a preference you re-set on
- * every launch is not a preference. This is the same shape as `readTheme` /
- * `applyTheme` above, which is the only persistence this app has: no settings
- * record, no protocol method, one namespaced key and a try/catch because a
- * private window throws on the way in and on the way out.
- *
- * The default differs by width. A desktop keeps what it had, so nobody's
- * muscle memory breaks for a change they did not ask for. A phone starts folded
- * because that is where a third of the rail actually costs you the bot list.
- */
-export function readRailFoot(): boolean {
-  try {
-    const v = globalThis.localStorage?.getItem(RAIL_FOOT_KEY);
-    if (v === 'open') return true;
-    if (v === 'closed') return false;
-  } catch {
-    /* private mode; fall through to the width default */
-  }
-  return !globalThis.matchMedia?.('(max-width: 760px)').matches;
-}
-
-export function writeRailFoot(open: boolean): void {
-  try {
-    globalThis.localStorage?.setItem(RAIL_FOOT_KEY, open ? 'open' : 'closed');
-  } catch {
-    /* nothing to do */
-  }
-}
 
 /**
  * The one place the product's identity reaches the stylesheet.

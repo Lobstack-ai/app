@@ -27,37 +27,8 @@
   }
 }
 
-.rail-head {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  height: var(--header-h);
-  flex: none;
-  padding: 0 var(--s-4) 0 var(--s-5);
-}
-
-/* The mark, carrying the brand on its own.
- *
- * The wordmark that used to sit beside this is gone. The product's name is
- * already in the title bar directly above, and printing it a second time spent
- * the widest row in the rail on the one fact nobody in the window is unsure
- * about.
- *
- * Two files, one shown. The Lobstack mark is a rendered fold with a gradient
- * across it, so it needs a light cut for the dark theme and a dark cut for the
- * light one -- `invert()` would turn the gradient inside out. (The Lob Bot head
- * it replaced in 0.8.0 read on both grounds, and was one file.) The theme is
- * decided here by the same three rules tokens.css uses, so the mark can never
- * disagree with the ground it sits on.
- *
- * Square, because the header's box is; the PNG centres the portrait mark in it.
- */
-.mark {
-  display: block;
-  width: 24px;
-  height: 24px;
-  flex: none;
-}
+/* No .rail-head: the mark row is gone (2026-10-01); the menu bar above the
+   window is its top edge now, and the workspace switcher is the rail's first row. */
 /* Connection trouble is the one thing allowed to interrupt the rail. */
 .rail-conn {
   display: flex;
@@ -260,38 +231,6 @@
   gap: 2px;
 }
 
-/*
- * The fold's own row. It is a `.rail-row` in everything but name -- same
- * height, same glyph column, same hover -- because it sits in the same stack
- * and a control that behaves like its neighbours should look like them. It is
- * not a `RailRow` because `RailRow` carries `aria-current` for a destination,
- * and this one goes nowhere.
- */
-.rail-foot__toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  width: 100%;
-  height: 38px;
-  padding: 0 var(--s-3);
-  border: 0;
-  border-radius: var(--r-md);
-  background: none;
-  font: inherit;
-  font-size: var(--t-ui);
-  color: var(--text-faint);
-  text-align: left;
-  cursor: pointer;
-}
-
-.rail-foot__toggle:hover {
-  background: var(--surface-wash);
-  color: var(--text-muted);
-}
-
-.rail-foot__toggle .rail-row__glyph {
-  color: inherit;
-}
 
 /* ---------------------------------------------------------------- */
 /* Presence dot, count                                               */
@@ -321,8 +260,12 @@
   background: var(--warn);
 }
 
+/* Stuck and not-ready are rings, not red: the brand has no red, and a ring
+   reads as "look at me" against the filled dots around it. The tooltip and the
+   bot's own page say which, in words. */
 .pip--stuck {
-  background: var(--danger);
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--text);
 }
 
 @keyframes pip-pulse {
@@ -380,11 +323,6 @@
 .rail.is-collapsed {
   width: var(--rail-w-icon);
   min-width: var(--rail-w-icon);
-}
-
-.rail.is-collapsed .rail-head {
-  justify-content: center;
-  padding: 0;
 }
 
 .rail.is-collapsed .rail-conn {
@@ -516,23 +454,6 @@
   border-radius: var(--r-lg);
 }
 
-.rail-more {
-  position: relative;
-}
-
-.menu__pop.menu__pop--rail {
-  top: auto;
-  right: auto;
-  bottom: 0;
-  left: calc(100% + var(--s-3));
-  z-index: 60;
-}
-
-.menu__item.is-current {
-  background: var(--accent-quiet);
-  font-weight: var(--w-medium);
-}
-
 /*
  * The grab strip on the rail's edge: a few pixels of hit area over the seam,
  * a hairline when the pointer finds it.
@@ -588,8 +509,7 @@
   }
 
   .rail-row,
-  .rail-add,
-  .rail-foot__toggle {
+  .rail-add {
     height: 46px;
     font-size: var(--t-body);
   }
@@ -786,7 +706,7 @@
    dots that mean something is happening. */
 .pip--blocked {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--danger);
+  box-shadow: inset 0 0 0 1.5px var(--text-muted);
 }
 
 .rail-why__report {

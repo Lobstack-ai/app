@@ -395,3 +395,104 @@ two symlink escapes).
 - **Nothing sweeps orphaned blobs yet.** `store.blobReferences` sums both tables
   and exists now precisely because the person who writes that sweep will
   otherwise reach for a per-table count.
+
+---
+
+# 2026-10-01 — Menu bar and a quieter rail (BUILT on claude/app-menu)
+
+Brandon: "In the top bar remove the Lobstack logo and wordmark and add buttons
+with functions like Antigravity has … I currently feel like there is a lot
+going on in the menu."
+
+## What is there now (measured in fixture mode, 1280x820)
+- The OS title bar says "Lobstack" with the icon; the rail head draws the mark
+  again under it. Two rows spent on the name.
+- The rail stacks: mark, workspace switcher, Home, Library, Bots (+ list),
+  Channels (+ list), then a footer of Approvals + "More". Open, "More" adds
+  eight rows (Routines, Triggers, Connectors, Tables, Skills, Runs, Spend,
+  Settings) and the footer grows over the lists: at 820px tall the channel rows
+  are pushed out of view entirely.
+- Approvals, the one thing the product is about, sits at the bottom.
+- A stuck bot's pip is `var(--danger)`: the only red in the rail.
+- The "1" beside the workspace name means "waiting in another workspace", and
+  only a tooltip says so.
+- No app menu at all (Rust builds only the tray menu). Zoom, quit (close hides
+  to tray), "check for updates" and "open Console" have no home outside
+  Settings.
+
+## Principles (ranked, for this and later UI decisions)
+1. **The work is the interface.** Bots, channels and what needs you get the
+   rail; setup and plumbing go to menus and Settings.
+2. **Asking is the product.** Approvals is never more than one click and never
+   below the fold.
+3. **One name, one place.** A thing has the same name in the rail, the menu, the
+   palette and the breadcrumb, and one primary home.
+4. **Ink, not colour.** Emphasis is weight and contrast; status uses shape and
+   words; no red fills.
+5. **Platform-native chrome.** Each OS gets the window furniture its users
+   expect; the content inside is identical.
+
+## Plan
+### A. Menu bar (Lobstack, File, Edit, View, Go, Window, Help)
+- [ ] `lib/menu.ts`: one menu model (ids, labels, shortcuts, enabled/checked
+      state) used by every surface below and by the palette.
+- [ ] **Windows:** frameless window (`set_decorations(false)` at setup, shadow
+      on), a 34px title bar: menus left, drag region centre, our own
+      minimise/maximise/close right (close keeps today's hide-to-tray).
+      Capabilities: start-dragging, minimize, toggle-maximize, is-maximized,
+      close, set-webview-zoom. Trade-off: Windows 11 snap-layout flyout on the
+      maximise button is lost (VS Code-style), double-click to maximise and
+      Win+arrows still work.
+- [ ] **macOS:** native menu bar built in Rust from the same ids (events emitted
+      to the webview), title bar `Overlay` + hidden title so the traffic
+      lights sit in our bar. Edit uses predefined items so copy/paste keep
+      working.
+- [ ] **Linux:** keep the native frame (undecorated GTK windows lose resize
+      edges on several WMs); the same in-window menu row, without window
+      buttons.
+- [ ] Keyboard: Alt focuses the menu row (Windows/Linux), arrows move, Enter
+      runs, Esc closes; ARIA menubar/menu/menuitem; shortcuts shown are the
+      ones `shortcuts.ts` really dispatches.
+- [ ] New actions with no home today: Quit (Rust `quit_app`), Zoom in/out/reset
+      (persisted), Open Console, Documentation, What's new, Keyboard shortcuts
+      sheet.
+### B. Rail
+- [ ] Remove the mark row; the workspace switcher is the first row.
+- [ ] Approvals moves under Home: Home, Approvals, Library.
+- [ ] "More" (8 rows) becomes three grouped pages plus Settings:
+      **Automations** (Routines, Triggers), **Tools** (Connectors, Skills),
+      **Activity** (Runs, Spend, Tables). Each is a tab bar over the existing
+      views, not a rebuild; old view kinds stay valid so links, palette and
+      breadcrumbs keep working.
+- [ ] Bot row: one indicator (a waiting count wins over the pip). "Stuck" is a
+      hollow ring with the words in the tooltip, not red.
+- [ ] Workspace "1" reads "1 elsewhere" (or goes into the switcher list only).
+### C. Copy
+- Sentence case everywhere, including menus; "…" only when a dialog follows;
+  verbs first ("New bot…", "Check for updates…", "Report a problem…").
+### D. Verify
+- [ ] UI tests: menu model ↔ shortcuts registry agree; every menu id has a
+      handler; Alt/arrow navigation; rail order; one active row.
+- [ ] `pnpm verify` (hygiene: no colour literals).
+- [ ] Fixture screenshots, dark and light, old vs new, before any merge.
+- [ ] Windows smoke test (Maaz, #73) covers the frameless window.
+
+## Review (2026-10-01)
+Brandon chose all three recommendations: three rooms + Settings, Approvals
+under Home, per-system window chrome. Mid-build: "capitalize the menu items
+… Check For Updates, Sign Out, Create Workspace" -- every word, done once in
+`titleCase()` so a later label cannot forget; workspace names stay as typed.
+- Built: lib/menu.ts (model), lib/menuCommands.ts (one switch), TitleBar.tsx
+  (Windows title bar / Linux menu row; Alt and F10, arrows, sub-menus, Edit
+  that keeps the caret), chrome.rs (frameless on Windows, `set_native_menu`
+  for the Mac menu bar, quit, zoom), rooms (sections.ts, SectionTabs.tsx,
+  breadcrumb "Workspace › Activity › Runs"), Help → Keyboard Shortcuts.
+- Shortcuts: ⌘1 Home, ⌘2 Approvals, ⌘3 Library (follow the rail), ⌘, Settings,
+  ⌘/ shortcuts, ⌘= ⌘- ⌘0 zoom in the desktop app.
+- Rail: no mark row, Home/Approvals/Library, one indicator per bot row, stuck
+  and not-ready are ink rings (no red), footer Automations/Tools/Activity/Settings.
+- Checks: 616 UI tests (+menu, rail order, rooms crumbs), cargo test chrome
+  (3), cargo check, pnpm typecheck, pnpm verify 132/132. Not yet run on a real
+  Windows or Mac: the frameless window and the native menu need #73's smoke
+  test (Windows) and one look on a Mac before release.
+- Not done: the workspace "1" badge still reads only as a number.
