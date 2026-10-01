@@ -33,7 +33,7 @@
 
 .sched__preset.is-on {
   background: var(--accent-quiet);
-  border-color: var(--accent-line);
+  border-color: var(--edge-on);
   color: var(--text);
   font-weight: var(--w-medium);
 }

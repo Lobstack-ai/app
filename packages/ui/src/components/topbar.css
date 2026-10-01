@@ -45,6 +45,13 @@
 .crumbs {
   flex: 1;
   min-width: 0;
+  /* The trail gives way before the actions do. Without a clip, an item that
+     has reached its min-width keeps going and slides UNDER the action chips:
+     at 1152px a thread's title ran behind "Repository". */
+  overflow: hidden;
+  /* Room inside the clip for a link's focus ring, given back as margin. */
+  padding: 4px;
+  margin: -4px;
 }
 
 .crumbs__list {
@@ -75,7 +82,10 @@
 }
 
 .crumbs__item.is-bot {
+  flex: 0 1 auto;
   max-width: 14rem;
+  /* The avatar and a few letters: the bot gives way after the title does. */
+  min-width: 5rem;
 }
 
 .crumbs__sep {
@@ -177,9 +187,11 @@
 /*
  * A middle-width window: the thread's two save chips give up their words
  * before the title does -- the same trade the phone makes, one band earlier.
+ * 1280, not 1100: at 1152 the words still showed and the title had nowhere
+ * left to go.
  * Their names stay in `title` and in the button.
  */
-@media (max-width: 1100px) {
+@media (max-width: 1280px) {
   .topbar .thread-head__chip--save .thread-head__chip-name {
     display: none;
   }

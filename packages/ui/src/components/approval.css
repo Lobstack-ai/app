@@ -25,7 +25,7 @@
  * selected one look like a different kind of object.
  */
 .apr.is-selected {
-  box-shadow: var(--shadow-md), 0 0 0 2px var(--accent-key);
+  box-shadow: var(--shadow-md), 0 0 0 2px var(--edge-on);
 }
 
 .apr__head {

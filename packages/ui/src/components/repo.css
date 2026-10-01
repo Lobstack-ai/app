@@ -324,7 +324,7 @@ button.repo__choose:disabled {
 }
 
 .paste:focus-within {
-  border-color: var(--accent-key);
+  border-color: var(--edge-focus);
   box-shadow: 0 0 0 3px var(--accent-quiet);
 }
 
@@ -497,7 +497,7 @@ button.repo__choose:disabled {
 
 .access__opt.is-on {
   background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--accent-line);
+  box-shadow: inset 0 0 0 1px var(--edge-on);
 }
 
 .access__opt input {

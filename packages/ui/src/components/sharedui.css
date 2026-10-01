@@ -218,7 +218,7 @@
 }
 
 .shd__team:has(input:checked) {
-  border-color: var(--accent-line);
+  border-color: var(--edge-on);
   background: var(--accent-wash);
 }
 
@@ -331,12 +331,12 @@
 }
 
 .shc__choice:hover:not(:disabled) {
-  border-color: var(--accent-line);
+  border-color: var(--edge-on);
   background: var(--surface-hover);
 }
 
 .shc__choice:focus-visible {
-  outline: 2px solid var(--accent-line);
+  outline: 2px solid var(--edge-focus);
   outline-offset: 2px;
 }
 
