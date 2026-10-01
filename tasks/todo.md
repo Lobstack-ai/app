@@ -503,11 +503,19 @@ under Home, per-system window chrome. Mid-build: "capitalize the menu items
 
 Spec: `docs/specs/agent-workspace.md`. Each task is an issue on project #3, assigned to Brandon; the epics link their tasks.
 
-- [ ] E1 Memory service (0.11): E1.1–E1.6
-- [ ] E2 Past-chat recall and per-bot history (0.11): E2.1–E2.4
-- [ ] E3 Thinking dial (0.11): E3.1–E3.3
-- [ ] E4 Delegation 2.0 (0.12): E4.1–E4.5
-- [ ] E5 Artifacts canvas (0.12): E5.1–E5.4
-- [ ] E6 Router (0.12): E6.1–E6.2
-- [ ] E7 Taste profile (0.13): E7.1–E7.3
-- [ ] E8 Computer and browser use (0.13): E8.1–E8.3
+Built on `claude/agent-workspace` (draft PR #135); each epic is its own commit.
+
+- [x] E1 Memory service (0.11): E1.1–E1.6 — 708bd2c
+- [x] E2 Past-chat recall and per-bot history (0.11): E2.1–E2.4 — 909136a
+- [x] E3 Thinking dial (0.11): E3.1–E3.3 — f8340be
+- [x] E4 Delegation 2.0 (0.12): E4.1–E4.5 — 200b452
+- [x] E5 Artifacts canvas (0.12): E5.1–E5.4 — f75bbd7 (not done: Mermaid live while streaming)
+- [x] E6 Router (0.12): E6.1–E6.2 — de14280
+- [x] E7 Taste profile (0.13): E7.1–E7.3 — 27f7bcb
+- [ ] E8 Computer and browser use (0.13): E8.1–E8.3 — 0ce6d91 (E8.1 done; E8.2/E8.3 built, not yet run on macOS or Windows)
+
+## Review
+
+- Verified here: `pnpm verify` 132 passed; typecheck clean; `cargo check` of the shell (Linux); tests core 499, store 76, server 1080, UI 634, browser 89, runtime 126. The live browser view against real Chromium (5+ distinct fps, Take Over, the token). The app sandbox in Chromium. Screenshots of the canvas, the chip, taste, Labs and the live pane in fixture mode.
+- Not verified, and why: desktop control on macOS and Windows (no such machine here); the global Ctrl+Alt+Esc there; the 20-task eval (`docs/evals/computer-use.md`), which needs both plus an image-capable model; the router on real messages (the eval set was written by the same hand as the rules).
+- Needs Brandon: run E8.2/E8.3 on a Mac and a Windows PC and the eval; decide whether the whole-screen outline is needed before 0.13; migrations 29–36 on a copy of a real 0.10 workspace.

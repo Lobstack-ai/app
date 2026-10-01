@@ -408,4 +408,16 @@ anybody would watch it on, and three separate checks said it was fine.
 41. **A migration test must pin the version it tests.** The v22 tests called
     `migrate(db)` and asserted `[22]`, so they broke the moment V23 existed.
     Write `migrate(db, MIGRATIONS.filter(m => m.version <= N))`.
+42. **A side process the engine owns is reached by a side door, not by MCP.**
+    The browser server talks to the engine over stdio, so the daemon has no
+    handle on its page; the live view is a local socket the server opens with
+    a token the daemon gave it. Anything the daemon needs from an MCP child
+    (frames, screenshots) goes that way, and the token is the security.
+43. **Measure a frame rate on distinct frames.** A heartbeat that re-sends the
+    last frame makes any page "5 fps". The test counts distinct frames on a
+    moving page.
+44. **Say what could not be run.** Desktop drivers for macOS and Windows were
+    written on Linux. They are tested for the scripts they build, not for
+    what the OS does with them, and the PR and the spec say so in as many
+    words.
 
