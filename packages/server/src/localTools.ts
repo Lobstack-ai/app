@@ -1,5 +1,5 @@
-import type { Bot, Id, LocalToolSpec, MemoryItem, MemoryKind, Message } from '@harness/core';
-import { historyLink, rankRecall, snippetMarkdown } from '@harness/core';
+import type { Bot, DesktopAction, Id, LocalToolSpec, MemoryItem, MemoryKind, Message } from '@harness/core';
+import { describeDesktopAction, historyLink, rankRecall, snippetMarkdown } from '@harness/core';
 import { nowIso } from '@harness/core';
 import type { MemoryRepo, Store } from '@harness/store';
 import type { JobHooks } from './orchestrator.js';
@@ -165,6 +165,14 @@ export interface LocalToolContext {
     /** `app` for post_app's pages; a file otherwise. */
     kind?: 'file' | 'app';
   }) => Promise<{ ok: true; bytes: number } | { ok: false; error: string }>;
+  /**
+   * The person's computer (E8.2), only when Labs is on, this computer has a
+   * driver, and a person is watching. See desktop/service.ts.
+   */
+  desktop?: {
+    lastApp: () => string;
+    act: (action: DesktopAction) => Promise<unknown>;
+  };
   /**
    * The headless browser that turns pages into PDFs and PNGs. Absent or null
    * on a daemon without one; the delivery tools then post what they can and
@@ -667,6 +675,103 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         publishArtifact,
         renderer: ctx.renderer ?? null,
         ...(ctx.readThreadImage ? { images: ctx.readThreadImage } : {}),
+      }),
+    );
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* computer_* (E8.2)                                                 */
+  /* ---------------------------------------------------------------- */
+  /*
+   * The person's computer. Offered only when the orchestrator passed
+   * `desktop` -- Labs on, a driver here, a person watching -- and every call
+   * asks (kind `computer`, applyApprovalPolicy), whatever the bot is set to.
+   * The target is the app, so "for this session" covers one app for ten
+   * minutes. The rules the model cannot be trusted with -- the allowlist,
+   * passwords, payments, the kill switch -- are checked again in the daemon
+   * when the action runs (desktop/service.ts).
+   */
+  const desktop = ctx.desktop;
+  if (desktop) {
+    const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : Number.NaN);
+    const computerTool = (spec: {
+      name: string;
+      description: string;
+      parameters: Record<string, unknown>;
+      action: (a: Record<string, unknown>) => DesktopAction | string;
+    }): LocalToolSpec => ({
+      name: spec.name,
+      description: spec.description,
+      readOnly: false,
+      kind: 'computer',
+      targetFor: (args) => {
+        const a = (args ?? {}) as Record<string, unknown>;
+        const app = spec.name === 'computer_open_app' ? asString(a.app) : desktop.lastApp();
+        return `computer ${app || 'the screen'}`;
+      },
+      intentionFor: (args) => {
+        const act = spec.action((args ?? {}) as Record<string, unknown>);
+        return typeof act === 'string' ? 'Use the computer' : describeDesktopAction(act, desktop.lastApp());
+      },
+      parameters: spec.parameters,
+      handler: async (args) => {
+        const act = spec.action((args ?? {}) as Record<string, unknown>);
+        if (typeof act === 'string') return { ok: false, error: act };
+        return desktop.act(act);
+      },
+    });
+    tools.push(
+      computerTool({
+        name: 'computer_screenshot',
+        description:
+          "See the person's screen. Returns a picture and its size; click coordinates use the same size. Look before you act, " +
+          'and again after: it is how you know what happened. Only the apps the person allowed can be used.',
+        parameters: { type: 'object', properties: {} },
+        action: () => ({ kind: 'screenshot' }),
+      }),
+      computerTool({
+        name: 'computer_click',
+        description: 'Click at a point on the screen, in the coordinates of the last screenshot. Only in an allowed app.',
+        parameters: {
+          type: 'object',
+          properties: {
+            x: { type: 'number' },
+            y: { type: 'number' },
+            button: { type: 'string', enum: ['left', 'right'] },
+            double: { type: 'boolean', description: 'Double-click.' },
+          },
+          required: ['x', 'y'],
+        },
+        action: (a) =>
+          Number.isFinite(num(a.x)) && Number.isFinite(num(a.y))
+            ? { kind: 'click', x: num(a.x), y: num(a.y), ...(a.button === 'right' ? { button: 'right' as const } : {}), ...(a.double === true ? { double: true } : {}) }
+            : 'x and y must be numbers from the last screenshot.',
+      }),
+      computerTool({
+        name: 'computer_type',
+        description:
+          'Type text into the app in front, where its cursor is. Never a password, a card number or bank details: those are ' +
+          'refused, and you ask the person to type them.',
+        parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+        action: (a) => (asString(a.text) ? { kind: 'type', text: asString(a.text) } : 'text was empty.'),
+      }),
+      computerTool({
+        name: 'computer_key',
+        description: 'Press a key or a shortcut in the app in front: "enter", "tab", "escape", "cmd+s", "ctrl+shift+t".',
+        parameters: { type: 'object', properties: { keys: { type: 'string' } }, required: ['keys'] },
+        action: (a) => (asString(a.keys) ? { kind: 'key', keys: asString(a.keys) } : 'keys was empty.'),
+      }),
+      computerTool({
+        name: 'computer_scroll',
+        description: 'Scroll the app in front: positive dy scrolls down, negative up, in pixels.',
+        parameters: { type: 'object', properties: { dy: { type: 'number' } }, required: ['dy'] },
+        action: (a) => (Number.isFinite(num(a.dy)) ? { kind: 'scroll', dy: num(a.dy) } : 'dy must be a number.'),
+      }),
+      computerTool({
+        name: 'computer_open_app',
+        description: "Open (or bring to the front) one of the apps the person allowed, by its name, e.g. \"Notes\" or \"excel\".",
+        parameters: { type: 'object', properties: { app: { type: 'string' } }, required: ['app'] },
+        action: (a) => (asString(a.app).trim() ? { kind: 'open_app', app: asString(a.app).trim() } : 'app was empty.'),
       }),
     );
   }

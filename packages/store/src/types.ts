@@ -42,6 +42,7 @@ import type {
   Initiator,
   Message,
   RouteDecision,
+  ComputerAction,
   FeedbackEvent,
   FeedbackKind,
   ProposedTaste,
@@ -66,7 +67,7 @@ import type {
 export interface WorkspaceRepo {
   get(): Workspace;
   update(
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel'>>,
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps'>>,
   ): Workspace;
 }
 
@@ -251,6 +252,8 @@ export interface StepRepo {
    * cheap. Capped at REASONING_CAP characters, with a marker when cut.
    */
   appendReasoning(id: Id, chunk: string): Step;
+  /** The browser after this step acted (E8.1). */
+  setScreenshot(id: Id, sha: string): Step;
   spendByModel(sinceIso: string): Array<{ model: string; usd: number; tokensIn: number; tokensOut: number }>;
   /** Month-to-date savings, grouped by what each was measured against. */
   savingsByBaseline(
@@ -618,6 +621,23 @@ export interface ArtifactRepo {
   }): Artifact;
 }
 
+export interface ComputerActionRepo {
+  record(input: {
+    runId?: Id | null;
+    botId?: Id | null;
+    tool: ComputerAction['tool'];
+    app?: string;
+    detail?: Record<string, unknown>;
+    outcome: ComputerAction['outcome'];
+    error?: string | null;
+    approvalId?: Id | null;
+    beforeSha?: string | null;
+    afterSha?: string | null;
+  }): ComputerAction;
+  /** Newest first. */
+  list(filter?: { runId?: Id; limit?: number }): ComputerAction[];
+}
+
 export interface FeedbackRepo {
   record(input: {
     kind: FeedbackKind;
@@ -751,6 +771,8 @@ export interface Store {
   readonly jobs: JobRepo;
   /** Feedback events and taste proposals (E7). See repos/feedback.ts and core/src/taste.ts. */
   readonly feedback: FeedbackRepo;
+  /** The desktop action audit (E8.3). See repos/computer.ts and core/src/computer.ts. */
+  readonly computerActions: ComputerActionRepo;
 
   /**
    * How many rows -- in EITHER table -- still point at this blob.

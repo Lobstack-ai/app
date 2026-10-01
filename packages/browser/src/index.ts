@@ -28,3 +28,5 @@ export {
 } from './redaction.js';
 export { INTERACTIVE_SELECTOR, type DescribedElement } from './page-scripts.js';
 export { signin } from './signin.js';
+export { LiveChannel, liveSocketPath, type LiveFrame, type LiveInput } from './live.js';
+export { PAYMENT_FIELD_RE, looksLikeCardNumber } from './redaction.js';

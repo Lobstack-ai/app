@@ -53,6 +53,10 @@ export interface Workspace {
    * Off by default: it is a model call on every such message.
    */
   routeWithModel?: boolean;
+  /** Settings → Labs: bots may use this computer's apps (E8.2). Off by default. */
+  labsDesktop?: boolean;
+  /** The apps a bot may use when Labs is on, by name. Empty: none. */
+  desktopApps?: string[];
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }
@@ -688,6 +692,11 @@ export interface Step {
    * the engine shows no reasoning, and on steps from before it was kept.
    */
   reasoning?: string | null;
+  /**
+   * A picture of the bot's browser just after this step acted on it (E8.1):
+   * the content hash of a JPEG in the workspace's file store. Migration 36.
+   */
+  screenshotSha?: string | null;
 }
 
 export interface ToolCall {
@@ -756,6 +765,12 @@ export type ApprovalKind =
    * nobody watching cannot do them.
    */
   | 'memory'
+  /**
+   * Using the person's computer: the screen, the mouse, the keyboard, an app
+   * (E8.2, computer.ts). Always asks, even on "Never ask"; never unattended;
+   * "for this session" is one app for ten minutes.
+   */
+  | 'computer'
   | 'custom_tool'
   | 'other';
 

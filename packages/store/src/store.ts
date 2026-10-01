@@ -39,6 +39,7 @@ import { makeMemoryRepo, OWNER } from './repos/memory.js';
 import { makeHistoryRepo } from './repos/history.js';
 import { makeJobRepo } from './repos/jobs.js';
 import { makeFeedbackRepo } from './repos/feedback.js';
+import { makeComputerActionRepo } from './repos/computer.js';
 import type { BotRepo, MemoryRepo, OpenStoreOptions, Store, WorkspaceRepo } from './types.js';
 
 /** First instant of the current month, UTC. The billing period everything is measured against. */
@@ -135,6 +136,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const history = makeHistoryRepo(db);
   const jobs = makeJobRepo(db);
   const feedback = makeFeedbackRepo(db);
+  const computerActions = makeComputerActionRepo(db);
   keepMemoryInStep(bots, workspace, memory, workspaceId);
 
   const latestRunStatus = db.prepare(
@@ -238,6 +240,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     history,
     jobs,
     feedback,
+    computerActions,
     presence,
     spendSummary,
     tx<T>(fn: () => T): T {

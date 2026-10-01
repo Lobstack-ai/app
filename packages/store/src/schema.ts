@@ -1382,6 +1382,38 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 36,
+    name: 'computer_use',
+    /*
+     * Computer and browser use (E8). A picture of the browser after each step
+     * that acted on it; an audit row for every desktop action (what, on which
+     * app, the screen before and after, the approval that allowed it); and the
+     * workspace's Labs switch for desktop control, off.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE step ADD COLUMN screenshot_sha TEXT;
+        ALTER TABLE workspace ADD COLUMN labs_desktop INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE workspace ADD COLUMN desktop_apps_json TEXT NOT NULL DEFAULT '[]';
+        CREATE TABLE computer_action (
+          id TEXT PRIMARY KEY,
+          run_id TEXT,
+          bot_id TEXT,
+          tool TEXT NOT NULL,
+          app TEXT NOT NULL DEFAULT '',
+          detail_json TEXT NOT NULL DEFAULT '{}',
+          outcome TEXT NOT NULL,
+          error TEXT,
+          approval_id TEXT,
+          before_sha TEXT,
+          after_sha TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX computer_action_run_idx ON computer_action(run_id, created_at);
+      `);
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */

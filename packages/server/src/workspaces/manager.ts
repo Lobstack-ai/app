@@ -34,11 +34,14 @@
  * waiting on you" beside a workspace nobody is looking at.
  */
 
+import type { LiveBrowserHub } from '../liveBrowser.js';
 import type { Renderer } from '@harness/browser/render';
 import type { EventName, EventPayloads, WorkspaceSummary } from '@harness/core';
 import { openStore, type MemoryRepo, type Store } from '@harness/store';
 import { JobService } from '../jobs.js';
 import { TasteService } from '../taste.js';
+import { DesktopService } from '../desktop/service.js';
+import type { DesktopDriver } from '../desktop/driver.js';
 import { join } from 'node:path';
 import { EventBus } from '../bus.js';
 import { ConnectorManager } from '../connectors/manager.js';
@@ -70,6 +73,8 @@ export interface WorkspaceHandle {
   readonly jobs: JobService;
   /** Feedback and taste (taste.ts). */
   readonly taste: TasteService;
+  /** Desktop control, Labs (desktop/service.ts). */
+  readonly desktop: DesktopService;
 }
 
 export interface WorkspaceManagerOptions {
@@ -94,6 +99,10 @@ export interface WorkspaceManagerOptions {
   renderer?: Renderer | null;
   /** The person's own memory, one for the whole install. See Orchestrator. */
   userMemory?: MemoryRepo | null;
+  /** The live browser view, one for the whole daemon. See liveBrowser.ts. */
+  liveBrowser?: LiveBrowserHub | null;
+  /** This computer's desktop driver (E8.2), shared by every workspace. Null where there is none. */
+  desktopDriver?: DesktopDriver | null;
   /**
    * What else the switcher should say about a workspace: whether it is shared
    * with a Lobstack team (`sync/engine.ts`). Read at each `list()`, from memory.
@@ -465,6 +474,7 @@ export class WorkspaceManager {
       ...(this.opts.webSearch ? { webSearch: this.opts.webSearch } : {}),
       ...(this.opts.renderer ? { renderer: this.opts.renderer } : {}),
       ...(this.opts.userMemory ? { userMemory: this.opts.userMemory } : {}),
+      ...(this.opts.liveBrowser ? { liveBrowser: this.opts.liveBrowser } : {}),
       ...(this.opts.triggerTools
         ? { triggerTools: () => this.opts.triggerTools!({ id, store, bus }) }
         : {}),
@@ -476,6 +486,12 @@ export class WorkspaceManager {
     orchestrator.attachJobs(jobs);
     const taste = new TasteService(store, bus, { runtime: this.opts.runtime, userMemory: this.opts.userMemory ?? null });
     jobs.attachTaste(taste);
+    const desktop = new DesktopService(store, bus, {
+      driver: this.opts.desktopDriver ?? null,
+      attachmentDir: registry.dir(id),
+      interrupt: (runId) => orchestrator.interrupt(runId),
+    });
+    orchestrator.attachDesktop(desktop);
     const scheduler = new Scheduler(store, orchestrator, bus, {
       ...(this.opts.schedulerIntervalMs !== undefined
         ? { intervalMs: this.opts.schedulerIntervalMs }
@@ -504,6 +520,7 @@ export class WorkspaceManager {
       scheduler,
       jobs,
       taste,
+      desktop,
     };
     this.handles.set(id, handle);
 

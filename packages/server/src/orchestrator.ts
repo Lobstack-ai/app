@@ -1,3 +1,5 @@
+import type { LiveBrowserHub } from './liveBrowser.js';
+import type { DesktopService } from './desktop/service.js';
 import {
   DEFAULT_EFFORT,
   modelForEffort,
@@ -37,6 +39,10 @@ import {
   type TextAttachment,
   type Thread,
   MAX_ARTIFACTS_PER_RUN,
+  BROWSER_ACTING_TOOLS,
+  BROWSER_SERVER,
+  COMPUTER_SESSION_MS,
+  type DesktopAction,
 } from '@harness/core';
 import type { MemoryRepo, Store } from '@harness/store';
 import { recallForTurn, systemMemory } from './memory.js';
@@ -168,7 +174,7 @@ interface ActiveRun {
   done: Promise<void>;
   settle: (err?: Error) => void;
   /** Steps opened but not yet completed, keyed by the runtime's tool call id. */
-  openToolSteps: Map<string, { stepId: Id; toolCallId: Id; startedAt: number }>;
+  openToolSteps: Map<string, { stepId: Id; toolCallId: Id; startedAt: number; server?: string; tool?: string }>;
   /**
    * The question this run put to a person, if it put one.
    *
@@ -450,6 +456,11 @@ export class Orchestrator {
        */
       renderer?: Renderer | null;
       /**
+       * The live browser view (E8.1). Used here for one thing: a picture of a
+       * bot's browser after each step that acted on it, for the timeline.
+       */
+      liveBrowser?: LiveBrowserHub | null;
+      /**
        * Where a bot's `create_trigger` makes triggers, read when a session
        * starts. Absent or null: the trigger tools are not offered.
        */
@@ -679,6 +690,10 @@ export class Orchestrator {
     this.bus.emit('approval.resolved', { approval: decided });
 
     if (rule && live) live.sessionRules.add(rule);
+    /* Desktop: "for this session" is this app, for ten minutes (computer.ts). */
+    if (approval.kind === 'computer' && decision === 'approve_for_session') {
+      this.computerGrants.set(`${approval.botId}\u0000${approval.target}`, Date.now() + COMPUTER_SESSION_MS);
+    }
 
     if (!live) {
       // The session died between the ask and the answer -- the daemon
@@ -888,6 +903,22 @@ export class Orchestrator {
 
   attachJobs(jobs: JobHooks): void {
     this.jobs = jobs;
+  }
+
+  /** Desktop control for this workspace (E8.2). See desktop/service.ts. */
+  private desktop: DesktopService | null = null;
+
+  /** "For this session" on a desktop approval: bot and app → until when (ms). */
+  private readonly computerGrants = new Map<string, number>();
+
+  attachDesktop(desktop: DesktopService): void {
+    this.desktop = desktop;
+  }
+
+  /** The approval that let this run's latest desktop action go ahead, for the audit. */
+  private lastComputerApproval(runId: Id): Id | null {
+    const granted = this.store.approvals.listByRun(runId).filter((a) => a.kind === 'computer' && a.state === 'granted');
+    return granted.at(-1)?.id ?? null;
   }
 
   async closeSession(threadId: Id): Promise<void> {
@@ -1336,6 +1367,29 @@ export class Orchestrator {
   }
 
   /**
+   * A picture of a bot's browser just after a step acted on it (E8.1), kept
+   * on the step for the timeline. Best effort and never in the way: no live
+   * view, no running browser, or a slow one, and the step simply has none.
+   * Not sent to the model -- it already has the page's text, and a picture
+   * per click would cost more than the click.
+   */
+  private screenshotStep(botId: Id, stepId: Id): void {
+    const hub = this.opts.liveBrowser;
+    const dir = this.opts.attachmentDir;
+    if (!hub || !dir) return;
+    void hub
+      .shot(botId)
+      .then((jpeg) => {
+        if (!jpeg) return;
+        const accepted = acceptArtifact({ name: 'step.jpg', mediaType: 'image/jpeg', data: jpeg });
+        storeArtifact(dir, accepted);
+        const step = this.store.steps.setScreenshot(stepId, accepted.sha256);
+        this.bus.emit('step.updated', { step, toolCall: null });
+      })
+      .catch(() => undefined);
+  }
+
+  /**
    * An image in this thread, by the name it shows under: something a person
    * attached, or a file a bot posted. The newest wins when two share a name.
    *
@@ -1550,6 +1604,9 @@ export class Orchestrator {
       }
     }
 
+    /* The person's computer (E8.2): offered with Labs on and a person watching. Read the app in front now, for the first card. */
+    const desktopOffered = Boolean(this.desktop?.available()) && !active.unattended;
+    if (desktopOffered) void this.desktop?.prime(bot.id);
     const localTools = buildLocalTools({
       triggerHost: this.opts.triggerTools?.() ?? null,
       isUnattended: () => current().unattended,
@@ -1610,6 +1667,24 @@ export class Orchestrator {
        * to a child that overruns it, which is nothing.
        */
       awaitRuns: (runIds, timeoutMs) => this.awaitRuns(runIds, timeoutMs),
+      /*
+       * The person's computer (E8.2): only when Labs is on here, this
+       * computer has a driver, and somebody is watching. Never unattended --
+       * the approval policy refuses that as well, so either alone holds.
+       */
+      ...(desktopOffered
+        ? {
+            desktop: {
+              lastApp: () => this.desktop?.lastApp(bot.id) ?? '',
+              act: (action: DesktopAction) => {
+                const run = current();
+                if (!this.desktop) return Promise.resolve({ ok: false, text: 'Desktop control is not available.' });
+                if (run.unattended) return Promise.resolve({ ok: false, text: 'A run with nobody watching never uses the computer.' });
+                return this.desktop.act(action, { runId: run.runId, botId: bot.id, approvalId: this.lastComputerApproval(run.runId) });
+              },
+            },
+          }
+        : {}),
       // Withheld from an unattended run. The tool's whole premise is that it
       // speaks in front of a person who can read it and answer -- at 3am there
       // is nobody there, so every claim in its description is false and the only
@@ -1864,6 +1939,8 @@ export class Orchestrator {
           stepId: step.id,
           toolCallId: toolCall.id,
           startedAt: Date.now(),
+          server: event.server,
+          tool: event.tool,
         });
         this.bus.emit('step.created', { step, toolCall });
         return;
@@ -1927,6 +2004,7 @@ export class Orchestrator {
             : `${toolCall.server}/${toolCall.tool} — failed`,
         });
         this.bus.emit('step.updated', { step, toolCall });
+        if (open.server === BROWSER_SERVER && open.tool && BROWSER_ACTING_TOOLS.has(open.tool)) this.screenshotStep(active.botId, open.stepId);
         return;
       }
 
@@ -2025,6 +2103,7 @@ export class Orchestrator {
     const outcome = applyApprovalPolicy(bot.approvalPolicy, ask, remembered, {
       unattended: active.unattended,
       movesMoney: money,
+      computerGrant: ask.kind === 'computer' && (this.computerGrants.get(`${bot.id}\u0000${redact(ask.target)}`) ?? 0) > Date.now(),
     });
 
     /*
@@ -2346,6 +2425,7 @@ export class Orchestrator {
     if (!this.runs.has(active.runId)) return; // already settled
     this.closeThinking(active);
     this.runs.delete(active.runId);
+    this.desktop?.released(active.runId);
 
     // Release anything the run is still holding. Without this, a run that
     // fails while an approval is pending leaves the bot showing "needs you"

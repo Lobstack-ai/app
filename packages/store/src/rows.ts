@@ -188,6 +188,7 @@ const APPROVAL_KINDS = [
   'artifact',
   'trigger',
   'memory',
+  'computer',
   'custom_tool',
   'other',
 ] as const satisfies readonly ApprovalKind[];
@@ -213,6 +214,9 @@ export interface WorkspaceRow {
   history_retention_days?: number | null;
   /** Migration 34. */
   route_with_model?: number | null;
+  /** Migration 36. */
+  labs_desktop?: number | null;
+  desktop_apps_json?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -337,6 +341,8 @@ export interface StepRow {
   created_at: string;
   /** Migration 31. */
   reasoning?: string | null;
+  /** Migration 36. */
+  screenshot_sha?: string | null;
 }
 
 export interface ToolCallRow {
@@ -465,6 +471,8 @@ export function toWorkspace(r: WorkspaceRow): Workspace {
     historyRetentionDays:
       typeof r.history_retention_days === 'number' && r.history_retention_days > 0 ? r.history_retention_days : null,
     routeWithModel: r.route_with_model === 1,
+    labsDesktop: r.labs_desktop === 1,
+    desktopApps: readApps(r.desktop_apps_json ?? null),
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
   };
@@ -629,6 +637,16 @@ export function toMessage(r: MessageRow): Message {
   };
 }
 
+/** The Labs app allowlist: names, trimmed, no blanks, at most fifty. */
+function readApps(json: string | null): string[] {
+  try {
+    const v = JSON.parse(json ?? '[]') as unknown;
+    return Array.isArray(v) ? v.map(String).map((s) => s.trim()).filter(Boolean).slice(0, 50) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** A stored route, or null when there is none or it does not read. */
 function readRoute(json: string | null): RouteDecision | null {
   if (!json) return null;
@@ -760,6 +778,7 @@ export function toStep(r: StepRow): Step {
     latencyMs: num(r.latency_ms),
     createdAt: str(r.created_at),
     reasoning: nullableStr(r.reasoning ?? null),
+    screenshotSha: nullableStr(r.screenshot_sha ?? null),
   };
 }
 

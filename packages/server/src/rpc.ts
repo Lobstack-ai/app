@@ -110,6 +110,9 @@ import { historyHandlers } from './rpcHistory.js';
 import { jobHandlers } from './rpcJobs.js';
 import { artifactHandlers } from './rpcArtifacts.js';
 import { tasteHandlers } from './rpcTaste.js';
+import { browserHandlers } from './rpcBrowser.js';
+import type { LiveBrowserHub } from './liveBrowser.js';
+import type { DesktopService } from './desktop/service.js';
 import type { TasteService } from './taste.js';
 import type { JobService } from './jobs.js';
 import { systemMemory } from './memory.js';
@@ -166,6 +169,12 @@ export interface RpcDeps {
    */
   userMemory?: MemoryRepo | null;
   /** Delegation for the active workspace. Absent in tests that do not need it. */
+  /** Desktop control for the workspace on screen (E8.2). */
+  desktop?: DesktopService;
+  /** Whether this computer has a desktop driver at all (macOS, Windows). */
+  desktopSupported?: boolean;
+  /** The live browser view (E8.1). Absent on a daemon without it. */
+  liveBrowser?: LiveBrowserHub;
   /** Taste (E7): feedback and proposed preferences. Absent on a daemon without it. */
   taste?: TasteService;
   jobs?: JobService;
@@ -457,6 +466,8 @@ export const handlers: HandlerMap = {
   ...artifactHandlers,
   /* Taste: thumbs, proposals, kept preferences. See rpcTaste.ts. */
   ...tasteHandlers,
+  /* Watching and taking over a bot's browser. See rpcBrowser.ts. */
+  ...browserHandlers,
 
   'system.auth': (_p, deps) => deps.runtime.auth(),
 
@@ -2180,6 +2191,11 @@ export const handlers: HandlerMap = {
     }
     if (patch.billTo !== undefined) patch.billTo = billToOrRefuse(patch.billTo);
     if (patch.routeWithModel !== undefined) patch.routeWithModel = patch.routeWithModel === true;
+    if (patch.labsDesktop !== undefined) patch.labsDesktop = patch.labsDesktop === true;
+    if (patch.desktopApps !== undefined) {
+      if (!Array.isArray(patch.desktopApps)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'The app list must be a list of names.');
+      patch.desktopApps = [...new Set(patch.desktopApps.map((a) => String(a).replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80)).filter(Boolean))].slice(0, 50);
+    }
     if (patch.historyRetentionDays !== undefined && !HISTORY_RETENTION_CHOICES.includes(patch.historyRetentionDays)) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Keep conversations forever, or for a year, 90 days or 30 days.');
     }

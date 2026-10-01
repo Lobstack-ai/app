@@ -1,3 +1,6 @@
+import { canvasState } from '../lib/canvasState.js';
+import { loadAttachmentUrl } from '../lib/attachmentUrl.js';
+import { openInCanvas } from './Canvas.js';
 import { useEffect, useState } from 'react';
 import { combineSavings, describeSaving, formatUsd } from '@harness/core';
 import type { Run, RunStatus, Step, ToolCall } from '@harness/core';
@@ -226,6 +229,8 @@ function StepRow({
 
       {remembered ? <RememberedNote id={remembered.id} text={remembered.remembered} /> : null}
 
+      {step.screenshotSha ? <StepShot sha={step.screenshotSha} index={index} summary={step.summary} /> : null}
+
       {saving ? (
         <p
           className={`step__saving step__saving--${
@@ -318,6 +323,12 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
             {parts.length > 1 ? ` · ${parts.slice(1).join(' · ')}` : null}
           </span>
         </button>
+        {live && steps.some((s) => s.summary.startsWith('browser/browser_')) ? (
+          /* The bot is browsing: watch it, and take the page over if need be (E8.1). */
+          <button type="button" className="run__stop" onClick={() => canvasState.openBrowser(run.botId)}>
+            Watch the Browser
+          </button>
+        ) : null}
         {live ? (
           <button
             type="button"
@@ -416,5 +427,41 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
         </div>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * The browser just after this step acted on it (E8.1): a small picture in the
+ * timeline, opening full size in the canvas. Fetched only when the trace is
+ * open, which is the only time this renders.
+ */
+function StepShot({ sha, index, summary }: { sha: string; index: number; summary: string }): JSX.Element {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    let made: string | null = null;
+    void loadAttachmentUrl(sha, 'image/jpeg').then(
+      (u) => {
+        if (!live) return URL.revokeObjectURL(u);
+        made = u;
+        setUrl(u);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [sha]);
+  const name = `step-${index}-browser.jpg`;
+  return (
+    <button
+      type="button"
+      className="step__shot"
+      aria-label={`The browser after step ${index}`}
+      onClick={() => openInCanvas({ sha256: sha, name, mediaType: 'image/jpeg', bytes: 0, title: `After step ${index}: ${summary}` })}
+    >
+      {url ? <img src={url} alt="" /> : <span className="step__shot-wait" />}
+    </button>
   );
 }

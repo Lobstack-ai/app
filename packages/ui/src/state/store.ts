@@ -42,7 +42,7 @@ import { IDLE, afterResult, afterStarted, type SignInPhase } from '../lib/lobsta
 /* ------------------------------------------------------------------ */
 
 /** The parts of Settings, in the order its sub-navigation lists them. */
-export type SettingsTab = 'general' | 'engine' | 'memory' | 'runs' | 'phone' | 'sharing' | 'about';
+export type SettingsTab = 'general' | 'engine' | 'memory' | 'runs' | 'phone' | 'sharing' | 'labs' | 'about';
 
 /** The two halves of Skills: what is installed, and what can be. */
 export type SkillsTab = 'installed' | 'library';

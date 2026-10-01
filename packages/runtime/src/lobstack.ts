@@ -92,6 +92,7 @@ import {
   type RuntimeEventHandler,
   type RuntimeSession,
   type StartSessionSpec,
+  splitToolImages,
 } from '@harness/core';
 
 /* ------------------------------------------------------------------ */
@@ -744,8 +745,10 @@ class LobstackSession implements RuntimeSession {
     }
 
     try {
-      const out = await local.handler(parsed, shown);
+      const { result: out, images } = splitToolImages(await local.handler(parsed, shown));
       this.pushToolResult(call, localToolOutput(local.name, out));
+      /* A local tool's pictures (the desktop's screen): in front of the model, never in the database. */
+      if (images.length) this.roundImages.push({ label: local.name, images });
       this.emit({ type: 'tool_end', toolCallId: call.id, ok: true, result: out });
     } catch (err) {
       const msg = describeError(err);

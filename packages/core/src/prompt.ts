@@ -637,6 +637,8 @@ export function applyApprovalPolicy(
      * never by the model, and never from the tool's name.
      */
     movesMoney?: boolean;
+    /** A person approved this bot on this app "for this session" less than ten minutes ago (E8.2). */
+    computerGrant?: boolean;
   },
 ): PolicyOutcome {
   /*
@@ -659,6 +661,24 @@ export function applyApprovalPolicy(
         reason: 'A run with nobody watching cannot set up or change triggers. Ask again when a person is there to approve it.',
       };
     }
+    return { action: 'ask' };
+  }
+
+  /*
+   * THE PERSON'S COMPUTER (E8.2). Every action asks, on every policy, above
+   * the read-only line (a screenshot shows whatever is on the screen). An
+   * "always allow" granted earlier is not read: the only standing grant is
+   * the daemon's ten-minute one for one app (`computerGrant`). And nobody
+   * watching means no computer at all.
+   */
+  if (ask.kind === 'computer') {
+    if (opts.unattended) {
+      return {
+        action: 'auto_deny',
+        reason: 'A run with nobody watching never uses the computer. Ask again when a person is there.',
+      };
+    }
+    if (opts.computerGrant) return { action: 'auto_approve', reason: 'Approved for this app for ten minutes.' };
     return { action: 'ask' };
   }
 

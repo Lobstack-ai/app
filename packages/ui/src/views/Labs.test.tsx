@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Actions, RuntimeProvider } from '../state/app.js';
+import { Store } from '../state/store.js';
+import { FixtureTransport } from '../client/fixtures.js';
+import { LabsTab } from './Labs.js';
+import { ComputerBar } from '../components/ComputerBar.js';
+import { LiveBrowser } from '../components/LiveBrowser.js';
+
+async function wrap(el: JSX.Element): Promise<string> {
+  const store = new Store();
+  const transport = new FixtureTransport();
+  const actions = new Actions(store, transport);
+  await actions.boot();
+  return renderToStaticMarkup(<RuntimeProvider runtime={{ store, actions, transport }}>{el}</RuntimeProvider>);
+}
+
+describe('Labs and computer use in the app', () => {
+  it('Labs says what the daemon enforces, and the switch starts off', async () => {
+    const html = await wrap(<LabsTab />);
+    expect(html).toContain('Desktop control (Labs)');
+    expect(html).not.toMatch(/type="checkbox"[^>]*checked/);
+    expect(html).toContain('only the apps you list below');
+    expect(html).toContain('Stop Computer Use Now');
+  });
+
+  it('no bar while no bot has the computer', async () => {
+    expect(await wrap(<ComputerBar />)).toBe('');
+  });
+
+  it('the live browser waits for its first picture, with no Take Over before there is a page', async () => {
+    const html = await wrap(<LiveBrowser botId="bot_ledger" width={500} sheet={false} />);
+    expect(html).toContain('Ledger’s browser');
+    expect(html).toContain('Waiting for the first picture');
+    expect(html).not.toContain('Take Over');
+  });
+
+  it('the fixture daemon reports desktop control and its record', async () => {
+    const t = new FixtureTransport();
+    expect(await t.request('computer.status', {})).toMatchObject({ supported: true, halted: false });
+    expect((await t.request('computer.audit', {})).map((a) => a.outcome)).toContain('refused');
+  });
+});

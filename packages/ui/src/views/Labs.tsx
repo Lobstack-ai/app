@@ -1,0 +1,152 @@
+import { useEffect, useState } from 'react';
+import type { ComputerAction, MethodResults } from '@harness/core';
+import { useActions, useAppState } from '../state/app.js';
+import { botById } from '../state/store.js';
+import { formatRelative } from '../lib/format.js';
+import { Cross, Plus } from '../components/Icon.js';
+import './labs.css';
+
+/*
+ * Settings → Labs (E8.2): desktop control, off until turned on.
+ *
+ * What it says is what the daemon enforces: only the apps listed here; every
+ * action asks; "for this session" is one app for ten minutes; never with
+ * nobody watching; never a password or a payment; Ctrl+Alt+Esc stops it all.
+ * The audit below is the daemon's own record, not this window's memory.
+ */
+
+export function LabsTab(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const ws = state.workspace;
+  const on = ws?.labsDesktop === true;
+  const apps = ws?.desktopApps ?? [];
+  const [status, setStatus] = useState<MethodResults['computer.status'] | null>(null);
+  const [adding, setAdding] = useState('');
+  const [audit, setAudit] = useState<ComputerAction[] | null>(null);
+
+  useEffect(() => {
+    void actions.ask('computer.status', {}).then((s) => s && setStatus(s));
+    const off = actions.listen('computer.state', () => void actions.ask('computer.status', {}).then((s) => s && setStatus(s)));
+    return off;
+  }, [actions]);
+
+  const setApps = (next: string[]): void => void actions.updateWorkspace({ desktopApps: next });
+  const add = (): void => {
+    const name = adding.trim();
+    if (!name || apps.some((a) => a.toLowerCase() === name.toLowerCase())) return;
+    setApps([...apps, name]);
+    setAdding('');
+  };
+
+  const platform = status?.platform === 'darwin' ? 'macOS' : status?.platform === 'win32' ? 'Windows' : (status?.platform ?? '');
+
+  return (
+    <>
+      <section className="sect">
+        <h3 className="sect__title">Let bots use apps on this computer</h3>
+        <p className="hint">
+          A bot can look at the screen, click, type and open apps — only the apps you list below, only while you are here
+          to approve each action, and never a password or payment details, which it asks you to type. Every action is
+          written down with a picture of the screen before and after.
+        </p>
+        {status && !status.supported ? (
+          <p className="labs__note">
+            Desktop control is built for macOS and Windows. This computer runs {platform || 'something else'}, so it is not
+            available here.
+          </p>
+        ) : null}
+        <label className="check check--wide">
+          <input
+            type="checkbox"
+            checked={on}
+            disabled={status ? !status.supported : true}
+            onChange={(e) => void actions.updateWorkspace({ labsDesktop: e.target.checked })}
+          />
+          <span className="check__label">Desktop control (Labs)</span>
+        </label>
+        {status?.platform === 'darwin' ? (
+          <p className="hint">
+            macOS asks you, in its own dialogs, to allow Lobstack under Privacy &amp; Security → Accessibility (to click and
+            type) and Screen Recording (to see the screen). Without Screen Recording a bot sees only the desktop picture.
+          </p>
+        ) : null}
+        {status?.halted ? (
+          <div className="labs__halted" role="status">
+            <span>Stopped with the kill switch. Nothing on the computer will be touched until you resume.</span>
+            <button type="button" className="btn btn--sm" onClick={() => void actions.ask('computer.resume', {})}>
+              Resume
+            </button>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="sect">
+        <h3 className="sect__title">Apps a bot may use</h3>
+        {apps.length === 0 ? <p className="hint">None yet. With no apps listed, a bot can look at the screen and nothing else.</p> : null}
+        <ul className="labs__apps">
+          {apps.map((a) => (
+            <li key={a} className="labs__app">
+              <span>{a}</span>
+              <button type="button" className="labs__remove" aria-label={`Remove ${a}`} onClick={() => setApps(apps.filter((x) => x !== a))}>
+                <Cross size={11} />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="labs__add">
+          <input
+            className="field"
+            placeholder={status?.platform === 'win32' ? 'An app, e.g. notepad or EXCEL' : 'An app, e.g. Notes or Numbers'}
+            aria-label="App name"
+            value={adding}
+            onChange={(e) => setAdding(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') add();
+            }}
+          />
+          <button type="button" className="btn btn--sm" disabled={!adding.trim()} onClick={add}>
+            <Plus size={11} /> Add
+          </button>
+        </div>
+        <p className="hint">The name the app shows in its menu bar or Task Manager. Matching ignores case.</p>
+      </section>
+
+      <section className="sect">
+        <h3 className="sect__title">Stopping it</h3>
+        <p className="hint">
+          Press <kbd className="kbd">Ctrl</kbd> <kbd className="kbd">Alt</kbd> <kbd className="kbd">Esc</kbd> at any time, in any
+          app, to stop every bot using the computer. A bar across the top of this window shows while one is.
+        </p>
+        <button type="button" className="btn btn--sm" onClick={() => void actions.ask('computer.stop', {})}>
+          Stop Computer Use Now
+        </button>
+      </section>
+
+      <section className="sect">
+        <h3 className="sect__title">What bots did</h3>
+        {audit === null ? (
+          <button type="button" className="btn btn--sm" onClick={() => void actions.ask('computer.audit', { limit: 100 }).then((a) => setAudit(a ?? []))}>
+            Show the Record
+          </button>
+        ) : audit.length === 0 ? (
+          <p className="hint">Nothing yet.</p>
+        ) : (
+          <ul className="labs__audit">
+            {audit.map((a) => (
+              <li key={a.id} className={`labs__row is-${a.outcome}`}>
+                <span className="labs__what">
+                  {botById(state, a.botId)?.name ?? 'A bot'} · {a.tool.replace('_', ' ')}
+                  {a.app ? ` in ${a.app}` : ''}
+                </span>
+                <span className="labs__outcome">{a.outcome === 'done' ? 'Done' : a.outcome === 'refused' ? 'Refused' : 'Failed'}</span>
+                <span className="labs__when">{formatRelative(a.createdAt)}</span>
+                {a.error ? <span className="labs__why">{a.error}</span> : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}

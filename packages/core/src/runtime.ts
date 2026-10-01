@@ -466,3 +466,28 @@ export interface AgentRuntime {
    */
   resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession>;
 }
+
+/**
+ * A local tool's result may carry pictures for the model to look at (the
+ * desktop's screenshot, E8.2) under this key: `{ ..., [TOOL_IMAGES]: [...] }`.
+ * The engines that take images move them out of the text result and in front
+ * of the model, the same way an MCP tool's images go; the rest of the result
+ * is the tool's text as usual. They never reach the database: `tool_end`
+ * carries the result without them.
+ */
+export const TOOL_IMAGES = '__images';
+
+export interface ToolImage {
+  mediaType: string;
+  base64: string;
+}
+
+/** Separate a local tool's result from the pictures it carries. */
+export function splitToolImages(out: unknown): { result: unknown; images: ToolImage[] } {
+  if (!out || typeof out !== 'object' || !(TOOL_IMAGES in out)) return { result: out, images: [] };
+  const { [TOOL_IMAGES]: raw, ...rest } = out as Record<string, unknown>;
+  const images = (Array.isArray(raw) ? raw : []).filter(
+    (i): i is ToolImage => Boolean(i) && typeof (i as ToolImage).mediaType === 'string' && typeof (i as ToolImage).base64 === 'string',
+  );
+  return { result: rest, images };
+}

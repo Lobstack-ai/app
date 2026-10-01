@@ -56,6 +56,7 @@ const KIND_ASK: Record<ApprovalKind, string> = {
   artifact: 'Wants to put a file in this conversation',
   trigger: 'Wants to set up something that runs later, without you',
   memory: 'Wants to change what it remembers',
+  computer: 'Wants to use your computer',
   custom_tool: 'Wants to use a tool',
   other: 'Wants your go-ahead',
 };

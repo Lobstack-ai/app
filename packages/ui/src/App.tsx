@@ -5,6 +5,7 @@ import { Rail } from './components/Rail.js';
 import { ThreadView } from './components/Thread.js';
 import { Drawer } from './components/Drawer.js';
 import { CanvasHost } from './components/Canvas.js';
+import { ComputerBar } from './components/ComputerBar.js';
 import { Toasts } from './components/Toasts.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { MissedRoutines } from './components/MissedRoutines.js';
@@ -431,6 +432,7 @@ export function App(): JSX.Element {
   return (
     <div className="shell">
     <TitleBar />
+    <ComputerBar />
     <div className={`app${navOpen ? ' is-nav-open' : ''}`}>
       <MobileBar onMenu={() => setNavOpen(true)} />
       <div

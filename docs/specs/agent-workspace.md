@@ -280,6 +280,17 @@ Milestone dates follow the sprints (Brandon, 2026-10-01): 0.11 on Nov 5, 0.12 on
 | E8.2 | Desktop control in the Tauri shell: capture, mouse, keyboard, app allowlist, per-action approval, kill hotkey | Windows and macOS builds; the allowlist is enforced (test); the kill hotkey stops within 200 ms; routines cannot call it (test). |
 | E8.3 | Safety: OS permissions, action audit with screenshots, sensitive-field blocking, a 20-task eval | The audit row exists for every action; password and card fields are refused (test); the eval scores 15 of 20 or better, with results in the PR. |
 
+**As built (on branch `claude/agent-workspace`). What is verified, and what is not.**
+- **Live browser** (`browser/live.ts`, `server/liveBrowser.ts`, `ui/LiveBrowser.tsx`). Each bot's browser server listens on a local socket (a Unix socket chmod 600, or a named pipe), opened only with a token the daemon hands it in its environment. The daemon relays CDP screencast frames to the window while it is watched (at most 8 a second), and carries Take Over, Hand Back and the person's clicks, keys and scrolling back. While the person has it, every acting browser tool is refused with a sentence telling the bot to wait. "Watch the Browser" appears on a running run that has used the browser. *Verified* against Chromium here: 5+ distinct frames a second on a moving page, a person's click and typing landing, the bot refused meanwhile, a bad token dropped. Unattended runs are still refused acting calls (the existing `applyApprovalPolicy` tests).
+- **A picture per acting step**: after each `browser_click`, `browser_type`, `browser_select`, back, reload or tab change on the built-in browser, the daemon asks the live socket for a JPEG and keeps it on the step (migration 36 `step.screenshot_sha`); the trace shows it, opening in the canvas. Not sent to the model, and not posted in the thread. Not yet for a browser *connector* (only the built-in one).
+- **Desktop control** (`core/computer.ts`, `server/desktop/`), behind Settings → Labs (migration 36 `workspace.labs_desktop`, `desktop_apps_json`), off by default. Tools `computer_screenshot`, `_click`, `_type`, `_key`, `_scroll`, `_open_app`, offered only with Labs on, a driver on this computer, and a person watching. Approval kind `computer`: asks on every policy including "Never ask", above the read-only line; "for this session" is one app for ten minutes; refused unattended. The daemon re-checks at each action, in order: the kill switch, Labs, the app in front against the allowlist, card numbers anywhere in the text, and typing into a window titled like a sign-in or a payment. Screenshots reach image-capable engines (BYOK, Gateway) as pictures through a new local-tool image path (`TOOL_IMAGES`); the database never sees them.
+  - *Drivers*: macOS through `screencapture`, `sips`, AppleScript and CoreGraphics via JXA; Windows through PowerShell, user32 and SendKeys. No native code, nothing to install; values go in as arguments or escaped literals (tested). **Not run on a Mac or a Windows PC** -- the build box is Linux, where there is no driver. OS permissions are asked by the OS; nothing works around them.
+  - *Kill switch*: `computer.stop` interrupts every run that has used the computer and refuses all further actions until the person resumes in Labs (under 200 ms in the test, with a fake desktop). Ctrl+Alt+Esc works inside the window, and globally through `tauri-plugin-global-shortcut` in the shell, which tells the window. The shell change compiles (`cargo check`, Linux); the global shortcut is **not tested on macOS or Windows**.
+  - *Frame*: a bar across the top of the app window while a bot has the computer ("Ada is using Notes · Stop"). **Not built**: an outline around the whole screen, which needs a native, click-through window on each OS.
+- **Audit** (migration 36 `computer_action`): every desktop action, done, refused or failed, with the app, the arguments (typed text only as a count), the approval id and the screen before and after; Settings → Labs → What bots did reads it. Tested per outcome.
+- **Sensitive fields**: the browser refuses typing into password fields (as before) and now payment fields (card, expiry, security code, IBAN, routing, account number) and any card number in the text; the desktop refuses the same. Tested.
+- **The 20-task eval** (`docs/evals/computer-use.md`): written, **not run** -- it needs the desktop app on macOS and Windows and an image-capable model. The 15/20 bar is still open.
+
 ---
 
 ## Schema changes, in order (lob-bot store, from migration 29)
@@ -289,9 +300,9 @@ Milestone dates follow the sprints (Brandon, 2026-10-01): 0.11 on Nov 5, 0.12 on
 3. `message_fts` and `thread_fts`, with backfill; `thread.title_source` (E2.1, E2.2)
 4. `step.reasoning`, `bot.thinking_default` (E3)
 5. `job`, step kind `plan` (E4)
-6. `artifact_version`, artifact kind `app` (E5)
-7. `feedback_event` (E7)
-8. `computer_action` (E8)
+6. `artifact_version`, artifact kind `app` (E5) -- built as migration 33: `series_id`, `version`, `author` columns on `artifact`
+7. `feedback_event` (E7) -- built as migration 35, with `taste_proposal`; migration 34 is the router's `message.route_json` and `workspace.route_with_model`
+8. `computer_action` (E8) -- built as migration 36, with `step.screenshot_sha` and the Labs columns on `workspace`
 
 Every migration is tested on a copy of a real 0.10 workspace before release, and none of them is lossy.
 

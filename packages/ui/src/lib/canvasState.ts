@@ -25,6 +25,8 @@ const DEFAULT_SHARE = 0.4;
 
 export interface CanvasSnapshot {
   target: ViewerTarget | null;
+  /** A bot's live browser in the canvas slot instead of a file (E8.1). */
+  browser: string | null;
   /** Opened by the person (focus goes to it), not by a bot posting (it does not). */
   focus: boolean;
   /** The pane's width in pixels, already fitted to the window. */
@@ -61,7 +63,7 @@ export class CanvasState {
   #subs = new Set<() => void>();
 
   constructor(width = innerWidth()) {
-    this.#snap = { target: null, focus: false, width: readWidth(width), band: bandFor(width) };
+    this.#snap = { target: null, browser: null, focus: false, width: readWidth(width), band: bandFor(width) };
   }
 
   getSnapshot = (): CanvasSnapshot => this.#snap;
@@ -77,11 +79,16 @@ export class CanvasState {
   }
 
   open(target: ViewerTarget, focus = false): void {
-    this.#set({ target, focus: focus || (this.#snap.target !== null && this.#snap.focus) });
+    this.#set({ target, browser: null, focus: focus || (this.#snap.target !== null && this.#snap.focus) });
+  }
+
+  /** Watch a bot's browser in the canvas slot. */
+  openBrowser(botId: string): void {
+    this.#set({ browser: botId, target: null, focus: true });
   }
 
   close(): void {
-    if (this.#snap.target) this.#set({ target: null });
+    if (this.#snap.target || this.#snap.browser) this.#set({ target: null, browser: null });
   }
 
   /** The person dragged the edge. Kept for this device. */

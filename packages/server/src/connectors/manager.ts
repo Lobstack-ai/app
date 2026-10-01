@@ -1,3 +1,4 @@
+import { liveToken } from '../liveBrowser.js';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -153,6 +154,8 @@ function browserEnv(): Record<string, string> {
     // would have stranded every logged-in browser profile in a directory
     // nothing points at any more.
     HARNESS_DATA_DIR_NAME: loadProduct().dataDirName,
+    // The live view's side door (browser/live.ts), opened only to this daemon.
+    HARNESS_LIVE_TOKEN: liveToken(),
   };
 }
 

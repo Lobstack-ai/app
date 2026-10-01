@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MemoryList } from './MemoryList.js';
 import { TastePanel } from '../components/TastePanel.js';
+import { LabsTab } from './Labs.js';
 import {
   HISTORY_RETENTION_CHOICES,
   MAX_MEMORY_BUDGET_CHARS,
@@ -668,6 +669,7 @@ const TABS: Array<{ id: SettingsTab; label: string; blurb: string }> = [
   { id: 'runs', label: 'Where it runs', blurb: 'This computer or a server, and where the data lives.' },
   { id: 'phone', label: 'Phone approvals', blurb: 'Answer your bots from your phone when you’re away from here.' },
   { id: 'sharing', label: 'Sharing', blurb: 'The same bots on another computer, or for a teammate.' },
+  { id: 'labs', label: 'Labs', blurb: 'Early features, off until you turn them on.' },
   { id: 'about', label: 'About & updates', blurb: 'Which version this is, and getting the next one.' },
 ];
 
@@ -724,6 +726,7 @@ export function Settings(): JSX.Element {
             ) : null}
             {tab === 'phone' ? <PhoneTab /> : null}
             {tab === 'sharing' ? <SharingTab /> : null}
+            {tab === 'labs' ? <LabsTab /> : null}
             {tab === 'about' ? <AboutTab /> : null}
           </div>
         </div>

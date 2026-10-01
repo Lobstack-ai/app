@@ -19,6 +19,7 @@ import { parseArgs } from './config.js';
 import { DomainPolicy } from './policy.js';
 import { BrowserSession } from './session.js';
 import { registerTools } from './tools.js';
+import { LiveChannel, liveSocketPath } from './live.js';
 import { openSignInWindow } from './signin.js';
 
 export async function main(argv = process.argv.slice(2)): Promise<void> {
@@ -49,6 +50,16 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     maxTextChars: config.maxTextChars,
     executablePath: config.executablePath,
   });
+
+  /*
+   * The app's window onto this browser (live.ts): only when the daemon
+   * started us with a token, so a browser run by hand has no side door.
+   */
+  const liveToken = process.env['HARNESS_LIVE_TOKEN'];
+  if (liveToken) {
+    const live = new LiveChannel(session, liveSocketPath(config.userDataDir), liveToken);
+    await live.start().catch((err: unknown) => console.error(`[harness-browser] live view unavailable: ${err instanceof Error ? err.message : String(err)}`));
+  }
 
   const server = new McpServer({ name: 'harness-browser', version: '0.10.1' });
   registerTools(server, session, {

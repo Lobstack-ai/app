@@ -1,0 +1,252 @@
+/**
+ * Driving the person's desktop (E8.2): the screen, the mouse, the keyboard,
+ * opening an app. One small interface, and one implementation per operating
+ * system using what that system already has -- `screencapture`, AppleScript
+ * and CoreGraphics through JXA on macOS; PowerShell, user32 and SendKeys on
+ * Windows -- so there is nothing native to build or install.
+ *
+ * PERMISSIONS ARE THE OPERATING SYSTEM'S. macOS asks the person, through its
+ * own dialogs, for Accessibility (to click and type) and Screen Recording (to
+ * see the screen); nothing here works around either. Without Screen
+ * Recording, macOS hands back a picture of the desktop with no windows on
+ * it, which is what the bot will then see.
+ *
+ * Every value that reaches a script goes in as data -- an argument, or a
+ * string escaped for that script's own quoting -- never spliced in raw.
+ *
+ * Linux is out of scope for now (the spec says so); there is no driver.
+ */
+
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+export interface Screen {
+  jpeg: Buffer;
+  /** In the same units `click` takes. */
+  width: number;
+  height: number;
+}
+
+export interface DesktopDriver {
+  readonly platform: 'darwin' | 'win32';
+  /** The app in front and its window's title. */
+  front(): Promise<{ app: string; title: string }>;
+  screenshot(): Promise<Screen>;
+  click(x: number, y: number, button: 'left' | 'right', double: boolean): Promise<void>;
+  type(text: string): Promise<void>;
+  /** "enter", "tab", "cmd+t", "ctrl+shift+s". */
+  key(keys: string): Promise<void>;
+  scroll(dy: number): Promise<void>;
+  openApp(app: string): Promise<void>;
+}
+
+export type Exec = (file: string, args: string[], timeoutMs?: number) => Promise<string>;
+
+export const exec: Exec = (file, args, timeoutMs = 15_000) =>
+  new Promise((resolve, reject) => {
+    execFile(file, args, { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+      if (err) reject(new Error(String(stderr || err.message).trim().split('\n')[0] || 'The command failed.'));
+      else resolve(String(stdout));
+    });
+  });
+
+/** The keys a bot may press, by name. */
+const NAMED_KEYS = ['enter', 'return', 'tab', 'space', 'backspace', 'delete', 'escape', 'esc', 'up', 'down', 'left', 'right', 'home', 'end', 'pageup', 'pagedown'] as const;
+const MODIFIERS = ['cmd', 'command', 'ctrl', 'control', 'shift', 'alt', 'option'] as const;
+
+/** "cmd+shift+t" → modifiers and one key. Throws on anything else. */
+export function parseKeys(keys: string): { mods: string[]; key: string } {
+  const parts = keys.toLowerCase().split('+').map((p) => p.trim()).filter(Boolean);
+  const key = parts.pop() ?? '';
+  const mods = parts.map((m) => (m === 'command' ? 'cmd' : m === 'control' ? 'ctrl' : m === 'option' ? 'alt' : m));
+  if (mods.some((m) => !(MODIFIERS as readonly string[]).includes(m))) throw new Error(`Unknown modifier in "${keys}". Use cmd, ctrl, shift or alt.`);
+  if (!(NAMED_KEYS as readonly string[]).includes(key) && !/^[a-z0-9]$/.test(key) && !/^f([1-9]|1[0-2])$/.test(key)) {
+    throw new Error(`Unknown key "${key}". Use a letter, a digit, F1-F12, or one of: ${NAMED_KEYS.join(', ')}.`);
+  }
+  return { mods: [...new Set(mods)], key };
+}
+
+/* ------------------------------------------------------------------ */
+/* macOS                                                               */
+/* ------------------------------------------------------------------ */
+
+/** A string as an AppleScript literal. */
+export const appleString = (s: string): string => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+
+const MAC_KEY_CODES: Record<string, number> = {
+  enter: 36, return: 36, tab: 48, space: 49, backspace: 51, delete: 117, escape: 53, esc: 53,
+  left: 123, right: 124, down: 125, up: 126, home: 115, end: 119, pageup: 116, pagedown: 121,
+  f1: 122, f2: 120, f3: 99, f4: 118, f5: 96, f6: 97, f7: 98, f8: 100, f9: 101, f10: 109, f11: 103, f12: 111,
+};
+const MAC_MODS: Record<string, string> = { cmd: 'command down', ctrl: 'control down', shift: 'shift down', alt: 'option down' };
+
+export function macKeyScript(keys: string): string {
+  const { mods, key } = parseKeys(keys);
+  const using = mods.length ? ` using {${mods.map((m) => MAC_MODS[m]).join(', ')}}` : '';
+  const code = MAC_KEY_CODES[key];
+  return code !== undefined
+    ? `tell application "System Events" to key code ${code}${using}`
+    : `tell application "System Events" to keystroke ${appleString(key)}${using}`;
+}
+
+/** Text typed line by line, with Return between. */
+export function macTypeScript(text: string): string {
+  const lines = text.split('\n');
+  const steps = lines.flatMap((l, i) => [...(l ? [`keystroke ${appleString(l)}`] : []), ...(i < lines.length - 1 ? ['key code 36'] : [])]);
+  return `tell application "System Events"\n${steps.join('\n')}\nend tell`;
+}
+
+export function macClickJxa(x: number, y: number, button: 'left' | 'right', double: boolean): string {
+  const [down, up, btn] = button === 'right' ? ['kCGEventRightMouseDown', 'kCGEventRightMouseUp', 'kCGMouseButtonRight'] : ['kCGEventLeftMouseDown', 'kCGEventLeftMouseUp', 'kCGMouseButtonLeft'];
+  return [
+    "ObjC.import('CoreGraphics');",
+    `const p = $.CGPointMake(${Number(x)}, ${Number(y)});`,
+    `function post(t, n) { const e = $.CGEventCreateMouseEvent(null, t, p, $.${btn}); if (n) $.CGEventSetIntegerValueField(e, $.kCGMouseEventClickState, n); $.CGEventPost($.kCGHIDEventTap, e); }`,
+    'post($.kCGEventMouseMoved, 0);',
+    `post($.${down}, 1); post($.${up}, 1);`,
+    double ? `post($.${down}, 2); post($.${up}, 2);` : '',
+  ].join('\n');
+}
+
+export function macDriver(run: Exec = exec): DesktopDriver {
+  return {
+    platform: 'darwin',
+    async front() {
+      const out = await run('osascript', [
+        '-e', 'tell application "System Events"',
+        '-e', 'set p to first application process whose frontmost is true',
+        '-e', 'set n to name of p',
+        '-e', 'set t to ""',
+        '-e', 'try',
+        '-e', 'set t to name of front window of p',
+        '-e', 'end try',
+        '-e', 'return n & linefeed & t',
+        '-e', 'end tell',
+      ]);
+      const [app = '', title = ''] = out.replace(/\r/g, '').split('\n');
+      return { app: app.trim(), title: title.trim() };
+    },
+    async screenshot() {
+      const dir = mkdtempSync(join(tmpdir(), 'lob-screen-'));
+      try {
+        const file = join(dir, 's.jpg');
+        await run('screencapture', ['-x', '-t', 'jpg', file]);
+        /* Clicks are in points, the capture is in pixels: bring it down to points. */
+        const size = (await run('osascript', ['-l', 'JavaScript', '-e', "ObjC.import('AppKit'); const f = $.NSScreen.mainScreen.frame; `${f.size.width}x${f.size.height}`"])).trim();
+        const [w, h] = size.split('x').map(Number);
+        if (w && h) await run('sips', ['--resampleWidth', String(Math.round(w)), file]);
+        return { jpeg: readFileSync(file), width: Math.round(w || 0), height: Math.round(h || 0) };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    async click(x, y, button, double) {
+      await run('osascript', ['-l', 'JavaScript', '-e', macClickJxa(x, y, button, double)]);
+    },
+    async type(text) {
+      await run('osascript', ['-e', macTypeScript(text)]);
+    },
+    async key(keys) {
+      await run('osascript', ['-e', macKeyScript(keys)]);
+    },
+    async scroll(dy) {
+      const lines = Math.max(-50, Math.min(50, Math.round(-dy / 40)));
+      await run('osascript', ['-l', 'JavaScript', '-e', `ObjC.import('CoreGraphics'); const e = $.CGEventCreateScrollWheelEvent(null, $.kCGScrollEventUnitLine, 1, ${lines}); $.CGEventPost($.kCGHIDEventTap, e);`]);
+    },
+    async openApp(app) {
+      await run('open', ['-a', app]);
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Windows                                                             */
+/* ------------------------------------------------------------------ */
+
+/** A string as a PowerShell single-quoted literal. */
+export const psString = (s: string): string => `'${s.replace(/'/g, "''")}'`;
+
+/** SendKeys treats + ^ % ~ ( ) { } [ ] as commands; each becomes itself in braces. */
+export const sendKeysEscape = (s: string): string => s.replace(/[+^%~(){}[\]]/g, (c) => `{${c}}`).replace(/\n/g, '{ENTER}');
+
+const WIN_KEYS: Record<string, string> = {
+  enter: '{ENTER}', return: '{ENTER}', tab: '{TAB}', space: ' ', backspace: '{BACKSPACE}', delete: '{DELETE}', escape: '{ESC}', esc: '{ESC}',
+  up: '{UP}', down: '{DOWN}', left: '{LEFT}', right: '{RIGHT}', home: '{HOME}', end: '{END}', pageup: '{PGUP}', pagedown: '{PGDN}',
+};
+const WIN_MODS: Record<string, string> = { ctrl: '^', shift: '+', alt: '%', cmd: '^' };
+
+export function winKeys(keys: string): string {
+  const { mods, key } = parseKeys(keys);
+  const k = WIN_KEYS[key] ?? (/^f\d+$/.test(key) ? `{${key.toUpperCase()}}` : key);
+  return `${mods.map((m) => WIN_MODS[m]).join('')}${k}`;
+}
+
+const USER32 = `Add-Type @"
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class LobU {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, int d, UIntPtr e);
+}
+"@`;
+
+export function winClickScript(x: number, y: number, button: 'left' | 'right', double: boolean): string {
+  const [down, up] = button === 'right' ? ['0x0008', '0x0010'] : ['0x0002', '0x0004'];
+  const once = `[LobU]::mouse_event(${down},0,0,0,[UIntPtr]::Zero); [LobU]::mouse_event(${up},0,0,0,[UIntPtr]::Zero)`;
+  return `${USER32}\n[LobU]::SetCursorPos(${Math.round(Number(x))}, ${Math.round(Number(y))}) | Out-Null\n${once}${double ? `\nStart-Sleep -Milliseconds 60\n${once}` : ''}`;
+}
+
+export function windowsDriver(run: Exec = exec): DesktopDriver {
+  const ps = (script: string, timeoutMs?: number): Promise<string> =>
+    run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], timeoutMs);
+  return {
+    platform: 'win32',
+    async front() {
+      const out = await ps(
+        `${USER32}\n$h = [LobU]::GetForegroundWindow(); $sb = New-Object System.Text.StringBuilder 512; [LobU]::GetWindowText($h, $sb, 512) | Out-Null; $p = 0; [LobU]::GetWindowThreadProcessId($h, [ref]$p) | Out-Null; $n = (Get-Process -Id $p).ProcessName; Write-Output $n; Write-Output $sb.ToString()`,
+      );
+      const [app = '', title = ''] = out.replace(/\r/g, '').split('\n');
+      return { app: app.trim(), title: title.trim() };
+    },
+    async screenshot() {
+      const dir = mkdtempSync(join(tmpdir(), 'lob-screen-'));
+      try {
+        const file = join(dir, 's.jpg');
+        const out = await ps(
+          `Add-Type -AssemblyName System.Windows.Forms, System.Drawing\n$b = [System.Windows.Forms.SystemInformation]::VirtualScreen\n$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height\n$g = [System.Drawing.Graphics]::FromImage($bmp)\n$g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)\n$bmp.Save(${psString(file)}, [System.Drawing.Imaging.ImageFormat]::Jpeg)\nWrite-Output "$($b.Width)x$($b.Height)"`,
+        );
+        const [w, h] = out.trim().split('x').map(Number);
+        return { jpeg: readFileSync(file), width: w || 0, height: h || 0 };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    async click(x, y, button, double) {
+      await ps(winClickScript(x, y, button, double));
+    },
+    async type(text) {
+      await ps(`Add-Type -AssemblyName System.Windows.Forms\n[System.Windows.Forms.SendKeys]::SendWait(${psString(sendKeysEscape(text))})`);
+    },
+    async key(keys) {
+      await ps(`Add-Type -AssemblyName System.Windows.Forms\n[System.Windows.Forms.SendKeys]::SendWait(${psString(winKeys(keys))})`);
+    },
+    async scroll(dy) {
+      const notches = Math.max(-50, Math.min(50, Math.round(-dy / 40)));
+      await ps(`${USER32}\n[LobU]::mouse_event(0x0800, 0, 0, ${notches * 120}, [UIntPtr]::Zero)`);
+    },
+    async openApp(app) {
+      await ps(`Start-Process -FilePath ${psString(app)}`);
+    },
+  };
+}
+
+/** The driver for this computer, or null where desktop control is not built. */
+export function driverForPlatform(platform: NodeJS.Platform = process.platform): DesktopDriver | null {
+  if (platform === 'darwin') return macDriver();
+  if (platform === 'win32') return windowsDriver();
+  return null;
+}

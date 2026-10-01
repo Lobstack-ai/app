@@ -21,6 +21,36 @@
 export const SECRET_FIELD_RE =
   /pass(word|phrase|code)?|secret|token|otp|mfa|2fa|auth|credential|session|cookie|cvv|cvc|\bpin\b|\bssn\b|(^|[^a-z])(api[-_ ]?)?key([^a-z]|$)/i;
 
+/**
+ * A payment field, by its name, id, placeholder, autocomplete or label: card
+ * number, expiry, security code, bank account, routing or IBAN. A bot never
+ * types into one (session.ts); the person does.
+ */
+export const PAYMENT_FIELD_RE =
+  /cc-(number|exp|csc|name|type)|card.?(number|no\b|num)|credit.?card|debit.?card|\bexpir|security.?code|\biban\b|routing.?(number|no)|account.?(number|no\b)|sort.?code|\bbic\b|swift/i;
+
+/** Thirteen to nineteen digits (spaces and dashes allowed) that pass the Luhn check. */
+export function looksLikeCardNumber(text: string): boolean {
+  const digits = text.replace(/[\s-]/g, '');
+  if (!/^\d{13,19}$/.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < digits.length; i += 1) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2 === 1) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+
+/** A card number anywhere in the text: "my card is 4242 4242 4242 4242" as well as the bare number. */
+export function containsCardNumber(text: string): boolean {
+  for (const m of text.matchAll(/\d(?:[ -]?\d){12,18}/g)) if (looksLikeCardNumber(m[0])) return true;
+  return false;
+}
+
 /** What a withheld value is shown as. One string, so it is greppable. */
 export const WITHHELD = '«withheld»';
 

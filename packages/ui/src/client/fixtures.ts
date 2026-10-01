@@ -61,6 +61,7 @@ import {
   type ArtifactDetail,
   type FeedbackEvent,
   type TasteProposal,
+  type ComputerAction,
 } from '@harness/core';
 import { attachmentBytes, primeAttachmentBytes } from '../lib/attachmentUrl.js';
 import {
@@ -2581,6 +2582,38 @@ export class FixtureTransport implements Transport {
           const a = fixtureArtifactDetail(String(p['artifactId']));
           return this.#memory().filter((i) => i.kind === 'taste' && !i.forgottenAt && ((i.scope === 'bot' && i.scopeId === a.botId) || i.scope === 'user') && i.createdAt <= a.artifact.createdAt);
         }
+        case 'browser.watch': {
+          /* A demo browser: the revenue chart, as if a bot had it open. */
+          const botId = String(p['botId']);
+          void attachmentBytes('4a862857acbab3f3bf1bb4ba4ab0695a018a9fc1dc932cb3fbb63c49b8b18b77')
+            .then((bytes) => {
+              let bin = '';
+              for (const b of bytes) bin += String.fromCharCode(b);
+              this.#emit('browser.state', { botId, control: 'bot', url: 'https://dashboard.example.com/q3', running: true });
+              this.#emit('browser.frame', { botId, frame: { data: btoa(bin), w: 1200, h: 800, url: 'https://dashboard.example.com/q3', title: 'Q3 revenue · Dashboard' } });
+            })
+            .catch(() => undefined);
+          return { ok: true };
+        }
+        case 'browser.unwatch':
+          return { ok: true };
+        case 'computer.status':
+          return { supported: true, platform: 'darwin', halted: fixtureHalted };
+        case 'computer.stop':
+          fixtureHalted = true;
+          this.#emit('computer.state', { halted: true, active: false });
+          return { stopped: 0 };
+        case 'computer.resume':
+          fixtureHalted = false;
+          this.#emit('computer.state', { halted: false, active: false });
+          return { ok: true };
+        case 'computer.audit':
+          return FIXTURE_AUDIT;
+        case 'browser.control':
+          this.#emit('browser.state', { botId: String(p['botId']), control: p['action'] === 'takeover' ? 'person' : 'bot', url: 'https://dashboard.example.com/q3', running: true });
+          return { ok: true };
+        case 'browser.input':
+          return { ok: true };
         case 'message.reroute': {
           const m = messages.find((x) => x.id === p['messageId']);
           if (!m) throw new RequestError('NOT_FOUND', 'That message is not there to reroute.');
@@ -4083,6 +4116,14 @@ const fixtureTaste: TasteProposal[] = [
     createdAt: iso(HOUR),
     decidedAt: null,
   },
+];
+
+/* Desktop control (E8.2): the kill switch's state, and a short record. */
+let fixtureHalted = false;
+const FIXTURE_AUDIT: ComputerAction[] = [
+  { id: 'cxa_3', runId: 'run_board_pack', botId: 'bot_ledger', tool: 'type', app: 'Numbers', detail: { kind: 'type', chars: 412 }, outcome: 'refused', error: 'The window in front ("Sign in to iCloud") looks like a sign-in or a payment. Bots never type passwords or payment details: ask the person to type it themselves.', approvalId: null, beforeSha: null, afterSha: null, createdAt: iso(3 * HOUR + 4 * MIN) },
+  { id: 'cxa_2', runId: 'run_board_pack', botId: 'bot_ledger', tool: 'click', app: 'Numbers', detail: { kind: 'click', x: 412, y: 220 }, outcome: 'done', error: null, approvalId: 'apr_x', beforeSha: null, afterSha: null, createdAt: iso(3 * HOUR + 5 * MIN) },
+  { id: 'cxa_1', runId: 'run_board_pack', botId: 'bot_ledger', tool: 'open_app', app: 'Finder', detail: { kind: 'open_app', app: 'Numbers' }, outcome: 'done', error: null, approvalId: 'apr_x', beforeSha: null, afterSha: null, createdAt: iso(3 * HOUR + 6 * MIN) },
 ];
 
 /** Versions saved in this window: a person's edits in the canvas. */

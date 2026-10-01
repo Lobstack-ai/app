@@ -119,6 +119,11 @@ export function makeStepRepo(db: Database): StepRepo {
       if (!row) throw new Error(`step insert failed for run: ${input.runId}`);
       return toStep(row);
     },
+    setScreenshot(id, sha) {
+      const row = db.prepare('UPDATE step SET screenshot_sha = ? WHERE id = ? RETURNING *').get(sha, id) as StepRow | undefined;
+      if (!row) throw new Error(`step not found: ${id}`);
+      return toStep(row);
+    },
     appendReasoning(id, chunk) {
       const row = appendReasoningStmt.get({ id, chunk, cap: REASONING_CAP, marker: REASONING_CUT }) as StepRow | undefined;
       if (!row) throw new Error(`step not found: ${id}`);

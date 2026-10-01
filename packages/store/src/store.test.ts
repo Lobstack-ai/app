@@ -798,6 +798,8 @@ describe('patch updates round-trip every field the type admits', () => {
       historyRetentionDays: 90,
       // Not false: false is the default.
       routeWithModel: true,
+      labsDesktop: true,
+      desktopApps: ['Notes'],
     };
 
     const returned = store.workspace.update(patch);

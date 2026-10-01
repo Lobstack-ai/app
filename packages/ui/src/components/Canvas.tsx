@@ -10,6 +10,8 @@ import { isTypingTarget } from '../lib/shortcuts.js';
 import { useSlidingIndicator } from '../lib/indicator.js';
 import { ArtifactViewer, artifactTarget, useArtifactBody, type ViewerTarget } from './ArtifactViewer.js';
 import { DiffView } from './DiffView.js';
+import { fixturesRequested } from '../client/fixtures.js';
+import { LiveBrowser } from './LiveBrowser.js';
 import { Select } from './Select.js';
 import { Tooltip } from './Tooltip.js';
 import { OverflowMenu } from './Menu.js';
@@ -49,6 +51,8 @@ export function CanvasHost(): JSX.Element | null {
   const state = useAppState();
 
   useEffect(() => {
+    /* For the fixtures build's screenshots, which have no bot browsing to click "Watch" on. */
+    if (fixturesRequested()) (globalThis as { __canvas?: typeof canvasState }).__canvas = canvasState;
     const onResize = (): void => canvasState.resize(globalThis.innerWidth);
     globalThis.addEventListener('resize', onResize);
     return () => globalThis.removeEventListener('resize', onResize);
@@ -58,7 +62,7 @@ export function CanvasHost(): JSX.Element | null {
   useEffect(() => () => canvasState.close(), [state.activeWorkspaceId]);
 
   /* It takes the drawer's place: two panels on the right is one too many. */
-  const open = canvas.target !== null;
+  const open = canvas.target !== null || canvas.browser !== null;
   useEffect(() => {
     if (open && actions.store.getSnapshot().drawer) actions.setDrawer(null);
   }, [open, actions]);
@@ -100,6 +104,7 @@ export function CanvasHost(): JSX.Element | null {
     };
   }, [actions]);
 
+  if (canvas.browser) return <LiveBrowser key={canvas.browser} botId={canvas.browser} width={canvas.width} sheet={canvas.band !== 'wide'} />;
   if (!canvas.target) return null;
   return <Canvas key={canvas.target.seriesId ?? canvas.target.sha256} target={canvas.target} width={canvas.width} band={canvas.band} focus={canvas.focus} />;
 }

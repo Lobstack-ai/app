@@ -383,3 +383,30 @@
 .step__mem-text {
   color: var(--text);
 }
+
+/* The browser after a step that acted on it (E8.1). */
+.step__shot {
+  display: block;
+  width: 168px;
+  margin: var(--s-1) 0 var(--s-2) var(--s-6);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+}
+
+.step__shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.step__shot-wait {
+  display: block;
+  aspect-ratio: 16 / 10;
+}
+
+.step__shot:hover {
+  border-color: var(--text-faint);
+}

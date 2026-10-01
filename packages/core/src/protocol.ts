@@ -59,6 +59,7 @@ import type { Effort } from './effort.js';
 import type { Job, JobPlan } from './jobs.js';
 import type { CreateKind, Intent } from './router.js';
 import type { FeedbackEvent, TasteProposal } from './taste.js';
+import type { ComputerAction } from './computer.js';
 import type { PullRequestResult, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
@@ -386,6 +387,13 @@ export interface ThreadView {
 }
 
 /** One bot that a message actually got moving, and the bubble it will fill. */
+/** The person's input on a bot's browser after Take Over (E8.1). */
+export type LiveBrowserInput =
+  | { kind: 'click'; x: number; y: number }
+  | { kind: 'key'; key: string }
+  | { kind: 'type'; text: string }
+  | { kind: 'scroll'; dy: number };
+
 export interface DispatchedRun {
   botId: Id;
   runId: Id;
@@ -610,6 +618,20 @@ export interface MethodParams {
   'taste.learn': { botId?: Id };
   /** "Why this style?": the taste in force when a file was made. */
   'artifact.taste': { artifactId: Id };
+  /** Watch a bot's browser live (E8.1). `ok: false` when it has no browser running. */
+  'browser.watch': { botId: Id };
+  'browser.unwatch': { botId: Id };
+  /** Take Over (the person drives; the bot's acting tools are refused) or Hand Back. */
+  'browser.control': { botId: Id; action: 'takeover' | 'handback' };
+  /** The person's input while they have the browser, in the frame's CSS pixels. */
+  'browser.input': { botId: Id; event: LiveBrowserInput };
+  /** The kill switch: stop every bot using the computer, and refuse until resumed. */
+  'computer.stop': Record<string, never>;
+  'computer.resume': Record<string, never>;
+  /** Whether desktop control can run here, and whether it is stopped. */
+  'computer.status': Record<string, never>;
+  /** The desktop action audit, newest first. */
+  'computer.audit': { runId?: Id; limit?: number };
   /** Re-run the clone or fetch. The way out of `error` without deleting anything. */
   'repo.refresh': { repoId: Id };
   'repo.remove': { repoId: Id };
@@ -817,7 +839,7 @@ export interface MethodParams {
    */
   'bot.memoryPreview': { botId: Id };
   'workspace.update': {
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel'>>;
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps'>>;
   };
 
   /** Every workspace on this install, with what each one is waiting on. */
@@ -1140,6 +1162,14 @@ export interface MethodResults {
   'taste.dismiss': TasteProposal;
   'taste.learn': TasteProposal[];
   'artifact.taste': MemoryItem[];
+  'browser.watch': { ok: boolean };
+  'browser.unwatch': { ok: true };
+  'browser.control': { ok: boolean };
+  'browser.input': { ok: boolean };
+  'computer.stop': { stopped: number };
+  'computer.resume': { ok: true };
+  'computer.status': { supported: boolean; platform: string; halted: boolean };
+  'computer.audit': ComputerAction[];
   'repo.probe': {
     reachable: boolean;
     needsAuth: boolean;
@@ -1585,6 +1615,12 @@ export interface EventPayloads {
   'feedback.recorded': { event: FeedbackEvent };
   /** Taste proposals were made, kept or dismissed. */
   'taste.updated': { proposals: TasteProposal[] };
+  /** A frame of a bot's browser, while someone watches (E8.1). JPEG, base64. */
+  'browser.frame': { botId: Id; frame: { data: string; w: number; h: number; url: string; title: string } };
+  /** Who drives a bot's browser, and whether one is running. */
+  'browser.state': { botId: Id; control: 'bot' | 'person'; url: string; running: boolean };
+  /** Desktop control (E8.2): a bot has the computer now, or the kill switch was pressed. */
+  'computer.state': { halted: boolean; active: boolean; botId?: Id; app?: string };
   /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */
   'memory.changed': { scope: MemoryScope; scopeId: string };
   'thread.updated': { thread: Thread };
