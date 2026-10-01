@@ -12,7 +12,17 @@
   gap: var(--s-8);
 }
 
-@media (min-width: 1100px) {
+/*
+ * Laid out by the width Home actually has, not the window's. With a file open
+ * in the canvas beside it, a 1280px window leaves Home about 520px, and the
+ * window rules kept two columns there: the main column shrank to ~180px and
+ * its rows ran into each other. The two columns need about 900px of their own.
+ */
+.home-room {
+  container: home / inline-size;
+}
+
+@container home (min-width: 900px) {
   .home {
     grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
     gap: var(--s-10);
@@ -394,7 +404,7 @@
   margin-top: var(--s-2);
 }
 
-@media (max-width: 760px) {
+@container home (max-width: 760px) {
   .gs {
     padding: var(--s-4);
   }

@@ -597,7 +597,7 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
         <p className="page__sub">{parts.join(' · ')}.</p>
       </header>
 
-      <div className="page__body">
+      <div className="page__body home-room">
         {data && !hidden ? (
           <GettingStarted
             first={data.firstRun}
