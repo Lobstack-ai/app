@@ -205,6 +205,13 @@ export function Composer(): JSX.Element {
    */
   const [effort, setEffort] = useState<Effort>(bot?.thinkingDefault ?? DEFAULT_EFFORT);
   useEffect(() => setEffort(bot?.thinkingDefault ?? DEFAULT_EFFORT), [threadId, bot?.thinkingDefault]);
+  /*
+   * Delegate instead of chat (E4): the text becomes a job the bot plans, you
+   * approve, and it does in the background while this conversation goes on.
+   * Off again after each send, because most messages are not delegations.
+   */
+  const [delegating, setDelegating] = useState(false);
+  useEffect(() => setDelegating(false), [threadId]);
   const paused = bot ? presenceFor(state, bot.id).budgetPaused : false;
   const blocked = blockedReason(state.status, bot, paused);
   const isChannel = channel?.kind === 'channel';
@@ -276,6 +283,16 @@ export function Composer(): JSX.Element {
     // An attachment on its own is a message. Requiring text here is what made
     // dropping in a screenshot and pressing send do nothing at all.
     if (!body && attachments.length === 0) return;
+    if (delegating && body && thread) {
+      const who = (isChannel && channel ? channel.memberBotIds.map((id) => state.bots.find((b) => b.id === id)).find((b) => b && new RegExp(`^@${b.name}\\b`, 'i').test(body)) : undefined) ?? bot;
+      if (who) {
+        void actions.ask('job.create', { threadId: thread.id, botId: who.id, brief: body.replace(/^@[\w-]+(?: [\w-]+)*\s*/, '') });
+        setText('');
+        if (threadId) drafts.delete(threadId);
+        setDelegating(false);
+        return;
+      }
+    }
     /*
      * In a channel a leading @mention names who answers; elsewhere the thread's
      * own bot does. Routing itself is the daemon's business — the server
@@ -365,9 +382,11 @@ export function Composer(): JSX.Element {
 
   const mentionOpen = mention !== null && candidates.length > 0;
 
-  const placeholder = isChannel
-    ? `Message ${channel ? displayChannelName(channel.name) : 'the channel'} — @ to pick a bot`
-    : `Message ${bot?.name ?? 'this bot'}`;
+  const placeholder = delegating
+    ? `Describe the task. ${bot?.name ?? 'The bot'} plans it first; you approve.`
+    : isChannel
+      ? `Message ${channel ? displayChannelName(channel.name) : 'the channel'} — @ to pick a bot`
+      : `Message ${bot?.name ?? 'this bot'}`;
 
   return (
     <div className="composer">
@@ -558,6 +577,17 @@ export function Composer(): JSX.Element {
       */}
       {speech.kind === 'idle' ? (
         <div className="composer__foot">
+          {bot ? (
+            <button
+              type="button"
+              className={`composer__mode${delegating ? ' is-on' : ''}`}
+              aria-pressed={delegating}
+              title="Hand this off as a job: a plan to approve, then work in the background, then a result to review"
+              onClick={() => setDelegating((v) => !v)}
+            >
+              Delegate
+            </button>
+          ) : null}
           {bot && engineHasEffort(state.engine) ? (
             <EffortPicker bot={bot} models={state.models} value={effort} onChange={setEffort} />
           ) : null}

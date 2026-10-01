@@ -56,6 +56,7 @@ import type { HomeOverview, LibraryEntry } from './library.js';
 import type { MemoryEvent, MemoryItem, MemoryKind, MemoryScope } from './memory.js';
 import type { HistoryHit } from './history.js';
 import type { Effort } from './effort.js';
+import type { Job, JobPlan } from './jobs.js';
 import type { PullRequestResult, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
@@ -929,6 +930,20 @@ export interface MethodParams {
   /** Mark a message as a decision, or unmark it. Decisions rank first in search. */
   'message.markDecision': { messageId: Id; decided: boolean };
 
+  /**
+   * Delegate a task to a bot (jobs.ts): it plans first, the person approves,
+   * it works in the background, the person reviews. `threadId` is where the
+   * card goes -- the conversation the person is in.
+   */
+  'job.create': { threadId: Id | null; botId: Id; brief: string };
+  'job.list': { originThreadId?: Id; open?: boolean };
+  'job.get': { jobId: Id };
+  /** Approve the plan (as it is, or edited), or cancel the job. */
+  'job.decidePlan': { jobId: Id; action: 'approve' | 'cancel'; plan?: JobPlan };
+  /** Accept the result, ask for changes (with a note), or discard it. */
+  'job.review': { jobId: Id; action: 'accept' | 'changes' | 'discard'; note?: string };
+  'job.cancel': { jobId: Id };
+
   'provider.get': Record<string, never>;
   /**
    * Choose an engine and, optionally, set its credential.
@@ -1231,6 +1246,12 @@ export interface MethodResults {
   'thread.rename': Thread;
   'thread.export': { name: string; mediaType: string; content: string };
   'message.markDecision': Message;
+  'job.create': Job;
+  'job.list': Job[];
+  'job.get': Job;
+  'job.decidePlan': Job;
+  'job.review': Job;
+  'job.cancel': Job;
 
   /** `canSend` is false for a build with no report address: Copy still works. */
   'report.prepare': { base: ReportBase; canSend: boolean };
@@ -1513,6 +1534,8 @@ export interface EventPayloads {
   /** The full list of open misses, whenever it changes. */
   'routine.missed': { misses: RoutineMiss[] };
   'bot.updated': { bot: Bot };
+  /** A delegated job moved: status, plan, progress or result. */
+  'job.updated': { job: Job };
   /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */
   'memory.changed': { scope: MemoryScope; scopeId: string };
   'thread.updated': { thread: Thread };

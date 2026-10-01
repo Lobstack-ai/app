@@ -68,6 +68,7 @@ export type View =
   /** `tab` opens the Library tab directly -- ⌘K's "Browse skills". */
   | { kind: 'skills'; tab?: SkillsTab }
   | { kind: 'spend' }
+  | { kind: 'jobs' }
   /** Every run with its cost and client, filterable, and the invoice CSV. */
   | { kind: 'runs'; client?: string | null }
   /** One run as a timeline. Opened from a reply's step trace or from Runs. */

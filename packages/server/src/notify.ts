@@ -1,4 +1,5 @@
-import type { Approval, Bot, Run, RoutineMiss } from '@harness/core';
+import type {
+  Job, Approval, Bot, Run, RoutineMiss } from '@harness/core';
 import type { EventBus } from './bus.js';
 import type { Store } from '@harness/store';
 import { log } from './logger.js';
@@ -136,7 +137,37 @@ export function attachNotifier(
   const threadUrl = (threadId: string): string | undefined =>
     opts.publicUrl ? `${opts.publicUrl.replace(/\/$/, '')}/?thread=${threadId}` : undefined;
 
+  /* One notice per job per state it reaches, however many times it is re-sent. */
+  const jobNoticed = new Set<string>();
+
   return bus.onAny((event, data) => {
+    /*
+     * Delegated work that needs the person (a plan to approve, a result to
+     * review) or that stopped. Not every move: "working" is not news.
+     */
+    if (event === 'job.updated') {
+      const { job } = data as { job: Job };
+      const what =
+        job.status === 'awaiting_plan'
+          ? 'has a plan for you to approve'
+          : job.status === 'in_review'
+            ? 'finished and is ready for review'
+            : job.status === 'failed'
+              ? 'stopped before finishing'
+              : null;
+      if (!what || jobNoticed.has(`${job.id}:${job.status}:${job.updatedAt}`)) return;
+      jobNoticed.add(`${job.id}:${job.status}:${job.updatedAt}`);
+      const bot: Bot | undefined = store.bots.get(job.ownerBotId);
+      const where = job.originThreadId ?? job.threadId;
+      void notifier.send({
+        title: `${bot?.name ?? 'A bot'} ${what}`,
+        body: job.title,
+        ...(threadUrl(where) ? { url: threadUrl(where)! } : {}),
+        priority: job.status === 'failed' ? 'low' : 'high',
+      });
+      return;
+    }
+
     if (event === 'approval.requested') {
       const { approval } = data as { approval: Approval };
       if (!shouldSend(approval.botId)) return;

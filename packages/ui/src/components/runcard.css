@@ -164,6 +164,13 @@
   opacity: 1;
 }
 
+/* A plan is a decision point: a ring, not a dot. */
+.step__kind--plan {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--text);
+  opacity: 1;
+}
+
 .step__text {
   flex: 1;
   min-width: 0;

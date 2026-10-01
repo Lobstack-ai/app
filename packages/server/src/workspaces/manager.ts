@@ -37,6 +37,7 @@
 import type { Renderer } from '@harness/browser/render';
 import type { EventName, EventPayloads, WorkspaceSummary } from '@harness/core';
 import { openStore, type MemoryRepo, type Store } from '@harness/store';
+import { JobService } from '../jobs.js';
 import { join } from 'node:path';
 import { EventBus } from '../bus.js';
 import { ConnectorManager } from '../connectors/manager.js';
@@ -64,6 +65,8 @@ export interface WorkspaceHandle {
   readonly orchestrator: Orchestrator;
   readonly dispatcher: Dispatcher;
   readonly scheduler: Scheduler;
+  /** Delegated jobs (jobs.ts). */
+  readonly jobs: JobService;
 }
 
 export interface WorkspaceManagerOptions {
@@ -466,6 +469,8 @@ export class WorkspaceManager {
     orchestrator.reconcileOnBoot();
     const dispatcher = new Dispatcher(store, bus, orchestrator);
     orchestrator.attachDispatcher(dispatcher);
+    const jobs = new JobService(store, bus, orchestrator);
+    orchestrator.attachJobs(jobs);
     const scheduler = new Scheduler(store, orchestrator, bus, {
       ...(this.opts.schedulerIntervalMs !== undefined
         ? { intervalMs: this.opts.schedulerIntervalMs }
@@ -492,6 +497,7 @@ export class WorkspaceManager {
       orchestrator,
       dispatcher,
       scheduler,
+      jobs,
     };
     this.handles.set(id, handle);
 
@@ -512,6 +518,7 @@ export class WorkspaceManager {
     for (const detach of this.detachers.get(id) ?? []) detach();
     this.detachers.delete(id);
     handle.scheduler.stop();
+    handle.jobs.stop();
     await handle.orchestrator.shutdown();
     handle.store.close();
     this.handles.delete(id);

@@ -1,0 +1,173 @@
+/* A delegated job's card. See JobCard.tsx. Tokens only; ink, never red. */
+
+.job {
+  max-width: var(--measure);
+  margin: var(--s-1) 0;
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+/* Needs you: the border says so, in ink. */
+.job.needs-you {
+  border-color: var(--text);
+}
+
+.job.is-loading {
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+}
+
+.job__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.job__who {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+}
+
+.job__status {
+  flex: none;
+  padding: 1px var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+}
+
+.job.needs-you .job__status {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.job__title {
+  margin: var(--s-2) 0 0;
+  color: var(--text);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  overflow-wrap: anywhere;
+}
+
+.job__line,
+.job__summary,
+.job__note,
+.job__result {
+  margin: var(--s-2) 0 0;
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+}
+
+.job__result {
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
+.job__note {
+  font-style: italic;
+}
+
+.job__steps {
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.job__steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: 3px 0;
+  color: var(--text);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+}
+
+.job__steps li.is-done {
+  color: var(--text-faint);
+}
+
+.job__tick {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.job__steps li.is-done .job__tick {
+  border-color: var(--text-faint);
+}
+
+.job__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-3);
+  margin: var(--s-2) 0 0;
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+}
+
+.job__edit .field {
+  flex: 1;
+}
+
+.job__edit .btn {
+  margin-top: var(--s-1);
+}
+
+.job__remove {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+}
+
+.job__remove:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.job__changes {
+  margin-top: var(--s-2);
+}
+
+.job__changes .field {
+  width: 100%;
+}
+
+.job__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+
+.job__actions:empty {
+  display: none;
+}
+
+.job__open {
+  margin-left: auto;
+  font-size: var(--t-sm);
+}
+
+.job.is-compact {
+  padding: var(--s-2) var(--s-3);
+}

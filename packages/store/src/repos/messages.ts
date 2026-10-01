@@ -11,10 +11,10 @@ export function makeMessageRepo(db: Database): MessageRepo {
   const insert = db.prepare(
     `INSERT INTO message (id, thread_id, author_kind, author_id, body_md, handoff_from_bot_id,
                           asked_bot_id, refusal_reason, refusal_bot_id,
-                          parent_id, trigger_depth, created_at)
+                          parent_id, trigger_depth, created_at, job_id)
      VALUES (@id, @thread_id, @author_kind, @author_id, @body_md, @handoff_from_bot_id,
              @asked_bot_id, @refusal_reason, @refusal_bot_id,
-             @parent_id, @trigger_depth, @created_at)`,
+             @parent_id, @trigger_depth, @created_at, @job_id)`,
   );
   const setBodyStmt = db.prepare('UPDATE message SET body_md = ? WHERE id = ? RETURNING *');
   /**
@@ -51,6 +51,7 @@ export function makeMessageRepo(db: Database): MessageRepo {
         // message on a bot's behalf must say so, or the brake never engages.
         triggerDepth: input.triggerDepth ?? 0,
         createdAt: nowIso(),
+        jobId: input.jobId ?? null,
       };
       insert.run(fromMessage(message));
       return message;

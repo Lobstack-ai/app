@@ -10,6 +10,7 @@ import { attachmentHref, downloadArtifact, loadAttachmentUrl, printDocument, sav
 import { Page, Paperclip } from './Icon.js';
 import { BotSigil } from './Sigil.js';
 import { ThinkingBlock, reasoningSteps } from './ThinkingBlock.js';
+import { JobCard } from './JobCard.js';
 import { ArtifactViewer, type ViewerTarget } from './ArtifactViewer.js';
 import { InlinePreview, inlineKind, isInteractive } from './preview/InlinePreview.js';
 import { enhance, needsEnhance } from '../lib/preview/enhance.js';
@@ -146,8 +147,11 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
         ) : null}
       </header>
       {hasAttachments ? <AttachmentStrip attachments={attachments} onView={setViewing} /> : null}
+      {message.jobId && !human ? (
+        <JobCard jobId={message.jobId} />
+      ) : null}
       {thinking.length > 0 ? <ThinkingBlock steps={thinking} effort={run?.effort ?? null} live={!message.bodyMd && run?.status === 'running'} /> : null}
-      <div className="msg__body">
+      <div className="msg__body" hidden={Boolean(message.jobId && !human)}>
         {message.bodyMd ? (
           <div
             className="prose"
@@ -166,6 +170,8 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
           </p>
         )}
       </div>
+      {/* The brief at the top of a job's own thread carries the job's card under it. */}
+      {message.jobId && human ? <JobCard jobId={message.jobId} /> : null}
       {/*
         * AFTER the body, where attachments are before it.
         *

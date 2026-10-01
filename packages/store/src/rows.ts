@@ -171,7 +171,7 @@ const RUN_STATUSES = [
   'blocked',
   'cancelled',
 ] as const;
-const STEP_KINDS = ['think', 'tool', 'message', 'error'] as const;
+const STEP_KINDS = ['think', 'tool', 'message', 'error', 'plan'] as const;
 const APPROVAL_STATES = ['pending', 'granted', 'denied', 'expired'] as const;
 /*
  * Every `ApprovalKind`. A kind missing here is read back as 'other' -- which is
@@ -275,6 +275,8 @@ export interface MessageRow {
   created_at: string;
   /** Migration 30. Read only; set by `history.markDecision`. */
   decided_at?: string | null;
+  /** Migration 32. */
+  job_id?: string | null;
 }
 
 export interface AttachmentRow {
@@ -612,6 +614,7 @@ export function toMessage(r: MessageRow): Message {
     triggerDepth: Number(r.trigger_depth ?? 0),
     createdAt: str(r.created_at),
     decidedAt: nullableStr(r.decided_at ?? null),
+    jobId: nullableStr(r.job_id ?? null),
   };
 }
 
@@ -629,6 +632,7 @@ export function fromMessage(m: Message): MessageRow {
     parent_id: m.parentId,
     trigger_depth: m.triggerDepth,
     created_at: m.createdAt,
+    job_id: m.jobId ?? null,
   };
 }
 

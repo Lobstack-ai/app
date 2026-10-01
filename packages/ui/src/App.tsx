@@ -20,6 +20,7 @@ import { Connectors } from './views/Connectors.js';
 import { Skills } from './views/Skills.js';
 import { Routines } from './views/Routines.js';
 import { Triggers } from './views/Triggers.js';
+import { Jobs } from './views/Jobs.js';
 import { Spend } from './views/Spend.js';
 import { Runs } from './views/Runs.js';
 import { RunView } from './views/RunView.js';
@@ -222,6 +223,8 @@ function page(state: AppState): JSX.Element {
       return <Triggers />;
     case 'spend':
       return <Spend />;
+    case 'jobs':
+      return <Jobs />;
     case 'runs':
       return <Runs />;
     case 'run':

@@ -128,6 +128,7 @@ export function paletteGroups(
     view('skills', 'Skills', 'What your bots have been taught', <Page />, () => actions.setView({ kind: 'skills' })),
     view('runs', 'Runs', 'Every run, its cost and who it was for', <Timeline />, () => actions.setView({ kind: 'runs' })),
     view('spend', 'Spend', 'Month to date', <Coins />, () => actions.setView({ kind: 'spend' })),
+    view('jobs', 'Jobs', 'Delegated work', <Timeline />, () => actions.setView({ kind: 'jobs' })),
     view('settings', 'Settings', 'Workspace and engine', <Gear />, () => actions.setView({ kind: 'settings' })),
   ];
 

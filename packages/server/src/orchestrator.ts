@@ -134,6 +134,17 @@ interface LiveSession {
   memoryInPrompt: Set<string>;
 }
 
+/**
+ * What the orchestrator needs from delegation (jobs.ts), kept to an interface
+ * so neither file imports the other's class.
+ */
+export interface JobHooks {
+  adoptHandoff(input: { threadId: Id; ownerBotId: Id; fromBotId: Id; brief: string; originThreadId: Id }): unknown;
+  proposePlan(threadId: Id, runId: Id, raw: { summary?: unknown; steps?: unknown; tools?: unknown; estimate?: unknown }): Promise<{ approvedAlready: boolean }>;
+  progress(threadId: Id, step: number): unknown;
+  submit(threadId: Id, summary: string): unknown;
+}
+
 interface ActiveRun {
   runId: Id;
   threadId: Id;
@@ -862,6 +873,23 @@ export class Orchestrator {
    * that two bots were talking in has to release both, and a version of this
    * that closed only one would leak the other for the life of the process.
    */
+  /**
+   * Let go of one bot's live session in a thread, keeping its persisted id, so
+   * the next run resumes the same engine session with a fresh tool list.
+   * Delegation uses it between planning (narrow tools) and doing (all of them).
+   */
+  async releaseSession(threadId: Id, botId: Id): Promise<void> {
+    const key = sessionKey(threadId, botId);
+    if (this.sessions.has(key)) await this.closeSessionByKey(key);
+  }
+
+  /** Delegated jobs, attached after construction like the dispatcher. See jobs.ts. */
+  private jobs: JobHooks | null = null;
+
+  attachJobs(jobs: JobHooks): void {
+    this.jobs = jobs;
+  }
+
   async closeSession(threadId: Id): Promise<void> {
     for (const key of [...this.sessions.keys()]) {
       if (threadOfKey(key) === threadId) await this.closeSessionByKey(key);
@@ -1524,6 +1552,7 @@ export class Orchestrator {
     const localTools = buildLocalTools({
       triggerHost: this.opts.triggerTools?.() ?? null,
       isUnattended: () => current().unattended,
+      jobs: this.jobs && this.store.jobs.forThread(thread.id) ? this.jobs : null,
       store: this.store,
       userMemory: this.opts.userMemory ?? null,
       bus: this.bus,
@@ -2256,6 +2285,17 @@ export class Orchestrator {
       triggerDepth: input.messageDepth,
     });
     this.bus.emit('message.created', { message });
+
+    // A job, so the result comes back to the conversation it was handed over
+    // from as a review card (E4.5). Before the run starts: a fast run must not
+    // finish before there is a job for it to finish.
+    this.jobs?.adoptHandoff({
+      threadId: thread.id,
+      ownerBotId: target.id,
+      fromBotId: from.id,
+      brief: input.context ? `${input.task}\n\n${input.context}` : input.task,
+      originThreadId: input.fromThreadId,
+    });
 
     const { runId } = await this.startRun({
       threadId: thread.id,

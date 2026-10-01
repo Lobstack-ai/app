@@ -96,6 +96,7 @@ const KIND_LABEL: Record<Step['kind'], string> = {
   tool: 'Tool call',
   message: 'Reply',
   error: 'Error',
+  plan: 'Plan',
 };
 
 /**

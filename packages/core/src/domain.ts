@@ -544,6 +544,8 @@ export interface Message {
    * week" finds the decision rather than the discussion around it.
    */
   decidedAt?: IsoDate | null;
+  /** The delegated job this message is the card for (jobs.ts), or null. */
+  jobId?: Id | null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -607,7 +609,11 @@ export interface Run {
   effort?: Effort | null;
 }
 
-export type StepKind = 'think' | 'tool' | 'message' | 'error';
+/**
+ * `plan` is a delegated job's plan (jobs.ts): the step a person approves or
+ * edits before any work is done.
+ */
+export type StepKind = 'think' | 'tool' | 'message' | 'error' | 'plan';
 
 /**
  * What a reported saving was measured against.

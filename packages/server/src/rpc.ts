@@ -99,6 +99,8 @@ import { mintTriggerSecret } from './events.js';
 import { tableHandlers } from './rpcTables.js';
 import { memoryHandlers } from './rpcMemory.js';
 import { historyHandlers } from './rpcHistory.js';
+import { jobHandlers } from './rpcJobs.js';
+import type { JobService } from './jobs.js';
 import { systemMemory } from './memory.js';
 import { distilSkill, MAX_SKILL_CHARS } from './skills-distill.js';
 import { rememberSecretForRedaction, type SecretVault } from './vault.js';
@@ -152,6 +154,8 @@ export interface RpcDeps {
    * Memory page then shows workspace memory only.
    */
   userMemory?: MemoryRepo | null;
+  /** Delegation for the active workspace. Absent in tests that do not need it. */
+  jobs?: JobService;
   /**
    * This daemon's release, reported in the bootstrap so a client whose
    * `protocolVersion` does not match can name what it reached rather than say
@@ -434,6 +438,8 @@ export const handlers: HandlerMap = {
   ...memoryHandlers,
   /* Past conversations: see rpcHistory.ts. */
   ...historyHandlers,
+  /* Delegated jobs: see rpcJobs.ts. */
+  ...jobHandlers,
 
   'system.auth': (_p, deps) => deps.runtime.auth(),
 

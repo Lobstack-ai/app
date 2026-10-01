@@ -1247,6 +1247,44 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 32,
+    name: 'jobs',
+    /*
+     * Delegated work (E4; core/src/jobs.ts). A job runs in a thread of its own
+     * and has a card -- a message carrying its id -- in the conversation it
+     * came from. Deleting either thread leaves the job, so its history and
+     * cost stay findable.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE job (
+          id                  TEXT PRIMARY KEY,
+          title               TEXT NOT NULL,
+          brief               TEXT NOT NULL,
+          owner_bot_id        TEXT NOT NULL REFERENCES bot(id) ON DELETE CASCADE,
+          thread_id           TEXT REFERENCES thread(id) ON DELETE SET NULL,
+          origin_thread_id    TEXT REFERENCES thread(id) ON DELETE SET NULL,
+          origin_message_id   TEXT REFERENCES message(id) ON DELETE SET NULL,
+          origin              TEXT NOT NULL DEFAULT 'person',
+          from_bot_id         TEXT REFERENCES bot(id) ON DELETE SET NULL,
+          status              TEXT NOT NULL DEFAULT 'planning',
+          plan_json           TEXT,
+          auto_approve_plan   INTEGER NOT NULL DEFAULT 0,
+          plan_approved_at    TEXT,
+          result_summary      TEXT,
+          review_note         TEXT,
+          created_at          TEXT NOT NULL,
+          updated_at          TEXT NOT NULL,
+          finished_at         TEXT
+        );
+        CREATE INDEX job_status_idx ON job(status, updated_at);
+        CREATE INDEX job_thread_idx ON job(thread_id);
+        CREATE INDEX job_origin_idx ON job(origin_thread_id);
+        ALTER TABLE message ADD COLUMN job_id TEXT REFERENCES job(id) ON DELETE SET NULL;
+      `);
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */

@@ -56,6 +56,7 @@ import {
   renderMemory,
   type MemoryEvent,
   type MemoryItem,
+  type Job,
 } from '@harness/core';
 import {
   DEFAULT_SHELL_NETWORK_ALLOW,
@@ -264,6 +265,17 @@ const channels: Channel[] = [
 
 const threads: Thread[] = [
   {
+    id: 'th_job_audit',
+    channelId: 'ch_dm_repo',
+    title: 'Audit the other services for Fastify 4 call sites',
+    runtimeSessionId: null,
+    botId: 'bot_repo',
+    status: 'open',
+    createdAt: iso(2 * MIN),
+    lastActiveAt: iso(1 * MIN),
+    skillHintDismissedAt: null,
+  },
+  {
     id: 'th_fastify',
     channelId: 'ch_dm_repo',
     title: 'Bump Fastify to 5 in api-gateway',
@@ -359,6 +371,20 @@ const DIFF = [
 ].join('\n');
 
 const messages: Message[] = [
+  {
+    id: 'msg_job_card',
+    threadId: 'th_fastify',
+    authorKind: 'bot',
+    authorId: 'bot_repo',
+    bodyMd: 'Delegated to Repo Watcher: Audit the other services for Fastify 4 call sites',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(30 * 1000),
+    jobId: 'job_audit',
+  },
   {
     id: 'msg_1',
     threadId: 'th_fastify',
@@ -2378,6 +2404,32 @@ export class FixtureTransport implements Transport {
         }
         case 'memory.import':
           return { imported: 0, skipped: 0 };
+        case 'job.get':
+          return fixtureJobs.find((j) => j.id === p['jobId']);
+        case 'job.list':
+          return p['open'] ? fixtureJobs.filter((j) => !['done', 'discarded', 'cancelled', 'failed'].includes(j.status)) : fixtureJobs;
+        case 'job.decidePlan':
+        case 'job.review':
+        case 'job.cancel': {
+          const job = fixtureJobs.find((j) => j.id === p['jobId'])!;
+          const action = String(p['action'] ?? 'cancel');
+          job.status =
+            method === 'job.cancel' || action === 'cancel'
+              ? 'cancelled'
+              : method === 'job.decidePlan'
+                ? 'running'
+                : action === 'accept'
+                  ? 'done'
+                  : action === 'discard'
+                    ? 'discarded'
+                    : 'planning';
+          if (p['plan']) job.plan = p['plan'] as Job['plan'];
+          job.updatedAt = new Date().toISOString();
+          this.#emit('job.updated', { job });
+          return job;
+        }
+        case 'job.create':
+          return fixtureJobs[0];
         case 'history.search': {
           const q = String(p['query'] ?? '').toLowerCase().split(/\s+/).filter((w) => w.length > 2);
           const hits = [];
@@ -3390,6 +3442,38 @@ const models: Bootstrap['models'] = MODEL_CATALOG;
  * the stored choice is Copilot -- the same shape a launch flag produces, minus
  * `overridden`.
  */
+const fixtureJobs: Job[] = [
+  {
+    id: 'job_audit',
+    title: 'Audit the other services for Fastify 4 call sites',
+    brief: 'Audit the other services for Fastify 4 call sites, so we know what else the upgrade touches.',
+    ownerBotId: 'bot_repo',
+    threadId: 'th_job_audit',
+    originThreadId: 'th_fastify',
+    originMessageId: 'msg_job_card',
+    origin: 'person',
+    fromBotId: null,
+    status: 'awaiting_plan',
+    plan: {
+      summary: 'Search every service for the three v5 breaking patterns, then list what changes where.',
+      steps: [
+        { text: 'List the services that depend on fastify 4' },
+        { text: 'Search each for reply.status(), the logger option and plugin encapsulation' },
+        { text: 'Write a table: service, file, change needed' },
+      ],
+      tools: ['shell', 'post_spreadsheet'],
+      estimate: 'About ten minutes',
+    },
+    autoApprovePlan: false,
+    planApprovedAt: null,
+    resultSummary: null,
+    reviewNote: null,
+    createdAt: iso(2 * MIN),
+    updatedAt: iso(1 * MIN),
+    finishedAt: null,
+  },
+];
+
 const providerState = {
   engine: 'mock' as string,
   configured: 'copilot' as 'copilot' | 'lobstack' | 'byok',

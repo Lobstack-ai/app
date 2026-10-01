@@ -9,6 +9,10 @@
 
 import type {
   Effort,
+  Job,
+  JobOrigin,
+  JobPlan,
+  JobStatus,
   HistoryHit,
   HistorySearch,
   MemoryActor,
@@ -129,6 +133,8 @@ export interface MessageRepo {
     parentId?: Id | null;
     /** How many bot hops produced this. Omitted means 0 — a human's depth. */
     triggerDepth?: number;
+    /** The delegated job this message is the card for. */
+    jobId?: Id | null;
   }): Message;
   setBody(id: Id, bodyMd: string): Message;
   appendBody(id: Id, chunk: string): Message;
@@ -597,6 +603,35 @@ export interface ArtifactRepo {
   }): Artifact;
 }
 
+export interface JobRepo {
+  get(id: Id): Job | undefined;
+  /** The job a thread is the working thread of. */
+  forThread(threadId: Id): Job | undefined;
+  list(filter?: { originThreadId?: Id; botId?: Id; open?: boolean; limit?: number }): Job[];
+  create(input: {
+    title: string;
+    brief: string;
+    ownerBotId: Id;
+    threadId: Id;
+    originThreadId?: Id | null;
+    origin: JobOrigin;
+    fromBotId?: Id | null;
+    status?: JobStatus;
+    autoApprovePlan?: boolean;
+  }): Job;
+  setOriginMessage(id: Id, messageId: Id): Job;
+  /**
+   * Change status, if the rules allow it (`canMoveJob`), with what the move
+   * carries. Throws `JobMoveError` otherwise.
+   */
+  move(
+    id: Id,
+    to: JobStatus,
+    extra?: { resultSummary?: string | null; reviewNote?: string | null; plan?: JobPlan | null; force?: boolean },
+  ): Job;
+  setPlan(id: Id, plan: JobPlan | null): Job;
+}
+
 export interface HistoryRepo {
   /** Messages and conversation titles matching free text. Decisions first. */
   search(text: string, opts?: HistorySearch): HistoryHit[];
@@ -672,6 +707,8 @@ export interface Store {
   readonly memory: MemoryRepo;
   /** Search over past conversations, per-bot sessions, decisions, retention. See repos/history.ts. */
   readonly history: HistoryRepo;
+  /** Delegated jobs. See repos/jobs.ts and core/src/jobs.ts. */
+  readonly jobs: JobRepo;
 
   /**
    * How many rows -- in EITHER table -- still point at this blob.

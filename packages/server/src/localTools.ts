@@ -2,6 +2,7 @@ import type { Bot, Id, LocalToolSpec, MemoryItem, MemoryKind, Message } from '@h
 import { historyLink, rankRecall, snippetMarkdown } from '@harness/core';
 import { nowIso } from '@harness/core';
 import type { MemoryRepo, Store } from '@harness/store';
+import type { JobHooks } from './orchestrator.js';
 import type { EventBus } from './bus.js';
 import type { DispatchOutcome } from './dispatch.js';
 import { grantedToolNames, assertValidCron, daemonTimeZone, nextRunAt } from './routines.js';
@@ -88,6 +89,11 @@ export interface LocalToolContext {
   store: Store;
   /** The person's own memory, for `remember_about_person` and recall. Absent: neither. */
   userMemory?: MemoryRepo | null;
+  /**
+   * Delegation, when this thread is a job's working thread: `propose_plan`,
+   * `plan_progress` and `submit_for_review` are offered only then.
+   */
+  jobs?: JobHooks | null;
   bus: EventBus;
   bot: Bot;
   threadId: Id;
@@ -360,6 +366,77 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
       };
     },
   });
+
+  /* ---------------------------------------------------------------- */
+  /* delegation: only in a job's own thread                           */
+  /* ---------------------------------------------------------------- */
+  if (ctx.jobs) {
+    const jobs = ctx.jobs;
+    tools.push({
+      name: 'propose_plan',
+      description:
+        'Propose how you will do the delegated task, before doing any of it. The person approves or ' +
+        'edits the plan, then you carry it out. Numbered steps a person can read in a few seconds; ' +
+        'the tools you expect to use; a rough estimate of time or cost.',
+      // It changes nothing outside this job, so it never needs an approval.
+      readOnly: true,
+      parameters: {
+        type: 'object',
+        properties: {
+          summary: { type: 'string', description: 'One or two sentences: what you will do and why this way.' },
+          steps: { type: 'array', items: { type: 'string' }, description: 'The steps, in order. At most 12.' },
+          tools: { type: 'array', items: { type: 'string' }, description: 'Tools or connectors you expect to use.' },
+          estimate: { type: 'string', description: 'Rough time or cost: "about 10 minutes".' },
+        },
+        required: ['summary', 'steps'],
+      },
+      handler: async (args) => {
+        try {
+          const res = await jobs.proposePlan(ctx.threadId, ctx.runId, (args ?? {}) as Record<string, unknown>);
+          return {
+            ok: true,
+            note: res.approvedAlready
+              ? 'The plan is approved. End this turn now; the work starts in the next one.'
+              : 'The plan is with the person. End this turn now and do not start the work: it begins when they approve.',
+          };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        }
+      },
+    });
+    tools.push({
+      name: 'plan_progress',
+      description: 'Mark a step of your approved plan as done, by its number, so the person can see how far along the work is.',
+      readOnly: true,
+      parameters: { type: 'object', properties: { step: { type: 'number', description: 'The step just finished, from 1.' } }, required: ['step'] },
+      handler: async (args) => {
+        const n = Math.floor(Number((args as { step?: unknown } | null)?.step));
+        if (!Number.isFinite(n) || n < 1) return { ok: false, error: 'step must be a number from 1.' };
+        try {
+          jobs.progress(ctx.threadId, n);
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        }
+      },
+    });
+    tools.push({
+      name: 'submit_for_review',
+      description:
+        'Hand the finished work back for review. A short account of what you did, what to look at, and ' +
+        'anything you could not do. Any files you posted are shown with it.',
+      readOnly: true,
+      parameters: { type: 'object', properties: { summary: { type: 'string', description: 'What you did, in a few sentences.' } }, required: ['summary'] },
+      handler: async (args) => {
+        try {
+          jobs.submit(ctx.threadId, redact(asString((args as { summary?: unknown } | null)?.summary)));
+          return { ok: true, note: 'Submitted. Finish your turn with a one-line note; the person reviews it on their card.' };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        }
+      },
+    });
+  }
 
   tools.push({
     name: 'search_history',
