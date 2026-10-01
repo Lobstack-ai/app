@@ -9,15 +9,15 @@
  *
  * Checked against every other key handler in the app (Composer's Ctrl/⌘+Home
  * and End, the approval inbox's bare letters, Escape in the overlays) and the
- * shell's own: the desktop window has no app menu beyond the tray, and none of
- * these is a WebView2 or WKWebView default. In a desktop browser tab Ctrl+1–3
+ * shell's own: the menu bar (lib/menu.ts) shows these same keys and runs the
+ * same commands, and none of them is a WebView2 or WKWebView default. In a desktop browser tab Ctrl+1–3
  * can belong to the browser; the app is not built for a tab.
  *
  * All of them stand down while you are typing. A shortcut that fires from
  * inside the composer is a keystroke eaten out of a sentence.
  */
 
-export type ShortcutId = 'home' | 'library' | 'approvals' | 'rail' | 'drawer' | 'back' | 'forward';
+export type ShortcutId = 'home' | 'library' | 'approvals' | 'rail' | 'drawer' | 'back' | 'forward' | 'settings';
 
 interface Keyish {
   key: string;
@@ -30,25 +30,33 @@ interface Keyish {
 }
 
 /** The character after the modifier, as the table and the Kbd show it. */
+/*
+ * 1-2-3 follow the rail from the top: Home, Approvals, Library. Approvals was
+ * ⌘3 while it sat at the foot of the rail; it moved up under Home on
+ * 2026-10-01, and a number that does not match the order on screen is one a
+ * person has to learn instead of read.
+ */
 const KEY: Record<ShortcutId, string> = {
   home: '1',
-  library: '2',
-  approvals: '3',
+  approvals: '2',
+  library: '3',
   rail: 'B',
   drawer: '.',
   back: '[',
   forward: ']',
+  settings: ',',
 };
 
 /** `code` too, because `key` for `[` moves around on other layouts. */
 const CODE: Record<ShortcutId, string> = {
   home: 'Digit1',
-  library: 'Digit2',
-  approvals: 'Digit3',
+  approvals: 'Digit2',
+  library: 'Digit3',
   rail: 'KeyB',
   drawer: 'Period',
   back: 'BracketLeft',
   forward: 'BracketRight',
+  settings: 'Comma',
 };
 
 export function isMacPlatform(): boolean {

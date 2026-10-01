@@ -27,6 +27,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+mod chrome;
+
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::{Manager, RunEvent, WindowEvent};
 
@@ -38,7 +40,7 @@ use tauri::{Manager, RunEvent, WindowEvent};
 /// genuine quit gets past them. A process-wide fact with exactly one instance,
 /// so it is a static rather than managed state: there is no app handle in
 /// scope at every point that has to read it, and nothing to keep in sync.
-static QUITTING: AtomicBool = AtomicBool::new(false);
+pub(crate) static QUITTING: AtomicBool = AtomicBool::new(false);
 
 /// The daemon we spawned, so it can be stopped when the app quits.
 ///
@@ -1419,9 +1421,19 @@ pub fn run() {
             save_artifact,
             open_url,
             focus_main_window,
-            print_page
+            print_page,
+            chrome::chrome_kind,
+            chrome::window_action,
+            chrome::window_is_maximized,
+            chrome::quit_app,
+            chrome::set_zoom,
+            chrome::set_native_menu
         ])
+        // The Mac menu bar's clicks (see chrome.rs). Tray items carry no
+        // `menu:` prefix and are ignored here; the tray handles its own.
+        .on_menu_event(|app, event| chrome::forward_menu_event(app, event.id().as_ref()))
         .setup(|app| {
+            chrome::apply(app.handle());
             let child = spawn_daemon(app.handle());
             if let Some(state) = app.try_state::<DaemonProcess>() {
                 if let Ok(mut guard) = state.0.lock() {

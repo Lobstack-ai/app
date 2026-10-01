@@ -1,0 +1,210 @@
+/*
+ * The title bar and menu bar. See TitleBar.tsx.
+ *
+ * 34px: tall enough for a menu label with room around it, short enough that
+ * it reads as the window's edge and not as another toolbar over the top bar.
+ * It wears the rail's ground so the left column runs to the top of the window
+ * and the bar reads as chrome, not content.
+ */
+
+.tbar {
+  position: relative;
+  z-index: 60;
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  height: var(--titlebar-h);
+  background: var(--bg-rail);
+  border-bottom: 1px solid var(--border-quiet);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tbar__menus {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding-left: var(--s-2);
+}
+
+.tbar__menu {
+  position: relative;
+}
+
+.tbar__btn {
+  height: 26px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.tbar__btn:hover,
+.tbar__btn.is-open,
+.tbar__btn:focus-visible {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.tbar__drag {
+  flex: 1;
+}
+
+/* ── The drop-down ── */
+
+.tbar__pop {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 0;
+  z-index: 61;
+  min-width: 248px;
+  padding: var(--s-1);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  animation: menu-in var(--dur-fast) var(--ease);
+}
+
+.tbar__pop--sub {
+  top: calc(-1 * var(--s-1) - 1px);
+  left: calc(100% + var(--s-1));
+}
+
+.tbar__subwrap {
+  position: relative;
+}
+
+.tbar__item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  height: 30px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font-size: var(--t-ui);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.tbar__item:hover,
+.tbar__item:focus-visible,
+.tbar__item[aria-expanded='true'] {
+  background: var(--surface-active);
+  outline: none;
+}
+
+.tbar__item.is-disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.tbar__item.is-disabled:hover {
+  background: transparent;
+}
+
+.tbar__label {
+  flex: 1;
+}
+
+.tbar__note,
+.tbar__key,
+.tbar__chev {
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+}
+
+.tbar__check {
+  width: 12px;
+  margin-right: calc(-1 * var(--s-1));
+  color: var(--text);
+  font-size: var(--t-sm);
+}
+
+.tbar__sep {
+  height: 1px;
+  margin: var(--s-1) var(--s-2);
+  background: var(--border);
+}
+
+/* ── Window buttons (Windows only) ── */
+
+.tbar__win {
+  display: flex;
+}
+
+.tbar__winbtn {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+  color: var(--text-muted);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.tbar__winbtn svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+}
+
+.tbar__winbtn:hover,
+.tbar__winbtn:focus-visible {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* Close is the one that takes the window away, so it is the one that inverts.
+   Ink, not the red Windows paints it: the brand has no red fills. */
+.tbar__winbtn--close:hover,
+.tbar__winbtn--close:focus-visible {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+/* ── Keyboard shortcuts sheet ── */
+
+.kbs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-5) var(--s-8);
+}
+
+.kbs__title {
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-sm);
+  font-weight: var(--w-semi);
+  color: var(--text-muted);
+}
+
+.kbs__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kbs__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: 30px;
+  font-size: var(--t-ui);
+}
+
+/* Phones have no menu bar: the rail's slide-over and the phone bar do that job. */
+@media (max-width: 760px) {
+  .tbar {
+    display: none;
+  }
+}

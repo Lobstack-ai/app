@@ -20,11 +20,6 @@ describe('the breadcrumb', () => {
     const plain: View['kind'][] = [
       'library',
       'approvals',
-      'routines',
-      'triggers',
-      'connectors',
-      'skills',
-      'spend',
       'settings',
       'first_bot',
       'new_channel',
@@ -35,6 +30,26 @@ describe('the breadcrumb', () => {
       expect(labels(store)).toEqual([ws, VIEW_LABEL[kind]]);
       // The workspace crumb goes Home from anywhere that is not Home.
       expect(crumbsFor(store.getSnapshot())[0]!.to).toEqual({ view: { kind: 'home' } });
+    }
+  });
+
+  it("puts a room's page under the room's name: workspace › room › page", async () => {
+    const { store } = await booted();
+    const ws = store.getSnapshot().workspace!.name;
+    const rooms: Array<[View['kind'], string]> = [
+      ['routines', 'Automations'],
+      ['triggers', 'Automations'],
+      ['connectors', 'Tools'],
+      ['skills', 'Tools'],
+      ['runs', 'Activity'],
+      ['spend', 'Activity'],
+      ['tables', 'Activity'],
+    ];
+    for (const [kind, room] of rooms) {
+      store.setView({ kind } as View);
+      expect(labels(store)).toEqual([ws, room, VIEW_LABEL[kind]]);
+      // The phone bar still names the page, not the room.
+      expect(pageLabel(store.getSnapshot())).toBe(VIEW_LABEL[kind]);
     }
   });
 

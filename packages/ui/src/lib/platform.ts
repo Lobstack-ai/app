@@ -536,3 +536,79 @@ export async function pickFolder(): Promise<string | null> {
     return null;
   }
 }
+
+/* ================================================================ *
+ * Window chrome (2026-10-01): the menu bar and the window buttons.  *
+ * ================================================================ */
+
+/**
+ * Which window furniture this shell has.
+ *
+ *  - `custom`: Windows. The window is frameless and the app draws the title
+ *    bar: menus, a drag region, and minimise / maximise / close.
+ *  - `framed`: Linux. The system frame stays (undecorated GTK windows lose
+ *    their resize edges on several window managers); the menus sit under it.
+ *  - `native`: macOS. The real menu bar at the top of the screen, built by the
+ *    shell from the same model; nothing is drawn in the window.
+ *  - `browser`: a dev tab. The menus are drawn so they can be seen and tested,
+ *    with no window buttons.
+ */
+export type ChromeKind = 'custom' | 'framed' | 'native' | 'browser';
+
+export async function chromeKind(): Promise<ChromeKind> {
+  const invoke = (await waitForBridge())?.invoke;
+  if (typeof invoke !== 'function') return 'browser';
+  try {
+    const kind = await invoke('chrome_kind');
+    return kind === 'custom' || kind === 'framed' || kind === 'native' ? kind : 'framed';
+  } catch {
+    // An older shell without the command still has its system frame.
+    return 'framed';
+  }
+}
+
+export type WindowAction = 'minimize' | 'toggle_maximize' | 'close';
+
+export async function windowAction(action: WindowAction): Promise<void> {
+  const invoke = internals()?.invoke;
+  if (typeof invoke !== 'function') return;
+  await invoke('window_action', { action }).catch(() => undefined);
+}
+
+export async function windowIsMaximized(): Promise<boolean> {
+  const invoke = internals()?.invoke;
+  if (typeof invoke !== 'function') return false;
+  try {
+    return (await invoke('window_is_maximized')) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Quit for real: stop the bots and leave the tray. Closing only hides. */
+export async function quitApp(): Promise<void> {
+  const invoke = internals()?.invoke;
+  if (typeof invoke !== 'function') return;
+  await invoke('quit_app').catch(() => undefined);
+}
+
+/** Page zoom, 0.5–2. The shell scales the whole webview, as a browser does. */
+export async function setShellZoom(scale: number): Promise<boolean> {
+  const invoke = internals()?.invoke;
+  if (typeof invoke !== 'function') return false;
+  try {
+    await invoke('set_zoom', { scale });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Hand the Mac shell the menu model to build the system menu bar from. */
+export async function setNativeMenu(menus: unknown): Promise<void> {
+  const invoke = internals()?.invoke;
+  if (typeof invoke !== 'function') return;
+  await invoke('set_native_menu', { menus }).catch((err: unknown) => {
+    console.warn('[menu] the shell could not build the menu bar', err);
+  });
+}

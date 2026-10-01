@@ -35,7 +35,14 @@ import { ReportDialog, ReportHost } from './components/ReportDialog.js';
 import type { ReportContext } from '@harness/core';
 import { displayChannelName } from './lib/channel.js';
 import { VIEW_LABEL, pageLabel } from './lib/breadcrumb.js';
-import { isMacPlatform, matchShortcut } from './lib/shortcuts.js';
+import { isMacPlatform, isTypingTarget, matchShortcut } from './lib/shortcuts.js';
+import { TitleBar } from './components/TitleBar.js';
+import { ShortcutsSheet } from './components/ShortcutsSheet.js';
+import { SectionTabs } from './components/SectionTabs.js';
+import { shortcutsSheet } from './lib/shortcutsSheet.js';
+import { isDesktopShell } from './lib/platform.js';
+import { restoreZoom, zoomIn, zoomOut, zoomReset } from './lib/zoom.js';
+import { sectionOf } from './lib/sections.js';
 import { railState } from './lib/railState.js';
 import { navHistory, placeKey, type Place } from './lib/navHistory.js';
 import './App.css';
@@ -190,6 +197,14 @@ function Centre(): JSX.Element {
    */
   if (needsSignIn(state.auth)) return <NotSignedIn />;
 
+  // Routines, Triggers, Connectors, Skills, Runs, Spend and Tables each live
+  // in one of the rail's three rooms; the room's tabs sit over the page.
+  const section = sectionOf(state.view.kind);
+  if (section) return <SectionTabs section={section}>{page(state)}</SectionTabs>;
+  return page(state);
+}
+
+function page(state: AppState): JSX.Element {
   switch (state.view.kind) {
     case 'home':
       return <Home />;
@@ -305,6 +320,32 @@ export function App(): JSX.Element {
         actions.store.setPalette(!actions.store.getSnapshot().paletteOpen);
         return;
       }
+      // The menu's own keys that are not in the shortcut table: zoom (the
+      // shell's, so only in the desktop app; a tab has the browser's) and the
+      // shortcuts sheet. Shift is allowed so ⌘+ works where + needs it.
+      const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (mod && !e.altKey && !isTypingTarget(e.target)) {
+        if (isDesktopShell() && (e.key === '=' || e.key === '+')) {
+          e.preventDefault();
+          void zoomIn();
+          return;
+        }
+        if (isDesktopShell() && e.key === '-') {
+          e.preventDefault();
+          void zoomOut();
+          return;
+        }
+        if (isDesktopShell() && e.key === '0') {
+          e.preventDefault();
+          void zoomReset();
+          return;
+        }
+        if (e.key === '/') {
+          e.preventDefault();
+          shortcutsSheet.open();
+          return;
+        }
+      }
       const hit = matchShortcut(e, mac);
       if (hit) {
         e.preventDefault();
@@ -320,6 +361,9 @@ export function App(): JSX.Element {
             break;
           case 'rail':
             railState.toggle();
+            break;
+          case 'settings':
+            actions.setView({ kind: 'settings' });
             break;
           case 'drawer':
             actions.setDrawer(null);
@@ -349,6 +393,11 @@ export function App(): JSX.Element {
     return () => globalThis.removeEventListener('keydown', onKey);
   }, [actions]);
 
+  // The zoom the person last chose, put back once the shell is there.
+  useEffect(() => {
+    if (isDesktopShell()) void restoreZoom();
+  }, []);
+
   // Every arrival goes into the history ⌘[ and ⌘] walk. A workspace switch
   // starts it again: nothing in the old one can be opened from the new.
   useEffect(() => {
@@ -376,6 +425,8 @@ export function App(): JSX.Element {
   }
 
   return (
+    <div className="shell">
+    <TitleBar />
     <div className={`app${navOpen ? ' is-nav-open' : ''}`}>
       <MobileBar onMenu={() => setNavOpen(true)} />
       <div
@@ -400,7 +451,9 @@ export function App(): JSX.Element {
         <ShareDialogHost />
         <SharedHistoryHost />
         <CommandPalette />
+        <ShortcutsSheet />
       </main>
+    </div>
     </div>
   );
 }

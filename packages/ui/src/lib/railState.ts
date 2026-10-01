@@ -22,7 +22,7 @@ import { useSyncExternalStore } from 'react';
  * boundary while the window is open applies that band's choice.
  *
  * Per device, in localStorage, with a try/catch on both sides like every other
- * preference here (`readTheme`, `readRailFoot`): a private window throws.
+ * preference here (`readTheme`): a private window throws.
  */
 
 export type RailBand = 'phone' | 'mid' | 'wide';

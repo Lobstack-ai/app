@@ -6,9 +6,19 @@
  * composer get the whole width.
  */
 
+/* The window: the menu bar on top (where there is one), the app under it. */
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg);
+}
+
 .app {
   display: flex;
-  height: 100dvh;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
   background: var(--bg);
 }
