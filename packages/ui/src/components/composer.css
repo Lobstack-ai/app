@@ -58,7 +58,7 @@
  * rather than as an accessibility outline bolted on afterwards.
  */
 .composer__box:focus-within {
-  border-color: var(--accent-line);
+  border-color: var(--edge-on);
   box-shadow: var(--shadow-sm), 0 0 0 3px var(--accent-quiet);
 }
 
@@ -499,6 +499,6 @@
 /* A drop target has to say it is one while something is over it. Without this
    the only feedback is the file vanishing, or not. */
 .composer__box.is-dragging {
-  border-color: var(--accent-key);
+  border-color: var(--edge-focus);
   background: var(--accent-quiet);
 }

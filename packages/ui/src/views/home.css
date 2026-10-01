@@ -296,7 +296,7 @@
 .gs {
   margin-bottom: var(--s-8);
   padding: var(--s-5) var(--s-6);
-  border: 1px solid var(--accent-line);
+  border: 1px solid var(--edge-on);
   border-radius: var(--r-lg);
   background: var(--accent-wash);
 }

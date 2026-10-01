@@ -95,6 +95,14 @@
   --accent-quiet: color-mix(in srgb, var(--accent-key) 13%, transparent);
   --accent-wash: color-mix(in srgb, var(--accent-key) 7%, transparent);
   --accent-line: color-mix(in srgb, var(--accent-key) 30%, transparent);
+  /* Edges for a selected or focused thing. NOT the accent: on the dark ground
+     the accent is near-white, and a 30%-white hairline read as a white outline
+     round cards, fields and buttons. Selection uses --border-strong, the
+     same hairline as everything else; a focus ring is a mid grey that still
+     clears 3:1 against the ground, so keyboard focus stays visible without a
+     white box. */
+  --edge-on: var(--border-strong);
+  --edge-focus: #74747d;
 
   /* --- bot identity -------------------------------------------------
      Ten hues, assigned to a bot by hashing its id (see lib/botColor.ts).
@@ -350,6 +358,8 @@
     --accent-quiet: color-mix(in srgb, var(--accent-key) 10%, transparent);
     --accent-wash: color-mix(in srgb, var(--accent-key) 5%, transparent);
     --accent-line: color-mix(in srgb, var(--accent-key) 26%, transparent);
+  --edge-on: var(--accent-line);
+  --edge-focus: var(--accent-key);
 
     /* Bot hues, re-tuned: the dark set is far too pale to read as text or
        as a bar on a near-white ground. Same order, same meaning.        */
@@ -421,6 +431,8 @@
   --accent-quiet: color-mix(in srgb, var(--accent-key) 10%, transparent);
   --accent-wash: color-mix(in srgb, var(--accent-key) 5%, transparent);
   --accent-line: color-mix(in srgb, var(--accent-key) 26%, transparent);
+  --edge-on: var(--accent-line);
+  --edge-focus: var(--accent-key);
 
   /* Bot hues, re-tuned: the dark set is far too pale to read as text or
      as a bar on a near-white ground. Same order, same meaning.        */
@@ -489,6 +501,14 @@
   --accent-quiet: color-mix(in srgb, var(--accent-key) 13%, transparent);
   --accent-wash: color-mix(in srgb, var(--accent-key) 7%, transparent);
   --accent-line: color-mix(in srgb, var(--accent-key) 30%, transparent);
+  /* Edges for a selected or focused thing. NOT the accent: on the dark ground
+     the accent is near-white, and a 30%-white hairline read as a white outline
+     round cards, fields and buttons. Selection uses --border-strong, the
+     same hairline as everything else; a focus ring is a mid grey that still
+     clears 3:1 against the ground, so keyboard focus stays visible without a
+     white box. */
+  --edge-on: var(--border-strong);
+  --edge-focus: #74747d;
 
   /* --- bot identity -------------------------------------------------
      Ten hues, assigned to a bot by hashing its id (see lib/botColor.ts).

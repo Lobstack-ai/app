@@ -41,7 +41,7 @@
 .sel:focus-visible,
 .sel.is-open {
   outline: none;
-  border-color: var(--accent-key);
+  border-color: var(--edge-focus);
   box-shadow: 0 0 0 3px var(--accent-quiet);
 }
 
@@ -268,7 +268,7 @@
 }
 
 .num-field:focus-within {
-  border-color: var(--accent-key);
+  border-color: var(--edge-focus);
   box-shadow: 0 0 0 2px var(--accent-quiet);
 }
 
@@ -406,7 +406,7 @@
 }
 
 .time-field:focus-within {
-  border-color: var(--accent-key);
+  border-color: var(--edge-focus);
   box-shadow: 0 0 0 2px var(--accent-quiet);
 }
 

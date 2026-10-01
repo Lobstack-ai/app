@@ -23,7 +23,7 @@
 }
 
 .lib-search:focus-within {
-  border-color: var(--accent-line);
+  border-color: var(--edge-on);
 }
 
 .lib-search__input {

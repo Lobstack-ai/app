@@ -725,7 +725,7 @@
   margin-top: var(--s-8);
   padding: var(--s-4);
   max-width: var(--measure);
-  border: 1px solid var(--accent-line);
+  border: 1px solid var(--edge-on);
   border-radius: var(--r-lg);
   background: var(--accent-wash);
 }
