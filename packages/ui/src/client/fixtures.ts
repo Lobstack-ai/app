@@ -729,6 +729,8 @@ interface StepSeed {
   costUsd: number;
   latencyMs: number;
   agoMs: number;
+  /** What the model reasoned, for a think step that streamed it. */
+  reasoning?: string;
   /** The Gateway's baseline, when the seed is modelling a Gateway step. */
   savingsUsd?: number;
   baselineModel?: string;
@@ -850,6 +852,12 @@ const stepSeeds: StepSeed[] = [
     runId: 'run_1',
     kind: 'think',
     summary: 'Compare the breaking list against our four call sites and two plugins',
+    reasoning:
+      'The changelog lists eleven breaking changes, but only the ones that touch what we call matter.\n\n' +
+      'We call reply.status() in four places and register two plugins, @fastify/cors and @fastify/helmet. ' +
+      'Of the eleven, three apply: the reply.status chaining change, the plugin encapsulation change, and the removed ' +
+      'logger option. The first one bites in server.ts, where the status call is chained after send.\n\n' +
+      'So: bump the three packages, move the one status() call before send(), and leave the rest alone.',
     model: 'claude-sonnet-5',
     tokensIn: 44_010,
     tokensOut: 1_180,
@@ -1132,6 +1140,7 @@ const toolCalls: ToolCall[] = [];
       baselineCostUsd: seed.baselineCostUsd ?? null,
       latencyMs: seed.latencyMs,
       createdAt: iso(seed.agoMs),
+      reasoning: seed.reasoning ?? null,
     });
     if (seed.tool) {
       toolCalls.push({

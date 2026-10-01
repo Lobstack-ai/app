@@ -186,13 +186,14 @@ describe('training a bot from its profile', () => {
 });
 
 describe('the bot drawer, models', () => {
-  function renderBot(): string {
+  function renderBot(engine: string): string {
     const store = new Store();
     const transport = new FixtureTransport();
     const actions = new Actions(store, transport);
     store.set({
       ready: true,
       status: 'open',
+      engine,
       bots: [bot('bot_a', 'Ada')],
       drawer: { kind: 'bot', botId: 'bot_a' },
     });
@@ -204,20 +205,25 @@ describe('the bot drawer, models', () => {
   }
 
   /*
-   * Light and Heavy are stored and not used: every run is served by Primary.
-   * A control that can be changed and changes nothing is a control that lies,
-   * so until tiers are wired they render disabled and say why.
+   * Light and Heavy are what Quick and Deep use, on an engine that takes a
+   * model per message. On Copilot nothing would use them, and a control that
+   * can be changed and changes nothing is a control that lies, so there they
+   * render disabled and say why.
    */
-  it('offers Primary, and shows Light and Heavy as not active yet', () => {
-    const html = renderBot();
+  it('makes Light and Heavy live for the thinking dial, with a default', () => {
+    const html = renderBot('lobstack');
     const triggers = html.match(/<button[^>]*class="sel[^"]*"[^>]*>/g) ?? [];
-    const light = triggers.find((t) => t.includes('aria-label="Light model'));
-    const heavy = triggers.find((t) => t.includes('aria-label="Heavy model'));
-    expect(light).toContain('disabled');
-    expect(heavy).toContain('disabled');
-    expect(html).toContain('coming soon');
+    expect(triggers.find((t) => t.includes('aria-label="Light model, used by Quick'))).not.toContain('disabled');
+    expect(triggers.find((t) => t.includes('aria-label="Heavy model, used by Deep'))).not.toContain('disabled');
+    expect(html).toContain('Thinking by default');
+  });
+
+  it('shows Light and Heavy as unused on Copilot, and says why', () => {
+    const html = renderBot('copilot');
+    const triggers = html.match(/<button[^>]*class="sel[^"]*"[^>]*>/g) ?? [];
+    expect(triggers.find((t) => t.includes('aria-label="Light model:'))).toContain('disabled');
+    expect(triggers.find((t) => t.includes('aria-label="Heavy model:'))).toContain('disabled');
     expect(html).toContain('Every run uses the primary model');
-    // The old hint promised routing that does not happen.
-    expect(html).not.toContain('Triage and summaries go to the light model');
+    expect(html).not.toContain('Thinking by default');
   });
 });

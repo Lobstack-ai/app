@@ -1,4 +1,9 @@
 import {
+  DEFAULT_EFFORT,
+  modelForEffort,
+  wantsReasoning,
+  type Effort,
+  type TurnOptions,
   applyApprovalPolicy,
   approveRefusal,
   billToFor,
@@ -141,6 +146,13 @@ interface ActiveRun {
    * it by hand.
    */
   startedBy: string | null;
+  /** The thinking dial this run uses. */
+  effort: Effort;
+  /**
+   * The `think` step reasoning is streaming into, and when the window last
+   * heard about it. A text delta or a tool call closes it.
+   */
+  thinking: { stepId: Id; text: string; emittedAt: number } | null;
   /** Resolves when the run reaches a terminal state. */
   done: Promise<void>;
   settle: (err?: Error) => void;
@@ -209,6 +221,11 @@ export interface StartRunInput {
   unattended?: boolean;
   /** Restrict this run to a subset of tools (routines carry an allowlist). */
   toolAllowlist?: string[];
+  /**
+   * The thinking dial for this run (effort.ts). Absent: the bot's default,
+   * then Deliberate -- which is how every run worked before the dial.
+   */
+  effort?: Effort;
   /**
    * How many handoffs deep this task already is.
    *
@@ -510,6 +527,7 @@ export class Orchestrator {
       initiator: input.initiator ?? 'person',
       startedBy: input.startedBy ?? null,
       client,
+      effort: input.effort ?? bot.thinkingDefault ?? DEFAULT_EFFORT,
     });
     this.bus.emit('run.updated', { run });
     this.emitPresence();
@@ -525,6 +543,8 @@ export class Orchestrator {
       botId: bot.id,
       messageId: botMessage.id,
       startedBy: input.startedBy ?? null,
+      effort: run.effort ?? DEFAULT_EFFORT,
+      thinking: null,
       done,
       settle,
       openToolSteps: new Map(),
@@ -972,7 +992,7 @@ export class Orchestrator {
     const prompt = this.withRecall(this.promptFor(thread, bot, active, input), thread, bot, active, input, live);
     const { images, prompt: withAttachments } = this.attachmentsFor(active, input, prompt);
     try {
-      await live.session.send(withAttachments, images);
+      await live.session.send(withAttachments, images, this.turnOptions(bot, active.effort));
       if (!active.cancelled) this.finishRun(active, 'done', null);
     } catch (err) {
       if (!active.cancelled) this.finishRun(active, 'failed', errorMessage(err));
@@ -1104,6 +1124,25 @@ export class Orchestrator {
       text += `\n\n_(Could not read: ${unreadable.join(', ')}.)_`;
     }
     return { prompt: text, images: canSeeImages ? images : [] };
+  }
+
+  /**
+   * What the thinking dial asks of the engine for one turn. Nothing on an
+   * engine that picks its own model (Copilot): the dial is not offered there.
+   */
+  private turnOptions(bot: Bot, effort: Effort): TurnOptions | undefined {
+    if (!this.runtime.capabilities.effort) return undefined;
+    return { model: modelForEffort(bot.modelPolicy, effort), reasoning: wantsReasoning(effort) };
+  }
+
+  /** End the reasoning block in progress: its first line becomes the step's summary. */
+  private closeThinking(active: ActiveRun): void {
+    const open = active.thinking;
+    if (!open) return;
+    active.thinking = null;
+    const summary = firstLine(redact(open.text)).slice(0, 160) || 'Thinking';
+    const step = this.store.steps.complete(open.stepId, { summary });
+    this.bus.emit('step.updated', { step, toolCall: null });
   }
 
   /**
@@ -1711,6 +1750,7 @@ export class Orchestrator {
 
     switch (event.type) {
       case 'text_delta': {
+        this.closeThinking(active);
         const text = redact(event.text);
         this.store.messages.appendBody(active.messageId, text);
         this.bus.emit('message.delta', {
@@ -1744,16 +1784,37 @@ export class Orchestrator {
       }
 
       case 'thinking': {
-        const step = this.store.steps.create({
+        this.closeThinking(active);
+        const created = this.store.steps.create({
           runId: active.runId,
           kind: 'think',
           summary: firstLine(redact(event.text)) || 'Thinking',
         });
+        // The whole of it, not only the first line: see Step.reasoning.
+        const step = event.text.trim() ? this.store.steps.appendReasoning(created.id, redact(event.text)) : created;
         this.bus.emit('step.created', { step, toolCall: null });
         return;
       }
 
+      case 'thinking_delta': {
+        const chunk = redact(event.text);
+        if (!active.thinking) {
+          const step = this.store.steps.create({ runId: active.runId, kind: 'think', summary: 'Thinking' });
+          active.thinking = { stepId: step.id, text: '', emittedAt: 0 };
+          this.bus.emit('step.created', { step, toolCall: null });
+        }
+        active.thinking.text += chunk;
+        const step = this.store.steps.appendReasoning(active.thinking.stepId, chunk);
+        // A few times a second, not per token: the window re-renders the run on each.
+        if (Date.now() - active.thinking.emittedAt > 250) {
+          active.thinking.emittedAt = Date.now();
+          this.bus.emit('step.updated', { step, toolCall: null });
+        }
+        return;
+      }
+
       case 'tool_start': {
+        this.closeThinking(active);
         const step = this.store.steps.create({
           runId: active.runId,
           kind: 'tool',
@@ -2242,6 +2303,7 @@ export class Orchestrator {
     error: string | null,
   ): void {
     if (!this.runs.has(active.runId)) return; // already settled
+    this.closeThinking(active);
     this.runs.delete(active.runId);
 
     // Release anything the run is still holding. Without this, a run that

@@ -103,18 +103,18 @@ Milestone dates follow the sprints (Brandon, 2026-10-01): 0.11 on Nov 5, 0.12 on
 - Engines emit `{type: 'thinking'}` events (Copilot maps `assistant.reasoning`), but the stored `think` step keeps only its first line.
 - No effort setting, no reasoning UI.
 
-**Design.**
-- **Three settings**, per message (a control beside Send) and as a per-bot default:
-  - **Quick:** light model, no extended reasoning.
-  - **Deliberate:** primary model, moderate reasoning.
-  - **Deep:** heavy model where the policy has one, maximum reasoning.
-- **Mapped per engine:**
-  - Lobstack Gateway: tier plus `reasoning_effort`.
-  - BYOK Anthropic: `thinking.budget_tokens` (none, moderate, large).
-  - BYOK OpenAI: `reasoning_effort` (low, medium, high).
-  - Copilot: the control is hidden, because the engine decides.
-- A cost hint under the control, from the model catalogue's prices ("Deep is about 4× Quick").
-- **Reasoning is stored in full** (a `reasoning` column on the step, capped at 64 KB, kept on the computer) and shown as a collapsed **Thinking** block in the timeline, closed by default. A setting keeps it open.
+**Design (as built).**
+- **Three settings**, per message (beside the message box, sticky for the conversation) and as a per-bot default (bot profile → Models):
+  - **Quick:** the bot's Light model.
+  - **Deliberate:** the Primary model, exactly as every run worked before. The default.
+  - **Deep:** the Heavy model (Primary if none), plus extended reasoning where the engine supports it safely.
+- **Why the dial mostly picks a model.** Every engine that takes a model per request can switch per turn, so that part works on the Gateway and on BYOK. Explicit reasoning is narrower:
+  - BYOK Anthropic: Deep sends `thinking` (budget 6,000 tokens, `max_tokens` 16,000) on models from 3.7 on, and keeps the thinking blocks (with signatures) so a tool loop can continue.
+  - BYOK OpenAI: no `reasoning_effort`, because Chat Completions refuses it alongside function tools and every bot has tools.
+  - Lobstack Gateway: the model only; the Gateway does not take a caller's reasoning setting today (a Gateway change, in the website repo).
+  - Copilot: the dial is hidden, because the engine picks its own model.
+- A cost hint in the menu, from the model catalogue's prices ("Deep costs about 3× Deliberate").
+- **Reasoning is stored in full** when an engine streams it (Anthropic thinking, `reasoning_content` or `reasoning` from OpenAI-compatible models, Copilot's reasoning events): a `reasoning` column on the step, capped at 64 KB, kept on the computer. It shows as a collapsed **Thinking** block above the reply, closed by default; "Keep reasoning open" keeps it open on that device.
 
 **Tasks.**
 

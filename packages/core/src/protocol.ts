@@ -55,6 +55,7 @@ import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } fr
 import type { HomeOverview, LibraryEntry } from './library.js';
 import type { MemoryEvent, MemoryItem, MemoryKind, MemoryScope } from './memory.js';
 import type { HistoryHit } from './history.js';
+import type { Effort } from './effort.js';
 import type { PullRequestResult, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
@@ -438,6 +439,8 @@ export interface MethodParams {
     threadId: Id;
     body: string;
     botId?: Id;
+    /** The thinking dial for this message. Absent: the bot's own default. */
+    effort?: Effort;
     /**
      * Files the person attached, base64 over this socket.
      *

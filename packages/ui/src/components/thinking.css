@@ -1,0 +1,57 @@
+/* The Thinking block above a bot's reply. See ThinkingBlock.tsx. Tokens only. */
+
+.think {
+  margin: 0 0 var(--s-2);
+}
+
+.think__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: 22px;
+  padding: 0 var(--s-2) 0 var(--s-1);
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.think__toggle:hover,
+.think__toggle:focus-visible {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+.think__effort {
+  margin-left: var(--s-1);
+  padding: 0 var(--s-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-size: var(--t-xs);
+}
+
+.think__body {
+  margin-top: var(--s-1);
+  padding: var(--s-2) var(--s-3);
+  border-left: 2px solid var(--border-strong);
+}
+
+.think__text {
+  margin: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.think__keep {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+}

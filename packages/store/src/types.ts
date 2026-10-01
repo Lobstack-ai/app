@@ -8,6 +8,7 @@
  */
 
 import type {
+  Effort,
   HistoryHit,
   HistorySearch,
   MemoryActor,
@@ -160,6 +161,8 @@ export interface RunRepo {
     routineId?: Id | null;
     /** Who set this going. Required: a default here is how the column becomes a lie. */
     initiator: Initiator;
+    /** The thinking dial for this run. See `Run.effort`. */
+    effort?: Effort | null;
     /** The person who started it, by name, on a shared server. See `Run.startedBy`. */
     startedBy?: string | null;
     /** The client it is billed to. See `Run.client`. */
@@ -229,6 +232,11 @@ export interface StepRepo {
       summary?: string;
     },
   ): Step;
+  /**
+   * Add streamed reasoning to a `think` step, in SQL so many small chunks are
+   * cheap. Capped at REASONING_CAP characters, with a marker when cut.
+   */
+  appendReasoning(id: Id, chunk: string): Step;
   spendByModel(sinceIso: string): Array<{ model: string; usd: number; tokensIn: number; tokensOut: number }>;
   /** Month-to-date savings, grouped by what each was measured against. */
   savingsByBaseline(

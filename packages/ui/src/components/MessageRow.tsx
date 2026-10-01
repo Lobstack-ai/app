@@ -9,6 +9,7 @@ import { renderMarkdown } from '../lib/markdown.js';
 import { attachmentHref, downloadArtifact, loadAttachmentUrl, printDocument, saveBytesAs } from '../lib/attachmentUrl.js';
 import { Page, Paperclip } from './Icon.js';
 import { BotSigil } from './Sigil.js';
+import { ThinkingBlock, reasoningSteps } from './ThinkingBlock.js';
 import { ArtifactViewer, type ViewerTarget } from './ArtifactViewer.js';
 import { InlinePreview, inlineKind, isInteractive } from './preview/InlinePreview.js';
 import { enhance, needsEnhance } from '../lib/preview/enhance.js';
@@ -97,6 +98,9 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
    * forever, and the dots would spin under it for the life of the thread.
    */
   const hasAttachments = attachments.length > 0;
+  /* What the bot reasoned before this reply, when the engine showed it. */
+  const run = human ? undefined : state.runs.find((r) => r.messageId === message.id);
+  const thinking = run ? reasoningSteps(state.runDetails[run.id]?.steps) : [];
 
   return (
     <article
@@ -142,6 +146,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
         ) : null}
       </header>
       {hasAttachments ? <AttachmentStrip attachments={attachments} onView={setViewing} /> : null}
+      {thinking.length > 0 ? <ThinkingBlock steps={thinking} effort={run?.effort ?? null} live={!message.bodyMd && run?.status === 'running'} /> : null}
       <div className="msg__body">
         {message.bodyMd ? (
           <div

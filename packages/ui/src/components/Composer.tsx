@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { MAX_ATTACHMENTS_PER_MESSAGE, type Bot, type Channel } from '@harness/core';
+import {
+  type Effort, MAX_ATTACHMENTS_PER_MESSAGE, type Bot, type Channel } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById, channelById, presenceFor } from '../state/store.js';
 import { filesFrom, human, readFiles, type PendingAttachment } from '../lib/attach.js';
@@ -10,6 +11,8 @@ import { createDictation, withTranscript, type DictationState } from '../lib/dic
 import { startRecording } from '../lib/record.js';
 import { transcribe } from '../lib/transcribe.js';
 import { onComposerFill, takeQueuedFill } from '../lib/composerFill.js';
+import { DEFAULT_EFFORT } from '@harness/core';
+import { EffortPicker, engineHasEffort } from './EffortPicker.js';
 import './composer.css';
 
 const LINE_HEIGHT = 25;
@@ -196,6 +199,12 @@ export function Composer(): JSX.Element {
 
   const channel: Channel | undefined = channelById(state, thread?.channelId);
   const bot = botById(state, thread?.botId);
+  /*
+   * The dial is per conversation: chosen once, it stays for the next message
+   * here, and a new conversation starts from the bot's own default.
+   */
+  const [effort, setEffort] = useState<Effort>(bot?.thinkingDefault ?? DEFAULT_EFFORT);
+  useEffect(() => setEffort(bot?.thinkingDefault ?? DEFAULT_EFFORT), [threadId, bot?.thinkingDefault]);
   const paused = bot ? presenceFor(state, bot.id).budgetPaused : false;
   const blocked = blockedReason(state.status, bot, paused);
   const isChannel = channel?.kind === 'channel';
@@ -303,6 +312,7 @@ export function Composer(): JSX.Element {
         mediaType: a.mediaType,
         dataBase64: a.dataBase64,
       })),
+      engineHasEffort(state.engine) ? effort : undefined,
     );
     for (const a of attachments) {
       if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
@@ -547,9 +557,14 @@ export function Composer(): JSX.Element {
         text they are watching.
       */}
       {speech.kind === 'idle' ? (
-        <p className="composer__hint">
-          <kbd>Enter</kbd> to send, <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
-        </p>
+        <div className="composer__foot">
+          {bot && engineHasEffort(state.engine) ? (
+            <EffortPicker bot={bot} models={state.models} value={effort} onChange={setEffort} />
+          ) : null}
+          <p className="composer__hint">
+            <kbd>Enter</kbd> to send, <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
+          </p>
+        </div>
       ) : (
         <p className={`composer__speech is-${speech.kind}`} role="status">
           {speechLine(speech)}

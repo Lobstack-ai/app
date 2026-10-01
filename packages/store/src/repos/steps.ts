@@ -1,4 +1,8 @@
 import type { Database } from 'better-sqlite3';
+
+/** The most reasoning one step keeps, in characters (about 64 KB). */
+export const REASONING_CAP = 65_536;
+const REASONING_CUT = '\n\n_(Reasoning cut here: it ran past 64 KB.)_';
 import { newId, nowIso, type Id, type Step } from '@harness/core';
 import { toStep, type StepRow } from '../rows.js';
 import type { StepRepo } from '../types.js';
@@ -33,6 +37,21 @@ export function makeStepRepo(db: Database): StepRepo {
    * of those together produces a figure attributed to neither. COALESCE also
    * keeps NULL meaning "no engine said", which is not the same as zero.
    */
+  /*
+   * Append, unless the cap is already reached; the chunk that crosses it is
+   * cut and the marker written once. Concatenation in SQL: a reasoning stream
+   * is hundreds of small deltas, and read-modify-write in JS per delta would
+   * re-send the whole text each time.
+   */
+  const appendReasoningStmt = db.prepare(
+    `UPDATE step SET reasoning = CASE
+        WHEN length(COALESCE(reasoning, '')) >= @cap THEN reasoning
+        WHEN length(COALESCE(reasoning, '')) + length(@chunk) > @cap
+          THEN substr(COALESCE(reasoning, '') || @chunk, 1, @cap) || @marker
+        ELSE COALESCE(reasoning, '') || @chunk
+      END
+      WHERE id = @id RETURNING *`,
+  );
   const completeStmt = db.prepare(
     `UPDATE step
         SET summary = COALESCE(@summary, summary),
@@ -98,6 +117,11 @@ export function makeStepRepo(db: Database): StepRepo {
         created_at: nowIso(),
       }) as StepRow | undefined;
       if (!row) throw new Error(`step insert failed for run: ${input.runId}`);
+      return toStep(row);
+    },
+    appendReasoning(id, chunk) {
+      const row = appendReasoningStmt.get({ id, chunk, cap: REASONING_CAP, marker: REASONING_CUT }) as StepRow | undefined;
+      if (!row) throw new Error(`step not found: ${id}`);
       return toStep(row);
     },
     complete(id, u) {

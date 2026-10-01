@@ -230,6 +230,8 @@ export interface BotRow {
   avatar: string | null;
   bill_to: string | null;
   archived: number;
+  /** Migration 31. */
+  thinking_default?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -304,6 +306,8 @@ export interface RunRow {
   initiator: string;
   started_by: string | null;
   client: string | null;
+  /** Migration 31. */
+  effort?: string | null;
 }
 
 export interface StepRow {
@@ -324,6 +328,8 @@ export interface StepRow {
   cost_basis: string | null;
   latency_ms: number;
   created_at: string;
+  /** Migration 31. */
+  reasoning?: string | null;
 }
 
 export interface ToolCallRow {
@@ -485,6 +491,7 @@ export function toBot(r: BotRow): Bot {
     repoId: r.repo_id ? str(r.repo_id) : null,
     avatar: r.avatar ? str(r.avatar) : null,
     billTo: r.bill_to ? str(r.bill_to) : null,
+    thinkingDefault: isEffort(r.thinking_default) ? r.thinking_default : null,
     archived: intToBool(r.archived),
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
@@ -507,6 +514,7 @@ export function fromBot(b: Bot): BotRow {
     repo_id: b.repoId,
     avatar: b.avatar,
     bill_to: b.billTo,
+    thinking_default: b.thinkingDefault ?? null,
     archived: boolToInt(b.archived),
     created_at: b.createdAt,
     updated_at: b.updatedAt,
@@ -675,6 +683,7 @@ export function toRun(r: RunRow): Run {
     initiator: toInitiator(r.initiator),
     startedBy: nullableStr(r.started_by),
     client: nullableStr(r.client),
+    effort: isEffort(r.effort) ? r.effort : null,
   };
 }
 
@@ -697,6 +706,7 @@ export function fromRun(r: Run): RunRow {
     initiator: r.initiator,
     started_by: r.startedBy ?? null,
     client: r.client ?? null,
+    effort: r.effort ?? null,
   };
 }
 
@@ -723,6 +733,7 @@ export function toStep(r: StepRow): Step {
     costBasis: toCostBasis(r.cost_basis),
     latencyMs: num(r.latency_ms),
     createdAt: str(r.created_at),
+    reasoning: nullableStr(r.reasoning ?? null),
   };
 }
 
@@ -1104,7 +1115,7 @@ export function fromArtifact(a: Artifact): ArtifactRow {
  * throwing, so nothing failed. The list lives beside the type in
  * `@harness/core` now, with a compile-time assertion that the two agree.
  */
-import { INITIATORS } from '@harness/core';
+import { INITIATORS, isEffort } from '@harness/core';
 export { INITIATORS };
 
 /** Narrow a stored initiator, defaulting to the interactive case. */

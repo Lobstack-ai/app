@@ -928,3 +928,89 @@ describe('tool output is marked as data before the model reads it', () => {
     expect(out).toContain('source="harness/split_work"');
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* The thinking dial (E3)                                              */
+/* ------------------------------------------------------------------ */
+
+describe('the thinking dial on your own key', () => {
+  function thinkingToolTurn() {
+    return anthropicStream([
+      { type: 'message_start', message: { model: 'claude-opus-5', usage: { input_tokens: 10, output_tokens: 0 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'The clock tool ' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'answers this.' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig-abc' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'tu_1', name: 'get_time' } },
+      { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{}' } },
+      { type: 'content_block_stop', index: 1 },
+      { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 30 } },
+      { type: 'message_stop' },
+    ]);
+  }
+
+  it('Deep on Anthropic: the heavy model, extended thinking, and the thinking sent back in the tool loop', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async (_u, init) => {
+        bodies.push(JSON.parse(String((init as RequestInit).body)));
+        return okStream(bodies.length === 1 ? thinkingToolTurn() : anthropicTextTurn('12:00', 'claude-opus-5'));
+      },
+    });
+    const s = await rt.startSession(SPEC([READ_TOOL]));
+    const events = collect(s);
+    await s.send('what time is it?', [], { model: 'claude-opus-5', reasoning: true });
+
+    expect(bodies[0]).toMatchObject({ model: 'claude-opus-5', max_tokens: 16_000, thinking: { type: 'enabled', budget_tokens: 6_000 } });
+    expect(events.filter((e) => e.type === 'thinking_delta').map((e) => (e as { text: string }).text).join('')).toBe('The clock tool answers this.');
+    // The tool loop: the assistant turn goes back with its thinking first, signature intact.
+    const assistant = (bodies[1]!.messages as Array<{ role: string; content: Array<Record<string, unknown>> }>).find((m) => m.role === 'assistant')!;
+    expect(assistant.content[0]).toEqual({ type: 'thinking', thinking: 'The clock tool answers this.', signature: 'sig-abc' });
+    expect(assistant.content[1]).toMatchObject({ type: 'tool_use', id: 'tu_1' });
+
+    // The next message at Deliberate: no thinking asked for, none sent back.
+    await s.send('thanks', [], { model: 'claude-sonnet-5' });
+    const last = bodies.at(-1)!;
+    expect(last.thinking).toBeUndefined();
+    expect(last.max_tokens).toBe(8192);
+    expect(JSON.stringify(last.messages)).not.toContain('"type":"thinking"');
+  });
+
+  it('never asks a model that cannot think to think', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async (_u, init) => {
+        bodies.push(JSON.parse(String((init as RequestInit).body)));
+        return okStream(anthropicTextTurn('ok', 'claude-3-5-sonnet-20241022'));
+      },
+    });
+    const s = await rt.startSession(SPEC([], 'claude-3-5-sonnet-20241022'));
+    await s.send('hi', [], { reasoning: true });
+    expect(bodies[0]!.thinking).toBeUndefined();
+    expect(bodies[0]!.model).toBe('claude-3-5-sonnet-20241022');
+  });
+
+  it('OpenAI: the dial picks the model, sends no reasoning_effort (tools refuse it), and shows streamed reasoning', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const rt = createByokRuntime({
+      apiKey: 'sk-test',
+      vendor: 'openai',
+      fetchImpl: async (_u, init) => {
+        bodies.push(JSON.parse(String((init as RequestInit).body)));
+        return okStream(openAiStream([{ choices: [{ delta: { reasoning_content: 'Short question.' } }] }, textFrame('hello'), OPENAI_USAGE]));
+      },
+    });
+    const s = await rt.startSession(SPEC([READ_TOOL], 'gpt-5.4'));
+    const events = collect(s);
+    await s.send('hi', [], { model: 'gpt-5.4-mini', reasoning: true });
+    expect(bodies[0]!.model).toBe('gpt-5.4-mini');
+    expect(bodies[0]!.reasoning_effort).toBeUndefined();
+    expect(events.find((e) => e.type === 'thinking_delta')).toEqual({ type: 'thinking_delta', text: 'Short question.' });
+    expect(events.filter((e) => e.type === 'text_delta').map((e) => (e as { text: string }).text).join('')).toBe('hello');
+  });
+});

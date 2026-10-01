@@ -1235,6 +1235,18 @@ export const MIGRATIONS: Migration[] = [
       db.exec(V30);
     },
   },
+  {
+    version: 31,
+    name: 'thinking_dial',
+    /* E3: the full reasoning of a think step, a bot's default effort, and the effort a run used. */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE step ADD COLUMN reasoning TEXT;
+        ALTER TABLE bot ADD COLUMN thinking_default TEXT;
+        ALTER TABLE run ADD COLUMN effort TEXT;
+      `);
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */

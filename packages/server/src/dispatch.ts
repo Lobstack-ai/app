@@ -1,4 +1,5 @@
 import {
+  type Effort,
   ProtocolError,
   type DispatchRefusal,
   type DispatchedRun,
@@ -165,7 +166,7 @@ export class Dispatcher implements TeammateDispatcher {
   async fromHuman(
     message: Message,
     botIds: Id[],
-    opts: { startedBy?: string | null } = {},
+    opts: { startedBy?: string | null; effort?: Effort } = {},
   ): Promise<DispatchedRun[]> {
     // A person speaking is consent for the conversation to continue, so the
     // thread's bot-turn window starts again. Without this, one busy exchange
@@ -185,6 +186,7 @@ export class Dispatcher implements TeammateDispatcher {
           prompt: message.bodyMd,
           trigger: { messageId: message.id, depth: message.triggerDepth },
           startedBy: opts.startedBy ?? null,
+          ...(opts.effort ? { effort: opts.effort } : {}),
         });
         started.push({ botId, runId, messageId });
       } catch (err) {

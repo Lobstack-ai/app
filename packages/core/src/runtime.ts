@@ -262,6 +262,13 @@ export type RuntimeEvent =
   | { type: 'message'; text: string }
   /** Model reasoning summary, when the model emits one. */
   | { type: 'thinking'; text: string }
+  /**
+   * A piece of reasoning as it streams (Anthropic extended thinking, a
+   * Gateway model that returns `reasoning_content`). Consecutive deltas are
+   * one block: the orchestrator appends them to one `think` step, which a
+   * text delta or a tool call closes.
+   */
+  | { type: 'thinking_delta'; text: string }
   /** A tool call started. */
   | {
       type: 'tool_start';
@@ -329,7 +336,7 @@ export interface RuntimeSession {
    * Optional, and every existing caller still compiles: a turn with no images
    * is exactly the turn this took before.
    */
-  send(prompt: string, images?: readonly RuntimeImage[]): Promise<void>;
+  send(prompt: string, images?: readonly RuntimeImage[], opts?: TurnOptions): Promise<void>;
   /** Resolve a suspended permission request. */
   decide(requestId: string, decision: PermissionDecision): void;
   /** Ask the agent to stop the current turn. */
@@ -402,6 +409,24 @@ export interface RuntimeCapabilities {
   images: boolean;
   /** Media types this engine accepts, when it accepts any. */
   imageMediaTypes: readonly string[];
+  /**
+   * Whether the thinking dial means anything here: the engine takes a model
+   * per turn (`TurnOptions.model`). False for Copilot, which picks for itself,
+   * so the UI does not offer a control that would do nothing. Absent: false.
+   */
+  effort?: boolean;
+}
+
+/**
+ * How one turn should be run, from the thinking dial (effort.ts). Both
+ * optional: absent means the session's own model and no extended reasoning,
+ * which is how every turn ran before the dial.
+ */
+export interface TurnOptions {
+  /** The model for this turn and the tool calls inside it. */
+  model?: string;
+  /** Ask for extended reasoning where the engine can do it safely. */
+  reasoning?: boolean;
 }
 
 /** What every vendor in this repo supports, where it supports anything. */

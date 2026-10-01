@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from 'react';
 import type {
+  Effort,
   Bootstrap,
   Bot,
   Channel,
@@ -906,6 +907,7 @@ export class Actions {
     body: string,
     botId?: Id,
     attachments: InboundAttachment[] = [],
+    effort?: Effort,
   ): Promise<void> {
     const state = this.store.getSnapshot();
     const thread = state.thread;
@@ -915,6 +917,7 @@ export class Actions {
     const params: MethodParams['message.send'] = { threadId: thread.id, body };
     if (botId) params.botId = botId;
     if (attachments.length > 0) params.attachments = attachments;
+    if (effort) params.effort = effort;
     try {
       const { message, botMessage } = await this.transport.request('message.send', params);
       // Both bubbles come back in the response, so the pending bot bubble is on

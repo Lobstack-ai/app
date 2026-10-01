@@ -1,3 +1,4 @@
+import type { Effort } from './effort.js';
 /**
  * Domain model for the harness.
  *
@@ -140,6 +141,12 @@ export interface Bot {
    * Null means the workspace's `billTo` applies. See clients.ts.
    */
   billTo: string | null;
+  /**
+   * The thinking dial's default for this bot: Quick, Deliberate or Deep (see
+   * effort.ts). Null or absent: Deliberate, which is how every bot ran before
+   * the dial existed. A person can pick another for one message.
+   */
+  thinkingDefault?: Effort | null;
   archived: boolean;
   createdAt: IsoDate;
   updatedAt: IsoDate;
@@ -596,6 +603,8 @@ export interface Run {
    * before this was recorded. Optional on the wire, like `startedBy`.
    */
   client?: string | null;
+  /** The thinking dial for this run (effort.ts). Null for runs from before it existed. */
+  effort?: Effort | null;
 }
 
 export type StepKind = 'think' | 'tool' | 'message' | 'error';
@@ -655,6 +664,12 @@ export interface Step {
   baselineCostUsd: number | null;
   latencyMs: number;
   createdAt: IsoDate;
+  /**
+   * For a `think` step, everything the model said while reasoning, as the
+   * engine streamed it (capped at 64 KB). On this computer only. Null when
+   * the engine shows no reasoning, and on steps from before it was kept.
+   */
+  reasoning?: string | null;
 }
 
 export interface ToolCall {

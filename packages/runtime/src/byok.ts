@@ -45,6 +45,7 @@ import { join } from 'node:path';
 
 import { McpPool, type McpTool } from './mcp.js';
 import {
+  reasoningOf,
   controlSignal,
   describeError,
   freshState,
@@ -81,6 +82,10 @@ import {
   COMMON_IMAGE_MEDIA_TYPES,
   type AuthStatus,
   type RuntimeImage,
+  type TurnOptions,
+  anthropicSupportsThinking,
+  ANTHROPIC_THINKING_BUDGET,
+  ANTHROPIC_THINKING_MAX_TOKENS,
   type CostBasis,
   type LocalToolSpec,
   type ModelDescriptor,
@@ -177,9 +182,18 @@ const ANTHROPIC_MAX_TOKENS = 8192;
  */
 type ByokImage = { mediaType: string; base64: string };
 
+/**
+ * Anthropic extended thinking, kept exactly as it arrived (signature and all).
+ * A tool loop that ran with thinking on must send the assistant's thinking
+ * back in front of its tool calls, or the API refuses the next request.
+ */
+export type AnthropicThinking =
+  | { type: 'thinking'; thinking: string; signature: string }
+  | { type: 'redacted_thinking'; data: string };
+
 export type ByokMessage =
   | { role: 'user'; content: string; images?: ByokImage[] }
-  | { role: 'assistant'; content: string | null; toolCalls?: WireToolCall[] }
+  | { role: 'assistant'; content: string | null; toolCalls?: WireToolCall[]; thinking?: AnthropicThinking[] }
   | { role: 'tool'; toolCallId: string; content: string };
 
 type SessionState = WireSessionState<ByokMessage>;
@@ -279,7 +293,8 @@ type AnthropicBlock =
       source: { type: 'base64'; media_type: string; data: string };
     }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
-  | { type: 'tool_result'; tool_use_id: string; content: string };
+  | { type: 'tool_result'; tool_use_id: string; content: string }
+  | AnthropicThinking;
 
 interface AnthropicMessage {
   role: 'user' | 'assistant';
@@ -311,8 +326,19 @@ function toolInput(raw: string): unknown {
  * rather than sent as an empty block list, which is also a 400 and carries no
  * information worth preserving.
  */
-export function toAnthropicMessages(messages: ByokMessage[]): AnthropicMessage[] {
+export function toAnthropicMessages(messages: ByokMessage[], opts: { thinking?: boolean } = {}): AnthropicMessage[] {
   const out: AnthropicMessage[] = [];
+  /*
+   * Thinking goes back only for the turn in progress -- the assistant messages
+   * after the person's last message -- and only while thinking is on. That is
+   * the one place the API requires it (a tool loop continuing), and sending
+   * old thinking, or any thinking with thinking off, is a request it may
+   * refuse for no benefit.
+   */
+  let lastUser = -1;
+  messages.forEach((m, i) => {
+    if (m.role === 'user') lastUser = i;
+  });
   let results: AnthropicBlock[] = [];
 
   const flushResults = (): void => {
@@ -345,6 +371,7 @@ export function toAnthropicMessages(messages: ByokMessage[]): AnthropicMessage[]
     }
 
     const blocks: AnthropicBlock[] = [];
+    if (opts.thinking && messages.indexOf(m) > lastUser) blocks.push(...(m.thinking ?? []));
     if (m.content) blocks.push({ type: 'text', text: m.content });
     for (const call of m.toolCalls ?? []) {
       blocks.push({
@@ -493,6 +520,8 @@ interface TurnResult {
   tokensIn: number;
   tokensOut: number;
   tokensCached: number;
+  /** Anthropic only, when this turn ran with thinking on. */
+  thinking?: AnthropicThinking[];
 }
 
 class ByokSession implements RuntimeSession {
@@ -558,8 +587,24 @@ class ByokSession implements RuntimeSession {
     };
   }
 
-  send(prompt: string, images: readonly RuntimeImage[] = []): Promise<void> {
-    const run = this.queue.then(() => this.runTurn(prompt, images));
+  /** The thinking dial for the turn in progress. See TurnOptions. */
+  private turn: TurnOptions = {};
+
+  /** The model this turn asks for: the dial's choice, or the session's own. */
+  private turnModel(): string {
+    return this.turn.model?.trim() || this.state.model;
+  }
+
+  /** Whether this call asks Anthropic for extended thinking. */
+  private thinkingOn(): boolean {
+    return Boolean(this.turn.reasoning) && this.endpoint.vendor === 'anthropic' && anthropicSupportsThinking(this.turnModel());
+  }
+
+  send(prompt: string, images: readonly RuntimeImage[] = [], opts: TurnOptions = {}): Promise<void> {
+    const run = this.queue.then(() => {
+      this.turn = opts;
+      return this.runTurn(prompt, images);
+    });
     this.queue = run.then(
       () => undefined,
       () => undefined,
@@ -663,7 +708,7 @@ class ByokSession implements RuntimeSession {
         if (this.cancelled) return this.finishEarly();
 
         if (result.toolCalls.length === 0) {
-          this.state.messages.push({ role: 'assistant', content: result.text });
+          this.state.messages.push({ role: 'assistant', content: result.text, ...(result.thinking?.length ? { thinking: result.thinking } : {}) });
           this.emit({ type: 'message', text: result.text });
           this.save();
           this.emit({ type: 'idle' });
@@ -678,6 +723,7 @@ class ByokSession implements RuntimeSession {
           role: 'assistant',
           content: result.text || null,
           toolCalls: result.toolCalls,
+          ...(result.thinking?.length ? { thinking: result.thinking } : {}),
         });
         this.save();
 
@@ -964,7 +1010,7 @@ class ByokSession implements RuntimeSession {
   /* -------------------------------------------------------------- */
 
   /** One streamed model call, in whichever wire format this runtime speaks. */
-  private async callModel(): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean }> {
+  private async callModel(): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; thinking?: AnthropicThinking[] }> {
     const started = Date.now();
     this.controller = new AbortController();
     const anthropic = this.endpoint.vendor === 'anthropic';
@@ -998,12 +1044,17 @@ class ByokSession implements RuntimeSession {
       },
     });
 
-    return { text: result.text, toolCalls: result.toolCalls, hitLength: result.hitLength };
+    return {
+      text: result.text,
+      toolCalls: result.toolCalls,
+      hitLength: result.hitLength,
+      ...(result.thinking?.length ? { thinking: result.thinking } : {}),
+    };
   }
 
   private openAiBody(): Record<string, unknown> {
     const body: Record<string, unknown> = {
-      model: this.state.model,
+      model: this.turnModel(),
       messages: toOpenAiMessages(this.system, this.state.messages),
       stream: true,
       // Without this the trailing usage frame never arrives on a streamed
@@ -1016,14 +1067,17 @@ class ByokSession implements RuntimeSession {
   }
 
   private anthropicBody(): Record<string, unknown> {
+    const thinking = this.thinkingOn();
     const body: Record<string, unknown> = {
-      model: this.state.model,
+      model: this.turnModel(),
       // Top-level, not a message. See ByokMessage.
       system: this.system,
-      max_tokens: ANTHROPIC_MAX_TOKENS,
-      messages: toAnthropicMessages(this.state.messages),
+      // Thinking counts against max_tokens, which must exceed its budget.
+      max_tokens: thinking ? ANTHROPIC_THINKING_MAX_TOKENS : ANTHROPIC_MAX_TOKENS,
+      messages: toAnthropicMessages(this.state.messages, { thinking }),
       stream: true,
     };
+    if (thinking) body.thinking = { type: 'enabled', budget_tokens: ANTHROPIC_THINKING_BUDGET };
     const tools = toAnthropicTools(this.spec.localTools, this.mcp.tools());
     if (tools.length > 0) body.tools = tools;
     return body;
@@ -1033,7 +1087,7 @@ class ByokSession implements RuntimeSession {
   private async readOpenAiStream(body: ReadableStream<Uint8Array>): Promise<TurnResult> {
     let text = '';
     const calls = new Map<number, WireToolCall>();
-    let model = this.state.model;
+    let model = this.turnModel();
     let tokensIn = 0;
     let tokensOut = 0;
     let hitLength = false;
@@ -1059,6 +1113,9 @@ class ByokSession implements RuntimeSession {
       if (frame.choices?.[0]?.finish_reason === 'length') hitLength = true;
       const delta = frame.choices?.[0]?.delta;
       if (!delta) continue;
+
+      const thought = reasoningOf(delta);
+      if (thought) this.emit({ type: 'thinking_delta', text: thought });
 
       if (typeof delta.content === 'string' && delta.content.length > 0) {
         text += delta.content;
@@ -1115,7 +1172,9 @@ class ByokSession implements RuntimeSession {
     let text = '';
     const open = new Map<number, { id: string; name: string; json: string }>();
     const calls: WireToolCall[] = [];
-    let model = this.state.model;
+    /* Thinking blocks by index, in the order they arrive; kept whole for the next request. */
+    const thinkingAt = new Map<number, AnthropicThinking>();
+    let model = this.turnModel();
     let tokensIn = 0;
     let tokensOut = 0;
     let tokensCached = 0;
@@ -1134,8 +1193,8 @@ class ByokSession implements RuntimeSession {
             cache_read_input_tokens?: number;
           };
         };
-        content_block?: { type?: string; id?: string; name?: string };
-        delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string };
+        content_block?: { type?: string; id?: string; name?: string; data?: string };
+        delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string; thinking?: string; signature?: string };
         usage?: { output_tokens?: number };
         error?: { message?: string };
       };
@@ -1161,6 +1220,11 @@ class ByokSession implements RuntimeSession {
           break;
         }
         case 'content_block_start': {
+          if (frame.content_block?.type === 'thinking') {
+            thinkingAt.set(frame.index ?? 0, { type: 'thinking', thinking: '', signature: '' });
+          } else if (frame.content_block?.type === 'redacted_thinking') {
+            thinkingAt.set(frame.index ?? 0, { type: 'redacted_thinking', data: frame.content_block.data ?? '' });
+          }
           if (frame.content_block?.type === 'tool_use') {
             open.set(frame.index ?? 0, {
               id: frame.content_block.id ?? newId('tc'),
@@ -1175,6 +1239,13 @@ class ByokSession implements RuntimeSession {
           if (d?.type === 'text_delta' && typeof d.text === 'string' && d.text.length > 0) {
             text += d.text;
             this.emit({ type: 'text_delta', text: d.text });
+          } else if (d?.type === 'thinking_delta' && typeof d.thinking === 'string') {
+            const block = thinkingAt.get(frame.index ?? 0);
+            if (block?.type === 'thinking') block.thinking += d.thinking;
+            if (d.thinking) this.emit({ type: 'thinking_delta', text: d.thinking });
+          } else if (d?.type === 'signature_delta' && typeof d.signature === 'string') {
+            const block = thinkingAt.get(frame.index ?? 0);
+            if (block?.type === 'thinking') block.signature += d.signature;
           } else if (d?.type === 'input_json_delta' && typeof d.partial_json === 'string') {
             const block = open.get(frame.index ?? 0);
             if (block) block.json += d.partial_json;
@@ -1223,7 +1294,8 @@ class ByokSession implements RuntimeSession {
     }
     open.clear();
 
-    return { text, hitLength, toolCalls: calls, model, tokensIn, tokensOut, tokensCached };
+    const thinking = [...thinkingAt.entries()].sort((a, b) => a[0] - b[0]).map(([, b]) => b);
+    return { text, hitLength, toolCalls: calls, model, tokensIn, tokensOut, tokensCached, ...(thinking.length ? { thinking } : {}) };
   }
 }
 
@@ -1365,7 +1437,7 @@ export function createByokRuntime(opts: ByokRuntimeOptions = {}): AgentRuntime {
      * translation from the neutral form, which is why this is one capability
      * rather than two.
      */
-    capabilities: { images: true, imageMediaTypes: COMMON_IMAGE_MEDIA_TYPES },
+    capabilities: { images: true, imageMediaTypes: COMMON_IMAGE_MEDIA_TYPES, effort: true },
 
     // Nothing to connect to: the vendor is a request away and holds no session.
     // Deliberately does NOT verify the key — a bad one must reach the sign-in

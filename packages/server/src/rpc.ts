@@ -1,4 +1,5 @@
 import {
+  isEffort,
   HISTORY_RETENTION_CHOICES,
   cleanClientName,
   EMPTY_SHARING,
@@ -473,6 +474,9 @@ export const handlers: HandlerMap = {
     if (p.patch.avatar !== undefined) refuseBadAvatar(p.patch.avatar);
     const patch = { ...p.patch };
     if (patch.billTo !== undefined) patch.billTo = billToOrRefuse(patch.billTo);
+    if (patch.thinkingDefault !== undefined && patch.thinkingDefault !== null && !isEffort(patch.thinkingDefault)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Thinking is Quick, Deliberate or Deep.');
+    }
     const bot = deps.store.bots.update(p.botId, patch);
     deps.bus.emit('bot.updated', { bot });
     deps.bus.emit('presence.updated', { presence: deps.store.presence() });
@@ -782,7 +786,10 @@ export const handlers: HandlerMap = {
 
     // Whoever sent the message started the runs it sets off; on a shared
     // server they are the only one who can approve what those runs ask for.
-    const dispatched = await deps.dispatcher.fromHuman(message, botIds, { startedBy: callerName(deps) });
+    const dispatched = await deps.dispatcher.fromHuman(message, botIds, {
+      startedBy: callerName(deps),
+      ...(isEffort(p.effort) ? { effort: p.effort } : {}),
+    });
     const first = dispatched[0];
     if (!first) {
       throw new ProtocolError(ErrorCodes.INTERNAL, 'The message reached nobody.');

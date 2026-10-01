@@ -703,6 +703,8 @@ describe('patch updates round-trip every field the type admits', () => {
       avatar: 'stock:fox',
       // And again: null is "use the workspace's client", the column's default.
       billTo: 'Globex',
+      // Not 'deliberate' or null: both are what a dropped column reads back as.
+      thinkingDefault: 'deep',
       connectorIds: [connector.id],
       skillIds: [],
       approvalPolicy: 'ask_always',
