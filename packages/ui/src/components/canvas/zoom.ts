@@ -55,11 +55,14 @@ export function stepScale(s: number, dir: 1 | -1): number {
   return next ?? (dir > 0 ? ZOOM_MAX : ZOOM_MIN);
 }
 
-/** A wheel's delta as a scale factor: smooth for a trackpad's pinch, bounded for a mouse's notch. */
+/**
+ * A wheel's delta as a scale factor. A trackpad's pinch arrives as many small
+ * deltas and should feel continuous; a mouse's notch is about 100px and
+ * should be one gentle step (about 1.28x), never a leap.
+ */
 export function wheelFactor(deltaY: number, deltaMode = 0): number {
   const px = deltaMode === 1 ? deltaY * 16 : deltaMode === 2 ? deltaY * 400 : deltaY;
-  const bounded = Math.max(-120, Math.min(120, px));
-  return Math.exp(-bounded * 0.0075);
+  return Math.exp(-Math.sign(px) * Math.min(Math.abs(px) * 0.01, 0.25));
 }
 
 /** Zoom to `s` keeping the content under `at` (stage coordinates) where it is. */

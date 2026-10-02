@@ -108,11 +108,11 @@
 }
 
 @container stagebar (max-width: 540px) {
-  .stagebar__tool span {
+  .stagebar .stagebar__tool span {
     display: none;
   }
 
-  .stagebar__tool {
+  .stagebar .stagebar__tool {
     width: 30px;
     padding: 0;
     justify-content: center;
@@ -181,8 +181,9 @@
 }
 
 .stagebar__count {
-  min-width: 6.5em;
+  padding: 0 2px;
   text-align: center;
+  white-space: nowrap;
   color: var(--text-muted);
   font-size: var(--t-sm);
   font-variant-numeric: tabular-nums;
@@ -226,6 +227,10 @@
 .stagebar__tool:hover {
   background: var(--surface-hover);
   color: var(--text);
+}
+
+.stagebar__tool svg {
+  flex: none;
 }
 
 /* Pointing: ink, so the mode is unmistakable. An open panel is only pressed. */
@@ -575,7 +580,14 @@
   border-radius: var(--r-lg);
   background: var(--surface-raised);
   box-shadow: var(--shadow-pop);
-  animation: menu-in var(--dur-fast) var(--ease);
+  animation: palette-in var(--dur-fast) var(--ease);
+}
+
+@keyframes palette-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
 }
 
 .palette-panel__head {

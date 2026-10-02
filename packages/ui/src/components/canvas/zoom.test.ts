@@ -59,7 +59,11 @@ describe('zoom', () => {
   it('turns a wheel into a smooth factor: in for up, out for down, bounded per event', () => {
     expect(wheelFactor(-10)).toBeGreaterThan(1);
     expect(wheelFactor(10)).toBeLessThan(1);
-    expect(wheelFactor(10_000)).toBe(wheelFactor(120));
+    expect(wheelFactor(10_000)).toBe(wheelFactor(100));
+    // A mouse's notch is one gentle step, not a leap; a pinch's small deltas move a little each.
+    expect(wheelFactor(-100)).toBeCloseTo(1.284, 3);
+    expect(wheelFactor(-5)).toBeCloseTo(1.051, 3);
+    expect(wheelFactor(0)).toBe(1);
     // A line-mode notch is treated as pixels.
     expect(wheelFactor(3, 1)).toBeCloseTo(wheelFactor(48), 6);
   });

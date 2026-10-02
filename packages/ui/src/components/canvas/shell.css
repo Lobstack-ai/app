@@ -11,6 +11,17 @@
   min-height: 0;
 }
 
+/* A tab coming forward settles in rather than snapping. */
+.cshell__body > * {
+  animation: cshell-in var(--dur-fast) var(--ease);
+}
+
+@keyframes cshell-in {
+  from {
+    opacity: 0;
+  }
+}
+
 /* ---- the strip --------------------------------------------------------- */
 
 .ctabs {
@@ -220,7 +231,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ctabs__dot {
+  .ctabs__dot,
+  .cshell__body > * {
     animation: none;
   }
 }
