@@ -51,6 +51,10 @@ import {
   type ThreadStatus,
   type ToolCall,
   type Workspace,
+  type WorkflowRun,
+  type WorkflowStep,
+  type WorkflowStepState,
+  CATCH_UP_POLICIES,
 } from '@harness/core';
 
 /* ------------------------------------------------------------------ */
@@ -322,6 +326,8 @@ export interface RunRow {
   client: string | null;
   /** Migration 31. */
   effort?: string | null;
+  /** Migration 38. */
+  workflow_run_id?: string | null;
 }
 
 export interface StepRow {
@@ -437,6 +443,21 @@ export interface RoutineRow {
   created_at: string;
   timezone?: string | null;
   post_channel_id?: string | null;
+  /** Migration 38. */
+  catch_up?: string;
+  steps_json?: string | null;
+}
+
+export interface WorkflowRunRow {
+  id: string;
+  routine_id: string;
+  thread_id: string;
+  status: string;
+  dry_run: number;
+  steps_json: string;
+  state_json: string;
+  started_at: string;
+  ended_at: string | null;
 }
 
 export interface ArtifactRow {
@@ -734,6 +755,7 @@ export function toRun(r: RunRow): Run {
     startedBy: nullableStr(r.started_by),
     client: nullableStr(r.client),
     effort: isEffort(r.effort) ? r.effort : null,
+    workflowRunId: nullableStr(r.workflow_run_id ?? null),
   };
 }
 
@@ -757,6 +779,7 @@ export function fromRun(r: Run): RunRow {
     started_by: r.startedBy ?? null,
     client: r.client ?? null,
     effort: r.effort ?? null,
+    workflow_run_id: r.workflowRunId ?? null,
   };
 }
 
@@ -1098,6 +1121,8 @@ export function toRoutine(r: RoutineRow): Routine {
     createdAt: str(r.created_at),
     timezone: nullableStr(r.timezone ?? null),
     postChannelId: nullableStr(r.post_channel_id ?? null),
+    catchUp: oneOf(r.catch_up, CATCH_UP_POLICIES, 'ask'),
+    steps: parseSteps(r.steps_json),
   };
 }
 
@@ -1116,6 +1141,91 @@ export function fromRoutine(r: Routine): RoutineRow {
     created_at: r.createdAt,
     timezone: r.timezone ?? null,
     post_channel_id: r.postChannelId ?? null,
+    catch_up: r.catchUp ?? 'ask',
+    // Empty and absent are the same thing -- a one-step routine -- and are
+    // stored the same way, so "is this a workflow" is one question in SQL too.
+    steps_json: r.steps && r.steps.length > 0 ? toJsonText(r.steps, '[]') : null,
+  };
+}
+
+/**
+ * A workflow's steps, read back. Shape only: whether a step's bot still exists
+ * is the runner's question at run time (a step whose bot was deleted fails
+ * with a sentence), not a reason to drop the step from the editor.
+ */
+export function parseSteps(v: unknown): WorkflowStep[] | null {
+  const parsed = parseJson(v);
+  if (!Array.isArray(parsed)) return null;
+  const steps = parsed
+    .filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === 'object' && !Array.isArray(x))
+    .filter((x) => typeof x.id === 'string' && typeof x.instructionMd === 'string')
+    .map(
+      (x): WorkflowStep => ({
+        id: x.id as string,
+        title: str(x.title),
+        instructionMd: x.instructionMd as string,
+        botId: nullableStr(x.botId),
+        toolAllowlist: Array.isArray(x.toolAllowlist)
+          ? x.toolAllowlist.filter((t): t is string => typeof t === 'string')
+          : null,
+        // An approval the column cannot vouch for reads as the tightest, never as none.
+        approval: x.approval === null || x.approval === undefined ? null : oneOf(x.approval, APPROVAL_POLICIES, 'ask_always'),
+        onlyIf: nullableStr(x.onlyIf),
+        forEach: nullableStr(x.forEach),
+      }),
+    );
+  return steps.length > 0 ? steps : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Workflow run                                                        */
+/* ------------------------------------------------------------------ */
+
+const WORKFLOW_RUN_STATUSES = ['running', 'done', 'failed', 'cancelled'] as const;
+const WORKFLOW_STEP_STATUSES = ['waiting', 'running', 'done', 'skipped', 'failed', 'cancelled'] as const;
+
+function parseStepStates(v: unknown): WorkflowStepState[] {
+  const parsed = parseJson(v);
+  if (!Array.isArray(parsed)) return [];
+  return parsed
+    .filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === 'object' && typeof (x as { stepId?: unknown }).stepId === 'string')
+    .map((x) => ({
+      stepId: x.stepId as string,
+      status: oneOf(x.status, WORKFLOW_STEP_STATUSES, 'waiting'),
+      runId: nullableStr(x.runId),
+      summary: nullableStr(x.summary),
+      costUsd: num(x.costUsd),
+      startedAt: nullableStr(x.startedAt),
+      endedAt: nullableStr(x.endedAt),
+      pendingApprovals: num(x.pendingApprovals),
+    }));
+}
+
+export function toWorkflowRun(r: WorkflowRunRow): WorkflowRun {
+  return {
+    id: str(r.id),
+    routineId: str(r.routine_id),
+    threadId: str(r.thread_id),
+    status: oneOf(r.status, WORKFLOW_RUN_STATUSES, 'failed'),
+    dryRun: intToBool(r.dry_run),
+    steps: parseSteps(r.steps_json) ?? [],
+    state: parseStepStates(r.state_json),
+    startedAt: str(r.started_at),
+    endedAt: nullableStr(r.ended_at),
+  };
+}
+
+export function fromWorkflowRun(r: WorkflowRun): WorkflowRunRow {
+  return {
+    id: r.id,
+    routine_id: r.routineId,
+    thread_id: r.threadId,
+    status: r.status,
+    dry_run: boolToInt(r.dryRun),
+    steps_json: toJsonText(r.steps, '[]'),
+    state_json: toJsonText(r.state, '[]'),
+    started_at: r.startedAt,
+    ended_at: r.endedAt,
   };
 }
 

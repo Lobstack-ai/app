@@ -61,7 +61,7 @@ import type { Job, JobPlan } from './jobs.js';
 import type { CreateKind, Intent } from './router.js';
 import type { FeedbackEvent, TasteProposal } from './taste.js';
 import type { ComputerAction } from './computer.js';
-import type { AutomationRun, BrowserAction, BrowserHelpRequest, DesignInfo, KeyModifier, PagePoint, WorkflowRun } from './canvas.js';
+import type { AutomationRun, BrowserAction, BrowserHelpRequest, CatchUpPolicy, DesignInfo, KeyModifier, PagePoint, WorkflowRun, WorkflowStep } from './canvas.js';
 import type { PullRequestResult, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
@@ -855,6 +855,10 @@ export interface MethodParams {
     /** The person's IANA time zone. Omitted: the daemon's own. */
     timezone?: string | null;
     postChannelId?: Id | null;
+    /** Absent: 'ask'. */
+    catchUp?: CatchUpPolicy;
+    /** A workflow's steps (canvas.ts). A step with no id is given one. Absent or empty: a one-step routine. */
+    steps?: WorkflowStep[] | null;
   };
   /** Distil a routine from a thread that already worked. */
   'routine.saveFromThread': { threadId: Id; name: string; scheduleCron?: string; timezone?: string | null };

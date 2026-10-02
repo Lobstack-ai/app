@@ -35,6 +35,8 @@ import { makeThreadRepo } from './repos/threads.js';
 import { makeToolCallRepo } from './repos/toolCalls.js';
 import { makeWorkspaceRepo } from './repos/workspace.js';
 import { makeRoutineMissRepo } from './repos/routineMisses.js';
+import { makeWorkflowRunRepo } from './repos/workflowRuns.js';
+import { makeAutomationRunRepo } from './repos/automationRuns.js';
 import { makeMemoryRepo, OWNER } from './repos/memory.js';
 import { makeHistoryRepo } from './repos/history.js';
 import { makeJobRepo } from './repos/jobs.js';
@@ -139,6 +141,8 @@ export function openStore(opts: OpenStoreOptions): Store {
   const skills = makeSkillRepo(db, workspaceId);
   const routines = makeRoutineRepo(db);
   const routineMisses = makeRoutineMissRepo(db, workspaceId);
+  const workflowRuns = makeWorkflowRunRepo(db);
+  const automationRuns = makeAutomationRunRepo(db);
   const artifacts = makeArtifactRepo(db);
   const tables = makeTableRepo(db);
   const memory = makeMemoryRepo(db);
@@ -273,6 +277,8 @@ export function openStore(opts: OpenStoreOptions): Store {
     skills,
     routines,
     routineMisses,
+    workflowRuns,
+    automationRuns,
     artifacts,
     tables,
     memory,

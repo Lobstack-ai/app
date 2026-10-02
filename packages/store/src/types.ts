@@ -63,6 +63,12 @@ import type {
   Thread,
   ToolCall,
   Workspace,
+  AutomationRun,
+  CatchUpPolicy,
+  WorkflowRun,
+  WorkflowRunStatus,
+  WorkflowStep,
+  WorkflowStepState,
 } from '@harness/core';
 
 export interface WorkspaceRepo {
@@ -183,6 +189,8 @@ export interface RunRepo {
     startedBy?: string | null;
     /** The client it is billed to. See `Run.client`. */
     client?: string | null;
+    /** The workflow run this is a step of. See `Run.workflowRunId`. */
+    workflowRunId?: Id | null;
   }): Run;
   setStatus(id: Id, status: RunStatus, error?: string | null): Run;
   addUsage(id: Id, u: { tokensIn: number; tokensOut: number; tokensCached: number; tokensCacheWrite?: number; costUsd: number }): Run;
@@ -551,6 +559,33 @@ export interface RoutineMissRepo {
   markChecked(at: string): void;
 }
 
+export interface WorkflowRunRepo {
+  create(input: {
+    routineId: Id;
+    threadId: Id;
+    dryRun: boolean;
+    steps: WorkflowStep[];
+    state: WorkflowStepState[];
+  }): WorkflowRun;
+  get(id: Id): WorkflowRun | undefined;
+  require(id: Id): WorkflowRun;
+  /** Status, state, steps and end time: everything that moves after creation. Omitted fields are kept. */
+  save(run: Pick<WorkflowRun, 'id'> & Partial<Pick<WorkflowRun, 'status' | 'steps' | 'state' | 'endedAt'>>): WorkflowRun;
+  /** A routine's workflow runs, newest first. */
+  listByRoutine(routineId: Id, limit: number): WorkflowRun[];
+  listByStatus(status: WorkflowRunStatus): WorkflowRun[];
+  /** The newest workflow run in this thread, if the thread belongs to one. */
+  forThread(threadId: Id): WorkflowRun | undefined;
+}
+
+/** Run history for the canvas (A2). Read-only views over run, message and trigger_event. */
+export interface AutomationRunRepo {
+  /** A routine's runs, newest first: one per workflow step for a workflow. */
+  forRoutine(routineId: Id, limit: number): AutomationRun[];
+  /** A trigger's events, newest first: the runs they started and the refusals. */
+  forTrigger(triggerId: Id, limit: number): AutomationRun[];
+}
+
 export interface RoutineRepo {
   list(): Routine[];
   get(id: Id): Routine | undefined;
@@ -564,6 +599,10 @@ export interface RoutineRepo {
     scheduleCron?: string | null;
     timezone?: string | null;
     postChannelId?: Id | null;
+    /** Absent: 'ask', how every routine behaved before migration 38. */
+    catchUp?: CatchUpPolicy;
+    /** Already cleaned (core `cleanSteps`). Absent or empty: a one-step routine. */
+    steps?: WorkflowStep[] | null;
   }): Routine;
   /**
    * `botId` is patchable -- a routine can move to another bot. `createdAt` is
@@ -795,6 +834,10 @@ export interface Store {
   readonly skills: SkillRepo;
   readonly routines: RoutineRepo;
   readonly routineMisses: RoutineMissRepo;
+  /** Workflow runs (migration 38). See repos/workflowRuns.ts and core/src/canvas.ts. */
+  readonly workflowRuns: WorkflowRunRepo;
+  /** Run history per routine and trigger, for the canvas. See repos/automationRuns.ts. */
+  readonly automationRuns: AutomationRunRepo;
   readonly artifacts: ArtifactRepo;
   readonly tables: TableRepo;
   /** Memory items for this workspace's bots, knowledge and threads. See repos/memory.ts. */

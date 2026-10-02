@@ -121,7 +121,7 @@ describe('delegation: plan, approve, work, review', () => {
     // planning session in the thread, and "add these to Leads" there got "I
     // don't have access to the add_rows tool in this session".
     const t = await setup();
-    t.store.tables.create({ name: 'Leads', columns: [{ name: 'Company', type: 'text' }] });
+    t.store.tables.create({ name: 'Leads', createdBy: 'person', columns: [{ name: 'Company', type: 'text' }] });
     const job = await t.call<Job>('job.create', { threadId: t.origin.id, botId: t.ada.id, brief: `Find leads. ${PLAN}` });
     await t.reach(job.id, 'awaiting_plan');
     await t.settle();

@@ -1,4 +1,14 @@
-import { MISSED_COUNT_CAP, ProtocolError, ErrorCodes, type Id, type Routine, type RoutineMiss } from '@harness/core';
+import {
+  CATCH_UP_ALL_CAP,
+  MISSED_COUNT_CAP,
+  ProtocolError,
+  ErrorCodes,
+  isWorkflow,
+  type CatchUpPolicy,
+  type Id,
+  type Routine,
+  type RoutineMiss,
+} from '@harness/core';
 import type { Store } from '@harness/store';
 import parser from 'cron-parser';
 import { log } from './logger.js';
@@ -6,6 +16,7 @@ import type { EventBus } from './bus.js';
 import type { Orchestrator } from './orchestrator.js';
 import { describeGrantedWork, grantedToolNames } from './threadWork.js';
 import { channelFor } from './postTarget.js';
+import { WorkflowRunner } from './workflows.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -268,7 +279,8 @@ export const LATE_GRACE_MS = 10 * 60_000;
  * from the clock as it is NOW, survives all four.
  *
  * Note the honest limitation: this only fires while the app is running. Missed
- * times are recorded and offered back (`routine_miss`), never run on their own.
+ * times are recorded and offered back (`routine_miss`), and run on their own
+ * only when the routine's catch-up setting says so (`detectMissed`).
  */
 /**
  * The conversation depth a routine's own run writes at.
@@ -288,13 +300,30 @@ export interface SchedulerOptions {
   now?: () => Date;
   /** See `LATE_GRACE_MS`. */
   lateGraceMs?: number;
+  /** See `CATCH_UP_SPACING_MS`. Tests use 0. */
+  catchUpSpacingMs?: number;
 }
+
+/**
+ * The pause between one missed time's run and the next under catch-up 'all',
+ * counted from when the previous one FINISHED. Runs never overlap, and a
+ * minute between them keeps five catch-ups from arriving as one burst of
+ * messages, approvals and model calls the moment a laptop opens.
+ */
+export const CATCH_UP_SPACING_MS = 60_000;
 
 export class Scheduler {
   private timer: NodeJS.Timeout | null = null;
   private ticking = false;
   private readonly now: () => Date;
   private readonly lateGraceMs: number;
+  private readonly catchUpSpacingMs: number;
+  /** Catch-ups started on waking, still working through their runs. See `idle`. */
+  private readonly catchingUp = new Set<Promise<void>>();
+  /** Set by `stop`: a catch-up in progress starts nothing more. */
+  private stopped = false;
+  /** Routines with steps run here. See workflows.ts. */
+  readonly workflows: WorkflowRunner;
 
   constructor(
     private store: Store,
@@ -304,10 +333,18 @@ export class Scheduler {
   ) {
     this.now = opts.now ?? (() => new Date());
     this.lateGraceMs = opts.lateGraceMs ?? LATE_GRACE_MS;
+    this.catchUpSpacingMs = opts.catchUpSpacingMs ?? CATCH_UP_SPACING_MS;
+    this.workflows = new WorkflowRunner(store, orchestrator, bus);
+    // `skip_step` is offered in a workflow's thread; the orchestrator asks the runner which those are.
+    orchestrator.attachWorkflows(this.workflows);
   }
 
   start(now = this.now()): void {
     if (this.timer) return;
+    this.stopped = false;
+    // Before anything can start a new one: a workflow the last daemon left
+    // running has nothing driving it now. See workflows.ts.
+    this.workflows.reconcileOnBoot();
     this.detectMissed(now);
     // Arm every routine that lost its next-run time (first boot, or an edit).
     for (const routine of this.store.routines.scheduled()) {
@@ -341,6 +378,7 @@ export class Scheduler {
   }
 
   stop(): void {
+    this.stopped = true;
     if (this.timer) {
       clearTimeout(this.timer);
       clearInterval(this.timer);
@@ -370,9 +408,22 @@ export class Scheduler {
    * prevent and a silently dropped schedule is what a person needs to know
    * about, so they are written down (`routine_miss`) and catching up is a
    * person's decision, run through the attended path (`catchUp`).
+   *
+   * UNLESS THE PERSON DECIDED IN ADVANCE (A4). A routine's `catchUp` says
+   * what to do instead of asking:
+   *  - 'ask'  (the default, and every routine before it existed): the above.
+   *  - 'skip': the miss is recorded and closed as dismissed. Nothing runs.
+   *  - 'once': one run now, unattended, however many were missed.
+   *  - 'all':  one run per missed time, up to CATCH_UP_ALL_CAP, one after
+   *            another with CATCH_UP_SPACING_MS between them, unattended.
+   * Either way the miss is closed in the same transaction that records it, so
+   * it is never offered as a banner or a notification for a decision the
+   * person has already made. A catch-up that then cannot start says so in a
+   * notice, like a scheduled run that cannot.
    */
   detectMissed(now = this.now(), only?: ReadonlySet<Id>): RoutineMiss[] {
     let found = false;
+    const toCatchUp: Array<{ routineId: Id; policy: 'once' | 'all'; occurrences: number }> = [];
     for (const routine of this.store.routines.scheduled()) {
       if (only && !only.has(routine.id)) continue;
       if (!routine.nextRunAt || !routine.scheduleCron) continue;
@@ -384,8 +435,9 @@ export class Scheduler {
       // One transaction: recorded and re-armed together, or neither. A crash
       // between the two would otherwise either lose the record or, on the next
       // boot, count the same absence again.
-      const updated = this.store.tx(() => {
-        this.store.routineMisses.record({
+      const policy: CatchUpPolicy = routine.catchUp ?? 'ask';
+      const { updated, miss } = this.store.tx(() => {
+        const recorded = this.store.routineMisses.record({
           routineId: routine.id,
           occurrences: missed.count,
           firstAt: missed.first,
@@ -396,13 +448,74 @@ export class Scheduler {
             return more?.count ?? 0;
           },
         });
-        return this.store.routines.update(routine.id, { nextRunAt: nextRunAt(cron, now, tz) });
+        const settled =
+          policy === 'ask'
+            ? recorded
+            : (this.store.routineMisses.resolve(recorded.id, policy === 'skip' ? 'dismissed' : 'caught_up') ?? recorded);
+        return { updated: this.store.routines.update(routine.id, { nextRunAt: nextRunAt(cron, now, tz) }), miss: settled };
       });
       this.bus.emit('routine.updated', { routine: updated });
       found = true;
+      if (policy === 'once' || policy === 'all') {
+        toCatchUp.push({ routineId: routine.id, policy, occurrences: miss.occurrences });
+      }
     }
     if (found) this.bus.emit('routine.missed', { misses: this.store.routineMisses.listOpen() });
+    for (const c of toCatchUp) {
+      const chain = this.catchUpUnattended(c.routineId, c.policy, c.occurrences);
+      this.catchingUp.add(chain);
+      void chain.finally(() => this.catchingUp.delete(chain));
+    }
     return this.store.routineMisses.listOpen();
+  }
+
+  /** Settles when every catch-up started on waking has finished. For tests, and for a clean stop. */
+  async idle(): Promise<void> {
+    while (this.catchingUp.size > 0) await Promise.all([...this.catchingUp]);
+  }
+
+  /**
+   * Catch-up 'once' or 'all', nobody watching. Each run waits for the one
+   * before it to finish -- its workflow too, for a routine with steps -- and
+   * then for the spacing, so they never overlap.
+   */
+  private async catchUpUnattended(routineId: Id, policy: 'once' | 'all', occurrences: number): Promise<void> {
+    const count = policy === 'once' ? 1 : Math.max(1, Math.min(occurrences, CATCH_UP_ALL_CAP));
+    const missed = occurrences === 1 ? 'once' : `${occurrences} times`;
+    for (let i = 0; i < count; i += 1) {
+      if (i > 0 && this.catchUpSpacingMs > 0) {
+        await new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, this.catchUpSpacingMs);
+          t.unref?.();
+        });
+      }
+      if (this.stopped) return;
+      const routine = this.store.routines.get(routineId);
+      // Switched off or deleted part-way: the person changed their mind.
+      if (!routine || !routine.enabled) return;
+      if (this.stillRunning(routineId)) {
+        this.bus.emit('notice', {
+          level: 'warn',
+          message: `“${routine.name}” was still running, so it did not catch up on the times it missed.`,
+        });
+        return;
+      }
+      const note =
+        policy === 'once'
+          ? `_Started on its own to catch up: missed ${missed} while the app was closed or the computer was asleep._`
+          : `_Catching up, ${i + 1} of ${count}: missed ${missed} while the app was closed or the computer was asleep._`;
+      try {
+        const started = await this.run(routineId, { unattended: true, note });
+        if (started.workflowRunId) await this.workflows.waitFor(started.workflowRunId);
+        else await this.orchestrator.waitFor(started.runId);
+      } catch (err) {
+        this.bus.emit('notice', {
+          level: 'error',
+          message: `“${routine.name}” could not catch up: ${err instanceof Error ? err.message : 'unknown error'}`,
+        });
+        return;
+      }
+    }
   }
 
   /**
@@ -479,7 +592,7 @@ export class Scheduler {
       log().warn('scheduler', 'history sweep failed; will try again', { err });
     }
 
-    /* Found far too late: the computer slept through it. Recorded, not run. */
+    /* Found far too late: the computer slept through it. Recorded; run only if its catch-up setting says to. */
     const late = new Set(
       this.store.routines
         .scheduled()
@@ -530,9 +643,9 @@ export class Scheduler {
     return fired;
   }
 
-  /** Is a run this routine started still going? */
+  /** Is a run this routine started still going? A workflow between two steps counts. */
   stillRunning(routineId: Id): boolean {
-    return this.store.runs.active().some((r) => r.routineId === routineId);
+    return this.workflows.isRunning(routineId) || this.store.runs.active().some((r) => r.routineId === routineId);
   }
 
   /** Stop a routine whose bot is gone, and tell the person how to bring it back. */
@@ -547,11 +660,15 @@ export class Scheduler {
     });
   }
 
-  /** Run a routine now. Used by the scheduler and by the "Run now" button. */
+  /**
+   * Run a routine now. Used by the scheduler, catching up, and the "Run now"
+   * button. A routine with steps starts a workflow in the same thread a plain
+   * one would use; `runId` is then its first step's run.
+   */
   async run(
     routineId: Id,
-    opts: { unattended?: boolean; note?: string; startedBy?: string | null; now?: Date } = {},
-  ): Promise<{ runId: Id }> {
+    opts: { unattended?: boolean; note?: string; startedBy?: string | null; now?: Date; dryRun?: boolean } = {},
+  ): Promise<{ runId: Id; workflowRunId: Id | null }> {
     const routine = this.store.routines.require(routineId);
     const bot = this.store.bots.get(routine.botId);
     if (!bot || bot.archived) {
@@ -575,21 +692,59 @@ export class Scheduler {
     });
     this.bus.emit('thread.updated', { thread });
 
+    const workflow = isWorkflow(routine);
+    const what = workflow ? `Workflow: ${routine.name}` : `Routine: ${routine.name}`;
+    const lines = [opts.note ?? (opts.unattended ? '_Started on schedule._' : '_Started manually._')];
+    if (workflow) lines.push(`${routine.steps!.length} steps, one after another.`);
+    if (opts.dryRun) lines.push('_A dry run: what it looks up is real; nothing it would change is changed._');
     const message = this.store.messages.create({
       threadId: thread.id,
       authorKind: 'system',
       authorId: 'system',
-      bodyMd: `**Routine: ${routine.name}**\n\n${
-        opts.note ?? (opts.unattended ? '_Started on schedule._' : '_Started manually._')
-      }`,
+      bodyMd: `**${what}**\n\n${lines.join('\n\n')}`,
       // Depth 1, the same as the run it starts -- see `startDepth` below.
       triggerDepth: ROUTINE_START_DEPTH,
     });
     this.bus.emit('message.created', { message });
 
-    const started = await this.orchestrator.startRun({
-      threadId: thread.id,
-      botId: bot.id,
+    const unattended = opts.unattended ?? false;
+    const started: { runId: Id; workflowRunId?: Id } = workflow
+      ? await this.workflows.start(routine, thread, {
+          unattended,
+          startedBy: unattended ? null : (opts.startedBy ?? null),
+          dryRun: opts.dryRun ?? false,
+        })
+      : await this.startPlain(routine, thread.id, bot.id, opts);
+
+    /*
+     * Re-read: the routine may have been edited or switched off while the run
+     * was starting. Re-armed from the clock as it is now, in the routine's own
+     * zone, and only while it is on.
+     */
+    const now = opts.now ?? this.now();
+    const current = this.store.routines.get(routine.id);
+    if (current) {
+      const updated = this.store.routines.update(routine.id, {
+        lastRunAt: now.toISOString(),
+        nextRunAt:
+          current.enabled && current.scheduleCron ? nextRunAt(current.scheduleCron, now, current.timezone) : null,
+      });
+      this.bus.emit('routine.updated', { routine: updated });
+    }
+
+    return { runId: started.runId, workflowRunId: started.workflowRunId ?? null };
+  }
+
+  /** A routine without steps: one run, its instruction the whole of it, as always. */
+  private async startPlain(
+    routine: Routine,
+    threadId: Id,
+    botId: Id,
+    opts: { unattended?: boolean; startedBy?: string | null; dryRun?: boolean },
+  ): Promise<{ runId: Id }> {
+    return this.orchestrator.startRun({
+      threadId,
+      botId,
       prompt: routine.name,
       promptForModel: routine.instructionMd,
       routineId: routine.id,
@@ -615,25 +770,8 @@ export class Scheduler {
        * exists because a person asked for something.
        */
       startDepth: ROUTINE_START_DEPTH,
+      ...(opts.dryRun ? { dryRun: true } : {}),
     });
-
-    /*
-     * Re-read: the routine may have been edited or switched off while the run
-     * was starting. Re-armed from the clock as it is now, in the routine's own
-     * zone, and only while it is on.
-     */
-    const now = opts.now ?? this.now();
-    const current = this.store.routines.get(routine.id);
-    if (current) {
-      const updated = this.store.routines.update(routine.id, {
-        lastRunAt: now.toISOString(),
-        nextRunAt:
-          current.enabled && current.scheduleCron ? nextRunAt(current.scheduleCron, now, current.timezone) : null,
-      });
-      this.bus.emit('routine.updated', { routine: updated });
-    }
-
-    return { runId: started.runId };
   }
 
   private arm(routineId: Id, cron: string, from = this.now(), tz?: string | null): void {
