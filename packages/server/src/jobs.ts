@@ -24,18 +24,24 @@ import type { TasteService } from './taste.js';
 import {
   changesPrompt,
   cleanPlan,
+  ErrorCodes,
   executionPrompt,
   jobIsFinal,
+  MAX_WORKFLOW_STEPS,
   planningPrompt,
+  ProtocolError,
   type Id,
   type Job,
   type JobPlan,
+  type Routine,
   type Run,
 } from '@harness/core';
 import { JobMoveError, type Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import { LOCAL_TOOL_SERVER, type Orchestrator } from './orchestrator.js';
 import { log } from './logger.js';
+import { stepsOrRefuse } from './routineService.js';
+import { personTimeZone } from './routines.js';
 
 /** What a planning run may use: propose a plan, and look things up. Web reading is always allowed. */
 export const PLANNING_TOOLS = ['propose_plan', 'recall_memory', 'search_history', 'describe_table', 'query_table'].map(
@@ -317,4 +323,65 @@ export class JobService {
       log().warn('jobs', 'could not move a job after its run ended', { jobId: job.id, err });
     }
   }
+}
+
+/**
+ * A delegated job's plan, kept as a workflow (W3, `workflow.fromJob`).
+ *
+ * One step per plan step, run by the job's bot. The brief is the workflow's
+ * description, and step 1 is given it as context too: a plan step reads
+ * "Draft the reply" and means nothing without the task it was a step of.
+ * Later steps get what step 1 produced, which carries the context on.
+ *
+ * It is saved OFF and with no schedule. What it will do unattended is the
+ * person's to decide, after they have read it -- not something that follows
+ * from having approved a plan once, for one task, with them watching.
+ *
+ * No tool list: like a routine written by hand, it has the bot's own tools
+ * and approval setting. The job thread is not evidence of what the work
+ * needs -- a job saved straight after planning has only used the lookups.
+ */
+export function workflowFromJob(
+  deps: { store: Store; bus: Pick<EventBus, 'emit'> },
+  jobId: Id,
+  rawName: string,
+): Routine {
+  const { store, bus } = deps;
+  const job = store.jobs.get(jobId);
+  if (!job) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That job no longer exists.');
+  const name = String(rawName ?? '').trim();
+  if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A workflow needs a name.');
+  const plan = job.plan;
+  if (!plan || plan.steps.length === 0) {
+    throw new ProtocolError(ErrorCodes.CONFLICT, 'This job has no plan yet, so there are no steps to save.');
+  }
+  const bot = store.bots.get(job.ownerBotId);
+  if (!bot || bot.archived) {
+    throw new ProtocolError(ErrorCodes.CONFLICT, 'The bot that did this job was deleted, so there is nobody to run it.');
+  }
+  const steps = stepsOrRefuse(
+    store,
+    plan.steps.slice(0, MAX_WORKFLOW_STEPS).map((s, i) => ({
+      title: truncate(s.text, 60),
+      instructionMd: i === 0 ? `${s.text}\n\nThe task this workflow came from:\n\n${job.brief}` : s.text,
+      botId: null,
+      toolAllowlist: null,
+      approval: null,
+      onlyIf: null,
+      forEach: null,
+    })),
+  );
+  const created = store.routines.create({
+    botId: bot.id,
+    name,
+    instructionMd: job.brief,
+    toolAllowlist: [],
+    sourceThreadId: store.threads.get(job.threadId) ? job.threadId : null,
+    scheduleCron: null,
+    timezone: personTimeZone(),
+    steps,
+  });
+  const routine = store.routines.update(created.id, { enabled: false });
+  bus.emit('routine.updated', { routine });
+  return routine;
 }

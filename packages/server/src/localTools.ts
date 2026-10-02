@@ -5,7 +5,6 @@ import type { MemoryRepo, Store } from '@harness/store';
 import type { JobHooks } from './orchestrator.js';
 import type { EventBus } from './bus.js';
 import type { DispatchOutcome } from './dispatch.js';
-import { grantedToolNames, assertValidCron, personTimeZone, nextRunAt } from './routines.js';
 import type { Renderer } from '@harness/browser/render';
 import { mediaTypeFor, readInside } from './artifacts.js';
 import type { ImageLookup } from './outputs/design.js';
@@ -13,7 +12,7 @@ import { drafts } from './outputs/drafts.js';
 import { buildOutputTools } from './outputTools.js';
 import { redact } from './vault.js';
 import { buildTableTools } from './tableTools.js';
-import { buildRoutineTools } from './routineTools.js';
+import { buildRoutineTools, buildSaveRoutineTool } from './routineTools.js';
 import { buildSkillTools } from './skillTools.js';
 import { buildLibraryTools } from './libraryTools.js';
 import { buildTriggerTools, type TriggerToolHost } from './triggers/tools.js';
@@ -1216,93 +1215,8 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
     });
   }
 
-  /* ---------------------------------------------------------------- */
-  /* save_routine                                                      */
-  /* ---------------------------------------------------------------- */
-  tools.push({
-    name: 'save_routine',
-    description:
-      'Save what you just did as a reusable routine, so it can be run again or put on a ' +
-      'schedule. Only do this when the person asks you to remember a workflow. Write the ' +
-      'instruction so it works on a future day with different data -- describe the procedure, ' +
-      'not the specific values you happened to see today.',
-    readOnly: false,
-    parameters: {
-      type: 'object',
-      properties: {
-        name: { type: 'string', description: 'Short name, e.g. "Morning inbox triage".' },
-        instruction: {
-          type: 'string',
-          description:
-            'The procedure, in the imperative, generalised so it works on any future run.',
-        },
-        cron: {
-          type: 'string',
-          description:
-            'Optional 5-field cron expression in local time, e.g. "0 8 * * 1-5" for weekdays ' +
-            'at 8am. Omit for a routine that only runs when asked.',
-        },
-      },
-      required: ['name', 'instruction'],
-    },
-    handler: async (args) => {
-      const a = (args ?? {}) as { name?: unknown; instruction?: unknown; cron?: unknown };
-      const name = asString(a.name).trim();
-      const instruction = asString(a.instruction).trim();
-      const cron = asString(a.cron).trim() || null;
-      if (!name || !instruction) {
-        return { ok: false, error: 'name and instruction are both required.' };
-      }
-
-      // Validate here, not on the way to the scheduler. An unchecked cron is
-      // stored, listed, shown in the UI with a schedule, reported back to the
-      // user as "scheduled for weekdays at 8am" -- and never fires.
-      if (cron) {
-        try {
-          assertValidCron(cron);
-        } catch {
-          return {
-            ok: false,
-            error:
-              `"${cron}" is not a valid schedule. Use 5 fields, e.g. "0 8 * * 1-5" for ` +
-              `weekdays at 8am, or omit it for a routine that only runs when asked.`,
-          };
-        }
-      }
-
-      // Restrict the routine to the tools this thread actually completed. A
-      // routine that runs unattended must not have a wider reach than the
-      // conversation it was learned from -- and in particular must not inherit
-      // a call the human refused.
-      const toolAllowlist = grantedToolNames(ctx.store, ctx.threadId);
-
-      const created = ctx.store.routines.create({
-        botId: ctx.bot.id,
-        name,
-        instructionMd: instruction,
-        toolAllowlist,
-        sourceThreadId: ctx.threadId,
-        scheduleCron: cron,
-        // A bot has no clock of its own. The person's zone, as their window
-        // reported it, is what "every weekday at 9" means (#82).
-        timezone: personTimeZone(),
-      });
-      // Arm it. `routines.create` always stores a null next-run time, and only
-      // the scheduler's boot pass fills those in -- so a routine created after
-      // boot would sit dormant until the next restart.
-      const routine = cron
-        ? ctx.store.routines.update(created.id, { nextRunAt: nextRunAt(cron, new Date(), created.timezone) })
-        : created;
-
-      ctx.bus.emit('routine.updated', { routine });
-      return {
-        ok: true,
-        routineId: routine.id,
-        scheduled: routine.nextRunAt ? `next run ${routine.nextRunAt}` : 'runs only when asked',
-        toolAllowlist,
-      };
-    },
-  });
+  /* save_routine: a routine or a workflow with steps. See routineTools.ts. */
+  tools.push(buildSaveRoutineTool({ store: ctx.store, bus: ctx.bus, botId: ctx.bot.id, threadId: ctx.threadId }));
 
   /* ---------------------------------------------------------------- */
   /* ask_human                                                         */

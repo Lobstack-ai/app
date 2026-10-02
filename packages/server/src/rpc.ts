@@ -95,7 +95,7 @@ import {
   rememberPersonZone,
 } from './routines.js';
 import { channelProblem } from './postTarget.js';
-import { removeRoutine, updateRoutine } from './routineService.js';
+import { catchUpOrRefuse, removeRoutine, stepsOrRefuse, updateRoutine } from './routineService.js';
 import { addSkill, removeSkill, updateSkill } from './skillService.js';
 import type { TriggerHub } from './triggers/hub.js';
 import {
@@ -1961,9 +1961,11 @@ export const handlers: HandlerMap = {
 
   'routine.create': (p, deps) => {
     const name = p.name.trim();
-    const instruction = p.instructionMd.trim();
+    const instruction = (p.instructionMd ?? '').trim();
     if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A routine needs a name.');
-    if (!instruction) {
+    // A workflow's steps carry the work; its instruction is only its description.
+    const steps = stepsOrRefuse(deps.store, p.steps);
+    if (!instruction && !steps) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A routine needs an instruction.');
     }
     const bot = deps.store.bots.get(p.botId);
@@ -1987,6 +1989,8 @@ export const handlers: HandlerMap = {
       scheduleCron: p.scheduleCron ?? null,
       timezone,
       postChannelId: p.postChannelId ?? null,
+      catchUp: p.catchUp === undefined ? 'ask' : catchUpOrRefuse(p.catchUp),
+      steps,
     });
     // Arm it here: `routines.create` always stores a null next-run time, and
     // only the scheduler's boot pass fills those in, so a routine created after
@@ -2017,7 +2021,7 @@ export const handlers: HandlerMap = {
   'routine.update': (p, deps) => updateRoutine(deps, p.routineId, p.patch),
 
   'routine.run': (p, deps) =>
-    deps.scheduler.run(p.routineId, { unattended: false, startedBy: callerName(deps) }),
+    deps.scheduler.run(p.routineId, { unattended: false, startedBy: callerName(deps), dryRun: p.dryRun === true }),
   'routine.catchUp': (p, deps) => deps.scheduler.catchUp(p.missId, callerName(deps)),
   'routine.dismissMissed': (p, deps) => {
     deps.scheduler.dismissMissed(p.missId);

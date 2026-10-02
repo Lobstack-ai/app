@@ -24,6 +24,7 @@ import {
   withAttachedText,
   type AgentRuntime,
   type ApprovalKind,
+  type ApprovalPolicy,
   type Caller,
   type Bot,
   type Id,
@@ -58,6 +59,7 @@ import { withBuiltinWeb, type ConnectorManager } from './connectors/manager.js';
 import { movesMoney } from './connectors/catalog.js';
 import type { TeammateDispatcher } from './dispatch.js';
 import { buildLocalTools } from './localTools.js';
+import { buildSkipStepTool, type WorkflowHooks } from './workflows.js';
 import type { TriggerToolHost } from './triggers/tools.js';
 import type { Renderer } from '@harness/browser/render';
 import type { ThreadImage } from './outputs/design.js';
@@ -204,6 +206,8 @@ interface ActiveRun {
   askedHuman: string | null;
   /** Whether a human is expected to be watching. Drives unattended denial. */
   unattended: boolean;
+  /** This run's approval policy when it is not the bot's own: a workflow step's. See `StartRunInput.approvalPolicy`. */
+  approvalPolicy: ApprovalPolicy | null;
   /** Who set this going, copied onto every approval this run asks for. */
   initiator: Initiator;
   /** How many bots this task has already been through. See `handoff`. */
@@ -299,6 +303,17 @@ export interface StartRunInput {
    * work done for Acme stays billed to Acme when another bot picks it up.
    */
   client?: string | null;
+  /**
+   * The approval policy for this run instead of the bot's own: a workflow
+   * step that says "ask before anything" on a bot that usually does not. Read
+   * per call in `handlePermission`, so it holds for this run only, even on a
+   * session another run of the same bot reuses.
+   */
+  approvalPolicy?: ApprovalPolicy | null;
+  /** The workflow run this is a step of (workflows.ts). Recorded on the run. */
+  workflowRunId?: Id | null;
+  /** Reads are real; acting calls are simulated (canvas.ts). Honoured by the dry-run part. */
+  dryRun?: boolean;
 }
 
 /**
@@ -567,6 +582,7 @@ export class Orchestrator {
       startedBy: input.startedBy ?? null,
       client,
       effort: input.effort ?? bot.thinkingDefault ?? DEFAULT_EFFORT,
+      workflowRunId: input.workflowRunId ?? null,
     });
     this.bus.emit('run.updated', { run });
     this.emitPresence();
@@ -589,6 +605,7 @@ export class Orchestrator {
       openToolSteps: new Map(),
       askedHuman: null,
       unattended: input.unattended ?? false,
+      approvalPolicy: input.approvalPolicy ?? null,
       initiator: input.initiator ?? 'person',
       handoffDepth: input.handoffDepth ?? 0,
       messageDepth,
@@ -920,6 +937,13 @@ export class Orchestrator {
 
   attachJobs(jobs: JobHooks): void {
     this.jobs = jobs;
+  }
+
+  /** The workflow runner, attached by the scheduler that owns it. See workflows.ts. */
+  private workflows: WorkflowHooks | null = null;
+
+  attachWorkflows(workflows: WorkflowHooks): void {
+    this.workflows = workflows;
   }
 
   /** Desktop control for this workspace (E8.2). See desktop/service.ts. */
@@ -1774,6 +1798,10 @@ export class Orchestrator {
     // routine, including `ask_human`, the only way an unattended run can
     // report that it is stuck.
     localTools.push(...repoTools);
+    /* `skip_step`, only in a workflow's thread: a step whose "only if" does not hold says so. */
+    if (this.workflows?.isWorkflowThread(thread.id)) {
+      localTools.push(buildSkipStepTool(this.workflows, () => current().runId));
+    }
 
     const allowed = toolAllowlist?.length
       ? localTools.filter((t) => toolAllowlist.includes(`${LOCAL_TOOL_SERVER}/${t.name}`))
@@ -2178,7 +2206,7 @@ export class Orchestrator {
 
     // Money connectors (PayPal, Stripe, Coinbase): every change asks, every time.
     const money = movesMoney(ask.server);
-    const outcome = applyApprovalPolicy(bot.approvalPolicy, ask, remembered, {
+    const outcome = applyApprovalPolicy(active.approvalPolicy ?? bot.approvalPolicy, ask, remembered, {
       unattended: active.unattended,
       movesMoney: money,
       computerGrant: ask.kind === 'computer' && (this.computerGrants.get(`${bot.id}\u0000${redact(ask.target)}`) ?? 0) > Date.now(),

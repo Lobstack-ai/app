@@ -5,7 +5,17 @@
  * does -- the trigger service's argument (triggers/service.ts), made again.
  */
 
-import { ErrorCodes, ProtocolError, type Id, type Routine } from '@harness/core';
+import {
+  cleanCatchUp,
+  cleanSteps,
+  ErrorCodes,
+  ProtocolError,
+  WorkflowStepError,
+  type CatchUpPolicy,
+  type Id,
+  type Routine,
+  type WorkflowStep,
+} from '@harness/core';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import { channelProblem } from './postTarget.js';
@@ -17,6 +27,34 @@ export interface RoutineServiceDeps {
 }
 
 export type RoutinePatch = Partial<Omit<Routine, 'id'>>;
+
+/**
+ * A workflow's steps as they will be stored, or a refusal the window (or the
+ * bot) can show as it is. The rules are core's `cleanSteps`; here is only
+ * what "a bot that can run a step" means in this workspace.
+ */
+export function stepsOrRefuse(store: Store, raw: unknown): WorkflowStep[] | null {
+  try {
+    return cleanSteps(raw, {
+      botUsable: (id) => {
+        const bot = store.bots.get(id);
+        return Boolean(bot && !bot.archived);
+      },
+    });
+  } catch (err) {
+    if (err instanceof WorkflowStepError) throw new ProtocolError(ErrorCodes.BAD_REQUEST, err.message);
+    throw err;
+  }
+}
+
+export function catchUpOrRefuse(raw: unknown): CatchUpPolicy {
+  try {
+    return cleanCatchUp(raw);
+  } catch (err) {
+    if (err instanceof WorkflowStepError) throw new ProtocolError(ErrorCodes.BAD_REQUEST, err.message);
+    throw err;
+  }
+}
 
 export function updateRoutine(deps: RoutineServiceDeps, routineId: Id, input: RoutinePatch): Routine {
   if (input.scheduleCron) assertValidCron(input.scheduleCron);
@@ -32,6 +70,12 @@ export function updateRoutine(deps: RoutineServiceDeps, routineId: Id, input: Ro
   // choosing when the routine next runs without going through the schedule.
   delete patch.lastRunAt;
   delete patch.nextRunAt;
+  // Steps and the catch-up choice are held to the same rules however they arrive.
+  if ('steps' in patch) patch.steps = stepsOrRefuse(deps.store, patch.steps);
+  if ('catchUp' in patch) {
+    if (patch.catchUp === undefined) delete patch.catchUp;
+    else patch.catchUp = catchUpOrRefuse(patch.catchUp);
+  }
   if ('timezone' in patch) patch.timezone = assertTimeZone(patch.timezone) ?? daemonTimeZone();
   if ('postChannelId' in patch || 'botId' in patch) {
     const issue = channelProblem(
