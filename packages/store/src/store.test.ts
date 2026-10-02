@@ -779,6 +779,19 @@ describe('patch updates round-trip every field the type admits', () => {
       nextRunAt: '2026-09-02T02:00:00.000Z',
       timezone: 'America/Chicago',
       postChannelId: thread.channelId,
+      catchUp: 'skip',
+      steps: [
+        {
+          id: 'st_1',
+          title: 'Read the issues',
+          instructionMd: 'List the new issues.',
+          botId: bo.id,
+          toolAllowlist: ['github/list_issues'],
+          approval: 'ask_always',
+          onlyIf: 'There are new issues',
+          forEach: null,
+        },
+      ],
     };
 
     const returned = store.routines.update(routine.id, patch);

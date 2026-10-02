@@ -7,7 +7,7 @@ import type { LiveBrowserHub } from './liveBrowser.js';
 import type { RpcDeps } from './rpc.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
-type Methods = 'browser.watch' | 'browser.unwatch' | 'browser.control' | 'browser.input' | 'computer.stop' | 'computer.resume' | 'computer.status' | 'computer.audit';
+type Methods = 'browser.watch' | 'browser.unwatch' | 'browser.control' | 'browser.input' | 'browser.helpRequests' | 'browser.declineHelp' | 'computer.stop' | 'computer.resume' | 'computer.status' | 'computer.audit';
 
 function hub(deps: RpcDeps): LiveBrowserHub {
   if (!deps.liveBrowser) throw new ProtocolError(ErrorCodes.CONFLICT, 'Watching a browser is not available on this daemon.');
@@ -23,6 +23,9 @@ function bot(deps: RpcDeps, botId: unknown): string {
 const KEY = /^(Enter|Tab|Backspace|Delete|Escape|Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown|Space|[ -~])$/;
 
 export const browserHandlers: { [M in Methods]: Handler<M> } = {
+  /* Request for help (B2): built in the canvas update. */
+  'browser.helpRequests': () => [],
+  'browser.declineHelp': () => ({ ok: false }),
   'browser.watch': async (p, deps) => ({ ok: await hub(deps).watch(bot(deps, p.botId)) }),
   'browser.unwatch': (p, deps) => {
     hub(deps).unwatch(bot(deps, p.botId));

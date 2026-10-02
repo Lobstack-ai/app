@@ -113,6 +113,8 @@ import { jobHandlers } from './rpcJobs.js';
 import { artifactHandlers } from './rpcArtifacts.js';
 import { tasteHandlers } from './rpcTaste.js';
 import { browserHandlers } from './rpcBrowser.js';
+import { designHandlers } from './rpcDesign.js';
+import { workflowHandlers } from './rpcWorkflows.js';
 import type { LiveBrowserHub } from './liveBrowser.js';
 import type { TerminalHub } from './terminal.js';
 import { terminalHandlers } from './rpcTerminal.js';
@@ -477,6 +479,8 @@ export const handlers: HandlerMap = {
   ...tasteHandlers,
   /* Watching and taking over a bot's browser. See rpcBrowser.ts. */
   ...browserHandlers,
+  ...designHandlers,
+  ...workflowHandlers,
   /* The integrated terminal, owner only. See rpcTerminal.ts. */
   ...terminalHandlers,
 

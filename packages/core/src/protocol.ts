@@ -61,6 +61,7 @@ import type { Job, JobPlan } from './jobs.js';
 import type { CreateKind, Intent } from './router.js';
 import type { FeedbackEvent, TasteProposal } from './taste.js';
 import type { ComputerAction } from './computer.js';
+import type { AutomationRun, BrowserAction, BrowserHelpRequest, DesignInfo, KeyModifier, PagePoint, WorkflowRun } from './canvas.js';
 import type { PullRequestResult, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
@@ -390,10 +391,18 @@ export interface ThreadView {
 /** One bot that a message actually got moving, and the bubble it will fill. */
 /** The person's input on a bot's browser after Take Over (E8.1). */
 export type LiveBrowserInput =
-  | { kind: 'click'; x: number; y: number }
-  | { kind: 'key'; key: string }
+  | { kind: 'click'; x: number; y: number; button?: 'left' | 'right' | 'middle'; clicks?: 1 | 2; modifiers?: KeyModifier[] }
+  /** A named key (`Enter`, `ArrowUp`, `a`), with any modifiers held: Control + `a`. */
+  | { kind: 'key'; key: string; modifiers?: KeyModifier[] }
   | { kind: 'type'; text: string }
-  | { kind: 'scroll'; dy: number };
+  | { kind: 'scroll'; dy: number; dx?: number }
+  /** Press at `from`, move to `to`, release: sliders, drag and drop, selecting text. */
+  | { kind: 'drag'; from: PagePoint; to: PagePoint }
+  /** Text from the person's clipboard, inserted where the caret is. */
+  | { kind: 'paste'; text: string }
+  /** The address bar. http(s) only. */
+  | { kind: 'navigate'; url: string }
+  | { kind: 'history'; action: 'back' | 'forward' | 'reload' };
 
 export interface DispatchedRun {
   botId: Id;
@@ -603,6 +612,10 @@ export interface MethodParams {
   'artifact.requestChange': { artifactId: Id; instruction: string; selection?: string };
   /** A unified diff between two versions of the same series. */
   'artifact.compare': { fromId: Id; toId: Id };
+  /** A design's size, pages, palette, fonts and sibling options; null when the file is not a design. */
+  'artifact.design': { artifactId: Id };
+  /** Save this version's content as the newest version of its series (the person as author). Nothing is lost. */
+  'artifact.restore': { artifactId: Id };
   /**
    * The intent chip: handle a message differently from how the router read
    * it. Undoes what the first choice set going (stops its run, cancels its
@@ -627,6 +640,10 @@ export interface MethodParams {
   'browser.control': { botId: Id; action: 'takeover' | 'handback' };
   /** The person's input while they have the browser, in the frame's CSS pixels. */
   'browser.input': { botId: Id; event: LiveBrowserInput };
+  /** Requests for help still waiting, for a window that opens after one was made. */
+  'browser.helpRequests': Record<string, never>;
+  /** The person says no to a bot's request for help; the bot is told and carries on without. */
+  'browser.declineHelp': { botId: Id };
   /** The kill switch: stop every bot using the computer, and refuse until resumed. */
   'computer.stop': Record<string, never>;
   'computer.resume': Record<string, never>;
@@ -720,7 +737,9 @@ export interface MethodParams {
    * filter and caps included, marked as a test in the event log. Works on a
    * trigger that is off, so it can be tried before it is trusted.
    */
-  'trigger.test': { triggerId: Id };
+  'trigger.test': { triggerId: Id; dryRun?: boolean };
+  /** A trigger's runs and refusals, newest first. */
+  'trigger.runs': { triggerId: Id; limit?: number };
   /** A new lobstack.ai address for a webhook trigger. The old one stops working. */
   'trigger.rotateUrl': { triggerId: Id };
   /** Whether webhooks can arrive: signed in, polling, and what went wrong last. */
@@ -840,7 +859,16 @@ export interface MethodParams {
   /** Distil a routine from a thread that already worked. */
   'routine.saveFromThread': { threadId: Id; name: string; scheduleCron?: string; timezone?: string | null };
   'routine.update': { routineId: Id; patch: Partial<Omit<Routine, 'id'>> };
-  'routine.run': { routineId: Id };
+  'routine.run': { routineId: Id; dryRun?: boolean };
+  /** A routine's runs, newest first (one per workflow step for a workflow). */
+  'routine.runs': { routineId: Id; limit?: number };
+  'workflow.get': { workflowRunId: Id };
+  'workflow.list': { routineId: Id; limit?: number };
+  /** Run the workflow again from a step, keeping what the steps before it produced. */
+  'workflow.resume': { workflowRunId: Id; fromStepId: string };
+  'workflow.cancel': { workflowRunId: Id };
+  /** A delegated job's plan, saved as a workflow: one step per plan step, no schedule, off. */
+  'workflow.fromJob': { jobId: Id; name: string };
   /** Run a missed routine once, attended, and mark the miss resolved. */
   'routine.catchUp': { missId: Id };
   'routine.dismissMissed': { missId: Id };
@@ -1169,6 +1197,8 @@ export interface MethodResults {
   'artifact.saveVersion': Artifact;
   'artifact.requestChange': { messageId: Id; runId: Id; botId: Id };
   'artifact.compare': { diff: string; from: Artifact; to: Artifact; identical: boolean };
+  'artifact.design': DesignInfo | null;
+  'artifact.restore': Artifact;
   'message.reroute': { message: Message; botMessage: Message | null };
   'feedback.thumb': FeedbackEvent;
   'taste.list': { proposals: TasteProposal[]; kept: MemoryItem[]; events: FeedbackEvent[] };
@@ -1180,6 +1210,8 @@ export interface MethodResults {
   'browser.unwatch': { ok: true };
   'browser.control': { ok: boolean };
   'browser.input': { ok: boolean };
+  'browser.helpRequests': BrowserHelpRequest[];
+  'browser.declineHelp': { ok: boolean };
   'computer.stop': { stopped: number };
   'computer.resume': { ok: true };
   'computer.status': { supported: boolean; platform: string; halted: boolean };
@@ -1226,6 +1258,7 @@ export interface MethodResults {
   'trigger.create': { trigger: Trigger; secret: string; url: string | null; problem?: string | null };
   'trigger.update': Trigger;
   'trigger.test': { outcome: 'ran' | TriggerRefusal; runId: Id | null; threadId: Id | null; message: string };
+  'trigger.runs': AutomationRun[];
   'trigger.rotateUrl': { url: string };
   'trigger.inboxStatus': {
     signedIn: boolean;
@@ -1262,7 +1295,14 @@ export interface MethodResults {
   'routine.create': Routine;
   'routine.saveFromThread': Routine;
   'routine.update': Routine;
-  'routine.run': { runId: Id };
+  /** For a workflow, `runId` is its first step's run. */
+  'routine.run': { runId: Id; workflowRunId?: Id | null };
+  'routine.runs': AutomationRun[];
+  'workflow.get': WorkflowRun;
+  'workflow.list': WorkflowRun[];
+  'workflow.resume': WorkflowRun;
+  'workflow.cancel': WorkflowRun;
+  'workflow.fromJob': Routine;
   'routine.catchUp': { runId: Id };
   'routine.dismissMissed': { ok: true };
   'routine.remove': { ok: true };
@@ -1626,6 +1666,8 @@ export interface EventPayloads {
   'skill.updated': { skill: Skill };
   'skill.removed': { skillId: Id };
   'routine.updated': { routine: Routine };
+  /** A workflow run moved: a step started, finished, was skipped, or waits on an approval. */
+  'workflow.updated': { run: WorkflowRun };
   'routine.removed': { routineId: Id };
   /** The full list of open misses, whenever it changes. */
   'routine.missed': { misses: RoutineMiss[] };
@@ -1647,6 +1689,11 @@ export interface EventPayloads {
   'browser.frame': { botId: Id; frame: { data: string; w: number; h: number; url: string; title: string } };
   /** Who drives a bot's browser, and whether one is running. */
   'browser.state': { botId: Id; control: 'bot' | 'person'; url: string; running: boolean };
+  /** What a watched bot just did in its browser (canvas.ts). Only while someone watches. */
+  'browser.action': { botId: Id; action: BrowserAction };
+  /** A bot asks the person to drive. Sent to every window, watched or not. */
+  'browser.help': { request: BrowserHelpRequest };
+  'browser.helpEnded': { botId: Id; runId: Id; outcome: 'handed_back' | 'declined' | 'expired' | 'cancelled' };
   /** Desktop control (E8.2): a bot has the computer now, or the kill switch was pressed. */
   'computer.state': { halted: boolean; active: boolean; botId?: Id; app?: string };
   /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */

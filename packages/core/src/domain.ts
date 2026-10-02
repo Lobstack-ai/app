@@ -1,3 +1,4 @@
+import type { CatchUpPolicy, WorkflowStep } from './canvas.js';
 import type { RouteDecision } from './router.js';
 import type { Effort } from './effort.js';
 /**
@@ -625,6 +626,10 @@ export interface Run {
   client?: string | null;
   /** The thinking dial for this run (effort.ts). Null for runs from before it existed. */
   effort?: Effort | null;
+  /** Reads were real; every acting call was simulated (canvas.ts). Migration 38. */
+  dryRun?: boolean;
+  /** The workflow run this step run belongs to. Migration 38. */
+  workflowRunId?: Id | null;
 }
 
 /**
@@ -721,6 +726,8 @@ export interface ToolCall {
    */
   injection: Array<{ rule: string; excerpt: string }> | null;
   createdAt: IsoDate;
+  /** A dry run's acting call: not made, its result says what it would have done. Migration 38. */
+  simulated?: boolean;
 }
 
 /* ------------------------------------------------------------------ */
@@ -943,6 +950,13 @@ export interface Routine {
   lastRunAt: IsoDate | null;
   nextRunAt: IsoDate | null;
   createdAt: IsoDate;
+  /** What to do about runs missed while the computer slept (canvas.ts). Migration 38; absent reads as 'ask'. */
+  catchUp?: CatchUpPolicy;
+  /**
+   * The workflow's steps (canvas.ts). Null or empty is a one-step routine:
+   * `instructionMd` is the whole of it, as before migration 38.
+   */
+  steps?: WorkflowStep[] | null;
 }
 
 /**
