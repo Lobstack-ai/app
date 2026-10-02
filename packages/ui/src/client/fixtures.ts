@@ -2467,9 +2467,13 @@ export class FixtureTransport implements Transport {
           return thread;
         }
         case 'thread.export':
-          return { name: 'conversation.md', mediaType: 'text/markdown', content: '# Conversation' };
+          return p['format'] === 'json'
+            ? { name: 'conversation.json', mediaType: 'application/json', content: '{"format":"lobstack-conversations","version":1,"conversations":[]}' }
+            : { name: 'conversation.md', mediaType: 'text/markdown', content: '# Conversation' };
         case 'history.export':
-          return { name: 'conversations.json', json: '{}', count: 0 };
+          return p['format'] === 'markdown'
+            ? { name: 'conversations.md', mediaType: 'text/markdown', content: '# Every conversation', count: 0 }
+            : { name: 'conversations.json', mediaType: 'application/json', content: '{"format":"lobstack-conversations","version":1,"conversations":[]}', count: 0 };
         case 'message.markDecision': {
           const m = messages.find((x) => x.id === p['messageId'])!;
           m.decidedAt = p['decided'] ? new Date().toISOString() : null;

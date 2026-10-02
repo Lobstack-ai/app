@@ -84,8 +84,12 @@ function ConversationsPanel({ channelId, currentId, onDone }: { channelId: strin
     if (botId) void actions.startThread(channelId, botId).then(onDone);
   };
 
-  async function exportOne(t: Thread): Promise<void> {
-    const got = await actions.ask('thread.export', { threadId: t.id });
+  // Export asks which format in the row itself: a menu would open inside a
+  // list that scrolls, and clip on the last rows.
+  const [choosing, setChoosing] = useState<string | null>(null);
+  async function exportOne(t: Thread, format: 'markdown' | 'json'): Promise<void> {
+    setChoosing(null);
+    const got = await actions.ask('thread.export', { threadId: t.id, format });
     if (got) await saveBytesAs(got.name, new TextEncoder().encode(got.content), got.mediaType);
   }
 
@@ -132,14 +136,25 @@ function ConversationsPanel({ channelId, currentId, onDone }: { channelId: strin
                 <span className="convs__when">{t.clearedAt ? 'Cleared' : formatRelative(t.lastActiveAt)}</span>
               </button>
             )}
-            <div className="convs__actions">
-              <button type="button" className="convs__icon" aria-label={`Rename ${t.title || 'conversation'}`} title="Rename" onClick={() => setRenaming(t.id)}>
-                <Pencil size={12} />
-              </button>
-              <button type="button" className="btn btn--quiet btn--sm" onClick={() => void exportOne(t)} title="Save as Markdown">
-                Export
-              </button>
-            </div>
+            {choosing === t.id ? (
+              <div className="convs__actions is-choosing" role="group" aria-label={`Export ${t.title || 'conversation'} as`}>
+                <button type="button" className="btn btn--quiet btn--sm" autoFocus onClick={() => void exportOne(t, 'markdown')} title="One file to read or paste anywhere">
+                  Markdown
+                </button>
+                <button type="button" className="btn btn--quiet btn--sm" onClick={() => void exportOne(t, 'json')} title="Every message with who sent it and when">
+                  JSON
+                </button>
+              </div>
+            ) : (
+              <div className="convs__actions">
+                <button type="button" className="convs__icon" aria-label={`Rename ${t.title || 'conversation'}`} title="Rename" onClick={() => setRenaming(t.id)}>
+                  <Pencil size={12} />
+                </button>
+                <button type="button" className="btn btn--quiet btn--sm" onClick={() => setChoosing(t.id)} title="Save as Markdown or JSON">
+                  Export
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>

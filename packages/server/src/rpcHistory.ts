@@ -41,13 +41,17 @@ function fileSafe(name: string): string {
   return name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'conversation';
 }
 
-/** One conversation as Markdown a person can read anywhere. */
-export function threadMarkdown(store: Store, thread: Thread): string {
+/**
+ * One conversation as Markdown a person can read anywhere. `depth` is the
+ * heading level of its title: 1 on its own, 2 inside the file of every
+ * conversation, under that file's own title.
+ */
+export function threadMarkdown(store: Store, thread: Thread, depth: 1 | 2 = 1): string {
   const bot = store.bots.get(thread.botId);
   const lines = [
-    `# ${threadName(thread)}`,
+    `${'#'.repeat(depth)} ${threadName(thread)}`,
     '',
-    `_With ${bot?.name ?? 'a removed bot'} · started ${thread.createdAt.slice(0, 10)} · exported ${new Date().toISOString().slice(0, 10)}_`,
+    `_With ${bot?.name ?? 'a removed bot'} · started ${thread.createdAt.slice(0, 10)}${depth === 1 ? ` · exported ${new Date().toISOString().slice(0, 10)}` : ''}${thread.clearedAt ? ' · cleared' : ''}_`,
     '',
   ];
   for (const m of store.messages.listByThread(thread.id)) {
@@ -57,19 +61,47 @@ export function threadMarkdown(store: Store, thread: Thread): string {
   return lines.join('\n');
 }
 
+const ROLE = { human: 'person', bot: 'bot' } as const;
+
 function threadJson(store: Store, thread: Thread): unknown {
   return {
     id: thread.id,
     title: threadName(thread),
     bot: store.bots.get(thread.botId)?.name ?? null,
+    channel: store.channels.get(thread.channelId)?.name ?? null,
     createdAt: thread.createdAt,
     lastActiveAt: thread.lastActiveAt,
     cleared: Boolean(thread.clearedAt),
     messages: store.messages
       .listByThread(thread.id)
       .filter((m) => m.bodyMd.trim())
-      .map((m) => ({ from: who(store, m), at: m.createdAt, decision: Boolean(m.decidedAt), text: m.bodyMd })),
+      .map((m) => ({
+        id: m.id,
+        from: who(store, m),
+        role: ROLE[m.authorKind as keyof typeof ROLE] ?? 'lobstack',
+        at: m.createdAt,
+        decision: Boolean(m.decidedAt),
+        text: m.bodyMd,
+      })),
   };
+}
+
+/**
+ * The JSON file, for one conversation or all of them: the same envelope either
+ * way, so whatever reads one export reads the other.
+ */
+function conversationsFile(store: Store, threads: Thread[]): string {
+  return JSON.stringify(
+    {
+      format: 'lobstack-conversations',
+      version: 1,
+      workspace: store.workspace.get().name,
+      exportedAt: new Date().toISOString(),
+      conversations: threads.map((t) => threadJson(store, t)),
+    },
+    null,
+    2,
+  );
 }
 
 export const historyHandlers: { [M in Methods]: Handler<M> } = {
@@ -109,7 +141,7 @@ export const historyHandlers: { [M in Methods]: Handler<M> } = {
     if (!thread) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That conversation no longer exists.');
     const base = fileSafe(threadName(thread));
     if (p.format === 'json') {
-      return { name: `${base}.json`, mediaType: 'application/json', content: JSON.stringify(threadJson(deps.store, thread), null, 2) };
+      return { name: `${base}.json`, mediaType: 'application/json', content: conversationsFile(deps.store, [thread]) };
     }
     return { name: `${base}.md`, mediaType: 'text/markdown', content: threadMarkdown(deps.store, thread) };
   },
@@ -120,14 +152,17 @@ export const historyHandlers: { [M in Methods]: Handler<M> } = {
       .flatMap((c) => deps.store.threads.listByChannel(c.id))
       .filter((t) => !p.botId || t.botId === p.botId);
     const ws = deps.store.workspace.get();
-    const file = {
-      format: 'lobstack-conversations',
-      version: 1,
-      workspace: ws.name,
-      exportedAt: new Date().toISOString(),
-      conversations: threads.map((t) => threadJson(deps.store, t)),
-    };
-    const who = p.botId ? deps.store.bots.get(p.botId)?.name ?? 'bot' : ws.name;
-    return { name: `${fileSafe(who)}-conversations.json`, json: JSON.stringify(file, null, 2), count: threads.length };
+    const base = `${fileSafe(p.botId ? deps.store.bots.get(p.botId)?.name ?? 'bot' : ws.name)}-conversations`;
+    if (p.format === 'markdown') {
+      const md = [
+        `# ${p.botId ? `Conversations with ${deps.store.bots.get(p.botId)?.name ?? 'a removed bot'}` : `${ws.name}: every conversation`}`,
+        '',
+        `_${threads.length} conversation${threads.length === 1 ? '' : 's'} · exported ${new Date().toISOString().slice(0, 10)}_`,
+        '',
+        ...threads.flatMap((t) => ['---', '', threadMarkdown(deps.store, t, 2)]),
+      ].join('\n');
+      return { name: `${base}.md`, mediaType: 'text/markdown', content: md, count: threads.length };
+    }
+    return { name: `${base}.json`, mediaType: 'application/json', content: conversationsFile(deps.store, threads), count: threads.length };
   },
 };

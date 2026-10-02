@@ -2448,6 +2448,17 @@
   gap: var(--s-2);
 }
 
+/* Settings › General › Conversations: the two export formats. */
+.export-label {
+  margin-top: var(--s-6);
+}
+
+.export-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
 /* ---------------------------------------------------------------- */
 /* Skills: the library                                               */
 /* ---------------------------------------------------------------- */
