@@ -189,6 +189,7 @@ const APPROVAL_KINDS = [
   'trigger',
   'memory',
   'computer',
+  'setup',
   'custom_tool',
   'other',
 ] as const satisfies readonly ApprovalKind[];
@@ -310,6 +311,8 @@ export interface RunRow {
   tokens_in: number;
   tokens_out: number;
   tokens_cached: number;
+  /** Migration 37. */
+  tokens_cache_write?: number;
   cost_usd: number;
   started_at: string;
   ended_at: string | null;
@@ -331,6 +334,8 @@ export interface StepRow {
   tokens_in: number;
   tokens_out: number;
   tokens_cached: number;
+  /** Migration 37. */
+  tokens_cache_write?: number;
   cost_usd: number;
   savings_usd: number | null;
   baseline_model: string | null;
@@ -720,6 +725,7 @@ export function toRun(r: RunRow): Run {
     tokensIn: num(r.tokens_in),
     tokensOut: num(r.tokens_out),
     tokensCached: num(r.tokens_cached),
+    tokensCacheWrite: num(r.tokens_cache_write ?? 0),
     costUsd: num(r.cost_usd),
     startedAt: str(r.started_at),
     endedAt: nullableStr(r.ended_at),
@@ -769,6 +775,7 @@ export function toStep(r: StepRow): Step {
     tokensIn: num(r.tokens_in),
     tokensOut: num(r.tokens_out),
     tokensCached: num(r.tokens_cached),
+    tokensCacheWrite: num(r.tokens_cache_write ?? 0),
     costUsd: num(r.cost_usd),
     savingsUsd: nullableNum(r.savings_usd),
     baselineModel: nullableStr(r.baseline_model),

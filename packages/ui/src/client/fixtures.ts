@@ -1841,16 +1841,20 @@ const spend: MethodResults['spend.summary'] = {
   monthStart: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString(),
   totalUsd: 19.23,
   byBot: [
-    { botId: 'bot_triage', botName: 'Inbox Triage', usd: 11.87, runs: 64 },
-    { botId: 'bot_repo', botName: 'Repo Watcher', usd: 6.42, runs: 28 },
-    { botId: 'bot_ledger', botName: 'Ledger', usd: 0.94, runs: 9 },
+    { botId: 'bot_triage', botName: 'Inbox Triage', usd: 11.87, runs: 64, requests: 391, sideUsd: 0.04 },
+    { botId: 'bot_repo', botName: 'Repo Watcher', usd: 6.42, runs: 28, requests: 173, sideUsd: 0 },
+    { botId: 'bot_ledger', botName: 'Ledger', usd: 0.94, runs: 9, requests: 31, sideUsd: 0 },
   ],
   byModel: [
-    { model: 'gpt-5.4', usd: 9.11, tokensIn: 3_140_000, tokensOut: 168_000 },
-    { model: 'claude-sonnet-5', usd: 7.62, tokensIn: 2_480_000, tokensOut: 121_000 },
-    { model: 'gpt-5.6-luna', usd: 1.64, tokensIn: 6_900_000, tokensOut: 240_000 },
-    { model: 'gemini-3.7-flash', usd: 0.86, tokensIn: 780_000, tokensOut: 41_000 },
+    { model: 'gpt-5.4', usd: 9.11, requests: 212, tokensIn: 2_610_000, tokensOut: 168_000, tokensCached: 530_000, tokensCacheWrite: 0 },
+    { model: 'claude-sonnet-5', usd: 7.62, requests: 148, tokensIn: 410_000, tokensOut: 121_000, tokensCached: 9_840_000, tokensCacheWrite: 1_460_000 },
+    { model: 'gpt-5.6-luna', usd: 1.64, requests: 201, tokensIn: 6_900_000, tokensOut: 240_000, tokensCached: 0, tokensCacheWrite: 0 },
+    { model: 'gemini-3.7-flash', usd: 0.86, requests: 34, tokensIn: 780_000, tokensOut: 41_000, tokensCached: 0, tokensCacheWrite: 0 },
   ],
+  requests: 595,
+  basis: { metered: 0, estimated: 595, unpriced: 0 },
+  incompleteRequests: 3,
+  bySource: [{ source: 'router', usd: 0.04, requests: 22 }],
   // Both baselines, and the ceiling one is the larger -- which is the usual
   // shape and the reason this view may never add them together.
   savings: [

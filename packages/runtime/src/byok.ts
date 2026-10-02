@@ -44,6 +44,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { McpPool, type McpTool } from './mcp.js';
+import { newMeter, readAnthropicUsage, readOpenAiUsage, type Meter } from './meter.js';
 import {
   reasoningOf,
   controlSignal,
@@ -71,6 +72,11 @@ import {
   cutOffToolMessage,
   cutOffStepError,
   type CutOffReason,
+  appendToLastToolResult,
+  DEFAULT_MAX_TOOL_ROUNDS,
+  roundsLeftNote,
+  WRAP_UP_ROUNDS,
+  wrapUpNote,
 } from './wire.js';
 import {
   MODEL_CATALOG,
@@ -130,7 +136,6 @@ const VENDOR_BASE_URL: Record<ByokVendor, string> = {
 };
 
 const DEFAULT_CLIENT_NAME = 'lobstack-app';
-const DEFAULT_MAX_TOOL_ROUNDS = 12;
 
 /**
  * The version of the Messages API this file was written against.
@@ -436,15 +441,10 @@ function toAnthropicTools(local: LocalToolSpec[], mcp: McpTool[]): unknown[] {
  * as an unnamed comparison — which would be a claim about a baseline nobody
  * computed. Leaving the fields off is the only correct answer.
  */
-function priceTurn(
-  model: string,
-  tokensIn: number,
-  tokensOut: number,
-  tokensCached: number,
-): { costUsd: number; basis: CostBasis } {
-  if (!findModel(model)) return { costUsd: 0, basis: 'unpriced' };
+function priceTurn(m: Meter): { costUsd: number; basis: CostBasis } {
+  if (!findModel(m.model)) return { costUsd: 0, basis: 'unpriced' };
   return {
-    costUsd: estimateCostUsd(model, tokensIn, tokensOut, tokensCached),
+    costUsd: estimateCostUsd(m.model, m.tokensIn, m.tokensOut, m.tokensCached, m.tokensCacheWrite, m.tokensCacheWrite1h),
     basis: 'estimated',
   };
 }
@@ -517,10 +517,6 @@ interface TurnResult {
   toolCalls: WireToolCall[];
   /** The model stopped because it ran out of room (`length` / `max_tokens`). */
   hitLength: boolean;
-  model: string;
-  tokensIn: number;
-  tokensOut: number;
-  tokensCached: number;
   /** Anthropic only, when this turn ran with thinking on. */
   thinking?: AnthropicThinking[];
 }
@@ -735,16 +731,15 @@ class ByokSession implements RuntimeSession {
         /* After the WHOLE round, once every tool_call_id has been answered. */
         this.flushToolImages();
         if (this.cancelled) return this.finishEarly();
-        if (this.watch.stop) {
-          this.emit({ type: 'error', message: this.watch.stop });
-          return;
-        }
+        if (this.watch.stop) return await this.wrapUp(this.watch.stop);
+        /* Notes for the next round: a tool that keeps failing, and rounds running out. */
+        const notes = this.watch.takeNotes();
+        const left = this.maxToolRounds - (round + 1);
+        if (left > 0 && left <= WRAP_UP_ROUNDS) notes.push(roundsLeftNote(left));
+        if (appendToLastToolResult(this.state.messages, notes)) this.save();
       }
 
-      this.emit({
-        type: 'error',
-        message: `Stopped after ${this.maxToolRounds} tool rounds without a final answer.`,
-      });
+      return await this.wrapUp(`This turn has used all ${this.maxToolRounds} of its tool rounds.`);
     } catch (err) {
       if (this.cancelled) return this.finishEarly();
       this.emit({ type: 'error', message: describeError(err) });
@@ -752,6 +747,36 @@ class ByokSession implements RuntimeSession {
   }
 
   private async finishEarly(): Promise<void> {
+    this.save();
+    this.emit({ type: 'idle' });
+  }
+
+  /**
+   * Out of rounds, or a tool failing the same way again and again: one last
+   * model call with tools switched off, asked for the results so far, what did
+   * not work and the next step. A turn that ran out of road still ends in an
+   * answer a person can use; only if that call fails too does it end as an
+   * error, with the reason it stopped.
+   */
+  private async wrapUp(reason: string): Promise<void> {
+    appendToLastToolResult(this.state.messages, [wrapUpNote(reason)]);
+    this.save();
+    let text = '';
+    try {
+      const result = await this.callModel({ tools: false });
+      if (this.cancelled) return this.finishEarly();
+      text = result.text.trim();
+    } catch (err) {
+      if (this.cancelled) return this.finishEarly();
+      this.emit({ type: 'error', message: `${reason} ${describeError(err)}` });
+      return;
+    }
+    if (!text) {
+      this.emit({ type: 'error', message: reason });
+      return;
+    }
+    this.state.messages.push({ role: 'assistant', content: text });
+    this.emit({ type: 'message', text });
     this.save();
     this.emit({ type: 'idle' });
   }
@@ -1013,7 +1038,7 @@ class ByokSession implements RuntimeSession {
   /* -------------------------------------------------------------- */
 
   /** One streamed model call, in whichever wire format this runtime speaks. */
-  private async callModel(): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; thinking?: AnthropicThinking[] }> {
+  private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; thinking?: AnthropicThinking[] }> {
     const started = Date.now();
     this.controller = new AbortController();
     const anthropic = this.endpoint.vendor === 'anthropic';
@@ -1021,31 +1046,27 @@ class ByokSession implements RuntimeSession {
     const res = await this.f(completionsUrl(this.endpoint), {
       method: 'POST',
       headers: headersFor(this.endpoint, true),
-      body: JSON.stringify(anthropic ? this.anthropicBody() : this.openAiBody()),
+      body: JSON.stringify(anthropic ? this.anthropicBody(opts) : this.openAiBody(opts)),
       signal: this.controller.signal,
     });
 
     if (!res.ok || !res.body) throw new Error(await vendorError(res));
 
-    const result = anthropic
-      ? await this.readAnthropicStream(res.body)
-      : await this.readOpenAiStream(res.body);
-
-    const priced = priceTurn(result.model, result.tokensIn, result.tokensOut, result.tokensCached);
-    this.emit({
-      type: 'usage',
-      usage: {
-        model: result.model,
-        tokensIn: result.tokensIn,
-        tokensOut: result.tokensOut,
-        tokensCached: result.tokensCached,
-        costUsd: priced.costUsd,
-        costBasis: priced.basis,
-        // No savingsUsd, no baseline. See priceTurn: there is no receipt and no
-        // baseline here, and an omitted field is the only honest form of that.
-        latencyMs: Date.now() - started,
-      },
-    });
+    // Filled in as the stream is read, so a call that dies part-way -- an
+    // error frame, a dropped connection, the stop button -- still reports the
+    // input the vendor read and will bill. Before this, only a call that
+    // finished cleanly was counted.
+    const meter = newMeter(this.turnModel());
+    let result: TurnResult;
+    try {
+      result = anthropic
+        ? await this.readAnthropicStream(res.body, meter)
+        : await this.readOpenAiStream(res.body, meter);
+    } catch (err) {
+      if (meter.seen) this.emitUsage(meter, started, true);
+      throw err;
+    }
+    this.emitUsage(meter, started, false);
 
     return {
       text: result.text,
@@ -1055,7 +1076,28 @@ class ByokSession implements RuntimeSession {
     };
   }
 
-  private openAiBody(): Record<string, unknown> {
+  private emitUsage(meter: Meter, started: number, incomplete: boolean): void {
+    const priced = priceTurn(meter);
+    this.emit({
+      type: 'usage',
+      usage: {
+        model: meter.model,
+        tokensIn: meter.tokensIn,
+        tokensOut: meter.tokensOut,
+        tokensCached: meter.tokensCached,
+        tokensCacheWrite: meter.tokensCacheWrite,
+        tokensCacheWrite1h: meter.tokensCacheWrite1h,
+        ...(incomplete ? { incomplete: true } : {}),
+        costUsd: priced.costUsd,
+        costBasis: priced.basis,
+        // No savingsUsd, no baseline. See priceTurn: there is no receipt and no
+        // baseline here, and an omitted field is the only honest form of that.
+        latencyMs: Date.now() - started,
+      },
+    });
+  }
+
+  private openAiBody(opts: { tools?: boolean } = {}): Record<string, unknown> {
     const body: Record<string, unknown> = {
       model: this.turnModel(),
       messages: toOpenAiMessages(this.system, this.state.messages),
@@ -1065,11 +1107,15 @@ class ByokSession implements RuntimeSession {
       stream_options: { include_usage: true },
     };
     const tools = toWireTools(this.spec.localTools, this.mcp.tools());
-    if (tools.length > 0) body.tools = tools;
+    if (tools.length > 0) {
+      body.tools = tools;
+      /* The wrap-up call: the tools stay declared (the transcript uses them) but none may be called. */
+      if (opts.tools === false) body.tool_choice = 'none';
+    }
     return body;
   }
 
-  private anthropicBody(): Record<string, unknown> {
+  private anthropicBody(opts: { tools?: boolean } = {}): Record<string, unknown> {
     const thinking = this.thinkingOn();
     const body: Record<string, unknown> = {
       model: this.turnModel(),
@@ -1082,24 +1128,24 @@ class ByokSession implements RuntimeSession {
     };
     if (thinking) body.thinking = { type: 'enabled', budget_tokens: ANTHROPIC_THINKING_BUDGET };
     const tools = toAnthropicTools(this.spec.localTools, this.mcp.tools());
-    if (tools.length > 0) body.tools = tools;
+    if (tools.length > 0) {
+      body.tools = tools;
+      if (opts.tools === false) body.tool_choice = { type: 'none' };
+    }
     return body;
   }
 
   /** Chat Completions: text deltas, plus tool calls assembled from indexed fragments. */
-  private async readOpenAiStream(body: ReadableStream<Uint8Array>): Promise<TurnResult> {
+  private async readOpenAiStream(body: ReadableStream<Uint8Array>, meter: Meter): Promise<TurnResult> {
     let text = '';
     const calls = new Map<number, WireToolCall>();
-    let model = this.turnModel();
-    let tokensIn = 0;
-    let tokensOut = 0;
     let hitLength = false;
 
     for await (const event of sseEvents(body)) {
       if (event === '[DONE]') break;
       let frame: {
         choices?: { delta?: StreamChoiceDelta; finish_reason?: string | null }[];
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
+        usage?: unknown;
         model?: string;
       };
       try {
@@ -1107,11 +1153,8 @@ class ByokSession implements RuntimeSession {
       } catch {
         continue; // A partial frame is not worth killing a turn over.
       }
-      if (frame.model) model = frame.model;
-      if (frame.usage) {
-        tokensIn = frame.usage.prompt_tokens ?? 0;
-        tokensOut = frame.usage.completion_tokens ?? 0;
-      }
+      if (frame.model) meter.model = frame.model;
+      if (frame.usage) readOpenAiUsage(meter, frame.usage);
 
       if (frame.choices?.[0]?.finish_reason === 'length') hitLength = true;
       const delta = frame.choices?.[0]?.delta;
@@ -1145,15 +1188,6 @@ class ByokSession implements RuntimeSession {
       text,
       hitLength,
       toolCalls: [...calls.values()],
-      model,
-      tokensIn,
-      tokensOut,
-      // Chat Completions reports `prompt_tokens` INCLUSIVE of any cache read,
-      // so splitting it out here would price the same token twice. Reporting
-      // zero cached charges every input token at the fresh rate, which makes
-      // the estimate run high rather than under — the safe direction to be
-      // wrong in when the number sits next to a real invoice.
-      tokensCached: 0,
     };
   }
 
@@ -1171,34 +1205,22 @@ class ByokSession implements RuntimeSession {
    * count before generation begins, and only `message_delta` at the end knows
    * how many tokens came out.
    */
-  private async readAnthropicStream(body: ReadableStream<Uint8Array>): Promise<TurnResult> {
+  private async readAnthropicStream(body: ReadableStream<Uint8Array>, meter: Meter): Promise<TurnResult> {
     let text = '';
     const open = new Map<number, { id: string; name: string; json: string }>();
     const calls: WireToolCall[] = [];
     /* Thinking blocks by index, in the order they arrive; kept whole for the next request. */
     const thinkingAt = new Map<number, AnthropicThinking>();
-    let model = this.turnModel();
-    let tokensIn = 0;
-    let tokensOut = 0;
-    let tokensCached = 0;
-
     let hitLength = false;
 
     for await (const event of sseEvents(body)) {
       let frame: {
         type?: string;
         index?: number;
-        message?: {
-          model?: string;
-          usage?: {
-            input_tokens?: number;
-            output_tokens?: number;
-            cache_read_input_tokens?: number;
-          };
-        };
+        message?: { model?: string; usage?: unknown };
         content_block?: { type?: string; id?: string; name?: string; data?: string };
         delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string; thinking?: string; signature?: string };
-        usage?: { output_tokens?: number };
+        usage?: unknown;
         error?: { message?: string };
       };
       try {
@@ -1213,13 +1235,8 @@ class ByokSession implements RuntimeSession {
 
       switch (frame.type) {
         case 'message_start': {
-          if (frame.message?.model) model = frame.message.model;
-          tokensIn = frame.message?.usage?.input_tokens ?? 0;
-          // Anthropic reports cache reads SEPARATELY from `input_tokens`, so
-          // unlike the Chat Completions path these two can both be counted
-          // without pricing anything twice.
-          tokensCached = frame.message?.usage?.cache_read_input_tokens ?? 0;
-          tokensOut = frame.message?.usage?.output_tokens ?? 0;
+          if (frame.message?.model) meter.model = frame.message.model;
+          readAnthropicUsage(meter, frame.message?.usage);
           break;
         }
         case 'content_block_start': {
@@ -1272,7 +1289,9 @@ class ByokSession implements RuntimeSession {
         }
         case 'message_delta': {
           if (frame.delta?.stop_reason === 'max_tokens') hitLength = true;
-          if (typeof frame.usage?.output_tokens === 'number') tokensOut = frame.usage.output_tokens;
+          // Cumulative, and on newer API versions and most proxies the only
+          // frame with the real input and cache counts. See meter.ts.
+          readAnthropicUsage(meter, frame.usage);
           break;
         }
         case 'error': {
@@ -1298,7 +1317,7 @@ class ByokSession implements RuntimeSession {
     open.clear();
 
     const thinking = [...thinkingAt.entries()].sort((a, b) => a[0] - b[0]).map(([, b]) => b);
-    return { text, hitLength, toolCalls: calls, model, tokensIn, tokensOut, tokensCached, ...(thinking.length ? { thinking } : {}) };
+    return { text, hitLength, toolCalls: calls, ...(thinking.length ? { thinking } : {}) };
   }
 }
 

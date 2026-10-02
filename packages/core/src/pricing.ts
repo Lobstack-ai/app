@@ -65,31 +65,74 @@ export const MODEL_CATALOG: ModelDescriptor[] = [
   },
 ];
 
-const BY_ID = new Map(MODEL_CATALOG.map((m) => [m.id, m]));
+/**
+ * Priced but not offered: models a key can reach and a bot can be set to,
+ * which the pickers do not list. A call to one is still an honest estimate
+ * rather than "cost unknown".
+ */
+const PRICED_ONLY: ModelDescriptor[] = [
+  {
+    id: 'claude-haiku-4-5',
+    name: 'Claude Haiku 4.5',
+    tier: 'light',
+    inputUsdPerMTok: 1.0,
+    outputUsdPerMTok: 5.0,
+    cachedInputUsdPerMTok: 0.1,
+  },
+];
+
+const BY_ID = new Map([...MODEL_CATALOG, ...PRICED_ONLY].map((m) => [m.id, m]));
+
+/**
+ * The id a model is priced under. Vendors and the services that resell them
+ * echo the same model under several spellings: a date pinned on the end
+ * (`claude-sonnet-5-20260514`, `gpt-5.4-2026-03-01`), a version after `@`
+ * (Vertex), a `-latest` alias, a vendor in front (`anthropic/claude-sonnet-5`,
+ * OpenRouter and most resellers). An exact match only would price every one
+ * of those calls at "cost unknown", which is what a key through a reseller
+ * reported.
+ */
+export function canonicalModelId(id: string): string {
+  let m = id.trim().toLowerCase();
+  const slash = m.lastIndexOf('/');
+  if (slash >= 0) m = m.slice(slash + 1);
+  m = m.replace(/@.*$/, '');
+  m = m.replace(/-latest$/, '');
+  m = m.replace(/-\d{8}$/, '').replace(/-\d{4}-\d{2}-\d{2}$/, '');
+  return m;
+}
 
 export function findModel(id: string): ModelDescriptor | undefined {
-  return BY_ID.get(id);
+  return BY_ID.get(id) ?? BY_ID.get(canonicalModelId(id));
 }
 
 /**
  * Cost of one model call in USD.
  *
- * `tokensIn` is the fresh (uncached) input count; `tokensCached` is billed at
- * the cache-read rate. When the engine does not separate them, pass 0 for
- * cached and the estimate simply runs high.
+ * Four kinds of input, each at its own rate, none counted inside another:
+ * `tokensIn` fresh input; `tokensCached` read from the prompt cache;
+ * `tokensCacheWrite` written into it, of which `tokensCacheWrite1h` went to
+ * the one-hour cache. When the engine does not separate cached from fresh,
+ * pass 0 for cached and the estimate simply runs high.
  */
 export function estimateCostUsd(
   modelId: string,
   tokensIn: number,
   tokensOut: number,
   tokensCached = 0,
+  tokensCacheWrite = 0,
+  tokensCacheWrite1h = 0,
 ): number {
-  const m = BY_ID.get(modelId);
+  const m = findModel(modelId);
   if (!m) return 0;
+  const write1h = Math.min(Math.max(tokensCacheWrite1h, 0), Math.max(tokensCacheWrite, 0));
+  const write5m = Math.max(tokensCacheWrite, 0) - write1h;
   const usd =
     (tokensIn / 1_000_000) * m.inputUsdPerMTok +
     (tokensOut / 1_000_000) * m.outputUsdPerMTok +
-    (tokensCached / 1_000_000) * m.cachedInputUsdPerMTok;
+    (tokensCached / 1_000_000) * m.cachedInputUsdPerMTok +
+    (write5m / 1_000_000) * (m.cacheWriteUsdPerMTok ?? m.inputUsdPerMTok * 1.25) +
+    (write1h / 1_000_000) * (m.cacheWrite1hUsdPerMTok ?? m.inputUsdPerMTok * 2);
   // Round to a tenth of a cent. Sub-cent precision is noise the UI should not carry.
   return Math.round(usd * 100_000) / 100_000;
 }

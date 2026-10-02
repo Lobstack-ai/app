@@ -58,6 +58,7 @@ import type {
   RunStatus,
   Skill,
   SpendSummary,
+  ModelCallSource,
   Step,
   Thread,
   ToolCall,
@@ -184,7 +185,7 @@ export interface RunRepo {
     client?: string | null;
   }): Run;
   setStatus(id: Id, status: RunStatus, error?: string | null): Run;
-  addUsage(id: Id, u: { tokensIn: number; tokensOut: number; tokensCached: number; costUsd: number }): Run;
+  addUsage(id: Id, u: { tokensIn: number; tokensOut: number; tokensCached: number; tokensCacheWrite?: number; costUsd: number }): Run;
   finish(id: Id, status: Extract<RunStatus, 'done' | 'failed' | 'cancelled'>, error?: string | null): Run;
   /** Runs that are running or awaiting approval. Drives presence. */
   active(): Run[];
@@ -231,6 +232,7 @@ export interface StepRepo {
       tokensIn?: number;
       tokensOut?: number;
       tokensCached?: number;
+      tokensCacheWrite?: number;
       costUsd?: number;
       /**
        * What the engine says this call would otherwise have cost, and against
@@ -621,6 +623,38 @@ export interface ArtifactRepo {
   }): Artifact;
 }
 
+/** One model request, whatever made it. See migration 37. */
+export interface ModelCallInput {
+  source: ModelCallSource;
+  botId?: Id | null;
+  runId?: Id | null;
+  stepId?: Id | null;
+  model: string;
+  tokensIn: number;
+  tokensOut: number;
+  tokensCached: number;
+  tokensCacheWrite?: number;
+  costUsd: number;
+  costBasis: CostBasis;
+  incomplete?: boolean;
+}
+
+export interface UsageRepo {
+  /** Write one request to the ledger. Never edited afterwards. */
+  record(input: ModelCallInput): void;
+  /** Everything Spend shows that the run totals cannot: requests, cache tokens, side calls, bases. */
+  since(sinceIso: string): {
+    requests: number;
+    incomplete: number;
+    basis: Record<CostBasis, number>;
+    byModel: SpendSummary['byModel'];
+    requestsByBot: Map<Id, number>;
+    /** Side calls (not turns): their cost by bot, and by kind. */
+    sideByBot: Map<Id, number>;
+    bySource: SpendSummary['bySource'];
+  };
+}
+
 export interface ComputerActionRepo {
   record(input: {
     runId?: Id | null;
@@ -773,6 +807,8 @@ export interface Store {
   readonly feedback: FeedbackRepo;
   /** The desktop action audit (E8.3). See repos/computer.ts and core/src/computer.ts. */
   readonly computerActions: ComputerActionRepo;
+  /** The request ledger (migration 37): every model request, turns and side calls. */
+  readonly usage: UsageRepo;
 
   /**
    * How many rows -- in EITHER table -- still point at this blob.

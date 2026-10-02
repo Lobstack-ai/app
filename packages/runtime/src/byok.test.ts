@@ -308,6 +308,108 @@ describe('the BYOK adapter, Anthropic wire', () => {
     expect(usage.costUsd).toBeCloseTo(12.00008, 6);
   });
 
+  it('counts cache writes, at the cache-write rate, apart from input', async () => {
+    // The report: a month the provider billed $2.88 that the app put at $0.17.
+    // Most of it was input written into the prompt cache, which no field read.
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async () =>
+        okStream(
+          anthropicStream([
+            {
+              type: 'message_start',
+              message: {
+                model: 'claude-sonnet-5-20260514',
+                usage: {
+                  input_tokens: 1_000_000,
+                  output_tokens: 1,
+                  cache_read_input_tokens: 1_000_000,
+                  cache_creation_input_tokens: 2_000_000,
+                  cache_creation: { ephemeral_5m_input_tokens: 1_000_000, ephemeral_1h_input_tokens: 1_000_000 },
+                },
+              },
+            },
+            { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } },
+            { type: 'content_block_stop', index: 0 },
+            { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1_000_000 } },
+            { type: 'message_stop' },
+          ]),
+        ),
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi');
+
+    const usage = usageOf(events);
+    expect(usage).toMatchObject({
+      tokensIn: 1_000_000,
+      tokensOut: 1_000_000,
+      tokensCached: 1_000_000,
+      tokensCacheWrite: 2_000_000,
+      tokensCacheWrite1h: 1_000_000,
+      // A dated id is the same model, priced, not "cost unknown".
+      costBasis: 'estimated',
+    });
+    // $2 in + $10 out + $0.20 read + $2.50 five-minute write + $4 one-hour write.
+    expect(usage.costUsd).toBeCloseTo(18.7, 6);
+  });
+
+  it('takes the real counts from message_delta when message_start carries a placeholder', async () => {
+    // What a proxy translating from another backend sends, and what newer API
+    // versions put in the closing frame: cumulative usage, input included.
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async () =>
+        okStream(
+          anthropicStream([
+            { type: 'message_start', message: { model: 'claude-sonnet-5', usage: { input_tokens: 1, output_tokens: 1 } } },
+            { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } },
+            { type: 'content_block_stop', index: 0 },
+            {
+              type: 'message_delta',
+              delta: { stop_reason: 'end_turn' },
+              usage: { input_tokens: 4_400, output_tokens: 205, cache_read_input_tokens: 31_700, cache_creation_input_tokens: 20_500 },
+            },
+            { type: 'message_stop' },
+          ]),
+        ),
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi');
+    expect(usageOf(events)).toMatchObject({ tokensIn: 4_400, tokensOut: 205, tokensCached: 31_700, tokensCacheWrite: 20_500 });
+  });
+
+  it('still reports what a call read when its stream fails part-way', async () => {
+    // The vendor bills the input it read whether or not the answer arrived.
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async () =>
+        okStream(
+          anthropicStream([
+            {
+              type: 'message_start',
+              message: { model: 'claude-sonnet-5', usage: { input_tokens: 500, output_tokens: 1, cache_creation_input_tokens: 40_000 } },
+            },
+            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'half' } },
+            { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } },
+          ]),
+        ),
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi');
+    const usage = usageOf(events);
+    expect(usage).toMatchObject({ tokensIn: 500, tokensCacheWrite: 40_000, incomplete: true });
+    expect(usage.costUsd).toBeGreaterThan(0);
+    expect(events.some((e) => e.type === 'error')).toBe(true);
+  });
+
   it('surfaces an error frame instead of a truncated answer', async () => {
     // A stream that dies mid-message otherwise reads as the model's real reply.
     const rt = createByokRuntime({
@@ -442,6 +544,60 @@ describe('the BYOK adapter, OpenAI-compatible wire', () => {
     const events = collect(s);
     await s.send('hi');
     expect(events.find((e) => e.type === 'message')).toEqual({ type: 'message', text: 'Hello world' });
+  });
+});
+
+describe('BYOK usage on the Chat Completions wire', () => {
+  it('splits the cached part out of prompt_tokens, so it is priced once at the cache rate', async () => {
+    const rt = createByokRuntime({
+      apiKey: 'sk-test',
+      vendor: 'openai',
+      fetchImpl: async () =>
+        okStream(
+          openAiStream([
+            textFrame('ok'),
+            { choices: [], model: 'gpt-5.4', usage: { prompt_tokens: 1_000_000, completion_tokens: 0, prompt_tokens_details: { cached_tokens: 600_000 } } },
+          ]),
+        ),
+    });
+    const s = await rt.startSession(SPEC([], 'gpt-5.4'));
+    const events = collect(s);
+    await s.send('hi');
+    const usage = usageOf(events);
+    expect(usage).toMatchObject({ tokensIn: 400_000, tokensCached: 600_000, tokensCacheWrite: 0 });
+    // 400k fresh at $2.50 + 600k cached at $0.25.
+    expect(usage.costUsd).toBeCloseTo(1.15, 6);
+  });
+
+  it('reads a reseller\'s cache writes and vendor-prefixed model', async () => {
+    // OpenRouter and its kind: Anthropic behind a Chat Completions face.
+    const rt = createByokRuntime({
+      apiKey: 'sk-test',
+      vendor: 'openai',
+      baseUrl: 'https://reseller.example',
+      fetchImpl: async () =>
+        okStream(
+          openAiStream([
+            textFrame('ok'),
+            {
+              choices: [],
+              model: 'anthropic/claude-sonnet-5',
+              usage: {
+                prompt_tokens: 3_000_000,
+                completion_tokens: 0,
+                prompt_tokens_details: { cached_tokens: 1_000_000, cache_write_tokens: 1_000_000 },
+              },
+            },
+          ]),
+        ),
+    });
+    const s = await rt.startSession(SPEC([], 'anthropic/claude-sonnet-5'));
+    const events = collect(s);
+    await s.send('hi');
+    const usage = usageOf(events);
+    expect(usage).toMatchObject({ tokensIn: 1_000_000, tokensCached: 1_000_000, tokensCacheWrite: 1_000_000, costBasis: 'estimated' });
+    // $2 fresh + $0.20 read + $2.50 written.
+    expect(usage.costUsd).toBeCloseTo(4.7, 6);
   });
 });
 
@@ -737,8 +893,12 @@ describe('the BYOK tool loop', () => {
       apiKey: 'sk-test',
       vendor: 'openai',
       maxToolRounds: 3,
-      fetchImpl: async () => {
+      fetchImpl: async (_url, init) => {
         rounds += 1;
+        const body = JSON.parse(String(init?.body ?? '{}')) as { tool_choice?: unknown };
+        if (body.tool_choice === 'none') {
+          return okStream(openAiStream([{ choices: [{ delta: { content: 'Here is what I have.' } }] }, OPENAI_USAGE]));
+        }
         return okStream(
           openAiStream([
             { choices: [{ delta: { tool_calls: [{ index: 0, id: `c${rounds}`, function: { name: 'spin', arguments: '{}' } }] } }] },
@@ -751,9 +911,41 @@ describe('the BYOK tool loop', () => {
     const events = collect(s);
     await s.send('go');
 
-    expect(rounds).toBe(3);
-    const err = events.find((e) => e.type === 'error');
-    expect(err?.type === 'error' && err.message).toContain('3 tool rounds');
+    // Three rounds, then one call with tools off that has to answer.
+    expect(rounds).toBe(4);
+    expect(events.find((e) => e.type === 'error')).toBeUndefined();
+    expect(events.find((e) => e.type === 'message')).toMatchObject({ text: 'Here is what I have.' });
+  });
+
+  it('switches tools off the Anthropic way for the wrap-up call', async () => {
+    const tool: LocalToolSpec = { name: 'spin', description: 'x', parameters: { type: 'object', properties: {} }, readOnly: true, handler: async () => 'again' };
+    const bodies: Array<Record<string, unknown>> = [];
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      maxToolRounds: 1,
+      fetchImpl: async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        bodies.push(body);
+        if (body.tool_choice) return okStream(anthropicTextTurn('Done with what I had.'));
+        return okStream(
+          anthropicStream([
+            { type: 'message_start', message: { model: 'claude-sonnet-5', usage: { input_tokens: 10, output_tokens: 0 } } },
+            { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'tu_1', name: 'spin', input: {} } },
+            { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{}' } },
+            { type: 'content_block_stop', index: 0 },
+            { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } },
+            { type: 'message_stop' },
+          ]),
+        );
+      },
+    });
+    const s = await rt.startSession(SPEC([tool], 'claude-sonnet-5'));
+    const events = collect(s);
+    await s.send('go');
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]!.tool_choice).toEqual({ type: 'none' });
+    expect(events.find((e) => e.type === 'message')).toMatchObject({ text: 'Done with what I had.' });
   });
 
   it('surfaces the vendor\'s message when the request itself is refused', async () => {

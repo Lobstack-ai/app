@@ -379,7 +379,8 @@ export async function webFetch(rawUrl: string, opts: FetchOptions & { maxChars?:
   }
 
   const cap = opts.maxChars ?? FETCH_MAX_CHARS;
-  const head = `URL: ${page.url}\nStatus: ${page.status}`;
+  const hint = statusHint(page.status);
+  const head = `URL: ${page.url}\nStatus: ${page.status}${hint ? `\n${hint}` : ''}`;
   const type = page.contentType.split(';')[0]?.trim() ?? '';
   const charset = /charset=([^;]+)/.exec(page.contentType)?.[1]?.trim().toLowerCase();
   const raw = decode(page.body, charset);
@@ -419,6 +420,28 @@ export async function webFetch(rawUrl: string, opts: FetchOptions & { maxChars?:
     text: `${page.url} is ${type || 'an unknown type'}, which web_fetch does not read. Open it with browser_navigate instead.`,
     isError: true,
   };
+}
+
+/**
+ * What to do instead, for a page that answered with an error.
+ *
+ * A model told only "Status: 403" tries the next guess at the same site, and
+ * the next, until the turn runs out -- which is how a research run ended as
+ * "Stopped after 12 tool rounds" with nothing to show (0.11.0, a BYOK bot
+ * fetching search pages and guessed URLs). Each line says why it failed and
+ * the move that has a chance of working.
+ */
+export function statusHint(status: number): string {
+  if (status === 401 || status === 403) {
+    return 'This site refused an automated reader, or needs a login. Do not retry it with web_fetch: open it with browser_navigate, or get the same facts from another source.';
+  }
+  if (status === 404 || status === 410) {
+    return 'There is no page at this address. Do not guess more addresses on this site: use web_search to find the real page, or follow a link from a page that loaded.';
+  }
+  if (status === 429) return 'This site is limiting requests. Do not retry it now: use another source.';
+  if (status >= 500) return 'This site had an error of its own. Try another source rather than retrying.';
+  if (status >= 400) return 'This page did not load. Try another source rather than retrying the same address.';
+  return '';
 }
 
 function decode(body: Buffer, charset: string | undefined): string {

@@ -758,7 +758,7 @@ describe('the Lobstack Gateway adapter', () => {
     expect(sentBody).toContain('github');
   });
 
-  it('stops a runaway tool loop rather than spending forever', async () => {
+  it('stops a runaway tool loop, then asks once more with tools off for an answer', async () => {
     const tool: LocalToolSpec = {
       name: 'spin',
       description: 'never satisfies',
@@ -766,22 +766,51 @@ describe('the Lobstack Gateway adapter', () => {
       readOnly: true,
       handler: async () => 'again',
     };
-    let rounds = 0;
+    const bodies: Array<Record<string, unknown>> = [];
     const rt = createLobstackRuntime({
       apiKey: 'lsk_live_test',
       maxToolRounds: 3,
-      fetchImpl: gateway(async () => {
-        rounds += 1;
-        return okResponse(sseBody([toolFrame(0, `c${rounds}`, 'spin', '{}'), USAGE]));
+      fetchImpl: gateway(async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        bodies.push(body);
+        // The wrap-up call has tools switched off; it answers.
+        if (body.tool_choice === 'none') return okResponse(sseBody([textFrame('Found two of five; the rest timed out. Try again later.'), USAGE]));
+        return okResponse(sseBody([toolFrame(0, `c${bodies.length}`, 'spin', '{}'), USAGE]));
       }),
     });
     const s = await rt.startSession(SPEC([tool]));
     const events = collect(s);
     await s.send('go');
 
-    expect(rounds).toBe(3);
+    // Three rounds with tools, then one without: never more.
+    expect(bodies).toHaveLength(4);
+    expect(bodies.slice(0, 3).every((b) => b.tool_choice === undefined)).toBe(true);
+    // Rounds running out were said, and the last call was told why it has to answer now.
+    const toolTexts = (bodies[3]!.messages as Array<{ role: string; content: string }>).filter((m) => m.role === 'tool').map((m) => m.content);
+    expect(toolTexts[1]).toContain('1 tool round left');
+    expect(toolTexts[2]).toContain('used all 3 of its tool rounds');
+    expect(toolTexts[2]).toContain('Answer the person now');
+    expect(events.find((e) => e.type === 'error')).toBeUndefined();
+    expect(events.find((e) => e.type === 'message')).toMatchObject({ text: 'Found two of five; the rest timed out. Try again later.' });
+  });
+
+  it('ends with the reason only when even the wrap-up call has nothing to say', async () => {
+    const tool: LocalToolSpec = { name: 'spin', description: 'x', parameters: { type: 'object', properties: {} }, readOnly: true, handler: async () => 'again' };
+    let calls = 0;
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      maxToolRounds: 2,
+      fetchImpl: gateway(async () => {
+        calls += 1;
+        return okResponse(sseBody([toolFrame(0, `c${calls}`, 'spin', '{}'), USAGE]));
+      }),
+    });
+    const s = await rt.startSession(SPEC([tool]));
+    const events = collect(s);
+    await s.send('go');
+    expect(calls).toBe(3);
     const err = events.find((e) => e.type === 'error');
-    expect(err?.type === 'error' && err.message).toContain('3 tool rounds');
+    expect(err?.type === 'error' && err.message).toContain('used all 2 of its tool rounds');
   });
 
   /*

@@ -1,4 +1,4 @@
-import type { Bot, DesktopAction, Id, LocalToolSpec, MemoryItem, MemoryKind, Message } from '@harness/core';
+import type { Artifact, Bot, DesktopAction, Id, LocalToolSpec, MemoryItem, MemoryKind, Message } from '@harness/core';
 import { describeDesktopAction, historyLink, rankRecall, snippetMarkdown } from '@harness/core';
 import { nowIso } from '@harness/core';
 import type { MemoryRepo, Store } from '@harness/store';
@@ -13,6 +13,9 @@ import { drafts } from './outputs/drafts.js';
 import { buildOutputTools } from './outputTools.js';
 import { redact } from './vault.js';
 import { buildTableTools } from './tableTools.js';
+import { buildRoutineTools } from './routineTools.js';
+import { buildSkillTools } from './skillTools.js';
+import { buildLibraryTools } from './libraryTools.js';
 import { buildTriggerTools, type TriggerToolHost } from './triggers/tools.js';
 
 /**
@@ -79,6 +82,11 @@ const SPLIT_WAIT_MS = 180_000;
  * Read them inside a handler, never copy them out while building the tools.
  */
 export interface LocalToolContext {
+  /**
+   * A file's words, for `read_file`: null when it is not text or its bytes
+   * are gone. Absent: `list_files` and `read_file` are not offered.
+   */
+  readArtifactText?: ((artifact: Artifact) => string | null) | null;
   /**
    * Where `create_trigger` and its siblings make and change triggers. Absent:
    * those tools are not offered (a test harness, a build with no trigger hub).
@@ -1354,8 +1362,21 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
     },
   });
 
-  /* Tables: list, describe, query, add, update, delete, create. See tableTools.ts. */
+  /* Tables: rows, columns, the table itself. See tableTools.ts. */
   tools.push(...buildTableTools(ctx));
+
+  /* The bot's own routines: list, change, delete. See routineTools.ts. */
+  tools.push(...buildRoutineTools({ store: ctx.store, bus: ctx.bus, botId: ctx.bot.id }));
+
+  /* Skills: list, read, write, attach and detach on itself, delete. See skillTools.ts. */
+  tools.push(...buildSkillTools({ store: ctx.store, bus: ctx.bus, botId: ctx.bot.id }));
+
+  /* Files it made and files in this thread: list and read. See libraryTools.ts. */
+  if (ctx.readArtifactText) {
+    tools.push(
+      ...buildLibraryTools({ store: ctx.store, botId: ctx.bot.id, threadId: ctx.threadId, readText: ctx.readArtifactText }),
+    );
+  }
 
   /* Triggers: list, and -- always with a person's approval -- create, update, delete. */
   if (ctx.triggerHost) {

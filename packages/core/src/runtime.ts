@@ -231,7 +231,24 @@ export interface UsageDelta {
   model: string;
   tokensIn: number;
   tokensOut: number;
+  /** Input read back from the vendor's prompt cache. Not part of `tokensIn`. */
   tokensCached: number;
+  /**
+   * Input written INTO the vendor's prompt cache on this call (Anthropic's
+   * `cache_creation_input_tokens`). Not part of `tokensIn`, billed above the
+   * input rate, and on a long agent turn usually the largest line of the bill:
+   * every round writes the transcript it just grew. Optional only so an older
+   * adapter still type-checks; absent reads as zero.
+   */
+  tokensCacheWrite?: number;
+  /** The part of `tokensCacheWrite` kept for an hour, which is billed higher again. */
+  tokensCacheWrite1h?: number;
+  /**
+   * The call ended before the vendor finished -- an error mid-stream, or the
+   * person pressed stop -- and these are the tokens it had already counted.
+   * The vendor bills a call it read, whether or not it answered.
+   */
+  incomplete?: boolean;
   /**
    * Cost in USD. Read `costBasis` before displaying it: only `metered` is a
    * charge, and `unpriced` means this zero is missing information rather than
@@ -355,6 +372,15 @@ export interface ModelDescriptor {
   inputUsdPerMTok: number;
   outputUsdPerMTok: number;
   cachedInputUsdPerMTok: number;
+  /**
+   * Writing input into the vendor's prompt cache, per million tokens: the
+   * five-minute cache and the one-hour cache. Anthropic bills both above the
+   * plain input rate; vendors that cache for free never report a write. Left
+   * out, they are 1.25x and 2x the input rate, which is Anthropic's published
+   * ratio for every model it sells.
+   */
+  cacheWriteUsdPerMTok?: number;
+  cacheWrite1hUsdPerMTok?: number;
   /**
    * This "model" chooses a model. Optional, and false everywhere it is absent.
    *

@@ -32,6 +32,7 @@ import {
   type Message,
   type PermissionAsk,
   type RuntimeEvent,
+  type UsageDelta,
   type RuntimeImage,
   type RuntimeSession,
   type Run,
@@ -43,9 +44,11 @@ import {
   BROWSER_SERVER,
   COMPUTER_SESSION_MS,
   type DesktopAction,
+  isEditableText,
 } from '@harness/core';
 import type { MemoryRepo, Store } from '@harness/store';
 import { recallForTurn, systemMemory } from './memory.js';
+import { ledgerFields } from './usageLedger.js';
 import { read as readAttachment } from './attachments.js';
 import { acceptArtifact, storeArtifact } from './artifacts.js';
 import { ensureScratch } from './scratch.js';
@@ -1627,6 +1630,14 @@ export class Orchestrator {
       },
       /* The same directory the engine is told is "here". */
       workingDir: workspaceDir,
+      /* `read_file`: a file's words from the blob store, text kinds only. */
+      readArtifactText: this.opts.attachmentDir
+        ? (artifact) => {
+            if (!isEditableText(artifact.mediaType, artifact.name) || !artifact.sha256) return null;
+            const data = readAttachment(this.opts.attachmentDir!, artifact.sha256);
+            return data ? data.toString('utf8') : null;
+          }
+        : null,
       publishArtifact: (file) => {
         const run = current();
         return this.publishArtifact({
@@ -1835,11 +1846,79 @@ export class Orchestrator {
   /* Runtime event mapping                                             */
   /* ================================================================ */
 
+  /**
+   * One model request: a step in the run's trace, the run's totals, and a row
+   * in the request ledger Spend reads (migration 37).
+   */
+  private recordUsage(runId: Id, botId: Id, u: UsageDelta): void {
+    // The adapter has already decided what this cost and how it knows.
+    // Re-deriving it here from the bundled rate card is what produced two
+    // different numbers for one request; the local estimate is now only a
+    // fallback for an adapter old enough not to say.
+    const cost =
+      u.costBasis === undefined
+        ? u.costUsd || estimateCostUsd(u.model, u.tokensIn, u.tokensOut, u.tokensCached, u.tokensCacheWrite ?? 0, u.tokensCacheWrite1h ?? 0)
+        : u.costUsd;
+    const step = this.store.steps.create({
+      runId,
+      kind: 'think',
+      // Named in the trace so a zero that means "we could not price this" is
+      // not read as a turn that was free, and a call cut short is not read as
+      // one that answered.
+      summary:
+        u.costBasis === 'unpriced'
+          ? 'Model call (cost unknown)'
+          : u.incomplete
+            ? 'Model call (stopped part-way, still billed)'
+            : 'Model call',
+      model: u.model,
+    });
+    const completed = this.store.steps.complete(step.id, {
+      tokensIn: u.tokensIn,
+      tokensOut: u.tokensOut,
+      tokensCached: u.tokensCached,
+      tokensCacheWrite: u.tokensCacheWrite ?? 0,
+      costUsd: cost,
+      // Recorded exactly as the engine reported it, reason included. An
+      // adapter that says nothing leaves these null, and null reads as an
+      // unnamed baseline everywhere downstream -- never as a saving.
+      savingsUsd: u.savingsUsd ?? null,
+      baselineModel: u.baselineModel ?? null,
+      baselineReason: u.baselineReason ?? null,
+      baselineCostUsd: u.baselineCostUsd ?? null,
+      // How the figure is known. An adapter too old to say was priced here
+      // from the bundled card above, which is an estimate.
+      costBasis: u.costBasis ?? 'estimated',
+      latencyMs: u.latencyMs,
+    });
+    const run = this.store.runs.addUsage(runId, {
+      tokensIn: u.tokensIn,
+      tokensOut: u.tokensOut,
+      tokensCached: u.tokensCached,
+      tokensCacheWrite: u.tokensCacheWrite ?? 0,
+      costUsd: cost,
+    });
+    this.store.usage.record({ source: 'turn', botId, runId, stepId: step.id, ...ledgerFields({ ...u, costUsd: cost }) });
+    this.bus.emit('step.updated', { step: completed, toolCall: null });
+    this.bus.emit('run.updated', { run });
+  }
+
   private onRuntimeEvent(key: string, event: RuntimeEvent): void {
     const active = this.currentRunFor(key);
     const threadId = threadOfKey(key);
 
     if (!active) {
+      // A model call that was still streaming when the run was stopped. The
+      // vendor billed it all the same, so it is charged to the run it belonged
+      // to -- the latest one for this bot in this thread -- not dropped.
+      if (event.type === 'usage') {
+        const live = this.liveSessions.get(key);
+        const botId = live?.botId ?? key.slice(key.indexOf(KEY_SEP) + KEY_SEP.length);
+        const last = this.store.runs.listByThread(threadId).filter((r) => r.botId === botId).at(-1);
+        if (last) this.recordUsage(last.id, botId, event.usage);
+        else this.store.usage.record({ source: 'turn', botId, ...ledgerFields(event.usage) });
+        return;
+      }
       // The run ended -- cancelled, failed, or already finished -- while a tool
       // call was still in flight. Dropping the ask would leave the engine
       // holding a promise that never settles, and the session wedged forever.
@@ -2009,48 +2088,7 @@ export class Orchestrator {
       }
 
       case 'usage': {
-        const u = event.usage;
-        // The adapter has already decided what this cost and how it knows.
-        // Re-deriving it here from the bundled rate card is what produced two
-        // different numbers for one request; the local estimate is now only a
-        // fallback for an adapter old enough not to say.
-        const cost =
-          u.costBasis === undefined
-            ? u.costUsd || estimateCostUsd(u.model, u.tokensIn, u.tokensOut, u.tokensCached)
-            : u.costUsd;
-        const step = this.store.steps.create({
-          runId: active.runId,
-          kind: 'think',
-          // Named in the trace so a zero that means "we could not price this"
-          // is not read as a turn that was free.
-          summary: u.costBasis === 'unpriced' ? 'Model call (cost unknown)' : 'Model call',
-          model: u.model,
-        });
-        const completed = this.store.steps.complete(step.id, {
-          tokensIn: u.tokensIn,
-          tokensOut: u.tokensOut,
-          tokensCached: u.tokensCached,
-          costUsd: cost,
-          // Recorded exactly as the engine reported it, reason included. An
-          // adapter that says nothing leaves these null, and null reads as an
-          // unnamed baseline everywhere downstream -- never as a saving.
-          savingsUsd: u.savingsUsd ?? null,
-          baselineModel: u.baselineModel ?? null,
-          baselineReason: u.baselineReason ?? null,
-          baselineCostUsd: u.baselineCostUsd ?? null,
-          // How the figure is known. An adapter too old to say was priced here
-          // from the bundled card above, which is an estimate.
-          costBasis: u.costBasis ?? 'estimated',
-          latencyMs: u.latencyMs,
-        });
-        const run = this.store.runs.addUsage(active.runId, {
-          tokensIn: u.tokensIn,
-          tokensOut: u.tokensOut,
-          tokensCached: u.tokensCached,
-          costUsd: cost,
-        });
-        this.bus.emit('step.updated', { step: completed, toolCall: null });
-        this.bus.emit('run.updated', { run });
+        this.recordUsage(active.runId, active.botId, event.usage);
         return;
       }
 
@@ -2210,7 +2248,8 @@ export class Orchestrator {
         readOnly: ask.readOnly,
         // No "Always allow" on a payment: the policy would not read the rule anyway.
         // No "Always allow" on a payment or a trigger: the policy would not read the rule anyway.
-        canRememberForSession: money || ask.kind === 'trigger' || ask.kind === 'memory' ? false : ask.canRememberForSession,
+        canRememberForSession:
+          money || ask.kind === 'trigger' || ask.kind === 'memory' || ask.kind === 'setup' ? false : ask.canRememberForSession,
         movesMoney: money,
         /*
          * Persisted because the rule is rebuilt from the ROW, not the ask --

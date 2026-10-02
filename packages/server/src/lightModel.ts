@@ -1,5 +1,7 @@
-import type { AgentRuntime, Bot, Id } from '@harness/core';
+import type { AgentRuntime, Bot, Id, ModelCallSource } from '@harness/core';
+import type { Store } from '@harness/store';
 import { log } from './logger.js';
+import { ledgerFields } from './usageLedger.js';
 
 /**
  * One question to a bot's light model, with no tools, for the small jobs the
@@ -10,11 +12,17 @@ import { log } from './logger.js';
  *
  * The call closes its own session, so one that loses the race to the timeout
  * still tidies up after itself when it does finish.
+ *
+ * Every request it makes goes in the request ledger under `ledger.source`,
+ * charged to the bot it was made for. It is a few hundred tokens a time, and
+ * still tokens the vendor bills: leaving them out was one of the reasons
+ * Spend and the vendor's dashboard disagreed.
  */
 export async function askLightModel(
   runtime: AgentRuntime,
   input: { threadId: Id; bot: Bot; prompt: string; system: string },
   timeoutMs: number,
+  ledger?: { store: Store; source: Exclude<ModelCallSource, 'turn'> },
 ): Promise<string | null> {
   const model = input.bot.modelPolicy.light || input.bot.modelPolicy.primary;
   const work = (async (): Promise<string | null> => {
@@ -32,6 +40,13 @@ export async function askLightModel(
         session.on((e) => {
           if (e.type === 'text_delta') text += e.text;
           else if (e.type === 'message') text = e.text;
+          else if (e.type === 'usage' && ledger) {
+            try {
+              ledger.store.usage.record({ source: ledger.source, botId: input.bot.id, ...ledgerFields(e.usage) });
+            } catch (err) {
+              log().warn('light-model', 'could not record a side call in the ledger', { err });
+            }
+          }
           else if (e.type === 'idle' || e.type === 'error') resolve();
         });
       });

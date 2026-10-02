@@ -42,6 +42,7 @@ export function makeRunRepo(db: Database): RunRepo {
         SET tokens_in = tokens_in + @tokens_in,
             tokens_out = tokens_out + @tokens_out,
             tokens_cached = tokens_cached + @tokens_cached,
+            tokens_cache_write = tokens_cache_write + @tokens_cache_write,
             cost_usd = cost_usd + @cost_usd
       WHERE id = @id RETURNING *`,
   );
@@ -157,6 +158,7 @@ export function makeRunRepo(db: Database): RunRepo {
           tokens_in: u.tokensIn,
           tokens_out: u.tokensOut,
           tokens_cached: u.tokensCached,
+          tokens_cache_write: u.tokensCacheWrite ?? 0,
           cost_usd: u.costUsd,
         }) as RunRow | undefined,
         id,

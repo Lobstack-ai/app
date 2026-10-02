@@ -36,6 +36,7 @@ import {
   COLUMN_TYPES,
   COLUMN_TYPE_LABEL,
   FILTER_OPS,
+  findColumn,
   TABLE_LIMITS,
   TableError,
   cellText,
@@ -55,7 +56,9 @@ type Ctx = Pick<LocalToolContext, 'store' | 'bus' | 'bot'>;
 
 /** The tool names, for the prompt, the tests and anything that lists them. */
 export const TABLE_READ_TOOLS = ['list_tables', 'describe_table', 'query_table'] as const;
-export const TABLE_WRITE_TOOLS = ['add_rows', 'update_rows', 'delete_rows', 'create_table'] as const;
+export const TABLE_WRITE_TOOLS = ['add_rows', 'update_rows', 'delete_rows', 'create_table', 'add_columns'] as const;
+/** Changing what a table IS: always asks, never unattended (approval kind `setup`). */
+export const TABLE_SETUP_TOOLS = ['update_table', 'update_column', 'remove_column', 'delete_table'] as const;
 
 const obj = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -115,6 +118,27 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
   const valuesNote =
     'Keys are column names. Dates are YYYY-MM-DD, checkboxes true or false, choices one of the column\'s choices. ' +
     'An empty string clears a cell.';
+
+  const columnsArg = {
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        type: { type: 'string', enum: [...COLUMN_TYPES] },
+        options: { type: 'array', items: { type: 'string' }, description: 'The choices, for select.' },
+      },
+      required: ['name', 'type'],
+    },
+  };
+  const columnsOf = (v: unknown): Array<{ name: string; type: TableColumn['type']; options?: string[] }> =>
+    (Array.isArray(v) ? v.map(obj) : []).map((c) => ({
+      name: str(c.name).trim(),
+      type: str(c.type) as TableColumn['type'],
+      ...(Array.isArray(c.options) ? { options: c.options.map(String) } : {}),
+    }));
+  const columnLine = (c: { name: string; type: string; options?: readonly string[] }): string =>
+    `- ${c.name} (${c.type}${c.type === 'select' && c.options?.length ? `: ${c.options.join(' | ')}` : ''})`;
 
   return [
     /* ---------------------------------------------------------------- */
@@ -379,18 +403,7 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
         properties: {
           name: { type: 'string', description: 'Short, like "Leads".' },
           description: { type: 'string', description: 'One line on what it is for.' },
-          columns: {
-            type: 'array',
-            items: {
-              type: 'object',
-              properties: {
-                name: { type: 'string' },
-                type: { type: 'string', enum: [...COLUMN_TYPES] },
-                options: { type: 'array', items: { type: 'string' }, description: 'The choices, for select.' },
-              },
-              required: ['name', 'type'],
-            },
-          },
+          columns: columnsArg,
         },
         required: ['name', 'columns'],
       },
@@ -427,6 +440,220 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
         });
         changed(t.id);
         return { ok: true, table: t.name, columns: describeColumns(t.columns) };
+      },
+    },
+    /* ---------------------------------------------------------------- */
+    {
+      name: 'add_columns',
+      description:
+        `Add columns to a table you may change. Column types: ${COLUMN_TYPES.map((t) => `${t} (${COLUMN_TYPE_LABEL[t].toLowerCase()})`).join(', ')}. ` +
+        'Existing rows get an empty cell in each new column.',
+      readOnly: false,
+      parameters: {
+        type: 'object',
+        properties: {
+          table: tableArg,
+          columns: columnsArg,
+        },
+        required: ['table', 'columns'],
+      },
+      targetFor: (args) => `add_columns:${str(obj(args).table).trim().toLowerCase()}`,
+      intentionFor: (args) => {
+        const a = obj(args);
+        const n = Array.isArray(a.columns) ? a.columns.length : 0;
+        return `Add ${n} column${n === 1 ? '' : 's'} to ${str(a.table) || 'a table'}`;
+      },
+      detailFor: (args) => {
+        const a = obj(args);
+        const t = reach(a.table, 'write');
+        const cols = columnsOf(a.columns);
+        if (cols.length === 0) throw new TableError('columns was empty.');
+        for (const c of cols) {
+          if (findColumn(t.columns, c.name)) throw new TableError(`"${t.name}" already has a column called "${c.name}".`);
+        }
+        return redact(`${t.name}\n\nNow: ${describeColumns(t.columns)}\n\nAdding:\n${cols.map(columnLine).join('\n')}`);
+      },
+      handler: async (args) => {
+        const a = obj(args);
+        const t = reach(a.table, 'write');
+        const after = store.tx(() => {
+          let current = t;
+          for (const c of columnsOf(a.columns)) current = store.tables.addColumn(t.id, { ...c, name: redact(c.name) });
+          return current;
+        });
+        changed(t.id);
+        return { ok: true, table: after.name, columns: describeColumns(after.columns) };
+      },
+    },
+
+    /* ---------------------------------------------------------------- */
+    {
+      name: 'update_column',
+      description:
+        "Rename a column, or change a choice column's choices, in a table you may change. A choice still used by a row " +
+        'cannot be taken away; change those rows first. Always asks the person.',
+      readOnly: false,
+      kind: 'setup',
+      parameters: {
+        type: 'object',
+        properties: {
+          table: tableArg,
+          column: { type: 'string', description: 'The column, by its current name.' },
+          new_name: { type: 'string' },
+          options: { type: 'array', items: { type: 'string' }, description: 'The full new list of choices, for a choice column.' },
+        },
+        required: ['table', 'column'],
+      },
+      targetFor: (args) => {
+        const a = obj(args);
+        return `update_column:${str(a.table).trim().toLowerCase()}:${str(a.column).trim().toLowerCase()}`;
+      },
+      intentionFor: (args) => {
+        const a = obj(args);
+        return str(a.new_name)
+          ? `Rename the column ${str(a.column)} to ${str(a.new_name)} in ${str(a.table)}`
+          : `Change the choices of ${str(a.column)} in ${str(a.table)}`;
+      },
+      detailFor: (args) => {
+        const a = obj(args);
+        const t = reach(a.table, 'write');
+        const col = findColumn(t.columns, str(a.column));
+        if (!col) throw new TableError(`"${t.name}" has no column called "${str(a.column)}". Its columns: ${describeColumns(t.columns)}.`);
+        const newName = str(a.new_name).trim();
+        const options = Array.isArray(a.options) ? a.options.map(String) : undefined;
+        if (!newName && !options) throw new TableError('Say a new_name, or the options for a choice column.');
+        if (options && col.type !== 'select') throw new TableError(`"${col.name}" is not a choice column.`);
+        const lines = [t.name, ''];
+        if (newName) lines.push(`Column: ${col.name} → ${newName}`);
+        if (options) lines.push(`Choices: ${col.options.join(' | ') || '(none)'} → ${options.join(' | ')}`);
+        lines.push('', 'Routines, triggers or instructions that name the old column will need the new name.');
+        return redact(lines.join('\n'));
+      },
+      handler: async (args) => {
+        const a = obj(args);
+        const t = reach(a.table, 'write');
+        const col = findColumn(t.columns, str(a.column));
+        if (!col) throw new TableError(`"${t.name}" has no column called "${str(a.column)}".`);
+        const newName = str(a.new_name).trim();
+        const after = store.tables.updateColumn(t.id, col.id, {
+          ...(newName ? { name: redact(newName) } : {}),
+          ...(Array.isArray(a.options) ? { options: a.options.map((o) => redact(String(o))) } : {}),
+        });
+        changed(t.id);
+        return { ok: true, table: after.name, columns: describeColumns(after.columns) };
+      },
+    },
+
+    /* ---------------------------------------------------------------- */
+    {
+      name: 'remove_column',
+      description:
+        "Remove a column from a table you may change. Its values stop showing in every row. Always asks the person; " +
+        'only when they asked for it.',
+      readOnly: false,
+      kind: 'setup',
+      parameters: {
+        type: 'object',
+        properties: { table: tableArg, column: { type: 'string', description: 'The column, by name.' } },
+        required: ['table', 'column'],
+      },
+      targetFor: (args) => {
+        const a = obj(args);
+        return `remove_column:${str(a.table).trim().toLowerCase()}:${str(a.column).trim().toLowerCase()}`;
+      },
+      intentionFor: (args) => `Remove the column ${str(obj(args).column)} from ${str(obj(args).table)}`,
+      detailFor: (args) => {
+        const a = obj(args);
+        const t = reach(a.table, 'write');
+        const col = findColumn(t.columns, str(a.column));
+        if (!col) throw new TableError(`"${t.name}" has no column called "${str(a.column)}".`);
+        const filled = store.tables.rows(t.id).filter((r) => cellText(r.cells[col.id] ?? null) !== '').length;
+        return redact(
+          `${t.name}\n\nRemove: ${columnLine(col)}\n` +
+            `${filled} of ${t.rowCount} row${t.rowCount === 1 ? '' : 's'} have a value in it, which will no longer be shown.`,
+        );
+      },
+      handler: async (args) => {
+        const a = obj(args);
+        const t = reach(a.table, 'write');
+        const col = findColumn(t.columns, str(a.column));
+        if (!col) throw new TableError(`"${t.name}" has no column called "${str(a.column)}".`);
+        const after = store.tables.removeColumn(t.id, col.id);
+        changed(t.id);
+        return { ok: true, table: after.name, columns: describeColumns(after.columns) };
+      },
+    },
+
+    /* ---------------------------------------------------------------- */
+    {
+      name: 'update_table',
+      description: "Rename a table you may change, or change its one-line description. Always asks the person.",
+      readOnly: false,
+      kind: 'setup',
+      parameters: {
+        type: 'object',
+        properties: {
+          table: tableArg,
+          new_name: { type: 'string' },
+          description: { type: 'string' },
+        },
+        required: ['table'],
+      },
+      targetFor: (args) => `update_table:${str(obj(args).table).trim().toLowerCase()}`,
+      intentionFor: (args) => {
+        const a = obj(args);
+        return str(a.new_name) ? `Rename the table ${str(a.table)} to ${str(a.new_name)}` : `Change the description of ${str(a.table)}`;
+      },
+      detailFor: (args) => {
+        const a = obj(args);
+        const t = reach(a.table, 'write');
+        const newName = str(a.new_name).trim();
+        if (!newName && a.description === undefined) throw new TableError('Say a new_name or a description.');
+        if (newName && newName.toLowerCase() !== t.name.toLowerCase() && store.tables.find(newName)) {
+          throw new TableError(`There is already a table called "${newName}".`);
+        }
+        const lines = [t.name, ''];
+        if (newName) lines.push(`Name: ${t.name} → ${newName}`);
+        if (a.description !== undefined) lines.push(`Description: ${t.description || '(none)'} → ${str(a.description) || '(none)'}`);
+        if (newName) lines.push('', 'Routines, triggers or instructions that name the table will need the new name.');
+        return redact(lines.join('\n'));
+      },
+      handler: async (args) => {
+        const a = obj(args);
+        const t = reach(a.table, 'write');
+        const newName = str(a.new_name).trim();
+        const after = store.tables.update(t.id, {
+          ...(newName ? { name: redact(newName) } : {}),
+          ...(a.description !== undefined ? { description: redact(str(a.description)) } : {}),
+        });
+        changed(t.id);
+        return { ok: true, table: after.name, description: after.description };
+      },
+    },
+
+    /* ---------------------------------------------------------------- */
+    {
+      name: 'delete_table',
+      description:
+        'Delete a whole table you may change, with every row in it. It cannot be undone. Always asks the person; ' +
+        'only when they asked for it.',
+      readOnly: false,
+      kind: 'setup',
+      parameters: { type: 'object', properties: { table: tableArg }, required: ['table'] },
+      targetFor: (args) => `delete_table:${str(obj(args).table).trim().toLowerCase()}`,
+      intentionFor: (args) => `Delete the table ${str(obj(args).table)} and all its rows`,
+      detailFor: (args) => {
+        const t = reach(obj(args).table, 'write');
+        return redact(
+          `${t.name}${t.description ? ` — ${t.description}` : ''}\n\n` +
+            `${t.rowCount} row${t.rowCount === 1 ? '' : 's'} · ${describeColumns(t.columns)}\n\nThis cannot be undone. Export it from Tables first if you want a copy.`,
+        );
+      },
+      handler: async (args) => {
+        const t = reach(obj(args).table, 'write');
+        store.tables.remove(t.id);
+        changed(null);
+        return { ok: true, deleted: t.name };
       },
     },
   ];
