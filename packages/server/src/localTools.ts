@@ -16,6 +16,10 @@ import { buildRoutineTools, buildSaveRoutineTool } from './routineTools.js';
 import { buildSkillTools } from './skillTools.js';
 import { buildLibraryTools } from './libraryTools.js';
 import { buildTriggerTools, type TriggerToolHost } from './triggers/tools.js';
+import { buildChannelTools } from './channelTools.js';
+import { buildConnectorTools } from './connectorTools.js';
+import { buildSpendTools } from './spendTools.js';
+import { buildRunRoutineTool } from './runRoutineTool.js';
 
 /**
  * Tools the harness implements itself.
@@ -93,6 +97,11 @@ export interface LocalToolContext {
   triggerHost?: TriggerToolHost | null;
   /** Whether the run making the call has nobody watching. Read at call time. */
   isUnattended?: () => boolean;
+  /**
+   * Run one of this bot's routines now, attended -- `Scheduler.run`, as the
+   * Routines screen's "Run now". Absent: `run_routine` is not offered.
+   */
+  runRoutine?: ((routineId: Id) => Promise<{ runId: Id }>) | null;
   store: Store;
   /** The person's own memory, for `remember_about_person` and recall. Absent: neither. */
   userMemory?: MemoryRepo | null;
@@ -1293,6 +1302,36 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
       ...buildLibraryTools({ store: ctx.store, botId: ctx.bot.id, threadId: ctx.threadId, readText: ctx.readArtifactText }),
     );
   }
+
+  /* Running one of its own routines now. See runRoutineTool.ts. */
+  if (ctx.runRoutine) {
+    tools.push(
+      ...buildRunRoutineTool({
+        store: ctx.store,
+        botId: ctx.bot.id,
+        runId: () => ctx.runId,
+        unattended: () => ctx.isUnattended?.() ?? false,
+        run: ctx.runRoutine,
+      }),
+    );
+  }
+
+  /* Channels it is in: list, read, post. See channelTools.ts. */
+  tools.push(
+    ...buildChannelTools({
+      store: ctx.store,
+      bus: ctx.bus,
+      bot: ctx.bot,
+      threadId: ctx.threadId,
+      messageDepth: () => ctx.messageDepth,
+    }),
+  );
+
+  /* What it is connected to, and how the person connects the rest. See connectorTools.ts. */
+  tools.push(...buildConnectorTools({ store: ctx.store, bot: ctx.bot }));
+
+  /* Its own spend and budget. See spendTools.ts. */
+  tools.push(...buildSpendTools({ store: ctx.store, bot: ctx.bot }));
 
   /* Triggers: list, and -- always with a person's approval -- create, update, delete. */
   if (ctx.triggerHost) {

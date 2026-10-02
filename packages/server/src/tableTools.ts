@@ -1,6 +1,7 @@
 /**
- * The bot's side of Tables: seven tools to read and keep small structured
- * records between runs -- leads, tickets, a client's deliverables.
+ * The bot's side of Tables: the tools to read and keep small structured
+ * records between runs -- leads, tickets, a client's deliverables -- and to
+ * shape the table itself.
  *
  * WHAT A BOT MAY TOUCH
  *
@@ -15,7 +16,8 @@
  * APPROVALS
  *
  * `list_tables`, `describe_table` and `query_table` are read-only and never ask.
- * The four that change something are not, so they go through the bot's own
+ * The row writes (`add_rows`, `upsert_rows`, `update_rows`, `delete_rows`) and
+ * `create_table` and `add_columns` are not, so they go through the bot's own
  * approval setting like any other write: on "ask on write" a person sees the
  * rows before they land, and a scheduled run with nobody watching is refused
  * unless the bot runs without approvals -- the existing unattended rule, not a
@@ -40,6 +42,7 @@ import {
   TABLE_LIMITS,
   TableError,
   cellText,
+  coerceCell,
   coerceCells,
   queryRows,
   rowByName,
@@ -48,6 +51,7 @@ import {
   type RowFilter,
   type TableAccessMode,
   type TableColumn,
+  type TableRow,
 } from '@harness/core';
 import type { LocalToolContext } from './localTools.js';
 import { redact } from './vault.js';
@@ -56,7 +60,7 @@ type Ctx = Pick<LocalToolContext, 'store' | 'bus' | 'bot'>;
 
 /** The tool names, for the prompt, the tests and anything that lists them. */
 export const TABLE_READ_TOOLS = ['list_tables', 'describe_table', 'query_table'] as const;
-export const TABLE_WRITE_TOOLS = ['add_rows', 'update_rows', 'delete_rows', 'create_table', 'add_columns'] as const;
+export const TABLE_WRITE_TOOLS = ['add_rows', 'upsert_rows', 'update_rows', 'delete_rows', 'create_table', 'add_columns'] as const;
 /** Changing what a table IS: always asks, never unattended (approval kind `setup`). */
 export const TABLE_SETUP_TOOLS = ['update_table', 'update_column', 'remove_column', 'delete_table'] as const;
 
@@ -91,20 +95,136 @@ function scrub(cells: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
+
+/** Looks like a web address with or without its scheme: "acme.com", "https://www.acme.com/". */
+const DOMAINISH = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:[/?#].*)?$/i;
+
+/**
+ * A key cell as the text two records are compared on (upsert_rows).
+ *
+ * Case and spacing never make two companies, and nor does the way a website
+ * was written: "https://www.Acme.com/" and "acme.com" are one lead. That
+ * applies to a link column and to any text that looks like an address, because
+ * people keep websites in plain text columns too. Nothing cleverer: "Acme Inc"
+ * and "Acme" stay two, since guessing there merges two real companies.
+ */
+export function matchKey(column: TableColumn, value: unknown): string {
+  let cell: unknown = value;
+  try {
+    cell = coerceCell(column, value);
+  } catch {
+    /* compared as written; the row is refused for its own reason elsewhere */
+  }
+  let text = cellText((cell ?? null) as never).trim().toLowerCase().replace(/\s+/g, ' ');
+  if (column.type === 'url' || DOMAINISH.test(text)) {
+    text = text.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/^www\./, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+  }
+  return text;
+}
+
+interface UpsertPlan {
+  key: TableColumn;
+  add: Array<Record<string, unknown>>;
+  update: Array<{ rowId: string; label: string; cells: Record<string, unknown>; before: TableRow }>;
+  /** Rows left alone, by their key as written, with why. */
+  skip: Array<{ label: string; why: 'already there' | 'repeated in this call' }>;
+}
+
+/**
+ * What upsert_rows would do, checked in full before anything is written or
+ * anybody is asked: every row valid, every row carrying its key.
+ */
+function planUpsert(t: DataTable, existing: readonly TableRow[], args: Record<string, unknown>): UpsertPlan {
+  const keyName = str(args.key).trim();
+  if (!keyName) throw new TableError(`Say which column identifies a record, as key. ${t.name}'s columns: ${describeColumns(t.columns)}.`);
+  const key = findColumn(t.columns, keyName);
+  if (!key) throw new TableError(`"${t.name}" has no column called "${keyName}". Its columns: ${describeColumns(t.columns)}.`);
+  const rows = Array.isArray(args.rows) ? args.rows.map(obj) : [];
+  if (rows.length === 0) throw new TableError('rows was empty.');
+  if (rows.length > TABLE_LIMITS.rowsPerCall) throw new TableError(`At most ${TABLE_LIMITS.rowsPerCall} rows at a time.`);
+  const onMatch = args.on_match === 'update' ? 'update' : 'skip';
+
+  const index = new Map<string, TableRow>();
+  for (const r of existing) {
+    const k = matchKey(key, r.cells[key.id] ?? null);
+    if (k && !index.has(k)) index.set(k, r);
+  }
+
+  const plan: UpsertPlan = { key, add: [], update: [], skip: [] };
+  const seen = new Set<string>();
+  rows.forEach((row, i) => {
+    try {
+      coerceCells(t.columns, row);
+    } catch (err) {
+      throw new TableError(`Row ${i + 1}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const given = Object.entries(row).find(([name]) => findColumn(t.columns, name)?.id === key.id);
+    const label = given ? cellText((given[1] ?? null) as never).trim() : '';
+    const k = given ? matchKey(key, given[1]) : '';
+    if (!k) {
+      throw new TableError(
+        `Row ${i + 1} has no ${key.name}, so it cannot be matched against what is already there. Give every row a ` +
+          `${key.name}, or use add_rows for rows that have none.`,
+      );
+    }
+    if (seen.has(k)) {
+      plan.skip.push({ label, why: 'repeated in this call' });
+      return;
+    }
+    seen.add(k);
+    const match = index.get(k);
+    if (!match) {
+      plan.add.push(row);
+      return;
+    }
+    if (onMatch === 'skip') {
+      plan.skip.push({ label, why: 'already there' });
+      return;
+    }
+    /* The key stays as the person wrote it; only the other cells change, and
+       only the ones that would actually be different. */
+    const changes: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(row)) {
+      const col = findColumn(t.columns, name)!;
+      if (col.id === key.id) continue;
+      if (cellText(coerceCell(col, value)) !== cellText(match.cells[col.id] ?? null)) changes[name] = value;
+    }
+    if (Object.keys(changes).length === 0) plan.skip.push({ label, why: 'already there' });
+    else plan.update.push({ rowId: match.id, label, cells: changes, before: match });
+  });
+  return plan;
+}
+
 export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
   const { store, bus, bot } = ctx;
 
-  /** The table this bot may use in this way, or a refusal it can read. */
+  /**
+   * The table this bot may use in this way, or a refusal it can read -- and pass
+   * on. Every refusal says what the person does about it, in the words on their
+   * screen, so the bot's reply is "share it with me here" rather than "I can't".
+   *
+   * A table that exists but is not shared reads EXACTLY like one that does not
+   * exist (the header comment's rule): the sentence offers both ways forward,
+   * sharing one by that name or making it, without saying which is true.
+   */
   function reach(name: unknown, need: TableAccessMode): DataTable {
     const key = str(name).trim();
-    if (!key) throw new TableError('Say which table, by name.');
+    if (!key) throw new TableError('Say which table, by name. list_tables shows the ones you can use.');
     const table = store.tables.find(key);
     const access = table ? store.tables.accessOf(bot.id).find((a) => a.tableId === table.id) : undefined;
     if (!table || !access) {
-      throw new TableError(`There is no table called "${key}" shared with you. list_tables shows the ones you can use.`);
+      throw new TableError(
+        `No table called "${key}" is shared with you. If the person has one by that name, they can share it with you ` +
+          `in Tables → ${key} → Bots, or in ${bot.name}'s profile → Tables. If they want a new one, offer to make it ` +
+          'with create_table. list_tables shows the ones you can use now.',
+      );
     }
     if (need === 'write' && access.mode !== 'write') {
-      throw new TableError(`You can read "${table.name}" but not change it. Ask the person to give you change access in Tables.`);
+      throw new TableError(
+        `You can read "${table.name}" but not change it. The person can let you change it in Tables → ${table.name} → ` +
+          `Bots (set ${bot.name} to "Can read and change"), or in ${bot.name}'s profile → Tables. Tell them that, with the ` +
+          'rows you would have written, so nothing is lost.',
+      );
     }
     return table;
   }
@@ -164,7 +284,9 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
         if (tables.length === 0) {
           return {
             tables: [],
-            note: 'No tables are shared with you. A person can share one in Tables, or you can make one with create_table.',
+            note:
+              'No tables are shared with you yet. The person can share one in Tables → (the table) → Bots, or in ' +
+              `${bot.name}'s profile → Tables. If they want a new list, offer to make it with create_table.`,
           };
         }
         return { tables };
@@ -174,15 +296,24 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
     /* ---------------------------------------------------------------- */
     {
       name: 'describe_table',
-      description: "One table's columns, their types and choices, how many rows it has, and its first few rows.",
+      description:
+        "One table's columns, their types and choices, how many rows it has, its first few rows, what you may do with " +
+        'it and which bots it is shared with.',
       readOnly: true,
       parameters: { type: 'object', properties: { table: tableArg }, required: ['table'] },
       handler: async (args) => {
         const t = reach(obj(args).table, 'read');
         const rows = store.tables.rows(t.id);
+        const shared = store.tables.accessFor(t.id);
+        const mine = shared.find((a) => a.botId === bot.id);
         return {
           name: t.name,
           description: t.description,
+          youCan: mine?.mode === 'write' ? 'read and change' : 'read',
+          sharedWith: shared.map((a) => ({
+            bot: store.bots.get(a.botId)?.name ?? 'a removed bot',
+            can: a.mode === 'write' ? 'read and change' : 'read',
+          })),
           columns: t.columns.map((c) => ({
             name: c.name,
             type: c.type,
@@ -199,7 +330,8 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
       name: 'query_table',
       description:
         'Read rows from a table, optionally filtered, searched and sorted. Each row comes back with its `_id`, which ' +
-        `update_rows and delete_rows take. At most ${TABLE_LIMITS.queryLimit} rows per call; use offset for more.`,
+        `update_rows and delete_rows take. At most ${TABLE_LIMITS.queryLimit} rows per call: when more match, the result ` +
+        'has next_offset -- call again with offset set to it until there is none, and you have read every row.',
       readOnly: true,
       parameters: {
         type: 'object',
@@ -234,17 +366,22 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
         const t = reach(a.table, 'read');
         const sort = obj(a.sort);
         const limit = Math.max(1, Math.min(TABLE_LIMITS.queryLimit, Math.floor(Number(a.limit) || 50)));
+        const offset = Math.max(0, Math.floor(Number(a.offset) || 0));
         const result = queryRows(t.columns, store.tables.rows(t.id), {
           filters: Array.isArray(a.filters) ? (a.filters as RowFilter[]) : [],
           search: str(a.search),
           sort: str(sort.column) ? { column: str(sort.column), direction: sort.direction === 'desc' ? 'desc' : 'asc' } : null,
           limit,
-          offset: Math.max(0, Math.floor(Number(a.offset) || 0)),
+          offset,
         });
+        /* Said as a number to pass back, not left to arithmetic: a model that
+           has to work out "matching minus returned plus offset" stops early. */
+        const next = offset + result.rows.length;
         return {
           table: t.name,
           matching: result.total,
           returned: result.rows.length,
+          ...(next < result.total ? { next_offset: next } : {}),
           rows: result.rows.map((r) => rowByName(t.columns, r)),
         };
       },
@@ -253,7 +390,9 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
     /* ---------------------------------------------------------------- */
     {
       name: 'add_rows',
-      description: `Add rows to a table you may change. ${valuesNote} At most ${TABLE_LIMITS.rowsPerCall} rows per call.`,
+      description:
+        `Add rows to a table you may change. ${valuesNote} At most ${TABLE_LIMITS.rowsPerCall} rows per call. ` +
+        'If any of them may already be there (the same company, person or website), use upsert_rows instead.',
       readOnly: false,
       parameters: {
         type: 'object',
@@ -287,6 +426,94 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
       },
     },
 
+    /* ---------------------------------------------------------------- */
+    {
+      name: 'upsert_rows',
+      description:
+        'Add rows to a table you may change WITHOUT duplicates: each row is matched on a key column -- the one that ' +
+        'identifies a record, like Company, Website or Email -- against the rows already there. New ones are added; ' +
+        'ones already there are left alone, or with on_match "update" get the cells you give. Matching ignores case, ' +
+        `spacing, and how a web address is written (https://www.acme.com/ is acme.com). ${valuesNote} ` +
+        `At most ${TABLE_LIMITS.rowsPerCall} rows per call. Prefer this to add_rows whenever a record may already be there.`,
+      readOnly: false,
+      parameters: {
+        type: 'object',
+        properties: {
+          table: tableArg,
+          key: { type: 'string', description: 'The column that identifies a record, e.g. "Website".' },
+          rows: { type: 'array', items: { type: 'object' }, description: 'One object per row. Every row needs the key column.' },
+          on_match: {
+            type: 'string',
+            enum: ['skip', 'update'],
+            description: 'What to do with a row already there: leave it (skip, the default) or set the cells given (update).',
+          },
+        },
+        required: ['table', 'key', 'rows'],
+      },
+      targetFor: (args) => `upsert_rows:${str(obj(args).table).trim().toLowerCase()}`,
+      intentionFor: (args) => {
+        const a = obj(args);
+        const n = Array.isArray(a.rows) ? a.rows.length : 0;
+        return `Add ${n} row${n === 1 ? '' : 's'} to ${str(a.table) || 'a table'}, skipping any already there by ${str(a.key) || 'key'}`;
+      },
+      detailFor: (args) => {
+        const a = obj(args);
+        const t = reach(a.table, 'write');
+        const plan = planUpsert(t, store.tables.rows(t.id), a);
+        if (plan.add.length === 0 && plan.update.length === 0) {
+          throw new TableError(
+            `Nothing to add: every row is already in "${t.name}", matched on ${plan.key.name}` +
+              ` (${plan.skip.map((x) => x.label).slice(0, 20).join(', ')}).`,
+          );
+        }
+        const parts = [`${t.name} · matched on ${plan.key.name}`];
+        if (plan.add.length) parts.push(`Adding ${plan.add.length}:\n${preview(plan.add)}`);
+        if (plan.update.length) {
+          parts.push(
+            `Updating ${plan.update.length}:\n` +
+              plan.update
+                .slice(0, 10)
+                .map((u) => {
+                  const lines = Object.entries(u.cells).map(([name, v]) => {
+                    const c = findColumn(t.columns, name)!;
+                    return `  ${c.name}: ${cellText(u.before.cells[c.id] ?? null) || '(empty)'} → ${cellText(coerceCell(c, v)) || '(empty)'}`;
+                  });
+                  return `${u.label}\n${lines.join('\n')}`;
+                })
+                .join('\n') +
+              (plan.update.length > 10 ? `\n… and ${plan.update.length - 10} more` : ''),
+          );
+        }
+        if (plan.skip.length) {
+          parts.push(`Left as they are (${plan.skip.length}): ${plan.skip.map((x) => `${x.label} (${x.why})`).slice(0, 20).join(', ')}`);
+        }
+        return redact(parts.join('\n\n'));
+      },
+      handler: async (args) => {
+        const a = obj(args);
+        const t = reach(a.table, 'write');
+        /* Planned again, not carried over from the card: a person may have
+           added the same company while the card was waiting. */
+        const done = store.tx(() => {
+          const plan = planUpsert(t, store.tables.rows(t.id), a);
+          const added = plan.add.length ? store.tables.addRows(t.id, plan.add.map(scrub)) : [];
+          const updated = plan.update.length
+            ? store.tables.updateRows(t.id, plan.update.map((u) => ({ rowId: u.rowId, cells: scrub(u.cells) })))
+            : [];
+          return { plan, added, updated };
+        });
+        if (done.added.length || done.updated.length) changed(t.id);
+        return {
+          ok: true,
+          table: t.name,
+          matchedOn: done.plan.key.name,
+          added: done.added.length,
+          updated: done.updated.length,
+          leftAsTheyAre: done.plan.skip.map((x) => `${x.label} (${x.why})`),
+          ids: done.added.map((r) => r.id),
+        };
+      },
+    },
     /* ---------------------------------------------------------------- */
     {
       name: 'update_rows',
@@ -413,7 +640,18 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
         const a = obj(args);
         const name = str(a.name).trim();
         if (!name) throw new TableError('A table needs a name.');
-        if (store.tables.find(name)) throw new TableError(`There is already a table called "${name}".`);
+        /* Names are unique, so this one cannot keep the "not shared reads as
+           not there" rule: it can only refuse, and it says how to get access. */
+        const same = store.tables.find(name);
+        if (same) {
+          const shared = store.tables.accessOf(bot.id).some((a) => a.tableId === same.id);
+          throw new TableError(
+            shared
+              ? `There is already a table called "${same.name}", and it is shared with you: use it, or choose another name.`
+              : `There is already a table called "${same.name}" in this workspace, not shared with you. If it is the one ` +
+                  `the person means, they can share it with you in Tables → ${same.name} → Bots; otherwise choose another name.`,
+          );
+        }
         const cols = Array.isArray(a.columns) ? a.columns.map(obj) : [];
         return redact(
           `${name}${str(a.description) ? ` — ${str(a.description)}` : ''}\n\n` +

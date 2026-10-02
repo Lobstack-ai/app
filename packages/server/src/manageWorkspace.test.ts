@@ -125,7 +125,7 @@ describe('table shape', () => {
     for (const name of ['add_columns', 'update_column', 'remove_column', 'update_table', 'delete_table']) {
       const t = tools.get(name)!;
       expect(() => t.detailFor!({ table: 'Payroll', column: 'Who', new_name: 'y', columns: [{ name: 'z', type: 'text' }] }), name).toThrow(/not change it/);
-      expect(() => t.detailFor!({ table: 'Secret', column: 'X', new_name: 'y', columns: [{ name: 'z', type: 'text' }] }), name).toThrow(/no table called "Secret"/);
+      expect(() => t.detailFor!({ table: 'Secret', column: 'X', new_name: 'y', columns: [{ name: 'z', type: 'text' }] }), name).toThrow(/No table called "Secret" is shared with you/);
     }
   });
 });

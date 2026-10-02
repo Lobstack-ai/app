@@ -428,8 +428,8 @@ describe('per-bot table access', () => {
 
     // Nothing shared: nothing listed, and a table it cannot use reads as absent.
     expect(await run('list_tables', {})).toMatchObject({ tables: [] });
-    await expect(run('query_table', { table: 'Payroll' })).rejects.toThrow(/no table called "Payroll" shared with you/);
-    await expect(run('query_table', { table: 'Nope' })).rejects.toThrow(/no table called "Nope" shared with you/);
+    await expect(run('query_table', { table: 'Payroll' })).rejects.toThrow(/No table called "Payroll" is shared with you/);
+    await expect(run('query_table', { table: 'Nope' })).rejects.toThrow(/No table called "Nope" is shared with you/);
 
     // Read: it can look, not change -- and a write is refused before anyone is asked.
     w.store.tables.setAccess(leads.id, bot.id, 'read');

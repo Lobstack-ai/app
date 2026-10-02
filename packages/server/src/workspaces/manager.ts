@@ -468,7 +468,13 @@ export class WorkspaceManager {
       const secrets = this.opts.vault.get(key);
       return secrets.token ?? null;
     });
+    /* Made after the orchestrator, which it needs; a bot's run_routine reaches it through this. */
+    let scheduler: Scheduler | null = null;
     const orchestrator = new Orchestrator(store, this.opts.runtime, bus, connectors, {
+      runRoutine: (routineId, startedBy) => {
+        if (!scheduler) return Promise.reject(new Error('Routines are not running yet.'));
+        return scheduler.run(routineId, { unattended: false, startedBy });
+      },
       workDir: this.opts.workDir,
       repos,
       // Beside this workspace's database, so a switch takes the attachments
@@ -496,7 +502,7 @@ export class WorkspaceManager {
       interrupt: (runId) => orchestrator.interrupt(runId),
     });
     orchestrator.attachDesktop(desktop);
-    const scheduler = new Scheduler(store, orchestrator, bus, {
+    scheduler = new Scheduler(store, orchestrator, bus, {
       ...(this.opts.schedulerIntervalMs !== undefined
         ? { intervalMs: this.opts.schedulerIntervalMs }
         : {}),

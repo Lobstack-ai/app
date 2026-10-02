@@ -49,6 +49,8 @@ import {
   COMPUTER_SESSION_MS,
   type DesktopAction,
   isEditableText,
+  allowedUnder,
+  type Restriction,
 } from '@harness/core';
 import type { MemoryRepo, Store } from '@harness/store';
 import { recallForTurn, systemMemory } from './memory.js';
@@ -514,6 +516,11 @@ export class Orchestrator {
        * starts. Absent or null: the trigger tools are not offered.
        */
       triggerTools?: () => TriggerToolHost | null;
+      /**
+       * Run a routine now, attended, as `startedBy` -- the scheduler's `run`,
+       * for a bot's `run_routine`. Absent: that tool is not offered.
+       */
+      runRoutine?: (routineId: Id, startedBy: string | null) => Promise<{ runId: Id }>;
     },
   ) {}
 
@@ -1497,6 +1504,20 @@ export class Orchestrator {
     return null;
   }
 
+  /**
+   * Why a session opened with an allowlist has fewer tools, for the prompt's
+   * "This run's limits": a delegated job's planning run, a routine, or a
+   * trigger. Read off the run that opened it -- the same run whose allowlist
+   * this is.
+   */
+  private restrictionFor(active: ActiveRun, toolAllowlist: readonly string[], missing: string[]): Restriction {
+    const run = this.store.runs.get(active.runId);
+    if (toolAllowlist.includes(`${LOCAL_TOOL_SERVER}/propose_plan`)) return { why: 'planning', missing };
+    if (run?.routineId) return { why: 'routine', name: this.store.routines.get(run.routineId)?.name ?? null, missing };
+    if (active.initiator === 'event') return { why: 'trigger', missing };
+    return { why: 'other', missing };
+  }
+
   private async createSession(
     thread: Thread,
     bot: Bot,
@@ -1699,6 +1720,7 @@ export class Orchestrator {
     const localTools = buildLocalTools({
       triggerHost: this.opts.triggerTools?.() ?? null,
       isUnattended: () => current().unattended,
+      runRoutine: this.opts.runRoutine ? (routineId) => this.opts.runRoutine!(routineId, current().startedBy) : null,
       jobs: this.jobs && this.store.jobs.forThread(thread.id) ? this.jobs : null,
       store: this.store,
       userMemory: this.opts.userMemory ?? null,
@@ -1833,9 +1855,11 @@ export class Orchestrator {
     const help = this.opts.liveBrowser?.help;
     if (help) localTools.push(buildRequestHelpTool(help, { bus: this.bus, botId: bot.id, threadId: thread.id, runId: () => current().runId, isUnattended: () => current().unattended }));
 
-    const allowed = toolAllowlist?.length
-      ? localTools.filter((t) => toolAllowlist.includes(`${LOCAL_TOOL_SERVER}/${t.name}`))
-      : localTools;
+    /* Named in the allowlist, or a lookup every run may make (toolFamilies.ts). */
+    const allowed = toolAllowlist?.length ? localTools.filter((t) => allowedUnder(toolAllowlist, t.name)) : localTools;
+    const restriction = toolAllowlist?.length
+      ? this.restrictionFor(active, toolAllowlist, localTools.filter((t) => !allowed.includes(t)).map((t) => t.name))
+      : undefined;
     /*
      * A dry run's second line (dryRun.ts): a harness tool an engine calls
      * without asking is simulated by its handler. Read per call through
@@ -1861,6 +1885,7 @@ export class Orchestrator {
       skills,
       tools: allowed.map((t) => t.name),
       userMemory: sysMemory.userSection,
+      ...(restriction ? { restriction } : {}),
     });
 
     const spec = {

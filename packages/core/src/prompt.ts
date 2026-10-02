@@ -17,6 +17,7 @@ import type { ApprovalPolicy, AuthorKind, Bot, RunStatus, Skill, Workspace } fro
 import type { PermissionAsk } from './runtime.js';
 import { TOOL_OUTPUT_GUIDANCE } from './injection.js';
 import { deliveryKinds, deliverySection } from './delivery.js';
+import { restrictionSection, toolsSection, type Restriction } from './toolFamilies.js';
 
 export interface PromptParts {
   bot: Pick<Bot, 'name' | 'role' | 'systemPrompt' | 'profileMd'>;
@@ -46,6 +47,11 @@ export interface PromptParts {
    * more. Absent: assume every delivery tool.
    */
   tools?: readonly string[];
+  /**
+   * Why this session has fewer tools than the bot normally does, and which
+   * are missing (toolFamilies.ts). Absent or nothing missing: no section.
+   */
+  restriction?: Restriction;
 }
 
 const BASE = `You are a bot in a shared workspace. People message you the way they
@@ -118,6 +124,14 @@ export function composeSystemPrompt(parts: PromptParts): string {
   const delivery = deliverySection(deliveryKinds({ bot: parts.bot, skills: parts.skills ?? [] }), parts.tools);
   if (delivery) sections.push(delivery);
 
+  // What each family of tools is for, and what this run lacks and why. Both
+  // are fixed for the session, so they sit with the stable sections.
+  const toolList = toolsSection(parts.tools);
+  if (toolList) sections.push(toolList);
+  if (parts.restriction) {
+    const limits = restrictionSection(parts.restriction);
+    if (limits) sections.push(limits);
+  }
   // Only where the session has it: an unattended routine whose allowlist
   // leaves it out is not told to call a tool it cannot see.
   if (parts.tools?.includes('request_help')) sections.push(BROWSER_HELP);
