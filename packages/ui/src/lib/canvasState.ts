@@ -196,6 +196,13 @@ export class CanvasState {
     this.#set({ items, active, unseen: this.#snap.unseen.filter((k) => k !== key) });
   }
 
+  /** Keep one tab, in front; close the rest. */
+  closeOthers(key: string): void {
+    const keep = this.#snap.items.find((i) => i.key === key);
+    if (!keep) return;
+    this.#set({ items: [keep], active: key, unseen: [] });
+  }
+
   /** Close the canvas: every tab. */
   close(): void {
     if (this.#snap.items.length) this.#set({ items: [], active: null, unseen: [] });

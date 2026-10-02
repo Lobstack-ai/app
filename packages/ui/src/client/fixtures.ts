@@ -1,4 +1,5 @@
 import { canvasFixture } from './fixtures/canvas.js';
+import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
 import type {
   Approval,
   Artifact,
@@ -4166,6 +4167,8 @@ const RUNWAY_APP: Artifact = {
 };
 BOARD_PACK_ARTIFACTS.unshift(LETTER_V1);
 BOARD_PACK_ARTIFACTS.push(RUNWAY_APP);
+/* Two designs (the canvas's design tools): their files and answers are in fixtures/canvas-design.ts. */
+BOARD_PACK_ARTIFACTS.push(...DESIGN_FIXTURE_ARTIFACTS.filter((a) => a.messageId));
 /*
  * Taste (E7): two suggestions for the Ledger bot, with the edits behind them,
  * so the Taste panel and the card after a review have something to show.
@@ -4290,7 +4293,7 @@ const LIBRARY_ARTIFACTS: Array<{ artifact: Artifact; botId: string; threadId: st
     threadId: 'th_fastify',
   },
   { artifact: DEMO_ARTIFACTS[0]!, botId: 'bot_repo', threadId: 'th_fastify' },
-  ...[LETTER_V1, LETTER_V2, RUNWAY_APP].map((artifact) => ({ artifact, botId: 'bot_ledger', threadId: 'th_board_pack' })),
+  ...[LETTER_V1, LETTER_V2, RUNWAY_APP, ...DESIGN_FIXTURE_ARTIFACTS].map((artifact) => ({ artifact, botId: 'bot_ledger', threadId: 'th_board_pack' })),
   {
     artifact: {
       id: 'art_payout',
@@ -4352,11 +4355,11 @@ function libraryList(p: MethodParams['artifact.list']): LibraryEntry[] {
 
 function allFixtureArtifacts(): Artifact[] {
   const all = new Map<string, Artifact>();
-  for (const a of [...DEMO_ARTIFACTS, ...LIBRARY_ARTIFACTS.map((r) => r.artifact), ...canvasEdits]) all.set(a.id, a);
+  for (const a of [...DEMO_ARTIFACTS, ...LIBRARY_ARTIFACTS.map((r) => r.artifact), ...canvasEdits, ...DESIGN_EDITS]) all.set(a.id, a);
   return [...all.values()];
 }
 
-function fixtureArtifactDetail(id: string): ArtifactDetail {
+export function fixtureArtifactDetail(id: string): ArtifactDetail {
   const all = allFixtureArtifacts();
   const artifact = all.find((a) => a.id === id);
   if (!artifact) throw new RequestError('NOT_FOUND', 'That file no longer exists.');
