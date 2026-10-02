@@ -1,3 +1,4 @@
+import { usePersonZoneFile } from './routines.js';
 import type { Connector } from '@harness/core';
 import { LiveBrowserHub } from './liveBrowser.js';
 import { driverForPlatform } from './desktop/driver.js';
@@ -98,6 +99,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   // Last run's crash, if it had one, read once and held for the windows that
   // connect to this run. See report.ts.
   setPreviousCrash(takeCrash(log().dir));
+  // The person's time zone, as their window last reported it (#82).
+  usePersonZoneFile(config.dataDir);
 
   log().info('daemon', 'starting', {
     version: DAEMON_VERSION,

@@ -409,7 +409,8 @@ export interface RunDetail {
 }
 
 export interface MethodParams {
-  'system.bootstrap': Record<string, never>;
+  /** `timeZone`: the window's own zone, so routines a bot makes run on the person's clock. */
+  'system.bootstrap': { timeZone?: string };
   'system.auth': Record<string, never>;
 
   'bot.create': {

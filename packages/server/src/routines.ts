@@ -6,6 +6,8 @@ import type { EventBus } from './bus.js';
 import type { Orchestrator } from './orchestrator.js';
 import { describeGrantedWork, grantedToolNames } from './threadWork.js';
 import { channelFor } from './postTarget.js';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /* Re-exported because `localTools.ts` has always reached for it here, and the
    two functions belong together in threadWork.ts. */
@@ -88,7 +90,7 @@ export function distilRoutine(
     toolAllowlist: toolNames,
     sourceThreadId: threadId,
     scheduleCron: scheduleCron ?? null,
-    timezone: timezone ?? daemonTimeZone(),
+    timezone: timezone ?? personTimeZone(),
   });
 }
 
@@ -118,6 +120,48 @@ export function daemonTimeZone(): string {
   } catch {
     return 'UTC';
   }
+}
+
+/*
+ * The person's zone (#82).
+ *
+ * A routine a bot makes in conversation used to take the daemon's clock. On
+ * one computer that is the person's zone; on a shared workspace, or a daemon
+ * someone reaches from elsewhere, it is not -- "every weekday at 9" ran at the
+ * daemon's 9 until the person re-saved it. The window reports its own zone
+ * when it connects (`system.bootstrap`), it is kept beside the data so a
+ * restart remembers it, and a bot-made routine uses it. The daemon's own zone
+ * is only the answer when no person has ever connected.
+ */
+let personZone: string | null = null;
+let personZoneFile: string | null = null;
+
+export function usePersonZoneFile(dataDir: string): void {
+  personZoneFile = join(dataDir, 'person-zone');
+  try {
+    personZone = cleanTimeZone(readFileSync(personZoneFile, 'utf8')) ?? personZone;
+  } catch {
+    /* none yet */
+  }
+}
+
+/** Called with the zone a person's window reports. Unknown zones are ignored. */
+export function rememberPersonZone(raw: unknown): void {
+  const zone = cleanTimeZone(raw);
+  if (!zone || zone === personZone) return;
+  personZone = zone;
+  if (personZoneFile) {
+    try {
+      writeFileSync(personZoneFile, zone);
+    } catch {
+      /* kept in memory for this run */
+    }
+  }
+}
+
+/** The zone a routine means when a bot makes it: the person's, else this computer's. */
+export function personTimeZone(): string {
+  return personZone ?? daemonTimeZone();
 }
 
 /** A zone name this runtime knows, or null. "America/Chicago", "UTC", "Europe/London". */
