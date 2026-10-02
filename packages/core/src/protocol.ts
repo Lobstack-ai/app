@@ -930,7 +930,8 @@ export interface MethodParams {
    * same `run.cost_usd` Spend sums, so the two reconcile. At most `limit` runs
    * are listed (default 500); the totals always count every match.
    */
-  'runs.ledger': LedgerFilter & { limit?: number };
+  /** `offset`: the first run to list, for paging past `limit` (#84). Totals always count every run. */
+  'runs.ledger': LedgerFilter & { limit?: number; offset?: number };
 
   /* Tables: small structured records a workspace keeps. See tables.ts. */
   'table.list': Record<string, never>;
