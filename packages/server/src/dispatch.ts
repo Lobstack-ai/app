@@ -66,6 +66,8 @@ export interface TeammateDispatcher {
     handoffDepth: number;
     /** The person whose task this is. Inherited, like the depth. */
     startedBy?: string | null;
+    /** The asking run's client: the colleague's answer is billed to it (#83). */
+    client?: string | null;
     /** Consume one of that run's fan-out slots. */
     takeRunSlot: () => boolean;
   }): Promise<DispatchOutcome>;
