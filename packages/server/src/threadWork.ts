@@ -1,4 +1,4 @@
-import type { Id } from '@harness/core';
+import { widenAllowlist, type Id } from '@harness/core';
 import type { Store } from '@harness/store';
 
 /**
@@ -44,13 +44,19 @@ import type { Store } from '@harness/store';
  * the human *refused* a call must not hand that call back to a bot running
  * unattended at 6am -- which is exactly what an allowlist built from every
  * attempted tool would do.
+ *
+ * Plus the siblings of what it used (`widenAllowlist`, toolFamilies.ts): a
+ * thread that read a table brings the row writes, and a thread that posted a
+ * file brings add_part. Without that, a routine learned from a run that only
+ * looked things up could never write down what it found. A sibling the thread
+ * tried and did NOT get -- refused by the person, or failed -- is withheld, for
+ * the same reason as above.
  */
 export function grantedToolNames(store: Store, threadId: Id): string[] {
-  const names = store.toolCalls
-    .listByThread(threadId)
-    .filter((call) => call.ok === true)
-    .map((call) => `${call.server}/${call.tool}`);
-  return [...new Set(names)];
+  const calls = store.toolCalls.listByThread(threadId).map((call) => ({ name: `${call.server}/${call.tool}`, ok: call.ok === true }));
+  const names = calls.filter((c) => c.ok).map((c) => c.name);
+  const notGot = calls.filter((c) => !c.ok && !names.includes(c.name)).map((c) => c.name);
+  return widenAllowlist(names, notGot);
 }
 
 /**

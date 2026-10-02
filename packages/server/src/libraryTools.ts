@@ -21,7 +21,7 @@
  * private conversations it was never part of.
  */
 
-import type { Artifact, Id, LocalToolSpec } from '@harness/core';
+import { historyLink, type Artifact, type Id, type LocalToolSpec } from '@harness/core';
 import type { Store } from '@harness/store';
 
 export interface LibraryToolContext {
@@ -69,6 +69,17 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
       .sort((a, b) => b.artifact.createdAt.localeCompare(a.artifact.createdAt));
   }
 
+  /**
+   * Where the file sits in its conversation, as the link a reply can carry.
+   * The person clicks it, lands on the message with the file's card, and opens
+   * it in the canvas from there -- the one way a bot can put a file in front of
+   * somebody again without posting a copy.
+   */
+  function linkTo(a: Artifact, t: Id | undefined): string | undefined {
+    const thread = t ?? store.runs.get(a.runId)?.threadId;
+    return thread ? historyLink(thread, a.messageId ?? null) : undefined;
+  }
+
   function find(key: unknown, version: unknown): Artifact {
     const k = str(key).trim();
     if (!k) throw new LibraryToolError('Say which file, by its name or id from list_files.');
@@ -90,8 +101,9 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
       name: 'list_files',
       description:
         'List the files you have made and the files in this conversation -- documents, decks, spreadsheets, designs, apps -- ' +
-        'newest version of each, with how many versions it has. read_file reads one. To change a file, post it again under ' +
-        'the same name: that becomes its next version.',
+        'newest version of each, with how many versions it has, and a link to where it was posted. read_file reads one. To ' +
+        'show the person a file, put its link in your reply as [name](link): they open it from there. To change a file, ' +
+        'post it again under the same name: that becomes its next version.',
       readOnly: true,
       parameters: {
         type: 'object',
@@ -111,6 +123,7 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
             bytes: a.bytes,
             made: a.createdAt,
             conversation: t === threadId ? 'this one' : store.threads.get(t)?.title ?? '',
+            link: linkTo(a, t),
           })),
         };
       },
@@ -134,7 +147,16 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
         const a = obj(args);
         const art = find(a.file, a.version);
         const text = ctx.readText(art);
-        const about = { id: art.id, name: art.name, title: art.title, version: art.version ?? 1, mediaType: art.mediaType, bytes: art.bytes };
+        const link = linkTo(art, undefined);
+        const about = {
+          id: art.id,
+          name: art.name,
+          title: art.title,
+          version: art.version ?? 1,
+          mediaType: art.mediaType,
+          bytes: art.bytes,
+          ...(link ? { link } : {}),
+        };
         if (text === null) {
           return { ...about, note: 'This file is not text, so its contents cannot be read here. Its name, title and size are above.' };
         }

@@ -420,9 +420,20 @@ export function controlSignal(): AbortSignal | undefined {
  * `query_table` and `describe_table` are here because they return whatever was
  * put in a table, and a bot filling a table from the web puts the web in it.
  *
+ * `read_channel`, `read_file` and `search_history` for the same reason: other
+ * people's and other bots' words, and files a bot may have filled from the web.
+ *
  * Every other local tool replies with JSON this codebase wrote.
  */
-const UNTRUSTED_LOCAL_TOOLS = new Set(['shell', 'split_work', 'query_table', 'describe_table']);
+const UNTRUSTED_LOCAL_TOOLS = new Set([
+  'shell',
+  'split_work',
+  'query_table',
+  'describe_table',
+  'read_channel',
+  'read_file',
+  'search_history',
+]);
 
 /** A connector's result: always untrusted, labelled with where it came from. */
 export function remoteToolOutput(server: string, tool: string, text: string): string {
