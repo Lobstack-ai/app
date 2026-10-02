@@ -171,3 +171,18 @@
 .job.is-compact {
   padding: var(--s-2) var(--s-3);
 }
+
+/* Save as Workflow: a name, inline, where the button was. */
+.job__save {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+
+.job__save .field {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--h-sm);
+  padding-block: var(--s-1);
+}

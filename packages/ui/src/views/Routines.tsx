@@ -5,7 +5,8 @@ import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { cronToEnglish, describeWhen, localTimeZone } from '../lib/cron.js';
 import { formatRelative } from '../lib/format.js';
-import { Pencil, Play, Plus, Spinner, Trash, Clock } from '../components/Icon.js';
+import { canvasState } from '../lib/canvasState.js';
+import { ArrowOut, Pencil, Play, Plus, Spinner, Trash, Clock } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import { BotSigil } from '../components/Sigil.js';
 import { EmptyState } from '../components/EmptyState.js';
@@ -34,6 +35,11 @@ function Row({ routine }: { routine: Routine }): JSX.Element {
   const bot = botById(state, routine.botId);
 
   const open = (): void => actions.setDrawer({ kind: 'routine', routineId: routine.id });
+  // The name opens the recipe in the canvas beside whatever is on screen; Edit keeps the drawer.
+  const openInCanvas = (): void => {
+    actions.setDrawer(null);
+    canvasState.openRoutine(routine.id);
+  };
 
   const run = (): void => {
     setRunning(true);
@@ -78,7 +84,7 @@ function Row({ routine }: { routine: Routine }): JSX.Element {
 
   return (
     <li className="rtn">
-      <button type="button" className="rtn__name" onClick={open}>
+      <button type="button" className="rtn__name" onClick={openInCanvas} title="Open in the canvas">
         {routine.name}
       </button>
 
@@ -131,6 +137,7 @@ function Row({ routine }: { routine: Routine }): JSX.Element {
       <OverflowMenu
         label={`More actions for ${routine.name}`}
         items={[
+          { label: 'Open in Canvas', glyph: <ArrowOut />, onSelect: openInCanvas },
           { label: 'Edit', glyph: <Pencil />, onSelect: open },
           {
             label: 'Delete',

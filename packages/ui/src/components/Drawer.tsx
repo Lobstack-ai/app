@@ -31,6 +31,7 @@ import { Confirm } from './Menu.js';
 import { ScheduleBuilder } from './ScheduleBuilder.js';
 import { SharedLine } from './SharedLine.js';
 import { ArrowOut, Cross, Pencil, Play, Refresh, Spinner } from './Icon.js';
+import { canvasState } from '../lib/canvasState.js';
 import { AvatarPicker } from './AvatarPicker.js';
 import { RepoAdd } from './RepoPanel.js';
 import { Select } from './Select.js';
@@ -1635,6 +1636,18 @@ function RoutineEditor({ routine }: { routine: Routine }): JSX.Element {
           >
             {running ? <Spinner /> : <Play />}
             {running ? 'Starting…' : 'Run now'}
+          </button>
+          <button
+            type="button"
+            className="btn btn--quiet btn--tall"
+            title="The recipe, its steps and its history, beside the conversation"
+            onClick={() => {
+              actions.setDrawer(null);
+              canvasState.openRoutine(routine.id);
+            }}
+          >
+            <ArrowOut />
+            Open in Canvas
           </button>
           <span className="drawer__foot-spacer" />
           <button
