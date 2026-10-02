@@ -1,3 +1,4 @@
+import { canvasFixture } from './fixtures/canvas.js';
 import type {
   Approval,
   Artifact,
@@ -2203,6 +2204,11 @@ export class FixtureTransport implements Transport {
   ): Promise<MethodResults[M]> {
     await new Promise((r) => setTimeout(r, 24));
     const p = params as Record<string, unknown>;
+    const canvas = canvasFixture(method, p, {
+      emit: (event, data) => this.#emit(event as EventName, data as never),
+      later: (ms, fn) => this.#later(ms, fn),
+    });
+    if (canvas !== undefined) return canvas as MethodResults[M];
     const out = ((): unknown => {
       switch (method) {
         case 'system.bootstrap':
