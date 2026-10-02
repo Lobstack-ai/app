@@ -1,0 +1,250 @@
+/* A finished run's browser, picture by picture (RunFilmstrip.tsx). Tokens only. */
+
+.film__count {
+  flex: none;
+  margin-right: var(--s-1);
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.film__play[aria-pressed='true'] {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.film {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--surface-sunken);
+  outline: none;
+  container: film / inline-size;
+}
+
+.film:focus-visible .film__thumb.is-on .film__thumb-pic {
+  outline: 2px solid var(--edge-focus);
+  outline-offset: 3px;
+}
+
+.film__stage {
+  flex: 1;
+  min-height: 0;
+  padding: var(--s-5) var(--s-5) var(--s-3);
+}
+
+.film__fit {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  container-type: size;
+}
+
+.film__img {
+  display: block;
+  max-width: 100cqw;
+  max-height: 100cqh;
+  border-radius: var(--r-md);
+  background: var(--page);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-md);
+  user-select: none;
+  animation: film-in var(--dur) var(--ease);
+}
+
+@keyframes film-in {
+  from {
+    opacity: 0.4;
+  }
+}
+
+.film__wait {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+/* What the step did, under the picture. */
+.film__caption {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s-3);
+  flex: none;
+  padding: var(--s-3) var(--s-5) var(--s-4);
+}
+
+.film__caption-glyph {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.film__caption-text {
+  display: grid;
+  gap: var(--s-1);
+  min-width: 0;
+}
+
+.film__label {
+  margin: 0;
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
+  line-height: 28px;
+  color: var(--text);
+}
+
+.film__args {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px var(--s-3);
+  margin: 0;
+}
+
+.film__arg {
+  display: contents;
+  font-size: var(--t-sm);
+}
+
+.film__arg dt {
+  font-size: var(--t-sm);
+  line-height: 20px;
+  color: var(--text-faint);
+}
+
+.film__arg dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  line-height: 20px;
+  color: var(--text-muted);
+}
+
+/* What the call was given, as sent: genuinely code, so mono (tokens.css). */
+.film__arg.is-code dd {
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  color: var(--text);
+}
+
+.film__when {
+  font-size: var(--t-xs);
+  line-height: 28px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+/* The strip: every picture, in order, the one in front ringed. */
+.film__strip {
+  display: flex;
+  gap: var(--s-2);
+  flex: none;
+  margin: 0;
+  padding: var(--s-3) var(--s-5) var(--s-4);
+  overflow-x: auto;
+  border-top: 1px solid var(--border-quiet);
+  background: var(--surface);
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.film__thumb {
+  display: grid;
+  gap: var(--s-2);
+  width: 132px;
+  padding: 4px;
+  border-radius: var(--r-md);
+  text-align: left;
+  color: var(--text-muted);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.film__thumb:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.film__thumb:focus-visible {
+  outline: 2px solid var(--edge-focus);
+  outline-offset: 1px;
+}
+
+.film__thumb-pic {
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 1px var(--border);
+  transition: box-shadow var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+
+.film__thumb-pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+}
+
+.film__thumb.is-on {
+  color: var(--text);
+}
+
+.film__thumb.is-on .film__thumb-pic {
+  box-shadow: 0 0 0 2px var(--accent-key);
+}
+
+.film__thumb-label {
+  display: block;
+  overflow: hidden;
+  font-size: var(--t-xs);
+  line-height: var(--lh-ui);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.film__thumb-n {
+  margin-right: var(--s-1);
+  font-weight: var(--w-semi);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.film__thumb.is-on .film__thumb-n {
+  color: var(--text);
+}
+
+/* A narrow pane, whatever the window: tighter, and the time under the words. */
+@container film (max-width: 520px) {
+  .film__stage {
+    padding: var(--s-3);
+  }
+  .film__caption {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: var(--s-3);
+  }
+  .film__when {
+    grid-column: 2;
+    line-height: var(--lh-ui);
+  }
+  .film__strip {
+    padding: var(--s-2) var(--s-3) var(--s-3);
+  }
+  .film__thumb {
+    width: 104px;
+  }
+}

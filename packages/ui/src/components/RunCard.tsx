@@ -329,6 +329,12 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
             Watch the Browser
           </button>
         ) : null}
+        {!live && steps.some((s) => s.screenshotSha) ? (
+          /* It browsed, and kept a picture after each thing it did: play them back (B4). */
+          <button type="button" className="run__stop" onClick={() => canvasState.openRun(run.id)}>
+            Replay the Browser
+          </button>
+        ) : null}
         {live ? (
           <button
             type="button"
