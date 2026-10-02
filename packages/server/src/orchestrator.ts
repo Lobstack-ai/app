@@ -1,4 +1,5 @@
 import type { LiveBrowserHub } from './liveBrowser.js';
+import { buildRequestHelpTool } from './browserHelp.js';
 import type { TerminalHub } from './terminal.js';
 import type { DesktopService } from './desktop/service.js';
 import {
@@ -1774,6 +1775,9 @@ export class Orchestrator {
     // routine, including `ask_human`, the only way an unattended run can
     // report that it is stuck.
     localTools.push(...repoTools);
+    /* request_help (B2): the person drives the browser for a step the bot must not do. See browserHelp.ts. */
+    const help = this.opts.liveBrowser?.help;
+    if (help) localTools.push(buildRequestHelpTool(help, { bus: this.bus, botId: bot.id, threadId: thread.id, runId: () => current().runId, isUnattended: () => current().unattended }));
 
     const allowed = toolAllowlist?.length
       ? localTools.filter((t) => toolAllowlist.includes(`${LOCAL_TOOL_SERVER}/${t.name}`))

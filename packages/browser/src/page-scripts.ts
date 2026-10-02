@@ -309,3 +309,83 @@ export function pageDescribeElements(elements: Element[]): DescribedElement[] {
     };
   });
 }
+
+/* ------------------------------------------------------------------ */
+/* What a person would call an element                                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The name the live view shows for an element the bot acted on: `Clicked
+ * "Sign in"`, `Typed into "Search"`. Also, for a dropdown, the option now
+ * chosen.
+ *
+ * Not `DescribedElement.label`, which falls back to an element's own text:
+ * for a text area or an editable region that text IS what has been typed,
+ * and the live view must never show it. Here a field is named only by what
+ * labels it -- aria, a <label>, a placeholder -- and never by its contents,
+ * and a <label> wrapped round the field is read without the field inside it.
+ *
+ * Runs in the page. Self-contained by necessity; see the module comment.
+ */
+export function pageActionName(el: Element): { name: string; chosen: string | null } {
+  const text = (value: string | null | undefined): string => (value ?? '').replace(/\s+/g, ' ').trim();
+  const tag = el.tagName.toUpperCase();
+  const editable =
+    tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el instanceof HTMLElement && el.isContentEditable) ||
+    ['textbox', 'searchbox', 'combobox'].includes((el.getAttribute('role') ?? '').toLowerCase());
+
+  const withoutField = (label: Element): string => {
+    const copy = label.cloneNode(true) as Element;
+    for (const inner of Array.from(copy.querySelectorAll('input, textarea, select, [contenteditable]'))) inner.remove();
+    return text(copy.textContent);
+  };
+
+  const name = ((): string => {
+    const aria = text(el.getAttribute('aria-label'));
+    if (aria) return aria;
+    const labelledBy = el.getAttribute('aria-labelledby');
+    if (labelledBy) {
+      const joined = text(
+        labelledBy
+          .split(/\s+/)
+          .map((id) => (id ? document.getElementById(id)?.textContent ?? '' : ''))
+          .join(' '),
+      );
+      if (joined) return joined;
+    }
+    const id = el.getAttribute('id');
+    if (id) {
+      try {
+        const viaFor = document.querySelector(`label[for="${CSS.escape(id)}"]`);
+        if (viaFor) {
+          const t = withoutField(viaFor);
+          if (t) return t;
+        }
+      } catch {
+        /* an id CSS cannot escape; fall through */
+      }
+    }
+    const wrapping = el.closest('label');
+    if (wrapping) {
+      const t = withoutField(wrapping);
+      if (t) return t;
+    }
+    if (!editable) {
+      const own = text(el.textContent);
+      if (own) return own;
+      if (tag === 'INPUT') {
+        const v = text((el as HTMLInputElement).value);
+        const type = ((el as HTMLInputElement).type || '').toLowerCase();
+        if (v && (type === 'submit' || type === 'button' || type === 'reset')) return v;
+      }
+    }
+    for (const attribute of ['placeholder', 'title', 'alt']) {
+      const value = text(el.getAttribute(attribute));
+      if (value) return value;
+    }
+    return '';
+  })();
+
+  const chosen = el instanceof HTMLSelectElement ? text(el.selectedOptions[0]?.textContent ?? '') || null : null;
+  return { name, chosen };
+}

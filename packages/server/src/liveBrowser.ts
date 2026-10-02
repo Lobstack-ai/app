@@ -7,14 +7,36 @@
  * One token for the whole daemon, made at start and handed to every browser
  * server it launches (HARNESS_LIVE_TOKEN), so only this daemon can open the
  * side door.
+ *
+ * Also relayed: what the bot just did (`browser.action`, B1), sent by the
+ * browser only while this hub watches it. And the hub keeps who drives each
+ * watched browser, which is how a bot's request for help (browserHelp.ts)
+ * learns that the person took over and then handed back.
  */
 
 import { randomBytes } from 'node:crypto';
 import { connect, type Socket } from 'node:net';
 import { defaultProfileDir } from '@harness/browser/config';
-import { liveSocketPath, type LiveFrame, type LiveInput } from '@harness/browser/live';
-import type { Id } from '@harness/core';
+import { liveSocketPath, type LiveAction, type LiveFrame, type LiveInput } from '@harness/browser/live';
+import type { BrowserAction, Id, LiveBrowserInput } from '@harness/core';
+import { BrowserHelpDesk } from './browserHelp.js';
 import type { EventBus } from './bus.js';
+
+/*
+ * The browser package mirrors core's shapes rather than importing them; these
+ * two lines are where a drift between the copies stops compiling.
+ */
+const _sameInput = (e: LiveBrowserInput): LiveInput => e;
+const _sameAction = (a: LiveAction): BrowserAction => a;
+void _sameInput;
+void _sameAction;
+
+/** Who drives a watched browser, and where it is. */
+export interface DriverState {
+  control: 'bot' | 'person';
+  url: string;
+  title: string;
+}
 
 const TOKEN = randomBytes(24).toString('hex');
 
@@ -37,12 +59,30 @@ export type ProfileNames = (botId: Id) => string[];
 
 export class LiveBrowserHub {
   private readonly links = new Map<Id, Link>();
+  /** The last state each watched browser reported. Gone when the link closes. */
+  private readonly drivers = new Map<Id, DriverState>();
+  private readonly controlListeners = new Set<(botId: Id, state: DriverState) => void>();
+  /** Bots' requests for the person to drive (B2). One desk for the daemon, like this hub. */
+  readonly help: BrowserHelpDesk;
 
   constructor(
     private readonly bus: Pick<EventBus, 'emit'>,
     private readonly profiles: ProfileNames,
-    private readonly opts: { pathFor?: (profile: string) => string; token?: string } = {},
-  ) {}
+    private readonly opts: { pathFor?: (profile: string) => string; token?: string; helpTtlMs?: number } = {},
+  ) {
+    this.help = new BrowserHelpDesk(bus, this, opts.helpTtlMs === undefined ? {} : { ttlMs: opts.helpTtlMs });
+  }
+
+  /** Who drives a bot's browser, as far as a watch has told us. Null when nobody watches it. */
+  driver(botId: Id): DriverState | null {
+    return this.drivers.get(botId) ?? null;
+  }
+
+  /** Hear each change of driver (and the page at that moment). Returns the way to stop. */
+  onControl(listener: (botId: Id, state: DriverState) => void): () => void {
+    this.controlListeners.add(listener);
+    return () => this.controlListeners.delete(listener);
+  }
 
   private paths(botId: Id): string[] {
     const pathFor = this.opts.pathFor ?? ((p: string) => liveSocketPath(defaultProfileDir(p)));
@@ -114,17 +154,22 @@ export class LiveBrowserHub {
         const { data, w, h, url, title } = m as unknown as LiveFrame;
         this.bus.emit('browser.frame', { botId, frame: { data, w, h, url, title } });
       } else if (m.type === 'state') {
-        this.bus.emit('browser.state', {
-          botId,
-          control: m.control === 'person' ? 'person' : 'bot',
-          url: String(m.url ?? ''),
-          running: m.running !== false,
-        });
+        const control = m.control === 'person' ? 'person' : 'bot';
+        const state: DriverState = { control, url: String(m.url ?? ''), title: String(m.title ?? '') };
+        const before = this.drivers.get(botId)?.control;
+        this.drivers.set(botId, state);
+        this.bus.emit('browser.state', { botId, control, url: state.url, running: m.running !== false });
+        if (before !== control) for (const l of this.controlListeners) l(botId, state);
+      } else if (m.type === 'action') {
+        const { tool, label, box, url, at } = m as unknown as LiveAction;
+        if (typeof tool !== 'string' || typeof label !== 'string') return;
+        this.bus.emit('browser.action', { botId, action: { tool, label, box: box ?? null, url: String(url ?? ''), at: String(at ?? '') } });
       }
     });
     socket.on('close', () => {
       if (this.links.get(botId) === link) {
         this.links.delete(botId);
+        this.drivers.delete(botId);
         this.bus.emit('browser.state', { botId, control: 'bot', url: '', running: false });
       }
     });
@@ -138,6 +183,7 @@ export class LiveBrowserHub {
     link.watchers -= 1;
     if (link.watchers <= 0) {
       this.links.delete(botId);
+      this.drivers.delete(botId);
       link.socket.end(`${JSON.stringify({ type: 'unwatch' })}\n`);
     }
   }
@@ -180,5 +226,6 @@ export class LiveBrowserHub {
   close(): void {
     for (const l of this.links.values()) l.socket.destroy();
     this.links.clear();
+    this.drivers.clear();
   }
 }

@@ -84,6 +84,23 @@ How to behave:
   recall_memory for notes. Link what you found; do not guess.
 ${TOOL_OUTPUT_GUIDANCE}`;
 
+/**
+ * When the browser needs a person (the canvas update, B2). A bot that meets a
+ * login wall or a CAPTCHA otherwise does one of two bad things: tries to beat
+ * it, or gives up with a paragraph. This names the third option.
+ */
+const BROWSER_HELP = `## When your browser needs a person
+
+Some steps in a browser are the person's, not yours: signing in, a CAPTCHA or
+"are you human" check, entering payment or card details, a two-factor code,
+or a choice on a page that is theirs to make. For those, call request_help
+with one sentence saying what they need to do. It opens your browser for them
+and waits; when they hand it back, carry on from the page you are told.
+- Never try to solve, bypass or click through a CAPTCHA yourself.
+- Never type a password or payment details, and never ask for them in chat.
+- If they say no, or nobody comes, do not retry: carry on another way or ask
+  in words with ask_human.`;
+
 export function composeSystemPrompt(parts: PromptParts): string {
   const sections: string[] = [BASE];
 
@@ -100,6 +117,10 @@ export function composeSystemPrompt(parts: PromptParts): string {
   // sits with them ahead of anything that changes more often.
   const delivery = deliverySection(deliveryKinds({ bot: parts.bot, skills: parts.skills ?? [] }), parts.tools);
   if (delivery) sections.push(delivery);
+
+  // Only where the session has it: an unattended routine whose allowlist
+  // leaves it out is not told to call a tool it cannot see.
+  if (parts.tools?.includes('request_help')) sections.push(BROWSER_HELP);
 
   const skills = fitSkills(parts.skills ?? []);
   if (skills.length > 0) {

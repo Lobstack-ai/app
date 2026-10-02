@@ -327,6 +327,21 @@ describe('applyApprovalPolicy — the built-in browser', () => {
     expect(prompt).toMatch(/Cite every page you used/);
     expect(prompt).toMatch(/Clicking, typing or submitting on a site/);
   });
+
+  it('tells a bot with request_help to hand sign-ins, CAPTCHAs and payments to the person, and only then', () => {
+    const base = {
+      bot: { name: 'Ada', role: '', systemPrompt: '', profileMd: '' },
+      workspace: { name: 'Acme', knowledgeMd: '' },
+      teammates: [],
+    };
+    const prompt = composeSystemPrompt({ ...base, tools: ['request_help', 'ask_human'] });
+    expect(prompt).toContain('## When your browser needs a person');
+    expect(prompt).toMatch(/call request_help/);
+    expect(prompt).toMatch(/Never try to solve, bypass or click through a CAPTCHA/);
+    expect(prompt).toMatch(/Never type a password or payment details/);
+    // A routine whose allowlist leaves it out is not told to call it.
+    expect(composeSystemPrompt({ ...base, tools: ['ask_human'] })).not.toContain('request_help');
+  });
 });
 
 /*
