@@ -97,9 +97,30 @@ describe('history.* protocol', () => {
     expect(md.content).toContain('**Ada** ·');
     expect(md.content).toContain('· Decision');
 
-    const all = await call<{ json: string; count: number }>('history.export', {});
+    // One conversation as JSON is the same file as all of them, with one in it.
+    const one = await call<{ name: string; mediaType: string; content: string }>('thread.export', { threadId: th.id, format: 'json' });
+    expect(one.name).toBe('Pro-plan-pricing.json');
+    expect(one.mediaType).toBe('application/json');
+    const oneFile = JSON.parse(one.content);
+    expect(oneFile).toMatchObject({ format: 'lobstack-conversations', version: 1 });
+    expect(oneFile.conversations).toHaveLength(1);
+    expect(oneFile.conversations[0].messages.map((m: { role: string }) => m.role)).toEqual(['person', 'bot']);
+    expect(oneFile.conversations[0].messages[1]).toMatchObject({ from: 'Ada', decision: true });
+
+    const all = await call<{ name: string; content: string; count: number }>('history.export', {});
     expect(all.count).toBe(1);
-    expect(JSON.parse(all.json).conversations[0].messages).toHaveLength(2);
+    expect(all.name).toMatch(/-conversations\.json$/);
+    expect(JSON.parse(all.content).conversations[0].messages).toHaveLength(2);
+
+    const allMd = await call<{ name: string; mediaType: string; content: string; count: number }>('history.export', { format: 'markdown' });
+    expect(allMd.name).toMatch(/-conversations\.md$/);
+    expect(allMd.mediaType).toBe('text/markdown');
+    expect(allMd.content).toMatch(/^# .+: every conversation/);
+    expect(allMd.content).toContain('## Pro plan pricing');
+    expect(allMd.content).toContain('· Decision');
+
+    const adasMd = await call<{ content: string }>('history.export', { botId: ada.id, format: 'markdown' });
+    expect(adasMd.content).toMatch(/^# Conversations with Ada/);
   });
 
   it('accepts only the retention choices Settings offers, and clears at once', async () => {

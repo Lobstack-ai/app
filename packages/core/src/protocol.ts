@@ -978,8 +978,8 @@ export interface MethodParams {
 
   /** Past conversations, searched on this computer. Decisions first. */
   'history.search': { query: string; botId?: Id; channelId?: Id; since?: IsoDate; until?: IsoDate; limit?: number };
-  /** Every conversation (or one bot's), as JSON, for the person to save. */
-  'history.export': { botId?: Id };
+  /** Every conversation (or one bot's), as JSON (default) or one Markdown file, for the person to save. */
+  'history.export': { botId?: Id; format?: 'markdown' | 'json' };
   'thread.rename': { threadId: Id; title: string };
   /** One conversation as Markdown (default) or JSON, for the person to save. */
   'thread.export': { threadId: Id; format?: 'markdown' | 'json' };
@@ -1317,7 +1317,7 @@ export interface MethodResults {
   'memory.export': { json: string; markdown: string; count: number };
   'memory.import': { imported: number; skipped: number };
   'history.search': { hits: HistoryHit[] };
-  'history.export': { name: string; json: string; count: number };
+  'history.export': { name: string; mediaType: string; content: string; count: number };
   'thread.rename': Thread;
   'thread.export': { name: string; mediaType: string; content: string };
   'message.markDecision': Message;

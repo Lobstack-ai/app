@@ -32,7 +32,7 @@ export const IDLE: SignInPhase = { kind: 'idle' };
  * what new accounts get, not as a promise to this one.
  */
 export const WELCOME_LINE =
-  'Free to start — new accounts get $5 of AI credit for 30 days, then $1 a month on the free plan.';
+  'Free to start — new accounts get $5 of AI credit for 30 days, then $1 a week on the free plan.';
 
 export function waitingFor(started: SignInStarted): SignInPhase {
   return { kind: 'waiting', claimId: started.claimId, url: started.url, code: started.code, expiresAt: started.expiresAt };

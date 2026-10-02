@@ -1067,6 +1067,17 @@ function HistorySection(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const days = state.workspace?.historyRetentionDays ?? null;
+  const [exporting, setExporting] = useState<'markdown' | 'json' | null>(null);
+
+  async function exportAll(format: 'markdown' | 'json'): Promise<void> {
+    setExporting(format);
+    try {
+      const got = await actions.ask('history.export', { format });
+      if (got) await saveBytesAs(got.name, new TextEncoder().encode(got.content), got.mediaType);
+    } finally {
+      setExporting(null);
+    }
+  }
   return (
     <section className="sect">
       <h3 className="sect__title">Conversations</h3>
@@ -1084,17 +1095,25 @@ function HistorySection(): JSX.Element {
         Kept on this computer either way. After this long without a message, a conversation’s words are cleared;
         what it cost and any files it made stay in Spend and Library.
       </p>
-      <button
-        type="button"
-        className="btn btn--sm"
-        onClick={() =>
-          void actions.ask('history.export', {}).then((got) =>
-            got ? saveBytesAs(got.name, new TextEncoder().encode(got.json), 'application/json') : undefined,
-          )
-        }
-      >
-        Export All Conversations
-      </button>
+      <span className="label export-label">Export all conversations</span>
+      <div className="export-row">
+        {(['markdown', 'json'] as const).map((format) => (
+          <button
+            key={format}
+            type="button"
+            className="btn btn--sm"
+            disabled={exporting !== null}
+            onClick={() => void exportAll(format)}
+          >
+            {exporting === format ? <Spinner /> : null}
+            {format === 'markdown' ? 'Markdown' : 'JSON'}
+          </button>
+        ))}
+      </div>
+      <p className="hint">
+        Markdown is one file to read or paste anywhere. JSON keeps every message with who sent it and when, for
+        another tool to read. One conversation exports from its Conversations list.
+      </p>
     </section>
   );
 }

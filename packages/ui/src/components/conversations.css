@@ -98,7 +98,8 @@
 }
 
 .convs__row:hover .convs__actions,
-.convs__row:focus-within .convs__actions {
+.convs__row:focus-within .convs__actions,
+.convs__actions.is-choosing {
   opacity: 1;
 }
 
