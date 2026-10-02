@@ -5,7 +5,7 @@ import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { LabsTab } from './Labs.js';
 import { ComputerBar } from '../components/ComputerBar.js';
-import { LiveBrowser } from '../components/LiveBrowser.js';
+import { BrowserTab } from '../components/canvas/BrowserTab.js';
 
 async function wrap(el: JSX.Element): Promise<string> {
   const store = new Store();
@@ -29,7 +29,7 @@ describe('Labs and computer use in the app', () => {
   });
 
   it('the live browser waits for its first picture, with no Take Over before there is a page', async () => {
-    const html = await wrap(<LiveBrowser botId="bot_ledger" width={500} sheet={false} />);
+    const html = await wrap(<BrowserTab botId="bot_ledger" />);
     expect(html).toContain('Ledger’s browser');
     expect(html).toContain('Waiting for the first picture');
     expect(html).not.toContain('Take Over');

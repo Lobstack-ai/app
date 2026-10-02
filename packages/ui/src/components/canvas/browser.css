@@ -612,18 +612,6 @@
   white-space: nowrap;
 }
 
-/* The tab on its own, before the canvas had tabs (LiveBrowser.tsx): a close in the bar's corner. */
-.lbr__close {
-  position: absolute;
-  top: 8px;
-  right: var(--s-2);
-  z-index: 1;
-}
-
-.lbr__close + .pane__bar {
-  padding-right: calc(var(--s-2) + 36px);
-}
-
 /* Touch: the address a thumb can hit, at a size iOS does not zoom into. */
 @media (max-width: 760px) {
   .btab__addr {

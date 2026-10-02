@@ -233,6 +233,11 @@ export function runView(run: WorkflowRun, now: number = Date.now()): RunView {
  */
 export function wouldHave(call: Pick<ToolCall, 'tool' | 'server' | 'resultJson' | 'argsJson'>): string {
   const said = readSaid(call.resultJson);
+  /* The daemon's wording (server/src/dryRun.ts): "Dry run: not done. Would
+     have: <what>.", then the detail and a note about approvals. One line is
+     the "would have" sentence. */
+  const line = said?.match(/Would have:\s*([^\n]+?)\.?\s*(?:\n|$)/);
+  if (line?.[1]) return `Would have: ${line[1].trim()}`;
   if (said) return said;
   const name = call.tool.replace(/_/g, ' ');
   return `Call ${call.server && call.server !== 'builtin' ? `${call.server} ` : ''}${name}`;

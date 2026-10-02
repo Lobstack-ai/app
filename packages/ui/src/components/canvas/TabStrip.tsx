@@ -1,3 +1,4 @@
+import { BrowserHelpChip } from './HelpRequests.js';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CanvasItem } from '../../lib/canvasState.js';
 import { OverflowMenu } from '../Menu.js';
@@ -187,6 +188,8 @@ export function TabStrip({
                   {fresh ? <span className="ctabs__dot" /> : null}
                 </span>
                 <span className="ctabs__name">{tab.name}</span>
+                {/* A bot asking for the person, on a tab behind: say so on the tab itself. */}
+                {!on && tab.item.kind === 'browser' ? <BrowserHelpChip botId={tab.item.botId} /> : null}
                 {fresh ? <span className="sr-only"> (new)</span> : null}
               </button>
               <button

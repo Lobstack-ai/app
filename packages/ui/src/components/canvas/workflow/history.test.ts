@@ -176,6 +176,11 @@ describe('a dry run’s would-be changes', () => {
     ...over,
   });
 
+  it('reads the one "would have" sentence out of the daemon\'s dry-run result', () => {
+    const result = 'Dry run: not done. Would have: Add 5 rows to Leads.\n\nCompany | Website\nJetRockets | jetrockets.com\n\nIn a real run this would have asked for approval first.\nCarry on as if it had succeeded.';
+    expect(simulatedLines([call({ simulated: true, resultJson: JSON.stringify(result) })])).toEqual(['Add 5 rows to Leads']);
+  });
+
   it('lists only the simulated calls, in the words their results give', () => {
     const lines = simulatedLines([
       call({ simulated: true, resultJson: JSON.stringify({ wouldHave: 'Draft “Hello” to dana@example.com' }) }),

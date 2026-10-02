@@ -488,15 +488,6 @@ export const Film = (p: Props): JSX.Element => (
   </Svg>
 );
 
-/** A workflow: steps, one after another. */
-export const Steps = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <circle cx="4" cy="4" r="1.5" />
-    <circle cx="4" cy="12" r="1.5" />
-    <path d="M4 5.5v5M7.5 4h6M7.5 8h4M7.5 12h6" />
-  </Svg>
-);
-
 /** Point at one element: a crosshair. */
 export const Crosshair = (p: Props): JSX.Element => (
   <Svg {...p}>
