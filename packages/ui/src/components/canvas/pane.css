@@ -1,0 +1,101 @@
+/* The canvas tab parts. See Pane.tsx. Tokens only. */
+
+.pane__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  min-height: 44px;
+  padding: var(--s-1) var(--s-3) var(--s-1) var(--s-4);
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.pane__title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: 1;
+  min-width: 0;
+}
+
+.pane__glyph {
+  display: flex;
+  flex: none;
+  color: var(--text-faint);
+}
+
+.pane__id {
+  display: grid;
+  min-width: 0;
+}
+
+.pane__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.pane__meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.pane__spacer {
+  flex: 1;
+}
+
+.pane__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--s-4);
+}
+
+.pane__body--flush {
+  padding: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.pane__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  min-height: 52px;
+  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4);
+  border-top: 1px solid var(--border-quiet);
+}
+
+.pane__empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-2);
+  max-width: 34ch;
+  margin: var(--s-12) auto;
+  text-align: center;
+}
+
+.pane__empty-title {
+  margin: 0;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.pane__empty-line {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+}
+
+.pane__empty-action {
+  margin-top: var(--s-2);
+}

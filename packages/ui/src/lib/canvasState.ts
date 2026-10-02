@@ -3,8 +3,9 @@ import type { ViewerTarget } from '../components/ArtifactViewer.js';
 import { bandFor, type RailBand } from './railState.js';
 
 /*
- * The canvas (E5): which file is open beside the conversation, and how wide
- * the pane is.
+ * The canvas (E5): the tabs open beside the conversation -- files, a bot's
+ * browser, automations, runs -- which one is in front, and how wide the pane
+ * is.
  *
  * Its own small store rather than a field on the app's, for the same reason
  * the rail's collapse is: it is a property of this window and this device,
@@ -23,15 +24,48 @@ export const CANVAS_MIN = 360;
 const CENTRE_MIN = 420;
 const DEFAULT_SHARE = 0.4;
 
+/**
+ * One tab in the canvas. A file is keyed by its series, so a bot's revision
+ * replaces the tab it revises instead of opening another; everything else is
+ * keyed by what it shows.
+ */
+export type CanvasItem =
+  | { kind: 'file'; key: string; target: ViewerTarget }
+  /** A bot's live browser (E8.1, B1-B3). */
+  | { kind: 'browser'; key: string; botId: string }
+  /** A routine or workflow as a recipe (A1, W2). */
+  | { kind: 'routine'; key: string; routineId: string }
+  | { kind: 'trigger'; key: string; triggerId: string }
+  /** A finished run's browser steps, as a filmstrip (B4). */
+  | { kind: 'run'; key: string; runId: string }
+  /** A workflow run, each step lit as it goes (W4). */
+  | { kind: 'workflowRun'; key: string; workflowRunId: string };
+
+export type CanvasKind = CanvasItem['kind'];
+
+/** More than this and the oldest tab in the background closes. */
+export const MAX_TABS = 8;
+
 export interface CanvasSnapshot {
+  /** The tabs, in the order they were opened. */
+  items: CanvasItem[];
+  /** The tab in front, or null when the canvas is closed. */
+  active: string | null;
+  /** Tabs a bot opened behind the one in front, not yet looked at. */
+  unseen: string[];
+  /** The file in front, when the tab in front is a file. */
   target: ViewerTarget | null;
-  /** A bot's live browser in the canvas slot instead of a file (E8.1). */
+  /** The bot whose browser is in front, when the tab in front is a browser. */
   browser: string | null;
   /** Opened by the person (focus goes to it), not by a bot posting (it does not). */
   focus: boolean;
   /** The pane's width in pixels, already fitted to the window. */
   width: number;
   band: RailBand;
+}
+
+export function fileKey(target: ViewerTarget): string {
+  return `file:${target.seriesId ?? target.artifactId ?? target.sha256}`;
 }
 
 function innerWidth(): number {
@@ -63,7 +97,16 @@ export class CanvasState {
   #subs = new Set<() => void>();
 
   constructor(width = innerWidth()) {
-    this.#snap = { target: null, browser: null, focus: false, width: readWidth(width), band: bandFor(width) };
+    this.#snap = {
+      items: [],
+      active: null,
+      unseen: [],
+      target: null,
+      browser: null,
+      focus: false,
+      width: readWidth(width),
+      band: bandFor(width),
+    };
   }
 
   getSnapshot = (): CanvasSnapshot => this.#snap;
@@ -74,21 +117,88 @@ export class CanvasState {
   };
 
   #set(next: Partial<CanvasSnapshot>): void {
-    this.#snap = { ...this.#snap, ...next };
+    const snap = { ...this.#snap, ...next };
+    const front = snap.items.find((i) => i.key === snap.active) ?? null;
+    snap.target = front?.kind === 'file' ? front.target : null;
+    snap.browser = front?.kind === 'browser' ? front.botId : null;
+    this.#snap = snap;
     for (const fn of this.#subs) fn();
   }
 
+  /**
+   * Put an item in the canvas. An item already there (same key) is replaced
+   * where it stands, so a file's new version takes its own tab's place.
+   * `front` brings it forward; a bot posting while the person reads another
+   * tab adds it behind, marked unseen.
+   */
+  #put(item: CanvasItem, front: boolean, focus: boolean): void {
+    const at = this.#snap.items.findIndex((i) => i.key === item.key);
+    let items = at >= 0 ? this.#snap.items.map((i, n) => (n === at ? item : i)) : [...this.#snap.items, item];
+    const active = front || this.#snap.active === null ? item.key : this.#snap.active;
+    /* Too many: the oldest tab that is not in front goes. */
+    while (items.length > MAX_TABS) {
+      const drop = items.find((i) => i.key !== active);
+      if (!drop) break;
+      items = items.filter((i) => i !== drop);
+    }
+    const keys = new Set(items.map((i) => i.key));
+    const unseen = this.#snap.unseen.filter((k) => keys.has(k) && k !== active);
+    if (active !== item.key && !unseen.includes(item.key)) unseen.push(item.key);
+    this.#set({ items, active, unseen, focus: front ? focus || (this.#snap.active !== null && this.#snap.focus) : this.#snap.focus });
+  }
+
+  /** A file, in front. A revision of a file already open replaces its tab. */
   open(target: ViewerTarget, focus = false): void {
-    this.#set({ target, browser: null, focus: focus || (this.#snap.target !== null && this.#snap.focus) });
+    this.#put({ kind: 'file', key: fileKey(target), target }, true, focus);
   }
 
-  /** Watch a bot's browser in the canvas slot. */
+  /** A file a bot posted while another tab is in front: added behind it. */
+  add(target: ViewerTarget): void {
+    const key = fileKey(target);
+    const front = this.#snap.active === null || this.#snap.active === key;
+    this.#put({ kind: 'file', key, target }, front, false);
+  }
+
+  /** Watch a bot's browser. */
   openBrowser(botId: string): void {
-    this.#set({ browser: botId, target: null, focus: true });
+    this.#put({ kind: 'browser', key: `browser:${botId}`, botId }, true, true);
   }
 
+  openRoutine(routineId: string): void {
+    this.#put({ kind: 'routine', key: `routine:${routineId}`, routineId }, true, true);
+  }
+
+  openTrigger(triggerId: string): void {
+    this.#put({ kind: 'trigger', key: `trigger:${triggerId}`, triggerId }, true, true);
+  }
+
+  openRun(runId: string): void {
+    this.#put({ kind: 'run', key: `run:${runId}`, runId }, true, true);
+  }
+
+  openWorkflowRun(workflowRunId: string): void {
+    this.#put({ kind: 'workflowRun', key: `workflowRun:${workflowRunId}`, workflowRunId }, true, true);
+  }
+
+  /** Bring a tab forward. */
+  activate(key: string): void {
+    if (!this.#snap.items.some((i) => i.key === key) || key === this.#snap.active) return;
+    this.#set({ active: key, unseen: this.#snap.unseen.filter((k) => k !== key) });
+  }
+
+  /** Close one tab; the one to its left comes forward (or the next, for the first). */
+  closeItem(key: string): void {
+    const at = this.#snap.items.findIndex((i) => i.key === key);
+    if (at < 0) return;
+    const items = this.#snap.items.filter((i) => i.key !== key);
+    let active = this.#snap.active;
+    if (active === key) active = (items[at - 1] ?? items[at] ?? null)?.key ?? null;
+    this.#set({ items, active, unseen: this.#snap.unseen.filter((k) => k !== key) });
+  }
+
+  /** Close the canvas: every tab. */
   close(): void {
-    if (this.#snap.target || this.#snap.browser) this.#set({ target: null, browser: null });
+    if (this.#snap.items.length) this.#set({ items: [], active: null, unseen: [] });
   }
 
   /** The person dragged the edge. Kept for this device. */
