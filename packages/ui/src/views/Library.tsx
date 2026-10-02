@@ -67,11 +67,11 @@ export function LibraryRows({
   return (
     <div className="lib" role="table" aria-label="Library">
       <div className="lib__row lib__row--head" role="row">
-        <span role="columnheader">Name</span>
-        <span role="columnheader">Bot</span>
-        <span role="columnheader">Conversation</span>
-        <span role="columnheader" className="lib__num">Updated</span>
-        <span role="columnheader" className="lib__num">Size</span>
+        <span role="columnheader" className="lib__h-name">Name</span>
+        <span role="columnheader" className="lib__bot">Bot</span>
+        <span role="columnheader" className="lib__thread">Conversation</span>
+        <span role="columnheader" className="lib__num lib__when">Updated</span>
+        <span role="columnheader" className="lib__num lib__size">Size</span>
       </div>
       {entries.map((e) => {
         const a = e.artifact;
@@ -108,7 +108,7 @@ export function LibraryRows({
                 ))}
               </span>
             ) : null}
-            <span className="lib__bot" role="cell" style={botHueStyle(e.botId)}>
+            <span className="lib__bot" role="cell" style={botHueStyle(e.botId)} title={bot?.name}>
               <BotSigil id={e.botId} name={bot?.name} size={18} />
               <span>{bot?.name ?? 'A bot'}</span>
             </span>

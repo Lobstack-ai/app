@@ -48,6 +48,8 @@
 .lib {
   display: flex;
   flex-direction: column;
+  /* Sized by the room it has, not the window: the canvas beside it takes half. */
+  container: lib / inline-size;
 }
 
 .lib__row {
@@ -198,8 +200,34 @@
 }
 
 @media (max-width: 900px) {
+  .lib-tools__bot {
+    width: 100%;
+  }
+}
+
+/* Narrower: the conversation goes, and the bot is its sigil (its name is on hover). */
+@container lib (max-width: 820px) {
+  .lib__row {
+    grid-template-columns: minmax(0, 1fr) 1.5rem 6.5rem 4.5rem;
+    grid-template-areas: 'name bot when size';
+  }
+  .lib__thread {
+    display: none;
+  }
+  .lib__bot > span:not(:first-child),
+  .lib__row--head .lib__bot {
+    visibility: hidden;
+  }
+  .lib__bot > span:not(:first-child) {
+    display: none;
+  }
+}
+
+/* Narrowest: what it is and when. */
+@container lib (max-width: 600px) {
   .lib__row {
     grid-template-columns: minmax(0, 1fr) 6rem;
+    grid-template-areas: 'name when';
     row-gap: 0;
   }
   .lib__row--head,
@@ -208,9 +236,6 @@
   .lib__size {
     display: none;
   }
-  .lib-tools__bot {
-    width: 100%;
-  }
 }
 
 /*
@@ -218,7 +243,8 @@
  * other formats. Both live in the first column; the formats sit over the
  * button's right edge so the row stays one line.
  */
-.lib__name {
+.lib__name,
+.lib__h-name {
   grid-area: name;
 }
 
@@ -262,11 +288,6 @@
   grid-area: size;
 }
 
-@media (max-width: 900px) {
-  .lib__row {
-    grid-template-areas: 'name when';
-  }
-}
 
 /* Room for the format buttons, so a long title ellipsises before them. */
 .lib__row:has(.lib__exports) .lib__name {
