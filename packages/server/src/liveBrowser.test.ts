@@ -5,11 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { downloadedChromiums } from '@harness/browser/launch';
-import { LiveChannel, liveSocketPath } from '@harness/browser/live';
+import { LiveChannel, liveSocketPath, type LiveAction } from '@harness/browser/live';
 import { chromium, type Page } from 'playwright-core';
-import type { AgentRuntime, RuntimeEvent, RuntimeSession, StartSessionSpec } from '@harness/core';
+import type { AgentRuntime, BrowserHelpRequest, RuntimeEvent, RuntimeSession, StartSessionSpec } from '@harness/core';
 import { openStore } from '@harness/store';
 import { read as readBlob } from './attachments.js';
+import { buildRequestHelpTool } from './browserHelp.js';
 import { EventBus } from './bus.js';
 import { ConnectorManager } from './connectors/manager.js';
 import { LiveBrowserHub } from './liveBrowser.js';
@@ -64,7 +65,7 @@ describe('the live browser hub', () => {
     await call('browser.input', { botId: ada.id, event: { kind: 'type', text: 'hi' } });
     await wait(400);
     expect(await tab.inputValue('#q')).toBe('hi');
-    await expect(call('browser.input', { botId: ada.id, event: { kind: 'key', key: 'Control+Alt+Delete' } })).rejects.toThrow(/not one the browser takes/);
+    await expect(call('browser.input', { botId: ada.id, event: { kind: 'key', key: 'Control+Alt+Delete' } })).rejects.toThrow(/closes the browser or reaches the computer/);
     await call('browser.control', { botId: ada.id, action: 'handback' });
     await wait(200);
     expect(session.control).toBe('bot');
@@ -142,6 +143,166 @@ describe('a picture of the browser after each step that acted on it', () => {
     expect(read.screenshotSha ?? null).toBeNull();
     expect(shots).toEqual([ada.id]);
     expect(store.artifacts.listByRun(runId)).toEqual([]);
+    await orchestrator.shutdown();
+  });
+});
+
+describe('what the bot did, and asking the person to drive (canvas update)', () => {
+  it('relays the bot’s actions, and a request for help ends when the person hands back or says no', async () => {
+    const profile = tmp('hub-help-');
+    const browser = await chromium.launch(executable ? { executablePath: executable } : {});
+    const tab: Page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+    let driver: 'bot' | 'person' = 'bot';
+    let listener: ((a: LiveAction) => void) | null = null;
+    const session = {
+      get control() {
+        return driver;
+      },
+      setControl: (w: 'bot' | 'person') => {
+        driver = w;
+      },
+      activePage: () => tab,
+      setActionListener: (l: ((a: LiveAction) => void) | null) => {
+        listener = l;
+      },
+    };
+    const path = liveSocketPath(profile);
+    const live = new LiveChannel(session, path, 'tok');
+    await live.start();
+    const site = createServer((_q, r) => r.writeHead(200, { 'content-type': 'text/html' }).end('<title>Signed in</title><p>Welcome back</p>'));
+    await new Promise<void>((r) => site.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
+    await tab.goto(url);
+
+    const events: Array<{ event: string; data: unknown }> = [];
+    const store = openStore({ file: ':memory:' });
+    const ada = store.bots.create({ name: 'Ada', role: '', systemPrompt: '' });
+    const hub = new LiveBrowserHub({ emit: (event: string, data: unknown) => void events.push({ event, data }) } as never, () => ['p'], { pathFor: () => path, token: 'tok' });
+    const deps = { store, liveBrowser: hub } as unknown as RpcDeps;
+    const call = <T,>(m: string, p: unknown) => dispatch(m, p, deps) as Promise<T>;
+    const named = (n: string) => events.filter((e) => e.event === n).map((e) => e.data);
+
+    // Nobody watching: the session has no listener, so it measures and sends nothing.
+    expect(listener).toBeNull();
+    expect(await call('browser.watch', { botId: ada.id })).toEqual({ ok: true });
+    await wait(300);
+    expect(listener).not.toBeNull();
+    const action: LiveAction = { tool: 'browser_click', label: 'Clicked "Sign in"', box: { x: 1, y: 2, w: 3, h: 4 }, url, at: new Date().toISOString() };
+    listener!(action);
+    await wait(200);
+    expect(named('browser.action')).toEqual([{ botId: ada.id, action }]);
+
+    // A request for help: listed for a late window, ended by take over then hand back.
+    const runBus = new EventBus();
+    const tool = buildRequestHelpTool(hub.help, { bus: runBus, botId: ada.id, threadId: 'th_1', runId: () => 'run_1', isUnattended: () => false });
+    const answer = tool.handler({ reason: 'Sign in to the test site.' }) as Promise<{ outcome: string; result: string }>;
+    await wait(50);
+    expect(await call<BrowserHelpRequest[]>('browser.helpRequests', {})).toMatchObject([{ botId: ada.id, runId: 'run_1', reason: 'Sign in to the test site.' }]);
+    await call('browser.control', { botId: ada.id, action: 'takeover' });
+    await wait(300);
+    expect((await Promise.race([answer, wait(100).then(() => 'still waiting')]))).toBe('still waiting');
+    await call('browser.control', { botId: ada.id, action: 'handback' });
+    const handed = await answer;
+    expect(handed.outcome).toBe('handed_back');
+    expect(handed.result).toContain(`The person handed the browser back. The page is now Signed in at ${url}.`);
+    expect(named('browser.helpEnded')).toEqual([{ botId: ada.id, runId: 'run_1', outcome: 'handed_back' }]);
+    expect(await call('browser.helpRequests', {})).toEqual([]);
+
+    // And the person can say no.
+    const second = tool.handler({ reason: 'Pay the invoice.' }) as Promise<{ outcome: string }>;
+    await wait(20);
+    expect(await call('browser.declineHelp', { botId: ada.id })).toEqual({ ok: true });
+    expect((await second).outcome).toBe('declined');
+    expect(await call('browser.declineHelp', { botId: ada.id })).toEqual({ ok: false });
+
+    // The address bar: http(s) through, anything else refused in words.
+    await call('browser.control', { botId: ada.id, action: 'takeover' });
+    await expect(call('browser.input', { botId: ada.id, event: { kind: 'navigate', url: 'file:///etc/passwd' } })).rejects.toThrow(/Only http and https/);
+    await expect(call('browser.input', { botId: ada.id, event: { kind: 'key', key: 'Meta+Q' } })).rejects.toThrow(/closes the browser/);
+
+    await call('browser.unwatch', { botId: ada.id });
+    await wait(200);
+    expect(listener).toBeNull();
+    hub.close();
+    await live.stop();
+    await browser.close();
+    site.close();
+  }, 30_000);
+
+  it('offers request_help to a bot’s session and tells it when; a stopped run ends its request; an unattended one is refused at once', async () => {
+    const dir = tmp('help-run-');
+    const store = openStore({ file: ':memory:' });
+    const bus = new EventBus();
+    const events: string[] = [];
+    bus.onAny((event, data) => {
+      if (event === 'browser.help' || event === 'browser.helpEnded') events.push(`${event}:${(data as { outcome?: string }).outcome ?? ''}`);
+    });
+    const specs: StartSessionSpec[] = [];
+    const answers: unknown[] = [];
+    /* An engine that calls request_help and reports what it got back. */
+    const runtime = {
+      engine: 'mock',
+      capabilities: { images: false, effort: false },
+      start: async () => undefined,
+      stop: async () => undefined,
+      auth: async () => ({ ok: true }),
+      models: async () => [],
+      resumeSession: async () => {
+        throw new Error('no');
+      },
+      startSession: async (spec: StartSessionSpec): Promise<RuntimeSession> => {
+        specs.push(spec);
+        const handlers: Array<(e: RuntimeEvent) => void> = [];
+        const emit = (e: RuntimeEvent) => handlers.forEach((h) => h(e));
+        return {
+          sessionId: 'fake',
+          on: (h) => {
+            handlers.push(h);
+            return () => undefined;
+          },
+          send: async () => {
+            await (async () => {
+              emit({ type: 'tool_start', toolCallId: 'h1', server: 'harness', tool: 'request_help', args: { reason: 'Solve the CAPTCHA.' } });
+              const tool = spec.localTools.find((t) => t.name === 'request_help')!;
+              const result = await tool.handler({ reason: 'Solve the CAPTCHA.' });
+              answers.push(result);
+              emit({ type: 'tool_end', toolCallId: 'h1', ok: true, result: JSON.stringify(result) } as RuntimeEvent);
+              emit({ type: 'message', text: 'Done.' });
+              emit({ type: 'idle' });
+            })();
+          },
+          decide: () => undefined,
+          interrupt: async () => undefined,
+          close: async () => undefined,
+        };
+      },
+    } as unknown as AgentRuntime;
+    const hub = new LiveBrowserHub(bus, () => [], { pathFor: () => join(tmpdir(), 'no-such.sock') });
+    const orchestrator = new Orchestrator(store, runtime, bus, new ConnectorManager(store, memoryVault()), { workDir: dir, attachmentDir: dir, liveBrowser: hub });
+    const ada = store.bots.create({ name: 'Ada', role: '', systemPrompt: '', approvalPolicy: 'auto' });
+    const th = store.threads.create({ channelId: store.channels.dmFor(ada.id, ada.name).id, botId: ada.id });
+
+    // Attended: it waits, and stopping the run ends the request.
+    const { runId } = await orchestrator.startRun({ threadId: th.id, botId: ada.id, prompt: 'get past the check' });
+    for (let i = 0; i < 50 && hub.help.list().length === 0; i += 1) await wait(20);
+    expect(specs[0]!.localTools.map((t) => t.name)).toContain('request_help');
+    expect(specs[0]!.systemPrompt).toContain('## When your browser needs a person');
+    expect(specs[0]!.systemPrompt).toMatch(/Never try to solve, bypass or click through a CAPTCHA/);
+    expect(hub.help.list()).toMatchObject([{ botId: ada.id, runId, threadId: th.id, reason: 'Solve the CAPTCHA.' }]);
+    await orchestrator.interrupt(runId);
+    for (let i = 0; i < 50 && answers.length === 0; i += 1) await wait(20);
+    expect(answers[0]).toMatchObject({ outcome: 'cancelled' });
+    expect(events).toEqual(['browser.help:', 'browser.helpEnded:cancelled']);
+    expect(hub.help.list()).toEqual([]);
+
+    // Unattended (a schedule): refused at once, nobody asked.
+    const th2 = store.threads.create({ channelId: store.channels.dmFor(ada.id, ada.name).id, botId: ada.id });
+    const started = Date.now();
+    const second = await orchestrator.startRun({ threadId: th2.id, botId: ada.id, prompt: 'nightly', unattended: true });
+    await orchestrator.waitFor(second.runId);
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(answers[1]).toMatchObject({ ok: false, error: expect.stringMatching(/Nobody is watching this run.*ask_human/s) });
+    expect(events).toEqual(['browser.help:', 'browser.helpEnded:cancelled']);
     await orchestrator.shutdown();
   });
 });

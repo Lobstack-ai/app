@@ -36,10 +36,13 @@ import { launchPersistent, launchTargets, type LaunchTarget } from './launch.js'
 import { DomainPolicy } from './policy.js';
 import {
   INTERACTIVE_SELECTOR,
+  pageActionName,
   pageDescribeElements,
   pageExtractText,
   type DescribedElement,
 } from './page-scripts.js';
+import { choseLabel, clickedLabel, onScreen, openedLabel, typedLabel, type ActionBox } from './actions.js';
+import type { LiveAction } from './live.js';
 import { WITHHELD, collapseWhitespace, containsCardNumber, looksSecret, truncate } from './redaction.js';
 
 /* ------------------------------------------------------------------ */
@@ -130,6 +133,50 @@ export class BrowserSession {
 
   setControl(who: 'bot' | 'person'): void {
     this.driver = who;
+    /*
+     * Whatever the person's own browsing tripped is not the bot's to answer
+     * for. Left set, the bot's first call after Hand Back would be told it
+     * "was sent to" a sign-in host it never chose.
+     */
+    this.lastBlocked = null;
+  }
+
+  /**
+   * Who hears about each acting tool (live.ts): set while somebody watches,
+   * null otherwise. Null is the common case, and then no box is measured and
+   * nothing is said.
+   */
+  private actionListener: ((action: LiveAction) => void) | null = null;
+
+  setActionListener(listener: ((action: LiveAction) => void) | null): void {
+    this.actionListener = listener;
+  }
+
+  /** Tell a watcher what just happened. Never throws into the tool that did it. */
+  private report(tool: string, label: string, page: Page, box: ActionBox | null = null): void {
+    const listener = this.actionListener;
+    if (!listener) return;
+    try {
+      listener({ tool, label, box, url: page.url(), at: new Date().toISOString() });
+    } catch {
+      /* a watcher that went away mid-send */
+    }
+  }
+
+  /**
+   * An element's name and on-screen box, measured only while somebody watches
+   * (one round trip each, which a run nobody is looking at does not pay).
+   * Measured BEFORE the action, because a click that navigates leaves nothing
+   * to measure afterwards.
+   */
+  private async measure(page: Page, handle: Handle): Promise<{ name: string; box: ActionBox | null } | null> {
+    if (!this.actionListener) return null;
+    try {
+      const [{ name }, box] = await Promise.all([handle.evaluate(pageActionName), handle.boundingBox()]);
+      return { name, box: onScreen(box, page.viewportSize()) };
+    } catch {
+      return { name: '', box: null };
+    }
   }
 
   /** The tab the tools act on, if a browser is running. Never starts one: watching is not a reason to launch. */
@@ -289,6 +336,8 @@ export class BrowserSession {
       // domain was refused and why, replacing a useful sentence with a useless
       // one about the "chrome-error" scheme.
       if (url.startsWith('chrome-error://')) return;
+      // The person's own browsing is not policed (see guardRoute).
+      if (this.driver === 'person') return;
 
       const decision = this.policy.allows(url);
       if (!decision.ok) {
@@ -317,6 +366,21 @@ export class BrowserSession {
     if (decision.ok && !errored && !blocked) return null;
 
     this.lastBlocked = null;
+
+    /*
+     * The person is driving, and may be somewhere this connector's list does
+     * not reach -- a single sign-on host, a payment page. The bot still reads
+     * nothing there, but the tab is theirs: blanking it would throw away
+     * their sign-in half way through.
+     */
+    if (this.driver === 'person' && !errored) {
+      return {
+        text:
+          `The person has the browser and is on a page outside the domains you may use (${url}). ` +
+          `Nothing on it was read. Wait for them to hand it back.`,
+        isError: true,
+      };
+    }
 
     if (decision.ok && !errored) {
       // The navigation was stopped before it committed, so the page under us is
@@ -391,7 +455,16 @@ export class BrowserSession {
         isTopLevelDocument = false;
       }
 
-      const decision = isTopLevelDocument
+      /*
+       * The person's browsing is not policed. The domain list is the limit on
+       * where a BOT can be steered; a person who has taken over is driving
+       * with their own hands, and sign-in bounces through hosts nobody listed
+       * (signin.ts makes the same call). Nothing off the list is read for the
+       * bot meanwhile, and after Hand Back the bot's first call gets off a
+       * page it may not use (ensureAllowedPage). The live channel logs where
+       * the person went.
+       */
+      const decision = isTopLevelDocument && this.driver !== 'person'
         ? this.policy.allows(request.url())
         : { ok: true, reason: null };
 
@@ -463,6 +536,7 @@ export class BrowserSession {
       });
       const breach = await this.ensureAllowedPage(page);
       if (breach) return breach;
+      this.report('browser_navigate', openedLabel(page.url()), page);
 
       // The old ref table is deliberately left in place. It is now stale, and
       // being able to say *why* -- "the page navigated since browser_find
@@ -647,7 +721,9 @@ export class BrowserSession {
 
     return {
       text:
-        `Stop here and tell the person you are working for that this needs a human sign-in.\n\n` +
+        `If you have the request_help tool, call it instead: the person signs in right here in this ` +
+        `browser while you wait, and you carry on when they hand it back.\n\n` +
+        `Otherwise, stop here and tell the person you are working for that this needs a human sign-in.\n\n` +
         `In the Lobstack app they click your name at the top of this conversation to open your ` +
         `profile, and under Web press "Sign in to a website" with this address:\n\n` +
         `    ${url}\n\n` +
@@ -686,7 +762,9 @@ export class BrowserSession {
 
       this.lastBlocked = null;
       await resolved.handle.scrollIntoViewIfNeeded({ timeout: this.options.actionTimeoutMs });
+      const seen = await this.measure(resolved.page, resolved.handle);
       await resolved.handle.click({ timeout: this.options.actionTimeoutMs });
+      if (seen) this.report('browser_click', clickedLabel(seen.name, resolved.described.role, resolved.described.tag), resolved.page, seen.box);
       return this.afterInteraction(resolved.page, `Clicked ${formatRef(resolved.described)}.`);
     });
   }
@@ -707,7 +785,7 @@ export class BrowserSession {
         return {
           text:
             `Refused: [${ref}] is a payment field (or that is a card number), and bots in this system do not ` +
-            `type payment details. Ask the person to type it themselves, then carry on.`,
+            `type payment details. Ask the person to type it themselves (with request_help, if you have it), then carry on.`,
           isError: true,
         };
       }
@@ -722,14 +800,20 @@ export class BrowserSession {
 
       this.lastBlocked = null;
       await resolved.handle.scrollIntoViewIfNeeded({ timeout: this.options.actionTimeoutMs });
+      const seen = await this.measure(resolved.page, resolved.handle);
       await resolved.handle.fill(text, { timeout: this.options.actionTimeoutMs });
 
       const echo = looksSecret(text) ? WITHHELD : JSON.stringify(text);
+      const where = (submitted: boolean): void => {
+        if (seen) this.report('browser_type', typedLabel(seen.name, resolved.described.role, resolved.described.tag, submitted), resolved.page, seen.box);
+      };
       if (!submit) {
+        where(false);
         return { text: `Typed ${echo} into ${formatRef(resolved.described)}.` };
       }
 
       await resolved.handle.press('Enter', { timeout: this.options.actionTimeoutMs });
+      where(true);
       return this.afterInteraction(
         resolved.page,
         `Typed ${echo} into ${formatRef(resolved.described)} and pressed Enter.`,
@@ -743,6 +827,9 @@ export class BrowserSession {
       if (held) return held;
       const resolved = await this.resolveRef(ref);
       if ('error' in resolved) return resolved.error;
+      const seen = this.actionListener
+        ? await resolved.handle.scrollIntoViewIfNeeded({ timeout: this.options.actionTimeoutMs }).then(() => this.measure(resolved.page, resolved.handle))
+        : null;
 
       let chosen: string[];
       try {
@@ -760,6 +847,12 @@ export class BrowserSession {
         chosen = await resolved.handle.selectOption(value, {
           timeout: this.options.actionTimeoutMs,
         });
+      }
+      if (seen) {
+        /* The option as the page shows it now, not the string the bot passed: that may be a value code. */
+        const now = await resolved.handle.evaluate(pageActionName).catch(() => ({ name: seen.name, chosen: null }));
+        const privateField = resolved.described.paymentField === true || resolved.described.valueWithheld;
+        this.report('browser_select', choseLabel(seen.name, now.chosen, resolved.described.role, resolved.described.tag, privateField), resolved.page, seen.box);
       }
 
       return this.afterInteraction(
@@ -781,6 +874,7 @@ export class BrowserSession {
         timeout: this.options.navigationTimeoutMs,
       });
       if (!response) return { text: `There is nothing to go back to. Still at ${page.url()}.` };
+      this.report('browser_back', 'Went back', page);
       return this.afterInteraction(page, 'Went back.');
     });
   }
@@ -795,6 +889,7 @@ export class BrowserSession {
         waitUntil: 'domcontentloaded',
         timeout: this.options.navigationTimeoutMs,
       });
+      this.report('browser_reload', 'Reloaded', page);
       return this.afterInteraction(page, 'Reloaded.');
     });
   }
@@ -814,7 +909,10 @@ export class BrowserSession {
       this.activeIndex = this.livePages(context).indexOf(page);
       await this.disposeRefs();
 
-      if (!target) return { text: `Opened a blank tab. It is now the active tab.` };
+      if (!target) {
+        this.report('browser_new_tab', 'Opened a new tab', page);
+        return { text: `Opened a blank tab. It is now the active tab.` };
+      }
 
       this.lastBlocked = null;
       await page.goto(target, {
@@ -823,6 +921,7 @@ export class BrowserSession {
       });
       const breach = await this.ensureAllowedPage(page);
       if (breach) return breach;
+      this.report('browser_new_tab', openedLabel(page.url(), true), page);
 
       return {
         text: `Opened a tab at ${page.url()}\nTitle: ${(await page.title()) || '(no title)'}`,
@@ -851,13 +950,15 @@ export class BrowserSession {
       // where every later call has to guess what the model meant.
       const remaining = this.livePages(context);
       if (remaining.length === 0) {
-        await context.newPage();
+        const blank = await context.newPage();
         this.activeIndex = 0;
+        this.report('browser_close_tab', 'Closed a tab', blank);
         return { text: `Closed tab ${index}. That was the last one, so a blank tab was opened.` };
       }
 
       if (this.activeIndex >= remaining.length) this.activeIndex = remaining.length - 1;
       const active = await this.currentPage();
+      this.report('browser_close_tab', 'Closed a tab', active);
       return { text: `Closed tab ${index}. The active tab is now ${active.url()}.` };
     });
   }

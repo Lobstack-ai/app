@@ -10,10 +10,12 @@
  *   app → browser   hello {token}        first, or the connection is closed
  *                   watch / unwatch      start or stop the screencast
  *                   takeover / handback  who drives: the person or the bot
- *                   input {event}        the person's click, key, text, scroll
+ *                   input {event}        the person's click, key, text, scroll,
+ *                                        drag, paste, address or history
  *                   shot {id}            a JPEG of the page now (for the timeline)
  *   browser → app   frame {data, w, h, url, title}
- *                   state {control, url, title}
+ *                   state {control, url, title, running}
+ *                   action {tool, label, box, url, at}   what the bot just did
  *                   shot {id, data|null}
  *
  * THE TOKEN. The daemon hands each browser server a random token in its
@@ -26,6 +28,11 @@
  * capped at 1280 wide. A page that is not changing sends no frames, so the
  * last one is re-sent every 200 ms while watched: the pane stays at 5 fps and
  * a newly attached viewer sees the page at once.
+ *
+ * WHAT THE BOT DOES is reported the same way and on the same terms: the
+ * session tells the channel about each acting tool (a click, typing, a
+ * navigation) only while somebody watches, so a run nobody is looking at
+ * measures no boxes and sends nothing.
  */
 
 import { createHash } from 'node:crypto';
@@ -40,6 +47,13 @@ export interface LiveSession {
   readonly control: 'bot' | 'person';
   setControl(who: 'bot' | 'person'): void;
   activePage(): Page | null;
+  /**
+   * Hear about each acting tool as it lands, or stop hearing (null). Set while
+   * somebody watches and cleared when the last watcher goes, so the session
+   * measures nothing for a run nobody is looking at. Optional: a session that
+   * cannot report simply shows no actions.
+   */
+  setActionListener?(listener: ((action: LiveAction) => void) | null): void;
 }
 
 /** Where a profile's live socket is. Short and in the temp dir: macOS caps a socket path at 104 bytes. */
@@ -48,11 +62,45 @@ export function liveSocketPath(userDataDir: string): string {
   return process.platform === 'win32' ? `\\\\.\\pipe\\harness-browser-${id}` : join(tmpdir(), `hb-${id}.sock`);
 }
 
+/*
+ * Mirrors of `KeyModifier`, `PagePoint`, `LiveBrowserInput` and `BrowserAction`
+ * in @harness/core (protocol.ts, canvas.ts). This package does not depend on
+ * core -- it ships as its own MCP server -- so the shapes are written out here
+ * and the daemon assigns one to the other, which is where a drift would fail
+ * to compile (rpcBrowser.ts, liveBrowser.ts).
+ */
+export type LiveModifier = 'Alt' | 'Control' | 'Meta' | 'Shift';
+export interface LivePoint {
+  x: number;
+  y: number;
+}
+
+/** The person's input, in the page's CSS pixels. Validated by the daemon before it gets here. */
 export type LiveInput =
-  | { kind: 'click'; x: number; y: number }
-  | { kind: 'key'; key: string }
+  | { kind: 'click'; x: number; y: number; button?: 'left' | 'right' | 'middle'; clicks?: 1 | 2; modifiers?: LiveModifier[] }
+  | { kind: 'key'; key: string; modifiers?: LiveModifier[] }
   | { kind: 'type'; text: string }
-  | { kind: 'scroll'; dy: number };
+  | { kind: 'scroll'; dy: number; dx?: number }
+  | { kind: 'drag'; from: LivePoint; to: LivePoint }
+  | { kind: 'paste'; text: string }
+  | { kind: 'navigate'; url: string }
+  | { kind: 'history'; action: 'back' | 'forward' | 'reload' };
+
+/** What the bot just did, for the live view to draw. `box` is in the page's CSS pixels. */
+export interface LiveAction {
+  tool: string;
+  label: string;
+  box: { x: number; y: number; w: number; h: number } | null;
+  url: string;
+  at: string;
+}
+
+/** The most text one `type` or `paste` puts on the page. The daemon refuses more; this is the backstop. */
+export const MAX_LIVE_TEXT = 2000;
+/** How far one wheel event may scroll, either way. */
+const MAX_SCROLL = 5000;
+/** Mouse moves in a drag, so a slider or a drop target sees the pointer travel rather than jump. */
+const DRAG_STEPS = 12;
 
 export interface LiveFrame {
   data: string;
@@ -72,6 +120,12 @@ export class LiveChannel {
   private last: LiveFrame | null = null;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private poll: ReturnType<typeof setInterval> | null = null;
+  /**
+   * The person's inputs, one after another. Each socket line is handled as it
+   * arrives, and a drag is five awaits long: without a queue a click sent
+   * during it would land between the press and the release.
+   */
+  private inputs: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly session: LiveSession,
@@ -130,7 +184,7 @@ export class LiveChannel {
             return;
           }
           hello = true;
-          this.send(socket, { type: 'state', ...this.stateNow() });
+          void this.stateNow().then((state) => this.send(socket, { type: 'state', ...state }));
           continue;
         }
         void this.handle(socket, msg);
@@ -149,6 +203,7 @@ export class LiveChannel {
       case 'watch':
         this.watchers.add(socket);
         if (this.last) this.send(socket, { type: 'frame', ...this.last });
+        this.session.setActionListener?.((action) => this.broadcast({ type: 'action', ...action }));
         await this.ensureCast();
         return;
       case 'unwatch':
@@ -158,11 +213,16 @@ export class LiveChannel {
       case 'takeover':
       case 'handback':
         this.session.setControl(msg.type === 'takeover' ? 'person' : 'bot');
-        this.broadcast({ type: 'state', ...this.stateNow() });
+        this.broadcast({ type: 'state', ...(await this.stateNow()) });
         return;
-      case 'input':
-        if (this.session.control === 'person' && msg.event) await this.input(msg.event);
+      case 'input': {
+        const event = msg.event;
+        if (this.session.control !== 'person' || !event) return;
+        const next = this.inputs.then(() => this.input(event));
+        this.inputs = next;
+        await next;
         return;
+      }
       case 'shot': {
         const page = this.session.activePage();
         let data: string | null = null;
@@ -179,9 +239,11 @@ export class LiveChannel {
     }
   }
 
-  private stateNow(): { control: 'bot' | 'person'; url: string; running: boolean } {
+  /** Who drives, and where. The title lets the daemon tell a bot what page it was handed back on. */
+  private async stateNow(): Promise<{ control: 'bot' | 'person'; url: string; title: string; running: boolean }> {
     const page = this.session.activePage();
-    return { control: this.session.control, url: page?.url() ?? '', running: page !== null };
+    const title = page ? await page.title().catch(() => '') : '';
+    return { control: this.session.control, url: page?.url() ?? '', title, running: page !== null };
   }
 
   /** Screencast the active tab; follow it when the tools switch tabs or the browser starts. */
@@ -216,7 +278,7 @@ export class LiveChannel {
       });
       await session.send('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth: 1280, maxHeight: 1280, everyNthFrame: 1 });
       this.cdp = { page, session };
-      this.broadcast({ type: 'state', ...this.stateNow() });
+      this.broadcast({ type: 'state', ...(await this.stateNow()) });
     } catch {
       this.cdp = null;
     }
@@ -231,6 +293,7 @@ export class LiveChannel {
   }
 
   private stopCast(): void {
+    this.session.setActionListener?.(null);
     if (this.heartbeat) clearInterval(this.heartbeat);
     if (this.poll) clearInterval(this.poll);
     this.heartbeat = null;
@@ -238,23 +301,67 @@ export class LiveChannel {
     void this.detach();
   }
 
-  /** The person's input, in page coordinates (the pane sends coordinates on the frame it shows). */
+  /**
+   * The person's input, in page coordinates (the pane sends coordinates on the
+   * frame it shows, and frames report the page's CSS size). The daemon has
+   * already refused anything malformed or dangerous (rpcBrowser.ts); the
+   * clamps here are the backstop for a client that skipped it.
+   */
   private async input(e: LiveInput): Promise<void> {
     const page = this.session.activePage();
     if (!page) return;
     try {
-      if (e.kind === 'click') {
-        /* Frames report the page's CSS size (w, h); the pane scales its click into that. */
-        await page.mouse.click(e.x, e.y);
-      } else if (e.kind === 'key') {
-        await page.keyboard.press(e.key);
-      } else if (e.kind === 'type') {
-        await page.keyboard.type(e.text.slice(0, 2000));
-      } else if (e.kind === 'scroll') {
-        await page.mouse.wheel(0, Math.max(-5000, Math.min(5000, e.dy)));
+      switch (e.kind) {
+        case 'click': {
+          const mods = e.modifiers ?? [];
+          /* Mouse calls take no modifiers: hold the keys down round the click, and always let go. */
+          for (const m of mods) await page.keyboard.down(m);
+          try {
+            await page.mouse.click(e.x, e.y, { button: e.button ?? 'left', clickCount: e.clicks === 2 ? 2 : 1 });
+          } finally {
+            for (const m of [...mods].reverse()) await page.keyboard.up(m).catch(() => undefined);
+          }
+          return;
+        }
+        case 'key':
+          await page.keyboard.press(keyChord(e.key, e.modifiers));
+          return;
+        case 'type':
+          await page.keyboard.type(e.text.slice(0, MAX_LIVE_TEXT));
+          return;
+        case 'paste':
+          /* One insertion, like a real paste: no key events per character, so a page's autocomplete is not set off forty times. */
+          await page.keyboard.insertText(e.text.slice(0, MAX_LIVE_TEXT));
+          return;
+        case 'scroll':
+          await page.mouse.wheel(clamp(e.dx ?? 0, MAX_SCROLL), clamp(e.dy, MAX_SCROLL));
+          return;
+        case 'drag':
+          await page.mouse.move(e.from.x, e.from.y);
+          await page.mouse.down();
+          try {
+            await page.mouse.move(e.to.x, e.to.y, { steps: DRAG_STEPS });
+          } finally {
+            await page.mouse.up().catch(() => undefined);
+          }
+          return;
+        case 'navigate': {
+          /* http(s) only, whatever the daemon let through. The domain list is the bot's, not the person's: see session.ts. */
+          const url = new URL(e.url);
+          if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+          console.error(`[harness-browser] the person opened ${url.host}`);
+          await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+          return;
+        }
+        case 'history':
+          if (e.action === 'back') await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15_000 });
+          else if (e.action === 'forward') await page.goForward({ waitUntil: 'domcontentloaded', timeout: 15_000 });
+          else await page.reload({ waitUntil: 'domcontentloaded', timeout: 30_000 });
+          return;
+        default:
       }
     } catch {
-      /* the page moved under the click; the next frame shows where it is */
+      /* the page moved under the click, or the address did not load; the next frame shows where it is */
     }
   }
 
@@ -265,4 +372,13 @@ export class LiveChannel {
   private broadcast(msg: unknown): void {
     for (const s of this.watchers) this.send(s, msg);
   }
+}
+
+function clamp(n: number, limit: number): number {
+  return Math.max(-limit, Math.min(limit, n));
+}
+
+/** Playwright's chord form, `Control+Shift+a`, from a key and the modifiers held with it. */
+export function keyChord(key: string, modifiers: readonly LiveModifier[] = []): string {
+  return modifiers.length ? `${modifiers.join('+')}+${key}` : key;
 }
