@@ -151,6 +151,7 @@ import {
 } from './providers.js';
 import { DeviceSignIn, friendlyDeviceName, type DeviceOutcome } from './engineSignIn.js';
 import type { RuntimeHost } from './runtimeHost.js';
+import type { Renderer } from '@harness/browser/render';
 import type { WorkspaceManager } from './workspaces/manager.js';
 import { PeopleError, type PeopleStore } from './people.js';
 import type { PhoneRelay } from './relay/index.js';
@@ -185,6 +186,12 @@ export interface RpcDeps {
   terminal?: TerminalHub;
   /** Taste (E7): feedback and proposed preferences. Absent on a daemon without it. */
   taste?: TasteService;
+  /**
+   * The headless renderer, one per daemon: a person's edit of a design
+   * re-renders its PNG and PDF (rpcDesign.ts). Absent: the edit is saved and
+   * the person is told the renderings were not updated.
+   */
+  renderer?: Renderer | null;
   jobs?: JobService;
   /**
    * This daemon's release, reported in the bootstrap so a client whose

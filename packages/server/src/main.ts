@@ -560,6 +560,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     },
     liveBrowser,
     terminal,
+    renderer,
     get desktop() {
       return workspaces.active().desktop;
     },
