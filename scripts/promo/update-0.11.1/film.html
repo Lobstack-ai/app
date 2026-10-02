@@ -1,0 +1,168 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Lobstack 0.11.1 builder update</title>
+<style>
+  @font-face { font-family: Geist; src: url(assets/geist-latin.woff2) format('woff2'); font-weight: 100 900; }
+  @font-face { font-family: GeistMono; src: url(assets/geist-mono-latin.woff2) format('woff2'); font-weight: 100 900; }
+  :root { --ink: #0B0B0C; --paper: #FAFAF8; --soft: #9B9BA3; }
+  html, body { margin: 0; background: var(--ink); }
+  #stage { position: relative; width: 1080px; height: 1350px; overflow: hidden; background: var(--ink);
+           font-family: Geist, sans-serif; color: var(--paper); -webkit-font-smoothing: antialiased; }
+  .abs { position: absolute; will-change: transform, opacity; }
+  .win { position: absolute; left: 60px; top: 236px; width: 960px; height: 1000px; overflow: hidden;
+         border-radius: 26px; background: #0A0A0B; box-shadow: 0 40px 120px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.12); }
+  .win img { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .line { position: absolute; left: 0; width: 1080px; top: 128px; text-align: center; font-size: 56px; font-weight: 600;
+          letter-spacing: -0.035em; line-height: 1; white-space: nowrap; }
+  .sub { position: absolute; left: 0; width: 1080px; top: 1270px; text-align: center; font-family: GeistMono, monospace;
+         font-size: 22px; letter-spacing: 0.04em; color: var(--soft); }
+  .card { position: absolute; inset: 0; display: grid; place-items: center; }
+  .card .t { font-size: 150px; font-weight: 600; letter-spacing: -0.055em; line-height: 1; text-align: center; }
+  .mask { display: inline-block; overflow: hidden; vertical-align: bottom; padding: 0 0.04em 0.14em; margin-bottom: -0.14em; }
+  .w { display: inline-block; white-space: pre; }
+  .lockup { display: flex; align-items: center; gap: 0.32em; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
+  .lockup img { display: block; }
+  .pill { display: inline-block; padding: 22px 46px; border-radius: 999px; background: var(--paper); color: var(--ink);
+          font-size: 40px; font-weight: 600; letter-spacing: -0.02em; }
+  .eyebrow { position: absolute; left: 0; width: 1080px; top: 62px; text-align: center; font-family: GeistMono, monospace;
+             font-size: 19px; letter-spacing: 0.22em; color: #8C8C96; }
+  .chip { display: inline-block; margin: 9px; padding: 14px 24px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18);
+          font-family: GeistMono, monospace; font-size: 27px; color: #E7E7EA; background: rgba(255,255,255,.04); }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+const $s = document.getElementById('stage');
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const lerp = (a, b, k) => a + (b - a) * k;
+const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const expoOut = (x) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x));
+const el = (tag, cls, parent = $s, html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; parent.appendChild(e); return e; };
+function set(e, { x = 0, y = 0, s = 1, o = 1 } = {}) { e.style.transform = `translate(${x}px,${y}px) scale(${s})`; e.style.opacity = o; }
+
+/* The window: 960x1000. A focus rect is the part of a 2x screenshot (2880x1800) that fills it. */
+const CW = 960, CH = 1000, AR = CW / CH, WX = 60, WY = 236;
+const R = (x, y, w) => [x, y, w, w / AR];
+const PANE = R(1728, 60, 1152);
+const seq = (pre, a, b) => Array.from({ length: b - a + 1 }, (_, i) => `shots/${pre}-${String(a + i).padStart(2, '0')}.png`);
+
+const SHOTS = [
+  { at: 0.0, until: 2.0, imgs: seq('br', 11, 15), swap: [0.1, 1.9], line: 'Shipped today.', from: R(1740, 240, 1140), to: R(1745, 300, 1110) },
+  { at: 4.0, until: 8.0, img: 'shots/tabs.png', line: 'The canvas has tabs.', from: R(1728, 0, 1152), to: R(1740, 20, 1100) },
+  { at: 8.0, until: 10.0, img: 'shots/design.png', line: 'Designs at their real size.', from: PANE, to: R(1760, 120, 1090) },
+  { at: 10.0, until: 12.0, img: 'shots/palette.png', line: 'Keep the palette.', from: R(1740, 90, 1120), to: R(1790, 110, 1060) },
+  { at: 12.0, until: 16.0, imgs: ['shots/point-hover.png', 'shots/point-ask.png'], swap: [13.5, 13.51], line: 'Point at it. Ask for a change.', from: R(1728, 200, 1152), to: R(1728, 560, 1152) },
+  { at: 16.0, until: 18.0, img: 'shots/options.png', line: 'Three options, side by side.', from: PANE, to: R(1750, 90, 1100) },
+  { at: 18.0, until: 22.0, imgs: seq('br', 5, 18), swap: [18.0, 21.9], line: 'Watch every click.', from: R(1740, 160, 1140), to: R(1780, 220, 1060) },
+  { at: 22.0, until: 24.0, img: 'shots/help.png', line: 'It asks you at the sign-in.', from: PANE, to: R(1750, 90, 1100) },
+  { at: 24.0, until: 26.0, imgs: ['shots/replay-0.png', 'shots/replay-1.png', 'shots/replay-2.png'], swap: [24.0, 25.9], line: 'Replay what it did.', from: PANE, to: R(1740, 100, 1120) },
+  { at: 26.0, until: 28.0, img: 'shots/recipe.png', line: 'Automations read like a recipe.', from: PANE, to: R(1740, 100, 1120) },
+  { at: 28.0, until: 30.0, img: 'shots/edit-pop.png', line: 'Workflows, step by step.', from: R(1728, 200, 1152), to: R(1740, 300, 1080) },
+  { at: 30.0, until: 34.0, imgs: seq('wf', 0, 15), swap: [30.0, 33.9], line: 'Each step lights up as it runs.', from: PANE, to: R(1740, 90, 1110) },
+  { at: 34.0, until: 36.0, img: 'shots/dry.png', line: 'Dry run. Nothing changes.', from: PANE, to: R(1728, 520, 1152) },
+  { at: 36.0, until: 38.0, img: 'shots/term-bots.png', line: 'A terminal, with bots’ commands live.', from: R(500, 170, 1300), to: R(510, 190, 1220) },
+  { at: 38.0, until: 40.0, img: 'shots/term-shell.png', line: 'And one of your own.', from: R(500, 170, 1300), to: R(510, 190, 1220) },
+];
+const TOOLS = ['upsert_rows', 'post_to_channel', 'read_channel', 'run_routine', 'request_help', 'list_connectors', 'my_spend', 'skip_step'];
+const TITLE_AT = 2.0, TOOLS_AT = 40.0, END_AT = 44.0;
+window.DURATION = 50.0;
+
+/* ── build ─── */
+const eyebrow = el('div', 'eyebrow', $s, 'LOBSTACK 0.11.1 · BUILDER UPDATE');
+for (const s of SHOTS) {
+  s.win = el('div', 'win');
+  const list = s.imgs ?? [s.img];
+  s.els = list.map((src) => { const i = el('img', '', s.win); i.src = src; return i; });
+  s.lineEl = el('div', 'line');
+  s.words = s.line.split(' ').map((w, i, a) => { const m = el('span', 'mask', s.lineEl); return el('span', 'w', m, (w + (i < a.length - 1 ? ' ' : '')).replace(/ $/, '&nbsp;')); });
+}
+const title = el('div', 'card');
+title.innerHTML = `<div style="text-align:center">
+  <div class="lockup" id="tLock" style="justify-content:center"><img src="assets/lobstack-mark-light.png" style="height:92px"><span style="font-size:92px">Lobstack</span></div>
+  <div id="tVer" style="margin-top:34px;font-size:250px;font-weight:600;letter-spacing:-0.06em;line-height:1">0.11.1</div>
+  <div id="tSub" style="margin-top:40px;font-family:GeistMono,monospace;font-size:24px;letter-spacing:0.22em;color:#8C8C96">BUILDER UPDATE · OCT 2</div>
+</div>`;
+const tools = el('div', 'card');
+tools.innerHTML = `<div style="text-align:center;width:960px">
+  <div id="toolsLine" class="t" style="font-size:92px;line-height:1.04">Bots got a tool<br>for every feature.</div>
+  <div id="toolsChips" style="margin-top:58px">${TOOLS.map((n) => `<span class="chip">${n}</span>`).join('')}</div>
+  <div id="toolsNote" style="margin-top:46px;font-size:30px;color:#A9A9B1;letter-spacing:-0.01em">Every change asks you first.</div>
+</div>`;
+const end = el('div', 'card');
+end.innerHTML = `<div style="text-align:center">
+  <div class="lockup" id="endLock" style="justify-content:center"><img src="assets/lobstack-mark-light.png" style="height:120px"><span style="font-size:120px">Lobstack</span></div>
+  <div id="endLine" style="margin-top:48px;font-size:56px;font-weight:600;letter-spacing:-0.03em">0.11.1 is out.</div>
+  <div id="endLine2" style="margin-top:14px;font-size:38px;font-weight:500;letter-spacing:-0.02em;color:#A9A9B1">Update from the app, or get it at</div>
+  <div id="endPill" style="margin-top:52px"><span class="pill">lobstack.ai/download</span></div>
+  <div id="endBeta" style="margin-top:40px;font-family:GeistMono,monospace;font-size:22px;letter-spacing:0.18em;color:#8C8C96">PUBLIC BETA · FREE TO START</div>
+</div>`;
+const flash = el('div', 'abs'); Object.assign(flash.style, { left: 0, top: 0, width: '1080px', height: '1350px', background: '#FAFAF8' });
+
+function words(ws, t, at) {
+  ws.forEach((w, i) => { const k = expoOut(prog(t, at + i * 0.045, at + i * 0.045 + 0.42)); set(w, { y: lerp(90, 0, k), o: 1 }); });
+}
+const rise = (id, t, a, b, dy = 30) => set(document.getElementById(id), { y: lerp(dy, 0, expoOut(prog(t, a, b))), o: prog(t, a, b) });
+
+window.render = function render(t) {
+  let anyShot = false;
+  for (const s of SHOTS) {
+    const on = t >= s.at && t < s.until;
+    s.win.style.display = on ? 'block' : 'none';
+    s.lineEl.style.display = on ? 'block' : 'none';
+    if (!on) continue;
+    anyShot = true;
+    const k = easeInOut(prog(t, s.at, s.until));
+    const f = s.from.map((v, i) => lerp(v, s.to[i], k));
+    const sc = CW / f[2];
+    let idx = 0;
+    if (s.swap) idx = Math.min(s.els.length - 1, Math.floor(prog(t, s.swap[0], s.swap[1]) * (s.els.length - 1) + 1e-6));
+    s.els.forEach((img, i) => {
+      img.style.display = i === idx ? 'block' : 'none';
+      img.style.width = `${img.naturalWidth * sc}px`;
+      img.style.transform = `translate(${-f[0] * sc}px, ${-f[1] * sc}px)`;
+    });
+    const a = expoOut(prog(t, s.at, s.at + 0.45));
+    set(s.win, { y: lerp(24, 0, a), s: lerp(0.985, 1, a), o: s.at === 0 ? 1 : lerp(0.2, 1, a) });
+    words(s.words, t, s.at + 0.06);
+  }
+  eyebrow.style.opacity = anyShot ? 1 : 0;
+
+  const tOn = t >= TITLE_AT && t < 4.0;
+  title.style.display = tOn ? 'grid' : 'none';
+  if (tOn) { rise('tLock', t, TITLE_AT + 0.02, TITLE_AT + 0.5); rise('tVer', t, TITLE_AT + 0.15, TITLE_AT + 0.7, 80); rise('tSub', t, TITLE_AT + 0.5, TITLE_AT + 0.95, 16); }
+
+  const toOn = t >= TOOLS_AT && t < END_AT;
+  tools.style.display = toOn ? 'grid' : 'none';
+  if (toOn) {
+    rise('toolsLine', t, TOOLS_AT + 0.04, TOOLS_AT + 0.6, 60);
+    [...document.querySelectorAll('#toolsChips .chip')].forEach((c, i) => {
+      const a0 = TOOLS_AT + 0.7 + i * 0.16; const k = expoOut(prog(t, a0, a0 + 0.45));
+      set(c, { y: lerp(26, 0, k), s: lerp(0.9, 1, k), o: k });
+    });
+    rise('toolsNote', t, TOOLS_AT + 2.2, TOOLS_AT + 2.7, 14);
+  }
+
+  const eOn = t >= END_AT;
+  end.style.display = eOn ? 'grid' : 'none';
+  if (eOn) {
+    const k1 = expoOut(prog(t, END_AT + 0.05, END_AT + 0.7));
+    set(document.getElementById('endLock'), { y: lerp(40, 0, k1), s: lerp(0.9, 1, k1), o: k1 });
+    rise('endLine', t, END_AT + 0.55, END_AT + 1.05, 24);
+    rise('endLine2', t, END_AT + 0.8, END_AT + 1.3, 20);
+    rise('endPill', t, END_AT + 1.15, END_AT + 1.65, 24);
+    set(document.getElementById('endBeta'), { o: prog(t, END_AT + 1.6, END_AT + 2.1) });
+  }
+
+  const fl = (at, d) => (t >= at && t < at + d ? 1 - prog(t, at, at + d) : 0);
+  flash.style.opacity = Math.max(fl(12.0, 0.35) * 0.85, fl(END_AT, 0.4) * 0.8, fl(2.0, 0.18) * 0.5, fl(TOOLS_AT, 0.2) * 0.35);
+};
+window.render(0);
+Promise.all([document.fonts.ready, ...[...document.images].map((i) => i.decode().catch(() => {}))]).then(() => { window.__ready = true; });
+</script>
+</body>
+</html>

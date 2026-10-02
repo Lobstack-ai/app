@@ -1,0 +1,52 @@
+# A reminder that cannot be forgotten: every version tag opens an issue to
+# post the update.
+#
+# Brandon, 2026-10-02: "every time we ship a good update to Lobstack like this
+# specifically for the app, we need to make an X and LinkedIn post probably
+# Facebook too." Tagging is the moment an update ships, so the tag opens the
+# issue. Close it with "not worth a post" when a release is only fixes.
+#
+# Its own workflow, not a job in release.yml: a release that fails to build
+# should still not lose the reminder, and nothing here needs the build.
+
+name: Announce
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open the "post this update" issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          title="Post ${TAG}: X, LinkedIn, Facebook"
+          # One per tag, even if the tag is pushed again.
+          if gh issue list --repo "$REPO" --state all --search "\"$title\" in:title" --json title --jq '.[].title' | grep -qxF "$title"; then
+            echo "already open: $title"
+            exit 0
+          fi
+          body=$(cat <<EOF
+          ${TAG} is tagged. Every good app update gets a builder post.
+
+          - [ ] Short builder video (the app's real screens, music, the nav's lockup; see \`scripts/promo/\`)
+          - [ ] X post with the video
+          - [ ] LinkedIn post with the video
+          - [ ] Facebook post with the video
+
+          What shipped: [RELEASE_NOTES_${TAG}.md](https://github.com/${REPO}/blob/${TAG}/RELEASE_NOTES_${TAG}.md) · [the release](https://github.com/${REPO}/releases/tag/${TAG})
+
+          Only fixes in this one? Close it as not worth a post.
+          EOF
+          )
+          gh issue create --repo "$REPO" --title "$title" --body "$body"
