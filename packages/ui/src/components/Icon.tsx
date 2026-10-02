@@ -450,16 +450,6 @@ export const Restore = (p: Props): JSX.Element => (
   </Svg>
 );
 
-/** Options side by side: four tiles. */
-export const Tiles = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
-    <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
-    <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
-    <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
-  </Svg>
-);
-
 export const Minus = (p: Props): JSX.Element => (
   <Svg {...p}>
     <path d="M3.5 8h9" />
