@@ -431,3 +431,13 @@ anybody would watch it on, and three separate checks said it was fine.
     that lacks a tool must say why and how to get it, never pass the job back
     to the person. (Fixed in 555d35f; the tooling audit is
     tasks/2026-10-02-bot-tooling.md.)
+46. **Linux is case-sensitive; the release runners are not.** 0.11.1 and
+    0.11.2 failed to build on macOS and Windows because
+    `workflow/History.tsx` and `workflow/history.ts` sat side by side. Every
+    check here runs on Linux, where those are two files; on a Mac or a PC
+    `./History.js` found `history.ts`. Two hours went to guessing because
+    nobody could read the runner's log from here. Now a failed release leg
+    pushes its log to `ci-logs/<run>-<target>-failed`, pushing
+    `release-rehearsal` rehearses all three platforms, and
+    `lib/caseClash.test.ts` fails on any such pair. **Rehearse on all three
+    platforms before tagging, and read the log before guessing.**
