@@ -878,6 +878,12 @@ async function phaseShell() {
   const bundleConf = JSON.parse(
     readFileSync(join(ROOT, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'),
   );
+  const desktopCsp = bundleConf.app?.security?.csp ?? '';
+  record(
+    'the desktop CSP permits sandboxed srcdoc frames on WebKit',
+    /(?:^|;)\s*frame-src\s+about:/.test(desktopCsp),
+    'WebKit applies frame-src to about:srcdoc while Chromium commonly does not',
+  );
   const hookRel = bundleConf.bundle?.windows?.nsis?.installerHooks;
   const hook = hookRel ? join(ROOT, 'apps/desktop/src-tauri', hookRel) : '';
   const hookSrc = hook !== '' && existsSync(hook) ? readFileSync(hook, 'utf8') : '';
