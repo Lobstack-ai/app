@@ -1,0 +1,643 @@
+/*
+ * A bot's browser in a canvas tab (BrowserTab.tsx), and the request a bot
+ * makes when it needs the person (HelpRequests.tsx). Tokens only.
+ *
+ * The page itself is content, so the marks drawn over it are drawn for a
+ * page, not for the app: ink with a paper halo, which reads on a white page
+ * and a dark one alike, in either theme.
+ */
+
+/* ---------------------------------------------------------------- */
+/* The bars                                                          */
+/* ---------------------------------------------------------------- */
+
+.btab__who {
+  flex: none;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.btab__who.is-yours {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.btab__chrome {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  min-height: 44px;
+  padding: var(--s-1) var(--s-3);
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.btab__nav[aria-disabled='true'] {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.btab__nav[aria-disabled='true']:hover {
+  background: transparent;
+  color: var(--text-faint);
+}
+
+.btab__nav:focus-visible {
+  outline: 2px solid var(--edge-focus);
+  outline-offset: 1px;
+}
+
+.btab__take {
+  flex: none;
+  margin-left: var(--s-2);
+}
+
+/* The address: a quiet well, the host in ink and the rest of it receding. */
+.btab__addr {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: var(--h-sm);
+  margin-left: var(--s-1);
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  background: var(--surface-raised);
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.btab__addr.is-yours {
+  border-color: var(--border);
+}
+
+.btab__addr.is-yours:hover {
+  border-color: var(--border-strong);
+}
+
+.btab__addr.is-focus {
+  border-color: var(--edge-focus);
+  background: var(--surface);
+}
+
+/* Said in words (the field's title) and with weight, never in red. */
+.btab__addr.is-bad {
+  border-color: var(--text);
+  box-shadow: 0 0 0 1px var(--text);
+}
+
+.btab__addr-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0 var(--s-3);
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: var(--t-sm);
+  color: var(--text);
+  outline: none;
+  cursor: default;
+}
+
+.btab__addr.is-yours .btab__addr-input {
+  cursor: text;
+}
+
+/* At rest the input's own text hides under the split version drawn over it. */
+.btab__addr:not(.is-focus) .btab__addr-input {
+  color: transparent;
+  caret-color: transparent;
+}
+
+.btab__addr-show {
+  position: absolute;
+  inset: 0;
+  padding: 0 var(--s-3);
+  overflow: hidden;
+  font-size: var(--t-sm);
+  line-height: calc(var(--h-sm) - 2px);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.btab__host {
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.btab__path {
+  color: var(--text-faint);
+}
+
+/* ---------------------------------------------------------------- */
+/* The stage                                                         */
+/* ---------------------------------------------------------------- */
+
+.btab__body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--surface-sunken);
+}
+
+.btab__main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15rem;
+}
+
+.btab__body--under .btab__main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.btab__stage {
+  min-width: 0;
+  min-height: 0;
+  padding: var(--s-5);
+  outline: none;
+}
+
+.btab__body--under .btab__stage {
+  padding: var(--s-4);
+}
+
+/* The space the page may fill. Measured by the browser (container units), so the
+   page fits width and height at once without a line of script. */
+.btab__fit {
+  display: grid;
+  place-items: start center;
+  width: 100%;
+  height: 100%;
+  container-type: size;
+}
+
+.btab__body--under .btab__fit {
+  height: auto;
+  container-type: inline-size;
+}
+
+.btab__frame {
+  position: relative;
+  width: min(100cqw, 100cqh * var(--ratio));
+  aspect-ratio: var(--ratio);
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: var(--page);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-md);
+  transition: box-shadow var(--dur) var(--ease);
+}
+
+.btab__body--under .btab__frame {
+  width: 100cqw;
+}
+
+.btab__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Yours: the page takes the pointer as it is, and a ring says when it has the keyboard. */
+.btab__stage.is-yours .btab__frame {
+  touch-action: none;
+  box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-md);
+}
+
+.btab__stage.is-yours:focus .btab__frame {
+  box-shadow: 0 0 0 2px var(--accent-key), var(--shadow-md);
+}
+
+.btab__wait {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  max-width: 36ch;
+  margin: var(--s-10) auto;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  text-align: center;
+  color: var(--text-faint);
+}
+
+/* ---------------------------------------------------------------- */
+/* What the bot just did, drawn on the page (B1)                     */
+/* ---------------------------------------------------------------- */
+
+.btab__fx {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.btab__outline {
+  position: absolute;
+  border-radius: var(--r-sm);
+  box-shadow:
+    0 0 0 1.5px var(--page-ink),
+    0 0 0 4px color-mix(in srgb, var(--paper) 72%, transparent);
+  opacity: 0;
+  animation: btab-outline 1.2s var(--ease) forwards;
+}
+
+@keyframes btab-outline {
+  0% {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+  14% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.btab__ripple {
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  margin: -24px 0 0 -24px;
+}
+
+/* The ring: out from the point and gone in a little over half a second. */
+.btab__ripple::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 2px var(--page-ink),
+    0 0 0 2px color-mix(in srgb, var(--paper) 72%, transparent);
+  opacity: 0;
+  animation: btab-ripple 600ms var(--ease) forwards;
+}
+
+/* The point itself: a dot that lingers a moment longer than the ring. */
+.btab__ripple::after {
+  content: '';
+  position: absolute;
+  inset: 19px;
+  border-radius: 50%;
+  background: var(--page-ink);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--paper) 72%, transparent);
+  animation: btab-dot 900ms var(--ease) forwards;
+}
+
+@keyframes btab-ripple {
+  from {
+    opacity: 0.95;
+    transform: scale(0.25);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+
+@keyframes btab-dot {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* A page loading: a line along the top that runs most of the way, then finishes. */
+.btab__load {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  transform-origin: left center;
+  background: var(--page-ink);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--paper) 72%, transparent);
+  animation: btab-load 1.8s var(--ease) forwards;
+}
+
+.btab__load.is-done {
+  animation: none;
+  transform: scaleX(1);
+  opacity: 0;
+  transition: opacity 360ms var(--ease) 80ms;
+}
+
+@keyframes btab-load {
+  from {
+    transform: scaleX(0.04);
+  }
+  to {
+    transform: scaleX(0.86);
+  }
+}
+
+/*
+ * Still there for the eye, without the movement. The app's reduced-motion
+ * rule (base.css) cuts every animation to nothing, which here would cut the
+ * marks themselves: what the bot just did is information, not decoration. So
+ * they stay, as a fade in place, with their own duration put back.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .btab__outline {
+    animation-name: btab-fade;
+    animation-duration: 1.2s !important;
+  }
+  .btab__ripple::before {
+    animation-name: btab-fade;
+    animation-duration: 600ms !important;
+  }
+  .btab__ripple::after {
+    animation-name: btab-fade;
+    animation-duration: 900ms !important;
+  }
+  .btab__load {
+    animation: none;
+    transform: scaleX(0.86);
+  }
+}
+
+@keyframes btab-fade {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* The step strip                                                    */
+/* ---------------------------------------------------------------- */
+
+.btab__steps {
+  min-height: 0;
+  overflow: auto;
+  padding: var(--s-4) var(--s-2) var(--s-4);
+  border-left: 1px solid var(--border-quiet);
+  background: var(--surface);
+}
+
+.btab__body--under .btab__steps {
+  padding-top: var(--s-3);
+  border-left: 0;
+  border-top: 1px solid var(--border-quiet);
+}
+
+.btab__steps-title {
+  margin: 0 0 var(--s-2);
+  padding: 0 var(--s-2);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: var(--text-faint);
+}
+
+.btab__steps-empty {
+  margin: 0;
+  padding: 0 var(--s-2);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-faint);
+}
+
+.btab__step-list {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.btab__step {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 30px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-sm);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.btab__step.is-new {
+  background: var(--surface-hover);
+  color: var(--text);
+  font-weight: var(--w-medium);
+  animation: btab-step-in var(--dur) var(--ease);
+}
+
+@keyframes btab-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.btab__step-glyph {
+  display: flex;
+  justify-content: center;
+  color: var(--text-faint);
+}
+
+.btab__step.is-new .btab__step-glyph {
+  color: var(--text);
+}
+
+.btab__step-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.btab__step-time {
+  font-size: var(--t-xs);
+  font-weight: var(--w-normal);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.btab__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* ---------------------------------------------------------------- */
+/* The person driving                                                */
+/* ---------------------------------------------------------------- */
+
+.btab__yours {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  padding: var(--s-2) var(--s-4);
+  border-bottom: 1px solid var(--border-quiet);
+  background: var(--surface);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.btab__yours > svg {
+  flex: none;
+  color: var(--text);
+}
+
+.btab__yours p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.btab__yours strong {
+  font-weight: var(--w-semi);
+  color: var(--text);
+}
+
+.btab__yours-esc {
+  flex: none;
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+.btab__body--under .btab__yours-esc {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- */
+/* A bot asking for the person (B2)                                  */
+/* ---------------------------------------------------------------- */
+
+.bhelp {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-3);
+  flex: none;
+  margin: var(--s-4) var(--s-5) 0;
+  padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  animation: bhelp-in var(--dur) var(--ease);
+}
+
+@keyframes bhelp-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.bhelp > .sigil {
+  align-self: start;
+}
+
+.bhelp__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bhelp__title {
+  margin: 0;
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
+  color: var(--text);
+}
+
+.bhelp__reason {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.bhelp__wait {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  margin: 2px 0 0;
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.bhelp__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.btab__body--under .bhelp {
+  grid-template-columns: auto minmax(0, 1fr);
+  margin: var(--s-3) var(--s-4) 0;
+}
+
+.btab__body--under .bhelp__actions {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}
+
+/* On the tab itself, when the tab is not in front (the canvas shell draws it). */
+.bhelp-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 18px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-full);
+  background: var(--accent-key);
+  color: var(--accent-ink);
+  font-size: var(--t-xs);
+  font-weight: var(--w-semi);
+  white-space: nowrap;
+}
+
+/* The tab on its own, before the canvas had tabs (LiveBrowser.tsx): a close in the bar's corner. */
+.lbr__close {
+  position: absolute;
+  top: 8px;
+  right: var(--s-2);
+  z-index: 1;
+}
+
+.lbr__close + .pane__bar {
+  padding-right: calc(var(--s-2) + 36px);
+}
+
+/* Touch: the address a thumb can hit, at a size iOS does not zoom into. */
+@media (max-width: 760px) {
+  .btab__addr {
+    height: 40px;
+  }
+  .btab__addr-input,
+  .btab__addr-show {
+    font-size: 16px;
+  }
+  .btab__addr-show {
+    line-height: 38px;
+  }
+  .btab__chrome .btab__nav {
+    width: 32px;
+    height: 40px;
+  }
+}

@@ -224,6 +224,58 @@ export const Pause = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/* A bot's browser (canvas/BrowserTab.tsx): its back and forward, and a glyph per kind of step. */
+
+export const ArrowLeft = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M13 8H3.5M7.7 3.8 3.5 8l4.2 4.2" />
+  </Svg>
+);
+
+export const ArrowRight = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M3 8h9.5M8.3 3.8 12.5 8l-4.2 4.2" />
+  </Svg>
+);
+
+/** A click: the pointer. */
+export const Cursor = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M3.6 2.8 12.4 7l-3.9 1.3-1.4 3.9z" />
+    <path d="M8.6 8.4 12 11.8" />
+  </Svg>
+);
+
+/** Typing: a caret between serifs. */
+export const TextCursor = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M8 3v10M5.8 2.6c1.2 0 2.2.4 2.2 1.4 0-1 1-1.4 2.2-1.4M5.8 13.4c1.2 0 2.2-.4 2.2-1.4 0 1 1 1.4 2.2 1.4" />
+  </Svg>
+);
+
+/** Opening a page: the globe. */
+export const Globe = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <circle cx="8" cy="8" r="5.6" />
+    <path d="M2.6 8h10.8M8 2.4c1.6 1.6 2.3 3.5 2.3 5.6S9.6 12 8 13.6M8 2.4C6.4 4 5.7 5.9 5.7 8s.7 4 2.3 5.6" />
+  </Svg>
+);
+
+/** Looking without touching: reading, finding, a picture of the page. */
+export const Eye = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M1.8 8S4.2 3.6 8 3.6 14.2 8 14.2 8 11.8 12.4 8 12.4 1.8 8 1.8 8z" />
+    <circle cx="8" cy="8" r="1.9" />
+  </Svg>
+);
+
+/** The person's hand on the page: Take Over. */
+export const Hand = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M5.4 8.2V3.6a1 1 0 0 1 2 0v3.8M7.4 7V2.8a1 1 0 0 1 2 0v4.4M9.4 7.2V3.8a1 1 0 0 1 2 0v5.6c0 2.4-1.6 4-3.8 4-1.5 0-2.4-.6-3.2-1.7L2.8 9.4a1 1 0 0 1 1.5-1.3l1.1 1.1" />
+  </Svg>
+);
+
 /** Save as routine: an arrow curling into a clock face. */
 export const Bookmark = (p: Props): JSX.Element => (
   <Svg {...p}>

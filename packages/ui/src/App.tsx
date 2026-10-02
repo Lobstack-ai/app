@@ -5,6 +5,7 @@ import { Rail } from './components/Rail.js';
 import { ThreadView } from './components/Thread.js';
 import { Drawer } from './components/Drawer.js';
 import { CanvasHost } from './components/Canvas.js';
+import { HelpRequests } from './components/canvas/HelpRequests.js';
 import { ComputerBar } from './components/ComputerBar.js';
 import { Toasts } from './components/Toasts.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
@@ -470,6 +471,7 @@ export function App(): JSX.Element {
         <ShortcutsSheet />
       </main>
       <CanvasHost />
+      <HelpRequests />
     </div>
     </div>
   );

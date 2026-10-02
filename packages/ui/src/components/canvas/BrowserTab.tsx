@@ -1,15 +1,644 @@
-import { PaneBar, PaneBody, PaneEmpty, PaneTitle } from './Pane.js';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { BrowserAction, BrowserHelpRequest, Id, KeyModifier, LiveBrowserInput, PagePoint } from '@harness/core';
+import { useActions, useAppState } from '../../state/app.js';
+import { botById } from '../../state/store.js';
+import { isMacPlatform } from '../../lib/shortcuts.js';
+import { BotSigil } from '../Sigil.js';
+import { Tooltip } from '../Tooltip.js';
+import { ArrowLeft, ArrowRight, ChevronDown, Clock, Cursor, Eye, Globe, Hand, Refresh, Spinner, TextCursor } from '../Icon.js';
+import { PaneBar, PaneBody, PaneTitle } from './Pane.js';
+import {
+  ClickGroup,
+  MAX_TEXT,
+  TextBatch,
+  WheelBatch,
+  addressFrom,
+  boxCentre,
+  boxPercent,
+  buttonName,
+  isDrag,
+  mapKey,
+  modifiersOf,
+  splitAddress,
+  toPage,
+  wheelPixels,
+  type PageSize,
+} from './browserInput.js';
+import { glyphFor, isNavigation, shortAgo, type StepGlyph } from './browserSteps.js';
+import { browserHelp, timeLeft, useHelpRequest } from './browserHelp.js';
+import './browser.css';
 
-/** A bot's live browser in a canvas tab (B1-B3). Placeholder until its part of the canvas update lands. */
-export function BrowserTab(_props: { botId: string }): JSX.Element {
+/*
+ * A bot's browser, live, in a canvas tab (E8.1, B1-B3).
+ *
+ * Frames arrive as events while the tab is open (`browser.watch`); nothing
+ * streams when nobody is looking. Over the frame, what the bot just did is
+ * drawn where it did it -- a ripple where it clicked, an outline round the
+ * element, a line along the top while a page loads -- and the step strip
+ * says it in words. Coordinates come in the page's CSS pixels and are drawn
+ * as percentages of the picture, so they follow it at any pane width.
+ *
+ * Take Over hands the person the page: every click, key, scroll, drag and
+ * paste goes to it, and the bot's acting tools are refused until they Hand
+ * Back -- so a bot and a person never fight over one mouse. A bot that needs
+ * a person (a login, a one-time code) asks, and the request sits at the top
+ * of the page with the way to answer it.
+ */
+
+const STEPS_SHOWN = 8;
+/**
+ * Narrower than this, the step strip goes under the page instead of beside
+ * it. Beside, the strip takes 15rem; below this the page left over is too
+ * small to read.
+ */
+const BESIDE_MIN = 720;
+const OUTLINE_MS = 1300;
+
+function frameUrl(base64: string): string {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+}
+
+/** The time, re-read every `ms` while `on`: for ages and countdowns. */
+function useNow(ms: number, on: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return undefined;
+    setNow(Date.now());
+    const t = globalThis.setInterval(() => setNow(Date.now()), ms);
+    return () => globalThis.clearInterval(t);
+  }, [ms, on]);
+  return now;
+}
+
+export function StepGlyphIcon({ glyph, size = 13 }: { glyph: StepGlyph; size?: number }): JSX.Element {
+  switch (glyph) {
+    case 'click':
+      return <Cursor size={size} />;
+    case 'type':
+      return <TextCursor size={size} />;
+    case 'open':
+      return <Globe size={size} />;
+    case 'back':
+      return <ArrowLeft size={size} />;
+    case 'reload':
+      return <Refresh size={size} />;
+    case 'choose':
+      return <ChevronDown size={size} />;
+    case 'look':
+      return <Eye size={size} />;
+    case 'ask':
+      return <Hand size={size} />;
+    default:
+      return <span className="btab__dot" />;
+  }
+}
+
+interface Mark {
+  id: number;
+  action: BrowserAction;
+}
+
+export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
+  const actions = useActions();
+  const state = useAppState();
+  const name = botById(state, botId)?.name ?? 'The bot';
+  const help = useHelpRequest(botId);
+
+  const [src, setSrc] = useState<string | null>(null);
+  const [size, setSize] = useState<PageSize | null>(null);
+  const [page, setPage] = useState<{ url: string; title: string }>({ url: '', title: '' });
+  const [control, setControl] = useState<'bot' | 'person'>('bot');
+  const [running, setRunning] = useState<boolean | null>(null);
+  const [steps, setSteps] = useState<Mark[]>([]);
+  const [marks, setMarks] = useState<Mark[]>([]);
+  const [loading, setLoading] = useState<{ id: number; done: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [layout, setLayout] = useState<'beside' | 'under'>('beside');
+
+  const body = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const picture = useRef<HTMLImageElement>(null);
+  const controlRef = useRef(control);
+  controlRef.current = control;
+  const seq = useRef(0);
+  const urlRef = useRef('');
+  /* Starts the loading line; set by the watch effect, which owns its timers. */
+  const loadingStarter = useRef<(id: number) => void>(() => undefined);
+  /* Sends what is still gathering; the watch effect's cleanup calls it before handing back. */
+  const flushRef = useRef<() => void>(() => undefined);
+
+  const mine = control === 'person';
+  const now = useNow(5_000, steps.length > 0 || help !== null);
+
+  /* The frames, who drives, and what the bot does, for as long as the tab is open. */
+  useEffect(() => {
+    let live = true;
+    let last: string | null = null;
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const later = (ms: number, fn: () => void): void => {
+      const t = setTimeout(() => {
+        timers.delete(t);
+        if (live) fn();
+      }, ms);
+      timers.add(t);
+    };
+    void actions.ask('browser.watch', { botId }).then((r) => live && setRunning((was) => was ?? Boolean(r?.ok)));
+    const offFrame = actions.listen('browser.frame', ({ botId: b, frame: f }) => {
+      if (b !== botId || !live) return;
+      const url = frameUrl(f.data);
+      if (last) URL.revokeObjectURL(last);
+      last = url;
+      setSrc(url);
+      setSize({ w: f.w, h: f.h });
+      setPage({ url: f.url, title: f.title });
+      setRunning(true);
+      /* A new address has its first picture: the loading line finishes. */
+      if (f.url !== urlRef.current) {
+        urlRef.current = f.url;
+        setLoading((l) => (l && !l.done ? { ...l, done: true } : l));
+      }
+    });
+    const offState = actions.listen('browser.state', ({ botId: b, control: c, url, running: r }) => {
+      if (b !== botId || !live) return;
+      setControl(c);
+      setRunning(r);
+      if (url) setPage((p) => (p.url ? p : { ...p, url }));
+    });
+    const offAction = actions.listen('browser.action', ({ botId: b, action }) => {
+      if (b !== botId || !live) return;
+      seq.current += 1;
+      const mark = { id: seq.current, action };
+      setSteps((s) => [mark, ...s].slice(0, STEPS_SHOWN));
+      if (action.box) {
+        setMarks((m) => [...m, mark]);
+        later(OUTLINE_MS, () => setMarks((m) => m.filter((x) => x.id !== mark.id)));
+      }
+      if (isNavigation(action.tool)) startLoading(mark.id);
+    });
+    const startLoading = (id: number): void => {
+      setLoading({ id, done: false });
+      /* Never a line that hangs: a page whose picture does not change still finishes. */
+      later(2_400, () => setLoading((l) => (l?.id === id ? { id, done: true } : l)));
+    };
+    loadingStarter.current = startLoading;
+    return () => {
+      live = false;
+      offFrame();
+      offState();
+      offAction();
+      for (const t of timers) clearTimeout(t);
+      if (last) URL.revokeObjectURL(last);
+      flushRef.current();
+      /* Leaving with the page in hand gives it back: the bot must not stay locked out. */
+      if (controlRef.current === 'person') void actions.ask('browser.control', { botId, action: 'handback' });
+      void actions.ask('browser.unwatch', { botId });
+    };
+  }, [actions, botId]);
+
+  /* The finished line fades, then goes. */
+  useEffect(() => {
+    if (!loading?.done) return undefined;
+    const t = setTimeout(() => setLoading((l) => (l?.id === loading.id ? null : l)), 420);
+    return () => clearTimeout(t);
+  }, [loading]);
+
+  /* Beside the page when there is room for both, under it when there is not. */
+  useEffect(() => {
+    const el = body.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(([entry]) => {
+      const w = entry?.contentRect.width ?? 0;
+      setLayout(w > 0 && w < BESIDE_MIN ? 'under' : 'beside');
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  /* ---------------------------- the person's input ---------------------------- */
+
+  const sendNow = useCallback(
+    (event: LiveBrowserInput): void => void actions.ask('browser.input', { botId, event }),
+    [actions, botId],
+  );
+  const io = useMemo(
+    () => ({
+      text: new TextBatch((text) => sendNow({ kind: 'type', text })),
+      wheel: new WheelBatch((dx, dy) => sendNow({ kind: 'scroll', dy, ...(dx ? { dx } : {}) })),
+      clicks: new ClickGroup(sendNow),
+    }),
+    [sendNow],
+  );
+  /* Whatever is still gathering goes first, so the page sees things in the order they were done. */
+  const flush = useCallback((): void => {
+    io.clicks.flush();
+    io.text.flush();
+    io.wheel.flush();
+  }, [io]);
+  const send = useCallback(
+    (event: LiveBrowserInput): void => {
+      flush();
+      sendNow(event);
+    },
+    [flush, sendNow],
+  );
+  flushRef.current = flush;
+
+  /* Taking over puts the keyboard on the page; handing back takes it off. */
+  useEffect(() => {
+    if (mine) stage.current?.focus({ preventScroll: true });
+    else if (stage.current && document.activeElement === stage.current) stage.current.blur();
+  }, [mine]);
+
+  const pressed = useRef<{ id: number; x: number; y: number; button: number; mods: KeyModifier[]; at: PagePoint } | null>(null);
+
+  const pageAt = (clientX: number, clientY: number): PagePoint | null => {
+    const img = picture.current;
+    if (!img || !size) return null;
+    return toPage(clientX, clientY, img.getBoundingClientRect(), size);
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (!mine || e.button > 2) return;
+    const at = pageAt(e.clientX, e.clientY);
+    if (!at) return;
+    /* No text selection, no image drag, no middle-button autoscroll in this window. */
+    e.preventDefault();
+    stage.current?.focus({ preventScroll: true });
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    pressed.current = { id: e.pointerId, x: e.clientX, y: e.clientY, button: e.button, mods: modifiersOf(e), at };
+  };
+
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const down = pressed.current;
+    pressed.current = null;
+    if (!down || down.id !== e.pointerId || !mine) return;
+    const to = pageAt(e.clientX, e.clientY);
+    if (!to) return;
+    if (down.button === 0 && isDrag(down, { x: e.clientX, y: e.clientY })) {
+      send({ kind: 'drag', from: down.at, to });
+      return;
+    }
+    io.text.flush();
+    io.wheel.flush();
+    io.clicks.click(down.at, { x: down.x, y: down.y }, buttonName(down.button), down.mods);
+  };
+
+  /* The wheel goes to the page, scaled so the page moves as far as the pointer did. Not passive: nothing behind it scrolls. */
+  useEffect(() => {
+    const el = stage.current;
+    if (!el || !mine) return undefined;
+    const onWheel = (e: WheelEvent): void => {
+      const img = picture.current;
+      if (!img || !size) return;
+      e.preventDefault();
+      const rect = img.getBoundingClientRect();
+      const scale = rect.width > 0 ? size.w / rect.width : 1;
+      io.clicks.flush();
+      io.text.flush();
+      io.wheel.add(wheelPixels(e.deltaX, e.deltaMode, size.h) * scale, wheelPixels(e.deltaY, e.deltaMode, size.h) * scale);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [mine, size, io]);
+
+  const mac = useMemo(() => isMacPlatform(), []);
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (!mine) return;
+    const out = mapKey(e, mac);
+    if (!out) return;
+    /* The app's own shortcuts wait while the page has the keyboard. */
+    e.stopPropagation();
+    if (out.kind === 'leave') {
+      e.preventDefault();
+      flush();
+      stage.current?.blur();
+      return;
+    }
+    /* Let the browser raise its paste event; it carries the clipboard. */
+    if (out.kind === 'paste') return;
+    e.preventDefault();
+    if (out.kind === 'text') {
+      io.clicks.flush();
+      io.wheel.flush();
+      io.text.add(out.text);
+    } else send(out.event);
+  };
+
+  const onPaste = (e: React.ClipboardEvent<HTMLDivElement>): void => {
+    if (!mine) return;
+    e.preventDefault();
+    const text = e.clipboardData.getData('text/plain');
+    if (text) send({ kind: 'paste', text: text.slice(0, MAX_TEXT) });
+  };
+
+  /* ---------------------------- the bar's actions ---------------------------- */
+
+  const take = async (action: 'takeover' | 'handback'): Promise<void> => {
+    setBusy(true);
+    flush();
+    await actions.ask('browser.control', { botId, action });
+    setBusy(false);
+  };
+
+  const decline = async (request: BrowserHelpRequest): Promise<void> => {
+    setBusy(true);
+    const r = await actions.ask('browser.declineHelp', { botId });
+    setBusy(false);
+    if (r?.ok) browserHelp.end(botId, request.runId);
+  };
+
+  const go = (event: LiveBrowserInput): void => {
+    send(event);
+    seq.current += 1;
+    loadingStarter.current(seq.current);
+  };
+
+  const asking = help !== null && !mine;
+  const takeOverPrimary = !mine && !asking;
+
   return (
     <>
-      <PaneBar>
-        <PaneTitle name="Browser" />
+      <PaneBar label={`${name}’s browser`}>
+        <PaneTitle
+          glyph={<BotSigil id={botId} name={name} size={18} />}
+          name={`${name}’s browser`}
+          meta={page.title || splitAddress(page.url).host || (running === false ? 'Not open' : 'Connecting…')}
+        />
+        {running ? (
+          <span className={`btab__who${mine ? ' is-yours' : ''}`}>{mine ? 'You’re driving' : `${name} is driving`}</span>
+        ) : null}
       </PaneBar>
-      <PaneBody>
-        <PaneEmpty title="Browser" />
+
+      <div className="btab__chrome" role="toolbar" aria-label="Page">
+        <NavButton label="Back" enabled={mine} onPress={() => go({ kind: 'history', action: 'back' })}>
+          <ArrowLeft size={15} />
+        </NavButton>
+        <NavButton label="Forward" enabled={mine} onPress={() => go({ kind: 'history', action: 'forward' })}>
+          <ArrowRight size={15} />
+        </NavButton>
+        <NavButton label="Reload" enabled={mine} onPress={() => go({ kind: 'history', action: 'reload' })}>
+          <Refresh size={14} />
+        </NavButton>
+        <Address url={page.url} editable={mine} onGo={(url) => go({ kind: 'navigate', url })} />
+        {running ? (
+          <button
+            type="button"
+            className={`btn btn--sm btab__take${takeOverPrimary ? ' btn--primary' : ''}`}
+            disabled={busy}
+            onClick={() => void take(mine ? 'handback' : 'takeover')}
+          >
+            {mine ? null : <Hand size={14} />}
+            {mine ? 'Hand Back' : 'Take Over'}
+          </button>
+        ) : null}
+      </div>
+
+      <PaneBody flush label={`${name}’s page`}>
+        <div className={`btab__body btab__body--${layout}`} ref={body}>
+          {asking ? (
+            <HelpPanel
+              request={help}
+              name={name}
+              botId={botId}
+              now={now}
+              busy={busy}
+              onTakeOver={() => void take('takeover')}
+              onDecline={() => void decline(help)}
+            />
+          ) : null}
+          {mine ? (
+            <div className="btab__yours" role="status">
+              <Hand size={15} />
+              <p>
+                <strong>You have the browser.</strong> {name} waits until you hand it back.
+                {help ? <span className="btab__yours-why"> It asked: {help.reason}</span> : null}
+              </p>
+              <span className="btab__yours-esc">Esc lets go of the keyboard</span>
+            </div>
+          ) : null}
+
+          <div className="btab__main">
+            <div
+              className={`btab__stage${mine ? ' is-yours' : ''}`}
+              ref={stage}
+              tabIndex={mine ? 0 : undefined}
+              onKeyDown={onKeyDown}
+              onPaste={onPaste}
+              aria-label={mine ? `${name}’s page. You have it: click, type and scroll as on any page.` : `${name}’s page, live`}
+            >
+              <div className="btab__fit">
+                {src && size ? (
+                  <div
+                    className="btab__frame"
+                    style={{ ['--ratio' as string]: size.w / size.h }}
+                    onPointerDown={onPointerDown}
+                    onPointerUp={onPointerUp}
+                    onPointerCancel={() => (pressed.current = null)}
+                    onContextMenu={(e) => mine && e.preventDefault()}
+                  >
+                    <img ref={picture} className="btab__img" src={src} alt={page.title || `The page ${name} is on`} draggable={false} />
+                    <div className="btab__fx" aria-hidden="true">
+                      {loading ? <span key={loading.id} className={`btab__load${loading.done ? ' is-done' : ''}`} /> : null}
+                      {marks.map((m) => {
+                        const box = m.action.box;
+                        if (!box) return null;
+                        const at = boxCentre(box);
+                        return (
+                          <Fragment key={m.id}>
+                            <span className="btab__outline" style={boxPercent(box, size)} />
+                            <span className="btab__ripple" style={{ left: `${(at.x / size.w) * 100}%`, top: `${(at.y / size.h) * 100}%` }} />
+                          </Fragment>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="btab__wait">
+                    {running === false ? (
+                      `${name}’s browser is not open right now. It shows here while ${name} browses.`
+                    ) : (
+                      <>
+                        <Spinner size={14} /> Waiting for the first picture…
+                      </>
+                    )}
+                  </p>
+                )}
+              </div>
+            </div>
+            <StepStrip steps={steps} name={name} now={now} />
+          </div>
+        </div>
       </PaneBody>
     </>
+  );
+}
+
+/**
+ * Back, forward, reload. Only the person drives them, so while the bot has
+ * the page they are dimmed -- and still focusable, with a tip saying why,
+ * because a control that silently does nothing is a question nobody answers.
+ */
+function NavButton({ label, enabled, onPress, children }: { label: string; enabled: boolean; onPress: () => void; children: React.ReactNode }): JSX.Element {
+  return (
+    <Tooltip tip={enabled ? label : `${label}, once you take over`}>
+      <button
+        type="button"
+        className="canvas__icon btab__nav"
+        aria-label={label}
+        aria-disabled={!enabled}
+        onClick={() => enabled && onPress()}
+      >
+        {children}
+      </button>
+    </Tooltip>
+  );
+}
+
+/**
+ * The address. Read-only while the bot drives; the person's to type in once
+ * they have the page, Enter to go. At rest it shows the host in full ink and
+ * the rest of the address quietly, the way to read an address at a glance.
+ */
+function Address({ url, editable, onGo }: { url: string; editable: boolean; onGo: (url: string) => void }): JSX.Element {
+  const [focus, setFocus] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [bad, setBad] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const { host, rest } = splitAddress(url);
+
+  return (
+    <div className={`btab__addr${focus ? ' is-focus' : ''}${editable ? ' is-yours' : ''}${bad ? ' is-bad' : ''}`}>
+      <input
+        ref={input}
+        className="btab__addr-input"
+        value={focus && editable ? draft : url}
+        readOnly={!editable}
+        spellCheck={false}
+        autoComplete="off"
+        autoCapitalize="off"
+        aria-label={editable ? 'Address. Type one and press Enter.' : 'Address'}
+        aria-invalid={bad || undefined}
+        title={bad ? 'That is not a web address. Try something like example.com.' : undefined}
+        onFocus={(e) => {
+          setFocus(true);
+          setDraft(url);
+          const el = e.currentTarget;
+          requestAnimationFrame(() => el.select());
+        }}
+        onBlur={() => {
+          setFocus(false);
+          setBad(false);
+        }}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setBad(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            setDraft(url);
+            input.current?.blur();
+            return;
+          }
+          if (e.key !== 'Enter' || !editable) return;
+          e.preventDefault();
+          const href = addressFrom(draft);
+          if (!href) {
+            setBad(true);
+            return;
+          }
+          onGo(href);
+          input.current?.blur();
+        }}
+      />
+      {focus ? null : (
+        <span className="btab__addr-show" aria-hidden="true">
+          {url ? (
+            <>
+              <span className="btab__host">{host}</span>
+              <span className="btab__path">{rest}</span>
+            </>
+          ) : (
+            <span className="btab__path">No page yet</span>
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** A bot asking for the person, at the top of its page: calm, and impossible to miss. */
+function HelpPanel({
+  request,
+  name,
+  botId,
+  now,
+  busy,
+  onTakeOver,
+  onDecline,
+}: {
+  request: BrowserHelpRequest;
+  name: string;
+  botId: Id;
+  now: number;
+  busy: boolean;
+  onTakeOver: () => void;
+  onDecline: () => void;
+}): JSX.Element {
+  return (
+    <section className="bhelp" aria-label={`${name} needs you`} role="region">
+      <BotSigil id={botId} name={name} size={28} />
+      <div className="bhelp__text">
+        <p className="bhelp__title">{name} needs you</p>
+        <p className="bhelp__reason">{request.reason}</p>
+        <p className="bhelp__wait" title={`${name} carries on without you after that.`}>
+          <Clock size={12} /> Waiting · {timeLeft(request.expiresAt, Math.max(now, Date.now()))}
+        </p>
+      </div>
+      <div className="bhelp__actions">
+        <button type="button" className="btn btn--sm btn--quiet" disabled={busy} onClick={onDecline}>
+          Not Now
+        </button>
+        <button type="button" className="btn btn--sm btn--primary" disabled={busy} onClick={onTakeOver}>
+          <Hand size={14} />
+          Take Over
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** What the bot did, newest on top, said the way a person would. */
+function StepStrip({ steps, name, now }: { steps: Mark[]; name: string; now: number }): JSX.Element {
+  const newest = steps[0]?.action.label ?? '';
+  return (
+    <section className="btab__steps" aria-label="Steps">
+      <h3 className="btab__steps-title">Steps</h3>
+      {steps.length === 0 ? (
+        <p className="btab__steps-empty">Steps show here as {name} works.</p>
+      ) : (
+        <ol className="btab__step-list">
+          {steps.map((s, i) => (
+            <li key={s.id} className={`btab__step${i === 0 ? ' is-new' : ''}`}>
+              <span className="btab__step-glyph" aria-hidden="true">
+                <StepGlyphIcon glyph={glyphFor(s.action.tool)} />
+              </span>
+              <span className="btab__step-label" title={s.action.label}>
+                {s.action.label}
+              </span>
+              <time className="btab__step-time" dateTime={s.action.at}>
+                {shortAgo(s.action.at, now)}
+              </time>
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="sr-only" aria-live="polite">
+        {newest}
+      </p>
+    </section>
   );
 }
