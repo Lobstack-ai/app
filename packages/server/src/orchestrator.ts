@@ -142,6 +142,17 @@ interface LiveSession {
   lastActiveAt: number;
   /** Memory items already in this session's system prompt. See memory.ts. */
   memoryInPrompt: Set<string>;
+  /**
+   * The tool list the session was opened with, as `toolsKey` writes it: null
+   * for every tool. A session's tools are fixed when it opens, so a run that
+   * needs a different list cannot reuse it (see ensureSession).
+   */
+  tools: string | null;
+}
+
+/** One spelling for "these tools", so two lists in another order are the same list. */
+export function toolsKey(toolAllowlist?: string[]): string | null {
+  return toolAllowlist?.length ? [...new Set(toolAllowlist)].sort().join('\n') : null;
 }
 
 /**
@@ -1282,9 +1293,24 @@ export class Orchestrator {
     const existing = this.sessions.get(key);
     if (existing) {
       const live = await existing;
-      live.currentRunId = active.runId;
-      live.lastActiveAt = Date.now();
-      return live;
+      /*
+       * A session keeps the tools it opened with. One opened for a narrower
+       * job -- a delegated job's planning run (look things up, propose a
+       * plan), a routine limited to the tools it was learned from -- must not
+       * serve the next run in the thread, or a person who asks the bot to add
+       * rows to a table gets "I don't have add_rows in this session". Let it
+       * go and resume the same engine session with the right list; the
+       * conversation carries over, only the tools change. Not while another
+       * run is still on it: that run keeps its session, and this one shares
+       * it, as before.
+       */
+      const busy = live.currentRunId !== null && live.currentRunId !== active.runId;
+      if (live.tools === toolsKey(toolAllowlist) || busy) {
+        live.currentRunId = active.runId;
+        live.lastActiveAt = Date.now();
+        return live;
+      }
+      await this.closeSessionByKey(key);
     }
 
     // Register the in-flight promise before the first await, so a concurrent
@@ -1828,6 +1854,7 @@ export class Orchestrator {
       currentRunId: active.runId,
       lastActiveAt: Date.now(),
       memoryInPrompt: sysMemory.inPrompt,
+      tools: toolsKey(toolAllowlist),
     };
     this.liveSessions.set(key, live);
     try {

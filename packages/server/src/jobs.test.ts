@@ -116,6 +116,24 @@ describe('delegation: plan, approve, work, review', () => {
     await t.close();
   });
 
+  it('gives the bot every tool again when the person talks in the thread after planning stopped', async () => {
+    // Brandon, 2026-10-02: a job whose planning run failed left its narrow
+    // planning session in the thread, and "add these to Leads" there got "I
+    // don't have access to the add_rows tool in this session".
+    const t = await setup();
+    t.store.tables.create({ name: 'Leads', columns: [{ name: 'Company', type: 'text' }] });
+    const job = await t.call<Job>('job.create', { threadId: t.origin.id, botId: t.ada.id, brief: `Find leads. ${PLAN}` });
+    await t.reach(job.id, 'awaiting_plan');
+    await t.settle();
+    await t.call('job.cancel', { jobId: job.id });
+
+    const asked = await t.orchestrator.startRun({ threadId: job.threadId, botId: t.ada.id, prompt: 'Please use:list_tables {} and add them.' });
+    await t.orchestrator.waitFor(asked.runId);
+    const calls = t.store.toolCalls.listByRun(asked.runId);
+    expect(calls.map((c) => c.tool)).toContain('list_tables');
+    await t.close();
+  });
+
   it('takes the reply as the plan, and as the result, when the bot forgets the tools', async () => {
     const t = await setup();
     const job = await t.call<Job>('job.create', { threadId: t.origin.id, botId: t.ada.id, brief: 'Tidy the README' });
