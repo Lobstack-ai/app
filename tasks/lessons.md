@@ -421,3 +421,13 @@ anybody would watch it on, and three separate checks said it was fine.
     what the OS does with them, and the PR and the spec say so in as many
     words.
 
+45. **A cached session keeps the tools it opened with.** Brandon's Prospecting
+    bot answered "I don't have access to the add_rows tool in this session"
+    and handed him five rows to type in. Its delegated job had failed while
+    planning, and planning runs with a narrow list; the live session stayed in
+    the thread with that list and served the next run. Every reuse of
+    something expensive (a session, a connection, a cache) must check that
+    what it was built with still matches what the caller needs, and a bot
+    that lacks a tool must say why and how to get it, never pass the job back
+    to the person. (Fixed in 555d35f; the tooling audit is
+    tasks/2026-10-02-bot-tooling.md.)
