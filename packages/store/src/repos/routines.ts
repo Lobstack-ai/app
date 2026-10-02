@@ -14,10 +14,10 @@ export function makeRoutineRepo(db: Database): RoutineRepo {
   const insert = db.prepare(
     `INSERT INTO routine (id, bot_id, name, instruction_md, tool_allowlist, source_thread_id,
                           schedule_cron, enabled, last_run_at, next_run_at, created_at,
-                          timezone, post_channel_id)
+                          timezone, post_channel_id, catch_up, steps_json)
      VALUES (@id, @bot_id, @name, @instruction_md, @tool_allowlist, @source_thread_id,
              @schedule_cron, @enabled, @last_run_at, @next_run_at, @created_at,
-             @timezone, @post_channel_id)`,
+             @timezone, @post_channel_id, @catch_up, @steps_json)`,
   );
   const updateAll = db.prepare(
     // Every column the patch type admits is written, `bot_id` included --
@@ -26,7 +26,8 @@ export function makeRoutineRepo(db: Database): RoutineRepo {
         SET bot_id = @bot_id, name = @name, instruction_md = @instruction_md,
             tool_allowlist = @tool_allowlist, source_thread_id = @source_thread_id,
             schedule_cron = @schedule_cron, enabled = @enabled, last_run_at = @last_run_at,
-            next_run_at = @next_run_at, timezone = @timezone, post_channel_id = @post_channel_id
+            next_run_at = @next_run_at, timezone = @timezone, post_channel_id = @post_channel_id,
+            catch_up = @catch_up, steps_json = @steps_json
       WHERE id = @id RETURNING *`,
   );
   const removeStmt = db.prepare('DELETE FROM routine WHERE id = ?');
@@ -64,6 +65,8 @@ export function makeRoutineRepo(db: Database): RoutineRepo {
         createdAt: nowIso(),
         timezone: input.timezone ?? null,
         postChannelId: input.postChannelId ?? null,
+        catchUp: input.catchUp ?? 'ask',
+        steps: input.steps && input.steps.length > 0 ? input.steps : null,
       };
       insert.run(fromRoutine(routine));
       return routine;

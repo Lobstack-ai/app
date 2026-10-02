@@ -1463,6 +1463,45 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 38,
+    name: 'workflows',
+    /*
+     * Automations in the canvas (core/src/canvas.ts).
+     *
+     * - `routine.catch_up`: what to do about times missed while the computer
+     *   slept. 'ask' is how every routine behaved before, so it is the default.
+     * - `routine.steps_json`: a workflow's steps. NULL is a one-step routine,
+     *   which is every routine before this.
+     * - `workflow_run`: one run of a workflow, with the steps as they were when
+     *   it started (later edits do not rewrite history) and each step's state.
+     * - `run.workflow_run_id`: the workflow run a step's run belongs to. SET
+     *   NULL like `routine_id`: a run happened whether or not its record does.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE routine ADD COLUMN catch_up TEXT NOT NULL DEFAULT 'ask';
+        ALTER TABLE routine ADD COLUMN steps_json TEXT;
+        CREATE TABLE workflow_run (
+          id          TEXT PRIMARY KEY,
+          routine_id  TEXT NOT NULL REFERENCES routine(id) ON DELETE CASCADE,
+          thread_id   TEXT NOT NULL REFERENCES thread(id) ON DELETE CASCADE,
+          status      TEXT NOT NULL DEFAULT 'running',
+          dry_run     INTEGER NOT NULL DEFAULT 0,
+          steps_json  TEXT NOT NULL DEFAULT '[]',
+          state_json  TEXT NOT NULL DEFAULT '[]',
+          started_at  TEXT NOT NULL,
+          ended_at    TEXT
+        );
+        CREATE INDEX workflow_run_routine_idx ON workflow_run(routine_id, started_at DESC);
+        CREATE INDEX workflow_run_status_idx ON workflow_run(status);
+        CREATE INDEX workflow_run_thread_idx ON workflow_run(thread_id);
+        ALTER TABLE run ADD COLUMN workflow_run_id TEXT REFERENCES workflow_run(id) ON DELETE SET NULL;
+        CREATE INDEX run_workflow_idx ON run(workflow_run_id);
+        CREATE INDEX run_routine_started_idx ON run(routine_id, started_at DESC);
+      `);
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */
