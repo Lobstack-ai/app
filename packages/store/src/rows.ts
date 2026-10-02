@@ -322,6 +322,8 @@ export interface RunRow {
   client: string | null;
   /** Migration 31. */
   effort?: string | null;
+  /** Migration 39. */
+  dry_run?: number;
 }
 
 export interface StepRow {
@@ -362,6 +364,8 @@ export interface ToolCallRow {
   ok: number | null;
   injection_json: string | null;
   created_at: string;
+  /** Migration 39. */
+  simulated?: number;
 }
 
 export interface ApprovalRow {
@@ -734,6 +738,7 @@ export function toRun(r: RunRow): Run {
     startedBy: nullableStr(r.started_by),
     client: nullableStr(r.client),
     effort: isEffort(r.effort) ? r.effort : null,
+    dryRun: intToBool(r.dry_run ?? 0),
   };
 }
 
@@ -757,6 +762,7 @@ export function fromRun(r: Run): RunRow {
     started_by: r.startedBy ?? null,
     client: r.client ?? null,
     effort: r.effort ?? null,
+    dry_run: boolToInt(r.dryRun ?? false),
   };
 }
 
@@ -842,6 +848,7 @@ export function toToolCall(r: ToolCallRow): ToolCall {
     ok: nullableBool(r.ok),
     injection: parseInjection(r.injection_json),
     createdAt: str(r.created_at),
+    simulated: intToBool(r.simulated ?? 0),
   };
 }
 
@@ -858,6 +865,7 @@ export function fromToolCall(t: ToolCall): ToolCallRow {
     ok: nullableBoolToInt(t.ok),
     injection_json: t.injection ? JSON.stringify(t.injection) : null,
     created_at: t.createdAt,
+    simulated: boolToInt(t.simulated ?? false),
   };
 }
 

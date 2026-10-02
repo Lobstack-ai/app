@@ -25,10 +25,10 @@ export function makeRunRepo(db: Database): RunRepo {
   const insert = db.prepare(
     `INSERT INTO run (id, message_id, thread_id, bot_id, status, prompt, error,
                       tokens_in, tokens_out, tokens_cached, cost_usd, started_at, ended_at,
-                      routine_id, initiator, started_by, client, effort)
+                      routine_id, initiator, started_by, client, effort, dry_run)
      VALUES (@id, @message_id, @thread_id, @bot_id, @status, @prompt, @error,
              @tokens_in, @tokens_out, @tokens_cached, @cost_usd, @started_at, @ended_at,
-             @routine_id, @initiator, @started_by, @client, @effort)`,
+             @routine_id, @initiator, @started_by, @client, @effort, @dry_run)`,
   );
   const setStatusStmt = db.prepare(
     'UPDATE run SET status = ?, error = ? WHERE id = ? RETURNING *',
@@ -138,6 +138,7 @@ export function makeRunRepo(db: Database): RunRepo {
         startedBy: input.startedBy ?? null,
         client: input.client ?? null,
         effort: input.effort ?? null,
+        dryRun: input.dryRun ?? false,
       };
       insert.run(fromRun(run));
       return run;

@@ -626,7 +626,11 @@ export interface Run {
   client?: string | null;
   /** The thinking dial for this run (effort.ts). Null for runs from before it existed. */
   effort?: Effort | null;
-  /** Reads were real; every acting call was simulated (canvas.ts). Migration 38. */
+  /**
+   * Reads were real; every acting call was simulated (canvas.ts). Migration 39.
+   * Its cost is real -- the model ran -- so it counts toward Spend, budgets and
+   * the ledger like any other run.
+   */
   dryRun?: boolean;
   /** The workflow run this step run belongs to. Migration 38. */
   workflowRunId?: Id | null;
@@ -726,7 +730,10 @@ export interface ToolCall {
    */
   injection: Array<{ rule: string; excerpt: string }> | null;
   createdAt: IsoDate;
-  /** A dry run's acting call: not made, its result says what it would have done. Migration 38. */
+  /**
+   * A dry run's acting call: not made, its result says what it would have done
+   * (server/src/dryRun.ts). Migration 39.
+   */
   simulated?: boolean;
 }
 
