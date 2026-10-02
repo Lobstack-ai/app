@@ -7,23 +7,35 @@ const T = {
 const only = process.argv[2];
 const boxes = {};
 const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
-async function page(q = '') {
-  const p = await b.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: 'dark' });
+async function page(q = '', where = '') {
+  const p = await b.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: 'light' });
   p.on('pageerror', (e) => console.log('pageerror', String(e).slice(0, 120)));
   await p.goto(`http://localhost:5179/?fixtures=1${q}`, { waitUntil: 'networkidle' }); await p.waitForTimeout(1000);
+  await p.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  if (q === '&home') return p;
   await p.getByRole('button', { name: /Ledger/ }).first().click(); await p.waitForTimeout(700);
+  if (where === 'payout') {
+    await p.getByRole('button', { name: 'Conversations' }).first().click(); await p.waitForTimeout(600);
+    await p.getByText('Tuesday payout reconciliation').first().click(); await p.waitForTimeout(900);
+  }
+  if (where === 'auto') { await p.getByRole('button', { name: /^Automations/ }).first().click(); await p.waitForTimeout(900); }
   return p;
 }
 const cv = (p, fn, arg) => p.evaluate(([f, a]) => new Function('c', 'a', f)(window.__canvas, a), [fn, arg]);
 async function shot(p, name) {
   await p.waitForTimeout(450);
-  await p.screenshot({ path: `/home/claude/update/shots/${name}.png` });
+  await p.screenshot({ path: `/home/claude/update2/shots/${name}.png` });
   const box = await p.locator('aside.canvas, .canvas').first().boundingBox().catch(() => null);
   boxes[name] = box;
   console.log(name, box && Math.round(box.x));
 }
 const want = (n) => !only || only.split(',').includes(n);
 
+if (want('home')) {
+  const p = await page('&home');
+  await p.waitForTimeout(800); await shot(p, 'home');
+  await p.close();
+}
 if (want('design')) {
   const p = await page();
   await cv(p, 'c.open(a, true)', T.story); await p.waitForTimeout(1500);
@@ -50,7 +62,7 @@ if (want('design')) {
 if (want('browser')) {
   const p = await page();
   await cv(p, "c.openBrowser('bot_ledger')"); 
-  for (let i = 0; i < 28; i++) { await p.waitForTimeout(250); await p.screenshot({ path: `/home/claude/update/shots/br-${String(i).padStart(2, '0')}.png` }); }
+  for (let i = 0; i < 28; i++) { await p.waitForTimeout(250); await p.screenshot({ path: `/home/claude/update2/shots/br-${String(i).padStart(2, '0')}.png` }); }
   boxes.br = await p.locator('.canvas').first().boundingBox();
   await p.close();
 }
@@ -69,7 +81,7 @@ if (want('replay')) {
   await p.close();
 }
 if (want('auto')) {
-  const p = await page();
+  const p = await page('', 'auto');
   await cv(p, "c.openRoutine('rtn_leads')"); await p.waitForTimeout(1200); await shot(p, 'recipe');
   await p.locator('.canvas').getByRole('button', { name: 'Edit', exact: true }).click(); await p.waitForTimeout(800); await shot(p, 'edit');
   const chip = p.locator('.canvas').getByRole('button', { name: /Approval|Asks/ }).first();
@@ -78,7 +90,7 @@ if (want('auto')) {
   await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
   await p.locator('.canvas').getByRole('button', { name: 'Cancel' }).click().catch(() => {});
   await cv(p, "c.close(); c.openWorkflowRun('wf_live')");
-  for (let i = 0; i < 16; i++) { await p.waitForTimeout(400); await p.screenshot({ path: `/home/claude/update/shots/wf-${String(i).padStart(2, '0')}.png` }); }
+  for (let i = 0; i < 16; i++) { await p.waitForTimeout(400); await p.screenshot({ path: `/home/claude/update2/shots/wf-${String(i).padStart(2, '0')}.png` }); }
   await cv(p, "c.close(); c.openWorkflowRun('wf_dry')"); await p.waitForTimeout(1200); await shot(p, 'dry');
   await p.close();
 }
@@ -94,5 +106,5 @@ if (want('term')) {
   await shot(p, 'term-shell');
   await p.close();
 }
-writeFileSync(`/home/claude/update/boxes-${only ?? 'all'}.json`, JSON.stringify(boxes, null, 1));
+writeFileSync(`/home/claude/update2/boxes-${only ?? 'all'}.json`, JSON.stringify(boxes, null, 1));
 await b.close();

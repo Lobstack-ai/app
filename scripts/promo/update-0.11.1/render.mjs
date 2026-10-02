@@ -15,7 +15,7 @@ import { resolve } from 'node:path';
 
 const [mode, arg, fpsArg] = process.argv.slice(2);
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
-const page = await browser.newPage({ viewport: { width: 1080, height: 1350 }, deviceScaleFactor: 1 });
+const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
 await page.goto(pathToFileURL(resolve('film.html')).href);
 await page.waitForFunction(() => window.__ready === true);
 await page.evaluate(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))));
