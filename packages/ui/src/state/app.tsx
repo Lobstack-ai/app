@@ -1313,6 +1313,19 @@ export class Actions {
     }
   }
 
+  /**
+   * A design's size, palette and options (canvas D2-D4); null for a file
+   * that is not a design. Quiet on failure: the canvas then shows the file as
+   * the web page it also is, which is never wrong, only less.
+   */
+  async designInfo(artifactId: Id): Promise<MethodResults['artifact.design']> {
+    try {
+      return await this.transport.request('artifact.design', { artifactId });
+    } catch {
+      return null;
+    }
+  }
+
   /** Hear one daemon event while a view is on screen. Returns the way to stop. */
   listen<E extends EventName>(event: E, handler: (data: EventPayloads[E]) => void): () => void {
     return this.transport.on(event, handler);

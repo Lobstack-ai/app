@@ -355,6 +355,113 @@ export const Page = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/* ---- The canvas: a glyph per kind of tab, and the stage's tools. ---- */
+
+/** A picture: a frame, a sun, a hill. */
+export const ImageGlyph = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="2.25" y="2.75" width="11.5" height="10.5" rx="1.75" />
+    <circle cx="5.9" cy="6.3" r="1.1" />
+    <path d="m2.6 11.6 3.3-3.1 2.2 2 2.4-2.6 3 3.2" />
+  </Svg>
+);
+
+/** Code: two angle brackets. */
+export const CodeGlyph = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M5.6 4.4 2.2 8l3.4 3.6M10.4 4.4 13.8 8l-3.4 3.6" />
+  </Svg>
+);
+
+/** A deck: a slide on a stand. */
+export const SlidesGlyph = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="2" y="2.75" width="12" height="8" rx="1.5" />
+    <path d="M8 10.75v2.5M5.5 13.25h5" />
+  </Svg>
+);
+
+/** A web page: a window with its address bar. */
+export const WebGlyph = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="2" y="2.75" width="12" height="10.5" rx="1.75" />
+    <path d="M2 5.9h12" />
+    <path d="M4.1 4.35h.01M5.7 4.35h.01" />
+  </Svg>
+);
+
+/** An app: a window with a control in it. */
+export const AppGlyph = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="2" y="2.75" width="12" height="10.5" rx="1.75" />
+    <path d="M2 5.9h12M5 9.6h6" />
+    <circle cx="8.6" cy="9.6" r="1" />
+  </Svg>
+);
+
+/** A design: an artboard with its corner marks. */
+export const Artboard = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="4.25" y="4.25" width="7.5" height="7.5" rx="0.75" />
+    <path d="M4.25 1.75v1.5M11.75 1.75v1.5M4.25 12.75v1.5M11.75 12.75v1.5M1.75 4.25h1.5M1.75 11.75h1.5M12.75 4.25h1.5M12.75 11.75h1.5" />
+  </Svg>
+);
+
+/** A run played back: a strip of film. */
+export const Film = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="2.25" y="2.75" width="11.5" height="10.5" rx="1.5" />
+    <path d="M5 2.75v10.5M11 2.75v10.5M2.25 6h2.75M2.25 10h2.75M11 6h2.75M11 10h2.75" />
+  </Svg>
+);
+
+/** A workflow: steps, one after another. */
+export const Steps = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <circle cx="4" cy="4" r="1.5" />
+    <circle cx="4" cy="12" r="1.5" />
+    <path d="M4 5.5v5M7.5 4h6M7.5 8h4M7.5 12h6" />
+  </Svg>
+);
+
+/** Point at one element: a crosshair. */
+export const Crosshair = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <circle cx="8" cy="8" r="4.75" />
+    <path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3" />
+  </Svg>
+);
+
+/** A palette: the painter's board, three dabs on it. */
+export const Swatches = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M8 2.2a5.8 5.8 0 1 0 0 11.6c.8 0 1.3-.5 1.3-1.2 0-.4-.2-.7-.4-1-.2-.3-.4-.6-.4-1 0-.7.6-1.2 1.3-1.2h1.6a2.8 2.8 0 0 0 2.8-2.8C14.2 4.3 11.4 2.2 8 2.2Z" />
+    <circle cx="5.1" cy="7.4" r=".55" />
+    <circle cx="6.9" cy="4.9" r=".55" />
+    <circle cx="10" cy="5.2" r=".55" />
+  </Svg>
+);
+
+/** Back to an earlier version: an arrow turning back on itself. */
+export const Restore = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M3.2 6.4A5 5 0 1 1 3 9.4" />
+    <path d="M2.6 3.2v3.4H6" />
+  </Svg>
+);
+
+export const Minus = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M3.5 8h9" />
+  </Svg>
+);
+
+export const ChevronLeft = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M10 3.5 5.5 8l4.5 4.5" />
+  </Svg>
+);
+
 /**
  * A paperclip, for attaching a file.
  *

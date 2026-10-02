@@ -87,6 +87,36 @@ describe('serving attachment content', () => {
     expect(csp).toMatch(/frame-ancestors [^;]*'self'/);
   });
 
+  /*
+   * Point and ask: the canvas's picker is added to the page, and with the
+   * page's scripts off the picker's nonce is the only script that may run.
+   * The sandbox and the no-network rules are the same policy, word for word.
+   */
+  it('adds the picker under a nonce, and keeps the page’s own scripts off unless asked', async () => {
+    const base = await serve(() => Buffer.from('<!doctype html><script>parent.document</script><p>x</p>'));
+    const off = await fetch(`${base}/attachments/${HASH}/page?point=1&scripts=0`);
+    const csp = off.headers.get('content-security-policy') ?? '';
+    const nonce = /script-src 'nonce-([^']+)'/.exec(csp)?.[1];
+    expect(nonce).toBeTruthy();
+    expect(csp).not.toMatch(/script-src[^;]*unsafe-inline/);
+    expect(csp.startsWith('sandbox allow-scripts;')).toBe(true);
+    expect(csp).not.toMatch(/allow-same-origin/);
+    expect(csp).toContain("connect-src 'none'");
+    const body = await off.text();
+    expect(body.startsWith(`<!doctype html><script nonce="${nonce}">`)).toBe(true);
+    expect(body).toContain('lob-picker');
+    expect(Number(off.headers.get('content-length'))).toBe(Buffer.byteLength(body));
+    // A second load gets a different nonce: a page cannot learn one and reuse it.
+    const again = (await fetch(`${base}/attachments/${HASH}/page?point=1&scripts=0`)).headers.get('content-security-policy');
+    expect(again).not.toBe(csp);
+
+    const on = await fetch(`${base}/attachments/${HASH}/page?point=1`);
+    expect(on.headers.get('content-security-policy')).toBe(SANDBOXED_PAGE_CSP);
+    expect(await on.text()).toContain('lob-picker');
+    // Without point, the page is served as it always was.
+    expect(await (await fetch(`${base}/attachments/${HASH}/page`)).text()).not.toContain('lob-picker');
+  });
+
   it('404s the page route for a hash it does not have, and refuses writes', async () => {
     const base = await serve(() => null);
     expect((await fetch(`${base}/attachments/${HASH}/page`)).status).toBe(404);

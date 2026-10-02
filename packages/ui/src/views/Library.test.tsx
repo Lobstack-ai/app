@@ -32,7 +32,9 @@ describe('the library', () => {
   it('keeps other files apart from documents', async () => {
     const { transport } = await setup();
     const files = await transport.request('artifact.list', { kind: 'files' });
-    expect(files.map((e) => e.artifact.name)).toEqual(['unmatched-transfers.csv']);
+    // The board pack's two designs are web pages: files, not documents. The
+    // launch card's three options are one series, so it is listed once.
+    expect(files.map((e) => e.artifact.name)).toEqual(['launch-card.html', 'q3-in-numbers.html', 'unmatched-transfers.csv']);
   });
 
   it('opens a document with a menu of its earlier versions', async () => {

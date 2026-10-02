@@ -1,0 +1,238 @@
+/*
+ * The canvas shell and its tab strip (CanvasShell.tsx, TabStrip.tsx).
+ * The pane itself (.canvas, .canvas--sheet, the grip, the scrim) is in
+ * ../canvas.css; this is what sits inside it. Tokens only.
+ */
+
+.cshell__body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* A tab coming forward settles in rather than snapping. */
+.cshell__body > * {
+  animation: cshell-in var(--dur-fast) var(--ease);
+}
+
+@keyframes cshell-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- the strip --------------------------------------------------------- */
+
+.ctabs {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  flex: none;
+  height: 44px;
+  padding: 0 var(--s-2) 0 var(--s-2);
+  border-bottom: 1px solid var(--border-quiet);
+  background: var(--surface-quiet);
+}
+
+.ctabs__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.ctabs__row::-webkit-scrollbar {
+  display: none;
+}
+
+/* "More this way": the ends fade only where there is more to scroll to. */
+.ctabs__row.fade-left {
+  mask-image: linear-gradient(to right, transparent 0, var(--text) var(--s-8));
+}
+
+.ctabs__row.fade-right {
+  mask-image: linear-gradient(to left, transparent 0, var(--text) var(--s-8));
+}
+
+.ctabs__row.fade-left.fade-right {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    var(--text) var(--s-8),
+    var(--text) calc(100% - var(--s-8)),
+    transparent 100%
+  );
+}
+
+/*
+ * Tabs give up width before the row scrolls -- down to enough for a glyph and
+ * a word -- except the one in front, which keeps its name whole.
+ */
+.ctabs__tab {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 104px;
+  max-width: 216px;
+}
+
+.ctabs__tab.is-on {
+  flex-shrink: 0;
+}
+
+/* The close cross always has its room, so showing it never moves a tab. */
+.ctabs__btn {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 26px 0 10px;
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.ctabs__tab:hover .ctabs__btn {
+  background: var(--surface-wash);
+  color: var(--text);
+}
+
+.ctabs__tab.is-on .ctabs__btn {
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+.ctabs__btn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--edge-focus);
+}
+
+.ctabs__glyph {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  color: var(--text-faint);
+}
+
+.ctabs__tab.is-on .ctabs__glyph {
+  color: var(--text-muted);
+}
+
+/* Added by a bot behind the tab in front, not yet looked at: ink, cut out of the ground. */
+.ctabs__dot {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-full);
+  background: var(--text);
+  box-shadow: 0 0 0 2px var(--surface-quiet);
+  animation: ctabs-dot var(--dur) var(--ease);
+}
+
+.ctabs__tab:hover .ctabs__dot {
+  box-shadow: 0 0 0 2px var(--surface-quiet);
+}
+
+@keyframes ctabs-dot {
+  from {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+}
+
+.ctabs__tab.is-unseen .ctabs__name {
+  color: var(--text);
+}
+
+.ctabs__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.ctabs__close {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  opacity: 0;
+  transform: translateY(-50%);
+  transition:
+    opacity var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.ctabs__tab:hover .ctabs__close,
+.ctabs__tab:focus-within .ctabs__close,
+.ctabs__tab.is-on .ctabs__close {
+  opacity: 1;
+}
+
+.ctabs__close:hover {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.ctabs__end {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding-left: var(--s-1);
+}
+
+.ctabs__end .menu__btn {
+  width: 28px;
+  height: 28px;
+}
+
+/* A phone: a little more to hit. */
+@media (max-width: 760px) {
+  .ctabs {
+    height: 48px;
+  }
+
+  .ctabs__btn {
+    height: 34px;
+  }
+
+  .ctabs__close {
+    opacity: 1;
+  }
+
+  .ctabs__tab:not(.is-on) .ctabs__close {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ctabs__dot,
+  .cshell__body > * {
+    animation: none;
+  }
+}

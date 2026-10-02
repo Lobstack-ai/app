@@ -163,10 +163,23 @@ export interface ArtifactBody {
 }
 
 /**
+ * Kinds the canvas draws on its own stage (fit, zoom, pan, point), and how.
+ * The viewer leaves this out and draws them as it always has.
+ */
+export interface StageRenderer {
+  kinds: PreviewKind[];
+  /** `text` is the file's text for a text format, null for a picture. */
+  render: (kind: PreviewKind, text: string | null) => JSX.Element;
+}
+
+/**
  * The body of a file, drawn: shared by the full-screen viewer and the canvas,
  * so the two can never disagree about how a file looks.
  */
-export function useArtifactBody(target: ViewerTarget, { source, scripts }: { source: boolean; scripts: boolean }): ArtifactBody {
+export function useArtifactBody(
+  target: ViewerTarget,
+  { source, scripts, stage }: { source: boolean; scripts: boolean; stage?: StageRenderer | undefined },
+): ArtifactBody {
   const resolveImage = useFileResolver();
   const resolved = resolveFormat(target.mediaType, target.name);
   const kind = resolved?.kind ?? null;
@@ -215,6 +228,8 @@ export function useArtifactBody(target: ViewerTarget, { source, scripts }: { sou
     return () => el.removeEventListener('click', onClick);
   }, []);
 
+  const staged = Boolean(stage && kind && !source && stage.kinds.includes(kind));
+
   const waiting = (
     <p className="artv__waiting">
       <Spinner /> Loading…
@@ -235,12 +250,14 @@ export function useArtifactBody(target: ViewerTarget, { source, scripts }: { sou
         </p>
       );
     }
+    if (staged && media) return stage!.render(kind, null);
     if (media) {
       return <MediaView sha256={target.sha256} mediaType={target.mediaType} name={target.name} kind={kind as 'image' | 'audio' | 'video'} />;
     }
     if (!data) return waiting;
     if (data.type === 'text') {
       const t = data.text;
+      if (staged) return stage!.render(kind, t);
       switch (kind) {
         case 'markdown':
           return source ? (
@@ -292,7 +309,7 @@ export function useArtifactBody(target: ViewerTarget, { source, scripts }: { sou
     modes: MODES[kind ?? 'text'],
     bodyRef: body,
     element: (
-      <div className={`artv__body artv__body--${kind ?? 'none'}`} ref={body} data-kind={kind ?? ''}>
+      <div className={`artv__body artv__body--${kind ?? 'none'}${staged ? ' artv__body--staged' : ''}`} ref={body} data-kind={kind ?? ''}>
         <Suspense fallback={waiting}>{renderBody()}</Suspense>
       </div>
     ),
