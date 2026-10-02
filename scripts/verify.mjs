@@ -1263,7 +1263,21 @@ async function phasePackaged() {
   const res = join(ROOT, 'apps/desktop/src-tauri/resources/daemon');
   const nodeRel = process.platform === 'win32' ? 'runtime/node.exe' : 'runtime/bin/node';
   record('a Node runtime ships with it', existsSync(join(res, nodeRel)));
-  record('so does the one native module', existsSync(join(res, 'node_modules/better-sqlite3')));
+  record('so does its database module', existsSync(join(res, 'node_modules/better-sqlite3')));
+  /*
+   * The terminal's pseudo-terminal, loaded by the runtime that ships, from the
+   * folder that ships: a prebuild for another OS, or one copied without its
+   * platform package, fails here and not on someone's first Ctrl+`.
+   */
+  {
+    const manifestPty = JSON.parse(readFileSync(join(res, 'manifest.json'), 'utf8')).terminalPty;
+    let loads = false;
+    if (manifestPty) {
+      const probe = spawnSync(join(res, nodeRel), ['-e', "require('@lydell/node-pty'); process.stdout.write('ok')"], { cwd: res, encoding: 'utf8', timeout: 30_000 });
+      loads = probe.status === 0 && probe.stdout === 'ok';
+    }
+    record('and the terminal\'s pseudo-terminal, which the shipped runtime loads', loads, manifestPty ?? 'no prebuild for this platform');
+  }
   record(
     'and npx, which every connector needs',
     existsSync(join(res, process.platform === 'win32' ? 'runtime/npx.cmd' : 'runtime/bin/npx')),

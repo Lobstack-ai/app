@@ -315,6 +315,14 @@ export const Expand = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/** Terminal: a window with a prompt and a cursor line. */
+export const TerminalIcon = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" />
+    <path d="M4.6 6.4 6.8 8.4 4.6 10.4M8.4 10.6h3" />
+  </Svg>
+);
+
 /** Copy: one sheet over another. */
 export const CopyIcon = (p: Props): JSX.Element => (
   <Svg {...p}>

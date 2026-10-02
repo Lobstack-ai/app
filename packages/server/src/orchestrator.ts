@@ -1582,18 +1582,18 @@ export class Orchestrator {
            * turn a repo somebody deliberately unjailed into one whose every
            * command fails, which reads as a network outage rather than a policy.
            */
+          // Each command streams to the terminal panel's Bots tab as it runs.
+          const terminal = this.opts.terminal;
+          const live = terminal
+            ? { live: (command: string, cwd: string) => terminal.botCommand({ botId: bot.id, botName: bot.name, threadId: thread.id, command, cwd }) }
+            : {};
           repoTools = [
             buildShellTool({
               repo,
               cwd: wt.path,
               branch: wt.branch,
               ...(repo.networkAllow === null ? {} : { allowNetwork: repo.networkAllow }),
-              ...(this.opts.terminal
-                ? {
-                    live: (command: string, cwd: string) =>
-                      this.opts.terminal!.botCommand({ botId: bot.id, botName: bot.name, threadId: thread.id, command, cwd }),
-                  }
-                : {}),
+              ...live,
             }),
             ...buildFileTools({ repo, cwd: wt.path }),
           ];

@@ -78,6 +78,29 @@ import {
   type Unsubscribe,
 } from './transport.js';
 
+/* The pretend terminal (see 'terminal.*' in the transport). */
+const FIXTURE_TERMS = new Map<string, { info: { terminalId: string; title: string; cwd: string; shell: string; botId: string | null; threadId: string | null; createdAt: string; exited: boolean; exitCode: number | null }; screen: string; line: string; prompt: string }>();
+const FIXTURE_ANSWERS: Record<string, string> = {
+  ls: '\r\n    Directory: api-gateway\r\n\r\nMode   Name\r\n----   ----\r\nd----  src\r\nd----  test\r\n-a---  package.json\r\n-a---  pnpm-lock.yaml\r\n\r\n',
+  'git status': 'On branch lob/th_fastify5\r\nChanges not staged for commit:\r\n\t\x1b[31mmodified:   package.json\x1b[0m\r\n\r\n',
+  'node -v': 'v22.11.0\r\n',
+};
+const FIXTURE_BOT_FEED = [
+  {
+    id: 'bsh_fx1', botId: 'bot_repo', botName: 'Repo Watcher', threadId: 'th_fastify', command: 'pnpm -F api-gateway install', cwd: 'C:\\Users\\you\\Lobstack\\work\\bot_repo\\api-gateway',
+    startedAt: '2026-10-02T03:40:00.000Z',
+    output: 'Lockfile is up to date, resolution step is skipped\nPackages: +3 -3\n+++---\nProgress: resolved 412, reused 409, downloaded 3, added 3, done\n\ndependencies:\n- fastify 4.28.1\n+ fastify 5.2.0\n\nDone in 4.1s\n',
+    exitCode: 0, timedOut: false, done: true,
+  },
+  {
+    id: 'bsh_fx2', botId: 'bot_repo', botName: 'Repo Watcher', threadId: 'th_fastify', command: 'pnpm -F api-gateway vitest run --reporter dot', cwd: 'C:\\Users\\you\\Lobstack\\work\\bot_repo\\api-gateway',
+    startedAt: '2026-10-02T03:40:06.000Z',
+    output: '\n RUN  v2.1.8 api-gateway\n\n··········································\n··········································x··\n\n FAIL  test/auth/session.test.ts > refresh > reply.code() replaces reply.status()\n',
+    exitCode: null, timedOut: false, done: false,
+  },
+];
+
+
 /**
  * An in-memory daemon, good enough to build the whole UI against.
  *
@@ -2590,6 +2613,59 @@ export class FixtureTransport implements Transport {
           const a = fixtureArtifactDetail(String(p['artifactId']));
           return this.#memory().filter((i) => i.kind === 'taste' && !i.forgottenAt && ((i.scope === 'bot' && i.scopeId === a.botId) || i.scope === 'user') && i.createdAt <= a.artifact.createdAt);
         }
+        /*
+         * The terminal, pretended: a shell that echoes and answers a few
+         * commands, and a Bots tab with one finished and one running command.
+         * Enough to see the panel, not a shell.
+         */
+        case 'terminal.list':
+          return { available: true, terminals: [...FIXTURE_TERMS.values()].map((t) => ({ ...t.info, scrollback: t.screen })) };
+        case 'terminal.open': {
+          const botId = typeof p['botId'] === 'string' ? (p['botId'] as string) : null;
+          const bot = botId ? bots.find((b) => b.id === botId) : undefined;
+          const id = `term_fx${FIXTURE_TERMS.size + 1}`;
+          const cwd = bot ? `C:\\Users\\you\\Lobstack\\work\\${bot.id}\\api-gateway` : 'C:\\Users\\you';
+          const info = { terminalId: id, title: bot ? `${bot.name} · api-gateway` : 'powershell', cwd, shell: 'powershell.exe', botId, threadId: (p['threadId'] as string) ?? null, createdAt: new Date().toISOString(), exited: false, exitCode: null };
+          const prompt = `\x1b[32mPS\x1b[0m ${cwd}> `;
+          const t = { info, screen: `Windows PowerShell\r\n\r\n${prompt}`, line: '', prompt };
+          FIXTURE_TERMS.set(id, t);
+          this.#emit('terminal.opened', { terminal: info });
+          this.#later(30, () => this.#emit('terminal.data', { terminalId: id, data: t.screen }));
+          return info;
+        }
+        case 'terminal.input': {
+          const t = FIXTURE_TERMS.get(String(p['terminalId']));
+          if (!t) return { ok: true };
+          let out = '';
+          for (const ch of String(p['data'])) {
+            if (ch === '\r') {
+              const cmd = t.line.trim();
+              t.line = '';
+              out += '\r\n' + (FIXTURE_ANSWERS[cmd] ?? (cmd ? `${cmd}: (this is the demo shell)\r\n` : '')) + t.prompt;
+            } else if (ch === '\u007f') {
+              if (t.line) {
+                t.line = t.line.slice(0, -1);
+                out += '\b \b';
+              }
+            } else {
+              t.line += ch;
+              out += ch;
+            }
+          }
+          t.screen += out;
+          this.#emit('terminal.data', { terminalId: t.info.terminalId, data: out });
+          return { ok: true };
+        }
+        case 'terminal.resize':
+          return { ok: true };
+        case 'terminal.close': {
+          const id = String(p['terminalId']);
+          FIXTURE_TERMS.delete(id);
+          this.#emit('terminal.closed', { terminalId: id });
+          return { ok: true };
+        }
+        case 'terminal.botHistory':
+          return FIXTURE_BOT_FEED;
         case 'browser.watch': {
           /* A demo browser: the revenue chart, as if a bot had it open. */
           const botId = String(p['botId']);

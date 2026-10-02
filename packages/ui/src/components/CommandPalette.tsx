@@ -9,27 +9,11 @@ import { PresencePip } from './Rail.js';
 import { BotSigil } from './Sigil.js';
 import { goToPlace } from './TopBar.js';
 import { Kbd } from './Kbd.js';
-import {
-  Bolt,
-  Clock,
-  Coins,
-  Grid,
-  Timeline,
-  Gear,
-  Hash,
-  Home as HomeIcon,
-  Inbox,
-  Library as LibraryIcon,
-  Page,
-  Plug,
-  Plus,
-  Search,
-  SidebarIcon,
-  ChevronRight,
-} from './Icon.js';
+import { Bolt, Clock, Coins, Grid, Timeline, Gear, Hash, Home as HomeIcon, Inbox, Library as LibraryIcon, Page, Plug, Plus, Search, SidebarIcon, ChevronRight, TerminalIcon } from './Icon.js';
 import { snippetParts, type HistoryHit } from '@harness/core';
 import { usePresence } from '../lib/presence.js';
 import './palette.css';
+import { terminalState } from '../lib/terminalState.js';
 
 export interface Entry {
   id: string;
@@ -147,6 +131,8 @@ export function paletteGroups(
     act('add-connector', 'Add connector', 'GitHub, Slack, a database, a folder', <Plug />, () => actions.setView({ kind: 'connectors' })),
     act('browse-skills', 'Browse skills', 'The skills library', <Page />, () => actions.setView({ kind: 'skills', tab: 'library' })),
     act('settings', 'Open settings', 'Workspace and engine', <Gear />, () => actions.setView({ kind: 'settings' })),
+    act('terminal', 'Toggle terminal', 'Shells in a bot’s working copy, and bots’ commands live (Ctrl+`)', <TerminalIcon />, () => terminalState.toggle()),
+    act('new-terminal', 'New terminal', 'A shell where the bot on screen works', <TerminalIcon />, () => terminalState.requestNew()),
   ];
   if (rail.band !== 'phone') {
     doable.push(

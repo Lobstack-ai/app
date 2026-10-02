@@ -276,6 +276,34 @@ function copyBetterSqlite(dest) {
 }
 
 /**
+ * The terminal's pseudo-terminal (server/src/terminal.ts): `@lydell/node-pty`,
+ * which is node-pty with its native part prebuilt per platform, so no build
+ * machine needs a compiler. The main package only picks the platform one, and
+ * the platform one carries the JavaScript and `prebuilds/<platform>-<arch>/`:
+ * pty.node, plus ConPTY's helpers on Windows and spawn-helper on macOS. Both
+ * are copied whole. This runs on each release runner, which installed its own
+ * platform's package, so a build carries exactly the binary its OS needs.
+ *
+ * A build without it still works: the daemon reports "no terminal" and the
+ * panel says so. That is why this warns rather than throws.
+ */
+function copyNodePty(dest) {
+  const main = dirname(require.resolve('@lydell/node-pty'));
+  const platformPkg = `@lydell/node-pty-${process.platform}-${process.arch}`;
+  let platformDir;
+  try {
+    platformDir = dirname(dirname(createRequire(join(main, 'index.js')).resolve(platformPkg)));
+  } catch {
+    return null;
+  }
+  const addon = join(platformDir, 'prebuilds', `${process.platform}-${process.arch}`, 'pty.node');
+  if (!existsSync(addon)) return null;
+  cpSync(main, join(dest, '@lydell', 'node-pty'), { recursive: true, dereference: true });
+  cpSync(platformDir, join(dest, '@lydell', `node-pty-${process.platform}-${process.arch}`), { recursive: true, dereference: true });
+  return { pkg: platformPkg, size: statSync(addon).size };
+}
+
+/**
  * The Copilot CLI, which the SDK does not contain.
  *
  * `@github/copilot-sdk` resolves a SEPARATE platform package at runtime --
@@ -327,11 +355,11 @@ async function main() {
 
   step('Bundling');
   const daemonSize = await bundle(join(ROOT, 'packages/server/src/main.ts'), join(OUT, 'daemon.mjs'), {
-    // The native module, and `ws`'s two optional native accelerators, which it
+    // The native modules (and the terminal's, copied below), and `ws`'s two optional native accelerators, which it
     // already require()s inside a try/catch. `playwright-core` too: the PDF and
     // PNG renderer (browser/render.ts) imports it, and it ships whole beside the
     // bundle for the browser server anyway (see "Browser driver" below).
-    external: ['better-sqlite3', 'bufferutil', 'utf-8-validate', 'playwright-core'],
+    external: ['better-sqlite3', 'bufferutil', 'utf-8-validate', 'playwright-core', '@lydell/node-pty'],
   });
   ok('daemon.mjs', bytes(daemonSize));
 
@@ -387,6 +415,9 @@ async function main() {
   step('Native modules');
   const addonSize = copyBetterSqlite(join(OUT, 'node_modules'));
   ok('better-sqlite3', `addon ${bytes(addonSize)}`);
+  const pty = copyNodePty(join(OUT, 'node_modules'));
+  if (pty) ok('node-pty', `${pty.pkg}, addon ${bytes(pty.size)}`);
+  else console.log(`  ${c.amber('!')} no prebuilt node-pty for ${process.platform}-${process.arch} — this build has no terminal`);
 
   step('Copilot CLI');
   let copilot = null;
@@ -484,6 +515,8 @@ async function main() {
     // "we shipped it and it is broken" -- two very different messages for the
     // sign-in screen, and it used to be able to say neither.
     copilotCli: copilot ? copilot.pkg : null,
+    // The terminal's native module, or null when this platform had no prebuild.
+    terminalPty: pty ? pty.pkg : null,
   };
   writeFileSync(join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 
