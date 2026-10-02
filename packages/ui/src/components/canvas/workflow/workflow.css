@@ -301,6 +301,28 @@
   padding-right: 9rem;
 }
 
+/* A narrow card (a phone, a pane dragged thin): the aside takes its own line above the title. */
+.wfs > .flow__card {
+  container-type: inline-size;
+}
+
+@container (max-width: 26rem) {
+  .wfs .flow__top {
+    position: static;
+    justify-content: flex-start;
+    min-height: 0;
+    margin-bottom: var(--s-1);
+  }
+
+  .wfs .flow__top > span:empty {
+    display: none;
+  }
+
+  .flow__card:has(> .flow__top) > .wfs__title {
+    padding-right: 0;
+  }
+}
+
 .wfs__text {
   margin: var(--s-2) 0 0;
   max-width: var(--measure);

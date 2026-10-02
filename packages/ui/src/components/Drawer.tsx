@@ -1588,6 +1588,19 @@ function RoutineEditor({ routine }: { routine: Routine }): JSX.Element {
             ) : null}
           </tbody>
         </table>
+        <p className="hint">
+          Every run, what each cost and what it said, its steps and its catch-up policy are in the canvas.{' '}
+          <button
+            type="button"
+            className="linkish"
+            onClick={() => {
+              actions.setDrawer(null);
+              canvasState.openRoutine(routine.id);
+            }}
+          >
+            Open in Canvas
+          </button>
+        </p>
       </Section>
 
       {confirming ? (
@@ -1636,18 +1649,6 @@ function RoutineEditor({ routine }: { routine: Routine }): JSX.Element {
           >
             {running ? <Spinner /> : <Play />}
             {running ? 'Starting…' : 'Run now'}
-          </button>
-          <button
-            type="button"
-            className="btn btn--quiet btn--tall"
-            title="The recipe, its steps and its history, beside the conversation"
-            onClick={() => {
-              actions.setDrawer(null);
-              canvasState.openRoutine(routine.id);
-            }}
-          >
-            <ArrowOut />
-            Open in Canvas
           </button>
           <span className="drawer__foot-spacer" />
           <button

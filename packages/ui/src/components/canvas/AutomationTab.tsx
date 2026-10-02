@@ -134,17 +134,31 @@ function Gone({ what }: { what: string }): JSX.Element {
   );
 }
 
-/** Escape leaves edit mode when there is nothing to lose; with changes it waits for Save or Cancel. */
-function useEscapeToLeave(editing: boolean, dirty: boolean, leave: () => void): void {
+/**
+ * Escape while editing is this tab's: with nothing to lose it leaves edit
+ * mode (one layer back); with unsaved changes it does nothing, so a stray
+ * key cannot throw away a person's work -- not here, and not by closing the
+ * canvas around it, which is why it is heard first (capture) and marked
+ * handled. A popover, a menu or a list open inside the tab is a layer above
+ * and gets the key itself. Keys pressed outside this tab are left alone.
+ */
+function useEscapeToLeave(editing: boolean, dirty: boolean, leave: () => void): (el: HTMLElement | null) => void {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!editing) return undefined;
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape' || e.defaultPrevented || dirty) return;
-      leave();
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const target = e.target as Element | null;
+      const tab = anchor?.closest('.pane__body')?.parentElement;
+      if (!tab || !target || !tab.contains(target)) return;
+      if (target.closest('.wf-pop, [role="listbox"], [role="menu"], [aria-expanded="true"]')) return;
+      e.preventDefault();
+      if (!dirty) leave();
     };
-    globalThis.addEventListener('keydown', onKey);
-    return () => globalThis.removeEventListener('keydown', onKey);
-  }, [editing, dirty, leave]);
+    globalThis.addEventListener('keydown', onKey, true);
+    return () => globalThis.removeEventListener('keydown', onKey, true);
+  }, [editing, dirty, leave, anchor]);
+  return setAnchor;
 }
 
 /* ------------------------------------------------------------------ */
@@ -166,7 +180,7 @@ function RoutineTab({ routineId }: { routineId: Id }): JSX.Element {
   const patch = edit && routine ? routinePatch(edit.base, edit.draft, localTimeZone()) : {};
   const dirty = Object.keys(patch).length > 0;
   const leave = (): void => setEdit(null);
-  useEscapeToLeave(edit !== null, dirty, leave);
+  const escapeAnchor = useEscapeToLeave(edit !== null, dirty, leave);
 
   if (!routine) return <Gone what="Routine" />;
 
@@ -248,6 +262,7 @@ function RoutineTab({ routineId }: { routineId: Id }): JSX.Element {
         />
       </PaneBar>
       <PaneBody label={view === 'history' && !edit ? 'History' : 'Recipe'}>
+        <span ref={escapeAnchor} hidden />
         {view === 'history' && !edit ? (
           <AutomationHistory kind="routine" id={routine.id} />
         ) : (
@@ -296,7 +311,7 @@ function TriggerTab({ triggerId }: { triggerId: Id }): JSX.Element {
   const patch = edit && trigger ? triggerPatch(edit.base, edit.draft) : {};
   const dirty = Object.keys(patch).length > 0;
   const leave = (): void => setEdit(null);
-  useEscapeToLeave(edit !== null, dirty, leave);
+  const escapeAnchor = useEscapeToLeave(edit !== null, dirty, leave);
 
   if (!trigger) {
     return listed ? (
@@ -374,6 +389,7 @@ function TriggerTab({ triggerId }: { triggerId: Id }): JSX.Element {
         />
       </PaneBar>
       <PaneBody label={view === 'history' && !edit ? 'History' : 'Recipe'}>
+        <span ref={escapeAnchor} hidden />
         {view === 'history' && !edit ? (
           <AutomationHistory kind="trigger" id={trigger.id} />
         ) : (
