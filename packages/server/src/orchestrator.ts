@@ -1,4 +1,5 @@
 import type { LiveBrowserHub } from './liveBrowser.js';
+import type { TerminalHub } from './terminal.js';
 import type { DesktopService } from './desktop/service.js';
 import {
   DEFAULT_EFFORT,
@@ -463,6 +464,8 @@ export class Orchestrator {
        * bot's browser after each step that acted on it, for the timeline.
        */
       liveBrowser?: LiveBrowserHub | null;
+      /** The terminal panel's Bots tab: each `shell` command streams there as it runs. */
+      terminal?: TerminalHub | null;
       /**
        * Where a bot's `create_trigger` makes triggers, read when a session
        * starts. Absent or null: the trigger tools are not offered.
@@ -1585,6 +1588,12 @@ export class Orchestrator {
               cwd: wt.path,
               branch: wt.branch,
               ...(repo.networkAllow === null ? {} : { allowNetwork: repo.networkAllow }),
+              ...(this.opts.terminal
+                ? {
+                    live: (command: string, cwd: string) =>
+                      this.opts.terminal!.botCommand({ botId: bot.id, botName: bot.name, threadId: thread.id, command, cwd }),
+                  }
+                : {}),
             }),
             ...buildFileTools({ repo, cwd: wt.path }),
           ];

@@ -1,6 +1,7 @@
 import { usePersonZoneFile } from './routines.js';
 import type { Connector } from '@harness/core';
 import { LiveBrowserHub } from './liveBrowser.js';
+import { TerminalHub, loadPty } from './terminal.js';
 import { driverForPlatform } from './desktop/driver.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -411,11 +412,23 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     ],
   );
 
+  /*
+   * The integrated terminal: shells the person opens, and the live feed of
+   * bots' commands. One for the daemon, emitting on the workspace on screen.
+   * A build whose native module did not load has none, and says so.
+   */
+  const terminal: TerminalHub = new TerminalHub(
+    { emit: (event, data) => workspaces.active().bus.emit(event, data) },
+    await loadPty(),
+  );
+  if (!terminal.available()) log().warn('terminal', 'the PTY module did not load; the terminal panel is off');
+
   /* The desktop driver (E8.2): macOS and Windows; none elsewhere. */
   const desktopDriver = driverForPlatform();
 
   const workspaces: WorkspaceManager = new WorkspaceManager({
     liveBrowser,
+    terminal,
     desktopDriver,
     userMemory,
     registry,
@@ -546,6 +559,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       return workspaces.active().taste;
     },
     liveBrowser,
+    terminal,
     get desktop() {
       return workspaces.active().desktop;
     },
@@ -670,6 +684,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     phoneRelay.stop();
     sync.stop();
     await triggerHub.stop();
+    // No shell outlives the app that opened it.
+    terminal.closeAll();
     await workspaces.shutdown();
     userMemory?.close();
     await renderer.close();

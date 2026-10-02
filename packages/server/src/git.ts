@@ -133,7 +133,14 @@ function killTree(pid: number | undefined, fallback: () => void): void {
 export async function run(
   file: string,
   args: string[],
-  opts: { cwd?: string; timeoutMs: number; env?: NodeJS.ProcessEnv; shell?: boolean },
+  opts: {
+    cwd?: string;
+    timeoutMs: number;
+    env?: NodeJS.ProcessEnv;
+    shell?: boolean;
+    /** Each chunk as it is printed, uncapped: the terminal's Bots tab. */
+    onData?: (stream: 'stdout' | 'stderr', chunk: string) => void;
+  },
 ): Promise<GitResult> {
   return new Promise((resolve) => {
     const child = spawn(file, args, {
@@ -154,10 +161,14 @@ export async function run(
     // to being truncated for display.
     const CAP = 1_000_000;
     child.stdout.on('data', (d: Buffer) => {
-      if (stdout.length < CAP) stdout += d.toString('utf8');
+      const text = d.toString('utf8');
+      if (stdout.length < CAP) stdout += text;
+      opts.onData?.('stdout', text);
     });
     child.stderr.on('data', (d: Buffer) => {
-      if (stderr.length < CAP) stderr += d.toString('utf8');
+      const text = d.toString('utf8');
+      if (stderr.length < CAP) stderr += text;
+      opts.onData?.('stderr', text);
     });
 
     const timer = setTimeout(() => {

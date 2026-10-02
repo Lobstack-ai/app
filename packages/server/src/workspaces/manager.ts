@@ -35,6 +35,7 @@
  */
 
 import type { LiveBrowserHub } from '../liveBrowser.js';
+import type { TerminalHub } from '../terminal.js';
 import type { Renderer } from '@harness/browser/render';
 import type { EventName, EventPayloads, WorkspaceSummary } from '@harness/core';
 import { openStore, type MemoryRepo, type Store } from '@harness/store';
@@ -101,6 +102,8 @@ export interface WorkspaceManagerOptions {
   userMemory?: MemoryRepo | null;
   /** The live browser view, one for the whole daemon. See liveBrowser.ts. */
   liveBrowser?: LiveBrowserHub | null;
+  /** The integrated terminal, one for the whole daemon; bots' commands stream into it. See terminal.ts. */
+  terminal?: TerminalHub | null;
   /** This computer's desktop driver (E8.2), shared by every workspace. Null where there is none. */
   desktopDriver?: DesktopDriver | null;
   /**
@@ -475,6 +478,7 @@ export class WorkspaceManager {
       ...(this.opts.renderer ? { renderer: this.opts.renderer } : {}),
       ...(this.opts.userMemory ? { userMemory: this.opts.userMemory } : {}),
       ...(this.opts.liveBrowser ? { liveBrowser: this.opts.liveBrowser } : {}),
+      ...(this.opts.terminal ? { terminal: this.opts.terminal } : {}),
       ...(this.opts.triggerTools
         ? { triggerTools: () => this.opts.triggerTools!({ id, store, bus }) }
         : {}),
