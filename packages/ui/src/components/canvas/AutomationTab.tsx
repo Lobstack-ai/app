@@ -116,6 +116,11 @@ function RunFoot({
   );
 }
 
+/** Editing renames in place: the name in the bar becomes the field, so nothing below it moves. */
+function NameInput({ value, placeholder, onChange }: { value: string; placeholder: string; onChange: (v: string) => void }): JSX.Element {
+  return <input className="auto__name" aria-label="Name" value={value} placeholder={placeholder} onChange={(e) => onChange(e.currentTarget.value)} />;
+}
+
 function Gone({ what }: { what: string }): JSX.Element {
   return (
     <>
@@ -219,7 +224,13 @@ function RoutineTab({ routineId }: { routineId: Id }): JSX.Element {
       <PaneBar label={`${routine.name} tools`}>
         <PaneTitle
           glyph={steps ? <Steps size={15} /> : <Clock size={15} />}
-          name={routine.name}
+          name={
+            edit ? (
+              <NameInput value={edit.draft.name} placeholder={routine.name} onChange={(name) => setEdit((e) => (e ? { ...e, draft: { ...e.draft, name } } : e))} />
+            ) : (
+              routine.name
+            )
+          }
           meta={edit ? 'Editing' : `${steps ? `Workflow · ${steps.length} steps` : 'Routine'} · ${routine.enabled ? cronToEnglish(routine.scheduleCron) : 'Off'}`}
         />
         {edit ? null : <ViewSwitch view={view} onChange={setView} />}
@@ -272,9 +283,14 @@ function TriggerTab({ triggerId }: { triggerId: Id }): JSX.Element {
   const [tables, setTables] = useState<Array<{ id: Id; name: string }>>([]);
   const [signedIn, setSignedIn] = useState(false);
 
+  // Triggers are not in the bootstrap: the Triggers page reads them. The canvas
+  // can open first (a toast, a link from a run), so it reads them too.
+  const [listed, setListed] = useState(trigger !== undefined);
   useEffect(() => {
     void actions.ask('table.list', {}).then((t) => setTables((t ?? []).map((x) => ({ id: x.id, name: x.name }))));
     void actions.ask('trigger.inboxStatus', {}).then((s) => setSignedIn(Boolean(s?.signedIn)));
+    void actions.refreshTriggerCatalog();
+    void actions.refreshTriggers().finally(() => setListed(true));
   }, [actions]);
 
   const patch = edit && trigger ? triggerPatch(edit.base, edit.draft) : {};
@@ -282,7 +298,20 @@ function TriggerTab({ triggerId }: { triggerId: Id }): JSX.Element {
   const leave = (): void => setEdit(null);
   useEscapeToLeave(edit !== null, dirty, leave);
 
-  if (!trigger) return <Gone what="Trigger" />;
+  if (!trigger) {
+    return listed ? (
+      <Gone what="Trigger" />
+    ) : (
+      <>
+        <PaneBar>
+          <PaneTitle glyph={<Bolt size={15} />} name="Trigger" meta="Loading…" />
+        </PaneBar>
+        <PaneBody>
+          <span />
+        </PaneBody>
+      </>
+    );
+  }
 
   const bot = state.bots.find((b) => b.id === trigger.botId);
   const problem = edit && !edit.draft.template.trim() ? 'Say what the bot should do.' : edit && !edit.draft.name.trim() ? 'Give it a name.' : null;
@@ -313,7 +342,17 @@ function TriggerTab({ triggerId }: { triggerId: Id }): JSX.Element {
   return (
     <>
       <PaneBar label={`${trigger.name} tools`}>
-        <PaneTitle glyph={<Bolt size={15} />} name={trigger.name} meta={edit ? 'Editing' : `Trigger · ${trigger.enabled ? 'On' : 'Off'}`} />
+        <PaneTitle
+          glyph={<Bolt size={15} />}
+          name={
+            edit ? (
+              <NameInput value={edit.draft.name} placeholder={trigger.name} onChange={(name) => setEdit((e) => (e ? { ...e, draft: { ...e.draft, name } } : e))} />
+            ) : (
+              trigger.name
+            )
+          }
+          meta={edit ? 'Editing' : `Trigger · ${trigger.enabled ? 'On' : 'Off'}`}
+        />
         {edit ? null : <ViewSwitch view={view} onChange={setView} />}
         <button
           type="button"

@@ -180,7 +180,11 @@ export function WorkflowRunView({
           {run.dryRun ? (
             <div className="wfrun__dry" role="note">
               <p className="wfrun__dry-title">{running ? 'Dry run — nothing will be changed' : 'Dry run — nothing was changed'}</p>
-              <p className="flow__detail">Reads were real. Anything that would have changed something is listed under its step instead.</p>
+              <p className="flow__detail">
+                {running
+                  ? 'Reads are real. Anything that would change something is only described, under its step.'
+                  : 'Reads were real. Anything that would have changed something is listed under its step instead.'}
+              </p>
             </div>
           ) : null}
           <Flow label="Steps, in order">

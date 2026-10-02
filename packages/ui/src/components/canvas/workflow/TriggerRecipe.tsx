@@ -73,12 +73,6 @@ export function TriggerRecipe({
 
   return (
     <div className={`recipe${edit ? ' recipe--edit' : ''}`}>
-      {d ? (
-        <label className="recipe__name">
-          <span className="sr-only">Name</span>
-          <input className="recipe__name-input" value={d.name} placeholder={trigger.name} onChange={(e) => set({ name: e.currentTarget.value })} />
-        </label>
-      ) : null}
       <Flow label="What this trigger does">
         <FlowItem label="When">
           {d ? (

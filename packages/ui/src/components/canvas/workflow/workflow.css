@@ -15,34 +15,6 @@
   padding: var(--s-2) 0 var(--s-10);
 }
 
-.recipe__name {
-  display: block;
-  margin: 0 0 var(--s-5) 32px;
-}
-
-.recipe__name-input {
-  width: 100%;
-  padding: var(--s-1) 0 var(--s-2);
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  background: transparent;
-  color: var(--text);
-  font-size: var(--t-xl);
-  font-weight: var(--w-semi);
-  letter-spacing: -0.015em;
-  line-height: var(--lh-tight);
-  transition: border-color var(--dur-fast) var(--ease);
-}
-
-.recipe__name-input:hover {
-  border-bottom-color: var(--border-strong);
-}
-
-.recipe__name-input:focus-visible {
-  outline: none;
-  border-bottom-color: var(--edge-focus);
-}
-
 /* ---------------------------------------------------------------- */
 /* The flow                                                          */
 /* ---------------------------------------------------------------- */
@@ -92,16 +64,17 @@
 }
 
 .flow__dot {
-  width: 9px;
-  height: 9px;
-  border: 1.5px solid var(--border-strong);
+  width: 7px;
+  height: 7px;
   border-radius: var(--r-full);
-  /* The pane's own ground, so the rail stops at the node instead of crossing it. */
-  background: var(--surface);
+  background: var(--text-faint);
+  /* A ring of the pane's own ground, so the rail stops short of the dot. */
+  box-shadow: 0 0 0 3px var(--surface);
 }
 
 .flow__dot--hollow {
-  border-style: dashed;
+  border: 1px dashed var(--text-faint);
+  background: var(--surface);
 }
 
 .flow__num {
@@ -768,10 +741,54 @@ textarea.autogrow {
 /* The bar and the foot                                              */
 /* ---------------------------------------------------------------- */
 
+/* The name, editable where it is shown. Same size as the name it replaces. */
+.pane__title:has(.auto__name) .pane__id {
+  flex: 1;
+}
+
+.pane__name:has(> .auto__name) {
+  overflow: visible;
+}
+
+.auto__name {
+  display: block;
+  width: 100%;
+  max-width: 28rem;
+  min-width: 0;
+  /* The name's own line box plus the border, pulled back by the border: the bar keeps its height. */
+  height: calc(var(--lh-ui) * 1em + 2px);
+  margin: -1px 0 -1px calc(-1 * var(--s-1));
+  padding: 0 var(--s-1);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: var(--surface-hover);
+  color: var(--text);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+}
+
+.auto__name:focus-visible {
+  outline: none;
+  border-color: var(--edge-focus);
+  background: var(--surface-sunken);
+}
+
+/* Compact in the bar at every width (a phone's segmented rule makes them full width). */
+.segmented.auto__switch {
+  flex: none;
+  width: auto;
+}
+
 .auto__switch .segmented__btn {
+  flex: none;
   height: 26px;
   padding: 0 var(--s-3);
   font-size: var(--t-sm);
+}
+
+/* The name keeps some room however narrow the pane is dragged. */
+.pane__bar:has(> .auto__switch) .pane__title {
+  min-width: 5.5rem;
 }
 
 .auto__edit.is-on {

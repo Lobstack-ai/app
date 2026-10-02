@@ -81,12 +81,6 @@ export function RoutineRecipe({
 
   return (
     <div className={`recipe${edit ? ' recipe--edit' : ''}`}>
-      {d ? (
-        <label className="recipe__name">
-          <span className="sr-only">Name</span>
-          <input className="recipe__name-input" value={d.name} placeholder={routine.name} onChange={(e) => setDraft({ name: e.currentTarget.value })} />
-        </label>
-      ) : null}
       <Flow label={steps ? 'What this workflow does' : 'What this routine does'}>
         <FlowItem label="When">
           {edit ? (
