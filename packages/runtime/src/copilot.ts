@@ -205,7 +205,7 @@ class EventBus {
 
 /** Callback-shaped SDK asks on one side, event + `decide()` on the other. */
 class PermissionBridge {
-  private readonly pending = new Map<string, (result: PermissionRequestResult) => void>();
+  private readonly pending = new Map<string, (result: PermissionRequestResult, decision?: PermissionDecision) => void>();
 
   /**
    * `localTools` lets one of OUR tools say what its ask is, exactly as it does
@@ -218,6 +218,13 @@ class PermissionBridge {
     private readonly bus: EventBus,
     private readonly localTools: readonly LocalToolSpec[] = [],
     private readonly shown: Map<string, string> = new Map(),
+    /**
+     * Dry-run answers, by the SDK's tool call id, for `SessionStream` to put on
+     * the call's `tool_end`. The SDK cannot be told "this call succeeded with
+     * this result" -- only refused -- so the refusal carries the text to the
+     * model and this carries the truth to the daemon.
+     */
+    private readonly simulated: Map<string, string> = new Map(),
   ) {}
 
   readonly handler: PermissionHandler = async (request: PermissionRequest) => {
@@ -257,12 +264,16 @@ class PermissionBridge {
     }
 
     const callId = local ? custom?.toolCallId : undefined;
+    /* Every kind may carry the call's id; only a dry run needs it for the others. */
+    const anyCallId = (request as { toolCallId?: unknown }).toolCallId;
+    const sdkCallId = typeof anyCallId === 'string' ? anyCallId : undefined;
     const detail = ask.detail;
     return new Promise<PermissionRequestResult>((resolve) => {
-      this.pending.set(requestId, (result) => {
+      this.pending.set(requestId, (result, decision) => {
         if (callId && (result.kind === 'approve-once' || result.kind === 'approve-for-session')) {
           this.shown.set(callId, detail);
         }
+        if (sdkCallId && decision?.decision === 'simulate') this.simulated.set(sdkCallId, decision.result);
         resolve(result);
       });
       this.bus.emit({ type: 'permission', ask });
@@ -273,7 +284,7 @@ class PermissionBridge {
     const resolve = this.pending.get(requestId);
     if (!resolve) return false;
     this.pending.delete(requestId);
-    resolve(toSdkDecision(decision));
+    resolve(toSdkDecision(decision), decision);
     return true;
   }
 
@@ -465,6 +476,9 @@ function toSdkDecision(decision: PermissionDecision): PermissionRequestResult {
         : { kind: 'reject', feedback: decision.feedback };
     case 'no_user':
       return { kind: 'user-not-available' };
+    /* The only answer the SDK has that stops the call; the model reads `result` as the reason. */
+    case 'simulate':
+      return { kind: 'reject', feedback: decision.result };
   }
 }
 
@@ -525,6 +539,8 @@ class SessionStream {
     private readonly bus: EventBus,
     private readonly fallbackModel: string,
     private readonly localToolNames: ReadonlySet<string>,
+    /** Dry-run answers by tool call id. See `PermissionBridge`. */
+    private readonly simulated: Map<string, string> = new Map(),
   ) {}
 
   beginTurn(): Promise<void> {
@@ -575,6 +591,13 @@ class SessionStream {
 
       case 'tool.execution_complete': {
         const { toolCallId, success, result, error } = event.data;
+        /* Refused by the SDK, simulated as far as everyone else is concerned. */
+        const simulated = this.simulated.get(toolCallId);
+        if (simulated !== undefined) {
+          this.simulated.delete(toolCallId);
+          this.bus.emit({ type: 'tool_end', toolCallId, ok: true, result: simulated, simulated: true });
+          return;
+        }
         this.bus.emit({
           type: 'tool_end',
           toolCallId,
@@ -838,11 +861,13 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
   ): Promise<RuntimeSession> {
     const bus = new EventBus();
     const shown = new Map<string, string>();
-    const bridge = new PermissionBridge(bus, spec.localTools, shown);
+    const simulated = new Map<string, string>();
+    const bridge = new PermissionBridge(bus, spec.localTools, shown, simulated);
     const stream = new SessionStream(
       bus,
       spec.model,
       new Set(spec.localTools.map((t) => t.name)),
+      simulated,
     );
     let session: CopilotSession;
     try {

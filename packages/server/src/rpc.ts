@@ -1883,9 +1883,17 @@ export const handlers: HandlerMap = {
   'trigger.test': async (p, deps) => {
     const engine = deps.triggers?.engineFor(deps.store);
     if (!engine) throw new ProtocolError(ErrorCodes.CONFLICT, 'Triggers are not running in this workspace.');
-    const out = await engine.test(p.triggerId);
+    const out = await engine.test(p.triggerId, { dryRun: p.dryRun === true });
     if (out.outcome === 'ran') {
-      return { outcome: 'ran' as const, runId: out.runId, threadId: out.threadId, message: 'It ran with a sample event. The bot is working in a new thread.' };
+      return {
+        outcome: 'ran' as const,
+        runId: out.runId,
+        threadId: out.threadId,
+        message:
+          p.dryRun === true
+            ? 'A dry run started with a sample event. The bot is working in a new thread; nothing it would change is changed.'
+            : 'It ran with a sample event. The bot is working in a new thread.',
+      };
     }
     return {
       outcome: out.outcome,

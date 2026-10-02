@@ -667,6 +667,7 @@ export class Scheduler {
    */
   async run(
     routineId: Id,
+    /* `dryRun`: reads real, changes only described (dryRun.ts); it does not count as the routine's last run. */
     opts: { unattended?: boolean; note?: string; startedBy?: string | null; now?: Date; dryRun?: boolean } = {},
   ): Promise<{ runId: Id; workflowRunId: Id | null }> {
     const routine = this.store.routines.require(routineId);
@@ -696,7 +697,7 @@ export class Scheduler {
     const what = workflow ? `Workflow: ${routine.name}` : `Routine: ${routine.name}`;
     const lines = [opts.note ?? (opts.unattended ? '_Started on schedule._' : '_Started manually._')];
     if (workflow) lines.push(`${routine.steps!.length} steps, one after another.`);
-    if (opts.dryRun) lines.push('_A dry run: what it looks up is real; nothing it would change is changed._');
+    if (opts.dryRun) lines.push('_A dry run: it looks things up for real and only describes what it would change._');
     const message = this.store.messages.create({
       threadId: thread.id,
       authorKind: 'system',
@@ -722,7 +723,7 @@ export class Scheduler {
      * zone, and only while it is on.
      */
     const now = opts.now ?? this.now();
-    const current = this.store.routines.get(routine.id);
+    const current = opts.dryRun ? undefined : this.store.routines.get(routine.id);
     if (current) {
       const updated = this.store.routines.update(routine.id, {
         lastRunAt: now.toISOString(),
@@ -770,7 +771,7 @@ export class Scheduler {
        * exists because a person asked for something.
        */
       startDepth: ROUTINE_START_DEPTH,
-      ...(opts.dryRun ? { dryRun: true } : {}),
+      dryRun: opts.dryRun ?? false,
     });
   }
 

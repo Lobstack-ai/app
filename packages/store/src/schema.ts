@@ -1502,6 +1502,22 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 39,
+    name: 'dry_run',
+    /*
+     * Dry runs (canvas.ts): a run whose reads are real and whose acting calls
+     * are only described. `run.dry_run` marks the run; `tool_call.simulated`
+     * marks each call that was not made, whose result says what it would have
+     * done. Both default to 0, which is what every run before this was.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE run ADD COLUMN dry_run INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE tool_call ADD COLUMN simulated INTEGER NOT NULL DEFAULT 0;
+      `);
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */

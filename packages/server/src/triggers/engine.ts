@@ -247,10 +247,12 @@ export class TriggerEngine {
   async fire(
     trigger: Trigger,
     event: TriggerEventData,
-    opts: { deliveryId: string; eventName: string; test?: boolean; receivedAt?: string },
+    /* `dryRun` only ever comes with `test`: a real event is never rehearsed. */
+    opts: { deliveryId: string; eventName: string; test?: boolean; dryRun?: boolean; receivedAt?: string },
   ): Promise<FireResult> {
     const store = this.deps.store;
     const test = opts.test ?? false;
+    const dryRun = test && (opts.dryRun ?? false);
 
     if (!test && !trigger.enabled) return this.refuse(trigger, event, opts, 'disabled');
 
@@ -279,7 +281,7 @@ export class TriggerEngine {
     const thread = store.threads.create({
       channelId: channel.id,
       botId: bot.id,
-      title: `${test ? 'Test: ' : ''}${trigger.name} — ${event.summary}`.slice(0, 120),
+      title: `${dryRun ? 'Dry run: ' : test ? 'Test: ' : ''}${trigger.name} — ${event.summary}`.slice(0, 120),
     });
     this.deps.bus.emit('thread.updated', { thread });
 
@@ -313,7 +315,11 @@ export class TriggerEngine {
       authorId: 'system',
       bodyMd: [
         `**${trigger.name}** — ${event.summary}`,
-        test ? '_A test, with a sample event._' : '',
+        dryRun
+          ? '_A dry run, with a sample event: it looks things up for real and only describes what it would change._'
+          : test
+            ? '_A test, with a sample event._'
+            : '',
         injection.flagged ? '_Something in this event reads like an instruction to the bot. It was marked as untrusted, as always._' : '',
         fence(forPerson),
       ]
@@ -333,6 +339,7 @@ export class TriggerEngine {
       initiator: 'event',
       toolAllowlist: trigger.toolAllowlist,
       startDepth: EVENT_START_DEPTH,
+      dryRun,
     });
     this.remember(trigger.id, started.runId);
 
@@ -355,8 +362,12 @@ export class TriggerEngine {
     return { outcome: 'ran', runId: started.runId, threadId: thread.id };
   }
 
-  /** The Test button: fire once with a sample event for this trigger's source. */
-  async test(triggerId: Id): Promise<FireResult> {
+  /**
+   * The Test button: fire once with a sample event for this trigger's source.
+   * With `dryRun`, the run reads for real and only describes what it would
+   * change (dryRun.ts) -- the way to try a trigger whose instruction acts.
+   */
+  async test(triggerId: Id, opts: { dryRun?: boolean } = {}): Promise<FireResult> {
     const trigger = this.deps.store.triggers.require(triggerId);
     const sample = sampleEvent(trigger.source, trigger.config);
     if (trigger.source === 'table') {
@@ -366,7 +377,12 @@ export class TriggerEngine {
         sample.summary = `A row was added to ${table.name}`;
       }
     }
-    return this.fire(trigger, sample, { deliveryId: 'test', eventName: `${trigger.source}.test`, test: true });
+    return this.fire(trigger, sample, {
+      deliveryId: 'test',
+      eventName: `${trigger.source}.test`,
+      test: true,
+      dryRun: opts.dryRun ?? false,
+    });
   }
 
   private refuse(
@@ -760,6 +776,8 @@ export class TriggerEngine {
       if (c.watchBotId && c.watchBotId !== run.botId) continue;
       /* A run an app trigger started failing is not a new failure to report -- it would loop. */
       if (this.startedBy(run.id, 'app')) continue;
+      /* Nor is a dry run's: it was a rehearsal, and what went wrong is in front of whoever started it. */
+      if (run.dryRun) continue;
       const bot = store.bots.get(run.botId);
       await this.fire(
         trigger,

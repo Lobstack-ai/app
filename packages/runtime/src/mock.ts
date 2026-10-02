@@ -799,6 +799,13 @@ class MockSession implements RuntimeSession {
     const approved =
       decision.decision === 'approve_once' || decision.decision === 'approve_for_session';
 
+    /* A dry run: nothing happens, and the result is what the daemon said would have. */
+    if (decision.decision === 'simulate') {
+      await this.pause();
+      this.emit({ type: 'tool_end', toolCallId, ok: true, result: decision.result, simulated: true });
+      return `I did not really run ${gate.tool} on ${gate.target}; this is a dry run.`;
+    }
+
     if (approved) {
       await this.pause();
       this.emit({
@@ -887,6 +894,10 @@ class MockSession implements RuntimeSession {
         args: call.args,
       };
       const decision = await this.park(ask);
+      if (decision.decision === 'simulate') {
+        this.emit({ type: 'tool_end', toolCallId, ok: true, result: decision.result, simulated: true });
+        return `I did not really call ${tool.name}; this is a dry run.`;
+      }
       if (decision.decision !== 'approve_once' && decision.decision !== 'approve_for_session') {
         const why = decision.decision === 'deny' ? (decision.feedback ?? 'You declined') : 'No one was available to approve it';
         this.emit({ type: 'tool_end', toolCallId, ok: false, result: null, error: `Permission denied: ${why}` });

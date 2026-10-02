@@ -867,6 +867,12 @@ class ByokSession implements RuntimeSession {
 
       const decision = await this.park(ask);
       const cleared = this.settle(ask, decision);
+      /* A dry run: the call is not made, and the model reads what it would have done. */
+      if (decision.decision === 'simulate') {
+        this.pushToolResult(call, decision.result);
+        this.emit({ type: 'tool_end', toolCallId: call.id, ok: true, result: decision.result, simulated: true });
+        return;
+      }
       if (!cleared) {
         this.pushToolResult(call, 'Denied by the user.');
         this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: 'denied' });
@@ -1003,7 +1009,10 @@ class ByokSession implements RuntimeSession {
     const cleared = this.settle(p.ask, decision);
     const spec = this.spec.localTools.find((t) => t.name === p.call.function.name);
 
-    if (!cleared || !spec) {
+    if (decision.decision === 'simulate') {
+      this.pushToolResult(p.call, decision.result);
+      this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: true, result: decision.result, simulated: true });
+    } else if (!cleared || !spec) {
       this.pushToolResult(p.call, cleared ? 'Tool unavailable.' : 'Denied by the user.');
       this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: 'denied' });
     } else {

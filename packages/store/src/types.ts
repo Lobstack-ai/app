@@ -191,6 +191,8 @@ export interface RunRepo {
     client?: string | null;
     /** The workflow run this is a step of. See `Run.workflowRunId`. */
     workflowRunId?: Id | null;
+    /** Reads real, acting calls only described. See `Run.dryRun`. */
+    dryRun?: boolean;
   }): Run;
   setStatus(id: Id, status: RunStatus, error?: string | null): Run;
   addUsage(id: Id, u: { tokensIn: number; tokensOut: number; tokensCached: number; tokensCacheWrite?: number; costUsd: number }): Run;
@@ -287,7 +289,8 @@ export interface ToolCallRepo {
   }): ToolCall;
   complete(
     id: Id,
-    input: { ok: boolean; result: unknown; injection?: ToolCall['injection'] },
+    /** `simulated`: a dry run's call that was not made. See `ToolCall.simulated`. */
+    input: { ok: boolean; result: unknown; injection?: ToolCall['injection']; simulated?: boolean },
   ): ToolCall;
   /** Distinct `server/tool` pairs a run actually used. Feeds routine allowlists. */
   toolNamesForThread(threadId: Id): string[];
