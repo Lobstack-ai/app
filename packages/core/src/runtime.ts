@@ -202,7 +202,17 @@ export type PermissionDecision =
   | { decision: 'approve_for_session' }
   | { decision: 'deny'; feedback?: string }
   /** No human is available (unattended run with ask_on_write). */
-  | { decision: 'no_user' };
+  | { decision: 'no_user' }
+  /**
+   * A dry run (canvas.ts): do NOT make the call -- no handler, no connector,
+   * no command -- and hand the model `result` as the call's output, as if it
+   * had succeeded. The `tool_end` that follows carries `simulated: true`.
+   *
+   * An engine that can only refuse (Copilot's SDK has no way to answer a call
+   * on the tool's behalf) refuses with `result` as the reason, which is what
+   * the model reads; the adapter still marks the `tool_end`.
+   */
+  | { decision: 'simulate'; result: string };
 
 /* ------------------------------------------------------------------ */
 /* Events                                                              */
@@ -301,6 +311,8 @@ export type RuntimeEvent =
       ok: boolean;
       result: unknown;
       error?: string;
+      /** The call was answered with a `simulate` decision and never made. */
+      simulated?: boolean;
     }
   /**
    * A tool returned an image, and here are its bytes.
