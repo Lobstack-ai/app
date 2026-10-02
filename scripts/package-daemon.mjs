@@ -280,7 +280,8 @@ function copyBetterSqlite(dest) {
  * which is node-pty with its native part prebuilt per platform, so no build
  * machine needs a compiler. The main package only picks the platform one, and
  * the platform one carries the JavaScript and `prebuilds/<platform>-<arch>/`:
- * pty.node, plus ConPTY's helpers on Windows and spawn-helper on macOS. Both
+ * pty.node (conpty.node on Windows), plus ConPTY's helpers on Windows and
+ * spawn-helper on macOS. Both
  * are copied whole. This runs on each release runner, which installed its own
  * platform's package, so a build carries exactly the binary its OS needs.
  *
@@ -296,8 +297,15 @@ function copyNodePty(dest) {
   } catch {
     return null;
   }
-  const addon = join(platformDir, 'prebuilds', `${process.platform}-${process.arch}`, 'pty.node');
-  if (!existsSync(addon)) return null;
+  /*
+   * The native part's name differs by OS: pty.node on macOS and Linux,
+   * conpty.node (with conpty.dll and OpenConsole.exe beside it) on Windows.
+   * Looking only for pty.node is how 0.11.1's first Windows build shipped
+   * "no terminal" and failed the release check.
+   */
+  const prebuilds = join(platformDir, 'prebuilds', `${process.platform}-${process.arch}`);
+  const addon = ['pty.node', 'conpty.node'].map((n) => join(prebuilds, n)).find((f) => existsSync(f));
+  if (!addon) return null;
   cpSync(main, join(dest, '@lydell', 'node-pty'), { recursive: true, dereference: true });
   cpSync(platformDir, join(dest, '@lydell', `node-pty-${process.platform}-${process.arch}`), { recursive: true, dereference: true });
   return { pkg: platformPkg, size: statSync(addon).size };

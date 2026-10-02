@@ -1278,11 +1278,14 @@ async function phasePackaged() {
   {
     const manifestPty = JSON.parse(readFileSync(join(res, 'manifest.json'), 'utf8')).terminalPty;
     let loads = false;
+    let why = manifestPty ?? 'no prebuild for this platform';
     if (manifestPty) {
       const probe = spawnSync(join(res, nodeRel), ['-e', "require('@lydell/node-pty'); process.stdout.write('ok')"], { cwd: res, encoding: 'utf8', timeout: 30_000 });
       loads = probe.status === 0 && probe.stdout === 'ok';
+      /* On a release runner this line is all there is to go on, so it says what the runtime said. */
+      if (!loads) why = `${manifestPty}: ${(probe.stderr || probe.error?.message || `exit ${probe.status}`).trim().split('\n').slice(0, 3).join(' / ')}`;
     }
-    record('and the terminal\'s pseudo-terminal, which the shipped runtime loads', loads, manifestPty ?? 'no prebuild for this platform');
+    record('and the terminal\'s pseudo-terminal, which the shipped runtime loads', loads, why);
   }
   record(
     'and npx, which every connector needs',
