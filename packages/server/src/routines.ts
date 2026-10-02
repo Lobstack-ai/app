@@ -550,7 +550,8 @@ export class Scheduler {
   /** Run a routine now. Used by the scheduler and by the "Run now" button. */
   async run(
     routineId: Id,
-    opts: { unattended?: boolean; note?: string; startedBy?: string | null; now?: Date } = {},
+    /* `dryRun`: reads real, changes only described (dryRun.ts); it does not count as the routine's last run. */
+    opts: { unattended?: boolean; note?: string; startedBy?: string | null; now?: Date; dryRun?: boolean } = {},
   ): Promise<{ runId: Id }> {
     const routine = this.store.routines.require(routineId);
     const bot = this.store.bots.get(routine.botId);
@@ -580,7 +581,12 @@ export class Scheduler {
       authorKind: 'system',
       authorId: 'system',
       bodyMd: `**Routine: ${routine.name}**\n\n${
-        opts.note ?? (opts.unattended ? '_Started on schedule._' : '_Started manually._')
+        opts.note ??
+        (opts.dryRun
+          ? '_A dry run: it looks things up for real and only describes what it would change._'
+          : opts.unattended
+            ? '_Started on schedule._'
+            : '_Started manually._')
       }`,
       // Depth 1, the same as the run it starts -- see `startDepth` below.
       triggerDepth: ROUTINE_START_DEPTH,
@@ -615,6 +621,7 @@ export class Scheduler {
        * exists because a person asked for something.
        */
       startDepth: ROUTINE_START_DEPTH,
+      dryRun: opts.dryRun ?? false,
     });
 
     /*
@@ -623,7 +630,7 @@ export class Scheduler {
      * zone, and only while it is on.
      */
     const now = opts.now ?? this.now();
-    const current = this.store.routines.get(routine.id);
+    const current = opts.dryRun ? undefined : this.store.routines.get(routine.id);
     if (current) {
       const updated = this.store.routines.update(routine.id, {
         lastRunAt: now.toISOString(),

@@ -32,6 +32,7 @@ import {
   type LocalToolSpec,
   type Message,
   type PermissionAsk,
+  type PolicyOutcome,
   type RuntimeEvent,
   type UsageDelta,
   type RuntimeImage,
@@ -66,6 +67,7 @@ import { buildShellTool } from './shellTool.js';
 import { buildFileTools } from './fileTools.js';
 import { redact, redactValue } from './vault.js';
 import { log } from './logger.js';
+import { actsInDryRun, simulateLocalTools, simulatedResult, withDryRunNote } from './dryRun.js';
 
 /**
  * The orchestrator.
@@ -230,6 +232,15 @@ interface ActiveRun {
    * session reused by a later run tags that run's calls, not the first one's.
    */
   client: string | null;
+  /** Reads real, acting calls described instead of made. See dryRun.ts. */
+  dryRun: boolean;
+  /**
+   * The results this run's simulated calls were answered with, so the
+   * `tool_end` that follows can be recognised as one when the engine could
+   * not say so itself (a harness tool simulated by its handler; a Copilot
+   * call whose SDK reported no id).
+   */
+  simulatedResults: Set<string>;
 }
 
 export interface StartRunInput {
@@ -299,6 +310,13 @@ export interface StartRunInput {
    * work done for Acme stays billed to Acme when another bot picks it up.
    */
   client?: string | null;
+  /**
+   * A dry run (canvas.ts, dryRun.ts): reads are real, and every call that
+   * would change something is answered with what it would have done instead
+   * of being made. Recorded on the run (`Run.dryRun`) and on each such call
+   * (`ToolCall.simulated`). Absent is a real run.
+   */
+  dryRun?: boolean;
 }
 
 /**
@@ -567,6 +585,7 @@ export class Orchestrator {
       startedBy: input.startedBy ?? null,
       client,
       effort: input.effort ?? bot.thinkingDefault ?? DEFAULT_EFFORT,
+      dryRun: input.dryRun ?? false,
     });
     this.bus.emit('run.updated', { run });
     this.emitPresence();
@@ -595,6 +614,8 @@ export class Orchestrator {
       dispatchesStarted: 0,
       cancelled: false,
       client,
+      dryRun: input.dryRun ?? false,
+      simulatedResults: new Set(),
     };
     this.runs.set(run.id, active);
 
@@ -811,6 +832,8 @@ export class Orchestrator {
       startedBy,
       // Still the same piece of work, so still the same client's.
       client: original.client ?? null,
+      // And still a rehearsal, if it was one.
+      dryRun: original.dryRun ?? false,
     });
   }
 
@@ -1065,7 +1088,9 @@ export class Orchestrator {
       );
     }
 
-    const prompt = this.withRecall(this.promptFor(thread, bot, active, input), thread, bot, active, input, live);
+    /* Per turn, not in the system prompt: a session outlives its run, and the next run on it may be real. */
+    const instruction = this.promptFor(thread, bot, active, input);
+    const prompt = this.withRecall(active.dryRun ? withDryRunNote(instruction) : instruction, thread, bot, active, input, live);
     const { images, prompt: withAttachments } = this.attachmentsFor(active, input, prompt);
     try {
       await live.session.send(withAttachments, images, this.turnOptions(bot, active.effort));
@@ -1778,6 +1803,17 @@ export class Orchestrator {
     const allowed = toolAllowlist?.length
       ? localTools.filter((t) => toolAllowlist.includes(`${LOCAL_TOOL_SERVER}/${t.name}`))
       : localTools;
+    /*
+     * A dry run's second line (dryRun.ts): a harness tool an engine calls
+     * without asking is simulated by its handler. Read per call through
+     * `current()`, like everything else about "the run doing this".
+     */
+    const guarded = simulateLocalTools(allowed, {
+      isDry: () => current().dryRun,
+      policyFor: (ask) =>
+        this.policyFor(bot.id, current(), ask, this.liveSessions.get(sessionKey(thread.id, bot.id))?.sessionRules ?? new Set()),
+      onSimulated: (result) => current().simulatedResults.add(result),
+    });
 
     /*
      * Composed after the tools, so "How you deliver" names only the ones this
@@ -1800,7 +1836,7 @@ export class Orchestrator {
       systemPrompt,
       model: bot.modelPolicy.primary,
       mcpServers: specs,
-      localTools: allowed,
+      localTools: guarded,
       workingDirectory: workspaceDir,
       // Read per model call: see ActiveRun.client.
       clientTag: () => clientTagFor(current().client),
@@ -2095,7 +2131,16 @@ export class Orchestrator {
         if (!open) return;
         active.openToolSteps.delete(event.toolCallId);
 
-        const result = redactValue(event.result ?? event.error ?? null);
+        /*
+         * A dry run's call that was not made. Most engines say so on the event;
+         * otherwise it is recognised by the result it was answered with, and
+         * recorded as that result rather than as the refusal an engine that
+         * can only refuse reported.
+         */
+        const answered = event.simulated ? null : active.dryRun ? simulationIn(active.simulatedResults, event) : null;
+        const simulated = event.simulated === true || answered !== null;
+        const result = redactValue(answered ?? event.result ?? event.error ?? null);
+        const ok = answered !== null ? true : event.ok;
         /*
          * Does the result contain text shaped like an order to the model? A
          * badge on the step for the person reading the run and deciding its
@@ -2105,9 +2150,10 @@ export class Orchestrator {
          */
         const scan = scanForInjection(textOf(result));
         const toolCall = this.store.toolCalls.complete(open.toolCallId, {
-          ok: event.ok,
+          ok,
           result,
           injection: scan.flagged ? scan.matches : null,
+          simulated,
         });
         if (scan.flagged) {
           log().info('orchestrator', 'tool result resembles an instruction override', {
@@ -2118,11 +2164,14 @@ export class Orchestrator {
         }
         const step = this.store.steps.complete(open.stepId, {
           latencyMs: Date.now() - open.startedAt,
-          summary: event.ok
-            ? `${toolCall.server}/${toolCall.tool}`
-            : `${toolCall.server}/${toolCall.tool} — failed`,
+          summary: simulated
+            ? `${toolCall.server}/${toolCall.tool} — not done (dry run)`
+            : ok
+              ? `${toolCall.server}/${toolCall.tool}`
+              : `${toolCall.server}/${toolCall.tool} — failed`,
         });
         this.bus.emit('step.updated', { step, toolCall });
+        if (simulated) return;
         if (open.server === BROWSER_SERVER && open.tool && BROWSER_ACTING_TOOLS.has(open.tool)) this.screenshotStep(active.botId, open.stepId);
         return;
       }
@@ -2178,11 +2227,26 @@ export class Orchestrator {
 
     // Money connectors (PayPal, Stripe, Coinbase): every change asks, every time.
     const money = movesMoney(ask.server);
-    const outcome = applyApprovalPolicy(bot.approvalPolicy, ask, remembered, {
-      unattended: active.unattended,
-      movesMoney: money,
-      computerGrant: ask.kind === 'computer' && (this.computerGrants.get(`${bot.id}\u0000${redact(ask.target)}`) ?? 0) > Date.now(),
-    });
+    const outcome = this.policyFor(bot.id, active, ask, remembered);
+
+    /*
+     * A DRY RUN STOPS HERE (dryRun.ts). A call that would change something,
+     * and that the policy would let through or ask a person about, is not
+     * made: the engine is told to answer it with what it would have done, and
+     * nobody is asked -- there is nothing to approve. The result says what
+     * the policy would have done, so "this would have waited for you" is on
+     * the record without anyone waiting. A call the policy would refuse falls
+     * through and is refused exactly as in a real run.
+     */
+    if (active.dryRun && outcome.action !== 'auto_deny' && actsInDryRun(ask)) {
+      const result = simulatedResult(
+        { intention: redact(ask.intention), target: redact(ask.target), detail: redact(ask.detail) },
+        outcome,
+      );
+      active.simulatedResults.add(result);
+      live.session.decide(ask.requestId, { decision: 'simulate', result });
+      return;
+    }
 
     /*
      * EVERY DECISION IS WRITTEN DOWN, INCLUDING THE ONES NOBODY SAW.
@@ -2314,6 +2378,21 @@ export class Orchestrator {
     this.bus.emit('approval.requested', { approval });
     this.bus.emit('run.updated', { run });
     this.emitPresence();
+  }
+
+  /**
+   * What the bot's approval policy says about this call, for this run. One
+   * place, because the permission gate and a dry run's simulated harness
+   * tools (`simulateLocalTools`) must reach the same answer.
+   */
+  private policyFor(botId: Id, active: ActiveRun, ask: PermissionAsk, remembered: ReadonlySet<string>): PolicyOutcome {
+    const bot = this.store.bots.require(botId);
+    return applyApprovalPolicy(bot.approvalPolicy, ask, remembered, {
+      unattended: active.unattended,
+      // Money connectors (PayPal, Stripe, Coinbase): every change asks, every time.
+      movesMoney: movesMoney(ask.server),
+      computerGrant: ask.kind === 'computer' && (this.computerGrants.get(`${bot.id}\u0000${redact(ask.target)}`) ?? 0) > Date.now(),
+    });
   }
 
   /* ================================================================ */
@@ -2598,6 +2677,22 @@ function firstLine(text: string): string {
 function truncate(text: string, max: number): string {
   const clean = text.replace(/\s+/g, ' ').trim();
   return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
+}
+
+/**
+ * The simulated result a `tool_end` carries, when the engine did not mark it:
+ * the result itself (a harness tool simulated by its handler), or a refusal
+ * quoting it (an engine that can only refuse). Null when it is neither.
+ */
+function simulationIn(
+  answers: ReadonlySet<string>,
+  event: { result: unknown; error?: string },
+): string | null {
+  if (answers.size === 0) return null;
+  if (typeof event.result === 'string' && answers.has(event.result)) return event.result;
+  const said = `${event.error ?? ''}\n${textOf(event.result)}`;
+  for (const answer of answers) if (said.includes(answer)) return answer;
+  return null;
 }
 
 function errorMessage(err: unknown): string {
