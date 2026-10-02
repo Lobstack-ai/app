@@ -1,0 +1,1201 @@
+/*
+ * Automations in the canvas: the recipe, the step editor, history and the
+ * live run. One vertical flow of cards on a hairline rail; each card meets
+ * the rail at a small node. Tokens only (styles/hygiene.test.ts), and no hue
+ * anywhere: state is a shape and a word, emphasis is weight.
+ */
+
+/* ---------------------------------------------------------------- */
+/* The column                                                        */
+/* ---------------------------------------------------------------- */
+
+.recipe {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: var(--s-2) 0 var(--s-10);
+}
+
+/* ---------------------------------------------------------------- */
+/* The flow                                                          */
+/* ---------------------------------------------------------------- */
+
+.flow {
+  position: relative;
+  z-index: 0;
+  display: grid;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0 0 0 32px;
+  list-style: none;
+}
+
+.flow__item {
+  position: relative;
+  min-width: 0;
+}
+
+/* The rail: each stop draws its stretch down to the next node, so the line
+   begins at the first node and ends at the last, however tall the cards. */
+.flow__item:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 24px;
+  left: -21px;
+  z-index: -1;
+  width: 1px;
+  height: calc(100% + var(--s-3));
+  background: var(--border);
+}
+
+.flow__item.is-lifted::after {
+  opacity: 0;
+}
+
+/* Where a card meets the rail. Centred on the label line of its card. */
+.flow__node {
+  position: absolute;
+  top: 14px;
+  left: -32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 23px;
+  height: 20px;
+}
+
+.flow__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-full);
+  background: var(--text-faint);
+  /* A ring of the pane's own ground, so the rail stops short of the dot. */
+  box-shadow: 0 0 0 3px var(--surface);
+}
+
+.flow__dot--hollow {
+  border: 1px dashed var(--text-faint);
+  background: var(--surface);
+}
+
+.flow__num {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-full);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.flow__glyph {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-full);
+  background: var(--surface);
+  color: var(--text-faint);
+}
+
+.flow__card {
+  min-width: 0;
+  padding: var(--s-4) var(--s-5) var(--s-4);
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur) var(--ease), opacity var(--dur) var(--ease);
+}
+
+.flow__item--bare .flow__card {
+  padding: var(--s-3) 0 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.flow__item--bare .flow__node {
+  top: 10px;
+}
+
+.flow__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: 20px;
+  margin-bottom: var(--s-2);
+}
+
+.flow__label {
+  margin: 0;
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.flow__aside {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.flow__headline {
+  margin: 0;
+  font-size: var(--t-body);
+  font-weight: var(--w-medium);
+  line-height: var(--lh-ui);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.flow__detail {
+  margin: var(--s-1) 0 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-faint);
+}
+
+.flow__prose {
+  margin: 0;
+  max-width: var(--measure);
+  font-size: var(--t-ui);
+  line-height: var(--lh-body);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A `{{field}}` in a trigger's instruction: the part that comes from the event. */
+.flow__field {
+  padding: 1px 5px;
+  border-radius: var(--r-sm);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+}
+
+.flow__bot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.flow__bot-id {
+  display: grid;
+  min-width: 0;
+}
+
+.flow__bot-id .flow__detail {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow__overrides {
+  display: grid;
+  gap: var(--s-1);
+  margin: var(--s-3) 0 0;
+  padding: var(--s-3) 0 0;
+  border-top: 1px solid var(--border-quiet);
+  list-style: none;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.flow__overrides li {
+  line-height: var(--lh-ui);
+}
+
+.flow__override-step {
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.flow__override-step::after {
+  content: ' ';
+}
+
+/* The "+" on the rail between two steps, while editing. */
+.flow__insert {
+  position: absolute;
+  top: calc(-1 * var(--s-3) / 2 - 10px);
+  left: -32px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 20px;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--text-faint);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.flow__insert::before {
+  content: '';
+  position: absolute;
+  inset: 0 1px;
+  z-index: -1;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-full);
+  background: var(--surface);
+}
+
+.flow__item:hover > .flow__insert,
+.flow__item:hover + .flow__item > .flow__insert,
+.flow__insert:focus-visible {
+  opacity: 1;
+}
+
+.flow__insert:hover {
+  color: var(--text);
+}
+
+.flow__insert:focus-visible {
+  outline: 2px solid var(--edge-focus);
+  outline-offset: 1px;
+}
+
+/* ---------------------------------------------------------------- */
+/* Steps                                                             */
+/* ---------------------------------------------------------------- */
+
+.wfs__title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: 0;
+  font-size: var(--t-body);
+  font-weight: var(--w-medium);
+  line-height: var(--lh-tight);
+  color: var(--text);
+}
+
+.wfs > .flow__card {
+  position: relative;
+}
+
+/* A step's aside (its bot, its numbers) sits on the title's line, at the right. */
+.wfs .flow__top {
+  position: absolute;
+  top: var(--s-4);
+  right: var(--s-5);
+  margin: 0;
+}
+
+.flow__card:has(> .flow__top) > .wfs__title {
+  padding-right: 9rem;
+}
+
+/* A narrow card (a phone, a pane dragged thin): the aside takes its own line above the title. */
+.wfs > .flow__card {
+  container-type: inline-size;
+}
+
+@container (max-width: 26rem) {
+  .wfs .flow__top {
+    position: static;
+    justify-content: flex-start;
+    min-height: 0;
+    margin-bottom: var(--s-1);
+  }
+
+  .wfs .flow__top > span:empty {
+    display: none;
+  }
+
+  .flow__card:has(> .flow__top) > .wfs__title {
+    padding-right: 0;
+  }
+}
+
+.wfs__text {
+  margin: var(--s-2) 0 0;
+  max-width: var(--measure);
+  font-size: var(--t-ui);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wfs__bot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  font-size: var(--t-sm);
+  font-weight: var(--w-normal);
+  color: var(--text-muted);
+}
+
+.wfs__conds {
+  display: grid;
+  gap: var(--s-1);
+  margin: var(--s-3) 0 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+}
+
+.wfs__conds > div {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: var(--s-3);
+}
+
+.wfs__conds dt {
+  color: var(--text-faint);
+}
+
+.wfs__conds dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* Editing: the card is a small form. */
+.wfs--edit {
+  transition: transform var(--dur) var(--ease);
+}
+
+.wfs--edit.is-settling,
+.wfs--edit.is-lifted:not(.is-dropping) {
+  transition: none;
+}
+
+.wfs--edit.is-lifted {
+  z-index: 3;
+}
+
+.wfs--edit.is-lifted > .flow__card {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-pop);
+}
+
+.wfs--edit.is-lifted > .flow__node .flow__num {
+  border-color: var(--text-muted);
+  color: var(--text);
+}
+
+.wfs__slot {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 32px;
+  pointer-events: none;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface-wash);
+  transition: transform var(--dur) var(--ease);
+}
+
+.wfs__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  margin: calc(-1 * var(--s-1)) calc(-1 * var(--s-2)) var(--s-2) calc(-1 * var(--s-3));
+}
+
+.wfs__grip {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  cursor: grab;
+  touch-action: none;
+  transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.wfs__grip:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.wfs__grip:active {
+  cursor: grabbing;
+}
+
+.wfs__grip:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.wfs__grip:focus-visible {
+  outline: 2px solid var(--edge-focus);
+  outline-offset: 0;
+}
+
+.wfs__title-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 var(--s-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--t-body);
+  font-weight: var(--w-medium);
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.wfs__title-input::placeholder {
+  color: var(--text-faint);
+}
+
+.wfs__title-input:hover {
+  background: var(--surface-hover);
+}
+
+.wfs__title-input:focus-visible {
+  outline: none;
+  border-color: var(--edge-focus);
+  background: var(--surface-sunken);
+}
+
+textarea.autogrow {
+  resize: none;
+  overflow: hidden;
+}
+
+.wfs__problem {
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
+}
+
+.wfs--edit .field[aria-invalid='true'] {
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+
+.wfs__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+
+
+.flow__item--add .flow__node {
+  top: 14px;
+}
+
+/* A label on the rail stays bare while editing. */
+.recipe--edit .flow__item--bare:not(.flow__item--add) .flow__card {
+  border-color: transparent;
+}
+
+/* The end of the steps: a dashed place for the next one. */
+.recipe--edit .flow__item--add .flow__card {
+  padding: var(--s-2);
+  border: 1px dashed var(--border);
+  background: transparent;
+}
+
+.flow__item--add .wfs__add {
+  width: 100%;
+  justify-content: flex-start;
+  margin: 0;
+}
+
+.flow__item--add .flow__detail {
+  margin: 0;
+  padding: var(--s-1) var(--s-2);
+}
+
+/* ---------------------------------------------------------------- */
+/* Chips and their popovers                                          */
+/* ---------------------------------------------------------------- */
+
+.wf-chipwrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.wf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 16rem;
+  height: 26px;
+  padding: 0 var(--s-3) 0 var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  white-space: nowrap;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.wf-chip:hover,
+.wf-chip.is-open {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+.wf-chip:focus-visible {
+  outline: 2px solid var(--edge-focus);
+  outline-offset: 2px;
+}
+
+.wf-chip__glyph {
+  display: inline-flex;
+  margin-left: -2px;
+}
+
+.wf-chip__k {
+  color: var(--text-faint);
+}
+
+.wf-chip__v {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+
+/* Set away from its default: ink, so the steps that differ are visible at a glance. */
+.wf-chip.is-set {
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+}
+
+.wf-chip.is-set .wf-chip__v {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.wf-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: grid;
+  gap: var(--s-2);
+  width: min(20rem, 80vw);
+  padding: var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+  animation: wf-pop-in var(--dur-fast) var(--ease);
+}
+
+/* Opened near the pane's right edge: it lines up with the chip's right instead. */
+.wf-pop--end {
+  right: 0;
+  left: auto;
+}
+
+@keyframes wf-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+.wf-pop__title {
+  margin: 0;
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.wf-pop__hint {
+  margin: 0;
+  font-size: var(--t-xs);
+  line-height: var(--lh-ui);
+  color: var(--text-faint);
+}
+
+.wf-pop__radios {
+  display: grid;
+  gap: 2px;
+}
+
+.wf-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: 6px var(--s-2);
+  border-radius: var(--r-md);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.wf-radio:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.wf-radio input {
+  margin-top: 3px;
+  accent-color: var(--accent-key);
+}
+
+.wf-pop__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.wf-pop__spacer {
+  flex: 1;
+}
+
+.wf-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wf-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 2px 0 var(--s-2);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+}
+
+.wf-tag button {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+}
+
+.wf-tag button:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* ---------------------------------------------------------------- */
+/* Recipe editors                                                    */
+/* ---------------------------------------------------------------- */
+
+.recipe--edit .flow__card {
+  border-color: var(--border);
+}
+
+.recipe__split {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-3);
+  margin-top: var(--s-3);
+}
+
+.recipe__split .flow__detail {
+  flex: 1;
+  min-width: 12rem;
+  margin: 0;
+}
+
+.recipe__catchup {
+  display: flex;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.recipe__catchup .segmented__btn {
+  padding: 0 var(--s-3);
+}
+
+.recipe__catchup-line {
+  margin-top: var(--s-2);
+}
+
+.recipe__form .trg-form {
+  margin: 0;
+}
+
+.recipe__sublabel {
+  margin-top: var(--s-4);
+}
+
+.recipe__limits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+  margin-top: var(--s-3);
+}
+
+.recipe__limits .stack {
+  margin: 0;
+}
+
+.recipe__limits .field {
+  width: 8rem;
+}
+
+/* ---------------------------------------------------------------- */
+/* The bar and the foot                                              */
+/* ---------------------------------------------------------------- */
+
+/* The name, editable where it is shown. Same size as the name it replaces. */
+.pane__title:has(.auto__name) .pane__id {
+  flex: 1;
+}
+
+.pane__name:has(> .auto__name) {
+  overflow: visible;
+}
+
+.auto__name {
+  display: block;
+  width: 100%;
+  max-width: 28rem;
+  min-width: 0;
+  /* The name's own line box plus the border, pulled back by the border: the bar keeps its height. */
+  height: calc(var(--lh-ui) * 1em + 2px);
+  margin: -1px 0 -1px calc(-1 * var(--s-1));
+  padding: 0 var(--s-1);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: var(--surface-hover);
+  color: var(--text);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+}
+
+.auto__name:focus-visible {
+  outline: none;
+  border-color: var(--edge-focus);
+  background: var(--surface-sunken);
+}
+
+/* Compact in the bar at every width (a phone's segmented rule makes them full width). */
+.segmented.auto__switch {
+  flex: none;
+  width: auto;
+}
+
+.auto__switch .segmented__btn {
+  flex: none;
+  height: 26px;
+  padding: 0 var(--s-3);
+  font-size: var(--t-sm);
+}
+
+/* The name keeps some room however narrow the pane is dragged. */
+.pane__bar:has(> .auto__switch) .pane__title {
+  min-width: 5.5rem;
+}
+
+.auto__edit.is-on {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.auto__toggle {
+  flex: none;
+  margin-left: var(--s-1);
+}
+
+.auto__note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+/* ---------------------------------------------------------------- */
+/* History                                                           */
+/* ---------------------------------------------------------------- */
+
+.hist {
+  display: grid;
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.hist--loading {
+  max-width: 42rem;
+  margin: 0 auto;
+}
+
+.hist__item {
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.hist__item:last-child {
+  border-bottom: 0;
+}
+
+.hist__row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  width: 100%;
+  padding: var(--s-3) var(--s-2);
+  border-radius: var(--r-md);
+  text-align: left;
+}
+
+.hist__main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  color: var(--text);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+button.hist__main:hover {
+  background: var(--surface-wash);
+}
+
+button.hist__main:focus-visible {
+  outline: 2px solid var(--edge-focus);
+  outline-offset: -2px;
+}
+
+.hist__row--wf {
+  align-items: center;
+  padding: 0;
+}
+
+.hist__row--wf > .hist__main {
+  padding: var(--s-3) var(--s-2);
+  border-radius: var(--r-md);
+}
+
+.hist__open {
+  flex: none;
+  margin-right: var(--s-1);
+}
+
+.hist__main > .smark {
+  flex: none;
+  margin-top: 3px;
+}
+
+.hist__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hist__summary {
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.hist__title {
+  margin-right: var(--s-2);
+  font-weight: var(--w-medium);
+}
+
+.hist__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.hist__sep {
+  color: var(--text-faint);
+}
+
+.hist__meta .hist__tag {
+  margin-left: var(--s-1);
+}
+
+.hist__state {
+  color: var(--text-muted);
+}
+
+.hist__tag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+}
+
+.hist__steps {
+  display: grid;
+  margin: calc(-1 * var(--s-2)) 0 var(--s-2) 15px;
+  padding: 0 0 0 var(--s-3);
+  border-left: 1px solid var(--border);
+  list-style: none;
+}
+
+.hist__row--step {
+  padding: 6px var(--s-2);
+}
+
+.hist__row--step .hist__summary {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.hist__row--step .hist__title {
+  color: var(--text);
+}
+
+.hist__row--step > .smark {
+  margin-top: 3px;
+}
+
+.hist__cost {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+/* ---------------------------------------------------------------- */
+/* Status marks                                                      */
+/* ---------------------------------------------------------------- */
+
+.smark {
+  flex: none;
+  overflow: visible;
+  color: var(--text);
+}
+
+.smark__ring {
+  fill: var(--surface);
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.smark__fill {
+  fill: currentColor;
+}
+
+.smark__knock {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.smark__ink {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.smark__solid,
+.smark__dot {
+  fill: currentColor;
+}
+
+.smark--running .smark__dot {
+  transform-origin: 8px 8px;
+  animation: smark-pulse 1.6s var(--ease) infinite;
+}
+
+/* The calm pulse: the node breathes, it does not flash. */
+@keyframes smark-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+}
+
+.smark--pending,
+.smark--skipped,
+.smark--refused,
+.smark--cancelled {
+  color: var(--text-faint);
+}
+
+.smark--pending .smark__ring {
+  stroke-width: 1.25;
+}
+
+.smark--skipped .smark__ring {
+  stroke-dasharray: 2.2 2.2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .smark--running .smark__dot {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* The live run                                                      */
+/* ---------------------------------------------------------------- */
+
+.wfrun__loading {
+  min-height: 12rem;
+}
+
+.wfrun__dry {
+  margin: 0 0 var(--s-5) 32px;
+  padding: var(--s-3) var(--s-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-lg);
+}
+
+.wfrun__dry-title {
+  margin: 0;
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
+  color: var(--text);
+}
+
+.wfrun__dry .flow__detail {
+  margin-top: 2px;
+}
+
+.wfrun .flow__node {
+  top: 16px;
+}
+
+.wfrun__step .flow__card {
+  padding-top: var(--s-4);
+}
+
+.wfrun__n {
+  font-size: var(--t-sm);
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.wfrun__nums {
+  display: inline-flex;
+  gap: var(--s-3);
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.wfs__line {
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Failed: said in words, carried by weight and ink rather than a colour. */
+.wfs__line--failed {
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.wfrun__step[data-state='pending'] .flow__card,
+.wfrun__step[data-state='skipped'] .flow__card,
+.wfrun__step[data-state='cancelled'] .flow__card {
+  opacity: 0.55;
+}
+
+.wfrun__step[data-state='pending'] .flow__card {
+  border-style: dashed;
+}
+
+.wfrun__step[data-state='running'] .flow__card,
+.wfrun__step[data-state='waiting'] .flow__card {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.wfrun__step[data-state='failed'] .flow__card {
+  border-color: var(--border-strong);
+}
+
+.wfrun__ask {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-3);
+  margin-top: var(--s-3);
+  padding: var(--s-3) 0 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.wfrun__ask > span {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.wfrun__step[data-state='waiting'] .wfrun__ask > span {
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.wfrun__would {
+  display: grid;
+  gap: var(--s-1);
+  margin: var(--s-3) 0 0;
+  padding: var(--s-3) 0 0;
+  border-top: 1px solid var(--border-quiet);
+  list-style: none;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text);
+}
+
+.wfrun__would li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s-3);
+}
+
+.wfrun__would-k {
+  color: var(--text-faint);
+}
+
+.wfrun__thread {
+  width: var(--h-sm);
+  padding: 0;
+}

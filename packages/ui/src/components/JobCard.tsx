@@ -3,7 +3,8 @@ import { JOB_STATUS_LABEL, jobNeedsPerson, jobProgress, type Id, type Job, type 
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { BotSigil } from './Sigil.js';
-import { Check, Plus, Cross } from './Icon.js';
+import { Check, Plus, Cross, Steps } from './Icon.js';
+import { canvasState } from '../lib/canvasState.js';
 import { TasteProposals } from './TastePanel.js';
 import './jobcard.css';
 
@@ -31,6 +32,15 @@ export function useJob(jobId: Id): Job | null {
   return job;
 }
 
+/**
+ * A plan that was approved -- the work is under way, waiting for review, or
+ * done -- is a recipe that worked, so it can be kept as a workflow (W3). A
+ * plan still waiting for approval has not been trusted yet, so it cannot.
+ */
+export function canSaveAsWorkflow(job: Pick<Job, 'plan' | 'status'>): boolean {
+  return Boolean(job.plan?.steps.length) && (job.status === 'running' || job.status === 'in_review' || job.status === 'done');
+}
+
 export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boolean }): JSX.Element | null {
   const job = useJob(jobId);
   const state = useAppState();
@@ -38,6 +48,7 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
   const [editing, setEditing] = useState<JobPlan | null>(null);
   const [changes, setChanges] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saveName, setSaveName] = useState<string | null>(null);
   if (!job) return <div className="job is-loading">Loading the job…</div>;
 
   const bot = botById(state, job.ownerBotId);
@@ -178,12 +189,59 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
           </button>
         ) : null}
 
+        {canSaveAsWorkflow(job) && !compact && saveName === null ? (
+          <button type="button" className="btn btn--quiet btn--sm" onClick={() => setSaveName(job.title)}>
+            <Steps size={12} />
+            Save as Workflow
+          </button>
+        ) : null}
+
         {state.thread?.id !== job.threadId ? (
           <button type="button" className="linkish job__open" onClick={openWork}>
             {final ? 'Open the conversation' : 'Watch it work'}
           </button>
         ) : null}
       </div>
+
+      {saveName !== null ? (
+        <form
+          className="job__save"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const name = saveName.trim();
+            if (!name) return;
+            void act(async () => {
+              const routine = await actions.ask('workflow.fromJob', { jobId: job.id, name });
+              if (!routine) return;
+              setSaveName(null);
+              actions.store.toast('info', `Saved “${routine.name}” as a workflow, one step per plan step. It is off until you turn it on.`, {
+                label: 'Open',
+                run: () => canvasState.openRoutine(routine.id),
+              });
+            });
+          }}
+        >
+          <input
+            className="field"
+            autoFocus
+            aria-label="Name for the workflow"
+            value={saveName}
+            onChange={(e) => setSaveName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                setSaveName(null);
+              }
+            }}
+          />
+          <button type="submit" className="btn btn--primary btn--sm" disabled={busy || !saveName.trim()}>
+            Save
+          </button>
+          <button type="button" className="btn btn--quiet btn--sm" onClick={() => setSaveName(null)}>
+            Cancel
+          </button>
+        </form>
+      ) : null}
 
       {/* After a review: what the review taught, as a quiet suggestion (E7). Nothing is kept unless kept here. */}
       {!compact && (job.status === 'done' || job.status === 'discarded' || job.status === 'changes_requested') ? (

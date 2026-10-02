@@ -31,6 +31,7 @@ import { Confirm } from './Menu.js';
 import { ScheduleBuilder } from './ScheduleBuilder.js';
 import { SharedLine } from './SharedLine.js';
 import { ArrowOut, Cross, Pencil, Play, Refresh, Spinner } from './Icon.js';
+import { canvasState } from '../lib/canvasState.js';
 import { AvatarPicker } from './AvatarPicker.js';
 import { RepoAdd } from './RepoPanel.js';
 import { Select } from './Select.js';
@@ -1587,6 +1588,19 @@ function RoutineEditor({ routine }: { routine: Routine }): JSX.Element {
             ) : null}
           </tbody>
         </table>
+        <p className="hint">
+          Every run, what each cost and what it said, its steps and its catch-up policy are in the canvas.{' '}
+          <button
+            type="button"
+            className="linkish"
+            onClick={() => {
+              actions.setDrawer(null);
+              canvasState.openRoutine(routine.id);
+            }}
+          >
+            Open in Canvas
+          </button>
+        </p>
       </Section>
 
       {confirming ? (

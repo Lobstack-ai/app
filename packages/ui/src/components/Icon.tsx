@@ -314,6 +314,27 @@ export const More = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/** A drag handle: two columns of three dots, for a card that can be moved. */
+export const Grip = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    {[4, 8, 12].map((y) => (
+      <g key={y}>
+        <circle cx="6" cy={y} r="1" fill="currentColor" stroke="none" />
+        <circle cx="10" cy={y} r="1" fill="currentColor" stroke="none" />
+      </g>
+    ))}
+  </Svg>
+);
+
+/** A workflow: steps joined by a line, read top to bottom. */
+export const Steps = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <circle cx="5" cy="3.5" r="1.6" />
+    <circle cx="5" cy="12.5" r="1.6" />
+    <path d="M5 5.1v5.8M8.5 3.5h5M8.5 12.5h5M8.5 8h3.5" />
+  </Svg>
+);
+
 export const Pencil = (p: Props): JSX.Element => (
   <Svg {...p}>
     <path d="M11.2 2.6 13.4 4.8 5.6 12.6 2.6 13.4l.8-3z" />

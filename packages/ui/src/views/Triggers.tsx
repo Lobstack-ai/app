@@ -26,6 +26,7 @@ import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { cronToEnglish, describeWhen } from '../lib/cron.js';
 import { formatRelative } from '../lib/format.js';
+import { canvasState } from '../lib/canvasState.js';
 import { ArrowOut, Bolt, Check, Clock, Plus, Spinner, Trash } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import { BotSigil } from '../components/Sigil.js';
@@ -295,6 +296,7 @@ function TriggerRow({
   }
 
   const menu = [
+    { label: 'Open in Canvas', onSelect: () => canvasState.openTrigger(trigger.id) },
     { label: 'Edit', onSelect: () => onEdit(trigger) },
     ...(trigger.inboxId
       ? [
@@ -327,7 +329,17 @@ function TriggerRow({
     <li className="trg" data-source={trigger.source}>
       <div className="trg__head">
         <div className="trg__title">
-          <span className="trg__name">{trigger.name}</span>
+          <button
+            type="button"
+            className="trg__name trg__name--link"
+            title="Open in the canvas"
+            onClick={() => {
+              actions.setDrawer(null);
+              canvasState.openTrigger(trigger.id);
+            }}
+          >
+            {trigger.name}
+          </button>
           <span className="trg__tags">
             <span className="chip">{SOURCE_TITLES[trigger.source]}</span>
             {trigger.createdBy === 'bot' ? <span className="chip chip--wait">set up by a bot</span> : null}
@@ -403,7 +415,8 @@ function TriggerRow({
 /* New trigger                                                         */
 /* ------------------------------------------------------------------ */
 
-interface Draft {
+/** Exported for the canvas's trigger recipe, which edits the same fields in place. */
+export interface Draft {
   source: Source | null;
   config: Record<string, unknown>;
   filter: TriggerFilter;
@@ -424,7 +437,7 @@ interface Draft {
 
 const STEPS = ['What wakes it', 'Only when…', 'Which bot', 'What it does', 'Where it posts', 'Limits and name'] as const;
 
-function fromTrigger(t: Trigger): Draft {
+export function fromTrigger(t: Trigger): Draft {
   return {
     source: t.source,
     config: { ...t.config },
@@ -464,7 +477,7 @@ function filterProblem(filter: TriggerFilter): string | null {
   }
 }
 
-function SourceSettings({
+export function SourceSettings({
   draft,
   set,
   tables,
@@ -716,7 +729,7 @@ function SourceSettings({
   }
 }
 
-function FilterEditor({ draft, set, fields }: { draft: Draft; set: (patch: Partial<Draft>) => void; fields: string[] }): JSX.Element {
+export function FilterEditor({ draft, set, fields }: { draft: Draft; set: (patch: Partial<Draft>) => void; fields: string[] }): JSX.Element {
   const f = draft.filter;
   const setConditions = (conditions: TriggerCondition[]): void => set({ filter: { ...f, conditions } });
   return (
@@ -1162,7 +1175,15 @@ function ScheduleRow({ routine }: { routine: Routine }): JSX.Element {
     <li className="trg trg--schedule">
       <div className="trg__head">
         <div className="trg__title">
-          <button type="button" className="trg__name trg__name--link" onClick={() => actions.setDrawer({ kind: 'routine', routineId: routine.id })}>
+          <button
+            type="button"
+            className="trg__name trg__name--link"
+            title="Open in the canvas"
+            onClick={() => {
+              actions.setDrawer(null);
+              canvasState.openRoutine(routine.id);
+            }}
+          >
             {routine.name}
           </button>
           <span className="trg__tags">

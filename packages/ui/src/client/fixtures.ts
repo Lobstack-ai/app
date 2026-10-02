@@ -1,5 +1,6 @@
 import { canvasFixture } from './fixtures/canvas.js';
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
+import { AUTO_CHANNELS, AUTO_ROUTINES, bindFixtureJobs, bindFixtureRoutines } from './fixtures/canvas-auto.js';
 import type {
   Approval,
   Artifact,
@@ -288,6 +289,7 @@ const channels: Channel[] = [
     archived: false,
     createdAt: iso(80 * DAY),
   },
+  ...AUTO_CHANNELS,
 ];
 
 /* ------------------------------------------------------------------ */
@@ -1729,7 +1731,9 @@ const routines: Routine[] = [
     nextRunAt: null,
     createdAt: iso(35 * DAY),
   },
+  ...AUTO_ROUTINES,
 ];
+bindFixtureRoutines(routines);
 
 /*
  * Three skills, because the Skills screen's whole argument is that a skill is
@@ -3685,6 +3689,7 @@ const fixtureJobs: Job[] = [
     finishedAt: null,
   },
 ];
+bindFixtureJobs(fixtureJobs);
 
 const providerState = {
   engine: 'mock' as string,
