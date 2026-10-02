@@ -1722,6 +1722,10 @@ export class Orchestrator {
                 handoffDepth: run.handoffDepth,
                 // Still the same person's task, and still theirs to approve.
                 startedBy: run.startedBy,
+                // And still billed to whoever the asking run is for: a
+                // colleague answering a question about Acme's work is Acme's
+                // time, not the colleague's own client (#83).
+                client: run.client ?? null,
                 takeRunSlot,
               });
             },

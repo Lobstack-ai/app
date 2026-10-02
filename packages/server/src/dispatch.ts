@@ -238,6 +238,8 @@ export class Dispatcher implements TeammateDispatcher {
     handoffDepth: number;
     /** The person whose task this is; the colleague's run is still theirs to approve. */
     startedBy?: string | null;
+    /** The asking run's client. Absent: the colleague's own (only for callers that have no run). */
+    client?: string | null;
     takeRunSlot: () => boolean;
   }): Promise<DispatchOutcome> {
     const { message, fromBotId, toBotId } = input;
@@ -337,6 +339,7 @@ export class Dispatcher implements TeammateDispatcher {
         // handoff cap could never be reached.
         handoffDepth: input.handoffDepth,
         startedBy: input.startedBy ?? null,
+        ...(input.client !== undefined ? { client: input.client } : {}),
       });
       return { botId: toBotId, runId, messageId, reason: null, detail: null };
     } catch (err) {
