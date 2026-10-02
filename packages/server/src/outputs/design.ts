@@ -163,6 +163,28 @@ export function cleanDesignHtml(input: { html: string; css?: string }, images: I
   return { ok: true, css, body: html.trim(), removed: [...removed] };
 }
 
+/**
+ * A whole design page, as the renderer is given it when a PERSON wrote it.
+ *
+ * A person's saved `.html` is not put through `cleanDesignHtml`: that cleans
+ * a bot's body fragment before it is wrapped, and run over a whole page it
+ * would take out the page's own head. Nor is what they saved changed -- it is
+ * their file. What makes rendering it safe is the renderer: script off, the
+ * context offline, every request aborted (browser/src/render.ts). This takes
+ * out the few things that could still reach past that -- a frame or a meta
+ * refresh pointing at `file:`, a `<base>`, a linked stylesheet -- so the PNG
+ * shows the design and nothing from the disk. Belt, not braces: the copy that
+ * is rendered is the only one changed.
+ */
+export function renderablePage(html: string): string {
+  return html
+    .replace(/<script\b[\s\S]*?<\/script\s*>/gi, '')
+    .replace(/<script\b[^>]*\/?>/gi, '')
+    .replace(/<(iframe|object|embed|frame|frameset|applet|portal)\b[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<(iframe|object|embed|frame|applet|portal|base|link)\b[^>]*>/gi, '')
+    .replace(/<meta\b[^>]*http-equiv[^>]*>/gi, '');
+}
+
 /** The `.page` elements a body declares; zero when it is one page left unwrapped. */
 export function pageElements(body: string): number {
   return [...body.matchAll(/<(section|div|article|main)\b[^>]*\bclass\s*=\s*("|')(?:[^"']*\s)?page(?:\s[^"']*)?\2/gi)].length;

@@ -10,7 +10,7 @@ import { createRenderer, type Renderer } from '@harness/browser/render';
 import { mediaTypeFor } from './artifacts.js';
 import { buildOutputTools } from './outputTools.js';
 import { buildLocalTools, contentProblem } from './localTools.js';
-import { cleanDesignHtml, countPages, designDocument, resolveSize } from './outputs/design.js';
+import { cleanDesignHtml, countPages, designDocument, renderablePage, resolveSize } from './outputs/design.js';
 import { diagramProblem, mermaidScript } from './outputs/diagram.js';
 import { DRAFT_LIMITS, DraftStore } from './outputs/drafts.js';
 import { buildSpreadsheet } from './outputs/xlsx.js';
@@ -493,6 +493,28 @@ describe.skipIf(!CHROMIUM)('rendering with a real browser', () => {
     expect(svg).toContain('Finish');
     const bad = await run(list, 'post_diagram', { title: 'Bad', mermaid: 'flowchart LR\n a -->' });
     expect(bad).toMatchObject({ ok: false, error: expect.stringMatching(/Mermaid could not draw it/) });
+  }, 120_000);
+
+  it('renders a preview of each option, and a person’s resized page at its new size', async () => {
+    const list = tools({ renderer });
+    const r = await run(list, 'post_design', {
+      title: 'Card',
+      size: 'square',
+      options: [
+        { label: 'Bold', html: '<h1 class="display">Bold</h1>', palette: 'ink' },
+        { label: 'Quiet', html: '<p class="lede">Quiet</p>' },
+      ],
+    });
+    expect(r).toMatchObject({ ok: true, options: ['Bold', 'Quiet'] });
+    expect(posted.map((p) => p.name)).toEqual(['card.png', 'card.html', 'card.png', 'card.html']);
+    const [bold, quiet] = [posted[0]!.data, posted[2]!.data];
+    expect(bold.readUInt32BE(16)).toBe(2160); // 1080 at 2x
+    expect(bold.equals(quiet)).toBe(false);
+
+    // What a person's edit is rendered from: their whole page, resized in place.
+    const page = posted[1]!.data.toString('utf8').replace('--w:1080px;--h:1080px', '--w:1080px;--h:1920px').replace('@page{size:1080px 1080px', '@page{size:1080px 1920px');
+    const made = await renderer.pngPages(renderablePage(page), { width: 1080, height: 1920, scale: 1, pages: 1 });
+    expect(made.ok && made.value[0]!.readUInt32BE(20)).toBe(1920);
   }, 120_000);
 
   it('never lets a page reach the network', async () => {
