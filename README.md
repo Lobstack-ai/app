@@ -25,7 +25,7 @@ Lobstack, or GitHub Copilot, or your own key.
 
 ---
 
-## Status: v0.9.1, public beta, not code-signed
+## Status: v0.11.0, public beta, not code-signed
 
 Read this before anything else.
 
@@ -39,8 +39,11 @@ Read this before anything else.
   Macs are told there is no update, because there is no Intel build — which is
   the honest answer rather than a download that will not launch.
 - **It is not code-signed and not notarised.** Windows shows a SmartScreen
-  warning once and macOS needs a right-click → Open the first time. That is not
-  a bug in the build; no certificate has been bought. The release workflow
+  warning once (More info → Run anyway). On macOS the first launch is refused
+  with "Apple could not verify…": press Done, then open System Settings →
+  Privacy & Security, scroll to Security and press **Open Anyway** next to
+  Lobstack. macOS 15 removed the old right-click → Open shortcut, so this is the
+  only way in. It is asked once. That is not a bug in the build; no certificate has been bought. The release workflow
   already has the signing step and skips it while the certificate is absent,
   and the app says "This build is not code-signed" under Settings → Updates.
   What it takes to turn signing on is in
@@ -236,8 +239,8 @@ Lobstack API (the endpoint is still `…/api/gateway/v1`) — there is nothing t
 install and no key to paste.
 
 **Credit.** The first time your account signs in from the app, it gets $5 of
-credit for 30 days. No card. The Free plan's $1 a month of model spend is used
-first, then the credit. After that, the app runs on the Free plan's $1 a month
+credit for 30 days. No card. The Free plan's $1 a week of model spend is used
+first, then the credit. After that, the app runs on the Free plan's $1 a week
 or on a paid plan — see [lobstack.ai/pricing](https://www.lobstack.ai/pricing).
 (There is a daily limit on how many credits are given out; past it, sign-in
 still works, without the credit.)
