@@ -7,7 +7,7 @@ import { FixtureTransport } from '../../client/fixtures.js';
 import { canSaveAsWorkflow } from '../JobCard.js';
 import { AutomationTab } from './AutomationTab.js';
 import { WorkflowRunView } from './WorkflowRunTab.js';
-import { HistoryList, workflowLine } from './workflow/History.js';
+import { HistoryList, workflowLine } from './workflow/AutomationHistory.js';
 import { groupHistory, runView } from './workflow/history.js';
 
 async function setup() {

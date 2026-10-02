@@ -7,7 +7,7 @@ import { useSlidingIndicator } from '../../lib/indicator.js';
 import { fromTrigger } from '../../views/Triggers.js';
 import { Bolt, Clock, Play, Spinner, Steps } from '../Icon.js';
 import { PaneBar, PaneBody, PaneEmpty, PaneFoot, PaneSpacer, PaneTitle } from './Pane.js';
-import { AutomationHistory } from './workflow/History.js';
+import { AutomationHistory } from './workflow/AutomationHistory.js';
 import { routineDraft, routinePatch, triggerPatch } from './workflow/patch.js';
 import { RoutineRecipe, type RoutineEdit } from './workflow/RoutineRecipe.js';
 import { TriggerRecipe, type TriggerEdit } from './workflow/TriggerRecipe.js';
