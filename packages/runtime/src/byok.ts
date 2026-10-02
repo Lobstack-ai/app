@@ -44,6 +44,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { McpPool, type McpTool } from './mcp.js';
+import { describeRefusal, fetchRetrying } from './retry.js';
 import { newMeter, readAnthropicUsage, readOpenAiUsage, type Meter } from './meter.js';
 import {
   reasoningOf,
@@ -1043,14 +1044,17 @@ class ByokSession implements RuntimeSession {
     this.controller = new AbortController();
     const anthropic = this.endpoint.vendor === 'anthropic';
 
-    const res = await this.f(completionsUrl(this.endpoint), {
-      method: 'POST',
-      headers: headersFor(this.endpoint, true),
-      body: JSON.stringify(anthropic ? this.anthropicBody(opts) : this.openAiBody(opts)),
-      signal: this.controller.signal,
-    });
+    const url = completionsUrl(this.endpoint);
+    const payload = JSON.stringify(anthropic ? this.anthropicBody(opts) : this.openAiBody(opts));
+    const signal = this.controller.signal;
+    // A host that is busy for a moment ("Service temporarily unavailable",
+    // overloaded, rate limited) is asked again before the run is failed.
+    const { res, attempts } = await fetchRetrying(
+      () => this.f(url, { method: 'POST', headers: headersFor(this.endpoint, true), body: payload, signal }),
+      signal,
+    );
 
-    if (!res.ok || !res.body) throw new Error(await vendorError(res));
+    if (!res.ok || !res.body) throw new Error(describeRefusal(url, res.status, await vendorError(res), attempts));
 
     // Filled in as the stream is read, so a call that dies part-way -- an
     // error frame, a dropped connection, the stop button -- still reports the
