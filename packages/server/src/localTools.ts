@@ -171,6 +171,8 @@ export interface LocalToolContext {
     data: Buffer;
     /** `app` for post_app's pages; a file otherwise. */
     kind?: 'file' | 'app';
+    /** Kept on the artifact row: post_design's size, palette and options. */
+    meta?: Record<string, unknown>;
   }) => Promise<{ ok: true; bytes: number } | { ok: false; error: string }>;
   /**
    * The person's computer (E8.2), only when Labs is on, this computer has a

@@ -2,7 +2,9 @@ import type { Bot, Id, LocalToolSpec } from '@harness/core';
 import type { Renderer } from '@harness/browser/render';
 import { mediaTypeFor } from './artifacts.js';
 import { documentSlug, docxLogo, markdownToDocx } from './docx.js';
+import { randomUUID } from 'node:crypto';
 import { cleanDesignHtml, countPages, designDocument, resolvePalette, resolveSize, type ImageLookup } from './outputs/design.js';
+import { MAX_DESIGN_OPTIONS, presetFor, type DesignFileMeta, type DesignFormat, type DesignMeta } from './outputs/designInfo.js';
 import { diagramPage, diagramProblem, mermaidConfig, mermaidScript, standaloneSvg } from './outputs/diagram.js';
 import { drafts, type DraftPiece, type DraftStore } from './outputs/drafts.js';
 import { DOC_THEMES, markdownToHtmlPage, type DocTheme, type Paper } from './outputs/htmlDoc.js';
@@ -40,7 +42,15 @@ export interface OutputToolContext {
   store: Store;
   bot: Bot;
   threadId: Id;
-  publishArtifact: (input: { name: string; title: string; mediaType: string; data: Buffer; kind?: 'file' | 'app' }) => Promise<{ ok: true; bytes: number } | { ok: false; error: string }>;
+  publishArtifact: (input: {
+    name: string;
+    title: string;
+    mediaType: string;
+    data: Buffer;
+    kind?: 'file' | 'app';
+    /** Stored on the artifact (`meta_json`): what post_design made, so the canvas can read it back. */
+    meta?: Record<string, unknown>;
+  }) => Promise<{ ok: true; bytes: number } | { ok: false; error: string }>;
   /** The headless renderer. Absent or null: PDF and PNG are skipped with a note. */
   renderer?: Renderer | null;
   /** Images in this thread, by file name. */
@@ -61,7 +71,7 @@ const NO_ARGS =
 
 const today = (): string => new Date().toISOString().slice(0, 10);
 
-type OutFile = { name: string; title: string; data: Buffer };
+type OutFile = { name: string; title: string; data: Buffer; meta?: Record<string, unknown> };
 
 /** Tools this module provides, in the order they are offered. */
 export const OUTPUT_TOOL_NAMES = ['post_document', 'post_design', 'post_slides', 'post_spreadsheet', 'post_diagram', 'post_app'] as const;
@@ -80,7 +90,13 @@ export function buildOutputTools(ctx: OutputToolContext): LocalToolSpec[] {
   async function publish(files: OutFile[]): Promise<{ ok: true; posted: string[] } | { ok: false; error: string; posted: string[] }> {
     const posted: string[] = [];
     for (const f of files) {
-      const out = await ctx.publishArtifact({ name: f.name, title: f.title, mediaType: mediaTypeFor(f.name), data: f.data });
+      const out = await ctx.publishArtifact({
+        name: f.name,
+        title: f.title,
+        mediaType: mediaTypeFor(f.name),
+        data: f.data,
+        ...(f.meta ? { meta: f.meta } : {}),
+      });
       if (!out.ok) return { ok: false, error: out.error, posted };
       posted.push(f.name);
     }
@@ -215,6 +231,20 @@ export function buildOutputTools(ctx: OutputToolContext): LocalToolSpec[] {
   /* ---------------------------------------------------------------- */
   /* post_design                                                       */
   /* ---------------------------------------------------------------- */
+  /*
+   * WHAT IS RECORDED. Every file this posts carries `meta.design` (size,
+   * preset, palette name, pages, the formats asked for), and a PNG or PDF
+   * also `meta.export`. The canvas reads it back through `artifact.design`,
+   * and a person's edit of the .html uses `formats` to know which renderings
+   * to make again (rpcDesign.ts). See outputs/designInfo.ts.
+   *
+   * OPTIONS. "Show me a few" is one call with `options` instead of `html`.
+   * Every option is posted as a version of ONE file -- same name -- so the
+   * canvas can lay them side by side from the version list and picking one
+   * is an ordinary restore. Each gets a PNG of its first page as its preview;
+   * the PDF and the other pages are made for the one picked, not for three
+   * that will be thrown away.
+   */
   tools.push({
     name: 'post_design',
     description:
@@ -223,6 +253,10 @@ export function buildOutputTools(ctx: OutputToolContext): LocalToolSpec[] {
       'and/or PDF rendered at the size you choose. Nothing loads from the internet: no web fonts, no remote images, no ' +
       'scripts. Images must be files attached to this conversation: <img src="attachment:logo.png">. For several pages ' +
       '(a brand kit, a menu), put each in its own <section class="page">. ' +
+      'When the person asks for options, variations, a few ideas or directions ("show me a few", "give me three"), send ' +
+      `options instead of html: 2 to ${MAX_DESIGN_OPTIONS} genuinely different takes, each {label, html, css?, palette?}, ` +
+      'at one size. They are shown side by side and the person picks one; then ask which they want rather than ' +
+      'choosing for them. ' +
       TOOLKIT_GUIDE +
       ' Palettes: ' +
       PALETTE_NAMES.map((n) => `${n} (${PALETTES[n]!.label})`).join('; ') +
@@ -231,21 +265,32 @@ export function buildOutputTools(ctx: OutputToolContext): LocalToolSpec[] {
     kind: 'artifact',
     targetFor: (args) => `post_design ${asString((args as { title?: unknown } | null)?.title).trim() || 'a design'}`,
     intentionFor: (args) => {
-      const title = asString((args as { title?: unknown } | null)?.title).replace(/\s+/g, ' ').trim();
+      const a = (args ?? {}) as { title?: unknown; options?: unknown };
+      const title = asString(a.title).replace(/\s+/g, ' ').trim();
+      const n = Array.isArray(a.options) ? a.options.length : 0;
+      if (n > 0) return title ? `Post ${n} options for the design “${title}”` : `Post ${n} design options`;
       return title ? `Post the design “${title}”` : 'Post a design';
     },
     detailFor: (args) => {
-      const a = (args ?? {}) as { title?: unknown; size?: unknown; palette?: unknown; html?: unknown };
+      const a = (args ?? {}) as { title?: unknown; size?: unknown; palette?: unknown; html?: unknown; options?: unknown };
       const title = asString(a.title).trim();
+      const head = `**${title || 'Design'}** — ${asString(a.size) || 'a4'}, ${asString(a.palette) || 'paper'} palette`;
+      if (Array.isArray(a.options)) {
+        const labels = a.options.map((o, i) => asString((o as { label?: unknown } | null)?.label).trim() || `Option ${i + 1}`);
+        return `${head}, ${labels.length} options: ${labels.join(', ')}.`;
+      }
       const html = heldText('post_design', title, '\n', asString(a.html));
-      return `**${title || 'Design'}** — ${asString(a.size) || 'a4'}, ${asString(a.palette) || 'paper'} palette, ${countPages(html)} page(s), ${html.length.toLocaleString('en-US')} characters of HTML.`;
+      return `${head}, ${countPages(html)} page(s), ${html.length.toLocaleString('en-US')} characters of HTML.`;
     },
     parameters: {
       type: 'object',
       properties: {
         title: { type: 'string', description: 'What it is, e.g. "Northwind brand kit". Also the file name.' },
-        html: { type: 'string', description: 'The design: HTML for the body (no <html>/<head> needed). <style> blocks allowed.' },
-        css: { type: 'string', description: 'Extra CSS, if you prefer it separate from the HTML. Optional.' },
+        html: {
+          type: 'string',
+          description: 'The design: HTML for the body (no <html>/<head> needed). <style> blocks allowed. Leave out when sending options.',
+        },
+        css: { type: 'string', description: 'Extra CSS, if you prefer it separate from the HTML. Optional. With options, shared by all of them.' },
         size: {
           type: 'string',
           enum: [...SIZE_NAMES, 'custom'],
@@ -261,50 +306,91 @@ export function buildOutputTools(ctx: OutputToolContext): LocalToolSpec[] {
           items: { type: 'string', enum: ['png', 'pdf', 'html'] },
           description: 'Default: html and png, plus pdf for print sizes and multi-page designs.',
         },
+        options: {
+          type: 'array',
+          minItems: 2,
+          maxItems: MAX_DESIGN_OPTIONS,
+          description: `Instead of html: 2 to ${MAX_DESIGN_OPTIONS} different takes to choose between, side by side.`,
+          items: {
+            type: 'object',
+            properties: {
+              label: { type: 'string', description: 'A word or two for the take: "Bold", "Quiet", "Photo-led".' },
+              html: { type: 'string', description: 'This option\'s design, as for html.' },
+              css: { type: 'string', description: 'CSS for this option only. Optional.' },
+              palette: { type: 'string', enum: [...PALETTE_NAMES], description: 'This option\'s palette, when it differs. Optional.' },
+            },
+            required: ['label', 'html'],
+          },
+        },
       },
-      required: ['title', 'html'],
+      required: ['title'],
     },
     handler: async (args) => {
       if (args === null || typeof args !== 'object') return { ok: false, error: NO_ARGS };
       const a = args as Record<string, unknown>;
       const title = asString(a.title).trim();
       if (!title) return { ok: false, error: 'title was empty' };
-      const parts = held('post_design', title).length;
-      const html = heldText('post_design', title, '\n', asString(a.html));
-      if (!html.trim()) return { ok: false, error: 'html was empty' };
       const size = resolveSize(a.size, a.width, a.height);
       if (typeof size === 'string') return { ok: false, error: size };
       const palette = resolvePalette(a.palette);
       if (typeof palette === 'string') return { ok: false, error: palette };
+      const paletteName = asString(a.palette).trim().toLowerCase() || 'paper';
+
+      const print = /^(a4|letter)/.test(asString(a.size).toLowerCase()) || !asString(a.size);
+      const wanted = Array.isArray(a.formats) ? a.formats.filter((f): f is DesignFormat => f === 'png' || f === 'pdf' || f === 'html') : [];
+      const formatsFor = (pages: number): Set<DesignFormat> =>
+        new Set<DesignFormat>(wanted.length ? wanted : ['html', 'png', ...(print || pages > 1 ? (['pdf'] as const) : [])]);
+      const designMeta = (pages: number, formats: Set<DesignFormat>, paletteKey = paletteName): DesignMeta => ({
+        width: size.width,
+        height: size.height,
+        preset: presetFor(size.width, size.height),
+        palette: paletteKey,
+        pages,
+        formats: [...formats],
+      });
+      const scale = size.width >= 1600 ? 1 : 2;
+      const slug = documentSlug(title);
+      const pngName = (page: number, of: number): string => (of > 1 ? `${slug}-${page}.png` : `${slug}.png`);
+
+      if (a.options !== undefined && a.options !== null) {
+        return postOptions({ a, title, size, palette, paletteName, formatsFor, designMeta, scale, slug, pngName });
+      }
+
+      const parts = held('post_design', title).length;
+      const html = heldText('post_design', title, '\n', asString(a.html));
+      if (!html.trim()) return { ok: false, error: 'html was empty' };
 
       const clean = cleanDesignHtml({ html, css: asString(a.css) }, images);
       if (!clean.ok) return { ok: false, error: clean.error };
       const pages = countPages(clean.body);
       const doc = designDocument({ title, body: clean.body, css: clean.css, size, palette });
+      const formats = formatsFor(pages);
+      const design = designMeta(pages, formats);
 
-      const print = /^(a4|letter)/.test(asString(a.size).toLowerCase()) || !asString(a.size);
-      const wanted = Array.isArray(a.formats) ? a.formats.filter((f) => f === 'png' || f === 'pdf' || f === 'html') : [];
-      const formats = new Set<string>(wanted.length ? wanted : ['html', 'png', ...(print || pages > 1 ? ['pdf'] : [])]);
-
-      const slug = documentSlug(title);
       const files: OutFile[] = [];
       const notes: string[] = [];
       if (clean.removed.length) notes.push(`Removed: ${clean.removed.join('; ')}.`);
       if (formats.has('png')) {
-        const scale = size.width >= 1600 ? 1 : 2;
         const shown = Math.min(pages, 6);
         const r = renderer ? await renderer.pngPages(doc, { width: size.width, height: size.height, scale, pages: shown }) : null;
         if (r?.ok) {
-          r.value.forEach((png, i) => files.push({ name: shown > 1 ? `${slug}-${i + 1}.png` : `${slug}.png`, title: i === 0 ? title : '', data: png }));
+          r.value.forEach((png, i) => {
+            const meta: DesignFileMeta = { design, export: { format: 'png', page: i + 1 } };
+            files.push({ name: pngName(i + 1, shown), title: i === 0 ? title : '', data: png, meta: { ...meta } });
+          });
           if (pages > shown) notes.push(`PNGs were made for the first ${shown} of ${pages} pages; the PDF has them all.`);
         } else notes.push(renderNote('PNG', r && !r.ok ? r : null));
       }
       if (formats.has('pdf')) {
         const r = renderer ? await renderer.pdf(doc) : null;
-        if (r?.ok) files.push({ name: `${slug}.pdf`, title: files.length ? '' : title, data: r.value });
+        const meta: DesignFileMeta = { design, export: { format: 'pdf', page: null } };
+        if (r?.ok) files.push({ name: `${slug}.pdf`, title: files.length ? '' : title, data: r.value, meta: { ...meta } });
         else notes.push(renderNote('PDF', r && !r.ok ? r : null));
       }
-      if (formats.has('html')) files.push({ name: `${slug}.html`, title: files.length ? '' : title, data: Buffer.from(doc, 'utf8') });
+      if (formats.has('html')) {
+        const meta: DesignFileMeta = { design };
+        files.push({ name: `${slug}.html`, title: files.length ? '' : title, data: Buffer.from(doc, 'utf8'), meta: { ...meta } });
+      }
       if (files.length === 0) return { ok: false, error: notes.join(' ') };
 
       const out = await publish(files);
@@ -320,6 +406,82 @@ export function buildOutputTools(ctx: OutputToolContext): LocalToolSpec[] {
       };
     },
   });
+
+  /** post_design with `options`: validated whole, then rendered and posted as versions of one file. */
+  async function postOptions(o: {
+    a: Record<string, unknown>;
+    title: string;
+    size: Exclude<ReturnType<typeof resolveSize>, string>;
+    palette: Exclude<ReturnType<typeof resolvePalette>, string>;
+    paletteName: string;
+    formatsFor: (pages: number) => Set<DesignFormat>;
+    designMeta: (pages: number, formats: Set<DesignFormat>, paletteKey?: string) => DesignMeta;
+    scale: number;
+    slug: string;
+    pngName: (page: number, of: number) => string;
+  }): Promise<Record<string, unknown>> {
+    const { a, title, size } = o;
+    const raw = a.options;
+    if (!Array.isArray(raw) || raw.length < 2 || raw.length > MAX_DESIGN_OPTIONS) {
+      return { ok: false, error: `options takes 2 to ${MAX_DESIGN_OPTIONS} options, each {label, html}. For one design, send html instead.` };
+    }
+    if (asString(a.html).trim()) return { ok: false, error: 'Send html for one design or options for several, not both.' };
+    if (held('post_design', title).length) {
+      return { ok: false, error: 'add_part is for one long design. Send each option whole in options, or post them one at a time.' };
+    }
+
+    /* Everything is checked before anything renders: one bad option fails the call, not the third of four. */
+    const made: Array<{ label: string; doc: string; pages: number; design: DesignMeta }> = [];
+    const removed = new Set<string>();
+    for (const [i, item] of raw.entries()) {
+      const opt = (item ?? {}) as Record<string, unknown>;
+      let label = asString(opt.label).replace(/\s+/g, ' ').trim().slice(0, 40) || `Option ${i + 1}`;
+      // Two options called "Bold" cannot be told apart in the grid.
+      if (made.some((m) => m.label.toLowerCase() === label.toLowerCase())) label = `${label} ${i + 1}`;
+      const html = asString(opt.html);
+      if (!html.trim()) return { ok: false, error: `Option ${i + 1} (${label}) has no html.` };
+      const paletteKey = asString(opt.palette).trim().toLowerCase();
+      const pal = paletteKey ? resolvePalette(paletteKey) : o.palette;
+      if (typeof pal === 'string') return { ok: false, error: `Option “${label}”: ${pal}` };
+      const css = [asString(a.css), asString(opt.css)].filter((c) => c.trim()).join('\n');
+      const clean = cleanDesignHtml({ html, css }, images);
+      if (!clean.ok) return { ok: false, error: `Option “${label}”: ${clean.error}` };
+      clean.removed.forEach((r) => removed.add(r));
+      const pages = countPages(clean.body);
+      made.push({
+        label,
+        pages,
+        doc: designDocument({ title, body: clean.body, css: clean.css, size, palette: pal }),
+        design: o.designMeta(pages, o.formatsFor(pages), paletteKey || o.paletteName),
+      });
+    }
+
+    const group = randomUUID();
+    const files: OutFile[] = [];
+    const notes: string[] = [];
+    if (removed.size) notes.push(`Removed: ${[...removed].join('; ')}.`);
+    let missing: string | null = null;
+    for (const [index, m] of made.entries()) {
+      const option = { label: m.label, group, index, of: made.length };
+      const r = renderer ? await renderer.pngPages(m.doc, { width: size.width, height: size.height, scale: o.scale, pages: 1 }) : null;
+      if (r?.ok && r.value[0]) {
+        const meta: DesignFileMeta = { design: m.design, option, export: { format: 'png', page: 1 } };
+        files.push({ name: o.pngName(1, m.pages), title: '', data: r.value[0], meta: { ...meta } });
+      } else missing ??= renderNote('PNG preview', r && !r.ok ? r : null);
+      const meta: DesignFileMeta = { design: m.design, option };
+      files.push({ name: `${o.slug}.html`, title, data: Buffer.from(m.doc, 'utf8'), meta: { ...meta } });
+    }
+    if (missing) notes.push(missing);
+
+    const out = await publish(files);
+    if (!out.ok) return out;
+    const more = made.some((m) => m.design.formats.includes('pdf') || m.pages > 1) ? ', with its PDF and a PNG of every page' : '';
+    notes.push(
+      `Posted ${made.length} options of ${o.slug}.html side by side. Ask the person which one they want; the one they ` +
+        `pick becomes the current version${more}.`,
+    );
+    return { ok: true, posted: out.posted, options: made.map((m) => m.label), size: size.label, note: notes.join(' ') };
+  }
 
   /* ---------------------------------------------------------------- */
   /* post_slides                                                       */

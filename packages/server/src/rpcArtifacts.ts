@@ -21,6 +21,7 @@ import {
 } from '@harness/core';
 import { acceptArtifact, ArtifactRefused, storeArtifact } from './artifacts.js';
 import { read as readBlob } from './attachments.js';
+import { editedDesignMeta, rerenderInBackground } from './rpcDesign.js';
 import { unifiedDiff } from '@harness/core';
 import type { RpcDeps } from './rpc.js';
 
@@ -82,6 +83,8 @@ export const artifactHandlers: { [M in Methods]: Handler<M> } = {
       if (err instanceof ArtifactRefused) throw new ProtocolError(ErrorCodes.BAD_REQUEST, err.message);
       throw err;
     }
+    /* A design's edit keeps what it was made as (rpcDesign.ts). */
+    const design = editedDesignMeta(base, text);
     /* Bytes, then the row; see Orchestrator.publishArtifact. */
     storeArtifact(deps.workspaceDir, accepted);
     const artifact = deps.store.artifacts.create({
@@ -101,10 +104,14 @@ export const artifactHandlers: { [M in Methods]: Handler<M> } = {
       sha256: accepted.sha256,
       seriesId: base.seriesId ?? base.id,
       author: 'person',
+      ...(design ? { meta: design } : {}),
     });
     deps.bus.emit('artifact.created', { artifact });
     /* The edit, before and after: the strongest signal taste has (E7). */
     deps.taste?.record({ kind: 'edit', botId: where(deps, base).botId, artifactId: artifact.id, before: textOf(deps, base) ?? '', after: text });
+    /* A design's PNG and PDF, made again from what was saved -- after it is
+       saved and without waiting: a failed render never loses the edit. */
+    if (design) rerenderInBackground(deps, artifact, text);
     return artifact;
   },
 

@@ -1396,6 +1396,8 @@ export class Orchestrator {
     mediaType: string;
     data: Buffer;
     kind?: 'file' | 'app';
+    /** What the tool knows about the file (post_design's size and palette), kept on the row. */
+    meta?: Record<string, unknown>;
   }): Promise<{ ok: true; bytes: number } | { ok: false; error: string }> {
     const dir = this.opts.attachmentDir;
     if (!dir) return { ok: false, error: 'This workspace has nowhere to keep files.' };
@@ -1441,6 +1443,7 @@ export class Orchestrator {
       mediaType: accepted.mediaType,
       bytes: accepted.bytes,
       sha256: accepted.sha256,
+      ...(input.meta ? { meta: input.meta } : {}),
     });
     this.bus.emit('artifact.created', { artifact });
     return { ok: true, bytes: accepted.bytes };
