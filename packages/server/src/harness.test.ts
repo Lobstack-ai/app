@@ -2964,6 +2964,25 @@ describe('ask_teammate', () => {
    * two must not be allowed to disagree: the test above finds the message by
    * its body, this one asserts the row agrees with it.
    */
+  /*
+   * #83: a colleague answering a question asked inside Acme's work is Acme's
+   * time. The teammate's run took its own "Bill to" instead.
+   */
+  it("bills the colleague's answer to the asking run's client", async () => {
+    h.store.bots.update(named('Triage').id, { billTo: 'Acme' });
+    h.store.bots.update(named('Research').id, { billTo: 'Globex' });
+    try {
+      const { threadId, runId } = await askResearch();
+      expect(h.store.runs.require(runId).client).toBe('Acme');
+      const theirRun = h.store.runs.listByThread(threadId).find((r) => r.botId === named('Research').id)!;
+      await h.orchestrator.waitFor(theirRun.id);
+      expect(h.store.runs.require(theirRun.id).client).toBe('Acme');
+    } finally {
+      h.store.bots.update(named('Triage').id, { billTo: null });
+      h.store.bots.update(named('Research').id, { billTo: null });
+    }
+  });
+
   it('records the colleague it addressed, not just its name in the text', async () => {
     const { threadId } = await askResearch();
     const research = named('Research');

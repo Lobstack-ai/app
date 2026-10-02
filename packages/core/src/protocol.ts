@@ -15,6 +15,7 @@
  */
 
 import type { TriggerCatalogInfo } from './triggers.js';
+import type { BotShellEntry, BotShellEvent, TerminalInfo } from './terminal.js';
 import type { ReportBase, ReportContext, ReportPayload } from './report.js';
 import type { AccessView, PersonRole, PersonView } from './access.js';
 import type {
@@ -409,7 +410,8 @@ export interface RunDetail {
 }
 
 export interface MethodParams {
-  'system.bootstrap': Record<string, never>;
+  /** `timeZone`: the window's own zone, so routines a bot makes run on the person's clock. */
+  'system.bootstrap': { timeZone?: string };
   'system.auth': Record<string, never>;
 
   'bot.create': {
@@ -812,6 +814,17 @@ export interface MethodParams {
    */
   'skill.addFromLibrary': { slug: string };
 
+  /* The integrated terminal (terminal.ts). Owner only: a caller from a shared workspace is refused. */
+  /** A shell in the working copy `botId` uses in `threadId`, or at home with neither. */
+  'terminal.open': { botId?: Id; threadId?: Id; cols?: number; rows?: number };
+  'terminal.input': { terminalId: string; data: string };
+  'terminal.resize': { terminalId: string; cols: number; rows: number };
+  'terminal.close': { terminalId: string };
+  /** The open terminals with what each has printed lately, for a window that reattaches. */
+  'terminal.list': Record<string, never>;
+  /** The last commands bots ran, with their output, for the Bots tab. */
+  'terminal.botHistory': Record<string, never>;
+
   'routine.list': Record<string, never>;
   /** Write a routine from scratch, without a source thread to distil. */
   'routine.create': {
@@ -929,7 +942,8 @@ export interface MethodParams {
    * same `run.cost_usd` Spend sums, so the two reconcile. At most `limit` runs
    * are listed (default 500); the totals always count every match.
    */
-  'runs.ledger': LedgerFilter & { limit?: number };
+  /** `offset`: the first run to list, for paging past `limit` (#84). Totals always count every run. */
+  'runs.ledger': LedgerFilter & { limit?: number; offset?: number };
 
   /* Tables: small structured records a workspace keeps. See tables.ts. */
   'table.list': Record<string, never>;
@@ -1236,6 +1250,13 @@ export interface MethodResults {
   'skill.saveFromThread': Skill;
   'skill.library': SkillLibraryEntry[];
   'skill.addFromLibrary': { skill: Skill; added: boolean };
+
+  'terminal.open': TerminalInfo;
+  'terminal.input': { ok: true };
+  'terminal.resize': { ok: true };
+  'terminal.close': { ok: true };
+  'terminal.list': { available: boolean; terminals: Array<TerminalInfo & { scrollback: string }> };
+  'terminal.botHistory': BotShellEntry[];
 
   'routine.list': Routine[];
   'routine.create': Routine;
@@ -1616,6 +1637,13 @@ export interface EventPayloads {
   /** Taste proposals were made, kept or dismissed. */
   'taste.updated': { proposals: TasteProposal[] };
   /** A frame of a bot's browser, while someone watches (E8.1). JPEG, base64. */
+  /** A terminal's output, batched. */
+  'terminal.data': { terminalId: string; data: string };
+  'terminal.exit': { terminalId: string; exitCode: number };
+  'terminal.opened': { terminal: TerminalInfo };
+  'terminal.closed': { terminalId: string };
+  /** A bot's `shell` command: started, printing, finished. */
+  'terminal.bot': BotShellEvent;
   'browser.frame': { botId: Id; frame: { data: string; w: number; h: number; url: string; title: string } };
   /** Who drives a bot's browser, and whether one is running. */
   'browser.state': { botId: Id; control: 'bot' | 'person'; url: string; running: boolean };

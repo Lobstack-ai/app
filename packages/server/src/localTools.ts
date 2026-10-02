@@ -5,7 +5,7 @@ import type { MemoryRepo, Store } from '@harness/store';
 import type { JobHooks } from './orchestrator.js';
 import type { EventBus } from './bus.js';
 import type { DispatchOutcome } from './dispatch.js';
-import { grantedToolNames, assertValidCron, daemonTimeZone, nextRunAt } from './routines.js';
+import { grantedToolNames, assertValidCron, personTimeZone, nextRunAt } from './routines.js';
 import type { Renderer } from '@harness/browser/render';
 import { mediaTypeFor, readInside } from './artifacts.js';
 import type { ImageLookup } from './outputs/design.js';
@@ -1283,9 +1283,9 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         toolAllowlist,
         sourceThreadId: ctx.threadId,
         scheduleCron: cron,
-        // A bot has no clock of its own; the daemon's zone is the honest default,
-        // and the person can change it on the Routines screen.
-        timezone: daemonTimeZone(),
+        // A bot has no clock of its own. The person's zone, as their window
+        // reported it, is what "every weekday at 9" means (#82).
+        timezone: personTimeZone(),
       });
       // Arm it. `routines.create` always stores a null next-run time, and only
       // the scheduler's boot pass fills those in -- so a routine created after

@@ -1,4 +1,5 @@
 import type { LocalToolSpec, Repo } from '@harness/core';
+import type { ShellLive } from './terminal.js';
 import { cleanEnv, run } from './git.js';
 import { netJail, type NetJail } from './netjail.js';
 import { redact } from './vault.js';
@@ -76,6 +77,11 @@ export interface ShellToolContext {
    * thing -- that means a jail with nothing allowed.
    */
   allowNetwork?: readonly string[];
+  /**
+   * Where the command's output goes while it runs: the terminal panel's Bots
+   * tab. Absent in tests and on a daemon without a terminal.
+   */
+  live?: (command: string, cwd: string) => ShellLive;
 }
 
 const asString = (v: unknown, fallback = ''): string =>
@@ -182,15 +188,18 @@ export function buildShellTool(ctx: ShellToolContext): LocalToolSpec {
       const spawned = jail ? jail.wrap(plan.file, plan.argv) : { file: plan.file, args: plan.argv };
 
       let res;
+      const live = ctx.live?.(command, ctx.cwd);
       try {
         res = await run(spawned.file, spawned.args, {
           cwd: ctx.cwd,
           timeoutMs,
           env: cleanEnv(),
           shell: false,
+          ...(live ? { onData: (stream: 'stdout' | 'stderr', chunk: string) => live.data(stream, chunk) } : {}),
         });
       } finally {
         await jail?.close();
+        live?.end(res?.code ?? null, res?.timedOut ?? false);
       }
       const deniedHosts = jail?.denied() ?? [];
 

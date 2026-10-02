@@ -12,6 +12,9 @@ import { Timeline } from '../components/Icon.js';
 import './views.css';
 import './runs.css';
 
+/** Runs fetched per request when exporting; the export keeps asking until it has them all. */
+const EXPORT_PAGE = 2000;
+
 /**
  * Every run, what it cost and who it was for.
  *
@@ -90,15 +93,18 @@ export function Runs(): JSX.Element {
   async function exportCsv(): Promise<void> {
     setExporting(true);
     try {
-      const all = await actions.ask('runs.ledger', { ...filter, limit: 2000 });
-      if (!all) return;
-      if (all.truncated) {
-        actions.store.toast('warn', 'More than 2,000 runs match. Narrow the period or the filters to export them all.');
-        return;
+      // Page by page, so every run that matches is exported however many there
+      // are. It used to stop at 2,000 and ask for a narrower filter (#84).
+      const runs: LedgerRun[] = [];
+      for (;;) {
+        const page = await actions.ask('runs.ledger', { ...filter, limit: EXPORT_PAGE, offset: runs.length });
+        if (!page) return;
+        runs.push(...page.runs);
+        if (!page.truncated || page.runs.length === 0) break;
       }
       const stamp = (filter.from ?? '').slice(0, 7) || 'all';
       const name = `runs-${period === 'all' ? 'all-time' : stamp}${client && client !== NO_CLIENT ? `-${client}` : ''}.csv`;
-      await saveBytesAs(name.replace(/[^\w.-]+/g, '-'), new TextEncoder().encode(ledgerCsv(all.runs)), 'text/csv');
+      await saveBytesAs(name.replace(/[^\w.-]+/g, '-'), new TextEncoder().encode(ledgerCsv(runs)), 'text/csv');
     } finally {
       setExporting(false);
     }

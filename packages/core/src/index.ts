@@ -40,3 +40,4 @@ export * from './router.js';
 export { diffLines, splitLines, unifiedDiff } from './lineDiff.js';
 export * from './taste.js';
 export * from './computer.js';
+export * from './terminal.js';

@@ -54,6 +54,18 @@ import { localTimeZone } from '../lib/cron.js';
 import { focusMainWindow } from '../lib/platform.js';
 import { Store, activeBotId, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
 
+/** What the window tells the daemon when it connects: its own time zone, so a
+    routine a bot makes runs on this person's clock (#82). */
+function bootstrapParams(): { timeZone?: string } {
+  try {
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return timeZone ? { timeZone } : {};
+  } catch {
+    return {};
+  }
+}
+
+
 const EVENTS: EventName[] = [
   'message.created',
   'message.delta',
@@ -323,7 +335,7 @@ export class Actions {
   async boot(): Promise<void> {
     try {
       const was = this.store.getSnapshot().activeWorkspaceId;
-      const b = await this.transport.request('system.bootstrap', {});
+      const b = await this.transport.request('system.bootstrap', bootstrapParams());
 
       /*
        * Is this window talking to a daemon it understands?
@@ -1012,7 +1024,7 @@ export class Actions {
   async createBot(spec: MethodParams['bot.create']): Promise<Bot | null> {
     try {
       const bot = await this.transport.request('bot.create', spec);
-      const b = await this.transport.request('system.bootstrap', {});
+      const b = await this.transport.request('system.bootstrap', bootstrapParams());
       this.store.applyBootstrap(b);
       await this.openBot(bot.id);
       return bot;
@@ -1237,7 +1249,7 @@ export class Actions {
       }
       // A removed connector is detached from every bot that named it, so the
       // bots on screen are now stale.
-      const b = await this.transport.request('system.bootstrap', {});
+      const b = await this.transport.request('system.bootstrap', bootstrapParams());
       this.store.set({ bots: b.bots });
       return true;
     } catch (err) {
@@ -1518,7 +1530,7 @@ export class Actions {
       await this.refreshRepos();
       // Removing a repository unbinds every bot that used it, so the bots on
       // screen are stale in exactly the way a removed skill leaves them.
-      const b = await this.transport.request('system.bootstrap', {});
+      const b = await this.transport.request('system.bootstrap', bootstrapParams());
       this.store.set({ bots: b.bots });
       return true;
     } catch (err) {
@@ -1631,7 +1643,7 @@ export class Actions {
       await this.refreshSkills();
       // Removing a skill unbinds it from every bot that named it, so the bots
       // held on screen are now stale in exactly the way a stale connector was.
-      const b = await this.transport.request('system.bootstrap', {});
+      const b = await this.transport.request('system.bootstrap', bootstrapParams());
       this.store.set({ bots: b.bots });
       return true;
     } catch (err) {
@@ -1773,7 +1785,7 @@ export class Actions {
       // An import touches bots, their DMs, skills, routines, connectors and
       // the knowledge page at once, so read them back together rather than
       // trusting a trickle of events to have covered all of it.
-      const b = await this.transport.request('system.bootstrap', {});
+      const b = await this.transport.request('system.bootstrap', bootstrapParams());
       this.store.handle('presence.updated', { presence: b.presence });
       this.store.set({
         bots: b.bots,

@@ -44,6 +44,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { McpPool, type McpResultImage } from './mcp.js';
+import { fetchRetrying } from './retry.js';
 import { newMeter, readOpenAiUsage, type Meter } from './meter.js';
 import {
   reasoningOf,
@@ -982,20 +983,29 @@ class LobstackSession implements RuntimeSession {
      * a 400, and a turn that fails over its own bookkeeping is the wrong trade.
      */
     const clientTag = clientTagFor(this.spec.clientTag?.() ?? null);
-    const res = await fetchKeepingAuth(this.f, `${this.opts.baseUrl}/api/gateway/v1/chat/completions`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        'Content-Type': 'application/json',
-        'x-lobstack-client': this.opts.gatewayClient ?? DEFAULT_CLIENT_NAME,
-        ...(clientTag ? { [CLIENT_TAG_HEADER]: clientTag } : {}),
-      },
-      body: JSON.stringify(body),
-      signal: this.controller.signal,
-    });
+    const signal = this.controller.signal;
+    const payload = JSON.stringify(body);
+    // The Gateway answers 503 when a provider is briefly out and 429 under a
+    // burst; both are asked again before the run is failed.
+    const { res, attempts } = await fetchRetrying(
+      () =>
+        fetchKeepingAuth(this.f, `${this.opts.baseUrl}/api/gateway/v1/chat/completions`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${this.apiKey}`,
+            'Content-Type': 'application/json',
+            'x-lobstack-client': this.opts.gatewayClient ?? DEFAULT_CLIENT_NAME,
+            ...(clientTag ? { [CLIENT_TAG_HEADER]: clientTag } : {}),
+          },
+          body: payload,
+          signal,
+        }),
+      signal,
+    );
 
     if (!res.ok || !res.body) {
-      throw new Error(await gatewayError(res));
+      const said = await gatewayError(res);
+      throw new Error(attempts > 1 ? `${said} (tried ${attempts} times)` : said);
     }
 
     let text = '';

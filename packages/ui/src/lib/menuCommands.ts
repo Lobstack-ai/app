@@ -18,6 +18,7 @@ import { checkForUpdate, isDesktopShell, quitApp, windowAction } from './platfor
 import { sectionEntry, type SectionId } from './sections.js';
 import { zoomIn, zoomOut, zoomReset } from './zoom.js';
 import { shortcutsSheet } from './shortcutsSheet.js';
+import { terminalState } from './terminalState.js';
 
 export interface MenuDeps {
   actions: Actions;
@@ -124,6 +125,12 @@ export async function runMenuCommand(id: string, { actions, onTheme }: MenuDeps)
       return;
     case 'view.rail':
       railState.toggle();
+      return;
+    case 'view.terminal':
+      terminalState.toggle();
+      return;
+    case 'view.newTerminal':
+      terminalState.requestNew();
       return;
     case 'view.zoomIn':
       void zoomIn();

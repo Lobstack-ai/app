@@ -1,0 +1,172 @@
+/* The skills on a bot, and adding more. See SkillPicker.tsx. Tokens only. */
+
+.skp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.skp__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.skp__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-quiet);
+}
+
+.skp__row:hover {
+  background: var(--surface-hover);
+}
+
+.skp__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.skp__title {
+  font-weight: 560;
+  color: var(--text);
+}
+
+/* The "when to use this" line: two lines, then it is cut. */
+.skp__desc {
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.skp__shelf {
+  flex: none;
+}
+
+.skp__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+}
+
+.skp__icon:hover,
+.skp__icon:focus-visible {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.skp__go {
+  flex: none;
+}
+
+.skp__add {
+  align-self: flex-start;
+}
+
+.skp__empty {
+  margin: 0;
+  padding: var(--s-2) 0;
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+}
+
+.skp__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.skp__search {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: var(--h-sm);
+  padding: 0 var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  color: var(--text-faint);
+}
+
+.skp__search:focus-within {
+  border-color: var(--border-strong);
+}
+
+.skp__input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.skp__shelves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+
+.skp__shelfbtn {
+  height: 26px;
+  padding: 0 var(--s-3);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+}
+
+.skp__shelfbtn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.skp__shelfbtn.is-on {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.skp__results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.skp__group {
+  margin: 0 0 var(--s-1);
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+  font-weight: 560;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.skp__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}

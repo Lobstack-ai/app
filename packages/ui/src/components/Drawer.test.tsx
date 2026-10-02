@@ -178,10 +178,25 @@ describe('training a bot from its profile', () => {
     expect(html).toContain('Write one');
   });
 
-  it('offers the workspace skills to tick, inside training', () => {
-    const html = renderBot({}, [skill('sk_1', 'Closing the books')]);
+  /*
+   * The skills a bot has come first, each with its "when to use this" line in
+   * view (it was a tooltip), and the rest are one press away under Add Skills
+   * rather than a column of every skill in the workspace.
+   */
+  it('shows the skills the bot has, with when to use each, inside training', () => {
+    const html = renderBot({ skillIds: ['sk_1'] }, [skill('sk_1', 'Closing the books'), skill('sk_2', 'Payroll')]);
     expect(html).toContain('Closing the books');
-    expect(html).toContain('when to use');
+    expect(html).toContain('Use at month end.');
+    expect(html).toContain('aria-label="Remove Closing the books"');
+    // Not attached, so not listed until Add Skills is pressed.
+    expect(html).not.toContain('Payroll');
+    expect(html).toContain('Add Skills');
+  });
+
+  it('says when a bot has no skills, and still offers to add one', () => {
+    const html = renderBot({ skillIds: [] }, [skill('sk_1', 'Closing the books')]);
+    expect(html).toContain('No skills on this bot yet');
+    expect(html).toContain('Add Skills');
   });
 });
 

@@ -47,6 +47,8 @@ import { isDesktopShell } from './lib/platform.js';
 import { restoreZoom, zoomIn, zoomOut, zoomReset } from './lib/zoom.js';
 import { sectionOf } from './lib/sections.js';
 import { railState } from './lib/railState.js';
+import { isTerminalToggle, terminalState } from './lib/terminalState.js';
+import { TerminalPanel } from './components/TerminalPanel.js';
 import { navHistory, placeKey, type Place } from './lib/navHistory.js';
 import './App.css';
 
@@ -320,6 +322,13 @@ export function App(): JSX.Element {
   useEffect(() => {
     const mac = isMacPlatform();
     const onKey = (e: KeyboardEvent): void => {
+      // Ctrl+` toggles the terminal on every platform, even from inside one,
+      // the way VS Code and Cursor do; checked before "is this a typing target".
+      if (isTerminalToggle(e)) {
+        e.preventDefault();
+        terminalState.toggle();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         actions.store.setPalette(!actions.store.getSnapshot().paletteOpen);
@@ -448,6 +457,7 @@ export function App(): JSX.Element {
             <SharedBanner />
             <Centre />
           </div>
+          <TerminalPanel />
         </TopBarProvider>
         <Drawer />
         <Toasts />

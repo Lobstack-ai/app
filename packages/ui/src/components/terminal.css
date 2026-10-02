@@ -1,0 +1,176 @@
+/* The terminal panel. See TerminalPanel.tsx. Tokens only. */
+
+.term {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+  background: var(--surface-sunken);
+}
+
+/* Maximised: it takes the view's room, as an editor's panel does. */
+.term.is-max {
+  flex: 1 1 auto;
+}
+
+.centre:has(.term.is-max) .centre__view {
+  flex: 0 0 0;
+  overflow: hidden;
+}
+
+.term__grip {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: row-resize;
+  z-index: 2;
+}
+
+.term__grip:hover,
+.term__grip:active {
+  background: var(--border-strong);
+}
+
+.term__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: 34px;
+  padding: 0 var(--s-2) 0 var(--s-1);
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.term__tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.term__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  flex: none;
+  max-width: 240px;
+  padding: 0 var(--s-2);
+  border-bottom: 2px solid transparent;
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+}
+
+.term__tab:hover {
+  color: var(--text);
+}
+
+.term__tab.is-on {
+  border-bottom-color: var(--text);
+  color: var(--text);
+}
+
+.term__tab--shell {
+  padding: 0 0 0 var(--s-2);
+}
+
+.term__tabbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-width: 0;
+  height: 100%;
+  color: inherit;
+  font: inherit;
+}
+
+.term__tabname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.term__exited {
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+}
+
+.term__x {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 2px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  opacity: 0;
+}
+
+.term__tab:hover .term__x,
+.term__tab.is-on .term__x,
+.term__x:focus-visible {
+  opacity: 1;
+}
+
+.term__x:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.term__tools {
+  display: flex;
+  gap: 2px;
+}
+
+.term__tool {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+}
+
+.term__tool:hover:not(:disabled),
+.term__tool[aria-pressed='true'] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.term__tool:disabled {
+  opacity: 0.4;
+}
+
+.term__body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.term__xterm {
+  position: absolute;
+  inset: var(--s-2) var(--s-2) 0 var(--s-3);
+}
+
+.term__xterm[hidden] {
+  display: none;
+}
+
+/* xterm paints its own background; the scrollbar rail matches the panel. */
+.term__xterm .xterm-viewport {
+  background: transparent;
+  scrollbar-width: thin;
+}
+
+.term__problem {
+  margin: 0;
+  padding: var(--s-4);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+}

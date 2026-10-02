@@ -284,6 +284,27 @@ describe('the run ledger', () => {
     expect(spend.byModel[0]).toMatchObject({ model: 'claude-sonnet-5', requests: spend.requests, tokensIn: 1000 * spend.requests });
   });
 
+  /* #84: the export stopped at 2,000 runs. It pages now; the pages cover every run, once, in order. */
+  it('pages past its limit, and the pages add up to the whole list', async () => {
+    const a = makeBot('Pager');
+    w.gw.cost = 0.01;
+    for (let i = 0; i < 5; i++) await runOnce(a);
+    const whole = await w.call<LedgerSummary>('runs.ledger', { botId: a.id });
+    expect(whole.runs).toHaveLength(5);
+
+    const pages: LedgerSummary[] = [];
+    for (let offset = 0; ; offset += 2) {
+      const page = await w.call<LedgerSummary>('runs.ledger', { botId: a.id, limit: 2, offset });
+      pages.push(page);
+      if (!page.truncated) break;
+    }
+    expect(pages.map((p) => p.runs.length)).toEqual([2, 2, 1]);
+    expect(pages.map((p) => p.truncated)).toEqual([true, true, false]);
+    expect(pages.flatMap((p) => p.runs.map((r) => r.runId))).toEqual(whole.runs.map((r) => r.runId));
+    // Every page still carries the totals for all five.
+    expect(pages.every((p) => p.totalRuns === 5)).toBe(true);
+  });
+
   it('reconciles with Spend exactly, and its CSV adds up to the same total', async () => {
     const a = makeBot('Scout');
     const b = makeBot('Ledger');

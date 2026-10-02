@@ -1,4 +1,5 @@
 import type { LiveBrowserHub } from './liveBrowser.js';
+import type { TerminalHub } from './terminal.js';
 import type { DesktopService } from './desktop/service.js';
 import {
   DEFAULT_EFFORT,
@@ -463,6 +464,8 @@ export class Orchestrator {
        * bot's browser after each step that acted on it, for the timeline.
        */
       liveBrowser?: LiveBrowserHub | null;
+      /** The terminal panel's Bots tab: each `shell` command streams there as it runs. */
+      terminal?: TerminalHub | null;
       /**
        * Where a bot's `create_trigger` makes triggers, read when a session
        * starts. Absent or null: the trigger tools are not offered.
@@ -1579,12 +1582,18 @@ export class Orchestrator {
            * turn a repo somebody deliberately unjailed into one whose every
            * command fails, which reads as a network outage rather than a policy.
            */
+          // Each command streams to the terminal panel's Bots tab as it runs.
+          const terminal = this.opts.terminal;
+          const live = terminal
+            ? { live: (command: string, cwd: string) => terminal.botCommand({ botId: bot.id, botName: bot.name, threadId: thread.id, command, cwd }) }
+            : {};
           repoTools = [
             buildShellTool({
               repo,
               cwd: wt.path,
               branch: wt.branch,
               ...(repo.networkAllow === null ? {} : { allowNetwork: repo.networkAllow }),
+              ...live,
             }),
             ...buildFileTools({ repo, cwd: wt.path }),
           ];
@@ -1722,6 +1731,10 @@ export class Orchestrator {
                 handoffDepth: run.handoffDepth,
                 // Still the same person's task, and still theirs to approve.
                 startedBy: run.startedBy,
+                // And still billed to whoever the asking run is for: a
+                // colleague answering a question about Acme's work is Acme's
+                // time, not the colleague's own client (#83).
+                client: run.client ?? null,
                 takeRunSlot,
               });
             },

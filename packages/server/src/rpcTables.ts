@@ -89,8 +89,11 @@ export const tableHandlers: { [M in Methods]: Handler<M> } = {
     const filter = { ...p, from: p.from ?? monthStartIso() };
     const all = deps.store.runs.ledger(filter);
     const limit = Math.max(1, Math.min(LEDGER_LIST_MAX, Math.floor(p.limit ?? 500)));
+    // A page of the list, for an export that walks past one page (#84). The
+    // totals are over every run whichever page is asked for.
+    const offset = Math.max(0, Math.floor(p.offset ?? 0));
     const s = summarizeLedger(all, { clients: deps.store.runs.clients() });
-    return { ...s, runs: s.runs.slice(0, limit), truncated: all.length > limit };
+    return { ...s, runs: s.runs.slice(offset, offset + limit), truncated: all.length > offset + limit };
   },
 
   /* ---------------- tables ---------------- */

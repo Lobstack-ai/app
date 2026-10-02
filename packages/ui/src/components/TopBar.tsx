@@ -12,7 +12,8 @@ import { useActions, useAppState, type Actions } from '../state/app.js';
 import { crumbsFor, type CrumbTarget } from '../lib/breadcrumb.js';
 import { railState, useRail } from '../lib/railState.js';
 import type { Place } from '../lib/navHistory.js';
-import { ChevronRight, Search, SidebarIcon } from './Icon.js';
+import { ChevronRight, Search, SidebarIcon, TerminalIcon } from './Icon.js';
+import { terminalState, useTerminalState } from '../lib/terminalState.js';
 import { BotSigil } from './Sigil.js';
 import { Tooltip } from './Tooltip.js';
 import { Kbd, TipWithKey } from './Kbd.js';
@@ -89,6 +90,7 @@ export function TopBar(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const rail = useRail();
+  const terminal = useTerminalState();
   const { setEl, count } = useContext(SlotSetter);
   const crumbs = crumbsFor(state);
   // A phone already has a bar with the page's name in it; this one only shows
@@ -160,6 +162,18 @@ export function TopBar(): JSX.Element {
       </nav>
 
       <div className="topbar__actions" ref={setEl} />
+
+      <Tooltip tip="Terminal (Ctrl+`)" side="bottom">
+        <button
+          type="button"
+          className={`topbar__icon topbar__terminal${terminal.open ? ' is-on' : ''}`}
+          aria-label={terminal.open ? 'Hide the terminal' : 'Show the terminal'}
+          aria-pressed={terminal.open}
+          onClick={() => terminalState.toggle()}
+        >
+          <TerminalIcon />
+        </button>
+      </Tooltip>
 
       <Tooltip tip="Go to a bot, a channel or a view" side="bottom">
         <button

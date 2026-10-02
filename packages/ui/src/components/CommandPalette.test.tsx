@@ -48,6 +48,8 @@ describe('the palette', () => {
       'Add connector',
       'Browse skills',
       'Open settings',
+      'Toggle terminal',
+      'New terminal',
       'Collapse sidebar',
     ]);
     expect(doable.find((e) => e.label === 'Collapse sidebar')!.kbd).toBe('rail');

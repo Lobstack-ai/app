@@ -42,6 +42,7 @@ import { BotTables } from './TableAccess.js';
 import { BillToSuggestions } from './BillTo.js';
 import './drawer.css';
 import { BotBrowserSignIn, ConnectorSignIn, signsInDirectly, useSignInAvailable } from './ConnectorSignIn.js';
+import { SkillPicker } from './SkillPicker.js';
 import { Collapsible } from './Collapsible.js';
 import { usePresence } from '../lib/presence.js';
 import { Tooltip } from './Tooltip.js';
@@ -356,39 +357,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         </p>
 
         <h4 className="sub-title">Skills</h4>
-        {state.skills.length === 0 ? (
-          <p className="hint">
-            No skills yet. Add one under Skills in the sidebar — a skill is a SKILL.md, and pasting
-            it is the whole install.
-          </p>
-        ) : (
-          <>
-            <div className="checks">
-              {state.skills.map((sk) => (
-                <label key={sk.id} className="check">
-                  <input
-                    type="checkbox"
-                    checked={draft.skillIds.includes(sk.id)}
-                    onChange={(e) =>
-                      patch({
-                        skillIds: e.target.checked
-                          ? [...draft.skillIds, sk.id]
-                          : draft.skillIds.filter((id) => id !== sk.id),
-                      })
-                    }
-                  />
-                  <span className="check__label" title={sk.description || undefined}>
-                    {sk.title}
-                  </span>
-                </label>
-              ))}
-            </div>
-            <p className="hint">
-              A procedure for one kind of work. Each carries its own “when to use this”, so the bot
-              follows the matching one and ignores the rest.
-            </p>
-          </>
-        )}
+        <SkillPicker selected={draft.skillIds} onChange={(skillIds) => patch({ skillIds })} />
 
         <h4 className="sub-title">What it has learned</h4>
         <Notes value={draft.profileMd} onChange={(profileMd) => patch({ profileMd })} />

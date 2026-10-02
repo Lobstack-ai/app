@@ -92,6 +92,7 @@ import {
   grantedToolNames,
   nextRunAt,
   type Scheduler,
+  rememberPersonZone,
 } from './routines.js';
 import { channelProblem } from './postTarget.js';
 import { removeRoutine, updateRoutine } from './routineService.js';
@@ -113,6 +114,8 @@ import { artifactHandlers } from './rpcArtifacts.js';
 import { tasteHandlers } from './rpcTaste.js';
 import { browserHandlers } from './rpcBrowser.js';
 import type { LiveBrowserHub } from './liveBrowser.js';
+import type { TerminalHub } from './terminal.js';
+import { terminalHandlers } from './rpcTerminal.js';
 import type { DesktopService } from './desktop/service.js';
 import type { TasteService } from './taste.js';
 import type { JobService } from './jobs.js';
@@ -176,6 +179,8 @@ export interface RpcDeps {
   desktopSupported?: boolean;
   /** The live browser view (E8.1). Absent on a daemon without it. */
   liveBrowser?: LiveBrowserHub;
+  /** The integrated terminal. Absent on a daemon without it. See terminal.ts. */
+  terminal?: TerminalHub;
   /** Taste (E7): feedback and proposed preferences. Absent on a daemon without it. */
   taste?: TasteService;
   jobs?: JobService;
@@ -453,7 +458,10 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
 /* ------------------------------------------------------------------ */
 
 export const handlers: HandlerMap = {
-  'system.bootstrap': (_p, deps) => bootstrap(deps),
+  'system.bootstrap': (p, deps) => {
+    rememberPersonZone(p?.timeZone);
+    return bootstrap(deps);
+  },
 
   /* Run timelines, the run ledger, and tables: see rpcTables.ts. */
   ...tableHandlers,
@@ -469,6 +477,8 @@ export const handlers: HandlerMap = {
   ...tasteHandlers,
   /* Watching and taking over a bot's browser. See rpcBrowser.ts. */
   ...browserHandlers,
+  /* The integrated terminal, owner only. See rpcTerminal.ts. */
+  ...terminalHandlers,
 
   'system.auth': (_p, deps) => deps.runtime.auth(),
 
