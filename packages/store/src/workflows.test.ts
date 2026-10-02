@@ -144,7 +144,7 @@ describe('run history (A2)', () => {
 
   it('a trigger’s events: the runs, the refusals in words, the tests flagged', () => {
     const w = world();
-    const trigger = w.store.triggers.create({ botId: w.bot.id, name: 'Issues', kind: 'github', instructionMd: 'x', secretRef: 'trigger:t' });
+    const trigger = w.store.triggers.create({ botId: w.bot.id, name: 'Issues', kind: 'custom', instructionMd: 'x', secretRef: 'trigger:t' });
     const run = runIn(w.store, w, 'Labelled the issue as a bug.');
     w.store.triggers.recordEvent({ triggerId: trigger.id, deliveryId: 'd1', eventName: 'issues', outcome: 'ran', runId: run.id, threadId: w.thread.id, summary: 'Issue #4 opened', receivedAt: '2026-10-02T09:00:00.000Z' });
     w.store.triggers.recordEvent({ triggerId: trigger.id, deliveryId: 'd2', eventName: 'issues', outcome: 'filtered', summary: 'Issue #5 opened', receivedAt: '2026-10-02T09:01:00.000Z' });
