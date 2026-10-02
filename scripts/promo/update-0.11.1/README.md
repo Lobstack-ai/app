@@ -11,6 +11,6 @@ A 50-second, 1080×1350 (4:5) cut for X, LinkedIn and Facebook. Every product fr
    ffmpeg -i picture.mp4 -i score.wav -c:v copy -af loudnorm=I=-14:TP=-1:LRA=9 -c:a aac -b:a 192k -shortest -movflags +faststart out.mp4
    ```
 
-Copy `assets/` from `../brand` or the launch film: Geist, Geist Mono, and the nav's mark (`lobstack-mark-light.png`). The screens, the stills and the renders are not committed.
+It needs an `assets/` folder beside it with Geist and Geist Mono (woff2) and the nav's mark (`lobstack-mark-light.png`), exported from the site's nav, never an old wordmark (lesson 16 in lobstack). The screens, the stills and the renders are not committed.
 
 For the next update, copy this folder and change the `SHOTS` list, the lines and the title card. Keep the cuts on 2-second bars so they land on the beat.
