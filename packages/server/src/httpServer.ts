@@ -1,6 +1,8 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { nonceOnlyScripts, withPicker } from '@harness/core';
 
 /**
  * The HTTP face of the daemon.
@@ -456,15 +458,25 @@ export function createHttpServer(opts: HttpServerOptions): Server {  const uiRoo
         json(res, 405, { error: 'Method not allowed.' });
         return;
       }
-      const data = opts.readAttachment?.(page[1]!) ?? null;
-      if (!data) {
+      const stored = opts.readAttachment?.(page[1]!) ?? null;
+      if (!stored) {
         json(res, 404, { error: 'No such attachment.' });
         return;
       }
+      /*
+       * Point and ask (`?point=1`): the canvas's picker goes in first, under
+       * a fresh nonce. With `scripts=0` the nonce is the ONLY script source,
+       * so the page's own scripts still do not run -- the person pointed,
+       * they did not press Run scripts. See core/src/framePicker.ts.
+       */
+      const point = url.searchParams.get('point') === '1';
+      const nonce = point ? randomBytes(18).toString('base64') : '';
+      const data = point ? Buffer.from(withPicker(stored.toString('utf8'), nonce)) : stored;
+      const policy = point && url.searchParams.get('scripts') === '0' ? nonceOnlyScripts(SANDBOXED_PAGE_CSP, nonce) : SANDBOXED_PAGE_CSP;
       res.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
         'content-length': String(data.byteLength),
-        'content-security-policy': SANDBOXED_PAGE_CSP,
+        'content-security-policy': policy,
         'x-content-type-options': 'nosniff',
         'referrer-policy': 'no-referrer',
         'cache-control': 'no-store',
