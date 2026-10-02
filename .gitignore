@@ -31,3 +31,7 @@ apps/desktop/promo/
 
 # Width variants from `record-flows.mjs --width=N` are for review, not history (about 10MB each).
 docs/flows/desktop-[0-9]*-*/
+
+# release logs, written by release.yml
+ci-build.log
+ci-log-out/

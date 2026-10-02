@@ -41,6 +41,10 @@ name: release
 on:
   push:
     tags: ['v*']
+    # A rehearsal anyone with push access can start without the Actions page:
+    # push this branch. `publish` and every upload are gated on a tag ref, so
+    # it builds all three legs and publishes nothing.
+    branches: ['release-rehearsal']
   # A manual run builds all three platforms and publishes nothing: `publish` is
   # gated on a tag ref below. That is the rehearsal — do it on main and confirm
   # three green legs BEFORE pushing the tag, because `publish` needs every leg
@@ -148,7 +152,9 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
             librsvg2-dev patchelf libssl-dev
 
-      - run: pnpm install --frozen-lockfile
+      - name: Install
+        shell: bash
+        run: set -o pipefail; pnpm install --frozen-lockfile 2>&1 | tee -a ci-build.log
 
       # Before anything expensive: every version site must agree, and on a tag
       # push the tag must agree with tauri.conf.json. Tagging v0.2.0 without
@@ -166,7 +172,8 @@ jobs:
 
       # The gate. An installer nobody can run is not worth signing.
       - name: Verify
-        run: pnpm verify --phase=pkg
+        shell: bash
+        run: set -o pipefail; pnpm verify --phase=pkg 2>&1 | tee -a ci-build.log
 
       - name: Point this build at an update channel
         env:
@@ -292,7 +299,8 @@ jobs:
           # The four Apple variables are deliberately NOT here. They are
           # exported by the certificate-import step so that they are absent,
           # rather than empty, when there is no certificate. See the note there.
-        run: pnpm --filter '@harness/desktop' exec tauri build
+        shell: bash
+        run: set -o pipefail; pnpm --filter '@harness/desktop' exec tauri build 2>&1 | tee -a ci-build.log
 
       # Says plainly what came out, and whether it is signed. The point is that
       # nobody has to guess, and that shipping an unsigned build is a decision
@@ -300,6 +308,27 @@ jobs:
       - name: What was produced
         shell: bash
         run: node scripts/verify-release.mjs
+      # When a leg fails, its log comes back as a branch, `ci-logs/<run>-<target>`,
+      # because the people fixing a release do not always have the Actions page
+      # in front of them (2026-10-02: 0.11.1 and 0.11.2 failed on macOS and
+      # Windows with nothing to read but "exit code 1"). Fetch it with git.
+      - name: Hand the log back
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -u
+          # Relative paths on purpose: on Windows this is Git Bash, and RUNNER_TEMP
+          # is a backslashed Windows path.
+          [ -f ci-build.log ] || echo "no build log: the failure came before Install" > ci-build.log
+          rm -rf ci-log-out && mkdir ci-log-out && cp ci-build.log ci-log-out/build.log
+          cd ci-log-out
+          git init -q
+          git add build.log
+          git -c user.name=release-ci -c user.email=release-ci@users.noreply.github.com commit -qm "release log: run ${GITHUB_RUN_ID}, ${TARGET}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/ci-logs/${GITHUB_RUN_ID}-${TARGET}"
 
       # The updater payloads are listed alongside the installers and are NOT
       # always the same files: macOS updates from a .app.tar.gz and nothing
