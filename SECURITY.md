@@ -2,18 +2,23 @@
 
 ## Reporting
 
-Please report vulnerabilities privately through GitHub's "Report a
-vulnerability" button on the Security tab rather than opening a public issue.
+This repository is private, so report through the organisation's public
+intake, where only the Lobstack team can see it:
+**[Report a vulnerability](https://github.com/Lobstack-ai/.github/security/advisories/new)**.
+Please do not open a public issue. What to include, what to expect and the
+disclosure window are in the [org security policy](https://github.com/Lobstack-ai/.github/blob/main/SECURITY.md).
 
 ## What this software is, security-wise
 
 An honest statement of the threat model, because the product runs agents that
 hold your credentials and take actions on your behalf.
 
-**The token is the whole authentication story.** There are no accounts and no
-per-user isolation. Anyone who can reach the daemon's address and holds the
-token can read every thread and act as every bot. Treat the URL the banner
-prints exactly like a password.
+**A token is the whole authentication story.** There are no accounts. On a
+shared server each person can have their own token (`lobstack-server token
+add <name>`); only its SHA-256 is stored, and only the person who started a run
+can approve it. There is still one trust level: anyone with a token can read
+every thread and use every connector. Treat the URL the banner prints exactly
+like a password.
 
 **Off loopback, the token is mandatory.** On loopback, an `Origin` check is
 enough because only pages already on your machine can reach the socket.
@@ -22,9 +27,10 @@ you visited could drive the daemon — and since a custom MCP connector is a
 command line, that would be remote code execution as you.
 
 **Credentials are in a vault, not the database.** Connector rows store a
-pointer; the secret is encrypted at rest with a key in a separate `0600` file.
-This is the local-first version. The production path is the OS keychain, and
-`SecretVault` is the seam that swap happens behind.
+pointer; the secret is encrypted at rest (AES-256-GCM). In the desktop app the
+key comes from the operating system's credential store, so a copied home
+directory or backup is useless without it; under `pnpm dev` and in the
+container the key is a separate `0600` file. One key covers the whole vault.
 
 **Browser profiles are the largest practical exposure.** A profile holds live
 session cookies for whatever you signed into, in plaintext on disk, protected
@@ -46,9 +52,13 @@ act unwatched at 6am.
 
 ## Known limits
 
-- No multi-user support, no per-user isolation, no audit of who did what beyond
-  the approval trail.
-- No rate limiting on the socket.
+- One trust level on a shared server: per-person tokens, but everyone with
+  access reads every thread and uses every connector.
+- Wrong tokens are rate limited per address (five a minute locks that address
+  out, doubling up to 15 minutes); nothing else on the socket is.
+- One vault key, not one credential-store entry per secret.
+- Builds are not code-signed yet.
+- The network jail for commands is Linux only.
 - The daemon trusts the machine it runs on.
 
 ## What this app can reach
