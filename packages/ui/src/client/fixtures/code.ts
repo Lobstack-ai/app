@@ -210,12 +210,13 @@ function diffFor(path: string, before: string | undefined, after: string | undef
       lines.push(` ${a[i]}`);
       i++;
       j++;
-    } else if (j < b.length && (i >= a.length || !a.slice(i).includes(b[j]!))) {
-      lines.push(`+${b[j]}`);
-      j++;
-    } else {
+    } else if (i < a.length && (j >= b.length || !b.slice(j).includes(a[i]!))) {
+      // Removals first, as git prints a changed run: - then +.
       lines.push(`-${a[i]}`);
       i++;
+    } else {
+      lines.push(`+${b[j]}`);
+      j++;
     }
   }
   return `${lines.join('\n')}\n`;
