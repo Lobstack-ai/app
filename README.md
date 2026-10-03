@@ -3,7 +3,7 @@
 **An AI team that asks before it acts.**
 
 <p align="center">
-  <img src="docs/readme/hero.jpg" alt="Get Lobstack: free for Windows, Mac and Linux, with $5 of credit when you sign in. Beside it, the Lobstack app open on the Research bot." width="800" />
+  <img src="docs/readme/hero.jpg" alt="Get Lobstack: free for Windows, Mac and Linux, with $5 of credit when you sign in. Beside it, the Lobstack app with a bot's plan waiting for Approve, Edit or Cancel." width="800" />
 </p>
 
 The Lobstack app is a desktop app where you message a bot like a colleague. It
@@ -48,8 +48,11 @@ Read this before anything else.
   and the app says "This build is not code-signed" under Settings → Updates.
   What it takes to turn signing on is in
   [docs/RELEASING.md](docs/RELEASING.md#code-signing).
-- **One person, one machine.** Your Lobstack account pays for model calls; it
-  does not sync your workspace. No multi-user, no sharing.
+- **Your workspace stays on your computer.** Your Lobstack account pays for
+  model calls; it does not hold your bots or threads. Sharing is opt-in:
+  **Share this workspace…** puts bots, skills, the knowledge page and routines
+  on lobstack.ai for your team, and keys, conversations and memory stay on each
+  person's computer.
 
 What changed in each version is in the `RELEASE_NOTES_v*.md` files at the root
 of this repository.
@@ -63,28 +66,37 @@ of this repository.
   waits for your yes.
 - **Home.** What needs you, what is running now, and what happened while you
   were away.
-- **Documents, and the Library.** Bots hand work over as Word or PDF
-  documents, with real charts (in Word, **Edit Data** works) and your logo on
-  top. **Library** keeps every document any bot has written, searchable, with
-  the history of ones a routine rewrites.
+- **Files, in a canvas.** Bots hand work over as documents (Word, PDF or a web
+  page), slide decks, spreadsheets, designs, diagrams and small apps. They open
+  in tabs beside the conversation, with every version kept, and **Library**
+  keeps every file any bot has made.
+- **Delegate a whole job.** The bot writes a plan, nothing runs until you
+  approve it, and a review card shows what it did and what it cost.
 - **Changes and pull requests.** When a bot has changed a repository, a
   **Changes** chip shows the diff with **Commit**, **Push** and **Open pull
   request**.
-- **Routines.** A finished thread becomes a job on a schedule, while the app is
-  running.
+- **Routines, workflows and triggers.** A finished thread becomes a job on a
+  schedule, with steps if you want them. A trigger starts one from a webhook,
+  a folder, a table or a page that changes. Both run while the app is running.
+- **Memory.** **Settings › Memory** lists everything your bots remember, and
+  what is about you stays on this computer.
+- **Approve from your phone.** Pair a phone once and waiting approvals reach
+  it.
 - **Web access built in.** Every bot can search, read pages and use a browser.
   See [Web access](#web-access).
-- **Connectors.** Twenty-two services and local tools, most with a **Sign in**
+- **Connectors.** Thirty-six services and local tools, most with a **Sign in**
   button, plus any MCP server. See [Connectors](#connectors).
-- **A skills library.** Skills → **Library** has 38 procedures on eight shelves
+- **A skills library.** Skills → **Library** has 45 procedures on nine shelves
   that you can add to a workspace and give to a bot — weekly status reports,
   meeting notes to actions, research briefs, bug reproduction, security
   reviews, SEO audits, first-touch outreach, revenue snapshots, invoice
   follow-ups and more. A new workspace starts with six of them.
-- **Getting around.** A bar across the top of every view shows where you are
-  and holds that view's buttons. The sidebar folds to icons with ⌘B (Ctrl+B on
-  Windows and Linux). ⌘1 Home, ⌘2 Library, ⌘3 Approvals, ⌘[ and ⌘] for back
-  and forward, ⌘. to close a panel, and ⌘K for recent places and quick actions.
+- **Getting around.** A menu bar (File, Edit, View, Go, Window, Help) and a bar
+  across the top of every view that shows where you are and holds that view's
+  buttons. The sidebar folds to icons with ⌘B (Ctrl+B on Windows and Linux).
+  ⌘1 Home, ⌘2 Approvals, ⌘3 Library, ⌘[ and ⌘] for back and forward, ⌘. to
+  close a panel, and ⌘K for recent places and quick actions. Ctrl+` opens a
+  terminal.
 
 ---
 
@@ -343,7 +355,7 @@ goes inert rather than pretending to offer a choice the daemon will ignore.
 A new workspace can think and write text. It cannot read a file, run a command
 or open a page until you connect something.
 
-Twenty-four kinds can be added. Twenty-two name a service or a thing on this
+Thirty-eight kinds can be added. Thirty-six name a service or a thing on this
 computer, and two name none: any **MCP server over HTTP**, and any **MCP server
 you launch as a command**. (Counted from `offeredCatalog()` in
 `packages/server/src/connectors/catalog.ts`.)
@@ -353,19 +365,23 @@ you launch as a command**. (Counted from `offeredCatalog()` in
   to paste): **Linear**, **Notion**, **Jira and Confluence**, **monday.com**,
   **Todoist**, **Zapier** (Gmail, Calendar, Drive and the rest), **Miro**,
   **Webflow**, **Supabase**, **Airtable**, **Sentry**, **Cloudflare**,
-  **Stripe** and **Intercom**.
+  **Stripe**, **Intercom**, **AWS**, **Cal.com**, **Calendly**, **Perplexity**,
+  **Higgsfield**, **HeyGen**, **PayPal** and **Coinbase** (read-only).
 - **Paste a token** — **GitHub**, **GitLab**, **Slack**, **Postgres**,
-  **MongoDB** and **Brave Search**. If you already use the GitHub CLI, **Use my
-  GitHub CLI login** reuses it.
-- **On this computer** — **Files** (one folder you choose) and **Figma
-  (desktop app)**.
+  **MongoDB**, **Brave Search**, and a **Telegram** or **Discord** bot of your
+  own. If you already use the GitHub CLI, **Use my GitHub CLI login** reuses it.
+- **On this computer** — **Files** (one folder you choose), **Figma (desktop
+  app)** and **Azure** (with your `az` login).
+- **Watch a wallet** — **MetaMask**, **Coinbase Wallet** and **Phantom**
+  addresses, read-only. No recovery phrase is ever asked for.
 
 Web search, page reading and a browser are not on the list because they are not
 connectors any more: every bot has them. See [Web access](#web-access).
 
-Seven more are listed as waiting on their vendor and cannot be added yet:
-Gmail, Google Calendar, Google Drive, Canva, Figma's hosted server, Vercel and
-Dropbox. Each says what is pending. Which vendors accept a sign-in from an app
+Sixteen more are listed as waiting on their vendor and cannot be added yet:
+Gmail, Google Calendar, Google Drive, Canva, Figma's hosted server, Vercel,
+Dropbox, Zoom, X, Meta Ads, Facebook Pages, Instagram, WhatsApp Business, eBay,
+Shopify and pen.dev. Each says what is pending. Which vendors accept a sign-in from an app
 like this one was checked live, not read off a page: `docs/connector-probe.md`
 has the results and `scripts/probe-mcp-servers.mjs` re-runs them.
 
@@ -417,8 +433,14 @@ its own browser profile, so its cookies are its own.
 **You sign in, not the bot.** Open a bot's profile and use **Sign in to a
 website** under Web: a real browser window opens on that bot's own profile, you
 sign in the way you always do, and close it. (`pnpm signin -- <url>
---profile=default--<botId>` does the same from a terminal.) A bot that hits a
-login wall calls `browser_signin_required` and stops.
+--profile=default--<botId>` does the same from a terminal.)
+
+**When it needs you mid-run**, at a sign-in, a one-time code or a payment, a
+bot calls `request_help` and waits. Its browser opens beside the conversation
+with the reason; you **Take Over**, do the step, and **Hand Back**, and it
+carries on. A scheduled run has nobody to ask, so it is refused at once. A bot
+that meets a login wall it should not get past calls `browser_signin_required`
+and stops.
 
 A Browser connector added before 0.9.0 still works — with the domain list it was
 given, in place of the built-in one — and is marked "Built in now"; you can
@@ -500,10 +522,16 @@ want routines to fire regardless, run the daemon as a container — see below.
 What it does not do is pretend. When you open the app, it works out which
 scheduled times passed while it was closed and says so — "2 routines were
 missed while the app was closed", with each routine, how many times and when.
-It does not catch up on its own: a burst of unattended runs on launch is what
-the approval gate exists to prevent. **Run now** starts one ordinary run with
-you watching, which asks for approval like anything else; **Dismiss** closes
-the notice. Either way the record stays in the workspace database.
+By default it does not catch up on its own: a burst of unattended runs on
+launch is what the approval gate exists to prevent. **Run now** starts one
+ordinary run with you watching, which asks for approval like anything else;
+**Dismiss** closes the notice. Either way the record stays in the workspace
+database. A routine's **If missed** setting can instead run it once, run each
+missed time, or skip.
+
+A routine can also have steps. Each step has its own instruction, and can use
+another bot, fewer tools, a stricter approval, an **Only if** condition or a
+**For each**. **Dry Run** does the real look-ups and changes nothing.
 
 ---
 
@@ -732,7 +760,8 @@ Honestly, and in roughly the order you will hit it:
 - **No Intel Mac build.** Apple Silicon only, and the updater tells an Intel Mac
   there is nothing for it rather than handing it a binary that will not launch.
 - **Routines need the app open**, unless you run the daemon as a container.
-  Times missed while it was closed are shown when you reopen it, not run.
+  Times missed while it was closed are shown when you reopen it, and run only
+  if the routine's **If missed** setting says so.
 - **No `browser_switch_tab`.** A bot can open and close tabs but cannot return
   to the first except by closing the second.
 - **Sessions are evicted on archive and shutdown, but not on idle.** A long-lived
@@ -740,7 +769,8 @@ Honestly, and in roughly the order you will hit it:
 - **One daemon per data directory.** A container daemon and a desktop daemon
   cannot share one workspace, so "always on" means the container holds the
   workspace and the app attaches to it — not two copies syncing.
-- **Single user.** The token is the whole authentication story.
+- **Tokens, not accounts, on a shared server.** Each person has their own
+  token, as an admin or a member, and there are no finer permissions.
 - **Prompt injection reaching tools a bot already has is real and unsolved.** The
   approval gate reduces it. It does not eliminate it. Tool output reaches the
   model labelled as untrusted data, results that read like an instruction
@@ -751,8 +781,9 @@ Honestly, and in roughly the order you will hit it:
   line you supply — no permission model helps if you pointed it at something
   hostile.
 
-Deliberately not here: computer use (bots reach the world through MCP and APIs),
-shared workspaces, sync, and a hosted runner.
+Deliberately not here: a hosted runner. Desktop control (a bot using the apps
+you list, one approved action at a time) is in **Settings › Labs**, off by
+default, early, and macOS and Windows only.
 
 ---
 

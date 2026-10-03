@@ -4,14 +4,13 @@ Two ways in, and one folder of source.
 
 ## Run it
 
-**Start menu → "Workspace".** The installer puts it there. That is the
-placeholder name until the branding lands, which is the only reason it is hard
-to spot.
+**Start menu → "Lobstack".** The installer puts it there. Older installs
+are under "Lob Bot", "LOB" or "Workspace", the names the app had before 0.8.0.
 
 `Open Workspace.cmd` does the same thing. If the app is not where the installer
 should have put it, it goes looking for it, and says what it found either way.
 
-The installed app is at `%LOCALAPPDATA%\Workspace\`. It is standalone: the
+The installed app is at `%LOCALAPPDATA%\Lobstack\` (or the older name's folder). It is standalone: the
 daemon, a Node runtime and the one native module are inside it, so it keeps
 working if you move or delete `harness\`.
 
@@ -52,7 +51,7 @@ here. Delete that folder to start over; nothing else on the machine is touched.
 
 In order:
 
-1. **Start menu → Workspace.** If that works, the launcher script was the
+1. **Start menu → Lobstack.** If that works, the launcher script was the
    problem, not the app.
 2. **`Diagnose.cmd`.** It answers most of this page's questions in one pass and
    leaves the answer in a file.

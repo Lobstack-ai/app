@@ -1,5 +1,8 @@
 # Screenshots
 
+> Captured in September 2026, before the app was called Lobstack and before
+> the 0.11 layout. They show the approval flow, not today's screens.
+
 All captured at real viewport sizes against a live daemon running the mock
 engine — not fixtures, not mockups. Regenerate the desktop set with `pnpm smoke`
 while the daemon and a UI preview are running.
