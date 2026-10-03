@@ -64,7 +64,7 @@ export function runCli(argv: string[], io: CliOutput = console_): number {
         io.out(`  ${token}`);
         io.out('');
         io.out('This is the only time the token is shown. Send it to them privately.');
-        io.out('They paste it, with the server address, into Settings › Where it runs.');
+        io.out('They paste it, with the server address, into Settings › Where It Runs.');
         return 0;
       }
       case 'list': {

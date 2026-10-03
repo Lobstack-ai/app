@@ -483,7 +483,7 @@ export function PeopleSection({
           </div>
           <p className="hint">
             This is the only time it is shown. Send it to {made.name} privately. They paste it, with
-            this server&rsquo;s address, into Settings › Where it runs.
+            this server&rsquo;s address, into Settings › Where It Runs.
           </p>
           <div className="gate__actions">
             <button type="button" className="btn" onClick={() => setMade(null)}>
@@ -661,16 +661,21 @@ function UpdateSection(): JSX.Element | null {
  * which is the order nobody looks for anything in. "It's getting confusing"
  * was the fair verdict. Six parts now, each answering one question, with a
  * list on the left that says which question you are on.
+ *
+ * The names are Title Case, as a navigation list's are (Brandon, 2026-10-03:
+ * "AI Engine, Where It Runs, Phone Approvals, About & Updates"), and the
+ * heading over each part is the same name. Everything under the heading stays
+ * in sentence case.
  */
 const TABS: Array<{ id: SettingsTab; label: string; blurb: string }> = [
   { id: 'general', label: 'General', blurb: 'The workspace’s name and how the app looks.' },
-  { id: 'engine', label: 'AI engine', blurb: 'Which service answers your bots, and what each model costs.' },
+  { id: 'engine', label: 'AI Engine', blurb: 'Which service answers your bots, and what each model costs.' },
   { id: 'memory', label: 'Memory', blurb: 'What your bots remember, where each note came from, and what you want forgotten.' },
-  { id: 'runs', label: 'Where it runs', blurb: 'This computer or a server, and where the data lives.' },
-  { id: 'phone', label: 'Phone approvals', blurb: 'Answer your bots from your phone when you’re away from here.' },
+  { id: 'runs', label: 'Where It Runs', blurb: 'This computer or a server, and where the data lives.' },
+  { id: 'phone', label: 'Phone Approvals', blurb: 'Answer your bots from your phone when you’re away from here.' },
   { id: 'sharing', label: 'Sharing', blurb: 'The same bots on another computer, or for a teammate.' },
   { id: 'labs', label: 'Labs', blurb: 'Early features, off until you turn them on.' },
-  { id: 'about', label: 'About & updates', blurb: 'Which version this is, and getting the next one.' },
+  { id: 'about', label: 'About & Updates', blurb: 'Which version this is, and getting the next one.' },
 ];
 
 export function Settings(): JSX.Element {
