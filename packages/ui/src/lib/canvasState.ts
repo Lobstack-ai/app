@@ -39,7 +39,34 @@ export type CanvasItem =
   /** A finished run's browser steps, as a filmstrip (B4). */
   | { kind: 'run'; key: string; runId: string }
   /** A workflow run, each step lit as it goes (W4). */
-  | { kind: 'workflowRun'; key: string; workflowRunId: string };
+  | { kind: 'workflowRun'; key: string; workflowRunId: string }
+  /**
+   * A repository's code, read-only: branches, the tree, a file, a search.
+   * One tab per repository. `threadId` is the conversation it was opened
+   * from, whose branch it shows when that conversation has worked there;
+   * `ref` is a branch picked instead. `reveal` is a file to show, and its
+   * `seq` moves each time, so asking for the same file again still lands.
+   */
+  | {
+      kind: 'code';
+      key: string;
+      repoId: string;
+      threadId: string | null;
+      ref: string | null;
+      reveal: CodeReveal | null;
+    }
+  /** The canvas opened with nothing in it: says what goes here. Gone when anything opens. */
+  | { kind: 'blank'; key: string };
+
+export interface CodeReveal {
+  path: string;
+  line: number | null;
+  /** Diff rather than the file. */
+  changes?: boolean;
+  seq: number;
+}
+
+export const BLANK_KEY = 'blank';
 
 export type CanvasKind = CanvasItem['kind'];
 
@@ -59,6 +86,11 @@ export interface CanvasSnapshot {
   browser: string | null;
   /** Opened by the person (focus goes to it), not by a bot posting (it does not). */
   focus: boolean;
+  /**
+   * Put away with its tabs kept (the Canvas button, Ctrl/Cmd+\\). Closing is
+   * the X, and takes the tabs with it.
+   */
+  hidden: boolean;
   /** The pane's width in pixels, already fitted to the window. */
   width: number;
   band: RailBand;
@@ -104,6 +136,7 @@ export class CanvasState {
       target: null,
       browser: null,
       focus: false,
+      hidden: false,
       width: readWidth(width),
       band: bandFor(width),
     };
@@ -131,10 +164,13 @@ export class CanvasState {
    * `front` brings it forward; a bot posting while the person reads another
    * tab adds it behind, marked unseen.
    */
-  #put(item: CanvasItem, front: boolean, focus: boolean): void {
-    const at = this.#snap.items.findIndex((i) => i.key === item.key);
-    let items = at >= 0 ? this.#snap.items.map((i, n) => (n === at ? item : i)) : [...this.#snap.items, item];
-    const active = front || this.#snap.active === null ? item.key : this.#snap.active;
+  #put(item: CanvasItem, front: boolean, focus: boolean, show = front): void {
+    /* The empty tab only ever stands in for nothing: anything real replaces it. */
+    const current = item.kind === 'blank' ? this.#snap.items : this.#snap.items.filter((i) => i.kind !== 'blank');
+    const at = current.findIndex((i) => i.key === item.key);
+    let items = at >= 0 ? current.map((i, n) => (n === at ? item : i)) : [...current, item];
+    const kept = this.#snap.active !== null && items.some((i) => i.key === this.#snap.active);
+    const active = front || !kept ? item.key : this.#snap.active;
     /* Too many: the oldest tab that is not in front goes. */
     while (items.length > MAX_TABS) {
       const drop = items.find((i) => i.key !== active);
@@ -144,7 +180,15 @@ export class CanvasState {
     const keys = new Set(items.map((i) => i.key));
     const unseen = this.#snap.unseen.filter((k) => keys.has(k) && k !== active);
     if (active !== item.key && !unseen.includes(item.key)) unseen.push(item.key);
-    this.#set({ items, active, unseen, focus: front ? focus || (this.#snap.active !== null && this.#snap.focus) : this.#snap.focus });
+    this.#set({
+      items,
+      active,
+      unseen,
+      focus: front ? focus || (this.#snap.active !== null && this.#snap.focus) : this.#snap.focus,
+      // Something the person opened is something they want to see; a bot's
+      // post does not bring back a canvas they put away.
+      hidden: show ? false : this.#snap.hidden && kept,
+    });
   }
 
   /** A file, in front. A revision of a file already open replaces its tab. */
@@ -156,7 +200,7 @@ export class CanvasState {
   add(target: ViewerTarget): void {
     const key = fileKey(target);
     const front = this.#snap.active === null || this.#snap.active === key;
-    this.#put({ kind: 'file', key, target }, front, false);
+    this.#put({ kind: 'file', key, target }, front, false, false);
   }
 
   /** Watch a bot's browser. */
@@ -178,6 +222,49 @@ export class CanvasState {
 
   openWorkflowRun(workflowRunId: string): void {
     this.#put({ kind: 'workflowRun', key: `workflowRun:${workflowRunId}`, workflowRunId }, true, true);
+  }
+
+  #seq = 0;
+
+  /** A repository's code; with `reveal`, one file in it, at a line. */
+  openCode(
+    repoId: string,
+    opts: { threadId?: string | null; ref?: string | null; reveal?: Omit<CodeReveal, 'seq'> | null } = {},
+  ): void {
+    const key = `code:${repoId}`;
+    const was = this.#snap.items.find((i): i is Extract<CanvasItem, { kind: 'code' }> => i.key === key && i.kind === 'code');
+    const threadId = opts.threadId !== undefined ? opts.threadId : (was?.threadId ?? null);
+    // A different conversation's branch is a different thing to show; a
+    // branch picked by hand stays picked only within the same one.
+    const ref = opts.ref !== undefined ? opts.ref : was && was.threadId === threadId ? was.ref : null;
+    const reveal = opts.reveal ? { ...opts.reveal, seq: ++this.#seq } : (was?.reveal ?? null);
+    this.#put({ kind: 'code', key, repoId, threadId, ref, reveal }, true, true);
+  }
+
+  /** The canvas with nothing in it yet. */
+  openBlank(): void {
+    this.#put({ kind: 'blank', key: BLANK_KEY }, true, true);
+  }
+
+  /** Put the canvas away, keeping its tabs. */
+  hide(): void {
+    if (this.#snap.items.length && !this.#snap.hidden) this.#set({ hidden: true });
+  }
+
+  /** Bring a put-away canvas back. */
+  show(): void {
+    if (this.#snap.hidden) this.#set({ hidden: false, focus: true });
+  }
+
+  /**
+   * The Canvas button: away if it is showing, back if it was put away, and
+   * opened on `empty` (the code of the conversation's repository, or the
+   * empty tab) when there is nothing in it.
+   */
+  toggle(empty: () => void): void {
+    if (!this.#snap.items.length) empty();
+    else if (this.#snap.hidden) this.show();
+    else this.hide();
   }
 
   /** Bring a tab forward. */
@@ -205,7 +292,7 @@ export class CanvasState {
 
   /** Close the canvas: every tab. */
   close(): void {
-    if (this.#snap.items.length) this.#set({ items: [], active: null, unseen: [] });
+    if (this.#snap.items.length || this.#snap.hidden) this.#set({ items: [], active: null, unseen: [], hidden: false });
   }
 
   /** The person dragged the edge. Kept for this device. */

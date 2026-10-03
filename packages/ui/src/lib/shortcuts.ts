@@ -17,7 +17,7 @@
  * inside the composer is a keystroke eaten out of a sentence.
  */
 
-export type ShortcutId = 'home' | 'library' | 'approvals' | 'rail' | 'drawer' | 'back' | 'forward' | 'settings';
+export type ShortcutId = 'home' | 'library' | 'approvals' | 'rail' | 'drawer' | 'back' | 'forward' | 'settings' | 'canvas';
 
 interface Keyish {
   key: string;
@@ -45,6 +45,12 @@ const KEY: Record<ShortcutId, string> = {
   back: '[',
   forward: ']',
   settings: ',',
+  /*
+   * The canvas, beside the conversation (2026-10-03). Backslash: free in the
+   * app, in WebView2 and WKWebView, and the sidebar's opposite number sits
+   * on the opposite side of the keyboard from ⌘B.
+   */
+  canvas: '\\',
 };
 
 /** `code` too, because `key` for `[` moves around on other layouts. */
@@ -57,6 +63,7 @@ const CODE: Record<ShortcutId, string> = {
   back: 'BracketLeft',
   forward: 'BracketRight',
   settings: 'Comma',
+  canvas: 'Backslash',
 };
 
 export function isMacPlatform(): boolean {
@@ -86,8 +93,13 @@ export function matchShortcut(e: Keyish, mac: boolean): ShortcutId | null {
   return null;
 }
 
-/** "⌘B" on a Mac, "Ctrl+B" elsewhere -- the form ReUI's c-kbd-1 shows. */
-export function shortcutLabel(id: ShortcutId | 'palette', mac: boolean): string {
+/**
+ * "⌘B" on a Mac, "Ctrl+B" elsewhere -- the form ReUI's c-kbd-1 shows. The
+ * terminal's Ctrl+` is Ctrl on every platform (lib/terminalState.ts), so a
+ * Mac reads ⌃` for it.
+ */
+export function shortcutLabel(id: ShortcutId | 'palette' | 'terminal', mac: boolean): string {
+  if (id === 'terminal') return mac ? '⌃`' : 'Ctrl+`';
   const key = id === 'palette' ? 'K' : KEY[id];
   return mac ? `⌘${key}` : `Ctrl+${key}`;
 }

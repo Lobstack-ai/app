@@ -310,6 +310,17 @@ export const SidebarIcon = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/**
+ * The canvas: the window with its right-hand pane drawn in -- the sidebar
+ * glyph's mirror, because the canvas is the sidebar's opposite number.
+ */
+export const CanvasIcon = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="2.2" y="2.8" width="11.6" height="10.4" rx="2" />
+    <path d="M9.4 2.8v10.4M11.1 5.8h0.9M11.1 8h0.9" />
+  </Svg>
+);
+
 /** An overflow menu: three dots, horizontal. */
 export const More = (p: Props): JSX.Element => (
   <Svg {...p}>

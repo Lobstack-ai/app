@@ -84,6 +84,22 @@
   max-width: var(--measure);
 }
 
+.repo-panel__tools {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  margin-top: calc(var(--s-1) * -1);
+}
+
+.repo-panel__code {
+  gap: var(--s-2);
+}
+
+.repo-panel__tools .repo-panel__close {
+  margin-top: 0;
+}
+
 .repo-panel__close {
   display: inline-flex;
   align-items: center;

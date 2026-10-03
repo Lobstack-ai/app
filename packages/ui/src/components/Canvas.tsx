@@ -39,7 +39,7 @@ export function CanvasHost(): JSX.Element | null {
   useEffect(() => () => canvasState.close(), [state.activeWorkspaceId]);
 
   /* It takes the drawer's place: two panels on the right is one too many. */
-  const open = canvas.active !== null;
+  const open = canvas.active !== null && !canvas.hidden;
   useEffect(() => {
     if (open && actions.store.getSnapshot().drawer) actions.setDrawer(null);
   }, [open, actions]);
@@ -85,7 +85,7 @@ export function CanvasHost(): JSX.Element | null {
     };
   }, [actions]);
 
-  if (!canvas.items.length) return null;
+  if (!canvas.items.length || canvas.hidden) return null;
   return <CanvasShell canvas={canvas} />;
 }
 

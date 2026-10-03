@@ -4,7 +4,8 @@ import { useActions, useAppState } from '../state/app.js';
 import { formatRelative } from '../lib/format.js';
 import { openUrl } from '../lib/openUrl.js';
 import { DiffView, splitDiff } from './DiffView.js';
-import { ArrowOut, Check, Cross, GitHubMark, Spinner } from './Icon.js';
+import { ArrowOut, Check, CodeGlyph, Cross, GitHubMark, Spinner } from './Icon.js';
+import { canvasState } from '../lib/canvasState.js';
 import { useExitThen } from '../lib/presence.js';
 import './changes.css';
 
@@ -76,10 +77,13 @@ function FileRow({
   file,
   active,
   onPick,
+  onOpen,
 }: {
   file: ChangedFile;
   active: boolean;
   onPick: () => void;
+  /** Open in Code: the whole file, in the canvas, with this diff a toggle away. */
+  onOpen: () => void;
 }): JSX.Element {
   const slash = file.path.lastIndexOf('/');
   const dir = slash >= 0 ? file.path.slice(0, slash + 1) : '';
@@ -104,6 +108,15 @@ function FileRow({
             </>
           )}
         </span>
+      </button>
+      <button
+        type="button"
+        className="chg-file__open"
+        onClick={onOpen}
+        aria-label={`Open ${file.path} in Code`}
+        title="Open in Code"
+      >
+        <CodeGlyph size={13} />
       </button>
     </li>
   );
@@ -151,6 +164,19 @@ export function ChangesPanel({
   const current = picked && changes.files.some((f) => f.path === picked) ? picked : null;
   const shown = current ? (pieces.get(current) ?? '') : changes.diff;
   const repoLabel = changes.remote?.slug ?? changes.repoName;
+  /*
+   * The branch as files rather than a diff: the canvas's Code tab, on this
+   * conversation's working copy. The panel is a modal over the conversation,
+   * so it steps aside for the canvas.
+   */
+  const openCode = (path: string | null): void => {
+    canvasState.openCode(changes.repoId, {
+      threadId,
+      ref: null,
+      reveal: path ? { path, line: null } : null,
+    });
+    onClose();
+  };
   const hasCommits = changes.commits.length > 0;
 
   const commit = async (): Promise<void> => {
@@ -221,6 +247,15 @@ export function ChangesPanel({
               <span className="chg-del">{'−'}{changes.deletions}</span>
             </span>
           </div>
+          <button
+            type="button"
+            className="btn btn--sm chg__code"
+            onClick={() => openCode(current)}
+            title={current ? `Open ${current} in the Code tab` : `Browse ${changes.branch} in the Code tab`}
+          >
+            <CodeGlyph size={14} />
+            Code
+          </button>
           <button type="button" className="artv__close" onClick={onClose} title="Close">
             <Cross />
           </button>
@@ -241,7 +276,13 @@ export function ChangesPanel({
                 </button>
               </li>
               {changes.files.map((f) => (
-                <FileRow key={f.path} file={f} active={current === f.path} onPick={() => setPicked(f.path)} />
+                <FileRow
+                  key={f.path}
+                  file={f}
+                  active={current === f.path}
+                  onPick={() => setPicked(f.path)}
+                  onOpen={() => openCode(f.path)}
+                />
               ))}
             </ul>
 

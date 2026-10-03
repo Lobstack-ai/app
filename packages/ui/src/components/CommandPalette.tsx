@@ -9,11 +9,13 @@ import { PresencePip } from './Rail.js';
 import { BotSigil } from './Sigil.js';
 import { goToPlace } from './TopBar.js';
 import { Kbd } from './Kbd.js';
-import { Bolt, Clock, Coins, Grid, Timeline, Gear, Hash, Home as HomeIcon, Inbox, Library as LibraryIcon, Page, Plug, Plus, Search, SidebarIcon, ChevronRight, TerminalIcon } from './Icon.js';
+import { Bolt, CanvasIcon, Clock, CodeGlyph, Coins, Grid, Timeline, Gear, Hash, Home as HomeIcon, Inbox, Library as LibraryIcon, Page, Plug, Plus, Search, SidebarIcon, ChevronRight, TerminalIcon } from './Icon.js';
 import { snippetParts, type HistoryHit } from '@harness/core';
 import { usePresence } from '../lib/presence.js';
 import './palette.css';
 import { terminalState } from '../lib/terminalState.js';
+import { canvasState } from '../lib/canvasState.js';
+import { codeContext, toggleCanvas } from '../lib/codeContext.js';
 
 export interface Entry {
   id: string;
@@ -133,7 +135,25 @@ export function paletteGroups(
     act('settings', 'Open settings', 'Workspace and engine', <Gear />, () => actions.setView({ kind: 'settings' })),
     act('terminal', 'Toggle terminal', 'Shells in a bot’s working copy, and bots’ commands live (Ctrl+`)', <TerminalIcon />, () => terminalState.toggle()),
     act('new-terminal', 'New terminal', 'A shell where the bot on screen works', <TerminalIcon />, () => terminalState.requestNew()),
+    act('canvas', 'Toggle canvas', 'Files, a bot’s browser, automations and code, beside the conversation', <CanvasIcon />, () => toggleCanvas(state), 'canvas'),
   ];
+  /*
+   * The code of a repository, in the canvas: this conversation's, when it has
+   * one, else each repository that is ready to read.
+   */
+  const here = codeContext(state);
+  const hereRepo = here ? state.repos.find((r) => r.id === here.repoId) : undefined;
+  if (here && hereRepo) {
+    doable.push(
+      act('code', 'Open code', `Branches, files and search in ${hereRepo.name}`, <CodeGlyph />, () =>
+        canvasState.openCode(here.repoId, { threadId: here.threadId }),
+      ),
+    );
+  } else {
+    for (const r of state.repos.filter((x) => x.state === 'ready')) {
+      doable.push(act(`code-${r.id}`, `Open code: ${r.name}`, 'Branches, files and search, in the canvas', <CodeGlyph />, () => canvasState.openCode(r.id, { threadId: null })));
+    }
+  }
   if (rail.band !== 'phone') {
     doable.push(
       act(

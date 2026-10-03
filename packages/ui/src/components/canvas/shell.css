@@ -206,11 +206,6 @@
   padding-left: var(--s-1);
 }
 
-.ctabs__end .menu__btn {
-  width: 28px;
-  height: 28px;
-}
-
 /* A phone: a little more to hit. */
 @media (max-width: 760px) {
   .ctabs {

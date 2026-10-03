@@ -35,6 +35,10 @@ export function tabGlyph(item: CanvasItem, design = false): TabGlyph {
       return 'run';
     case 'workflowRun':
       return 'workflow';
+    case 'code':
+      return 'code';
+    case 'blank':
+      return 'page';
     case 'file': {
       if (item.target.kind === 'app') return 'app';
       if (design) return 'design';

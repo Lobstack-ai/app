@@ -50,9 +50,13 @@ describe('the palette', () => {
       'Open settings',
       'Toggle terminal',
       'New terminal',
+      'Toggle canvas',
+      // Not in a conversation, so every repository that can be read.
+      'Open code: api-gateway',
       'Collapse sidebar',
     ]);
     expect(doable.find((e) => e.label === 'Collapse sidebar')!.kbd).toBe('rail');
+    expect(doable.find((e) => e.label === 'Toggle canvas')!.kbd).toBe('canvas');
     const views = groups.find((g) => g.heading === 'Go to')!.entries;
     expect(views.find((e) => e.label === 'Home')!.kbd).toBe('home');
     expect(views.find((e) => e.label === 'Approvals')!.kbd).toBe('approvals');

@@ -170,6 +170,7 @@ export function buildMenus(ctx: MenuContext): MenuSpec[] {
       // Ctrl+` on every platform, as in VS Code and Cursor (on a Mac ⌘` is the system's).
       item('view.terminal', 'Terminal', { accel: 'Ctrl+`' }),
       item('view.newTerminal', 'New Terminal'),
+      item('view.canvas', 'Canvas', { accel: 'Mod+\\' }),
       sep,
       {
         kind: 'sub',

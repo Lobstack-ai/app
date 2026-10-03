@@ -178,6 +178,34 @@
   padding: 0;
 }
 
+/* The Code tab: the viewer is the pane, so it fills it and scrolls inside. */
+.codeview--fill {
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.codeview--fill .codeview__bar {
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.codeview--fill .codeview__scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The line a search hit opened at: a tint over the number and the code alike. */
+.codeview__mark {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  background: var(--warn-quiet);
+  box-shadow: inset 2px 0 0 var(--warn);
+  pointer-events: none;
+}
+
 .codeview--compact {
   box-shadow: none;
   background: var(--surface-sunken);

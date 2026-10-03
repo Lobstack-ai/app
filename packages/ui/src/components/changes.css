@@ -156,6 +156,48 @@
   color: var(--text);
 }
 
+/* Open in Code: over the row's numbers, on hover or focus, so a list of
+   twenty files is not twenty extra buttons at rest. */
+.chg__files li {
+  position: relative;
+}
+
+.chg-file__open {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-sm);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.chg__files li:hover .chg-file__open,
+.chg-file__open:focus-visible {
+  opacity: 1;
+}
+
+.chg-file__open:hover {
+  color: var(--text);
+}
+
+@media (hover: none) {
+  .chg-file__open {
+    opacity: 1;
+  }
+}
+
+.chg__code {
+  flex: none;
+  gap: var(--s-2);
+}
+
 .chg-file--all {
   font-weight: var(--w-medium);
 }

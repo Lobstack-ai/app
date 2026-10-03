@@ -11,6 +11,7 @@ import { BrowserTab } from './BrowserTab.js';
 import { AutomationTab } from './AutomationTab.js';
 import { RunFilmstrip } from './RunFilmstrip.js';
 import { WorkflowRunTab } from './WorkflowRunTab.js';
+import { BlankTab, CodeTab } from './CodeTab.js';
 import './shell.css';
 
 /*
@@ -41,6 +42,10 @@ function nameOf(item: CanvasItem, state: ReturnType<typeof useAppState>): string
       return 'Browser steps';
     case 'workflowRun':
       return 'Workflow run';
+    case 'code':
+      return state.repos.find((r) => r.id === item.repoId)?.name ?? 'Code';
+    case 'blank':
+      return 'Canvas';
   }
 }
 
@@ -58,6 +63,10 @@ function Body({ item, focus }: { item: CanvasItem; focus: boolean }): JSX.Elemen
       return <RunFilmstrip runId={item.runId} />;
     case 'workflowRun':
       return <WorkflowRunTab workflowRunId={item.workflowRunId} />;
+    case 'code':
+      return <CodeTab item={item} />;
+    case 'blank':
+      return <BlankTab />;
   }
 }
 

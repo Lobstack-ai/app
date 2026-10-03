@@ -36,6 +36,9 @@ describe('shortcuts', () => {
     expect(on('[')).toBe('back');
     expect(on(']')).toBe('forward');
     expect(on(',')).toBe('settings');
+    expect(on('\\')).toBe('canvas');
+    // A layout where the backslash key produces another character.
+    expect(on('#', 'Backslash')).toBe('canvas');
     // A layout where the bracket key produces another character.
     expect(on('ü', 'BracketLeft')).toBe('back');
     expect(on('k')).toBeNull();
@@ -66,5 +69,10 @@ describe('shortcuts', () => {
     expect(shortcutLabel('rail', false)).toBe('Ctrl+B');
     expect(shortcutLabel('palette', true)).toBe('⌘K');
     expect(shortcutLabel('back', false)).toBe('Ctrl+[');
+    expect(shortcutLabel('canvas', true)).toBe('⌘\\');
+    expect(shortcutLabel('canvas', false)).toBe('Ctrl+\\');
+    // The terminal's key is Ctrl on a Mac too.
+    expect(shortcutLabel('terminal', true)).toBe('⌃`');
+    expect(shortcutLabel('terminal', false)).toBe('Ctrl+`');
   });
 });

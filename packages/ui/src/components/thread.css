@@ -79,7 +79,8 @@
   max-width: 16rem;
 }
 
-.thread-head__chip--repo.is-open {
+.thread-head__chip--repo.is-open,
+.thread-head__chip.is-on {
   background: var(--surface-active);
   color: var(--text);
 }

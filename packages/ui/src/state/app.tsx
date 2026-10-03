@@ -1406,6 +1406,22 @@ export class Actions {
     }
   }
 
+  /**
+   * The canvas's Code tab reads. Not toasted: a file that cannot be shown is
+   * said where the file would have been, so the failure comes back as the
+   * daemon's sentence for the tab to put there.
+   */
+  async repoRead<M extends 'repo.branches' | 'repo.tree' | 'repo.file' | 'repo.grep'>(
+    method: M,
+    params: MethodParams[M],
+  ): Promise<{ ok: true; value: MethodResults[M] } | { ok: false; error: string }> {
+    try {
+      return { ok: true, value: await this.transport.request(method, params) };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
   async repoCommit(threadId: Id, repoId: Id, message: string): Promise<MethodResults['repo.commit'] | null> {
     try {
       return await this.transport.request('repo.commit', { threadId, repoId, message });

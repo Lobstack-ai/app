@@ -49,6 +49,7 @@ import { restoreZoom, zoomIn, zoomOut, zoomReset } from './lib/zoom.js';
 import { sectionOf } from './lib/sections.js';
 import { railState } from './lib/railState.js';
 import { isTerminalToggle, terminalState } from './lib/terminalState.js';
+import { toggleCanvas } from './lib/codeContext.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
 import { navHistory, placeKey, type Place } from './lib/navHistory.js';
 import './App.css';
@@ -382,6 +383,9 @@ export function App(): JSX.Element {
             break;
           case 'drawer':
             actions.setDrawer(null);
+            break;
+          case 'canvas':
+            toggleCanvas(actions.store.getSnapshot());
             break;
           case 'back': {
             const place = navHistory.back();

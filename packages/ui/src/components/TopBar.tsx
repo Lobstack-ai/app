@@ -12,11 +12,14 @@ import { useActions, useAppState, type Actions } from '../state/app.js';
 import { crumbsFor, type CrumbTarget } from '../lib/breadcrumb.js';
 import { railState, useRail } from '../lib/railState.js';
 import type { Place } from '../lib/navHistory.js';
-import { ChevronRight, Search, SidebarIcon, TerminalIcon } from './Icon.js';
+import { CanvasIcon, ChevronRight, Search, SidebarIcon, TerminalIcon } from './Icon.js';
 import { terminalState, useTerminalState } from '../lib/terminalState.js';
+import { useCanvas } from '../lib/canvasState.js';
+import { toggleCanvas } from '../lib/codeContext.js';
 import { BotSigil } from './Sigil.js';
 import { Tooltip } from './Tooltip.js';
 import { Kbd, TipWithKey } from './Kbd.js';
+import './thread.css';
 import './topbar.css';
 
 /**
@@ -91,6 +94,8 @@ export function TopBar(): JSX.Element {
   const actions = useActions();
   const rail = useRail();
   const terminal = useTerminalState();
+  const canvas = useCanvas();
+  const canvasOn = canvas.items.length > 0 && !canvas.hidden;
   const { setEl, count } = useContext(SlotSetter);
   const crumbs = crumbsFor(state);
   // A phone already has a bar with the page's name in it; this one only shows
@@ -163,15 +168,36 @@ export function TopBar(): JSX.Element {
 
       <div className="topbar__actions" ref={setEl} />
 
-      <Tooltip tip="Terminal (Ctrl+`)" side="bottom">
+      {/*
+        The terminal and the canvas: chips like the thread's, with words while
+        there is room for them (Brandon, 2026-10-03: "needs the word 'Terminal'
+        when the screen is wide enough, needs to be exact like other buttons"),
+        and the same widths for giving them up -- 1360px, or a canvas beside
+        the conversation (conversations.css, canvas.css).
+      */}
+      <Tooltip tip={<TipWithKey label={terminal.open ? 'Hide the terminal' : 'Terminal'} shortcut="terminal" />} side="bottom">
         <button
           type="button"
-          className={`topbar__icon topbar__terminal${terminal.open ? ' is-on' : ''}`}
+          className={`thread-head__chip thread-head__chip--terminal${terminal.open ? ' is-on' : ''}`}
           aria-label={terminal.open ? 'Hide the terminal' : 'Show the terminal'}
           aria-pressed={terminal.open}
           onClick={() => terminalState.toggle()}
         >
           <TerminalIcon />
+          <span className="thread-head__chip-name">Terminal</span>
+        </button>
+      </Tooltip>
+
+      <Tooltip tip={<TipWithKey label={canvasOn ? 'Hide the canvas' : 'Canvas'} shortcut="canvas" />} side="bottom">
+        <button
+          type="button"
+          className={`thread-head__chip thread-head__chip--canvas${canvasOn ? ' is-on' : ''}`}
+          aria-label={canvasOn ? 'Hide the canvas' : 'Show the canvas'}
+          aria-pressed={canvasOn}
+          onClick={() => toggleCanvas(actions.store.getSnapshot())}
+        >
+          <CanvasIcon />
+          <span className="thread-head__chip-name">Canvas</span>
         </button>
       </Tooltip>
 

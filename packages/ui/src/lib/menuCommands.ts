@@ -19,6 +19,7 @@ import { sectionEntry, type SectionId } from './sections.js';
 import { zoomIn, zoomOut, zoomReset } from './zoom.js';
 import { shortcutsSheet } from './shortcutsSheet.js';
 import { terminalState } from './terminalState.js';
+import { toggleCanvas } from './codeContext.js';
 
 export interface MenuDeps {
   actions: Actions;
@@ -128,6 +129,9 @@ export async function runMenuCommand(id: string, { actions, onTheme }: MenuDeps)
       return;
     case 'view.terminal':
       terminalState.toggle();
+      return;
+    case 'view.canvas':
+      toggleCanvas(actions.store.getSnapshot());
       return;
     case 'view.newTerminal':
       terminalState.requestNew();

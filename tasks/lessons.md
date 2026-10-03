@@ -458,3 +458,13 @@ anybody would watch it on, and three separate checks said it was fine.
     flow at a terminal is not. `repo.merge` is that step as a button, with
     git's own refusals as the safety. **When a flow's last step is an
     instruction rather than a control, it is unfinished.**
+49. **A new block name can already be a global class.** The canvas's Code
+    tab was built as BEM block `code` -- and `thread.css` has owned `.code`
+    for months, as "a shared code block": monospace, `white-space: pre`,
+    sunken ground, its own padding. Every class of the tab compiled, the
+    hygiene test passed, and the first screenshot showed the empty state in
+    monospace running off the right edge of the pane. Nothing reports a
+    collision between two stylesheets, because to CSS it is not one. **Before
+    naming a block, grep `^\.name\b` across every stylesheet**; the tab is
+    `codetab` now. (Same family as 35: a class that styles a box cannot also
+    be the name of something else.)

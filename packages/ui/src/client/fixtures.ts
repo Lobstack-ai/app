@@ -1,3 +1,4 @@
+import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
 import { AUTO_CHANNELS, AUTO_ROUTINES, bindFixtureJobs, bindFixtureRoutines } from './fixtures/canvas-auto.js';
@@ -172,7 +173,9 @@ const bots: Bot[] = [
     skillIds: ['skl_dep_bump', 'skl_release_notes'],
     approvalPolicy: 'ask_on_write',
     budgetUsd: 40,
-    repoId: null,
+    // Bound, so the thread's repository chip, Changes and the Code tab all
+    // have the same api-gateway to show.
+    repoId: 'repo_gateway',
     billTo: null,
     avatar: null,
     archived: false,
@@ -2578,6 +2581,14 @@ export class FixtureTransport implements Transport {
           fixtureChanges = { ...fixtureChanges, files: [], commits: [], additions: 0, deletions: 0, diff: '' };
           return { into: fixtureChanges.baseBranch, folder: 'C:\\Users\\you\\api-gateway', fastForward: true, files, changes: fixtureChanges };
         }
+        case 'repo.branches':
+          return fixtureBranches(p as MethodParams['repo.branches']);
+        case 'repo.tree':
+          return fixtureTree(p as MethodParams['repo.tree']);
+        case 'repo.file':
+          return fixtureFile(p as MethodParams['repo.file']);
+        case 'repo.grep':
+          return fixtureGrep(p as MethodParams['repo.grep']);
         case 'repo.openPullRequest':
           fixtureChanges = { ...fixtureChanges, pushed: 'current' };
           return { url: 'https://github.com/northwind/api-gateway/pull/412', number: 412, created: true, manual: false };

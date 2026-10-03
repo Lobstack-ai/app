@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CanvasState, MAX_TABS, fileKey } from './canvasState.js';
+import { CanvasState, MAX_TABS, fileKey, type CanvasItem } from './canvasState.js';
 
 const file = (series: string, version = 1) => ({
   sha256: `${series}-${version}`,
@@ -114,5 +114,72 @@ describe('closing the other tabs', () => {
     s.closeOthers('file:b');
     expect(s.getSnapshot()).toMatchObject({ active: 'file:b', unseen: [] });
     expect(keys(s)).toEqual(['file:b']);
+  });
+});
+
+describe('a repository’s code', () => {
+  it('is one tab per repository, which keeps its branch and moves to a file asked for', () => {
+    const s = new CanvasState(1600);
+    s.openCode('repo_a', { threadId: 'th_1' });
+    expect(s.getSnapshot().items[0]).toMatchObject({ kind: 'code', key: 'code:repo_a', threadId: 'th_1', ref: null, reveal: null });
+    s.openCode('repo_a', { ref: 'origin/feature' });
+    expect(s.getSnapshot().items[0]).toMatchObject({ threadId: 'th_1', ref: 'origin/feature' });
+    s.openCode('repo_a', { reveal: { path: 'src/a.ts', line: 12 } });
+    const first = s.getSnapshot().items[0] as Extract<CanvasItem, { kind: 'code' }>;
+    expect(first).toMatchObject({ ref: 'origin/feature', reveal: { path: 'src/a.ts', line: 12 } });
+    // The same file asked for again still lands: its seq moves.
+    s.openCode('repo_a', { reveal: { path: 'src/a.ts', line: 12 } });
+    const again = s.getSnapshot().items[0] as Extract<CanvasItem, { kind: 'code' }>;
+    expect(again.reveal!.seq).toBeGreaterThan(first.reveal!.seq);
+    expect(keys(s)).toEqual(['code:repo_a']);
+  });
+
+  it('drops a branch picked by hand when it is opened from another conversation', () => {
+    const s = new CanvasState(1600);
+    s.openCode('repo_a', { threadId: 'th_1', ref: 'main' });
+    s.openCode('repo_a', { threadId: 'th_2' });
+    expect(s.getSnapshot().items[0]).toMatchObject({ threadId: 'th_2', ref: null });
+  });
+});
+
+describe('the Canvas button', () => {
+  it('opens on the empty tab, which anything real replaces', () => {
+    const s = new CanvasState(1600);
+    s.toggle(() => s.openBlank());
+    expect(keys(s)).toEqual(['blank']);
+    s.openCode('repo_a');
+    expect(keys(s)).toEqual(['code:repo_a']);
+    expect(s.getSnapshot().active).toBe('code:repo_a');
+  });
+
+  it('puts the canvas away with its tabs, and brings it back', () => {
+    const s = new CanvasState(1600);
+    let opened = 0;
+    s.open(file('a'));
+    s.openRun('run_1');
+    s.toggle(() => opened++);
+    expect(s.getSnapshot()).toMatchObject({ hidden: true, active: 'run:run_1' });
+    expect(keys(s)).toEqual(['file:a', 'run:run_1']);
+    s.toggle(() => opened++);
+    expect(s.getSnapshot()).toMatchObject({ hidden: false, active: 'run:run_1' });
+    expect(opened).toBe(0);
+  });
+
+  it('stays away when a bot posts, and comes back when the person opens something', () => {
+    const s = new CanvasState(1600);
+    s.open(file('a'));
+    s.hide();
+    s.add(file('b'));
+    expect(s.getSnapshot()).toMatchObject({ hidden: true, unseen: ['file:b'] });
+    s.openCode('repo_a');
+    expect(s.getSnapshot()).toMatchObject({ hidden: false, active: 'code:repo_a' });
+  });
+
+  it('forgets being put away when it is closed', () => {
+    const s = new CanvasState(1600);
+    s.open(file('a'));
+    s.hide();
+    s.close();
+    expect(s.getSnapshot()).toMatchObject({ items: [], hidden: false });
   });
 });

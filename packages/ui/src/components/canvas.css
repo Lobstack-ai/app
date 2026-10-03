@@ -363,6 +363,8 @@
 .app:has(> .canvas:not(.canvas--sheet)) .topbar .thread-head__chip--save .thread-head__chip-name,
 .app:has(> .canvas:not(.canvas--sheet)) .topbar .convs .thread-head__chip-name,
 .app:has(> .canvas:not(.canvas--sheet)) .topbar .thread-head__chip--repo .thread-head__chip-name,
+.app:has(> .canvas:not(.canvas--sheet)) .topbar .thread-head__chip--terminal .thread-head__chip-name,
+.app:has(> .canvas:not(.canvas--sheet)) .topbar .thread-head__chip--canvas .thread-head__chip-name,
 .app:has(> .canvas:not(.canvas--sheet)) .topbar__search .kbd,
 .app:has(> .canvas:not(.canvas--sheet)) .topbar .crumbs__item:not(.is-kept),
 .app:has(> .canvas:not(.canvas--sheet)) .topbar .crumbs__item.is-kept .crumbs__sep {

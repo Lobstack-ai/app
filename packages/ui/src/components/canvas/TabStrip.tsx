@@ -1,7 +1,7 @@
 import { BrowserHelpChip } from './HelpRequests.js';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CanvasItem } from '../../lib/canvasState.js';
-import { OverflowMenu } from '../Menu.js';
+import { ContextMenu, type MenuItem } from '../Menu.js';
 import { Tooltip } from '../Tooltip.js';
 import { BotSigil } from '../Sigil.js';
 import { AppGlyph, Artboard, Bolt, Clock, CodeGlyph, Cross, Film, Grid, ImageGlyph, Page, Play, SlidesGlyph, Steps, WebGlyph } from '../Icon.js';
@@ -20,6 +20,14 @@ import { tabKey, type TabGlyph } from './tabs.js';
  * Keyboard: the strip is one stop. Arrow keys move between tabs and bring
  * each forward, Home and End jump, Delete closes. Ctrl+W and Ctrl+Tab are the
  * shell's (CanvasShell.tsx), honoured anywhere inside the canvas.
+ *
+ * ONE ⋯, NOT TWO. The strip had its own ⋯ beside the close X, over a pane
+ * whose bar has its own ⋯ one row down -- two identical buttons a few pixels
+ * apart, for different things (Brandon, 2026-10-03: "remove the top one").
+ * What only the strip's offered -- close the others, close them all -- is on
+ * a right-click on any tab now, as in every browser and editor, and from the
+ * keyboard with the context-menu key or Shift+F10 on a focused tab. Close All
+ * is also the X.
  */
 
 export interface TabView {
@@ -85,6 +93,7 @@ export function TabStrip({
 }): JSX.Element {
   const row = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
+  const [menu, setMenu] = useState<{ x: number; y: number; key: string } | null>(null);
 
   /* The fades: only where there is more to scroll to. Whole pixels, so a
      sub-pixel scroll position cannot flip a fade on and off. */
@@ -128,6 +137,12 @@ export function TabStrip({
   };
 
   const onKeyDown = (e: React.KeyboardEvent, index: number): void => {
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault();
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      setMenu({ x: r.left, y: r.bottom + 4, key: tabs[index]!.item.key });
+      return;
+    }
     const act = tabKey(e.key, index, tabs.length);
     if (!act) return;
     e.preventDefault();
@@ -143,7 +158,11 @@ export function TabStrip({
     focusTab(to);
   };
 
-  const front = tabs.find((t) => t.item.key === active);
+  const menuItems = (key: string): MenuItem[] => [
+    { label: 'Close Tab', onSelect: () => onClose(key) },
+    ...(tabs.length > 1 ? [{ label: 'Close Other Tabs', onSelect: () => onCloseOthers(key) }] : []),
+    { label: 'Close All', onSelect: onCloseAll },
+  ];
 
   return (
     <div className="ctabs">
@@ -172,6 +191,10 @@ export function TabStrip({
                 title={tab.name}
                 onClick={() => onActivate(tab.item.key)}
                 onKeyDown={(e) => onKeyDown(e, i)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenu({ x: e.clientX, y: e.clientY, key: tab.item.key });
+                }}
                 onMouseDown={(e) => {
                   /* The middle button's autoscroll would start before the close. */
                   if (e.button === 1) e.preventDefault();
@@ -205,14 +228,8 @@ export function TabStrip({
           );
         })}
       </div>
+      {menu ? <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.key)} onClose={() => setMenu(null)} /> : null}
       <span className="ctabs__end">
-        <OverflowMenu
-          label="Tabs"
-          items={[
-            ...(front && tabs.length > 1 ? [{ label: 'Close Other Tabs', onSelect: () => onCloseOthers(front.item.key) }] : []),
-            { label: 'Close All', glyph: <Cross size={13} />, onSelect: onCloseAll },
-          ]}
-        />
         <Tooltip tip="Close the canvas" side="bottom">
           <button type="button" className="canvas__icon" aria-label="Close the canvas" onClick={onCloseAll}>
             <Cross size={15} />

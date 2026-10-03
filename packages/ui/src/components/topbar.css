@@ -197,6 +197,33 @@
   }
 }
 
+/*
+ * Terminal and Canvas give up their words where Conversations and the
+ * repository chip do (conversations.css): at 1360px, and beside a canvas
+ * (canvas.css). Here rather than there because these two are on every view,
+ * not only a thread's.
+ */
+@media (max-width: 1360px) {
+  .topbar .thread-head__chip--terminal .thread-head__chip-name,
+  .topbar .thread-head__chip--canvas .thread-head__chip-name {
+    display: none;
+  }
+}
+
+/*
+ * In a conversation the bar already carries five chips of its own, and two
+ * more words cost the title about 140px: at 1440 "Bump Fastify to 5 in
+ * api-gateway" was down to its first letter (measured, 2026-10-03). There the
+ * two app-wide chips give up their words first, below 1680px, so the
+ * conversation's own controls and its title keep the room they had.
+ */
+@media (max-width: 1680px) {
+  .topbar:has(.topbar__actions .thread-head__chip) .thread-head__chip--terminal .thread-head__chip-name,
+  .topbar:has(.topbar__actions .thread-head__chip) .thread-head__chip--canvas .thread-head__chip-name {
+    display: none;
+  }
+}
+
 /* ---------------------------------------------------------------- */
 /* Phone                                                             */
 /* ---------------------------------------------------------------- */

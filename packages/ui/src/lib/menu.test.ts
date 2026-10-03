@@ -93,6 +93,7 @@ describe('the menu bar', () => {
       ['go.forward', 'forward'],
       ['app.settings', 'settings'],
       ['view.palette', 'palette'],
+      ['view.canvas', 'canvas'],
     ];
     for (const mac of [false, true]) {
       const flat: MenuItemSpec[] = [];

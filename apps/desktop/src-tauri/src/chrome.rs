@@ -126,10 +126,11 @@ pub enum NativeItem {
 /// for a menu command on the way back.
 const PREFIX: &str = "menu:";
 
-/// "Mod+," → "CmdOrCtrl+,", Tauri's spelling. A backquote is spelled by its
-/// key name, which is the form Tauri's accelerator parser is sure to read.
+/// "Mod+," → "CmdOrCtrl+,", Tauri's spelling. A backquote and a backslash
+/// are spelled by their key names, the form Tauri's accelerator parser is sure
+/// to read.
 fn accel(a: &str) -> String {
-    a.replace("Mod", "CmdOrCtrl").replace('`', "Backquote")
+    a.replace("Mod", "CmdOrCtrl").replace('`', "Backquote").replace('\\', "Backslash")
 }
 
 fn fill<R: Runtime>(app: &AppHandle<R>, menu: &Submenu<R>, items: &[NativeItem]) -> tauri::Result<()> {
@@ -237,6 +238,7 @@ mod tests {
         assert_eq!(accel("Mod+Shift+Z"), "CmdOrCtrl+Shift+Z");
         assert_eq!(accel("Mod+,"), "CmdOrCtrl+,");
         assert_eq!(accel("Ctrl+`"), "Ctrl+Backquote");
+        assert_eq!(accel("Mod+\\"), "CmdOrCtrl+Backslash");
     }
 
     #[test]

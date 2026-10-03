@@ -3,7 +3,8 @@ import { parseRepoInput, type Id, type MethodParams, type Repo } from '@harness/
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { isDesktopShell, pickFolder } from '../lib/platform.js';
-import { Check, Cross, Folder, GitHubMark, LinkIcon, Refresh, Spinner, Trash } from './Icon.js';
+import { Check, CodeGlyph, Cross, Folder, GitHubMark, LinkIcon, Refresh, Spinner, Trash } from './Icon.js';
+import { canvasState } from '../lib/canvasState.js';
 import { Confirm, OverflowMenu } from './Menu.js';
 import './repo.css';
 
@@ -85,11 +86,14 @@ function RepoRow({
   repo,
   chosen,
   onChoose,
+  onCode,
 }: {
   repo: Repo;
   /** Undefined when the panel is not binding anything -- then it is a list, not a choice. */
   chosen?: boolean;
   onChoose?: () => void;
+  /** Open this repository's code in the canvas. */
+  onCode?: () => void;
 }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -175,6 +179,7 @@ function RepoRow({
       <span className="repo__actions">
         <OverflowMenu
           items={[
+            ...(onCode && repo.state === 'ready' ? [{ label: 'Open Code', glyph: <CodeGlyph />, onSelect: onCode }] : []),
             {
               label: repo.state === 'error' ? 'Try again' : 'Fetch',
               glyph: <Refresh />,
@@ -699,6 +704,18 @@ export function RepoPanel({ botId, onClose }: { botId?: Id; onClose?: () => void
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  /*
+   * The code itself, in the canvas: the bound repository on this
+   * conversation's branch, any other on its default branch. The panel steps
+   * aside, as it does for anything else that opens.
+   */
+  const threadId = state.view.kind === 'thread' ? state.view.threadId : null;
+  const bound = bot?.repoId ? state.repos.find((r) => r.id === bot.repoId && r.state === 'ready') : undefined;
+  const openCode = (repoId: Id): void => {
+    canvasState.openCode(repoId, { threadId: repoId === bound?.id ? threadId : null, ref: null });
+    onClose?.();
+  };
+
   function choose(repoId: Id | null): void {
     if (!bot || bot.repoId === repoId) return;
     void actions.updateBot(bot.id, { repoId });
@@ -715,11 +732,24 @@ export function RepoPanel({ botId, onClose }: { botId?: Id; onClose?: () => void
         ) : (
           <span />
         )}
-        {onClose ? (
-          <button type="button" className="repo-panel__close" onClick={onClose} title="Close">
-            <Cross />
-          </button>
-        ) : null}
+        <span className="repo-panel__tools">
+          {bound ? (
+            <button
+              type="button"
+              className="btn btn--sm repo-panel__code"
+              onClick={() => openCode(bound.id)}
+              title={`Browse ${bound.name}’s branches and files in the canvas`}
+            >
+              <CodeGlyph size={14} />
+              Code
+            </button>
+          ) : null}
+          {onClose ? (
+            <button type="button" className="repo-panel__close" onClick={onClose} title="Close">
+              <Cross />
+            </button>
+          ) : null}
+        </span>
       </div>
 
       {loading && state.repos.length === 0 ? (
@@ -741,6 +771,7 @@ export function RepoPanel({ botId, onClose }: { botId?: Id; onClose?: () => void
               key={r.id}
               repo={r}
               {...(bot ? { chosen: bot.repoId === r.id, onChoose: () => choose(r.id) } : {})}
+              onCode={() => openCode(r.id)}
             />
           ))}
           {bot ? (

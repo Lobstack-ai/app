@@ -26,6 +26,8 @@ describe('a tab’s glyph', () => {
     expect(tabGlyph({ kind: 'trigger', key: 'trigger:t', triggerId: 't' })).toBe('trigger');
     expect(tabGlyph({ kind: 'run', key: 'run:r', runId: 'r' })).toBe('run');
     expect(tabGlyph({ kind: 'workflowRun', key: 'workflowRun:w', workflowRunId: 'w' })).toBe('workflow');
+    expect(tabGlyph({ kind: 'code', key: 'code:r', repoId: 'r', threadId: null, ref: null, reveal: null })).toBe('code');
+    expect(tabGlyph({ kind: 'blank', key: 'blank' })).toBe('page');
   });
 });
 
