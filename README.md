@@ -789,8 +789,16 @@ default, early, and macOS and Windows only.
 
 ## Licence
 
-Apache-2.0. See [LICENSE](./LICENSE).
+Proprietary, all rights reserved. See [LICENSE](./LICENSE). The Lobstack app is
+not open source: you may read this repository, but using, copying, changing or
+redistributing the code needs Lobstack's written permission. Using the app you
+download from lobstack.ai is covered by the [Terms of
+Service](https://www.lobstack.ai/terms). Third-party packages keep their own
+licences.
 
-That covers *this* code. `@github/copilot-sdk` is MIT, but its **service** terms
+Versions up to and including 0.11.3 were published under Apache-2.0, and copies
+taken under that licence keep it. The change applies from this commit on.
+
+The licence covers *this* code. `@github/copilot-sdk` is MIT, but its **service** terms
 are separate and unresolved — read "The three engines" above before shipping
 anything commercially on other people's Copilot subscriptions.
