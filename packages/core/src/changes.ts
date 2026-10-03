@@ -133,3 +133,94 @@ export function compareUrl(remote: RemoteInfo, baseBranch: string, branch: strin
   }
   return remote.webUrl;
 }
+
+/*
+ * READING A REPOSITORY: the canvas's Code tab.
+ *
+ * Read-only, all of it. A person looks at a branch, a scaffold a bot made, or
+ * one file, without a terminal; nothing here writes. The thread's own branch
+ * is read from its worktree ON DISK, so a file the bot wrote a second ago and
+ * never added shows up; any other branch is read from git's object store.
+ */
+
+/** One branch of a repository, as the Code tab's picker lists it. */
+export interface RepoBranch {
+  /** As git names it: `main`, `lob/th_1`, or `origin/main` for a clone's remote branch. */
+  name: string;
+  /** The thread branch a conversation works on (`lob/<thread>`). */
+  thread: boolean;
+  /** A clone's branch on its remote, `origin/…`. */
+  remote: boolean;
+  sha: string;
+  /** The last commit's date, ISO. */
+  date: string;
+  subject: string;
+}
+
+export interface RepoBranches {
+  repoId: Id;
+  repoName: string;
+  kind: RepoKind;
+  /** What the repository's work is cut from: `main` for a folder, `origin/main` for a clone. */
+  defaultRef: string;
+  defaultBranch: string;
+  /** The branch checked out in the person's folder (or the app's clone); null when detached. */
+  checkedOut: string | null;
+  /** `lob/<thread>` when the thread asked about has a working copy here, else null. */
+  threadBranch: string | null;
+  branches: RepoBranch[];
+}
+
+/** A changed path, marked the way the Changes panel marks it. */
+export interface CodeChange {
+  path: string;
+  status: ChangedFileStatus;
+}
+
+export interface RepoTree {
+  /** What was listed: the thread branch (`lob/…`, read from disk) or a ref. */
+  ref: string;
+  /** True when this is the thread's working copy, uncommitted files included. */
+  working: boolean;
+  /** Every file, `/`-separated and sorted. Deleted files are not here; they are in `changed`. */
+  files: string[];
+  /** What differs from the default branch on this ref. Empty on the default branch itself. */
+  changed: CodeChange[];
+  /** More files than the cap; `files` is the first of them. */
+  truncated: boolean;
+}
+
+export interface RepoFile {
+  path: string;
+  ref: string;
+  /** Bytes on disk or in the blob. */
+  size: number;
+  /** Null when binary, too large, or deleted. */
+  text: string | null;
+  binary: boolean;
+  /** Past `CODE_FILE_CAP`: the size is known, the content was not read. */
+  tooLarge: boolean;
+  /** Deleted on this branch: it exists only in `diff`. */
+  deleted: boolean;
+  /** How it differs from the default branch, or null when it does not. */
+  status: ChangedFileStatus | null;
+  /** The unified diff against the default branch, when it differs and is text. */
+  diff: string | null;
+}
+
+export interface GrepHit {
+  path: string;
+  line: number;
+  text: string;
+}
+
+export interface RepoGrep {
+  query: string;
+  ref: string;
+  hits: GrepHit[];
+  /** More hits than the cap. */
+  truncated: boolean;
+}
+
+/** What one file may be before the Code tab declines to show it. */
+export const CODE_FILE_CAP = 512 * 1024;

@@ -62,7 +62,7 @@ import type { CreateKind, Intent } from './router.js';
 import type { FeedbackEvent, TasteProposal } from './taste.js';
 import type { ComputerAction } from './computer.js';
 import type { AutomationRun, BrowserAction, BrowserHelpRequest, CatchUpPolicy, DesignInfo, KeyModifier, PagePoint, WorkflowRun, WorkflowStep } from './canvas.js';
-import type { MergeResult, PullRequestResult, ThreadChanges } from './changes.js';
+import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
 import type { PackImportSummary } from './packs.js';
@@ -689,6 +689,15 @@ export interface MethodParams {
   'repo.merge': { threadId: Id; repoId: Id };
   /** Push if needed, then open a pull request for the thread's branch. */
   'repo.openPullRequest': { threadId: Id; repoId: Id; title: string; body: string; draft?: boolean };
+  /*
+   * The canvas's Code tab: read-only. `threadId` reads that conversation's
+   * working copy on disk, uncommitted and untracked files included; `ref`
+   * reads a branch from git. Neither means the default branch.
+   */
+  'repo.branches': { repoId: Id; threadId?: Id };
+  'repo.tree': { repoId: Id; ref?: string; threadId?: Id };
+  'repo.file': { repoId: Id; path: string; ref?: string; threadId?: Id };
+  'repo.grep': { repoId: Id; query: string; ref?: string; threadId?: Id };
 
   /* ---------------- triggers (M3) ---------------- */
 
@@ -1263,6 +1272,10 @@ export interface MethodResults {
   'repo.push': ThreadChanges;
   'repo.merge': MergeResult;
   'repo.openPullRequest': PullRequestResult;
+  'repo.branches': RepoBranches;
+  'repo.tree': RepoTree;
+  'repo.file': RepoFile;
+  'repo.grep': RepoGrep;
 
   'trigger.list': Trigger[];
   'trigger.catalog': TriggerCatalogInfo[];

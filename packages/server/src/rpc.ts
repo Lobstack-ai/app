@@ -78,6 +78,7 @@ import { git, probeRemote, type RepoManager } from './git.js';
 import { RelaySignIn, fieldsForToken, ghCliToken, openBrowserSignIn, relayOrigin } from './connectors/signIn.js';
 import { MCP_OAUTH_KEY, readStoredOAuth, writeStoredOAuth, type McpSignIn, type StoredOAuth } from './connectors/mcpAuth.js';
 import { ChangesError, commitAll, mergeIntoFolder, openPullRequest, pushBranch, readChanges, type ChangesDeps } from './changes.js';
+import { grepRepo, readBranches, readFile as readRepoFile, readTree } from './code.js';
 import { documentSlug, docxLogo, markdownToDocx } from './docx.js';
 import type { Dispatcher } from './dispatch.js';
 import { installStarterSkill } from './seed.js';
@@ -1528,6 +1529,15 @@ export const handlers: HandlerMap = {
     changesCall(() => commitAll(changesDeps(deps), p.threadId, p.repoId, String(p.message ?? ''))),
   'repo.push': (p, deps) => changesCall(() => pushBranch(changesDeps(deps), p.threadId, p.repoId)),
   'repo.merge': (p, deps) => changesCall(() => mergeIntoFolder(changesDeps(deps), p.threadId, p.repoId)),
+  /*
+   * The canvas's Code tab, read-only (code.ts). Open to everyone with access,
+   * as `repo.changes` is: a person who can see a thread's diff can see the
+   * files it is a diff of. Every path is checked there before it is used.
+   */
+  'repo.branches': (p, deps) => changesCall(() => readBranches(changesDeps(deps), p)),
+  'repo.tree': (p, deps) => changesCall(() => readTree(changesDeps(deps), p)),
+  'repo.file': (p, deps) => changesCall(() => readRepoFile(changesDeps(deps), p)),
+  'repo.grep': (p, deps) => changesCall(() => grepRepo(changesDeps(deps), p)),
   'repo.openPullRequest': (p, deps) =>
     changesCall(() =>
       openPullRequest(changesDeps(deps), {

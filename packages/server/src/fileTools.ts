@@ -87,7 +87,7 @@ export function repoRelative(raw: unknown): { rel: string; segments: string[] } 
 }
 
 /** Inside `root` and not in its `.git`, both already realpathed. */
-function insideWorktree(realRoot: string, real: string): boolean {
+export function insideWorktree(realRoot: string, real: string): boolean {
   const rel = relative(realRoot, real);
   if (rel === '') return true;
   if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return false;
