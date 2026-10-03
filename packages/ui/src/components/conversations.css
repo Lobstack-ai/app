@@ -135,9 +135,13 @@
 }
 
 /* The breadcrumb needs the room more than the word does; the icon and the
-   tooltip still say what it is. */
+   tooltip still say what it is. The repository chip makes the same trade at
+   the same width, so the bar's chips lose their words together (Brandon,
+   2026-10-03: "hide ... Repository if the screen size is small like other
+   buttons have"); its title still names the repository. */
 @media (max-width: 1360px) {
-  .convs .thread-head__chip-name {
+  .convs .thread-head__chip-name,
+  .thread-head__chip--repo .thread-head__chip-name {
     display: none;
   }
 }

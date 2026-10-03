@@ -156,10 +156,15 @@ export const Timeline = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/**
+ * Settings: a six-tooth cog. The rays-round-a-circle that was here read as a
+ * sun (Brandon, 2026-10-03); six teeth, not eight, so the gaps still show at
+ * the rail's 14px.
+ */
 export const Gear = (p: Props): JSX.Element => (
   <Svg {...p}>
+    <path d="M6.21 3.33 6.67 1.74 9.33 1.74 9.79 3.33 11.15 4.11 12.76 3.72 14.09 6.02 12.94 7.22 12.94 8.78 14.09 9.98 12.76 12.28 11.15 11.89 9.79 12.67 9.33 14.26 6.67 14.26 6.21 12.67 4.85 11.89 3.24 12.28 1.91 9.98 3.06 8.78 3.06 7.22 1.91 6.02 3.24 3.72 4.85 4.11Z" />
     <circle cx="8" cy="8" r="2.1" />
-    <path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7 3.6 3.6" />
   </Svg>
 );
 
@@ -197,7 +202,7 @@ export const Spark = (p: Props): JSX.Element => (
   </Svg>
 );
 
-/** A message step. */
+/** A speech bubble: a message step, and Conversations in the thread's bar. */
 export const Speech = (p: Props): JSX.Element => (
   <Svg {...p}>
     <path d="M13.5 9.2a1.8 1.8 0 0 1-1.8 1.8H6.2L3 13.4V4.4a1.8 1.8 0 0 1 1.8-1.8h6.9a1.8 1.8 0 0 1 1.8 1.8z" />

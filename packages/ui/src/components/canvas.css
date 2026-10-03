@@ -357,10 +357,12 @@
 
 /*
  * Beside a pane, the centre is a middle-width window whatever the screen is,
- * so the top bar makes the trade it makes at 1280px: the save chips give up
- * their words, and the palette key its label.
+ * so the top bar makes the trade it makes at 1280px: the save, Conversations
+ * and repository chips give up their words, and the palette key its label.
  */
 .app:has(> .canvas:not(.canvas--sheet)) .topbar .thread-head__chip--save .thread-head__chip-name,
+.app:has(> .canvas:not(.canvas--sheet)) .topbar .convs .thread-head__chip-name,
+.app:has(> .canvas:not(.canvas--sheet)) .topbar .thread-head__chip--repo .thread-head__chip-name,
 .app:has(> .canvas:not(.canvas--sheet)) .topbar__search .kbd,
 .app:has(> .canvas:not(.canvas--sheet)) .topbar .crumbs__item:not(.is-kept),
 .app:has(> .canvas:not(.canvas--sheet)) .topbar .crumbs__item.is-kept .crumbs__sep {

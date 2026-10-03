@@ -3,7 +3,7 @@ import type { Thread } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { formatRelative } from '../lib/format.js';
 import { saveBytesAs } from '../lib/attachmentUrl.js';
-import { Pencil, Plus, Timeline } from './Icon.js';
+import { Pencil, Plus, Speech } from './Icon.js';
 import './conversations.css';
 
 /**
@@ -51,7 +51,7 @@ export function ConversationsButton(): JSX.Element | null {
         onClick={() => setOpen((v) => !v)}
         title="Past conversations, and a new one"
       >
-        <Timeline />
+        <Speech />
         <span className="thread-head__chip-name">Conversations</span>
       </button>
       {open ? <ConversationsPanel channelId={thread.channelId} currentId={thread.id} onDone={() => setOpen(false)} /> : null}
