@@ -149,8 +149,13 @@ async function phase1() {
   } else {
     for (const [pkg, label] of suites) {
       const out = run('pnpm', ['--filter', pkg, 'test'], { timeout: 420_000 });
-      const m = /Tests\s+(\d+) passed/.exec(out.stdout + out.stderr);
-      record(`${label} suite`, out.ok, m ? `${m[1]} tests` : '');
+      const text = out.stdout + out.stderr;
+      const m = /Tests\s+(\d+) passed/.exec(text);
+      // A failure used to say only "✗ server suite": no test name, no count,
+      // and no way to tell a failed test from the 420s timeout. Name them.
+      const failed = out.ok ? [] : [...new Set(text.split('\n').filter((l) => /^\s*(FAIL|×)\s/.test(l)).map((l) => l.trim()))].slice(0, 5);
+      const why = out.ok ? '' : failed.length ? failed.join(' | ') : /Tests\s+\d+ failed/.test(text) ? 'tests failed' : 'no result: timed out or crashed';
+      record(`${label} suite`, out.ok, m && out.ok ? `${m[1]} tests` : why);
     }
   }
 
