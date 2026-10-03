@@ -2573,6 +2573,11 @@ export class FixtureTransport implements Transport {
         case 'repo.push':
           fixtureChanges = { ...fixtureChanges, pushed: 'current' };
           return fixtureChanges;
+        case 'repo.merge': {
+          const files = fixtureChanges.files.length;
+          fixtureChanges = { ...fixtureChanges, files: [], commits: [], additions: 0, deletions: 0, diff: '' };
+          return { into: fixtureChanges.baseBranch, folder: 'C:\\Users\\you\\api-gateway', fastForward: true, files, changes: fixtureChanges };
+        }
         case 'repo.openPullRequest':
           fixtureChanges = { ...fixtureChanges, pushed: 'current' };
           return { url: 'https://github.com/northwind/api-gateway/pull/412', number: 412, created: true, manual: false };

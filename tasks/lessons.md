@@ -450,3 +450,11 @@ anybody would watch it on, and three separate checks said it was fine.
     compared `kind` or `role`. **Test an access rule with the caller the
     server actually builds, through `dispatch`, and decide "remote" by
     `kind !== 'owner'`, never by presence.**
+48. **"Do it with git" is a missing button.** A bot coded 22 files into a
+    connected folder and the person found none of them: the work sat on
+    `lob/<thread>` in a checkout beside the folder, by design, and the
+    panel's only way on for a folder with no remote was a sentence telling
+    them to merge it with git. Working beside the folder is right; ending the
+    flow at a terminal is not. `repo.merge` is that step as a button, with
+    git's own refusals as the safety. **When a flow's last step is an
+    instruction rather than a control, it is unfinished.**

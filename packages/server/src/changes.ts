@@ -4,6 +4,7 @@ import {
   parseRemote,
   type BranchCommit,
   type ChangedFile,
+  type MergeResult,
   type Id,
   type PullRequestResult,
   type RemoteInfo,
@@ -284,6 +285,99 @@ export async function pushBranch(deps: ChangesDeps, threadId: Id, repoId: Id): P
     if (!res.ok) throw new ChangesError(pushFailure(res.stderr || res.stdout, null));
   }
   return (await readChanges(deps, threadId, repoId))!;
+}
+
+/* ------------------------------------------------------------------ */
+/* Into the folder                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Bring a thread's branch into the person's own folder.
+ *
+ * For a local folder the bot works in a checkout of its own, on `lob/<thread>`,
+ * and the person's folder stays on its branch untouched (git.ts). That is the
+ * right default and it left people with no way to GET the work short of a
+ * terminal: a folder with no `origin` cannot push, and the panel said "merge it
+ * with git" (Brandon, 2026-10-03: "the bot didn't push the codebase to that
+ * folder even though it is connected"). This is that merge, run because the
+ * person pressed a button.
+ *
+ * It merges into whatever the folder has checked out, and only if that is the
+ * branch the work was cut from: merging a bot's main-based work into some
+ * other branch is a decision, not a button. Git's own refusals are the safety:
+ * it will not overwrite edits the person has not committed, nor untracked files
+ * in the way, and a merge that conflicts is aborted so the folder is exactly as
+ * it was. Each refusal comes back as a sentence that says nothing was changed.
+ */
+export async function mergeIntoFolder(deps: ChangesDeps, threadId: Id, repoId: Id): Promise<MergeResult> {
+  const where = required(deps, threadId, repoId);
+  const { repo, branch, path } = where;
+  if (repo.kind !== 'local') {
+    throw new ChangesError(`${repo.name} is a copy the app cloned, not a folder of yours. Push the branch instead.`);
+  }
+  const folder = repo.remoteUrl;
+  if (!existsSync(folder)) throw new ChangesError(`That folder is no longer at ${folder}.`);
+
+  const edits = await git(['status', '--porcelain'], { cwd: path });
+  if (edits.stdout.trim()) throw new ChangesError('Commit the edits first; a merge brings in commits, not edits.');
+
+  const on = await git(['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: folder });
+  const current = on.stdout.trim();
+  if (!on.ok || !current) {
+    throw new ChangesError(`${folder} is not on a branch right now. Check out ${repo.defaultBranch} there, then merge.`);
+  }
+  if (current !== repo.defaultBranch) {
+    throw new ChangesError(
+      `${folder} is on ${current}, and this work was made from ${repo.defaultBranch}. Check out ${repo.defaultBranch} there, then merge.`,
+    );
+  }
+
+  const ahead = await must(['rev-list', '--count', `${current}..${branch}`], folder, 'Could not compare the branches');
+  if (Number(ahead.trim()) === 0) throw new ChangesError(`${current} already has everything on this branch.`);
+  const before = (await must(['rev-parse', 'HEAD'], folder, 'Could not read the folder')).trim();
+
+  // The same identity rule as commitAll: a machine git does not know a name
+  // for refuses a merge commit with "Please tell me who you are".
+  const name = (await git(['config', 'user.name'], { cwd: folder })).stdout.trim();
+  const email = (await git(['config', 'user.email'], { cwd: folder })).stdout.trim();
+  const identity = [
+    ...(name ? [] : ['-c', `user.name=${FALLBACK_NAME}`]),
+    ...(email ? [] : ['-c', `user.email=${FALLBACK_EMAIL}`]),
+  ];
+
+  let fastForward = true;
+  let res = await git(['merge', '--ff-only', '--quiet', branch], { cwd: folder });
+  if (!res.ok && /not possible to fast-forward|diverging|Not possible/i.test(res.stderr + res.stdout)) {
+    fastForward = false;
+    res = await git([...identity, 'merge', '--no-edit', '--quiet', branch], { cwd: folder });
+    if (!res.ok && /CONFLICT|Automatic merge failed/i.test(res.stdout + res.stderr)) {
+      await git(['merge', '--abort'], { cwd: folder });
+      throw new ChangesError(
+        `${current} and this branch changed the same lines, so nothing was merged and ${folder} is as it was. Merge ${branch} with git to settle them.`,
+      );
+    }
+  }
+  if (!res.ok) throw new ChangesError(mergeFailure(res.stderr || res.stdout, folder));
+
+  const changed = await must(['diff', '--name-only', '-z', before, 'HEAD'], folder, 'Could not count the files');
+  return {
+    into: current,
+    folder,
+    fastForward,
+    files: changed.split('\0').filter(Boolean).length,
+    changes: await readChanges(deps, threadId, repoId),
+  };
+}
+
+function mergeFailure(stderr: string, folder: string): string {
+  const text = trimGitError(stderr, null);
+  if (/local changes .* would be overwritten|commit your changes or stash/is.test(text)) {
+    return `${folder} has edits of its own to files this branch changes. Commit or stash them there, then merge again. Nothing was changed.`;
+  }
+  if (/untracked working tree files would be overwritten/i.test(text)) {
+    return `${folder} has files that are not in git where this branch adds files. Move or commit them, then merge again. Nothing was changed.`;
+  }
+  return `The merge did not happen: ${text}`;
 }
 
 function pushFailure(stderr: string, token: string | null): string {

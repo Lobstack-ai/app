@@ -48,10 +48,23 @@ describe('the changes panel', () => {
     expect(html).not.toMatch(/<button[^>]*disabled[^>]*>(<svg[\s\S]*?<\/svg>)?Push and open pull request/);
   });
 
-  it('says so plainly when a folder has nowhere to push', async () => {
+  /*
+   * A folder with nowhere to push used to end at a sentence telling the person
+   * to merge with git. Its way on is now a button that does it (2026-10-03).
+   */
+  it('offers to merge into the folder when there is nowhere to push', async () => {
     const html = await render((c) => ({ ...c, kind: 'local', remote: null, uncommitted: false }));
-    expect(html).toContain('has no remote called origin');
+    expect(html).toContain('>Merge into main</button>');
+    expect(html).not.toContain('Push branch');
     expect(html).not.toContain('Open a pull request');
+  });
+
+  it('offers Merge beside Push for a folder that has a remote, and not for a clone', async () => {
+    const local = await render((c) => ({ ...c, kind: 'local', uncommitted: false }));
+    expect(local).toContain('>Merge into main</button>');
+    expect(local).toContain('Push branch');
+    const clone = await render((c) => ({ ...c, kind: 'clone', uncommitted: false }));
+    expect(clone).not.toContain('Merge into main');
   });
 
   it('summarises for the header chip, and stays quiet for an untouched branch', async () => {

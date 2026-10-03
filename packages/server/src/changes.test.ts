@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore, type Store } from '@harness/store';
@@ -9,6 +9,7 @@ import { RepoManager, trimGitError } from './git.js';
 import {
   ChangesError,
   commitAll,
+  mergeIntoFolder,
   openPullRequest,
   parseNameStatus,
   parseNumstat,
@@ -208,6 +209,107 @@ describe('opening a pull request', () => {
     await expect(openPullRequest(deps, { threadId, repoId: repo.id, title: 'x', body: '' })).rejects.toBeInstanceOf(
       ChangesError,
     );
+  });
+});
+
+/*
+ * A folder of the person's own. The bot's worktree is cut from it, so its
+ * branch is in the folder's history, and the folder's checkout stays on main
+ * until the person merges. Before `repo.merge` there was no way to do that from
+ * the app, and a folder with no remote had no next step at all.
+ */
+describe('merging into the person’s own folder', () => {
+  let folder: string;
+  let local: Repo;
+  let localDeps: ChangesDeps;
+  let thread: string;
+
+  beforeEach(async () => {
+    folder = join(root, 'my-project');
+    execFileSync('git', ['init', '-q', '-b', 'main', folder]);
+    writeFileSync(join(folder, 'README.md'), '# Mine\n\nline one\n');
+    sh(folder, 'add', '-A');
+    sh(folder, 'commit', '-q', '-m', 'first');
+
+    const repos = new RepoManager(store, join(root, 'repos'), () => null);
+    local = store.repos.create({ name: 'my-project', kind: 'local', remoteUrl: folder });
+    local = await repos.clone(local.id);
+    expect(local.state).toBe('ready');
+    const bot = store.bots.create({ name: 'Builder', role: 'builds', systemPrompt: '' });
+    const dm = store.channels.dmFor(bot.id, bot.name);
+    thread = store.threads.create({ channelId: dm.id, botId: bot.id, title: 'Build it' }).id;
+    await repos.ensureWorktree(local.id, thread);
+    localDeps = { store, repos, tokenFor: () => null };
+  });
+
+  const work = (): string => localDeps.repos.worktreePath(local.id, thread);
+  const botWrites = async (file: string, text: string): Promise<void> => {
+    writeFileSync(join(work(), file), text);
+    await commitAll(localDeps, thread, local.id, `Add ${file}`);
+  };
+
+  it('has no files in the folder until it is merged, then has them all', async () => {
+    await botWrites('app.py', 'print("hi")\n');
+    expect(existsSync(join(folder, 'app.py'))).toBe(false);
+
+    const result = await mergeIntoFolder(localDeps, thread, local.id);
+    expect(result).toMatchObject({ into: 'main', folder, fastForward: true, files: 1 });
+    expect(readFileSync(join(folder, 'app.py'), 'utf8')).toBe('print("hi")\n');
+    // Nothing left to show: the branch is in main now.
+    expect(result.changes?.files).toEqual([]);
+    expect(result.changes?.commits).toEqual([]);
+  });
+
+  it('joins the two with a merge commit when the folder moved on', async () => {
+    await botWrites('app.py', 'print("hi")\n');
+    writeFileSync(join(folder, 'NOTES.md'), 'mine\n');
+    sh(folder, 'add', '-A');
+    sh(folder, 'commit', '-q', '-m', 'my own work');
+
+    const result = await mergeIntoFolder(localDeps, thread, local.id);
+    expect(result.fastForward).toBe(false);
+    expect(existsSync(join(folder, 'app.py'))).toBe(true);
+    expect(existsSync(join(folder, 'NOTES.md'))).toBe(true);
+  });
+
+  it('leaves the folder exactly as it was when the same lines changed', async () => {
+    await botWrites('README.md', '# Theirs\n');
+    writeFileSync(join(folder, 'README.md'), '# Mine, edited\n');
+    sh(folder, 'commit', '-q', '-am', 'my edit');
+    const head = sh(folder, 'rev-parse', 'HEAD');
+
+    await expect(mergeIntoFolder(localDeps, thread, local.id)).rejects.toThrow(/changed the same lines, so nothing was merged/);
+    expect(sh(folder, 'rev-parse', 'HEAD')).toBe(head);
+    expect(sh(folder, 'status', '--porcelain')).toBe('');
+    expect(readFileSync(join(folder, 'README.md'), 'utf8')).toBe('# Mine, edited\n');
+  });
+
+  it('never overwrites edits the person has not committed', async () => {
+    await botWrites('README.md', '# Theirs\n');
+    writeFileSync(join(folder, 'README.md'), 'unsaved work\n');
+
+    await expect(mergeIntoFolder(localDeps, thread, local.id)).rejects.toThrow(/edits of its own .* Nothing was changed/);
+    expect(readFileSync(join(folder, 'README.md'), 'utf8')).toBe('unsaved work\n');
+  });
+
+  it('refuses while the folder is on another branch', async () => {
+    await botWrites('app.py', 'x\n');
+    sh(folder, 'checkout', '-q', '-b', 'experiment');
+    await expect(mergeIntoFolder(localDeps, thread, local.id)).rejects.toThrow(/is on experiment.*Check out main/);
+    expect(existsSync(join(folder, 'app.py'))).toBe(false);
+  });
+
+  it('asks for a commit first, and says when there is nothing to bring in', async () => {
+    writeFileSync(join(work(), 'loose.txt'), 'x\n');
+    await expect(mergeIntoFolder(localDeps, thread, local.id)).rejects.toThrow(/Commit the edits first/);
+    rmSync(join(work(), 'loose.txt'));
+    await expect(mergeIntoFolder(localDeps, thread, local.id)).rejects.toThrow(/already has everything/);
+  });
+
+  it('is for folders only; a cloned repository pushes instead', async () => {
+    writeFileSync(join(wt(), 'NEW.md'), 'x\n');
+    await commitAll(deps, threadId, repo.id, 'new');
+    await expect(mergeIntoFolder(deps, threadId, repo.id)).rejects.toThrow(/Push the branch instead/);
   });
 });
 

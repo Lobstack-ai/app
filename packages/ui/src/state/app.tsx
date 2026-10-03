@@ -1424,6 +1424,15 @@ export class Actions {
     }
   }
 
+  async repoMerge(threadId: Id, repoId: Id): Promise<MethodResults['repo.merge'] | null> {
+    try {
+      return await this.transport.request('repo.merge', { threadId, repoId });
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
   async openPullRequest(params: MethodParams['repo.openPullRequest']): Promise<MethodResults['repo.openPullRequest'] | null> {
     try {
       return await this.transport.request('repo.openPullRequest', params);

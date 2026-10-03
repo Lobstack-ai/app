@@ -62,7 +62,7 @@ import type { CreateKind, Intent } from './router.js';
 import type { FeedbackEvent, TasteProposal } from './taste.js';
 import type { ComputerAction } from './computer.js';
 import type { AutomationRun, BrowserAction, BrowserHelpRequest, CatchUpPolicy, DesignInfo, KeyModifier, PagePoint, WorkflowRun, WorkflowStep } from './canvas.js';
-import type { PullRequestResult, ThreadChanges } from './changes.js';
+import type { MergeResult, PullRequestResult, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
 import type { PackImportSummary } from './packs.js';
@@ -680,6 +680,13 @@ export interface MethodParams {
   'repo.commit': { threadId: Id; repoId: Id; message: string };
   /** Push the thread's branch. Never a force-push. */
   'repo.push': { threadId: Id; repoId: Id };
+  /**
+   * A local folder only: merge the thread's branch into the branch the folder
+   * has checked out, so the files are in the person's own folder. Started by a
+   * person. Refused, with nothing changed, when git would overwrite edits or
+   * the branches conflict.
+   */
+  'repo.merge': { threadId: Id; repoId: Id };
   /** Push if needed, then open a pull request for the thread's branch. */
   'repo.openPullRequest': { threadId: Id; repoId: Id; title: string; body: string; draft?: boolean };
 
@@ -1254,6 +1261,7 @@ export interface MethodResults {
   'repo.changes': ThreadChanges | null;
   'repo.commit': ThreadChanges;
   'repo.push': ThreadChanges;
+  'repo.merge': MergeResult;
   'repo.openPullRequest': PullRequestResult;
 
   'trigger.list': Trigger[];

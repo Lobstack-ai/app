@@ -77,7 +77,7 @@ import { engineState, installBrowserEngine } from './connectors/browserEngine.js
 import { git, probeRemote, type RepoManager } from './git.js';
 import { RelaySignIn, fieldsForToken, ghCliToken, openBrowserSignIn, relayOrigin } from './connectors/signIn.js';
 import { MCP_OAUTH_KEY, readStoredOAuth, writeStoredOAuth, type McpSignIn, type StoredOAuth } from './connectors/mcpAuth.js';
-import { ChangesError, commitAll, openPullRequest, pushBranch, readChanges, type ChangesDeps } from './changes.js';
+import { ChangesError, commitAll, mergeIntoFolder, openPullRequest, pushBranch, readChanges, type ChangesDeps } from './changes.js';
 import { documentSlug, docxLogo, markdownToDocx } from './docx.js';
 import type { Dispatcher } from './dispatch.js';
 import { installStarterSkill } from './seed.js';
@@ -1527,6 +1527,7 @@ export const handlers: HandlerMap = {
   'repo.commit': (p, deps) =>
     changesCall(() => commitAll(changesDeps(deps), p.threadId, p.repoId, String(p.message ?? ''))),
   'repo.push': (p, deps) => changesCall(() => pushBranch(changesDeps(deps), p.threadId, p.repoId)),
+  'repo.merge': (p, deps) => changesCall(() => mergeIntoFolder(changesDeps(deps), p.threadId, p.repoId)),
   'repo.openPullRequest': (p, deps) =>
     changesCall(() =>
       openPullRequest(changesDeps(deps), {

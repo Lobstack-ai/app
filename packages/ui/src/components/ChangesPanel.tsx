@@ -15,7 +15,8 @@ import './changes.css';
  * without a terminal: every file it touched and the diff, then the three
  * steps from "the bot did something" to "a colleague can review it" -- commit,
  * push, pull request -- as buttons, each one available only when the one
- * before it is done.
+ * before it is done. A folder of the person's own adds Merge, which puts the
+ * work in that folder; with no remote, it is the only way on.
  */
 
 /**
@@ -108,7 +109,7 @@ function FileRow({
   );
 }
 
-type Busy = 'commit' | 'push' | 'pr' | null;
+type Busy = 'commit' | 'merge' | 'push' | 'pr' | null;
 
 export function ChangesPanel({
   threadId,
@@ -137,6 +138,7 @@ export function ChangesPanel({
   );
   const [draft, setDraft] = useState(false);
   const [pr, setPr] = useState<{ url: string; number: number | null; manual: boolean } | null>(null);
+  const [merged, setMerged] = useState<{ into: string; folder: string; files: number; commits: number } | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -157,6 +159,27 @@ export function ChangesPanel({
     setBusy(null);
     if (next) onChanged(next);
   };
+  /*
+   * A folder of the person's own: the bot worked in a checkout beside it, so
+   * the files reach the folder only by merging the branch into it. Before this
+   * the panel told them to do that with git, and a folder with no remote had no
+   * button at all (2026-10-03).
+   */
+  const local = changes.kind === 'local';
+  const merge = async (): Promise<void> => {
+    setBusy('merge');
+    const result = await actions.repoMerge(threadId, changes.repoId);
+    setBusy(null);
+    if (!result) return;
+    setMerged({ into: result.into, folder: result.folder, files: result.files, commits: changes.commits.length });
+    if (result.changes) onChanged(result.changes);
+    actions.store.toast(
+      'info',
+      `Merged into ${result.into}. ${result.files} file${result.files === 1 ? ' is' : 's are'} in ${result.folder}.`,
+    );
+  };
+  // Steps are numbered as they are shown: a folder has Merge as its second.
+  const pushStep = local ? 3 : 2;
   const push = async (): Promise<void> => {
     setBusy('push');
     const next = await actions.repoPush(threadId, changes.repoId);
@@ -228,7 +251,11 @@ export function ChangesPanel({
                 <span className="chg-step__mark">{changes.uncommitted ? '1' : <Check size={11} />}</span>
                 <div className="chg-step__body">
                   <span className="chg-step__title">
-                    {changes.uncommitted ? 'Commit the edits' : `${changes.commits.length} commit${changes.commits.length === 1 ? '' : 's'} on the branch`}
+                    {changes.uncommitted
+                      ? 'Commit the edits'
+                      : merged
+                        ? `${merged.commits} commit${merged.commits === 1 ? '' : 's'}, now in ${merged.into}`
+                        : `${changes.commits.length} commit${changes.commits.length === 1 ? '' : 's'} on the branch`}
                   </span>
                   {changes.uncommitted ? (
                     <>
@@ -261,11 +288,45 @@ export function ChangesPanel({
                 </div>
               </li>
 
-              {/* 2. Push */}
+              {/* 2. Merge into the person's own folder (a local folder only) */}
+              {local ? (
+                <li className={`chg-step${merged ? ' is-done' : !changes.uncommitted && hasCommits ? ' is-now' : ''}`}>
+                  <span className="chg-step__mark">{merged ? <Check size={11} /> : '2'}</span>
+                  <div className="chg-step__body">
+                    <span className="chg-step__title">
+                      {merged ? `Merged into ${merged.into}` : `Merge into ${changes.baseBranch}`}
+                    </span>
+                    {merged ? (
+                      <span className="chg-step__note">
+                        {merged.files} file{merged.files === 1 ? ' is' : 's are'} in <code>{merged.folder}</code>.
+                      </span>
+                    ) : (
+                      <>
+                        <span className="chg-step__note">
+                          The bot worked beside your folder, on <code>{changes.branch}</code>. Merging puts the files
+                          in your folder, on {changes.baseBranch}.
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn--primary btn--sm"
+                          disabled={busy !== null || changes.uncommitted || !hasCommits}
+                          onClick={() => void merge()}
+                        >
+                          {busy === 'merge' ? <Spinner /> : null}
+                          Merge into {changes.baseBranch}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </li>
+              ) : null}
+
+              {/* Push, where there is somewhere to push to */}
+              {changes.remote || !local ? (
               <li
                 className={`chg-step${changes.pushed === 'current' ? ' is-done' : !changes.uncommitted && hasCommits ? ' is-now' : ''}`}
               >
-                <span className="chg-step__mark">{changes.pushed === 'current' ? <Check size={11} /> : '2'}</span>
+                <span className="chg-step__mark">{changes.pushed === 'current' ? <Check size={11} /> : pushStep}</span>
                 <div className="chg-step__body">
                   <span className="chg-step__title">
                     {changes.pushed === 'current'
@@ -278,8 +339,7 @@ export function ChangesPanel({
                   </span>
                   {changes.remote === null ? (
                     <span className="chg-step__note">
-                      This folder has no remote called origin, so the branch stays on this machine. Merge{' '}
-                      <code>{changes.branch}</code> with git when you are happy with it.
+                      There is no remote to push <code>{changes.branch}</code> to.
                     </span>
                   ) : changes.pushed !== 'current' ? (
                     <button
@@ -294,11 +354,12 @@ export function ChangesPanel({
                   ) : null}
                 </div>
               </li>
+              ) : null}
 
-              {/* 3. Pull request */}
+              {/* Pull request */}
               {changes.remote ? (
                 <li className={`chg-step${pr ? ' is-done' : !changes.uncommitted && hasCommits ? ' is-now' : ''}`}>
-                  <span className="chg-step__mark">{pr ? <Check size={11} /> : '3'}</span>
+                  <span className="chg-step__mark">{pr ? <Check size={11} /> : pushStep + 1}</span>
                   <div className="chg-step__body">
                     <span className="chg-step__title">
                       {pr ? (pr.number ? `Pull request #${pr.number}` : 'Pull request page opened') : 'Open a pull request'}
@@ -345,7 +406,12 @@ export function ChangesPanel({
           </aside>
 
           <section className="chg__diff" aria-label="Diff">
-            {changes.files.length === 0 ? (
+            {merged && changes.files.length === 0 ? (
+              <p className="chg__empty">
+                Merged into {merged.into}. The files are in {merged.folder}, and the bot keeps working on{' '}
+                {changes.branch} from there.
+              </p>
+            ) : changes.files.length === 0 ? (
               <p className="chg__empty">
                 No file differs from {changes.baseBranch}. The commits on this branch cancel out, or were already
                 merged.

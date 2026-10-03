@@ -63,6 +63,20 @@ export interface ThreadChanges {
   truncated: boolean;
 }
 
+/** What `repo.merge` did: the thread's branch, merged into the person's own folder. */
+export interface MergeResult {
+  /** The branch the folder had checked out, which now has the work. */
+  into: string;
+  /** The folder the files are now in. */
+  folder: string;
+  /** False when the folder had moved on and a merge commit joined the two. */
+  fastForward: boolean;
+  /** How many files the merge brought in. */
+  files: number;
+  /** The branch read back afterwards; usually nothing left to show. */
+  changes: ThreadChanges | null;
+}
+
 export interface PullRequestResult {
   url: string;
   number: number | null;
