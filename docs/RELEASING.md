@@ -24,6 +24,11 @@ gh workflow run release.yml --ref main       # or the Actions tab
 
 # 3. Only then tag.
 git tag v0.2.0 && git push --tags
+
+# 4. Once the release is published, tell the site. In the lobstack repo, add
+#    the version at the top of src/lib/app-releases.ts: About's "What's
+#    shipped" and /docs/changelog both read it. Then the posts (the issue
+#    announce.yml opens lists both).
 ```
 
 The tag push builds on Windows, macOS and Linux, checks that the tag matches

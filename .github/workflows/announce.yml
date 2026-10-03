@@ -4,7 +4,9 @@
 # Brandon, 2026-10-02: "every time we ship a good update to Lobstack like this
 # specifically for the app, we need to make an X and LinkedIn post probably
 # Facebook too." Tagging is the moment an update ships, so the tag opens the
-# issue. Close it with "not worth a post" when a release is only fixes.
+# issue. Close it with "not worth a post" when a release is only fixes, once
+# the site's What's shipped and Changelog have it (Brandon, 2026-10-03:
+# "update Whats Shipped anytime we ship new updates along with the Changelog").
 #
 # Its own workflow, not a job in release.yml: a release that fails to build
 # should still not lose the reminder, and nothing here needs the build.
@@ -37,8 +39,9 @@ jobs:
             exit 0
           fi
           body=$(cat <<EOF
-          ${TAG} is tagged. Every good app update gets a builder post.
+          ${TAG} is tagged. Every release goes on the site; every good one gets a builder post.
 
+          - [ ] Once it is published: add it to the top of lobstack's \`src/lib/app-releases.ts\` (About's "What's shipped" and the Changelog both read it)
           - [ ] Short builder video (the app's real screens, music, the nav's lockup; see \`scripts/promo/\`)
           - [ ] X post with the video
           - [ ] LinkedIn post with the video
@@ -46,7 +49,7 @@ jobs:
 
           What shipped: [RELEASE_NOTES_${TAG}.md](https://github.com/${REPO}/blob/${TAG}/RELEASE_NOTES_${TAG}.md) · [the release](https://github.com/${REPO}/releases/tag/${TAG})
 
-          Only fixes in this one? Close it as not worth a post.
+          Only fixes in this one? Tick the site line, then close it as not worth a post.
           EOF
           )
           gh issue create --repo "$REPO" --title "$title" --body "$body"
