@@ -441,3 +441,12 @@ anybody would watch it on, and three separate checks said it was fine.
     `release-rehearsal` rehearses all three platforms, and
     `lib/caseClash.test.ts` fails on any such pair. **Rehearse on all three
     platforms before tagging, and read the log before guessing.**
+47. **The owner arrives with a caller too.** 0.11.3's terminal refused
+    everyone, its owner included: "Only the person at this computer can open
+    its terminal", said to the person at the computer. `rpcTerminal.ts` read
+    "a caller is set" as "someone from elsewhere", but `wsServer.ts` stamps
+    `caller ?? owner` on every connection, and the test that passed left
+    `caller` out, a shape no real window ever sends. Every other owner check
+    compared `kind` or `role`. **Test an access rule with the caller the
+    server actually builds, through `dispatch`, and decide "remote" by
+    `kind !== 'owner'`, never by presence.**

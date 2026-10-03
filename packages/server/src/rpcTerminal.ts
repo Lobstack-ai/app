@@ -2,9 +2,13 @@
  * The integrated terminal's protocol. See terminal.ts.
  *
  * OWNER ONLY. A terminal is a shell as the person who started the daemon, so
- * a caller who reached a shared workspace from another computer (`deps.caller`
- * is set for them and only them) is refused every method here, including
- * reading what an open terminal printed.
+ * a person who reached a shared workspace from another computer is refused
+ * every method here, including reading what an open terminal printed.
+ *
+ * Every connection carries a caller, the owner's own included (wsServer.ts
+ * stamps `caller ?? owner` on each one). So "from elsewhere" is a caller whose
+ * kind is not `owner`, never merely "a caller is set": that test refused the
+ * owner too, which is how 0.11.3 shipped a terminal nobody could open.
  */
 
 import { ErrorCodes, ProtocolError, type Id, type MethodName, type MethodParams, type MethodResults } from '@harness/core';
@@ -15,10 +19,15 @@ import { ensureScratch } from './scratch.js';
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
 type Methods = 'terminal.open' | 'terminal.input' | 'terminal.resize' | 'terminal.close' | 'terminal.list' | 'terminal.botHistory';
 
+const ELSEWHERE = "This workspace runs on someone else's computer. Its terminal opens only there.";
+
+/** A person who reached this workspace from another computer. The owner is not one. */
+function fromElsewhere(deps: RpcDeps): boolean {
+  return deps.caller !== undefined && deps.caller.kind !== 'owner';
+}
+
 function hub(deps: RpcDeps): TerminalHub {
-  if (deps.caller) {
-    throw new ProtocolError(ErrorCodes.FORBIDDEN, 'Only the person at this computer can open its terminal.');
-  }
+  if (fromElsewhere(deps)) throw new ProtocolError(ErrorCodes.FORBIDDEN, ELSEWHERE);
   if (!deps.terminal) throw new ProtocolError(ErrorCodes.CONFLICT, 'This daemon has no terminal.');
   return deps.terminal;
 }
@@ -88,7 +97,7 @@ export const terminalHandlers: { [M in Methods]: Handler<M> } = {
     return { ok: true };
   },
   'terminal.list': (_p, deps) => {
-    if (deps.caller) throw new ProtocolError(ErrorCodes.FORBIDDEN, 'Only the person at this computer can open its terminal.');
+    if (fromElsewhere(deps)) throw new ProtocolError(ErrorCodes.FORBIDDEN, ELSEWHERE);
     const t = deps.terminal;
     return { available: Boolean(t?.available()), terminals: t ? t.list() : [] };
   },

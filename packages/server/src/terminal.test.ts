@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_TERMINALS, TerminalHub, defaultShell, terminalEnv, type Pty, type SpawnPty } from './terminal.js';
 import { terminalHandlers } from './rpcTerminal.js';
-import type { RpcDeps } from './rpc.js';
+import { dispatch, type RpcDeps } from './rpc.js';
 
 /** A pseudo-terminal that records what it was sent and prints on command. */
 function fakePty(): { spawn: SpawnPty; ptys: Array<Pty & { sent: string[]; print(s: string): void; exit(code: number): void; size: [number, number]; killed: boolean; cwd: string }> } {
@@ -139,18 +139,42 @@ describe("the bot feed", () => {
 describe('who may open one', () => {
   it('refuses a person who reached a shared workspace from another computer', async () => {
     const { hub } = hubWith();
-    const deps = { terminal: hub, caller: { name: 'Sam', role: 'admin' } } as unknown as RpcDeps;
-    await expect(Promise.resolve().then(() => terminalHandlers['terminal.open']({}, deps))).rejects.toThrow(/person at this computer/);
-    expect(() => terminalHandlers['terminal.list']({} as never, deps)).toThrow(/person at this computer/);
-    expect(() => terminalHandlers['terminal.botHistory']({} as never, deps)).toThrow(/person at this computer/);
+    // An admin, even: the role does not matter, where they sit does.
+    const deps = { terminal: hub, caller: { name: 'Sam', role: 'admin', kind: 'person' } } as unknown as RpcDeps;
+    await expect(Promise.resolve().then(() => terminalHandlers['terminal.open']({}, deps))).rejects.toThrow(/someone else's computer/);
+    expect(() => terminalHandlers['terminal.list']({} as never, deps)).toThrow(/someone else's computer/);
+    expect(() => terminalHandlers['terminal.botHistory']({} as never, deps)).toThrow(/someone else's computer/);
   });
 
-  it('lets the person at this computer open one at home', async () => {
+  /*
+   * The owner arrives WITH a caller: wsServer stamps `caller ?? owner` on every
+   * connection, so a test that leaves `caller` out is not how the owner is
+   * seen. 0.11.3 refused this exact shape: "Only the person at this computer
+   * can open its terminal", said to the person at the computer.
+   */
+  it('lets the person at this computer open one, arriving as the owner', async () => {
+    const { hub } = hubWith();
+    const deps = { terminal: hub, caller: { name: 'Brandon', role: 'admin', kind: 'owner' } } as unknown as RpcDeps;
+    const t = await terminalHandlers['terminal.open']({ cols: 80, rows: 24 }, deps);
+    expect(t.botId).toBeNull();
+    expect(terminalHandlers['terminal.list']({} as never, deps)).toMatchObject({ available: true, terminals: [{ terminalId: t.terminalId }] });
+    expect(() => terminalHandlers['terminal.botHistory']({} as never, deps)).not.toThrow();
+  });
+
+  it('opens for the owner through dispatch, the way a window calls it', async () => {
+    const { hub } = hubWith();
+    const deps = { terminal: hub } as unknown as RpcDeps;
+    const owner = { name: 'Brandon', role: 'admin', kind: 'owner' } as const;
+    const t = (await dispatch('terminal.open', { cols: 80, rows: 24 }, deps, owner)) as { terminalId: string };
+    expect(await dispatch('terminal.list', {}, deps, owner)).toMatchObject({ terminals: [{ terminalId: t.terminalId }] });
+    await expect(dispatch('terminal.list', {}, deps, { ...owner, kind: 'person' })).rejects.toThrow(/someone else's computer/);
+  });
+
+  it('still works with no caller at all (tests, the in-process client)', async () => {
     const { hub } = hubWith();
     const deps = { terminal: hub } as unknown as RpcDeps;
     const t = await terminalHandlers['terminal.open']({ cols: 80, rows: 24 }, deps);
     expect(t.botId).toBeNull();
-    expect(terminalHandlers['terminal.list']({} as never, deps)).toMatchObject({ available: true, terminals: [{ terminalId: t.terminalId }] });
   });
 });
 
