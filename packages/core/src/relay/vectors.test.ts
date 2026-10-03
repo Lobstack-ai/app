@@ -11,7 +11,9 @@ import {
   lockScreenLine,
   openCard,
   openReason,
+  normalizePairingShortCode,
   pairingCode,
+  pairingShortCodeSecret,
   pairingMac,
   pairingUrl,
   parsePairingFragment,
@@ -87,6 +89,15 @@ describe('relay test vectors', () => {
     expect(await verifyPairingMac(p.secret, phone.publicKeys, p.mac)).toBe(true);
     expect(canonicalJson({ computer: v.keys.computer.publicKey, phone: phone.publicKeys })).toBe(p.codeInput);
     expect(await pairingCode(v.keys.computer.publicKey, phone.publicKeys)).toBe(p.code);
+  });
+
+  it('matches the typed-code pairing secret and its MAC', async () => {
+    const phone = await importPhoneKeys(phoneJwks);
+    const p = v.pairing;
+    expect(normalizePairingShortCode(p.shortCode)).toBe(p.shortCode.replace('-', ''));
+    expect(normalizePairingShortCode(p.shortCode.toLowerCase())).toBe(p.shortCode.replace('-', ''));
+    expect(await pairingShortCodeSecret(p.pairingId, p.shortCode)).toBe(p.shortCodeSecret);
+    expect(await pairingMac(p.shortCodeSecret, phone.publicKeys)).toBe(p.shortCodeMac);
   });
 
   it('prepares, digests and seals the card byte for byte, from either end', async () => {

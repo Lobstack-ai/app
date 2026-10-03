@@ -19,9 +19,14 @@ import {
   newRelayId,
   openCard,
   openReason,
+  formatPairingShortCode,
+  newPairingShortCode,
+  normalizePairingShortCode,
   pairingCode,
   pairingMac,
+  pairingShortCodeSecret,
   pairingUrl,
+  RELAY_PAIRING_TTL_MS,
   parsePairingFragment,
   prepareCard,
   RELAY_CLOCK_SKEW_MS,
@@ -173,6 +178,34 @@ describe('pairing', () => {
     expect(parsePairingFragment(new URL(url).hash)).toEqual(invite);
     expect(parsePairingFragment('#p=pr_1&s=short&k=x')).toBeNull();
     expect(parsePairingFragment('')).toBeNull();
+  });
+});
+
+describe('the typed pairing code', () => {
+  it('is eight Crockford characters as XXXX-XXXX, never I, L, O or U', () => {
+    for (let i = 0; i < 300; i += 1) expect(newPairingShortCode()).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
+  });
+
+  it('reads what a person types forgivingly, and nothing else', () => {
+    expect(normalizePairingShortCode(' k7f2 - qd9m ')).toBe('K7F2QD9M');
+    expect(normalizePairingShortCode('OIL0-0000')).toBe('01100000');
+    expect(normalizePairingShortCode('K7F2-QD9U')).toBeNull();
+    expect(normalizePairingShortCode('K7F-2QD')).toBeNull();
+    expect(normalizePairingShortCode('x'.repeat(40))).toBeNull();
+    expect(formatPairingShortCode('k7f2qd9m')).toBe('K7F2-QD9M');
+  });
+
+  it('gives a secret that differs by slot and by code, and keys the same MAC on both sides', async () => {
+    const a = await pairingShortCodeSecret('pr_aaaaaaaaaaaaaaaa', 'K7F2-QD9M');
+    expect(a).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(await pairingShortCodeSecret('pr_aaaaaaaaaaaaaaaa', 'k7f2qd9m')).toBe(a);
+    expect(await pairingShortCodeSecret('pr_bbbbbbbbbbbbbbbb', 'K7F2-QD9M')).not.toBe(a);
+    expect(await pairingShortCodeSecret('pr_aaaaaaaaaaaaaaaa', 'K7F2-QD9N')).not.toBe(a);
+    await expect(pairingShortCodeSecret('pr_aaaaaaaaaaaaaaaa', 'nope')).rejects.toThrow();
+  });
+
+  it('keeps a slot open fifteen minutes', () => {
+    expect(RELAY_PAIRING_TTL_MS).toBe(15 * 60_000);
   });
 });
 

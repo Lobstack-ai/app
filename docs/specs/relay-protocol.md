@@ -22,6 +22,7 @@ Where this document and `protocol.ts` disagree, `protocol.ts` and its vectors wi
 | Times | Integer milliseconds since the epoch inside sealed and signed data. ISO 8601 strings in HTTP JSON and database columns |
 | Ids | Approval, phone, pairing and decision ids: `^[A-Za-z0-9_-]{1,64}$`. Card ids are UUIDs |
 | Pairing secret | 32 random bytes, base64url, 43 chars |
+| Typed pairing code | 40 random bits as 8 Crockford base32 characters, shown `XXXX-XXXX`. Read case-blind, ignoring spaces and dashes, O as 0, I and L as 1 |
 | Card digest, MAC | SHA-256 or HMAC-SHA256, base64url, 43 chars |
 | Signature | ECDSA P-256 / SHA-256, IEEE P1363 `r‖s` (64 bytes), base64url, 86 chars. This is what WebCrypto emits |
 
@@ -33,6 +34,7 @@ Where this document and `protocol.ts` disagree, `protocol.ts` and its vectors wi
 | Phone keys | ECDH P-256 and ECDSA P-256, non-extractable. The phone makes **a fresh set for every pairing** | `generatePhoneKeys` |
 | Pairing MAC | `HMAC-SHA256(secret, canonical {ecdh, sign})` | `pairingMac`, `verifyPairingMac` |
 | Code | `SHA-256(canonical {computer, phone: {ecdh, sign}})`. The first 30 bits become 6 Crockford base32 characters, shown as `XXX-XXX` | `pairingCode` |
+| Typed-code secret | `SHA-256(canonical {code, pairingId, v: "lobstack-relay-v1/short-code"})`, base64url. Takes the QR secret's place in the pairing MAC when the phone typed the code | `newPairingShortCode`, `normalizePairingShortCode`, `pairingShortCodeSecret` |
 | Channel | `ECDH` gives 32 bytes, then HKDF-SHA256 with salt `lobstack-relay-v1`. Info `lobstack-relay-v1/card` gives the card key; info `lobstack-relay-v1/reason` gives the reason key. Both sides derive the same pair | `deriveRelayChannel` |
 | Card | `prepareCard` caps the card and adds a salt, once per approval. `sealCard` then seals it for each phone with AAD `approvalId|phoneId` | `prepareCard`, `sealCard`, `openCard` |
 | Card digest | `SHA-256(canonical card)`. It is the same for every phone | `cardDigest` (also returned by `prepareCard` and `openCard`) |
@@ -142,8 +144,12 @@ create table public.relay_pairings (
   status      text not null default 'open' check (status in ('open','claimed','confirmed','cancelled')),
   phone_id    text references public.relay_phones(id) on delete set null,
   created_at  timestamptz not null default now(),
-  expires_at  timestamptz not null          -- created_at + 5 minutes
+  expires_at  timestamptz not null,         -- created_at + 15 minutes
+  -- Added by 20261003p_relay_pairing_code.sql; both null once the slot is claimed.
+  code_hash       text check (code_hash is null or code_hash ~ '^[0-9a-f]{64}$'),   -- SHA-256 hex of the typed code
+  computer_public text check (computer_public is null or computer_public ~ '^[A-Za-z0-9_-]{87}$')
 );
+create unique index relay_pairings_code on public.relay_pairings (user_id, code_hash) where code_hash is not null;
 create index relay_pairings_expiry on public.relay_pairings (expires_at);
 
 create table public.relay_cards (
@@ -211,7 +217,7 @@ Add it to `vercel.json` at `"47 * * * *"`, behind `cronAuthorised`.
 | What | When it goes |
 |---|---|
 | `relay_pairings` | Deleted 10 min after `expires_at`, whatever the status |
-| `relay_phones` still `pending` | Deleted 15 min after `created_at` |
+| `relay_phones` still `pending` | Deleted 30 min after `created_at` (a slot lasts 15 min and can be confirmed 5 min after) |
 | `relay_phones` `removed` | Deleted 30 days after `removed_at`, or once the computer has seen the removal (§4.1 `DELETE`) |
 | Phones whose `api_keys.revoked_at` is set | Deleted, and everything below cascades with them |
 | `relay_cards` past `expires_at` still `waiting` or `answered` | Moved to `expired`, `sealed` set to null |
@@ -259,9 +265,10 @@ Each computer call sets `computer_seen_at = now()` on that key's phones.
 
 | Method and path | Request | Response |
 |---|---|---|
-| `POST /api/relay/pairings` | `{}` | `201 {pairingId, expiresAt}`. 5-minute slot. `409 key_has_no_owner` when `created_by` is null. `409 too_many_phones` when there are already 5 `pending` or `active` phones |
+| `POST /api/relay/pairings` | `{computerPublicKey?}` | `201 {pairingId, expiresAt, shortCode?}`. 15-minute slot. With `computerPublicKey` (87 chars) the relay also makes a typed code, keeps only its hash and the key, and answers `shortCode`; without it, or before the migration, the answer is exactly the old one. `400` for a malformed key. `409 key_has_no_owner` when `created_by` is null. `409 too_many_phones` when there are already 5 `pending` or `active` phones |
 | `GET /api/relay/pairings/{id}?wait=0..25` | — | `200 {status, expiresAt, phone?}`. `status` is one of `open`, `claimed`, `confirmed`, `cancelled`, `expired`. `phone` = `{phoneId, label, publicKeys:{ecdh,sign}, mac}` once claimed. Holds while `open`, up to `wait` seconds |
-| `POST /api/relay/pairings/{id}/confirm` | `{phoneId}` | `200 {phoneId}`. The phone goes `pending → active` and the pairing goes to `confirmed`. `409 not_claimed`; `410 expired` |
+| `POST /api/relay/pairings/{id}/confirm` | `{phoneId}` | `200 {phoneId}`. The phone goes `pending → active` and the pairing goes to `confirmed`. A slot claimed in time can be confirmed up to 5 min after `expiresAt`. `409 not_claimed`; `410 expired` |
+| `GET /api/relay/notifications` | — | `200 {available: boolean}`: whether the site's VAPID keys are set. Nothing else. Settings asks before pairing (at most once a minute) so it can say a phone won't buzz. A site without the route answers 404, which the app reads as unknown |
 | `POST /api/relay/pairings/{id}/cancel` | `{reason: "user" \| "mac_failed" \| "expired"}` | `200 {}`. Pairing `cancelled`; any pending phone is deleted |
 | `GET /api/relay/phones` | — | `200 {phones:[{phoneId, label, status, createdAt, confirmedAt, lastSeenAt, push: "on" \| "off" \| "none"}]}` |
 | `DELETE /api/relay/phones/{phoneId}` | — | `204`. Deletes the row; its cards, decisions and subscription cascade |
@@ -289,9 +296,10 @@ Each computer call sets `computer_seen_at = now()` on that key's phones.
 | Method and path | Request | Response |
 |---|---|---|
 | `GET /api/relay/phone/vapid` | — | `200 {publicKey}`, the VAPID public key (base64url). `503` when it is not configured |
+| `POST /api/relay/phone/pairings/lookup` | `{code}` | `200 {pairingId, computerPublicKey, expiresAt, computerLabel}`. Searches only the signed-in person's own slots by `SHA-256(code)`. `400` not a code; `404` no match (also once used, or for a revoked key); `410 expired` (also cancelled); `409 already_claimed` |
 | `POST /api/relay/phone/pairings/{id}/claim` | `{label, publicKeys:{ecdh, sign}, mac}` | `201 {phoneId, computerLabel}`. The slot moves `open → claimed` atomically (`update … where status='open' and expires_at > now() returning`). `409 already_claimed`; `410 expired`; `403 wrong_account`. Creates the `pending` phone. `computerLabel` is the key name without the `Lobstack app — ` prefix |
 | `GET /api/relay/phone/pairings/{id}` | — | `200 {status, phoneId}`. Only for the claimer |
-| `GET /api/relay/phone/phones` | — | `200 {phones:[{phoneId, computerLabel, status, computerSeenAt}]}` |
+| `GET /api/relay/phone/phones` | — | `200 {phones:[{phoneId, label, computerLabel, status, computerSeenAt}]}` |
 | `DELETE /api/relay/phone/phones/{phoneId}` | — | `204`. Sets `status='removed'`, `removed_at`, deletes the subscription, and withdraws its cards (`phone_removed`) |
 | `PUT /api/relay/phone/push` | `{phoneIds:[…], subscription:{endpoint, keys:{p256dh, auth}}}` | `200 {}`. Upserts one row per phone and clears `dead_at` |
 | `DELETE /api/relay/phone/push` | `{phoneIds:[…]}` | `204` |
@@ -320,6 +328,7 @@ Use the in-memory `createRateLimiter`, per instance:
 | `POST cards`, `withdraw`, `ack` | 300 / min | key |
 | `POST cards` | Max 200 cards `waiting` or `answered` per key, else `429 too_many_cards` | key |
 | `claim` | 10 / 10 min | user |
+| `lookup` | 10 / 10 min per user, and 30 / 10 min per IP | user, IP |
 | Other phone reads | 240 / min | user |
 | `POST phone/decisions` | 60 / min | user |
 
@@ -327,25 +336,27 @@ Use the in-memory `createRateLimiter`, per instance:
 
 ## 5. Pairing, step by step
 
-1. **Desktop, Settings › Phone approvals › Pair a phone.** The daemon loads or creates the computer key. It calls `POST /api/relay/pairings` and makes `secret = newPairingSecret()`, which stays in memory only.
+1. **Desktop, Settings › Phone approvals › Pair a phone.** The daemon loads or creates the computer key. It calls `POST /api/relay/pairings {computerPublicKey}` (and gets a typed `shortCode` back from a site that has it) and makes `secret = newPairingSecret()`, which stays in memory only.
 2. **The desktop shows a QR code** for `pairingUrl('https://www.lobstack.ai', {pairingId, secret, computerPublicKey})`:
    `https://www.lobstack.ai/approve/pair#p=<id>&s=<secret>&k=<computer public key>`
-   It shows a 5-minute countdown and long-polls `GET /api/relay/pairings/{id}?wait=25`.
+   Beside it, the typed code from step 1 when the site gave one. It shows a 15-minute countdown and long-polls `GET /api/relay/pairings/{id}?wait=25`.
 3. **The phone opens the link.**
    - `/approve/pair` reads `location.hash` with `parsePairingFragment`, then removes the fragment with `history.replaceState` at once.
-   - If sign-in is needed, the invite waits in `sessionStorage` under `relay-invite:<pairingId>` and is deleted after the claim.
+   - Or the phone types the code: `POST /api/relay/phone/pairings/lookup` answers the slot and the computer's key, and the phone uses `pairingShortCodeSecret(pairingId, code)` as the secret. This is the iPhone path: the camera opens Safari, and only the Home Screen app gets notifications, so the QR code can't reach it.
+   - The started pairing (link or code) is kept in `localStorage` (and `sessionStorage`) under `relay-pending`, for at most 15 minutes, so it survives the login round trip. The Home Screen app has its own cookies and always logs in first. After login the page claims straight away; the entry is deleted on claim.
    - The fragment never reaches a server.
 4. **The phone signs in**, as the person who connected this computer.
 5. **The phone makes its keys** with `generatePhoneKeys()` (non-extractable), computes `mac = pairingMac(secret, publicKeys)`, and posts the claim with a label such as "iPhone · Safari" that the person may edit. The relay checks it is the same person and single-use. The phone saves `{phoneId, computerPublicKey: k, ecdh, sign, computerLabel, hideLockScreen: false}` in IndexedDB.
 6. **The phone shows** `pairingCode(k, publicKeys)` and "Confirm on your computer".
 7. **The computer's poll returns `claimed`** with the phone's keys and MAC.
-   - It runs `verifyPairingMac(secret, publicKeys, mac)`.
+   - It runs `verifyPairingMac(secret, publicKeys, mac)`, and if that fails and it showed a typed code, `verifyPairingMac(pairingShortCodeSecret(pairingId, code), …)`.
+   - The relay saw the typed code at lookup, so on that path the MAC alone does not keep a relay out: the code both screens show, and the person pressing Pair, do. A relay that controls the API would have to find keys whose 30-bit code matches the phone's within the slot. The QR path does not have this gap.
    - If the MAC fails: `cancel {reason:"mac_failed"}` and "Pairing didn't work. Try again."
    - If it passes, the desktop asks: "Pair iPhone · Safari? Code K7F-3QX" with **Pair** and **Cancel**.
 8. **The person compares the codes and presses Pair.** The computer stores `{phoneId, label, publicKeys}` locally; this is the list `acceptDecision` trusts. Then it calls `confirm` and forgets the secret.
 9. **The phone polls `GET /api/relay/phone/pairings/{id}`**, sees `confirmed` and shows "Paired". Next come **Add to Home Screen** on iPhone and **Turn on notifications** (`PUT /api/relay/phone/push`).
 
-After 5 minutes every step answers `410 expired`. A slot can be claimed once. The relay never learns `secret` or `k`.
+After 15 minutes every step answers `410 expired` (a claimed slot can still be confirmed for 5 more). A slot can be claimed once. The relay never learns `secret`. It learns `k` only when the app sends it for a typed code, and forgets it, with the code's hash, on claim.
 
 ## 6. A card's life
 
@@ -394,8 +405,9 @@ After 5 minutes every step answers `410 expired`. A slot can be claimed once. Th
 | That a person has paired phones, their labels, and when they were last seen | The bot's name, the heading, the target (command, path, tool), the detail or diff, and "what's new" |
 | The computer's key id and name, and when the computer was last seen | Whether a card is a payment |
 | That a card is waiting, when it was sent, its window, its sealed size and its approval id | The deny reason |
-| That a decision came back, and whether it was approve or deny (the signed decision is plaintext; only the reason is sealed) | The computer's public key and the pairing secret (they stay in the QR fragment) |
+| That a decision came back, and whether it was approve or deny (the signed decision is plaintext; only the reason is sealed) | The pairing secret (it stays in the QR fragment); the computer's public key on the QR path |
 | The computer's verdict code on a decision (`applied`, or `rejected` with a code) | Anything that would let it make a decision the computer accepts: that needs the phone's private key |
+| During a typed-code pairing: the code, and the computer's public key, until the slot is claimed | |
 | Push endpoints, IP addresses and user agents | The contents of a push (Web Push encrypts the payload, which is only a card id anyway) |
 
 A copy of the database lets someone see metadata and nothing more.
@@ -408,4 +420,5 @@ Changing the `/approve` page's code is the remaining risk named in the spec. Pay
 
 - Everything carries v1: the `v1.` prefix on sealed messages, `v: 1` in cards, the decision tag `lobstack-relay-v1/decision`, and the HKDF salt and info strings.
 - A v2 changes all of them and ships new vectors.
+- Additive changes keep v1. The typed code (2026-10, app 0.11.5) added an optional request field, an optional response field, two routes and new vectors, and changed none of the old ones: a 0.11.4 app sends `{}` and pairs by QR as before, and a new app against an older site gets no `shortCode` and shows the QR code alone.
 - Any change to `protocol.ts` that changes a vector is a wire change. Run `pnpm --filter @harness/core relay:vectors`, and copy the new `protocol.ts` and `vectors.json` to the website in the same release.

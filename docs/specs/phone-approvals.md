@@ -93,8 +93,8 @@ It's already redacted, but it's still sensitive.
 - **Per-phone key:** HKDF(ECDH), then AES-256-GCM with a fresh nonce for every message. The associated data is `approvalId + phoneId`.
 
 **Pairing**
-1. The computer calls `POST /api/relay/pairings` with its device key and gets a `pairingId` that lasts 5 minutes.
-2. It shows a QR code for `https://lobstack.ai/approve/pair#p=<id>&s=<secret>&k=<computer public key>`. Everything after `#` never reaches a server.
+1. The computer calls `POST /api/relay/pairings` with its device key and gets a `pairingId` that lasts 15 minutes (5 was too short to add the page to an iPhone's Home Screen and log in there).
+2. It shows a QR code for `https://lobstack.ai/approve/pair#p=<id>&s=<secret>&k=<computer public key>`. Everything after `#` never reaches a server. Beside it, an eight-character code (`K7F2-QD9M`) a phone can type instead; this is how an iPhone's Home Screen app pairs (relay-protocol.md §5).
 3. The phone signs in, and must be the account that owns the computer's key.
 4. It makes its keys and posts its public keys plus `HMAC(secret, publicKeys)`.
 5. The computer verifies the HMAC, so the relay can't swap in its own keys.
@@ -157,12 +157,13 @@ Then it calls the existing `decideApproval(..., via)`, and the trail reads "Appr
 
 - **Desktop, Settings › Phone approvals:**
   - When empty: explains the feature, with **Pair a phone**.
-  - Pairing: a QR code with a 5-minute countdown, then "Pair iPhone · Safari? Code K7F-3QX".
+  - Before pairing, if lobstack.ai has no push keys: "Your phone won't buzz yet: notifications aren't switched on for lobstack.ai", and that the page still lists what's waiting.
+  - Pairing: a QR code and the code to type beside it, a 15-minute countdown, then "Pair iPhone · Safari? Code K7F-3QX".
   - A list of phones with **Remove**.
   - A window setting.
   - Cards show "Also on Brandon's iPhone". The trail labels where each decision came from.
   - Requires Sign in with Lobstack.
-- **Phone, first time:** sign in → Add to Home Screen (iPhone) → **Turn on notifications** → compare the code → "Paired".
+- **Phone, first time:** iPhone: Add to Home Screen (iOS 16.4+) → open it → log in → type the code. Others: scan → log in. Then compare the code → "Paired" → **Turn on notifications**. A started pairing survives the login. Safari-only pairing on iPhone works but never buzzes, and the page says so.
 - **Phone, the list:** newest first, grouped by bot, with an offline banner.
 - **Phone, a card:**
   - Shows the heading, the target, the diff or arguments, what's new, and a Payment badge where it applies.

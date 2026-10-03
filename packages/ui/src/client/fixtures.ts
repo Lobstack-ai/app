@@ -36,6 +36,7 @@ import type {
   Workspace,
 } from '@harness/core';
 import {
+  RELAY_PAIRING_TTL_MS,
   EMPTY_SHARING,
   TRIGGER_CATALOG_INFO,
   PROTOCOL_VERSION,
@@ -2807,6 +2808,7 @@ export class FixtureTransport implements Transport {
           return { provider: providerView(), auth, models };
         /* Approve from your phone: a pretend pairing that always works. */
         case 'phone.status':
+          phoneState = { ...phoneState, notifications: fixturePush() };
           return phoneState;
         case 'phone.pair':
           phoneState = {
@@ -2815,9 +2817,20 @@ export class FixtureTransport implements Transport {
               step: 'waiting',
               pairingId: 'pr_fixture00000001',
               url: 'https://www.lobstack.ai/approve/pair#p=pr_fixture00000001&s=fixture&k=fixture',
-              expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+              expiresAt: new Date(Date.now() + RELAY_PAIRING_TTL_MS).toISOString(),
+              shortCode: 'K7F2-QD9M',
             },
           };
+          // A pretend phone types the code a few seconds later, so the
+          // compare-and-Pair step can be seen too.
+          setTimeout(() => {
+            if (phoneState.pairing?.step !== 'waiting') return;
+            phoneState = {
+              ...phoneState,
+              pairing: { step: 'confirm', pairingId: 'pr_fixture00000001', label: 'iPhone', code: 'K7F-3QX', expiresAt: phoneState.pairing.expiresAt },
+            };
+            this.#emit('phone.updated', { phone: phoneState });
+          }, 4000);
           return phoneState;
         case 'phone.pairConfirm':
         case 'phone.pairCancel':
@@ -2826,7 +2839,7 @@ export class FixtureTransport implements Transport {
             pairing: null,
             phones:
               method === 'phone.pairConfirm'
-                ? [...phoneState.phones, { phoneId: 'ph_fixture00000001', label: 'iPhone · Safari', pairedAt: new Date().toISOString(), push: 'on' }]
+                ? [...phoneState.phones, { phoneId: 'ph_fixture00000001', label: 'iPhone', pairedAt: new Date().toISOString(), push: 'on' }]
                 : phoneState.phones,
           };
           return phoneState;
@@ -3641,7 +3654,12 @@ export class FixtureTransport implements Transport {
 }
 
 /** Settings › Phone approvals, pretending: signed in, nothing paired yet. */
-let phoneState: PhoneRelayView = { available: true, reason: null, phones: [], window: '1h', pairing: null, out: {} };
+let phoneState: PhoneRelayView = { available: true, reason: null, phones: [], window: '1h', pairing: null, notifications: 'unknown', out: {} };
+
+/** `?push=off` pretends lobstack.ai has no push keys, so Settings says a phone won't buzz. */
+function fixturePush(): PhoneRelayView['notifications'] {
+  return new URLSearchParams(globalThis.location?.search ?? '').get('push') === 'off' ? 'unavailable' : 'available';
+}
 
 let auth: Bootstrap['auth'] = {
   authenticated: true,

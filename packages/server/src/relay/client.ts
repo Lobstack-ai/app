@@ -4,7 +4,7 @@
  * Every call goes OUT from this computer, with the device key "Sign in with
  * Lobstack" stored (it needs the `relay` scope). Nothing connects in. The wire
  * contract is docs/specs/relay-protocol.md §4.1; this is a typed wrapper over
- * those ten routes and nothing more -- what to send, and when, is service.ts.
+ * those eleven routes and nothing more -- what to send, and when, is service.ts.
  */
 import type { SignedRelayDecision } from '@harness/core';
 
@@ -92,8 +92,24 @@ export class RelayClient {
     return json as T;
   }
 
-  openPairing(): Promise<{ pairingId: string; expiresAt: string }> {
-    return this.call('POST', '/api/relay/pairings', {});
+  /**
+   * Open a pairing slot. With this computer's public key, a lobstack.ai from
+   * 2026-10 also answers `shortCode`, a code a person can type on the phone;
+   * an older one ignores the key and answers as before.
+   */
+  openPairing(computerPublicKey?: string): Promise<{ pairingId: string; expiresAt: string; shortCode?: string }> {
+    return this.call('POST', '/api/relay/pairings', computerPublicKey ? { computerPublicKey } : {});
+  }
+
+  /** Whether lobstack.ai can buzz a phone. Null when it is too old to say (404). */
+  async notifications(): Promise<boolean | null> {
+    try {
+      const r = await this.call<{ available?: unknown }>('GET', '/api/relay/notifications');
+      return typeof r?.available === 'boolean' ? r.available : null;
+    } catch (err) {
+      if (err instanceof RelayHttpError && err.status === 404) return null;
+      throw err;
+    }
   }
 
   pollPairing(pairingId: string, waitS: number, signal?: AbortSignal): Promise<RelayPairingPoll> {

@@ -471,6 +471,65 @@ export function parsePairingFragment(fragment: string): PairingInvite | null {
 }
 
 /* ------------------------------------------------------------------ */
+/* Pairing by typed code                                               */
+/* ------------------------------------------------------------------ */
+
+/** How long a pairing slot stays open: long enough to add the page to an iPhone's Home Screen and log in there. */
+export const RELAY_PAIRING_TTL_MS = 15 * 60_000;
+/** Characters in a typed pairing code, shown as `XXXX-XXXX`. 40 bits. */
+export const RELAY_SHORT_CODE_CHARS = 8;
+const SHORT_CODE_RE = /^[0-9A-HJKMNP-TV-Z]{8}$/;
+
+/**
+ * A code a person can type, for a phone that cannot scan the QR code (the
+ * iPhone Home Screen app has no way to receive one). Eight Crockford base32
+ * characters from 40 random bits, shown as `XXXX-XXXX`. The relay makes it and
+ * keeps only its hash.
+ */
+export function newPairingShortCode(): string {
+  // 40 bits fit a double exactly; no BigInt, so the site's ES2017 build takes this file as it is.
+  let n = 0;
+  for (const x of randomBytes(5)) n = n * 256 + x;
+  let s = '';
+  for (let i = 7; i >= 0; i -= 1) s += CROCKFORD[Math.floor(n / 2 ** (i * 5)) % 32];
+  return `${s.slice(0, 4)}-${s.slice(4)}`;
+}
+
+/**
+ * What a person typed, as the eight characters the code was made of, or null.
+ * Crockford's reading rules: case, spaces and dashes do not matter; O reads as
+ * 0, and I and L read as 1.
+ */
+export function normalizePairingShortCode(input: string): string | null {
+  if (typeof input !== 'string' || input.length > 32) return null;
+  const s = input.toUpperCase().replace(/[\s-]+/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  return SHORT_CODE_RE.test(s) ? s : null;
+}
+
+/** `XXXX-XXXX` for display. Null when it is not a code. */
+export function formatPairingShortCode(input: string): string | null {
+  const n = normalizePairingShortCode(input);
+  return n ? `${n.slice(0, 4)}-${n.slice(4)}` : null;
+}
+
+/**
+ * The pairing secret when the phone typed the code instead of scanning:
+ * SHA-256(canonical {code, pairingId, v}), base64url. Both sides compute it, and
+ * it takes the QR secret's place in `pairingMac`.
+ *
+ * The relay sees the code when the phone looks it up, so unlike the QR secret
+ * this one does not keep the relay out on its own: the six-character code both
+ * screens show, confirmed on the computer, is what does.
+ */
+export async function pairingShortCodeSecret(pairingId: string, code: string): Promise<string> {
+  requireId(pairingId, 'pairingId');
+  const n = normalizePairingShortCode(code);
+  if (!n) throw new RelayError('bad_input', 'A pairing code is eight characters.');
+  const h = await sha256(canonicalBytes({ code: n, pairingId, v: 'lobstack-relay-v1/short-code' }));
+  return base64urlEncode(h);
+}
+
+/* ------------------------------------------------------------------ */
 /* The channel: one key pair per computer-phone pair                   */
 /* ------------------------------------------------------------------ */
 

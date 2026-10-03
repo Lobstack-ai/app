@@ -33,6 +33,7 @@ import {
   lockScreenLine,
   pairingCode,
   pairingMac,
+  pairingShortCodeSecret,
   pairingUrl,
   prepareCard,
   reasonAad,
@@ -99,6 +100,9 @@ async function main(): Promise<void> {
   const pairingId = 'pr_9dF2kL7mQ4xV1zB6';
   const mac = await pairingMac(secret, phone.publicKeys);
   const code = await pairingCode(computer.publicKey, phone.publicKeys);
+  const shortCode = 'K7F2-QD9M';
+  const shortCodeSecret = await pairingShortCodeSecret(pairingId, shortCode);
+  const shortCodeMac = await pairingMac(shortCodeSecret, phone.publicKeys);
 
   // ── Card ──
   const createdAt = 1_790_000_000_000;
@@ -177,6 +181,10 @@ async function main(): Promise<void> {
       mac,
       codeInput: canonicalJson({ computer: computer.publicKey, phone: phone.publicKeys }),
       code,
+      shortCode,
+      shortCodeInput: canonicalJson({ code: shortCode.replace('-', ''), pairingId, v: 'lobstack-relay-v1/short-code' }),
+      shortCodeSecret,
+      shortCodeMac,
     },
     card: {
       input: cardInput,

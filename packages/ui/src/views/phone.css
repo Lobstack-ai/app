@@ -35,7 +35,7 @@
 }
 
 .phone__panel {
-  max-width: 640px;
+  max-width: 720px;
   padding: var(--s-5);
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
@@ -104,7 +104,7 @@
 }
 
 .phone__list {
-  max-width: 640px;
+  max-width: 720px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -140,4 +140,52 @@
 .phone__row-meta {
   font-size: var(--t-sm);
   color: var(--text-faint);
+}
+
+/* lobstack.ai can't buzz a phone yet: said before anyone pairs. Ink outline, no colour. */
+.phone__notice {
+  max-width: 720px;
+  margin: 0 0 var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.phone__notice .hint {
+  margin: 0;
+}
+
+.phone__iphone {
+  max-width: var(--measure);
+  margin-top: var(--s-3);
+}
+
+.phone__qr-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  flex: none;
+}
+
+.phone__short {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-1);
+  width: 220px;
+}
+
+.phone__short-label {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.phone__short-code {
+  font-family: var(--font-mono);
+  font-size: var(--t-xl);
+  font-weight: var(--w-semi);
+  letter-spacing: 0.08em;
+  color: var(--text);
+  user-select: all;
 }

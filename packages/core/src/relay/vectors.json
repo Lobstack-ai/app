@@ -85,7 +85,11 @@
     "macInput": "{\"ecdh\":\"BJDX6jOIkm1eeUsirWuaKTDL5KmGFPWfH3VP6mrjrdjSSXHUj_XnbeiZwefXKl7P3qqMzHKOtEQhIYxlcZVULmE\",\"sign\":\"BNbchufQGZ-G0VPhQOPLz_DAXZp1-lWe_4w76TWtSYbXVoVrFuuyo2IlnLGhTaFi1kYEbF-ARqRq5LYgetRI1C0\"}",
     "mac": "RjDe-zSsIa96i5nQprbjM_-_7YQdP75dgkr1MB8fi-E",
     "codeInput": "{\"computer\":\"BA4OQctJyUbVd5mKGgIEqZ_C5en2no9ntZhvpt7DWSRZQzdBXH4M8vANfq1CnmD_1T0wFGO-H_r2xlXBeItogrk\",\"phone\":{\"ecdh\":\"BJDX6jOIkm1eeUsirWuaKTDL5KmGFPWfH3VP6mrjrdjSSXHUj_XnbeiZwefXKl7P3qqMzHKOtEQhIYxlcZVULmE\",\"sign\":\"BNbchufQGZ-G0VPhQOPLz_DAXZp1-lWe_4w76TWtSYbXVoVrFuuyo2IlnLGhTaFi1kYEbF-ARqRq5LYgetRI1C0\"}}",
-    "code": "4QK-X9V"
+    "code": "4QK-X9V",
+    "shortCode": "K7F2-QD9M",
+    "shortCodeInput": "{\"code\":\"K7F2QD9M\",\"pairingId\":\"pr_9dF2kL7mQ4xV1zB6\",\"v\":\"lobstack-relay-v1/short-code\"}",
+    "shortCodeSecret": "cvx6E5D0bjZ3Y8iyu32sNeZLjyEO1E8PteaHOplZeXs",
+    "shortCodeMac": "FV-0ZjWRBDxlv4Sgn7F4FQBbAkzJx2585jNZ_GhPw1s"
   },
   "card": {
     "input": {

@@ -12,7 +12,8 @@ import './phone.css';
  *
  * Pair a phone once; after that, a card a bot is waiting on is sealed for it
  * and it can answer from anywhere. The daemon does the work (server/src/relay);
- * this is the explanation, the QR code, the code to compare, the phones, and
+ * this is the explanation, the QR code and the code to type beside it, the
+ * code to compare, the phones, whether lobstack.ai can buzz them at all, and
  * how long a card waits. docs/specs/phone-approvals.md §6.
  */
 
@@ -44,8 +45,8 @@ export function PhoneTab(): JSX.Element {
     <>
       <section className="sect">
         <p className="hint phone__lede">
-          When a bot stops to ask and you’re away from this computer, your phone can answer. Each waiting card is
-          sealed on this computer so only your phone can open it. lobstack.ai carries it and can’t read it.
+          When a bot stops to ask and you’re away, answer from your phone. Each card is locked to your phone before it
+          leaves this computer, so lobstack.ai carries it and can’t read it.
         </p>
         <ul className="phone__rules">
           <li>Payments show on the phone, but you approve them here.</li>
@@ -53,6 +54,7 @@ export function PhoneTab(): JSX.Element {
           <li>“Always allow” stays on this computer.</li>
           <li>Nothing is sent until you pair a phone.</li>
         </ul>
+        {phone.available && phone.notifications === 'unavailable' ? <NoPush /> : null}
         {!phone.available ? (
           <div className="phone__gate">
             <p className="hint hint--strong">{phone.reason}</p>
@@ -69,6 +71,16 @@ export function PhoneTab(): JSX.Element {
 
       <WindowSection value={phone.window} disabled={!phone.available} />
     </>
+  );
+}
+
+/** lobstack.ai has no push keys: say so before anyone pairs, and what still works. */
+function NoPush(): JSX.Element {
+  return (
+    <div className="phone__notice" role="status">
+      <p className="phone__panel-title">Your phone won’t buzz yet: notifications aren’t switched on for lobstack.ai.</p>
+      <p className="hint">Pairing still works. Open lobstack.ai/approve on your phone to see what’s waiting.</p>
+    </div>
   );
 }
 
@@ -103,12 +115,17 @@ function Pairing({ phone }: { phone: PhoneRelayView }): JSX.Element {
 
   if (!p) {
     return (
-      <div className="phone__actions">
-        <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void run(() => actions.phone('phone.pair', {}))}>
-          {busy ? <Spinner /> : null}
-          Pair a phone
-        </button>
-      </div>
+      <>
+        <div className="phone__actions">
+          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void run(() => actions.phone('phone.pair', {}))}>
+            {busy ? <Spinner /> : null}
+            Pair a phone
+          </button>
+        </div>
+        <p className="hint phone__iphone">
+          iPhone: notifications need iOS 16.4 or later and Lobstack on the Home Screen. Safari alone works, but won’t buzz.
+        </p>
+      </>
     );
   }
 
@@ -125,7 +142,7 @@ function Pairing({ phone }: { phone: PhoneRelayView }): JSX.Element {
     );
   }
 
-  if (p.step === 'waiting') return <QrPanel url={p.url} expiresAt={p.expiresAt} pairingId={p.pairingId} />;
+  if (p.step === 'waiting') return <QrPanel url={p.url} expiresAt={p.expiresAt} pairingId={p.pairingId} shortCode={p.shortCode} />;
 
   return (
     <div className="phone__panel">
@@ -135,7 +152,7 @@ function Pairing({ phone }: { phone: PhoneRelayView }): JSX.Element {
       <p className="phone__code" aria-label={`Code ${p.code.split('').join(' ')}`}>
         {p.code}
       </p>
-      <p className="hint">Check that your phone shows the same code. If it doesn’t, press Cancel.</p>
+      <p className="hint">Check that your phone shows the same code. If it doesn’t, press Cancel and pair again.</p>
       <div className="phone__actions">
         <button
           type="button"
@@ -154,32 +171,53 @@ function Pairing({ phone }: { phone: PhoneRelayView }): JSX.Element {
   );
 }
 
-function QrPanel({ url, expiresAt, pairingId }: { url: string; expiresAt: string; pairingId: string }): JSX.Element {
+function QrPanel({
+  url,
+  expiresAt,
+  pairingId,
+  shortCode,
+}: {
+  url: string;
+  expiresAt: string;
+  pairingId: string;
+  shortCode?: string;
+}): JSX.Element {
   const actions = useActions();
   const now = useNow();
   const code = useMemo(() => qrEncode(url), [url]);
   const box = code.size + 8;
   return (
     <div className="phone__panel phone__panel--qr">
-      <svg
-        className="phone__qr"
-        viewBox={`0 0 ${box} ${box}`}
-        role="img"
-        aria-label="QR code for pairing your phone"
-        shapeRendering="crispEdges"
-      >
-        <rect className="phone__qr-bg" width={box} height={box} />
-        <path className="phone__qr-ink" d={qrPath(code)} />
-      </svg>
+      <div className="phone__qr-col">
+        <svg
+          className="phone__qr"
+          viewBox={`0 0 ${box} ${box}`}
+          role="img"
+          aria-label="QR code for pairing your phone"
+          shapeRendering="crispEdges"
+        >
+          <rect className="phone__qr-bg" width={box} height={box} />
+          <path className="phone__qr-ink" d={qrPath(code)} />
+        </svg>
+        {shortCode ? (
+          <div className="phone__short">
+            <span className="phone__short-label">Or type this code</span>
+            <span className="phone__short-code" aria-label={`Code ${shortCode.split('').join(' ')}`}>
+              {shortCode}
+            </span>
+          </div>
+        ) : null}
+      </div>
       <div className="phone__qr-side">
-        <p className="phone__panel-title">Scan this with your phone’s camera</p>
+        <p className="phone__panel-title">Pair your phone</p>
         <ol className="phone__steps">
-          <li>Sign in on your phone with the same Lobstack account.</li>
-          <li>On iPhone, add the page to your Home Screen when it asks, so it can notify you.</li>
-          <li>Compare the code your phone shows with the one that appears here.</li>
+          <li>{shortCode ? 'Scan the QR code, or type the code at lobstack.ai/approve.' : 'Scan the QR code with your phone’s camera.'}</li>
+          <li>Log in with the same Lobstack account.</li>
+          <li>iPhone: add Lobstack to the Home Screen, then pair there.</li>
+          <li>Check both screens show the same code, then press Pair.</li>
         </ol>
         <p className="hint" aria-live="off">
-          This code works for {left(expiresAt, now)}.
+          Works for {left(expiresAt, now)}.
         </p>
         <div className="phone__actions">
           <button type="button" className="btn btn--quiet" onClick={() => void actions.phone('phone.pairCancel', { pairingId })}>
@@ -198,9 +236,15 @@ function QrPanel({ url, expiresAt, pairingId }: { url: string; expiresAt: string
 const PUSH_WORDS: Record<string, string> = {
   on: 'Notifications on',
   off: 'Notifications off',
-  none: 'Notifications not turned on',
+  none: 'Notifications not turned on yet',
   unknown: '',
 };
+
+function pushWords(push: string, site: PhoneRelayView['notifications']): string {
+  if (site === 'unavailable') return 'Won’t buzz: notifications are off at lobstack.ai';
+  if (push === 'off') return 'Notifications off: turn them on again on the phone';
+  return PUSH_WORDS[push] ?? '';
+}
 
 function Phones({ phone }: { phone: PhoneRelayView }): JSX.Element {
   const actions = useActions();
@@ -215,7 +259,7 @@ function Phones({ phone }: { phone: PhoneRelayView }): JSX.Element {
               <span className="phone__row-name">{p.label}</span>
               <span className="phone__row-meta">
                 Paired {formatRelative(p.pairedAt)}
-                {PUSH_WORDS[p.push] ? ` · ${PUSH_WORDS[p.push]}` : ''}
+                {pushWords(p.push, phone.notifications) ? ` · ${pushWords(p.push, phone.notifications)}` : ''}
               </span>
             </div>
             {removing === p.phoneId ? (

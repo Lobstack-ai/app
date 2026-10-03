@@ -7,10 +7,14 @@ import {
   deriveRelayChannel,
   generatePhoneKeys,
   isSignedRelayDecision,
+  newPairingShortCode,
+  normalizePairingShortCode,
   openCard,
   pairingCode,
   pairingMac,
+  pairingShortCodeSecret,
   parsePairingFragment,
+  RELAY_PAIRING_TTL_MS,
   sealReason,
   type Approval,
   type Id,
@@ -68,7 +72,11 @@ interface FakeDecision {
 
 class FakeRelay {
   requests: string[] = [];
-  pairings = new Map<string, { status: string; phoneId: string | null; expiresAt: number }>();
+  pairings = new Map<string, { status: string; phoneId: string | null; expiresAt: number; shortCode?: string; computerPublicKey?: string }>();
+  /** What GET /api/relay/notifications answers; null plays an older lobstack.ai (404). */
+  notificationsAvailable: boolean | null = true;
+  /** Plays a lobstack.ai from before the typed code: it ignores the key and answers no code. */
+  oldSite = false;
   phones = new Map<string, { label: string; publicKeys: { ecdh: string; sign: string }; mac: string; status: string }>();
   cards = new Map<string, FakeCard>();
   decisions: FakeDecision[] = [];
@@ -88,9 +96,15 @@ class FakeRelay {
 
     if (method === 'POST' && path === '/api/relay/pairings') {
       const id = `pr_${String(++this.n).padStart(16, '0')}`;
-      const expiresAt = Date.now() + 5 * 60_000;
-      this.pairings.set(id, { status: 'open', phoneId: null, expiresAt });
-      return json(201, { pairingId: id, expiresAt: new Date(expiresAt).toISOString() });
+      const expiresAt = Date.now() + RELAY_PAIRING_TTL_MS;
+      const k = typeof body.computerPublicKey === 'string' && !this.oldSite ? body.computerPublicKey : undefined;
+      const shortCode = k ? newPairingShortCode() : undefined;
+      this.pairings.set(id, { status: 'open', phoneId: null, expiresAt, ...(k ? { shortCode, computerPublicKey: k } : {}) });
+      return json(201, { pairingId: id, expiresAt: new Date(expiresAt).toISOString(), ...(shortCode ? { shortCode } : {}) });
+    }
+    if (path === '/api/relay/notifications' && method === 'GET') {
+      if (this.notificationsAvailable === null) return json(404, { error: 'not_found', message: 'no such route' });
+      return json(200, { available: this.notificationsAvailable });
     }
     if ((m = /^\/api\/relay\/pairings\/([^/]+)$/.exec(path)) && method === 'GET') {
       const p = this.pairings.get(m[1]!)!;
@@ -191,6 +205,16 @@ class FakeRelay {
   acks: Array<{ decisionId: string; outcome: string; reason?: string }> = [];
 
   /* The phone's side of the relay, called directly. */
+  lookup(code: string): { pairingId: string; computerPublicKey: string } | null {
+    const n = normalizePairingShortCode(code);
+    for (const [pairingId, p] of this.pairings) {
+      if (p.status === 'open' && p.shortCode && n && normalizePairingShortCode(p.shortCode) === n && p.computerPublicKey) {
+        return { pairingId, computerPublicKey: p.computerPublicKey };
+      }
+    }
+    return null;
+  }
+
   claim(pairingId: string, label: string, publicKeys: { ecdh: string; sign: string }, mac: string): string {
     const p = this.pairings.get(pairingId)!;
     if (p.status !== 'open') throw new Error('already claimed');
@@ -242,6 +266,17 @@ class FakePhone {
     this.phoneId = this.relay.claim(invite.pairingId, opts.label ?? 'iPhone · Safari', this.keys.publicKeys, mac);
     this.computerKey = invite.computerPublicKey;
     this.code = await pairingCode(invite.computerPublicKey, this.keys.publicKeys);
+  }
+
+  /** What the phone does with a typed code: look it up, then claim with the code's secret. */
+  async type(code: string, opts: { label?: string } = {}): Promise<void> {
+    const found = this.relay.lookup(code);
+    if (!found) throw new Error('no pairing for that code');
+    this.keys = await generatePhoneKeys();
+    const mac = await pairingMac(await pairingShortCodeSecret(found.pairingId, code), this.keys.publicKeys);
+    this.phoneId = this.relay.claim(found.pairingId, opts.label ?? 'iPhone', this.keys.publicKeys, mac);
+    this.computerKey = found.computerPublicKey;
+    this.code = await pairingCode(found.computerPublicKey, this.keys.publicKeys);
   }
 
   async open(approvalId: string): Promise<{ cardId: string; card: RelayCard; digest: string }> {
@@ -400,12 +435,44 @@ describe('pairing', () => {
     const phone = await pair();
     expect(relay.phones.get(phone.phoneId)?.status).toBe('active');
     expect(phones.view().pairing).toBeNull();
-    // The secret and this computer's key ride only in the link's fragment.
+    // The secret rides only in the link's fragment. (The public key also goes
+    // to lobstack.ai, so a phone can type the code instead of scanning.)
     expect(relay.requests.filter((r) => r.startsWith('POST /api/relay/pairings'))).toHaveLength(2);
     // Kept in the vault: a second daemon on the same install trusts the same phone.
     const again = makeRelay();
     expect(again.view().phones.map((p) => p.phoneId)).toEqual([phone.phoneId]);
     again.stop();
+  });
+
+  it('gives lobstack.ai its public key and shows a code to type; a typed code pairs like a scan', async () => {
+    const view = await phones.startPairing();
+    const waiting = view.pairing!.step === 'waiting' ? view.pairing! : null;
+    expect(waiting?.shortCode).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+    const phone = new FakePhone(relay);
+    await phone.type(waiting!.shortCode!.toLowerCase().replace('-', ''));
+    const confirm = await until(() => {
+      const p = phones.view().pairing;
+      return p?.step === 'confirm' ? p : null;
+    });
+    expect(confirm.code).toBe(phone.code);
+    const after = await phones.confirmPairing(confirm.pairingId);
+    expect(after.phones.map((p) => p.phoneId)).toEqual([phone.phoneId]);
+  });
+
+  it('still pairs by QR code alone with a lobstack.ai that gives no code', async () => {
+    relay.oldSite = true;
+    const phone = await pair();
+    expect(relay.phones.get(phone.phoneId)?.status).toBe('active');
+    expect([...relay.pairings.values()].every((p) => !p.shortCode)).toBe(true);
+  });
+
+  it('waits fifteen minutes for a phone, as lobstack.ai says', async () => {
+    const before = Date.now();
+    const view = await phones.startPairing();
+    const expires = view.pairing?.step === 'waiting' ? Date.parse(view.pairing.expiresAt) : 0;
+    expect(RELAY_PAIRING_TTL_MS).toBe(15 * 60_000);
+    expect(expires - before).toBeGreaterThanOrEqual(15 * 60_000 - 1000);
+    expect(expires - before).toBeLessThanOrEqual(15 * 60_000 + 1000);
   });
 
   it('refuses a phone whose keys do not match the MAC, and says only that it failed', async () => {
@@ -433,8 +500,10 @@ describe('nothing leaves the computer until a phone is paired', () => {
     await orchestrator.waitFor(runId);
     await tick(30);
     expect(relay.requests).toEqual([]);
-    expect(await makeRelay().refresh()).toMatchObject({ phones: [] });
-    expect(relay.requests).toEqual([]);
+    // Opening Settings asks one yes-or-no question -- can lobstack.ai buzz a
+    // phone? -- and nothing about any card or phone.
+    expect(await makeRelay().refresh()).toMatchObject({ phones: [], notifications: 'available' });
+    expect(relay.requests).toEqual(['GET /api/relay/notifications']);
   });
 });
 
@@ -600,6 +669,29 @@ describe('removing a phone', () => {
     relay.phones.get(phone.phoneId)!.status = 'removed';
     await until(() => phones.view().phones.length === 0);
     await until(() => !relay.phones.has(phone.phoneId));
+  });
+});
+
+describe('notifications at lobstack.ai', () => {
+  it('asks when Settings opens, before any phone is paired', async () => {
+    expect(phones.view().notifications).toBe('unknown');
+    relay.notificationsAvailable = false;
+    expect((await phones.refresh()).notifications).toBe('unavailable');
+    expect(relay.requests).toContain('GET /api/relay/notifications');
+    expect(relay.requests.some((r) => r.startsWith('GET /api/relay/phones'))).toBe(false);
+  });
+
+  it('says available when the push keys are set, and asks at most once a minute', async () => {
+    expect((await phones.refresh()).notifications).toBe('available');
+    await phones.refresh();
+    expect(relay.requests.filter((r) => r === 'GET /api/relay/notifications')).toHaveLength(1);
+  });
+
+  it('stays unknown with a lobstack.ai too old to say, and when signed out', async () => {
+    relay.notificationsAvailable = null;
+    expect((await phones.refresh()).notifications).toBe('unknown');
+    signedIn = false;
+    expect(phones.view().notifications).toBe('unknown');
   });
 });
 

@@ -14,7 +14,7 @@ import { PhoneTab } from './PhoneApprovals.js';
  * says it plainly.
  */
 
-const base: PhoneRelayView = { available: true, reason: null, phones: [], window: '1h', pairing: null, out: {} };
+const base: PhoneRelayView = { available: true, reason: null, phones: [], window: '1h', pairing: null, notifications: 'available', out: {} };
 
 function render(node: ReactNode, phone: PhoneRelayView | null): string {
   const store = new Store();
@@ -48,6 +48,10 @@ describe('Settings › Phone approvals', () => {
   it('explains itself and offers Pair a phone', () => {
     const html = render(<PhoneTab />, base);
     expect(html).toContain('lobstack.ai carries it and can’t read it');
+    expect(html).not.toMatch(/sealed|window/i);
+    expect(html).toContain('iOS 16.4 or later and Lobstack on the Home Screen');
+    expect(html).toContain('Safari alone works, but won’t buzz.');
+    expect(html).not.toContain('won’t buzz yet');
     expect(html).toContain('Payments show on the phone, but you approve them here.');
     expect(html).toContain('Scheduled runs never ask your phone.');
     expect(html).toContain('Pair a phone</button>');
@@ -61,13 +65,46 @@ describe('Settings › Phone approvals', () => {
     expect(html).not.toContain('Pair a phone</button>');
   });
 
-  it('draws the QR code with its countdown, then the code to compare', () => {
+  it('says before pairing that the phone won’t buzz when lobstack.ai has no push keys, and what still works', () => {
+    const html = render(<PhoneTab />, { ...base, notifications: 'unavailable' });
+    expect(html).toContain('Your phone won’t buzz yet: notifications aren’t switched on for lobstack.ai.');
+    expect(html).toContain('Open lobstack.ai/approve on your phone to see what’s waiting.');
+    expect(html).toContain('Pair a phone</button>');
+    expect(render(<PhoneTab />, { ...base, notifications: 'unknown' })).not.toContain('won’t buzz yet');
+  });
+
+  it('says a paired phone won’t buzz while notifications are off at lobstack.ai', () => {
+    const html = render(<PhoneTab />, {
+      ...base,
+      notifications: 'unavailable',
+      phones: [{ phoneId: 'ph_1', label: 'iPhone', pairedAt: '2026-09-30T09:00:00.000Z', push: 'none' }],
+    });
+    expect(html).toContain('Won’t buzz: notifications are off at lobstack.ai');
+  });
+
+  it('draws the QR code with the code to type beside it and a fifteen-minute countdown', () => {
     const waiting = render(<PhoneTab />, {
+      ...base,
+      pairing: {
+        step: 'waiting',
+        pairingId: 'pr_x',
+        url: 'https://www.lobstack.ai/approve/pair#p=pr_x',
+        expiresAt: new Date(Date.now() + 14 * 60_000 + 32_000).toISOString(),
+        shortCode: 'K7F2-QD9M',
+      },
+    });
+    expect(waiting).toContain('<svg class="phone__qr"');
+    expect(waiting).toContain('Or type this code');
+    expect(waiting).toContain('K7F2-QD9M');
+    expect(waiting).toContain('or type the code at lobstack.ai/approve');
+    expect(waiting).toMatch(/Works for 14:3\d\./);
+    // An older lobstack.ai gives no code: the QR code alone, no empty box.
+    const old = render(<PhoneTab />, {
       ...base,
       pairing: { step: 'waiting', pairingId: 'pr_x', url: 'https://www.lobstack.ai/approve/pair#p=pr_x', expiresAt: new Date(Date.now() + 272_000).toISOString() },
     });
-    expect(waiting).toContain('<svg class="phone__qr"');
-    expect(waiting).toMatch(/This code works for 4:3\d\./);
+    expect(old).not.toContain('Or type this code');
+    expect(old).toContain('Scan the QR code with your phone’s camera.');
     const confirm = render(<PhoneTab />, {
       ...base,
       pairing: { step: 'confirm', pairingId: 'pr_x', label: 'iPhone · Safari', code: 'K7F-3QX', expiresAt: new Date().toISOString() },

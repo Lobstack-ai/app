@@ -8,11 +8,13 @@ import {
   newPairingSecret,
   openReason,
   pairingCode,
+  pairingShortCodeSecret,
   pairingUrl,
   prepareCard,
   relayExpiry,
   sealCard,
   verifyPairingMac,
+  formatPairingShortCode,
   ErrorCodes,
   ProtocolError,
   type Approval,
@@ -48,7 +50,8 @@ import { RelayHttpError, type RelayClient, type RelayDecisionRow } from './clien
  *
  *   - Nothing is sent anywhere until a phone is paired. Pairing is a button.
  *   - Outbound only, and only while a card is out (or during pairing, or when
- *     Settings is open and asks for the phones' state).
+ *     Settings is open and asks for the phones' state and whether
+ *     lobstack.ai can buzz a phone at all).
  *   - Scheduled runs never post a card.
  *   - A payment card is shown on the phone and can only be denied there;
  *     `acceptDecision` refuses `approve_once` on it whatever the phone sends.
@@ -70,6 +73,8 @@ import { RelayHttpError, type RelayClient, type RelayDecisionRow } from './clien
 const VAULT_REF = 'relay:phone-approvals';
 const MAX_SEEN = 5000;
 const BUZZ_EVERY_MS = 60_000;
+/** Settings asks lobstack.ai whether it can buzz a phone at most this often. */
+const NOTIFICATIONS_EVERY_MS = 60_000;
 
 interface StoredPhone {
   phoneId: string;
@@ -114,7 +119,7 @@ interface Out {
 }
 
 type Pairing =
-  | { step: 'waiting'; pairingId: string; url: string; expiresAt: string; secret: string }
+  | { step: 'waiting'; pairingId: string; url: string; expiresAt: string; secret: string; shortCode?: string }
   | {
       step: 'confirm';
       pairingId: string;
@@ -147,6 +152,8 @@ export class PhoneRelay {
   private readonly channels = new Map<string, RelayChannel>();
   private readonly push = new Map<string, 'on' | 'off' | 'none'>();
   private computer: ComputerKeys | null = null;
+  private notifications: 'available' | 'unavailable' | 'unknown' = 'unknown';
+  private notificationsAt = 0;
   private pairing: Pairing | null = null;
   private polling = false;
   private scopeMissing = false;
@@ -212,10 +219,11 @@ export class PhoneRelay {
         push: this.push.get(ph.phoneId) ?? 'unknown',
       })),
       window: this.state.window,
+      notifications: signedIn ? this.notifications : 'unknown',
       pairing: !p
         ? null
         : p.step === 'waiting'
-          ? { step: 'waiting', pairingId: p.pairingId, url: p.url, expiresAt: p.expiresAt }
+          ? { step: 'waiting', pairingId: p.pairingId, url: p.url, expiresAt: p.expiresAt, ...(p.shortCode ? { shortCode: p.shortCode } : {}) }
           : p.step === 'confirm'
             ? { step: 'confirm', pairingId: p.pairingId, label: p.phone.label, code: p.code, expiresAt: p.expiresAt }
             : { step: 'failed', message: p.message },
@@ -325,9 +333,11 @@ export class PhoneRelay {
     const client = this.requireClient();
     if (this.pairing && this.pairing.step !== 'failed') await this.cancelPairing(this.pairing.pairingId).catch(() => undefined);
     const keys = await this.computerKeys();
-    let opened: { pairingId: string; expiresAt: string };
+    let opened: { pairingId: string; expiresAt: string; shortCode?: string };
     try {
-      opened = await client.openPairing();
+      // The public key lets lobstack.ai give the phone a code to type instead
+      // of scanning. An older lobstack.ai ignores it and the QR code is all there is.
+      opened = await client.openPairing(keys.publicKey);
     } catch (err) {
       this.pairing = { step: 'failed', message: this.problem(err) };
       this.emit();
@@ -336,7 +346,8 @@ export class PhoneRelay {
     this.scopeMissing = false;
     const secret = newPairingSecret();
     const url = pairingUrl(client.origin, { pairingId: opened.pairingId, secret, computerPublicKey: keys.publicKey });
-    const pairing: Pairing = { step: 'waiting', pairingId: opened.pairingId, url, expiresAt: opened.expiresAt, secret };
+    const shortCode = typeof opened.shortCode === 'string' ? (formatPairingShortCode(opened.shortCode) ?? undefined) : undefined;
+    const pairing: Pairing = { step: 'waiting', pairingId: opened.pairingId, url, expiresAt: opened.expiresAt, secret, ...(shortCode ? { shortCode } : {}) };
     this.pairing = pairing;
     this.emit();
     void this.watchPairing(client, pairing, keys);
@@ -364,9 +375,17 @@ export class PhoneRelay {
       if (this.pairing !== p) return;
       if (res.status === 'claimed' && res.phone) {
         const phone = res.phone;
-        if (!(await verifyPairingMac(p.secret, phone.publicKeys, phone.mac))) {
-          // The keys did not come from a phone that read this QR code: the relay,
-          // or someone in the middle, swapped them. Refuse, and say only that it failed.
+        // Scanned: the MAC is keyed by the QR code's secret, which lobstack.ai
+        // never saw. Typed: by the code, which it did see when the phone looked
+        // it up -- so for that path the code both screens show, and the Pair
+        // press below, are what keep a swapped key out.
+        const scanned = await verifyPairingMac(p.secret, phone.publicKeys, phone.mac);
+        const typed = !scanned && p.shortCode
+          ? await verifyPairingMac(await pairingShortCodeSecret(p.pairingId, p.shortCode), phone.publicKeys, phone.mac)
+          : false;
+        if (!scanned && !typed) {
+          // The keys did not come from a phone that read this QR code or code:
+          // the relay, or someone in the middle, swapped them. Refuse, and say only that it failed.
           await client.cancelPairing(p.pairingId, 'mac_failed').catch(() => undefined);
           this.pairing = { step: 'failed', message: 'Pairing didn’t work. Try again.' };
           this.emit();
@@ -386,7 +405,7 @@ export class PhoneRelay {
     }
     if (this.pairing === p) {
       await client.cancelPairing(p.pairingId, 'expired').catch(() => undefined);
-      this.pairing = { step: 'failed', message: 'The code expired before a phone used it. Try again.' };
+      this.pairing = { step: 'failed', message: 'Time ran out before a phone paired. Try again.' };
       this.emit();
     }
   }
@@ -459,10 +478,27 @@ export class PhoneRelay {
     return this.view();
   }
 
-  /** Settings is open: ask lobstack.ai which phones can buzz. Only when a phone is paired. */
+  /**
+   * Settings is open: ask lobstack.ai whether it can buzz a phone at all (so
+   * Settings can say so before anyone pairs), and, once a phone is paired,
+   * which phones can.
+   */
   async refresh(): Promise<PhoneRelayView> {
     const client = this.opts.client();
-    if (!client || this.state.phones.length === 0) return this.view();
+    if (!client) return this.view();
+    if (this.notificationsAt === 0 || this.now() - this.notificationsAt >= NOTIFICATIONS_EVERY_MS) {
+      try {
+        const can = await client.notifications();
+        this.notifications = can === null ? 'unknown' : can ? 'available' : 'unavailable';
+        this.notificationsAt = this.now();
+      } catch (err) {
+        this.problem(err);
+      }
+    }
+    if (this.state.phones.length === 0) {
+      this.emit();
+      return this.view();
+    }
     try {
       const { phones } = await client.listPhones();
       this.scopeMissing = false;

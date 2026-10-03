@@ -1459,7 +1459,14 @@ export interface PairedPhoneView {
 
 /** A pairing in progress, as Settings draws it. */
 export type PhonePairingView =
-  | { step: 'waiting'; pairingId: string; url: string; expiresAt: string }
+  | {
+      step: 'waiting';
+      pairingId: string;
+      url: string;
+      expiresAt: string;
+      /** `XXXX-XXXX`, to type on a phone that can't scan (an iPhone's Home Screen app). Absent from an older lobstack.ai. */
+      shortCode?: string;
+    }
   | { step: 'confirm'; pairingId: string; label: string; code: string; expiresAt: string }
   | { step: 'failed'; message: string };
 
@@ -1470,6 +1477,12 @@ export interface PhoneRelayView {
   phones: PairedPhoneView[];
   window: PhoneWindow;
   pairing: PhonePairingView | null;
+  /**
+   * Whether lobstack.ai can buzz a phone at all (its push keys are set).
+   * `unknown` before Settings has asked, when signed out, or from an older
+   * lobstack.ai that cannot say.
+   */
+  notifications: 'available' | 'unavailable' | 'unknown';
   /** Approval id -> the labels of the phones it was also sent to. Only cards still out. */
   out: Record<string, string[]>;
 }
