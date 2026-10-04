@@ -25,6 +25,7 @@ import { SvgView } from './preview/SvgView.js';
 import { HtmlFrame } from './preview/HtmlFrame.js';
 import { MermaidView } from './preview/MermaidView.js';
 import { MediaView } from './preview/MediaView.js';
+import { sourceUrlOf } from '../lib/links.js';
 
 /* Renderers only the viewer uses load with the first file that needs one,
    so the first window does not carry them. The thread's inline previews
@@ -82,10 +83,13 @@ export interface ViewerTarget {
   seriesId?: Id | null;
   version?: number;
   author?: 'bot' | 'person';
+  /** Where it came from on the web: media a connector made, or a link previewed. Offers Open in Your Browser and Copy Link. */
+  sourceUrl?: string;
 }
 
 /** A bot's file as the viewer and the canvas open it. */
 export function artifactTarget(a: Artifact): ViewerTarget {
+  const sourceUrl = sourceUrlOf(a);
   return {
     sha256: a.sha256,
     name: a.name,
@@ -98,6 +102,7 @@ export function artifactTarget(a: Artifact): ViewerTarget {
     seriesId: a.seriesId ?? a.id,
     ...(a.version ? { version: a.version } : {}),
     ...(a.author ? { author: a.author } : {}),
+    ...(sourceUrl ? { sourceUrl } : {}),
   };
 }
 

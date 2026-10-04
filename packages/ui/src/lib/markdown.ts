@@ -122,6 +122,8 @@ export function renderInline(escaped: string): string {
     return `<a href="${href}" target="_blank" rel="noreferrer noopener">${text || href}</a>`;
   });
 
+  out = autolink(out, hold);
+
   out = out.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<strong>$1</strong>');
   out = out.replace(/__(?=\S)([\s\S]*?\S)__/g, '<strong>$1</strong>');
   out = out.replace(/~~(?=\S)([\s\S]*?\S)~~/g, '<del>$1</del>');
@@ -130,6 +132,43 @@ export function renderInline(escaped: string): string {
 
   const re = new RegExp(`${MARK}(\\d+)${MARK}`, 'g');
   return out.replace(re, (_m, i: string) => spans[Number(i)] ?? '');
+}
+
+/* An address in already-escaped text: no whitespace, and none of the entities escaping produced for quotes and angle brackets. */
+const BARE_URL = /(^|[\s(])(https?:\/\/(?:(?!&quot;|&#39;|&lt;|&gt;)[^\s<\u0000])+)/gi;
+const ANGLE_URL = /&lt;(https?:\/\/(?:(?!&quot;|&#39;|&lt;|&gt;)[^\s<\u0000])+)&gt;/gi;
+
+/**
+ * A web address written bare, or in <angle brackets>, is a link -- the way a
+ * bot most often hands one over ("Your image is ready: https://cdn…/x.png").
+ * Before this it was inert text the person had to select and copy. Only
+ * outside links already made, and held so emphasis rules cannot rewrite the
+ * underscores in an address. The trailing punctuation of a sentence stays
+ * out of the link.
+ */
+function autolink(html: string, hold: (html: string) => string): string {
+  const anchor = (url: string): string => `<a href="${url}" target="_blank" rel="noreferrer noopener">${url}</a>`;
+  return html
+    .split(/(<a\b[^>]*>[\s\S]*?<\/a>)/)
+    .map((part, i) => {
+      if (i % 2 === 1) return part;
+      return part
+        .replace(ANGLE_URL, (_m, url: string) => hold(anchor(url)))
+        .replace(BARE_URL, (_m, pre: string, raw: string) => {
+          let url = raw;
+          let tail = '';
+          for (;;) {
+            const m = /([.,;:!?*_~]|\))$/.exec(url);
+            if (!m) break;
+            /* A closing parenthesis that closes one inside the address stays: Wikipedia's links have them. */
+            if (m[1] === ')' && (url.match(/\(/g)?.length ?? 0) >= (url.match(/\)/g)?.length ?? 0)) break;
+            tail = m[1] + tail;
+            url = url.slice(0, -1);
+          }
+          return `${pre}${hold(anchor(url))}${tail}`;
+        });
+    })
+    .join('');
 }
 
 /** The escaped form of a URL back to what was written, for matching only. */

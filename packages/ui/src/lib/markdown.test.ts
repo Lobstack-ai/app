@@ -16,6 +16,26 @@ describe('renderMarkdown', () => {
     expect(out).toContain('&lt;script&gt;');
   });
 
+  /* 2026-10-04: a bot's "your image is ready: https://cdn…/x.png" was plain text nobody could click. */
+  it('links a bare address and one in angle brackets, leaving sentence punctuation outside', () => {
+    expect(renderMarkdown('Ready: https://cdn.example.com/u_1/unicorn_page.png.')).toBe(
+      '<p>Ready: <a href="https://cdn.example.com/u_1/unicorn_page.png" target="_blank" rel="noreferrer noopener">https://cdn.example.com/u_1/unicorn_page.png</a>.</p>',
+    );
+    expect(renderMarkdown('See <https://x.test/a?b=1&c=2>')).toBe(
+      '<p>See <a href="https://x.test/a?b=1&amp;c=2" target="_blank" rel="noreferrer noopener">https://x.test/a?b=1&amp;c=2</a></p>',
+    );
+    expect(renderMarkdown('(see https://en.wikipedia.org/wiki/Unicorn_(heraldry))')).toContain(
+      'href="https://en.wikipedia.org/wiki/Unicorn_(heraldry)"',
+    );
+  });
+
+  it('does not link an address twice, in code, or anything that is not http(s)', () => {
+    const out = renderMarkdown('[the file](https://x.test/a.png) and `https://x.test/b` and javascript:alert(1) and ftp://x.test');
+    expect(out.match(/<a /g)).toHaveLength(1);
+    expect(out).toContain('<code>https://x.test/b</code>');
+    expect(renderMarkdown('https://x.test/"onmouseover="alert(1)')).not.toContain('onmouseover="');
+  });
+
   it('renders a paragraph', () => {
     expect(renderMarkdown('hello there')).toBe('<p>hello there</p>');
   });

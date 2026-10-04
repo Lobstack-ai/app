@@ -39,6 +39,8 @@ export function tabGlyph(item: CanvasItem, design = false): TabGlyph {
       return 'code';
     case 'blank':
       return 'page';
+    case 'link':
+      return /\.(mp4|webm|mov|m4v|mp3|wav|m4a|ogg|oga|flac)(\?|#|$)/i.test(item.url) ? 'media' : 'image';
     case 'file': {
       if (item.target.kind === 'app') return 'app';
       if (design) return 'design';

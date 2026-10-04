@@ -6,6 +6,8 @@ import { bandFor } from '../lib/railState.js';
 import { artifactTarget, type ViewerTarget } from './ArtifactViewer.js';
 import { fixturesRequested } from '../client/fixtures.js';
 import { CanvasShell } from './canvas/CanvasShell.js';
+import type { LinkAction } from '../lib/links.js';
+import { openUrl } from '../lib/openUrl.js';
 import './canvas.css';
 
 /*
@@ -109,4 +111,23 @@ export function botFileAction(s: { hasTab: boolean; open: boolean; onScreen: boo
 /** Open a file in the canvas, from a click: focus goes with it. */
 export function openInCanvas(target: ViewerTarget): void {
   canvasState.open(target, true);
+}
+
+/**
+ * Do what a clicked web link should (lib/links.ts): a file in the thread or a
+ * media preview in the canvas, a page in the person's browser. A browser that
+ * will not open says so -- a click that does nothing is the bug this replaced.
+ */
+export function followLink(act: LinkAction, onError: (text: string) => void): void {
+  if (act.kind === 'artifact') {
+    openInCanvas(artifactTarget(act.artifact));
+    return;
+  }
+  if (act.kind === 'media') {
+    canvasState.openLink(act.url);
+    return;
+  }
+  void openUrl(act.url).catch((err: unknown) =>
+    onError(`Could not open ${act.url} in your browser: ${err instanceof Error ? err.message : 'it was refused'}.`),
+  );
 }

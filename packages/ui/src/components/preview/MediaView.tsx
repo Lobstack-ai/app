@@ -41,9 +41,20 @@ export function MediaView({
       </div>
     );
   }
+  return <VideoView url={url} compact={compact} />;
+}
+
+/**
+ * A video, as the canvas and the thread show it. Never autoplays, and so
+ * never starts with sound. `#t=0.1` is a media fragment: the element seeks a
+ * tenth of a second in and paints that frame, which is the poster -- WebKit
+ * shows a black box for `preload="metadata"` alone, and a generated clip has
+ * no separate poster image to show.
+ */
+export function VideoView({ url, compact = false }: { url: string; compact?: boolean }): JSX.Element {
   return (
     <div className={`media-view media-view--video${compact ? ' is-compact' : ''}`}>
-      <video controls preload="metadata" playsInline src={url}>
+      <video controls preload="metadata" playsInline src={`${url}#t=0.1`}>
         <track kind="captions" />
       </video>
     </div>

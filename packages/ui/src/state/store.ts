@@ -36,6 +36,7 @@ import type {
 import { EMPTY_SHARING } from '@harness/core';
 import type { ConnectionStatus } from '../client/transport.js';
 import { IDLE, afterResult, afterStarted, type SignInPhase } from '../lib/lobstackSignIn.js';
+import { sourceUrlOf } from '../lib/links.js';
 
 /* ------------------------------------------------------------------ */
 /* Shape                                                               */
@@ -427,6 +428,21 @@ export class Store {
     for (const rows of this.#attachments.values()) rows.forEach(consider);
     const found = hit as { sha256: string; mediaType: string; at: string } | null;
     return found ? { sha256: found.sha256, mediaType: found.mediaType } : null;
+  };
+
+  /**
+   * The newest file in the open thread that was brought in from `url` (media
+   * capture records the address), so a click on that link in a reply opens
+   * the file rather than fetching it again.
+   */
+  findArtifactBySource = (url: string): Artifact | null => {
+    let hit: Artifact | null = null;
+    for (const rows of this.#artifacts.values()) {
+      for (const a of rows) {
+        if (sourceUrlOf(a) === url && (!hit || a.createdAt > hit.createdAt)) hit = a;
+      }
+    }
+    return hit;
   };
 
   subscribeMessage = (id: Id, listener: () => void): (() => void) => {

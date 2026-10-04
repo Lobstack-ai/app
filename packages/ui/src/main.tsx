@@ -9,9 +9,13 @@ import './styles/base.css';
 import { App } from './App.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
 import { RuntimeProvider, applyTheme, createRuntime, readTheme } from './state/app.js';
-import { daemonUrlFromShell } from './lib/platform.js';
+import { daemonUrlFromShell, isDesktopShell } from './lib/platform.js';
+import { installExternalLinks } from './lib/openUrl.js';
 
 applyTheme(readTheme());
+
+// A `target="_blank"` link does nothing in a webview; send web links to the person's browser.
+if (isDesktopShell()) installExternalLinks();
 
 // Inside the desktop shell the daemon's address comes from the shell itself,
 // so a packaged app on a busy machine (or, later, a remote runner) does not

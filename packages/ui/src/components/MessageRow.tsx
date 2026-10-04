@@ -12,7 +12,8 @@ import { BotSigil } from './Sigil.js';
 import { ThinkingBlock, reasoningSteps } from './ThinkingBlock.js';
 import { JobCard } from './JobCard.js';
 import { ArtifactViewer, artifactTarget, type ViewerTarget } from './ArtifactViewer.js';
-import { openInCanvas } from './Canvas.js';
+import { followLink, openInCanvas } from './Canvas.js';
+import { linkAction } from '../lib/links.js';
 import { RouteChip } from './RouteChip.js';
 import { InlinePreview, inlineKind, isInteractive } from './preview/InlinePreview.js';
 import { enhance, needsEnhance } from '../lib/preview/enhance.js';
@@ -32,15 +33,28 @@ import { useHighlighterVersion } from '../lib/preview/highlight.js';
  * when you look for it and invisible when you are not.
  */
 /**
- * A link a bot wrote to an earlier conversation (`search_history` hands them
- * out) opens that conversation here, at the message, instead of a browser tab.
+ * A link in a message, clicked. A link a bot wrote to an earlier conversation
+ * (`search_history` hands them out) opens that conversation here, at the
+ * message. A web link does what lib/links.ts decides -- a file already in the
+ * thread opens in the canvas, a media file is previewed there, a page opens
+ * in the person's browser -- because the default, `target="_blank"`, does
+ * nothing at all in the desktop app's webview.
  */
-function openHistoryLink(e: React.MouseEvent, actions: Actions): void {
+function openMessageLink(e: React.MouseEvent, actions: Actions): void {
+  if (e.defaultPrevented || e.button !== 0) return;
   const a = (e.target as HTMLElement).closest('a');
-  const link = a ? parseHistoryLink(a.getAttribute('href') ?? '') : null;
-  if (!link) return;
+  if (!a) return;
+  const href = a.getAttribute('href') ?? '';
+  const history = parseHistoryLink(href);
+  if (history) {
+    e.preventDefault();
+    void actions.openThreadAt(history.threadId, history.messageId);
+    return;
+  }
+  const act = linkAction(href, actions.store.findArtifactBySource);
+  if (!act) return;
   e.preventDefault();
-  void actions.openThreadAt(link.threadId, link.messageId);
+  followLink(act, (text) => actions.store.toast('error', text));
 }
 
 export function MessageRow({ id }: { id: Id }): JSX.Element | null {
@@ -160,7 +174,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
           <div
             className="prose"
             ref={prose}
-            onClick={(e) => openHistoryLink(e, actions)}
+            onClick={(e) => openMessageLink(e, actions)}
             dangerouslySetInnerHTML={{ __html: html }}
           />
         ) : hasAttachments ? null : (

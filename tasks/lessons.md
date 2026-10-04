@@ -468,3 +468,21 @@ anybody would watch it on, and three separate checks said it was fine.
     naming a block, grep `^\.name\b` across every stylesheet**; the tab is
     `codetab` now. (Same family as 35: a class that styles a box cannot also
     be the name of something else.)
+50. **A result the app cannot show is a result the model will fake.**
+    Brandon's Higgsfield image came back as a CDN link inside JSON;
+    `flattenToolResult` passed it on as text, the link did nothing when
+    clicked, and the bot -- holding nothing it could show -- hand-wrote an SVG
+    unicorn and called it the Higgsfield output. Two fixes, both needed: the
+    daemon now brings connector media into the thread itself and tells the
+    model the file's name (server/mediaCapture.ts), and the prompt forbids
+    the substitute. A prompt rule alone would have left the person with a
+    dead link; capture alone would have left the bot free to "improve" on
+    it. **When a tool's output is something a person looks at, deliver it to
+    the person, then tell the model what was delivered.**
+51. **`target="_blank"` is a no-op in a webview.** WKWebView with no
+    `on_new_window` handler drops the click (tauri-runtime-wry 2.12 installs
+    none), so every `_blank` anchor in the desktop app was silent while every
+    browser test passed. Links now route explicitly (lib/links.ts), and
+    `installExternalLinks` sends any other `_blank` web link to the system
+    browser. A link is verified when it is clicked inside the shell, not when
+    the anchor renders.

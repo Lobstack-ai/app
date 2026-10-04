@@ -4,6 +4,7 @@ import { useActions, useAppState } from '../../state/app.js';
 import { botById } from '../../state/store.js';
 import { canvasState } from '../../lib/canvasState.js';
 import { openArtifactExternally, saveArtifactAs } from '../../lib/attachmentUrl.js';
+import { openUrl } from '../../lib/openUrl.js';
 import { formatBytes, formatRelative } from '../../lib/format.js';
 import { isTypingTarget } from '../../lib/shortcuts.js';
 import { useSlidingIndicator } from '../../lib/indicator.js';
@@ -523,6 +524,20 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
               ...(older ? [{ label: 'Restore This Version', glyph: <Restore size={14} />, onSelect: restore }] : []),
               ...(view.text !== null ? [{ label: 'Copy', glyph: <CopyIcon size={14} />, onSelect: () => void copyText(view.text ?? '') }] : []),
               { label: 'Save a Copy…', glyph: <Download size={14} />, onSelect: saveCopy },
+              /* Media a connector made, or a link previewed: where it came from, kept usable. */
+              ...(target.sourceUrl
+                ? [
+                    {
+                      label: 'Open in Your Browser',
+                      glyph: <ArrowOut size={14} />,
+                      onSelect: () =>
+                        void openUrl(target.sourceUrl!).catch((err: unknown) =>
+                          toast('error', err instanceof Error ? err.message : 'That link could not be opened.'),
+                        ),
+                    },
+                    { label: 'Copy Link', glyph: <CopyIcon size={14} />, onSelect: () => void copyText(target.sourceUrl!, 'Link copied.') },
+                  ]
+                : []),
               {
                 label: 'Open in Its Own App',
                 glyph: <ArrowOut size={14} />,
@@ -792,7 +807,8 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
                 <Pencil size={13} /> Edit
               </button>
             ) : null}
-            {id && detail ? (
+            {/* Not on media a connector made: a "revision" there is a new generation, asked for in the conversation, never a redraw. */}
+            {id && detail && !target.sourceUrl ? (
               <button type="button" className="btn btn--primary btn--sm" onClick={() => setAsking(true)}>
                 <Speech size={13} /> Ask for a Change
               </button>

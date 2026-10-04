@@ -55,6 +55,12 @@ export type CanvasItem =
       ref: string | null;
       reveal: CodeReveal | null;
     }
+  /**
+   * A media link from a message, fetched by the daemon and previewed here
+   * (lib/links.ts). Shows the address and Open in Your Browser when it
+   * cannot be shown.
+   */
+  | { kind: 'link'; key: string; url: string }
   /** The canvas opened with nothing in it: says what goes here. Gone when anything opens. */
   | { kind: 'blank'; key: string };
 
@@ -239,6 +245,11 @@ export class CanvasState {
     const ref = opts.ref !== undefined ? opts.ref : was && was.threadId === threadId ? was.ref : null;
     const reveal = opts.reveal ? { ...opts.reveal, seq: ++this.#seq } : (was?.reveal ?? null);
     this.#put({ kind: 'code', key, repoId, threadId, ref, reveal }, true, true);
+  }
+
+  /** A media link, previewed. The person clicked it, so it comes forward. */
+  openLink(url: string): void {
+    this.#put({ kind: 'link', key: `link:${url}`, url }, true, true);
   }
 
   /** The canvas with nothing in it yet. */

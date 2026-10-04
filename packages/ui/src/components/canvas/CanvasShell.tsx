@@ -12,6 +12,7 @@ import { AutomationTab } from './AutomationTab.js';
 import { RunFilmstrip } from './RunFilmstrip.js';
 import { WorkflowRunTab } from './WorkflowRunTab.js';
 import { BlankTab, CodeTab } from './CodeTab.js';
+import { LinkTab } from './LinkTab.js';
 import './shell.css';
 
 /*
@@ -27,6 +28,16 @@ import './shell.css';
  * Only the tab in front is mounted. A browser that is not being looked at
  * should not be streaming frames, and a file tab is cheap to draw again.
  */
+
+/** A link's tab: the file it names, or its host. */
+function linkName(url: string): string {
+  try {
+    const u = new URL(url);
+    return decodeURIComponent(u.pathname.split('/').pop() || u.hostname);
+  } catch {
+    return 'Link';
+  }
+}
 
 function nameOf(item: CanvasItem, state: ReturnType<typeof useAppState>): string {
   switch (item.kind) {
@@ -44,6 +55,8 @@ function nameOf(item: CanvasItem, state: ReturnType<typeof useAppState>): string
       return 'Workflow run';
     case 'code':
       return state.repos.find((r) => r.id === item.repoId)?.name ?? 'Code';
+    case 'link':
+      return linkName(item.url);
     case 'blank':
       return 'Canvas';
   }
@@ -65,6 +78,8 @@ function Body({ item, focus }: { item: CanvasItem; focus: boolean }): JSX.Elemen
       return <WorkflowRunTab workflowRunId={item.workflowRunId} />;
     case 'code':
       return <CodeTab item={item} />;
+    case 'link':
+      return <LinkTab url={item.url} focus={focus} />;
     case 'blank':
       return <BlankTab />;
   }

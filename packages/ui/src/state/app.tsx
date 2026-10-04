@@ -1326,6 +1326,19 @@ export class Actions {
     }
   }
 
+  /**
+   * A media link, fetched by the daemon for a canvas preview. The reason it
+   * failed comes back rather than going to a toast: the canvas tab shows it
+   * beside the address and the way out (lib/links.ts).
+   */
+  async previewMedia(url: string): Promise<MethodResults['media.preview'] | { error: string }> {
+    try {
+      return await this.transport.request('media.preview', { url });
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'That link could not be shown here.' };
+    }
+  }
+
   /** Hear one daemon event while a view is on screen. Returns the way to stop. */
   listen<E extends EventName>(event: E, handler: (data: EventPayloads[E]) => void): () => void {
     return this.transport.on(event, handler);

@@ -2597,6 +2597,8 @@ export class FixtureTransport implements Transport {
           return libraryList(p as MethodParams['artifact.list']);
         case 'artifact.get':
           return fixtureArtifactDetail(String(p['artifactId']));
+        case 'media.preview':
+          return fixtureMediaPreview(String(p['url'] ?? ''));
         case 'artifact.saveVersion':
           return (async () => {
             const base = fixtureArtifactDetail(String(p['artifactId'])).artifact;
@@ -4262,6 +4264,188 @@ const FIXTURE_AUDIT: ComputerAction[] = [
 const canvasEdits: Artifact[] = [LETTER_V2];
 
 DEMO_ARTIFACTS.push(...BOARD_PACK_ARTIFACTS);
+
+/*
+ * Media a connector made (2026-10-04). Hailey asks Higgsfield for a picture
+ * and a short clip; the generation is a job, so the URLs arrive from
+ * `jobs_wait`, and media capture brings both files into the thread -- the
+ * chips under the reply, the canvas opening on the picture, the video playing
+ * there. The reply also links a reference picture that was NOT brought in,
+ * which the fixture daemon refuses to fetch, so the link-click fallback (the
+ * address and Open in Your Browser) is on screen too. Real files, in
+ * `public/attachments/<sha256>`.
+ */
+const STUDIO_IMAGE_URL = 'https://cdn.higgsfield.ai/user_2k9/hf_20261004_sunset.png';
+const STUDIO_VIDEO_URL = 'https://cdn.higgsfield.ai/user_2k9/hf_20261004_loop.mp4';
+const STUDIO_REFERENCE_URL = 'https://images.example.com/reference/violet-mountains.jpg';
+const STUDIO_PROMPT = 'A dreamy sunset over violet mountains, with a faint rainbow';
+bots.push({
+  ...bots[2]!,
+  id: 'bot_studio',
+  name: 'Hailey',
+  role: 'Creative director: images and short video, made with Higgsfield',
+  systemPrompt: 'You make images and short clips for the team with Higgsfield.',
+  profileMd: '',
+  modelPolicy: { primary: 'claude-sonnet-5', light: 'gemini-3.7-flash' },
+  approvalPolicy: 'ask_on_write',
+  budgetUsd: 10,
+  createdAt: iso(12 * DAY),
+  updatedAt: iso(2 * DAY),
+});
+channels.push({ id: 'ch_dm_studio', workspaceId: workspace.id, kind: 'dm', name: 'Hailey', memberBotIds: ['bot_studio'], archived: false, createdAt: iso(12 * DAY) });
+threads.push({
+  id: 'th_studio_sunset',
+  channelId: 'ch_dm_studio',
+  title: 'Sunset poster and a loop',
+  runtimeSessionId: 'sess_51d0a3',
+  botId: 'bot_studio',
+  status: 'open',
+  createdAt: iso(26 * MIN),
+  lastActiveAt: iso(21 * MIN),
+  skillHintDismissedAt: null,
+});
+messages.push(
+  {
+    id: 'msg_studio_1',
+    threadId: 'th_studio_sunset',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Use Higgsfield to make a dreamy sunset over violet mountains with a faint rainbow, and a four-second loop in the same colours.',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(26 * MIN),
+  },
+  {
+    id: 'msg_studio_2',
+    threadId: 'th_studio_sunset',
+    authorKind: 'bot',
+    authorId: 'bot_studio',
+    bodyMd: [
+      'Both came back from Higgsfield and are open in the canvas: the picture is **a-dreamy-sunset-over-violet-mountains-with-a-c5d257.png** and the loop is **a-dreamy-sunset-over-violet-mountains-with-a-61f6dc.mp4**.',
+      '',
+      `Originals: ${STUDIO_IMAGE_URL} and ${STUDIO_VIDEO_URL}. The palette came from this reference: ${STUDIO_REFERENCE_URL}`,
+    ].join('\n'),
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(21 * MIN),
+  },
+);
+runs.push({
+  ...runs[0]!,
+  id: 'run_studio_1',
+  messageId: 'msg_studio_2',
+  threadId: 'th_studio_sunset',
+  botId: 'bot_studio',
+  status: 'done',
+  prompt: messages.find((m) => m.id === 'msg_studio_1')!.bodyMd,
+  costUsd: 0.0214,
+  startedAt: iso(26 * MIN),
+  endedAt: iso(21 * MIN),
+  client: null,
+});
+{
+  const studioSteps: Array<{ summary: string; agoMs: number; latencyMs: number; tool: string; args: unknown; result: unknown }> = [
+    { summary: 'higgsfield/generate_image', agoMs: 25 * MIN, latencyMs: 1_820, tool: 'generate_image', args: { prompt: STUDIO_PROMPT, aspect_ratio: '1:1' }, result: { job_id: 'job_7f2a', status: 'queued' } },
+    { summary: 'higgsfield/generate_video', agoMs: 25 * MIN - 3_000, latencyMs: 2_140, tool: 'generate_video', args: { prompt: `${STUDIO_PROMPT}, slow drifting light, seamless loop`, duration: 4 }, result: { job_id: 'job_7f2b', status: 'queued' } },
+    {
+      summary: 'higgsfield/jobs_wait',
+      agoMs: 22 * MIN,
+      latencyMs: 171_400,
+      tool: 'jobs_wait',
+      args: { job_ids: ['job_7f2a', 'job_7f2b'] },
+      result: [
+        JSON.stringify({ jobs: [{ id: 'job_7f2a', status: 'completed', results: { raw: { url: STUDIO_IMAGE_URL } } }, { id: 'job_7f2b', status: 'completed', results: { raw: { url: STUDIO_VIDEO_URL } } }] }),
+        '',
+        'Media in this result, handled by Lobstack:',
+        `- Saved and shown to the person: "a-dreamy-sunset-over-violet-mountains-with-a-c5d257.png" (image from ${STUDIO_IMAGE_URL}).`,
+        `- Saved and shown to the person: "a-dreamy-sunset-over-violet-mountains-with-a-61f6dc.mp4" (video from ${STUDIO_VIDEO_URL}).`,
+      ].join('\n'),
+    },
+  ];
+  studioSteps.forEach((seed, i) => {
+    const stepId = `stp_studio_${i + 1}`;
+    steps.push({
+      id: stepId,
+      runId: 'run_studio_1',
+      ordinal: i + 1,
+      kind: 'tool',
+      summary: seed.summary,
+      model: null,
+      tokensIn: 0,
+      tokensOut: 0,
+      tokensCached: 0,
+      costUsd: 0,
+      costBasis: null,
+      savingsUsd: null,
+      baselineModel: null,
+      baselineReason: null,
+      baselineCostUsd: null,
+      latencyMs: seed.latencyMs,
+      createdAt: iso(seed.agoMs),
+      reasoning: null,
+    });
+    toolCalls.push({
+      id: `tc_studio_${i + 1}`,
+      stepId,
+      runId: 'run_studio_1',
+      server: 'higgsfield',
+      tool: seed.tool,
+      argsJson: JSON.stringify(seed.args),
+      resultJson: JSON.stringify(seed.result),
+      isReadOnly: false,
+      ok: true,
+      injection: null,
+      createdAt: iso(seed.agoMs),
+    });
+  });
+}
+const STUDIO_ARTIFACTS: Artifact[] = [
+  {
+    id: 'art_studio_image',
+    runId: 'run_studio_1',
+    messageId: 'msg_studio_2',
+    kind: 'file',
+    title: STUDIO_PROMPT,
+    uri: '',
+    name: 'a-dreamy-sunset-over-violet-mountains-with-a-c5d257.png',
+    mediaType: 'image/png',
+    bytes: 199_947,
+    sha256: 'c5d257c51033aebaaec34f481f52d5c2aed0b86d734ea7410778a0877544127f',
+    metaJson: JSON.stringify({ source: 'connector', connector: 'higgsfield', tool: 'jobs_wait', sourceUrl: STUDIO_IMAGE_URL, prompt: STUDIO_PROMPT }),
+    createdAt: iso(22 * MIN),
+  },
+  {
+    id: 'art_studio_video',
+    runId: 'run_studio_1',
+    messageId: 'msg_studio_2',
+    kind: 'file',
+    title: STUDIO_PROMPT,
+    uri: '',
+    name: 'a-dreamy-sunset-over-violet-mountains-with-a-61f6dc.mp4',
+    mediaType: 'video/mp4',
+    bytes: 116_963,
+    sha256: '61f6dcdcd053158c37710546d115f90f8b1db14af3f0b3389a98221d90e3bb5f',
+    metaJson: JSON.stringify({ source: 'connector', connector: 'higgsfield', tool: 'jobs_wait', sourceUrl: STUDIO_VIDEO_URL, prompt: STUDIO_PROMPT }),
+    createdAt: iso(22 * MIN),
+  },
+];
+DEMO_ARTIFACTS.push(...STUDIO_ARTIFACTS);
+
+/** `media.preview` for the fixtures: the reference link is refused, as a CDN that forbids hotlinking would. */
+function fixtureMediaPreview(url: string): MethodResults['media.preview'] {
+  if (!/^https?:\/\//i.test(url) || url === STUDIO_REFERENCE_URL) {
+    throw new RequestError('BAD_REQUEST', 'That link could not be shown here: the server answered HTTP 403.');
+  }
+  const video = /\.(mp4|webm|mov)(\?|$)/i.test(url);
+  const file = STUDIO_ARTIFACTS[video ? 1 : 0]!;
+  return { url, sha256: file.sha256, mediaType: file.mediaType, name: file.name, bytes: file.bytes };
+}
 
 const DEMO_ATTACHMENTS: Attachment[] = [
   {

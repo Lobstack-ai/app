@@ -1,0 +1,32 @@
+/* A media link previewed in the canvas (LinkTab.tsx). Tokens only. */
+
+.linktab {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.linktab__wait {
+  margin: var(--s-12) auto;
+}
+
+.linktab__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2);
+}
+
+/* The address itself, always on screen, so the person can see where it would go. */
+.linktab__url {
+  margin: auto var(--s-4) var(--s-4);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-sm);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
