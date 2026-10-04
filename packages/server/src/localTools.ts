@@ -578,7 +578,8 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
           : '') +
         ' Post the finished thing, not your intermediate steps. For documents, designs, decks, spreadsheets and ' +
         'diagrams use their own post_ tools, which format them properly. Long file? Send the first pieces with ' +
-        'add_part (tool "post_file", title = the filename), then call this with the last piece.',
+        'add_part (tool "post_file", title = the filename), then call this with the last piece. Media a connector ' +
+        'generated is already in the conversation; never post a file of your own in its place.',
       readOnly: false,
       /*
        * Its own kind, not `custom_tool`, so the unattended carve-out in

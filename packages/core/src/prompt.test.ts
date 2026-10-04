@@ -328,6 +328,25 @@ describe('applyApprovalPolicy — the built-in browser', () => {
     expect(prompt).toMatch(/Clicking, typing or submitting on a site/);
   });
 
+  /*
+   * 2026-10-04: a bot handed a Higgsfield link it could not show drew an SVG
+   * unicorn by hand and called it the Higgsfield image. The daemon now brings
+   * the real file in (server/mediaCapture.ts); this is the half that tells the
+   * bot so, and forbids the substitute.
+   */
+  it('tells every bot that generated media is shown for it, and never to substitute or misattribute it', () => {
+    const prompt = composeSystemPrompt({
+      bot: { name: 'Hailey', role: 'Creative director', systemPrompt: '', profileMd: '' },
+      workspace: { name: 'Acme', knowledgeMd: '' },
+      teammates: [],
+    });
+    expect(prompt).toMatch(/connector generates are saved into the\s+conversation and shown in the canvas/);
+    expect(prompt).toMatch(/Never redraw, trace or substitute generated media/);
+    expect(prompt).toMatch(/hand-written SVG is not the image the tool made/);
+    expect(prompt).toMatch(/never say a\s+tool made something it did not/);
+    expect(prompt).toMatch(/failed, is still running, or\s+returned nothing, say exactly that/);
+  });
+
   it('tells a bot with request_help to hand sign-ins, CAPTCHAs and payments to the person, and only then', () => {
     const base = {
       bot: { name: 'Ada', role: '', systemPrompt: '', profileMd: '' },

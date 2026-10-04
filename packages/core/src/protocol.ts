@@ -617,6 +617,14 @@ export interface MethodParams {
   /** Save this version's content as the newest version of its series (the person as author). Nothing is lost. */
   'artifact.restore': { artifactId: Id };
   /**
+   * A picture, video or sound at a public address, fetched by the daemon for a
+   * canvas preview: a media link in a bot's message, clicked. The same guards
+   * as media capture (public http(s) only, type by content, size caps). The
+   * bytes go to the blob store and no artifact row is written, so nothing
+   * appears in the thread.
+   */
+  'media.preview': { url: string };
+  /**
    * The intent chip: handle a message differently from how the router read
    * it. Undoes what the first choice set going (stops its run, cancels its
    * job) and does the new one. Recorded on the message, for E7.
@@ -1219,6 +1227,7 @@ export interface MethodResults {
   'artifact.compare': { diff: string; from: Artifact; to: Artifact; identical: boolean };
   'artifact.design': DesignInfo | null;
   'artifact.restore': Artifact;
+  'media.preview': { url: string; sha256: string; mediaType: string; name: string; bytes: number };
   'message.reroute': { message: Message; botMessage: Message | null };
   'feedback.thumb': FeedbackEvent;
   'taste.list': { proposals: TasteProposal[]; kept: MemoryItem[]; events: FeedbackEvent[] };

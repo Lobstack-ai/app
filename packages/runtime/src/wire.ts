@@ -25,7 +25,7 @@
  * disk is untrusted input, even one we wrote".
  */
 
-import type { ApprovalKind, LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec } from '@harness/core';
+import type { ApprovalKind, ConnectorResult, LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec } from '@harness/core';
 import { wrapToolOutput } from '@harness/core';
 
 import type { McpTool } from './mcp.js';
@@ -436,8 +436,24 @@ const UNTRUSTED_LOCAL_TOOLS = new Set([
 ]);
 
 /** A connector's result: always untrusted, labelled with where it came from. */
-export function remoteToolOutput(server: string, tool: string, text: string): string {
-  return wrapToolOutput(text, { source: `${server}/${tool}`, trust: 'untrusted' });
+export function remoteToolOutput(server: string, tool: string, text: string, note?: string | null): string {
+  const data = wrapToolOutput(text, { source: `${server}/${tool}`, trust: 'untrusted' });
+  /* The daemon's own words about the result (media capture), so not marked as a stranger's. */
+  return note ? `${data}\n${wrapToolOutput(note, { source: 'lobstack/media', trust: 'app' })}` : data;
+}
+
+/**
+ * Ask the daemon about a connector result (`StartSessionSpec.onConnectorResult`).
+ * Never throws and never hangs the turn on a broken hook: a failure is no note.
+ */
+export async function connectorNote(spec: Pick<StartSessionSpec, 'onConnectorResult'>, r: ConnectorResult): Promise<string | null> {
+  if (!spec.onConnectorResult) return null;
+  try {
+    const note = await spec.onConnectorResult(r);
+    return note?.trim() ? note.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A local tool's result, stringified and labelled. */

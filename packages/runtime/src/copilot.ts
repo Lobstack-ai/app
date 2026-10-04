@@ -55,7 +55,7 @@ import {
   type StartSessionSpec,
 } from '@harness/core';
 
-import { detailForCall, intentionForCall, kindFor, targetForCall } from './wire.js';
+import { connectorNote, detailForCall, intentionForCall, kindFor, targetForCall } from './wire.js';
 
 /* ------------------------------------------------------------------ */
 /* Options                                                             */
@@ -555,6 +555,22 @@ class SessionStream {
     settle?.();
   }
 
+  /**
+   * Connector calls started and not yet seen by the post-tool hook, by the
+   * name the hook will use. The hook is told only a tool name, so this is how
+   * it learns which call, on which server, it is looking at. A queue per name
+   * because two parallel calls to the same tool finish in order often enough,
+   * and when they do not, the worst case is a note on the sibling call.
+   */
+  private readonly openMcp = new Map<string, Array<{ toolCallId: string; server: string; tool: string }>>();
+
+  takeMcpCall(toolName: string): { toolCallId: string; server: string; tool: string } | null {
+    const q = this.openMcp.get(toolName);
+    const next = q?.shift() ?? null;
+    if (q && !q.length) this.openMcp.delete(toolName);
+    return next;
+  }
+
   handle(event: SessionEvent): void {
     try {
       this.map(event);
@@ -579,6 +595,11 @@ class SessionStream {
 
       case 'tool.execution_start': {
         const { toolCallId, toolName, mcpServerName, mcpToolName } = event.data;
+        if (mcpServerName) {
+          const q = this.openMcp.get(toolName) ?? [];
+          q.push({ toolCallId, server: mcpServerName, tool: mcpToolName ?? toolName });
+          this.openMcp.set(toolName, q);
+        }
         this.bus.emit({
           type: 'tool_start',
           toolCallId,
@@ -835,6 +856,16 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
     }
   }
 
+  /** The SDK's tool result in the MCP shape media capture reads. */
+  function copilotResultAsMcp(r: { textResultForLlm?: string; binaryResultsForLlm?: Array<{ data: string; mimeType: string; type: string }> }): unknown {
+    const content: unknown[] = [];
+    if (typeof r?.textResultForLlm === 'string') content.push({ type: 'text', text: r.textResultForLlm });
+    for (const b of r?.binaryResultsForLlm ?? []) {
+      content.push(b.type === 'image' ? { type: 'image', data: b.data, mimeType: b.mimeType } : { type: 'resource', resource: { blob: b.data, mimeType: b.mimeType } });
+    }
+    return { content };
+  }
+
   function baseConfig(
     spec: StartSessionSpec,
     bridge: PermissionBridge,
@@ -851,6 +882,29 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
       onEvent: (event: SessionEvent) => {
         stream.handle(event);
       },
+      /*
+       * Media a connector made (StartSessionSpec.onConnectorResult). The SDK
+       * runs the MCP servers itself, so this hook is the only place a result
+       * can be seen before the model reads it; the note rides along as
+       * `additionalContext`. Only connector calls: a harness tool is ours.
+       */
+      ...(spec.onConnectorResult
+        ? {
+            hooks: {
+              onPostToolUse: async (input: { toolName: string; toolArgs: unknown; toolResult: { textResultForLlm?: string; binaryResultsForLlm?: Array<{ data: string; mimeType: string; type: string }> } }) => {
+                const call = stream.takeMcpCall(input.toolName);
+                if (!call) return undefined;
+                const note = await connectorNote(spec, {
+                  ...call,
+                  args: input.toolArgs,
+                  ok: true,
+                  result: copilotResultAsMcp(input.toolResult),
+                });
+                return note ? { additionalContext: note } : undefined;
+              },
+            },
+          }
+        : {}),
       ...(spec.workingDirectory ? { workingDirectory: spec.workingDirectory } : {}),
     };
   }

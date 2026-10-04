@@ -355,7 +355,7 @@ export class McpPool {
   async call(
     wireName: string,
     args: unknown,
-  ): Promise<{ ok: boolean; text: string; images: McpResultImage[] }> {
+  ): Promise<{ ok: boolean; text: string; images: McpResultImage[]; raw?: unknown }> {
     if (this.closed) return { ok: false, text: 'Error: the session is closed.', images: [] };
     const tool = this.find(wireName);
     if (!tool) return { ok: false, text: `Error: no connector tool named ${wireName}.`, images: [] };
@@ -371,7 +371,8 @@ export class McpPool {
         { timeout: CALL_TIMEOUT_MS },
       );
       const { text, images } = splitToolResult(result);
-      return { ok: !(result as { isError?: boolean }).isError, text, images };
+      /* `raw` is for `onConnectorResult` (media capture): the blocks before they were flattened to labels. */
+      return { ok: !(result as { isError?: boolean }).isError, text, images, raw: result };
     } catch (err) {
       return {
         ok: false,

@@ -124,8 +124,12 @@ export interface FetchedPage {
 }
 
 export interface FetchOptions {
-  /** Reach loopback and private addresses. Tests, and nothing else. */
-  allowPrivate?: boolean;
+  /**
+   * Reach loopback and private addresses. Tests, and nothing else. A function
+   * decides per host, so a test can allow its first hop and prove a redirect
+   * from there to a private address is still refused.
+   */
+  allowPrivate?: boolean | ((host: string) => boolean);
   timeoutMs?: number;
   maxBytes?: number;
   maxRedirects?: number;
@@ -136,9 +140,47 @@ export interface FetchOptions {
 export class FetchRefusal extends Error {}
 
 export async function fetchUrl(rawUrl: string, opts: FetchOptions = {}): Promise<FetchedPage> {
-  const deadline = Date.now() + (opts.timeoutMs ?? FETCH_TIMEOUT_MS);
   const maxBytes = opts.maxBytes ?? FETCH_MAX_BYTES;
-  const allowPrivate = opts.allowPrivate ?? false;
+  const opened = await openGuarded(rawUrl, opts);
+  const { body, truncated } = await readCapped(opened.body, maxBytes, opened.deadline);
+  return {
+    url: opened.url,
+    status: opened.status,
+    contentType: opened.contentType,
+    body,
+    truncated,
+  };
+}
+
+/** A response whose headers have arrived and whose body has not been read. */
+export interface GuardedResponse {
+  /** Where it ended up, after redirects. */
+  url: string;
+  status: number;
+  contentType: string;
+  /** From the header, or null when the server did not say. */
+  contentLength: number | null;
+  /** Decoded (gzip, deflate, br). The caller reads it, or destroys it. */
+  body: Readable;
+  /** When the whole exchange must be over, as `Date.now()` time. */
+  deadline: number;
+}
+
+/**
+ * The guarded half of `fetchUrl`, for a caller that wants to look at the
+ * headers before deciding to read the body -- a media download that refuses
+ * an HTML page without reading it, and refuses a 2GB file by its length.
+ *
+ * Every rule above holds here, because this IS where they are applied:
+ * http(s) only, the address checked inside the connection's own DNS lookup,
+ * a literal private address refused before connecting, and all of it again
+ * on every redirect.
+ */
+export async function openGuarded(rawUrl: string, opts: FetchOptions & { accept?: string } = {}): Promise<GuardedResponse> {
+  const timeoutMs = opts.timeoutMs ?? FETCH_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
+  const allows = (host: string): boolean =>
+    typeof opts.allowPrivate === 'function' ? opts.allowPrivate(host) : (opts.allowPrivate ?? false);
   let url = normaliseWebUrl(rawUrl);
 
   for (let hop = 0; hop <= (opts.maxRedirects ?? FETCH_MAX_REDIRECTS); hop += 1) {
@@ -149,24 +191,26 @@ export async function fetchUrl(rawUrl: string, opts: FetchOptions = {}): Promise
     const policy = opts.policyCheck?.(url);
     if (policy) throw new FetchRefusal(policy);
     const literal = parsed.hostname.replace(/^\[|\]$/g, '');
+    const allowPrivate = allows(literal);
     if (!allowPrivate && isIP(literal) && isPrivateAddress(literal)) {
       throw new FetchRefusal(refusedPrivate(parsed.hostname, literal));
     }
 
-    const res = await getOnce(parsed, allowPrivate, deadline);
+    const res = await getOnce(parsed, allowPrivate, deadline, timeoutMs, opts.accept);
     const status = res.statusCode ?? 0;
     if (status >= 300 && status < 400 && res.headers.location) {
       res.resume();
       url = new URL(res.headers.location, url).toString();
       continue;
     }
-    const { body, truncated } = await readCapped(decoded(res), maxBytes, deadline);
+    const length = Number.parseInt(String(res.headers['content-length'] ?? ''), 10);
     return {
       url,
       status,
       contentType: String(res.headers['content-type'] ?? '').toLowerCase(),
-      body,
-      truncated,
+      contentLength: Number.isFinite(length) && length >= 0 ? length : null,
+      body: decoded(res),
+      deadline,
     };
   }
   throw new FetchRefusal(`More than ${opts.maxRedirects ?? FETCH_MAX_REDIRECTS} redirects from ${rawUrl}; stopped following them.`);
@@ -179,17 +223,20 @@ function refusedPrivate(host: string, address: string): string {
   );
 }
 
-function getOnce(url: URL, allowPrivate: boolean, deadline: number): Promise<IncomingMessage> {
+const HTML_ACCEPT = 'text/html,application/xhtml+xml,application/json;q=0.9,text/plain;q=0.8,*/*;q=0.5';
+
+function getOnce(url: URL, allowPrivate: boolean, deadline: number, timeoutMs: number, accept = HTML_ACCEPT): Promise<IncomingMessage> {
+  const tooSlow = `The page took longer than ${Math.round(timeoutMs / 1000)} seconds and was abandoned.`;
   return new Promise((resolve, reject) => {
     const remaining = deadline - Date.now();
-    if (remaining <= 0) return reject(new FetchRefusal('The page took longer than 15 seconds and was abandoned.'));
+    if (remaining <= 0) return reject(new FetchRefusal(tooSlow));
     const req = (url.protocol === 'https:' ? httpsRequest : httpRequest)(
       url,
       {
         method: 'GET',
         headers: {
           'user-agent': USER_AGENT,
-          accept: 'text/html,application/xhtml+xml,application/json;q=0.9,text/plain;q=0.8,*/*;q=0.5',
+          accept,
           'accept-encoding': 'gzip, deflate, br',
           'accept-language': 'en;q=0.9, *;q=0.5',
         },
@@ -198,7 +245,7 @@ function getOnce(url: URL, allowPrivate: boolean, deadline: number): Promise<Inc
       },
       resolve,
     );
-    req.on('timeout', () => req.destroy(new FetchRefusal('The page took longer than 15 seconds and was abandoned.')));
+    req.on('timeout', () => req.destroy(new FetchRefusal(tooSlow)));
     req.on('error', (err) => {
       if (err instanceof BlockedAddressError) reject(new FetchRefusal(refusedPrivate(err.host, err.address)));
       else reject(err);

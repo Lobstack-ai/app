@@ -137,6 +137,30 @@ export interface StartSessionSpec {
    * records its client locally either way. See clients.ts.
    */
   clientTag?: () => string | null;
+  /**
+   * Called after every connector (MCP) tool call returns, with the RAW result
+   * -- content blocks and all -- before the model reads it. Resolves to a note
+   * the engine appends to the result as app-trusted output, or null.
+   *
+   * It exists so the daemon can bring media a connector made (an image URL in
+   * a generation result) into the conversation and tell the model the file's
+   * name, instead of the model seeing a bare link and drawing a substitute
+   * (2026-10-04). Awaited: the note has to land in the same tool result. An
+   * engine catches anything it throws and carries on without a note.
+   */
+  onConnectorResult?: (r: ConnectorResult) => Promise<string | null>;
+}
+
+/** One connector call's outcome, as `StartSessionSpec.onConnectorResult` is given it. */
+export interface ConnectorResult {
+  toolCallId: string;
+  /** The server name as the engine reports it on `tool_start`. */
+  server: string;
+  tool: string;
+  args: unknown;
+  ok: boolean;
+  /** The MCP `CallToolResult` (`content`, `structuredContent`), or the text when that is all an engine has. */
+  result: unknown;
 }
 
 /* ------------------------------------------------------------------ */

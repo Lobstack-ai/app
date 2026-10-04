@@ -54,8 +54,9 @@ describe('the MCP client', () => {
     const res = await pool.call(`echo${NS}delete_everything`, { key: 'colour' });
     /* `images` is always present, empty when the tool returned none, so a
        caller never has to decide whether an absent field means "none" or
-       "this pool predates images". */
-    expect(res).toEqual({ ok: true, text: 'peeked:colour', images: [] });
+       "this pool predates images". `raw` is the server's own result, for
+       media capture, which needs the blocks before they became labels. */
+    expect(res).toEqual({ ok: true, text: 'peeked:colour', images: [], raw: { content: [{ type: 'text', text: 'peeked:colour' }] } });
   });
 
   it('namespaces two servers that expose the same tool', async () => {

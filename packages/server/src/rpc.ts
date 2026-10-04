@@ -170,6 +170,8 @@ import { SharingError, type SharedSync } from './sync/engine.js';
 
 export interface RpcDeps {
   store: Store;
+  /** How `media.preview` downloads; tests reach a local server with `allowPrivate`. */
+  mediaDownload?: import('./media.js').DownloadOptions;
   /**
    * The person's own memory (`me/memory.db`), outside every workspace. Absent
    * in tests that do not need it and when the file could not be opened; the

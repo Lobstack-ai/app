@@ -23,11 +23,12 @@ import { acceptArtifact, ArtifactRefused, storeArtifact } from './artifacts.js';
 import { read as readBlob } from './attachments.js';
 import { editedDesignMeta, rerenderInBackground } from './rpcDesign.js';
 import { unifiedDiff } from '@harness/core';
+import { downloadMedia, hasMediaExtension, isHttpUrl, MediaRefused, nameFromUrl } from './media.js';
 import type { RpcDeps } from './rpc.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
 
-type Methods = 'artifact.get' | 'artifact.saveVersion' | 'artifact.requestChange' | 'artifact.compare';
+type Methods = 'artifact.get' | 'artifact.saveVersion' | 'artifact.requestChange' | 'artifact.compare' | 'media.preview';
 
 /** The longest instruction a person can send with a change; a message, not a document. */
 const MAX_INSTRUCTION = 4000;
@@ -171,5 +172,30 @@ export const artifactHandlers: { [M in Methods]: Handler<M> } = {
     }
     const diff = unifiedDiff({ path: to.name, before, after });
     return { diff, from, to, identical: diff === '' };
+  },
+
+  /*
+   * A media link clicked in a message, previewed in the canvas. Fetched here
+   * rather than by the window: the window's CSP loads nothing remote (rightly),
+   * and the daemon's fetch has the private-address guard a webview does not.
+   */
+  'media.preview': async (p, deps) => {
+    const url = typeof p.url === 'string' ? p.url.trim() : '';
+    if (!isHttpUrl(url)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Only http and https links can be previewed.');
+    let got;
+    try {
+      got = await downloadMedia(url, hasMediaExtension(url), deps.mediaDownload);
+    } catch (err) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, `That link could not be shown here: ${err instanceof MediaRefused ? err.message : 'it could not be fetched'}.`);
+    }
+    const base = nameFromUrl(url) ?? 'preview';
+    let accepted;
+    try {
+      accepted = acceptArtifact({ name: `${base}.${got.sniffed.ext}`, mediaType: got.sniffed.mediaType, data: got.data });
+      storeArtifact(deps.workspaceDir, accepted);
+    } catch (err) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, err instanceof ArtifactRefused ? err.message : 'It could not be kept for the preview.');
+    }
+    return { url, sha256: accepted.sha256, mediaType: accepted.mediaType, name: accepted.name, bytes: accepted.bytes };
   },
 };

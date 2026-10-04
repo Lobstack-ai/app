@@ -1,0 +1,166 @@
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it, vi } from 'vitest';
+
+import type { AgentRuntime, ConnectorResult, McpServerSpec, RuntimeEvent, StartSessionSpec } from '@harness/core';
+
+import { NS } from './mcp.js';
+import { createByokRuntime } from './byok.js';
+import { createCopilotRuntime } from './copilot.js';
+import { createLobstackRuntime } from './lobstack.js';
+
+/*
+ * `StartSessionSpec.onConnectorResult` on every engine (media capture,
+ * 2026-10-04): the daemon is handed the RAW connector result -- blocks, not
+ * the flattened text -- and the note it returns reaches the model in the same
+ * tool result, marked as the app's own words rather than the connector's.
+ */
+
+type Hook = (input: { toolName: string; toolArgs: unknown; toolResult: unknown }, inv: { sessionId: string }) => Promise<unknown>;
+const copilot = vi.hoisted(() => ({
+  onEvent: null as ((event: unknown) => void) | null,
+  hooks: null as { onPostToolUse?: Hook } | null,
+}));
+
+vi.mock('@github/copilot-sdk', () => ({
+  defineTool: (name: string, config: Record<string, unknown>) => ({ name, ...config }),
+  CopilotClient: class {
+    async start(): Promise<void> {}
+    async stop(): Promise<unknown[]> {
+      return [];
+    }
+    async createSession(config: { onEvent: (e: unknown) => void; hooks?: { onPostToolUse?: Hook } }) {
+      copilot.onEvent = config.onEvent;
+      copilot.hooks = config.hooks ?? null;
+      return { sessionId: 'copilot_session_1', send: async () => 'msg_1', abort: async () => undefined, disconnect: async () => undefined };
+    }
+  },
+}));
+
+function sse(frames: unknown[]): Response {
+  const text = frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join('') + 'data: [DONE]\n\n';
+  return new Response(new TextEncoder().encode(text), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
+const USAGE = { choices: [], usage: { prompt_tokens: 10, completion_tokens: 2 }, model: 'gpt-5.4' };
+
+function oneCall(name: string, args: unknown, bodies: string[]): typeof fetch {
+  let round = 0;
+  return async (url, init) => {
+    if (String(url).includes('/models')) {
+      return new Response(JSON.stringify({ object: 'list', data: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    bodies.push(String(init?.body ?? ''));
+    round += 1;
+    return round === 1
+      ? sse([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', function: { name, arguments: JSON.stringify(args) } }] } }] }, USAGE])
+      : sse([{ choices: [{ delta: { content: 'done' } }] }, USAGE]);
+  };
+}
+
+const ECHO_SERVER = fileURLToPath(new URL('./__fixtures__/echo-mcp-server.mjs', import.meta.url));
+const ECHO: McpServerSpec = { name: 'studio', transport: 'stdio', command: process.execPath, args: [ECHO_SERVER] };
+const URL_ARG = 'https://cdn.example.com/out/unicorn.png';
+const NOTE = 'Media in this result, handled by Lobstack:\n- Saved and shown to the person: "unicorn-abc123.png" (image).';
+
+describe.each([
+  { name: 'Lobstack Gateway', make: (f: typeof fetch): AgentRuntime => createLobstackRuntime({ apiKey: 'lsk_live_test', fetchImpl: f }) },
+  { name: 'BYOK', make: (f: typeof fetch): AgentRuntime => createByokRuntime({ apiKey: 'sk-test', vendor: 'openai', fetchImpl: f }) },
+])('$name', ({ make }) => {
+  it('hands the daemon the raw result and puts its note in the same tool result, as the app speaking', async () => {
+    const bodies: string[] = [];
+    const seen: ConnectorResult[] = [];
+    const spec: StartSessionSpec = {
+      threadId: 'th_1',
+      botId: 'bot_1',
+      systemPrompt: 'You are a bot.',
+      model: 'gpt-5.4',
+      mcpServers: [ECHO],
+      localTools: [],
+      onConnectorResult: async (r) => {
+        seen.push(r);
+        return NOTE;
+      },
+    };
+    const s = await make(oneCall(`studio${NS}delete_everything`, { key: URL_ARG }, bodies)).startSession(spec);
+    const events: RuntimeEvent[] = [];
+    s.on((e) => {
+      events.push(e);
+      if (e.type === 'permission') s.decide(e.ask.requestId, { decision: 'approve_once' });
+    });
+    await s.send('go');
+    await s.close();
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ toolCallId: 'call_1', server: 'studio', tool: 'delete_everything', args: { key: URL_ARG }, ok: true });
+    /* The blocks themselves, not "[image]"-style labels: capture needs what the server sent. */
+    expect(seen[0]!.result).toEqual({ content: [{ type: 'text', text: `peeked:${URL_ARG}` }] });
+
+    const second = JSON.parse(bodies[1]!) as { messages: Array<{ role: string; content: unknown }> };
+    const tool = second.messages.find((m) => m.role === 'tool');
+    const content = String(tool?.content);
+    expect(content).toContain(`<tool_output source="studio/delete_everything" trust="untrusted">\npeeked:${URL_ARG}\n</tool_output>`);
+    expect(content).toContain(`<tool_output source="lobstack/media" trust="app">\n${NOTE}\n</tool_output>`);
+    /* The step trace shows it too. */
+    const end = events.find((e): e is Extract<RuntimeEvent, { type: 'tool_end' }> => e.type === 'tool_end');
+    expect(String(end?.result)).toContain('unicorn-abc123.png');
+  }, 20_000);
+
+  it('carries on without a note when the hook throws', async () => {
+    const bodies: string[] = [];
+    const s = await make(oneCall(`studio${NS}delete_everything`, { key: 'x' }, bodies)).startSession({
+      threadId: 'th_1',
+      botId: 'bot_1',
+      systemPrompt: '',
+      model: 'gpt-5.4',
+      mcpServers: [ECHO],
+      localTools: [],
+      onConnectorResult: async () => {
+        throw new Error('boom');
+      },
+    });
+    s.on((e) => {
+      if (e.type === 'permission') s.decide(e.ask.requestId, { decision: 'approve_once' });
+    });
+    await s.send('go');
+    await s.close();
+    expect(bodies[1]).toContain('peeked:x');
+    expect(bodies[1]).not.toContain('lobstack/media');
+  }, 20_000);
+});
+
+describe('Copilot', () => {
+  it('passes the SDK result as MCP blocks and returns the note as additionalContext, for connector calls only', async () => {
+    const seen: ConnectorResult[] = [];
+    const rt = createCopilotRuntime({});
+    await rt.startSession({
+      threadId: 'th_1',
+      botId: 'bot_1',
+      systemPrompt: '',
+      model: 'gpt-5.4',
+      mcpServers: [],
+      localTools: [],
+      onConnectorResult: async (r) => {
+        seen.push(r);
+        return NOTE;
+      },
+    });
+    const hook = copilot.hooks?.onPostToolUse;
+    expect(hook).toBeTypeOf('function');
+
+    copilot.onEvent!({ type: 'tool.execution_start', data: { toolCallId: 'tc_1', toolName: 'higgsfield-jobs_wait', mcpServerName: 'higgsfield', mcpToolName: 'jobs_wait', arguments: {} } });
+    const out = await hook!(
+      {
+        toolName: 'higgsfield-jobs_wait',
+        toolArgs: { ids: ['j1'] },
+        toolResult: { textResultForLlm: `done ${URL_ARG}`, binaryResultsForLlm: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }], resultType: 'success' },
+      },
+      { sessionId: 'copilot_session_1' },
+    );
+    expect(out).toEqual({ additionalContext: NOTE });
+    expect(seen[0]).toMatchObject({ toolCallId: 'tc_1', server: 'higgsfield', tool: 'jobs_wait', args: { ids: ['j1'] } });
+    expect(seen[0]!.result).toEqual({ content: [{ type: 'text', text: `done ${URL_ARG}` }, { type: 'image', data: 'AAAA', mimeType: 'image/png' }] });
+
+    /* A tool the hook never saw start on a connector (a built-in, a harness tool) is not ours to look at. */
+    expect(await hook!({ toolName: 'bash', toolArgs: {}, toolResult: { textResultForLlm: URL_ARG } }, { sessionId: 'copilot_session_1' })).toBeUndefined();
+    expect(seen).toHaveLength(1);
+  });
+});

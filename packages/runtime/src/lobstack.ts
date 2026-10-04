@@ -54,6 +54,7 @@ import {
   kindFor,
   localToolOutput,
   remoteToolOutput,
+  connectorNote,
   callFingerprint,
   detailForCall,
   intentionForCall,
@@ -741,10 +742,13 @@ class LobstackSession implements RuntimeSession {
     if (remote) {
       // The pool never throws: a connector failing mid-turn is a result the
       // model can read and route around, not the end of the conversation.
-      const { ok, text, images } = await this.mcp.call(name, parsed);
+      const { ok, text: raw, images, raw: result } = await this.mcp.call(name, parsed);
+      /* Media the result points at, brought into the thread by the daemon; the note says what it was saved as. */
+      const note = await connectorNote(this.spec, { toolCallId: call.id, server: remote.server, tool: remote.tool, args: parsed, ok, result: result ?? raw });
+      const text = note ? `${raw}\n\n${note}` : raw;
       // Marked as data before the model sees it; the transcript and the
-      // `tool_end` below keep the raw text.
-      this.pushToolResult(call, remoteToolOutput(remote.server, remote.tool, text));
+      // `tool_end` below keep the raw text. The note is the app's own words, so it is not.
+      this.pushToolResult(call, remoteToolOutput(remote.server, remote.tool, raw, note));
       /*
        * Collected, NOT pushed here. See `flushToolImages` -- putting a user
        * message between two parallel tool results is a 400 on both wires.

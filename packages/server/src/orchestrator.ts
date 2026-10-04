@@ -51,12 +51,15 @@ import {
   isEditableText,
   allowedUnder,
   type Restriction,
+  type ConnectorResult,
 } from '@harness/core';
 import type { MemoryRepo, Store } from '@harness/store';
 import { recallForTurn, systemMemory } from './memory.js';
 import { ledgerFields } from './usageLedger.js';
 import { read as readAttachment } from './attachments.js';
 import { acceptArtifact, storeArtifact } from './artifacts.js';
+import { captureMedia, captureMemory, type CaptureMemory } from './mediaCapture.js';
+import type { DownloadOptions } from './media.js';
 import { ensureScratch } from './scratch.js';
 import type { EventBus } from './bus.js';
 import { withBuiltinWeb, type ConnectorManager } from './connectors/manager.js';
@@ -248,6 +251,8 @@ interface ActiveRun {
    * call whose SDK reported no id).
    */
   simulatedResults: Set<string>;
+  /** Media this run already brought in from connectors, and the prompts it was asked for. See mediaCapture.ts. */
+  media: CaptureMemory;
 }
 
 export interface StartRunInput {
@@ -488,6 +493,11 @@ export class Orchestrator {
        */
       attachmentDir?: string;
       /**
+       * How media a connector returns is downloaded (mediaCapture.ts). Tests
+       * set `allowPrivate` to reach a local server; nothing else should.
+       */
+      mediaDownload?: DownloadOptions;
+      /**
        * The Gateway search the built-in `web_search` uses, read at the start of
        * each run because the engine can change between runs. Absent or null:
        * bots search in their own browser.
@@ -639,6 +649,7 @@ export class Orchestrator {
       client,
       dryRun: input.dryRun ?? false,
       simulatedResults: new Set(),
+      media: captureMemory(),
     };
     this.runs.set(run.id, active);
 
@@ -1405,7 +1416,7 @@ export class Orchestrator {
     kind?: 'file' | 'app';
     /** What the tool knows about the file (post_design's size and palette), kept on the row. */
     meta?: Record<string, unknown>;
-  }): Promise<{ ok: true; bytes: number } | { ok: false; error: string }> {
+  }): Promise<{ ok: true; bytes: number; name: string } | { ok: false; error: string }> {
     const dir = this.opts.attachmentDir;
     if (!dir) return { ok: false, error: 'This workspace has nowhere to keep files.' };
 
@@ -1429,8 +1440,8 @@ export class Orchestrator {
        the same unchanged page five times should not fill a thread with it. */
     const dupe = this.store.artifacts
       .listByMessage(input.messageId)
-      .some((a) => a.sha256 === accepted.sha256);
-    if (dupe) return { ok: true, bytes: accepted.bytes };
+      .find((a) => a.sha256 === accepted.sha256);
+    if (dupe) return { ok: true, bytes: accepted.bytes, name: dupe.name };
 
     try {
       storeArtifact(dir, accepted);
@@ -1453,7 +1464,41 @@ export class Orchestrator {
       ...(input.meta ? { meta: input.meta } : {}),
     });
     this.bus.emit('artifact.created', { artifact });
-    return { ok: true, bytes: accepted.bytes };
+    return { ok: true, bytes: accepted.bytes, name: artifact.name };
+  }
+
+  /** Servers whose media is brought into the thread: connectors, not the built-in browser or our own tools. */
+  private capturesMediaFrom(server: string): boolean {
+    return Boolean(this.opts.attachmentDir) && server !== BROWSER_SERVER && server !== LOCAL_TOOL_SERVER && server !== 'builtin';
+  }
+
+  /**
+   * After a connector call: bring the media it returned into the thread and
+   * say what it was saved as (mediaCapture.ts). Each file posts under the
+   * bot's reply like `post_file`, so the canvas opens it by the usual rule.
+   */
+  private async captureConnectorMedia(run: ActiveRun, r: ConnectorResult): Promise<string | null> {
+    if (!this.capturesMediaFrom(r.server) || run.cancelled) return null;
+    return captureMedia(
+      { server: r.server, tool: r.tool, args: r.args, result: r.result },
+      {
+        memory: run.media,
+        ...(this.opts.mediaDownload ? { download: this.opts.mediaDownload } : {}),
+        publish: (file) =>
+          this.publishArtifact({
+            runId: run.runId,
+            messageId: run.messageId,
+            name: file.name,
+            title: file.title,
+            mediaType: file.mediaType,
+            data: file.data,
+            meta: file.meta,
+          }),
+      },
+    ).catch((err: unknown) => {
+      log().warn('orchestrator', 'media capture failed', { runId: run.runId, err });
+      return null;
+    });
   }
 
   /**
@@ -1898,6 +1943,8 @@ export class Orchestrator {
       workingDirectory: workspaceDir,
       // Read per model call: see ActiveRun.client.
       clientTag: () => clientTagFor(current().client),
+      // Read per call, like everything about "the run doing this".
+      onConnectorResult: (r: ConnectorResult) => this.captureConnectorMedia(current(), r),
     };
 
     /*
@@ -2173,6 +2220,8 @@ export class Orchestrator {
        * image, which is the part the work depends on.
        */
       case 'tool_image': {
+        /* A connector's picture is brought in by media capture, named after what was asked for. */
+        if (this.capturesMediaFrom(event.server)) return;
         void this.publishArtifact({
           runId: active.runId,
           messageId: active.messageId,
