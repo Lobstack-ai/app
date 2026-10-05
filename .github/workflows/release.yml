@@ -17,15 +17,24 @@
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 #   TAURI_UPDATER_PUBKEY                the app ships with no update channel
 #   HARNESS_UPDATE_ENDPOINT
-#   WINDOWS_CERTIFICATE (base64 .pfx)   Windows build unsigned; SmartScreen warns
-#   WINDOWS_CERTIFICATE_PASSWORD
+#   Windows, any ONE of (without: unsigned; SmartScreen warns):
+#   AZURE_TENANT_ID                     Azure Artifact Signing (formerly Trusted
+#   AZURE_CLIENT_ID                     Signing). All six or none; half a set fails
+#   AZURE_CLIENT_SECRET                 the build rather than shipping unsigned.
+#   AZURE_SIGNING_ENDPOINT              e.g. https://eus.codesigning.azure.net
+#   AZURE_SIGNING_ACCOUNT
+#   AZURE_SIGNING_PROFILE
 #     -- or --
-#   WINDOWS_SIGN_COMMAND                for a certificate in a cloud HSM or on a token;
-#                                       Tauri runs it per file with %1 as the path
+#   WINDOWS_CERTIFICATE (base64 .pfx)   an exportable certificate
+#   WINDOWS_CERTIFICATE_PASSWORD
 #   WINDOWS_TIMESTAMP_URL (optional)
+#     -- or --
+#   WINDOWS_SIGN_COMMAND                any other issuer's CLI; Tauri runs it per
+#                                       file with %1 as the path. Wins over both.
 #   APPLE_CERTIFICATE (base64 .p12)     macOS build unsigned and un-notarized,
-#   APPLE_CERTIFICATE_PASSWORD          which current macOS refuses to open without
-#                                       a right-click -> Open. It still builds.
+#   APPLE_CERTIFICATE_PASSWORD          which current macOS refuses to open until
+#                                       the user allows it in Privacy & Security.
+#                                       It still builds.
 #   APPLE_SIGNING_IDENTITY
 #   APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID       notarize with an Apple ID, or
 #   APPLE_API_KEY / APPLE_API_ISSUER /              with an App Store Connect API
@@ -277,15 +286,92 @@ jobs:
             export_if_set APPLE_API_KEY_PATH "$RUNNER_TEMP/AuthKey.p8"
           fi
 
+      # Tauri signs the app, not what is in its resources -- and the daemon in
+      # resources is a Node runtime plus native addons, which the notary
+      # service rejects unsigned. See the script. Before the build, because the
+      # build copies these files into the app and signs the app around them.
+      - name: Sign the bundled daemon for notarization
+        if: matrix.target == 'macos' && env.HAVE_APPLE_CERT == 'true'
+        shell: bash
+        run: node scripts/sign-macos-resources.mjs
+
       # Writes the Windows signing config from whatever the steps above found,
       # and records VITE_CODE_SIGNED for the UI build, so an unsigned build says
       # so in its own Settings. Runs on every leg: "not signed" is an answer too.
+      #
+      # It is also the one place the Windows method is decided: it writes
+      # WINDOWS_SIGNING_HOW, which the Azure steps below read. Half an Azure
+      # configuration fails here, by name, before anything is compiled.
       - name: Configure code signing
         shell: bash
         env:
           WINDOWS_SIGN_COMMAND: ${{ secrets.WINDOWS_SIGN_COMMAND }}
           WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
         run: node scripts/configure-signing.mjs --target=${{ matrix.target }}
+
+      # ---- Windows: Azure Artifact Signing ---------------------------------
+      # Tauri's documented route (v2.tauri.app/distribute/sign/windows):
+      # `artifact-signing-cli` as bundle.windows.signCommand. It drives signtool
+      # with Microsoft's signing dlib, which it fetches from NuGet itself, and
+      # logs in with the Azure CLI the runner already has. Pinned and --locked:
+      # this binary handles the client secret, so it is the exact published
+      # version and dependency set, not whatever is newest on the day.
+      - name: Install the Azure Artifact Signing client
+        if: matrix.target == 'windows' && env.WINDOWS_SIGNING_HOW == 'azure-artifact-signing'
+        shell: pwsh
+        run: |
+          cargo install artifact-signing-cli --version 0.11.0 --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The CLI defaults to one exact SDK folder. Point it at the newest
+          # signtool this image actually has, so an image update cannot break it.
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Where-Object { $_.Directory.Parent.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending |
+            Select-Object -First 1
+          if (-not $signtool) { echo "::error::no signtool.exe in the Windows SDK on this runner"; exit 1 }
+          echo "  signtool: $($signtool.FullName)"
+          "SIGNTOOL_PATH=$($signtool.FullName)" >> $env:GITHUB_ENV
+          $az = (Get-Command az.cmd -ErrorAction SilentlyContinue).Source
+          if (-not $az) { echo "::error::the Azure CLI is not on this runner"; exit 1 }
+          "AZURE_CLI_PATH=$az" >> $env:GITHUB_ENV
+
+      # One signature, on a throwaway copy of the CLI itself, BEFORE fifteen
+      # minutes of compiling. Wrong secret, missing role, wrong region, a
+      # profile name typo, identity validation not finished: each fails here,
+      # in seconds, with Azure's own message -- instead of in the NSIS step at
+      # the very end of the build. Costs one of the plan's monthly signatures.
+      - name: Prove the Azure signing credentials work
+        if: matrix.target == 'windows' && env.WINDOWS_SIGNING_HOW == 'azure-artifact-signing'
+        shell: pwsh
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+        run: |
+          $probe = "$env:RUNNER_TEMP\signing-probe.exe"
+          Copy-Item (Get-Command artifact-signing-cli).Source $probe
+          $endpoint = $env:AZURE_SIGNING_ENDPOINT.Trim().TrimEnd('/')
+          $account = $env:AZURE_SIGNING_ACCOUNT.Trim()
+          $certProfile = $env:AZURE_SIGNING_PROFILE.Trim()
+          artifact-signing-cli -e $endpoint -a $account -c $certProfile -d Lobstack $probe
+          if ($LASTEXITCODE -ne 0) {
+            echo "::error title=Azure signing failed::The Azure Artifact Signing credentials did not sign a test file. Read the lines above: 'AADSTS' is the app registration (tenant, client id, secret), '403' is the Artifact Signing Certificate Profile Signer role, '404' is the endpoint region, account or profile name. See docs/RELEASING.md."
+            exit 1
+          }
+          $sig = Get-AuthenticodeSignature $probe
+          echo "  test signature: $($sig.Status), $($sig.SignerCertificate.Subject)"
+          echo "  issued by:      $($sig.SignerCertificate.Issuer)"
+          Remove-Item $probe
+          if ($sig.Status -ne 'Valid') { echo "::error::the test file was signed but Windows does not accept the signature"; exit 1 }
 
       - name: Build the app
         env:
@@ -293,14 +379,57 @@ jobs:
           # payloads, which is a fine state to be in before the keys exist.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # Windows Authenticode needs nothing here: the certificate is in the
-          # store and its thumbprint (or the sign command) is in tauri.conf.json,
-          # written by the step above.
+          # Windows Authenticode: the certificate is in the store and its
+          # thumbprint (or the sign command) is in tauri.conf.json, written by
+          # the step above. Azure Artifact Signing's sign command reads its
+          # credentials from these three -- on the Windows leg only, so the
+          # client secret is never in the environment of a build that cannot
+          # use it.
+          AZURE_TENANT_ID: ${{ matrix.target == 'windows' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_CLIENT_ID: ${{ matrix.target == 'windows' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ matrix.target == 'windows' && secrets.AZURE_CLIENT_SECRET || '' }}
           # The four Apple variables are deliberately NOT here. They are
           # exported by the certificate-import step so that they are absent,
           # rather than empty, when there is no certificate. See the note there.
         shell: bash
         run: set -o pipefail; pnpm --filter '@harness/desktop' exec tauri build 2>&1 | tee -a ci-build.log
+
+      # Tauri notarizes and staples the .app, then builds the .dmg around it and
+      # signs the .dmg -- but never notarizes it. Gatekeeper accepts that (the
+      # app inside carries its ticket), and Apple allows it, but the disk image
+      # itself is then "Unnotarized Developer ID" to `spctl`, and offline the
+      # first open has nothing to check. Notarizing and stapling the image too
+      # costs a few minutes and leaves nothing for a Mac to object to.
+      - name: Notarize and staple the disk image
+        if: matrix.target == 'macos' && env.HAVE_APPLE_CERT == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${APPLE_API_KEY_PATH:-}" ]; then
+            auth=(--key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER")
+          elif [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+            auth=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
+          else
+            echo "  no notarization credentials — the disk image is left as it is (and so is the app)"
+            exit 0
+          fi
+          found=0
+          while IFS= read -r -d "" dmg; do
+            found=1
+            echo "  notarizing $dmg"
+            out=$(xcrun notarytool submit "$dmg" "${auth[@]}" --wait --output-format json) || true
+            status=$(printf '%s' "$out" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).status||"")}catch{console.log("")}})')
+            id=$(printf '%s' "$out" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).id||"")}catch{console.log("")}})')
+            echo "  notary status: ${status:-unknown} ${id}"
+            if [ "$status" != "Accepted" ]; then
+              echo "$out"
+              [ -n "$id" ] && xcrun notarytool log "$id" "${auth[@]}" || true
+              echo "::error title=Notarization rejected::Apple did not accept the disk image. The notary log above names each file it objected to."
+              exit 1
+            fi
+            xcrun stapler staple "$dmg"
+          done < <(find apps/desktop/src-tauri/target/release/bundle/dmg -name "*.dmg" -print0 2>/dev/null)
+          [ "$found" = 1 ] || { echo "::error::no .dmg to notarize"; exit 1; }
 
       # Says plainly what came out, and whether it is signed. The point is that
       # nobody has to guess, and that shipping an unsigned build is a decision

@@ -196,29 +196,85 @@ the Windows signing config into `tauri.conf.json` on the runner, the same way
 Unsigned, SmartScreen shows "Windows protected your PC" and hides the run
 button behind *More info*. Most people stop there.
 
-- **OV certificate** — roughly $200–400/year. The warning fades as the
-  certificate accrues reputation, which takes downloads and time.
-- **EV certificate** — more expensive, no reputation period.
+Three ways to sign, in the order the build prefers them. Set **one**.
 
-**Identity validation.** The certificate authority validates the
-*organisation* before issuing: a registered legal entity (articles of
-incorporation or a government business registry entry), a verifiable physical
-address and phone number (a D-U-N-S number or equivalent listing is the usual
-way), and a callback to an officer of the company. EV adds stricter checks on
-the requester's authority. Budget one to three weeks; it blocks nothing else,
-so start it first.
+**1. Azure Artifact Signing (recommended).** Microsoft's own signing service,
+called *Trusted Signing* until early 2026 — same product, same prices, and the
+portal and docs now say "Artifact Signing". $9.99/month (Basic: 5,000
+signatures, then $0.005 each). No hardware token, no certificate file: Azure
+holds the key and issues a fresh three-day certificate per signing session,
+and every signature is timestamped so it outlives that certificate.
 
-Both now require the private key on a hardware token or in a cloud HSM, which
-is why this is CI plumbing rather than a local build step. Issuers include
-DigiCert, Sectigo and SSL.com; Microsoft's Trusted Signing is a cloud-only
-alternative. Set **one** of the two options:
+Who can get it (Microsoft's quickstart, 2026-05-21): **individual developers
+in the USA or Canada**, or **organisations** in the USA, Canada, EU, UK,
+Australia, New Zealand, Japan, South Korea, Singapore, Switzerland, Norway or
+Israel. An individual's certificate names the person (that is the publisher
+Windows shows); an organisation's names the company. Older guidance also
+required an organisation to have three years of verifiable history; the
+current docs no longer state it and Microsoft has not answered the question
+publicly, so treat a young company as uncertain and an individual as certain.
+Identity validation takes 1–20 business days for an organisation and often
+finishes the same day for an individual (a government ID and a selfie through
+AU10TIX).
 
 | Secret | Value |
 | --- | --- |
-| `WINDOWS_SIGN_COMMAND` | **Cloud HSM / token (recommended).** A command Tauri runs once per file, with `%1` as the path — e.g. the issuer's signing CLI. Written to `bundle.windows.signCommand`. |
-| `WINDOWS_CERTIFICATE` | **Exportable certificate.** The `.pfx`, base64-encoded. Imported into the runner's user certificate store; its thumbprint is written to `bundle.windows.certificateThumbprint`. |
+| `AZURE_TENANT_ID` | Microsoft Entra tenant (directory) ID — a GUID |
+| `AZURE_CLIENT_ID` | the app registration's Application (client) ID — a GUID |
+| `AZURE_CLIENT_SECRET` | the client secret's **Value** (not its Secret ID) |
+| `AZURE_SIGNING_ENDPOINT` | the account's region endpoint, e.g. `https://eus.codesigning.azure.net` |
+| `AZURE_SIGNING_ACCOUNT` | the Artifact Signing account name |
+| `AZURE_SIGNING_PROFILE` | the certificate profile name (a **Public Trust** profile) |
+
+The app registration needs the **Artifact Signing Certificate Profile Signer**
+role on the account (Access control (IAM) on the account). Without it every
+signature is a 403.
+
+All six or none. `configure-signing.mjs` fails the build, naming what is
+missing, if only some are set — a misspelt secret used to mean a quietly
+unsigned build. It also catches the two classic paste mistakes: the secret's ID
+instead of its value, and a region name instead of the endpoint URL.
+
+What the workflow does with them, on the Windows leg only:
+
+1. `configure-signing.mjs` writes `bundle.windows.signCommand` as
+   `artifact-signing-cli -e <endpoint> -a <account> -c <profile> -d Lobstack %1`
+   — the route Tauri documents. The three credentials stay in the environment;
+   none is ever written to `tauri.conf.json`.
+2. It installs `artifact-signing-cli` (pinned, `cargo install --locked`), which
+   fetches Microsoft's signing dlib from NuGet and drives the runner's
+   `signtool` and Azure CLI.
+3. It **signs one throwaway file before the build**. A wrong secret, a missing
+   role, a wrong region or an unfinished identity validation fails there in
+   seconds, with Azure's message, instead of in the NSIS step fifteen minutes
+   later. The log shows `test signature: Valid, CN=…`.
+4. Tauri runs the command on the app binary, the installer and the
+   uninstaller.
+
+The client secret expires (the portal's maximum is 24 months). Put the date in
+a calendar; an expired secret fails at step 3 with an `AADSTS7000222` error.
+
+**2. An exportable certificate (`.pfx`)** from a traditional CA — still
+supported, though CAs now issue new OV/EV certificates only on hardware tokens
+or in cloud HSMs, so this mostly covers an existing certificate.
+
+| Secret | Value |
+| --- | --- |
+| `WINDOWS_CERTIFICATE` | the `.pfx`, base64-encoded. Imported into the runner's user certificate store; its thumbprint is written to `bundle.windows.certificateThumbprint`. |
 | `WINDOWS_CERTIFICATE_PASSWORD` | its password |
 | `WINDOWS_TIMESTAMP_URL` | optional; default `http://timestamp.digicert.com`. A signature without a timestamp dies with the certificate. |
+
+**3. Anything else: `WINDOWS_SIGN_COMMAND`.** A command Tauri runs once per
+file with `%1` as the path — any issuer's cloud-HSM CLI. Written verbatim to
+`bundle.windows.signCommand` and never printed. It wins over both of the above,
+so a different issuer can be tried without deleting the Azure secrets.
+
+**SmartScreen reputation.** No signing route makes the warning vanish on day
+one any more — Microsoft removed EV's instant reputation in 2024, and Artifact
+Signing does not claim it either. Reputation builds on the *publisher
+identity* as signed downloads accumulate, and carries over to later releases
+signed with the same identity. Expect the warning for the first releases, with
+"Publisher: <your name>" instead of "Unknown publisher", fading with downloads.
 
 Tauri v2 signs Windows builds **only** from those two `bundle.windows` fields.
 An earlier version of the workflow exported a certificate path in an
@@ -228,33 +284,70 @@ now checks the workflow does not regress to that.
 ### macOS — not a warning, a refusal
 
 An unsigned, un-notarized `.dmg` downloaded from the internet does not warn on
-current macOS. It says the app is damaged and offers to move it to the bin.
-There is no *More info*. As far as the user is concerned you shipped a broken
-file.
+current macOS. It says the app is damaged, or that Apple could not verify it,
+and the only way through is System Settings → Privacy & Security → *Open
+Anyway* (macOS 15 removed the right-click → Open shortcut). As far as most
+users are concerned you shipped a broken file.
 
-You need an Apple Developer Program membership ($99/year) **as an
-organisation** — which needs a D-U-N-S number for the legal entity and takes a
-few days to a couple of weeks for Apple to verify — a **Developer ID
-Application** certificate, and notarization: Apple has to see the build, not
-just your signature on it.
+You need an Apple Developer Program membership ($99/year). An **individual**
+membership works: the certificate then reads `Developer ID Application: <your
+legal name> (TEAMID)`, and that name is what macOS shows. An organisation
+membership (which needs a D-U-N-S number) shows the company name instead. Only
+the **Account Holder** can create a **Developer ID Application** certificate.
 
 | Secret | Value |
 | --- | --- |
-| `APPLE_CERTIFICATE` | the Developer ID `.p12`, base64-encoded |
+| `APPLE_CERTIFICATE` | the Developer ID Application `.p12`, base64-encoded |
 | `APPLE_CERTIFICATE_PASSWORD` | its password |
-| `APPLE_SIGNING_IDENTITY` | e.g. `Developer ID Application: Your Name (TEAMID)` |
+| `APPLE_SIGNING_IDENTITY` | exactly as `security find-identity -v -p codesigning` prints it, e.g. `Developer ID Application: Your Name (TEAMID)` |
 
 And notarization credentials, one of:
 
 | Option | Secrets |
 | --- | --- |
-| App Store Connect API key (recommended: not tied to a person) | `APPLE_API_KEY` (key id), `APPLE_API_ISSUER` (issuer id), `APPLE_API_KEY_P8` (the `.p8`, base64-encoded) |
+| App Store Connect API key (recommended: not tied to a person's password) | `APPLE_API_KEY` (key ID), `APPLE_API_ISSUER` (issuer ID), `APPLE_API_KEY_P8` (the `.p8`, base64-encoded). A Team key with **Developer** access is enough. |
 | Apple ID | `APPLE_ID`, `APPLE_PASSWORD` (an **app-specific password**, not the account password), `APPLE_TEAM_ID` |
 
-Tauri signs from the identity and notarizes when either set of notarization
-credentials is present. Signed without notarization is reported — by
-`configure-signing.mjs`, `verify-release.mjs` and the app — as *not* signed,
-because Gatekeeper treats it the same way.
+What the workflow does with them:
+
+1. Imports the certificate into a throwaway keychain.
+2. **Signs the bundled daemon** (`scripts/sign-macos-resources.mjs`). Tauri
+   signs the app, its frameworks and sidecars, and nothing in
+   `bundle.resources` — but our daemon lives there: a Node runtime,
+   better-sqlite3's and node-pty's native addons, and `spawn-helper`. The notary
+   service rejects an app with any unsigned Mach-O inside, so each is signed
+   with the hardened runtime and a timestamp, executables with
+   `daemon.entitlements.plist` (V8's JIT; loading addons nobody on the team
+   signed).
+3. Tauri signs the app with the hardened runtime and `Entitlements.plist`
+   (`com.apple.security.device.audio-input` — under the hardened runtime the
+   microphone is an entitlement, and without it the mic button gets nothing),
+   then notarizes and staples the `.app`. Usually a few minutes; a team's first
+   submissions can take much longer.
+4. Notarizes and staples the `.dmg` as well. Tauri signs the disk image but does
+   not notarize it; Gatekeeper accepts that, but stapling it too leaves nothing
+   for a Mac to object to, online or off.
+
+Signed without notarization is reported — by `configure-signing.mjs`,
+`verify-release.mjs` and the app — as *not* signed, because Gatekeeper treats
+it the same way.
+
+**When it fails**, the usual causes:
+
+- `failed to sign app` / "no identity found": `APPLE_SIGNING_IDENTITY` does not
+  match the certificate character for character (copy it from
+  `security find-identity`), or the `.p12` was exported without its private
+  key (export the *certificate with its key* from My Certificates).
+- `security: SecKeychainItemImport: MAC verification failed`: wrong
+  `APPLE_CERTIFICATE_PASSWORD`, or a `.p12` made by OpenSSL 3 without
+  `-legacy`.
+- Notarization `Invalid`: the log printed under the build names each file. "The
+  binary is not signed with a valid Developer ID certificate" or "does not have
+  the hardened runtime enabled" on something under `Resources/daemon` means the
+  daemon-signing step did not run or a new native file appeared that it missed.
+- `HTTP 401` from notarytool: the API key was revoked, or the Apple ID needs a
+  fresh app-specific password (they are revoked when the Apple ID password
+  changes).
 
 ### Linux
 
@@ -270,10 +363,30 @@ artifact with its actual signing status — asked of the operating system, not
 inferred from whether a secret happened to be present. Those are two different
 claims and only the second one matters to a user.
 
-It distinguishes the case that catches people out: on macOS, *signed* and
-*notarized* are not the same thing, and only the second gets a downloaded app
-past Gatekeeper. A build that is signed but not notarized is reported as a
-failure in waiting, not a success.
+It distinguishes the cases that catch people out:
+
+- On macOS, *signed* and *notarized* are not the same thing, and only the second
+  gets a downloaded app past Gatekeeper. It asks whether the app carries a
+  stapled ticket and is accepted to run, and whether the disk image is accepted
+  to open. Signed but not notarized is reported as a failure in waiting.
+- On Windows, it names the publisher, says when the signature came from Azure
+  Artifact Signing, and reports a signature **without a timestamp** as unsigned
+  — an Artifact Signing certificate lives three days, so an untimestamped
+  installer would pass on the runner and fail everywhere by the weekend.
+
+The lines to look for on a signed run:
+
+    ✓ nsis/Lobstack_0.12.0_x64-setup.exe  …  Authenticode valid · Your Name via Azure Artifact Signing · timestamped
+    ✓ dmg/Lobstack_0.12.0_aarch64.dmg     …  signed and notarized · app and disk image stapled
+
+And on a Mac, from a downloaded copy:
+
+```bash
+spctl -a -vv -t open --context context:primary-signature Lobstack_*.dmg   # accepted, source=Notarized Developer ID
+xcrun stapler validate Lobstack_*.dmg                                      # The validate action worked!
+spctl -a -vv /Applications/Lobstack.app                                    # accepted, source=Notarized Developer ID
+codesign -dv --verbose=2 /Applications/Lobstack.app 2>&1 | grep -E 'Authority|TeamIdentifier|flags'
+```
 
 It does not fail on unsigned artifacts, because shipping unsigned is a
 legitimate decision early on. Pass `--require-signed` when it stops being one.
@@ -283,9 +396,10 @@ legitimate decision early on. Pass `--require-signed` when it stops being one.
 ## Before the first real release
 
 - [ ] Generate the updater keypair and store the private half somewhere durable
-- [ ] Start the Windows certificate application — identity validation is the
-      long pole and blocks nothing else
-- [ ] Start the Apple Developer enrolment for the same reason
+- [ ] Apple: Developer ID Application certificate + notarization credentials
+      (same day once the membership is active)
+- [ ] Windows: Azure Artifact Signing account and identity validation — the
+      long pole, and it blocks nothing else, so start it early
 - [x] Decide where the manifest and the artifacts live — the artifacts stay on
       the GitHub release, and `lobstack.ai` serves both the manifest and the
       bytes because this repository is private

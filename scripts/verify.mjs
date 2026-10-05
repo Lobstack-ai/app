@@ -18,7 +18,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -1215,6 +1215,12 @@ async function phaseShell() {
       env: {
         WINDOWS_SIGN_COMMAND: '',
         WINDOWS_CERTIFICATE_THUMBPRINT: '',
+        AZURE_TENANT_ID: '',
+        AZURE_CLIENT_ID: '',
+        AZURE_CLIENT_SECRET: '',
+        AZURE_SIGNING_ENDPOINT: '',
+        AZURE_SIGNING_ACCOUNT: '',
+        AZURE_SIGNING_PROFILE: '',
         APPLE_SIGNING_IDENTITY: '',
         APPLE_ID: '',
         APPLE_API_KEY: '',
@@ -1253,6 +1259,128 @@ async function phaseShell() {
     /configure-signing\.mjs --target=\$\{\{ matrix\.target \}\}[\s\S]*name: Build the app/.test(release) &&
       !/WINDOWS_CERTIFICATE_PATH/.test(release),
   );
+
+  /*
+   * AZURE ARTIFACT SIGNING: SIX SECRETS, ALL OR NOTHING, AND NONE OF THEM IN THE CONFIG.
+   *
+   * The route Tauri documents is `artifact-signing-cli` as the sign command.
+   * What can go wrong without a Windows runner to notice: half the secrets set
+   * quietly shipping unsigned, the client secret written into tauri.conf.json
+   * (which the build log prints), the secret's ID pasted instead of its value,
+   * and the CLI installed on every leg or unpinned.
+   */
+  const guid = '11111111-2222-3333-4444-555555555555';
+  const secret = 'Q8~not.a.real.secret_value-0123456789abcdef';
+  const azureEnv = {
+    AZURE_TENANT_ID: guid,
+    AZURE_CLIENT_ID: guid,
+    AZURE_CLIENT_SECRET: secret,
+    AZURE_SIGNING_ENDPOINT: 'https://eus.codesigning.azure.net/',
+    AZURE_SIGNING_ACCOUNT: 'lobstack',
+    AZURE_SIGNING_PROFILE: 'lobstack-public',
+  };
+  const az = plan('windows', azureEnv);
+  const azCmd = az.windows?.signCommand ?? '';
+  record(
+    'Azure Artifact Signing becomes a sign command, with the credentials left in the environment',
+    az.signed === 'yes' &&
+      az.how === 'azure-artifact-signing' &&
+      /^artifact-signing-cli -e https:\/\/eus\.codesigning\.azure\.net -a lobstack -c lobstack-public .*%1$/.test(azCmd) &&
+      !azCmd.includes(secret) &&
+      !azCmd.includes(guid),
+    JSON.stringify(az),
+  );
+  record(
+    'half an Azure configuration is an error that names what is missing, not an unsigned build',
+    /AZURE_SIGNING_PROFILE/.test(plan('windows', { ...azureEnv, AZURE_SIGNING_PROFILE: '' }).error ?? ''),
+  );
+  record(
+    "the client secret's ID pasted for its value is caught",
+    /Value/.test(plan('windows', { ...azureEnv, AZURE_CLIENT_SECRET: guid }).error ?? ''),
+  );
+  record(
+    'an endpoint that is not a regional codesigning URL is caught',
+    /AZURE_SIGNING_ENDPOINT/.test(plan('windows', { ...azureEnv, AZURE_SIGNING_ENDPOINT: 'East US' }).error ?? ''),
+  );
+  record(
+    'WINDOWS_SIGN_COMMAND still wins, so any issuer can be swapped in without touching the Azure secrets',
+    plan('windows', { ...azureEnv, WINDOWS_SIGN_COMMAND: 'other-signer %1' }).how === 'signCommand',
+  );
+  record(
+    'the Azure client is installed only when the plan chose it, pinned, and only the Windows build sees the secret',
+    /if: matrix\.target == 'windows' && env\.WINDOWS_SIGNING_HOW == 'azure-artifact-signing'/.test(release) &&
+      /cargo install artifact-signing-cli --version [0-9.]+ --locked/.test(release) &&
+      /AZURE_CLIENT_SECRET: \$\{\{ matrix\.target == 'windows' && secrets\.AZURE_CLIENT_SECRET \|\| '' \}\}/.test(release) &&
+      /WINDOWS_SIGNING_HOW=/.test(readFileSync(join(ROOT, 'scripts/configure-signing.mjs'), 'utf8')),
+  );
+  record(
+    'the credentials are proved on one test file before the build, not discovered after it',
+    /name: Prove the Azure signing credentials work[\s\S]*name: Build the app/.test(release),
+  );
+  const { describeAuthenticode } = await import(pathToFileURL(join(ROOT, 'scripts/verify-release.mjs')).href);
+  record(
+    'verify-release names an Azure-signed installer, and calls an untimestamped one unsigned',
+    describeAuthenticode({
+      Status: 'Valid',
+      Subject: 'CN=A Person, O=A Person, C=US',
+      Issuer: 'CN=Microsoft ID Verified CS EOC CA 01, O=Microsoft Corporation',
+      Timestamped: true,
+    }).detail.includes('Azure Artifact Signing') &&
+      describeAuthenticode({ Status: 'Valid', Subject: 'CN=A', Issuer: 'CN=B', Timestamped: false }).signed === false,
+    'an Artifact Signing certificate lives three days; without a timestamp the signature dies with it',
+  );
+
+  /*
+   * NOTARIZATION NEEDS EVERY MACH-O IN THE APP SIGNED, AND TAURI SIGNS NONE IN RESOURCES.
+   *
+   * The daemon -- a Node runtime and native addons -- is a resource. Unsigned,
+   * the notary service rejects the whole app on the first build that has a
+   * certificate. And the hardened runtime notarization requires turns the
+   * microphone into an entitlement.
+   */
+  const { isMachO, isLibrary } = await import(pathToFileURL(join(ROOT, 'scripts/sign-macos-resources.mjs')).href);
+  const hdr = (a, b) => {
+    const buf = Buffer.alloc(8);
+    buf.writeUInt32BE(a, 0);
+    buf.writeUInt32BE(b, 4);
+    return buf;
+  };
+  record(
+    'the daemon signer finds Mach-O files, thin and universal, and not Java classes or scripts',
+    isMachO(hdr(0xcffaedfe, 0x0c000001)) &&
+      isMachO(hdr(0xcafebabe, 2)) &&
+      !isMachO(hdr(0xcafebabe, 52)) &&
+      !isMachO(Buffer.from('#!/usr/bin/env node\n')) &&
+      isLibrary('x/better_sqlite3.node') &&
+      !isLibrary('runtime/bin/node'),
+  );
+  record(
+    'the daemon is signed after it is packaged and before the app is built around it',
+    /name: Verify[\s\S]*sign-macos-resources\.mjs[\s\S]*name: Build the app/.test(release),
+  );
+  const daemonEnt = readFileSync(join(ROOT, 'apps/desktop/src-tauri/daemon.entitlements.plist'), 'utf8');
+  record(
+    'the daemon may JIT and load addons, and is not debuggable (the notary service refuses that)',
+    /com\.apple\.security\.cs\.allow-jit/.test(daemonEnt) &&
+      /disable-library-validation/.test(daemonEnt) &&
+      !/<key>com\.apple\.security\.get-task-allow<\/key>/.test(daemonEnt),
+  );
+  const tauriConf = JSON.parse(readFileSync(join(ROOT, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'));
+  const entFile = tauriConf.bundle?.macOS?.entitlements;
+  record(
+    'a signed Mac build keeps the microphone',
+    Boolean(entFile) &&
+      existsSync(join(ROOT, 'apps/desktop/src-tauri', entFile)) &&
+      /com\.apple\.security\.device\.audio-input/.test(
+        readFileSync(join(ROOT, 'apps/desktop/src-tauri', entFile), 'utf8'),
+      ),
+    'the hardened runtime makes audio-input an entitlement; without it the mic button gets no audio',
+  );
+  record(
+    'the disk image is notarized and stapled before verify-release reads it',
+    /name: Notarize and staple the disk image[\s\S]*xcrun stapler staple[\s\S]*name: What was produced/.test(release),
+  );
+
   record(
     'the app says it is unsigned when the build was not signed',
     /VITE_CODE_SIGNED/.test(readFileSync(join(ROOT, 'packages/ui/src/lib/platform.ts'), 'utf8')) &&
