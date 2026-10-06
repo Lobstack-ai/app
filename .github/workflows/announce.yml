@@ -34,6 +34,8 @@ jobs:
           set -euo pipefail
           title="Post ${TAG}: X, LinkedIn, Facebook"
           # One per tag, even if the tag is pushed again.
+          # The campaign tag for this release's links: v0.11.6 -> v0-11-6.
+          cmp=$(printf '%s' "$TAG" | tr '[:upper:].' '[:lower:]-')
           if gh issue list --repo "$REPO" --state all --search "\"$title\" in:title" --json title --jq '.[].title' | grep -qxF "$title"; then
             echo "already open: $title"
             exit 0
@@ -46,6 +48,12 @@ jobs:
           - [ ] X post with the video
           - [ ] LinkedIn post with the video
           - [ ] Facebook post with the video
+
+          Use these links in the posts, so the downloads they bring are counted against them (lobstack \`docs/funnel.md\`, \`downloads_daily\` in Supabase):
+
+          - X: https://www.lobstack.ai/download?utm_source=x&utm_campaign=${cmp}
+          - LinkedIn: https://www.lobstack.ai/download?utm_source=linkedin&utm_campaign=${cmp}
+          - Facebook: https://www.lobstack.ai/download?utm_source=facebook&utm_campaign=${cmp}
 
           What shipped: [RELEASE_NOTES_${TAG}.md](https://github.com/${REPO}/blob/${TAG}/RELEASE_NOTES_${TAG}.md) · [the release](https://github.com/${REPO}/releases/tag/${TAG})
 
