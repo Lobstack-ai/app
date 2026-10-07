@@ -79,6 +79,8 @@ import {
   roundsLeftNote,
   WRAP_UP_ROUNDS,
   wrapUpNote,
+  resolveToolName,
+  unknownToolText,
 } from './wire.js';
 import {
   MODEL_CATALOG,
@@ -785,6 +787,9 @@ class ByokSession implements RuntimeSession {
 
   /** Approval gate, execution, and the tool result the next round reads. */
   private async runToolCall(call: WireToolCall): Promise<void> {
+    /* A name the model spelt a little wrong, made right in the transcript too (wire.ts `resolveToolName`). */
+    const meant = resolveToolName(call.function.name, this.spec.localTools.map((t) => t.name), this.mcp.tools());
+    if (meant && meant !== call.function.name) call.function.name = meant;
     const name = call.function.name;
     const local = this.spec.localTools.find((t) => t.name === name);
     const remote = local ? undefined : this.mcp.find(name);
@@ -802,6 +807,20 @@ class ByokSession implements RuntimeSession {
       });
       this.pushToolResult(call, cutOffToolMessage(name, cut));
       this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: cutOffStepError(cut) });
+      return;
+    }
+
+    /*
+     * A tool this session does not have is answered here, BEFORE the approval
+     * gate. After it, a made-up name was treated as an unannotated connector
+     * write and parked on a card asking the person to approve a tool that does
+     * not exist.
+     */
+    if (!local && !remote) {
+      const msg = unknownToolText(name, this.spec.localTools.map((t) => t.name), this.mcp.tools());
+      this.emit({ type: 'tool_start', toolCallId: call.id, server: 'local', tool: name, args: null });
+      this.pushToolResult(call, msg);
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: msg });
       return;
     }
 
@@ -927,12 +946,7 @@ class ByokSession implements RuntimeSession {
       return;
     }
 
-    if (!local) {
-      const msg = `No tool named ${name} is available.`;
-      this.pushToolResult(call, msg);
-      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: msg });
-      return;
-    }
+    if (!local) return; // unreachable: a call to no tool at all is answered before the gate, above
 
     try {
       const { result: out, images } = splitToolImages(await local.handler(parsed, shown));

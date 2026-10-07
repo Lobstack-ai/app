@@ -26,7 +26,7 @@
  */
 
 import type { ApprovalKind, ConnectorResult, LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec } from '@harness/core';
-import { wrapToolOutput } from '@harness/core';
+import { TOOL_FAMILIES, wrapToolOutput } from '@harness/core';
 
 import type { McpTool } from './mcp.js';
 import { createHash } from 'node:crypto';
@@ -746,4 +746,102 @@ export function appendToLastToolResult(messages: Array<{ role: string; content?:
 export function reasoningOf(delta: StreamChoiceDelta): string {
   const r = delta.reasoning_content ?? delta.reasoning;
   return typeof r === 'string' ? r : '';
+}
+
+/* ------------------------------------------------------------------ */
+/* A tool name the model wrote a little wrong                          */
+/* ------------------------------------------------------------------ */
+
+type NamedRemote = Pick<McpTool, 'wireName' | 'server' | 'tool'>;
+
+/** What a model puts in front of the harness's own tools when it guesses a namespace. */
+const LOCAL_PREFIX = /^(?:functions[._]|(?:local|harness|lobstack)(?:__|[_./:]))/i;
+
+/**
+ * The tool a model meant, or null when there is no one tool it can have meant.
+ *
+ * WHY (Brandon, 2026-10-07). The Prospecting bot's session showed the harness's
+ * table tools as `add_rows`; it called `local_add_rows` (the server name it saw
+ * on its tool results, `harness/...`, spelt as a prefix), was told "No tool named
+ * local_add_rows is available", and then told the person, for five days, that it
+ * had no access to the Leads table. Exact names are still the contract; this is
+ * only for a spelling that can mean one tool and nothing else:
+ *
+ *   - a harness tool under a guessed prefix: `local_add_rows`, `harness/add_rows`;
+ *   - a connector tool with another separator: `browser/web_search`,
+ *     `browser.web_search`, `browser_web_search` for `browser__web_search`;
+ *   - a connector tool by its bare name, when exactly one server has it and no
+ *     harness tool is called that.
+ *
+ * Case is ignored only when that still leaves one candidate.
+ */
+export function resolveToolName(name: string, localNames: readonly string[], remote: readonly NamedRemote[]): string | null {
+  const raw = name.trim();
+  if (!raw) return null;
+  const wire = remote.map((r) => r.wireName);
+  if (localNames.includes(raw) || wire.includes(raw)) return raw;
+
+  const pick = (want: string): string | null => {
+    if (localNames.includes(want)) return want;
+    const spelled = remote.filter(
+      (r) =>
+        r.wireName === want ||
+        `${r.server}/${r.tool}` === want ||
+        `${r.server}.${r.tool}` === want ||
+        `${r.server}_${r.tool}` === want ||
+        `${r.server}:${r.tool}` === want,
+    );
+    if (spelled.length === 1) return spelled[0]!.wireName;
+    const bare = remote.filter((r) => r.tool === want);
+    if (bare.length === 1 && !localNames.includes(want)) return bare[0]!.wireName;
+    return null;
+  };
+
+  const stripped = raw.replace(LOCAL_PREFIX, '');
+  const exact = pick(raw) ?? (stripped !== raw ? pick(stripped) : null);
+  if (exact) return exact;
+
+  // The same, ignoring case -- only if it is still one tool.
+  const lower = (s: string): string => s.toLowerCase();
+  const all = [...localNames, ...wire];
+  for (const want of new Set([raw, stripped])) {
+    const hits = all.filter((n) => lower(n) === lower(want));
+    if (hits.length === 1) return hits[0]!;
+  }
+  return null;
+}
+
+/**
+ * What the model reads when it calls a tool this session does not have.
+ *
+ * "No tool named X is available" was the whole answer, and a model that reads
+ * it concludes it has no access -- then says so on every later turn, even after
+ * the tool is back. So it says what is true and what to do: the names that are
+ * close, that the list in its instructions is the one to use, and, for a
+ * harness tool this run was not given, that it is this run's limit and not the
+ * bot's.
+ */
+export function unknownToolText(name: string, localNames: readonly string[], remote: readonly NamedRemote[]): string {
+  const bare = name.trim().replace(LOCAL_PREFIX, '');
+  const all = [...localNames, ...remote.map((r) => r.wireName)];
+  const words = (s: string): string[] => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+  const mine = new Set(words(bare));
+  const close = all
+    .map((n) => ({ n, score: words(n).filter((w) => mine.has(w)).length }))
+    .filter((c) => c.score > 0)
+    .sort((a, b) => b.score - a.score || a.n.localeCompare(b.n))
+    .slice(0, 6)
+    .map((c) => c.n);
+  const harnessTool = TOOL_FAMILIES.some((f) => f.tools.includes(bare));
+  const lines = [`No tool named ${name} in this session.`];
+  if (harnessTool && !localNames.includes(bare)) {
+    lines.push(
+      `${bare} is one of Lobstack's own tools, but this run was not given it (see "This run's limits" in your ` +
+        `instructions, if there is one). Do the rest of the job, and tell the person plainly which step needs ` +
+        `${bare} -- a normal message to you in this conversation has every tool.`,
+    );
+  }
+  if (close.length) lines.push(`Tools here with similar names: ${close.join(', ')}. Call one by its exact name.`);
+  else lines.push('Use a tool by the exact name it has in your tool list.');
+  return lines.join('\n');
 }
