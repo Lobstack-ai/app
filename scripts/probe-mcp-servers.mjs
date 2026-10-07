@@ -103,6 +103,47 @@ export const CANDIDATES = [
     urls: ['https://agents.coinbase.com/mcp'],
     scope: 'mcp:accounts:read mcp:portfolios:read mcp:products:read mcp:orders:read mcp:trades:read offline_access',
   },
+  /*
+   * The third batch, 2026-10-07: leads, scraping, search, CRM, banking,
+   * payments, trading. Apollo, Mercury and Ramp are probed with the narrowed
+   * scopes the app asks for (catalog.ts `scopes`); keep them in step by hand,
+   * as with Coinbase. Robinhood and HubSpot are here to record what they
+   * answer: both are `requested`.
+   */
+  {
+    name: 'Apollo',
+    urls: ['https://mcp.apollo.io/mcp'],
+    scope:
+      'read_user_profile mixed_people_api_search mixed_companies_search organizations_search people_match ' +
+      'people_bulk_match organizations_enrich organizations_bulk_enrich organizations_job_posting contacts_search ' +
+      'contact_read contact_write contact_update api_usage_stats_read credit_usage_stats_read',
+  },
+  { name: 'Clay', urls: ['https://api.clay.com/v3/mcp'] },
+  { name: 'Scrap.io', urls: ['https://scrap.io/mcp'] },
+  { name: 'Hunter', urls: ['https://mcp.hunter.io/mcp'] },
+  { name: 'Lusha', urls: ['https://mcp.lusha.com'] },
+  { name: 'ZoomInfo', urls: ['https://mcp.zoominfo.com/mcp'] },
+  { name: 'Apify', urls: ['https://mcp.apify.com'] },
+  { name: 'Firecrawl', urls: ['https://mcp.firecrawl.dev/v2/mcp-oauth'] },
+  { name: 'Exa', urls: ['https://mcp.exa.ai/mcp?login'] },
+  { name: 'Tavily', urls: ['https://mcp.tavily.com/mcp/'] },
+  { name: 'Attio', urls: ['https://mcp.attio.com/mcp'] },
+  { name: 'HubSpot', urls: ['https://mcp.hubspot.com'] },
+  { name: 'Robinhood', urls: ['https://agent.robinhood.com/mcp/trading'] },
+  { name: 'Square', urls: ['https://mcp.squareup.com/mcp'] },
+  { name: 'Mercury', urls: ['https://mcp.mercury.com/mcp'], scope: 'read offline_access' },
+  {
+    name: 'Ramp',
+    urls: ['https://mcp.ramp.com/mcp'],
+    scope:
+      'bills:read cards:read departments:read entities:read limits:read locations:read memos:read ' +
+      'purchase_orders:read reimbursements:read spend_programs:read transactions:read users:read vendors:read ' +
+      'treasury:read accounting:read ai_spend:read tasks:read business:read trips:read statements:read ' +
+      'workflows:read unified_requests:read sourcing:read merchants:read spend_requests:read reporting:read ' +
+      'agent_wallet_policy:read audit_logs:read bank_accounts:read agent_account_numbers:read',
+  },
+  // Open: no sign-in at all. Recorded so the table says so.
+  { name: 'x402 Bazaar', urls: ['https://api.cdp.coinbase.com/platform/v2/x402/discovery/mcp'] },
 ];
 
 const TIMEOUT = 15_000;
@@ -237,7 +278,8 @@ async function tryRegister(authServerUrl, metadata, prm, serverUrl, scopeOverrid
       clientInformation: client,
       redirectUrl: redirect,
       scope,
-      state: redirect === REDIRECT ? 'probe' : `8787.${'p'.repeat(43)}`,
+      // Shaped like the app's: 32 random bytes, base64url (mcpAuth.ts `signInState`). Mercury refuses a state under 8 characters.
+      state: redirect === REDIRECT ? 'p'.repeat(43) : `8787.${'p'.repeat(43)}`,
       resource: prm?.resource ? new URL(prm.resource) : new URL(serverUrl),
     });
     // Follow up to four hops by hand, stopping if one comes back to us.

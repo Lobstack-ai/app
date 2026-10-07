@@ -131,7 +131,7 @@ describe('a bot with no connector can search, fetch and browse', () => {
     const client = await connect({ LOBSTACK_SEARCH_URL: `${base}/down/v1/search`, LOBSTACK_API_KEY: 'lsk_e2e_key' });
     try {
       const search = text(await client.callTool({ name: 'web_search', arguments: { query: 'blue widget' } }));
-      expect(search).toContain('searched in the browser');
+      expect(search).toContain('in your browser');
       expect(search).toContain('1. Found for blue widget');
       // The results page's redirect link, unwrapped to the page itself.
       expect(search).toContain(`   ${base}/article`);

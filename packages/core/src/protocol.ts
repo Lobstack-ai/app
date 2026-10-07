@@ -1605,29 +1605,60 @@ export interface ConnectorCatalogEntry {
 
 export type ConnectorCategory =
   | 'work'
+  | 'projects'
+  | 'calendar'
+  | 'messaging'
+  | 'social'
+  | 'marketing'
+  | 'crm'
+  | 'leads'
+  | 'search'
+  | 'scraping'
   | 'code'
+  | 'cloud'
   | 'data'
   | 'design'
   | 'media'
-  | 'sales'
-  | 'social'
+  | 'payments'
+  | 'banking'
+  | 'trading'
   | 'crypto'
-  | 'search'
+  | 'automation'
   | 'other';
 export type ConnectorAuth = 'signin' | 'token' | 'local' | 'none';
 
-/** The shelf names, in the order the library shows them. */
+/**
+ * The shelf names, in the order the library shows them, in Title Case.
+ *
+ * Brandon, 2026-10-07: "Work & docs" read as a sentence, and ten shelves held
+ * sixty services -- "Payments & sales" put Stripe beside nothing a salesperson
+ * uses, and "Crypto & wallets" was about to hold trading, payment rails and
+ * chain data at once. So: more shelves, each one thing a person goes looking
+ * for. Grouped as the library reads, top to bottom: everyday work, selling,
+ * finding things out, building, money, and the rest.
+ */
 export const CONNECTOR_CATEGORIES: ReadonlyArray<{ id: ConnectorCategory; label: string }> = [
-  { id: 'work', label: 'Work & docs' },
-  { id: 'code', label: 'Code & deploy' },
-  { id: 'data', label: 'Data' },
-  { id: 'design', label: 'Design' },
-  { id: 'media', label: 'Video & images' },
-  { id: 'sales', label: 'Payments & sales' },
-  { id: 'social', label: 'Messaging & social' },
-  { id: 'crypto', label: 'Crypto & wallets' },
-  { id: 'search', label: 'Search & web' },
-  { id: 'other', label: 'Anything else' },
+  { id: 'work', label: 'Work & Docs' },
+  { id: 'projects', label: 'Projects & Tasks' },
+  { id: 'calendar', label: 'Email & Calendar' },
+  { id: 'messaging', label: 'Chat & Messaging' },
+  { id: 'social', label: 'Social Media' },
+  { id: 'marketing', label: 'Marketing & Ads' },
+  { id: 'crm', label: 'CRM & Support' },
+  { id: 'leads', label: 'Lead Gen & Enrichment' },
+  { id: 'search', label: 'Search & Research' },
+  { id: 'scraping', label: 'Scraping & Web Data' },
+  { id: 'code', label: 'Code & Dev Tools' },
+  { id: 'cloud', label: 'Cloud & Hosting' },
+  { id: 'data', label: 'Databases & Data' },
+  { id: 'design', label: 'Design & Websites' },
+  { id: 'media', label: 'AI Images & Video' },
+  { id: 'payments', label: 'Payments & Commerce' },
+  { id: 'banking', label: 'Banking & Spend' },
+  { id: 'trading', label: 'Trading & Investing' },
+  { id: 'crypto', label: 'Crypto & Web3' },
+  { id: 'automation', label: 'Automation' },
+  { id: 'other', label: 'Files & Custom' },
 ];
 
 /* ------------------------------------------------------------------ */

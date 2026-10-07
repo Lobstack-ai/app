@@ -218,6 +218,8 @@ export function Connectors(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [query, setQuery] = useState('');
+  /* One shelf at a time, or all of them: twenty shelves is a long scroll (Brandon, 2026-10-07). */
+  const [shelf, setShelf] = useState<string>('all');
 
   useEffect(() => {
     void actions.refreshCatalog();
@@ -317,7 +319,25 @@ export function Connectors(): JSX.Element {
             </ul>
           ) : (
             /* Shelves by category, available first on each, then what is coming. */
-            CONNECTOR_CATEGORIES.map((category) => {
+            <>
+            <div className="shelfbar" role="radiogroup" aria-label="Show a category">
+              {[{ id: 'all', label: 'All' }, ...CONNECTOR_CATEGORIES.filter((c) => services.some((e) => (e.category ?? 'other') === c.id))].map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={shelf === c.id}
+                  className={`shelfbar__btn${shelf === c.id ? ' is-on' : ''}`}
+                  onClick={() => setShelf(c.id)}
+                >
+                  {c.label}
+                  <span className="shelfbar__count">
+                    {c.id === 'all' ? services.length : services.filter((e) => (e.category ?? 'other') === c.id).length}
+                  </span>
+                </button>
+              ))}
+            </div>
+            {CONNECTOR_CATEGORIES.filter((category) => shelf === 'all' || shelf === category.id).map((category) => {
               const shelf = services
                 .filter((e) => (e.category ?? 'other') === category.id)
                 .sort((a, b) => Number(a.status === 'requested') - Number(b.status === 'requested'));
@@ -336,7 +356,8 @@ export function Connectors(): JSX.Element {
                   </ul>
                 </div>
               );
-            })
+            })}
+            </>
           )}
         </section>
 

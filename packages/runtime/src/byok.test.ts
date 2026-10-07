@@ -272,6 +272,50 @@ describe('the BYOK adapter, Anthropic wire', () => {
     expect(assistant?.content.map((b) => b.type)).toEqual(['tool_use', 'tool_use']);
   });
 
+  it('runs a harness tool the model called under a guessed prefix (Brandon, 2026-10-07)', async () => {
+    // The Prospecting bot called `local_add_rows`, read "No tool named
+    // local_add_rows is available", and told Brandon for five days that it had
+    // no access to his Leads table.
+    const bodies: string[] = [];
+    let round = 0;
+    let ran = 0;
+    const tool: LocalToolSpec = { ...READ_TOOL, handler: async () => { ran += 1; return '12:00'; } };
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async (_u, init) => {
+        bodies.push(String((init as RequestInit).body));
+        round += 1;
+        if (round > 1) return okStream(anthropicTextTurn('done'));
+        return okStream(
+          anthropicStream([
+            { type: 'message_start', message: { model: 'claude-sonnet-5', usage: { input_tokens: 10, output_tokens: 0 } } },
+            { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_p', name: 'local_get_time', input: {} } },
+            { type: 'content_block_stop', index: 0 },
+            { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'toolu_q', name: 'get_weather', input: {} } },
+            { type: 'content_block_stop', index: 1 },
+            { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } },
+            { type: 'message_stop' },
+          ]),
+        );
+      },
+    });
+    const s = await rt.startSession(SPEC([tool]));
+    await s.send('what time is it');
+    expect(ran).toBe(1);
+    const second = JSON.parse(bodies[1] ?? '{}') as {
+      messages: { role: string; content: { type: string; name?: string; content?: string; tool_use_id?: string }[] }[];
+    };
+    // Replayed under its real name, so the transcript does not teach the guess.
+    const assistant = second.messages.find((m) => m.role === 'assistant');
+    expect(assistant?.content[0]?.name).toBe('get_time');
+    const results = second.messages[second.messages.length - 1]!.content;
+    const result = (id: string) => results.find((r) => r.tool_use_id === id)?.content;
+    expect(result('toolu_p')).toContain('12:00');
+    // A tool that really is not there says what is close, not just "no" -- and asks nobody first.
+    expect(result('toolu_q')).toMatch(/^No tool named get_weather in this session\.\nTools here with similar names: get_time/);
+  });
+
   it('reads input tokens from message_start and output tokens from message_delta', async () => {
     const rt = createByokRuntime({
       apiKey: 'sk-ant-test',

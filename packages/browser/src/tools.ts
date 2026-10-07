@@ -107,7 +107,7 @@ export function registerTools(
           gatewayUrl: web.searchUrl,
           apiKey: web.apiKey,
           ...(web.fallbackUrl ? { fallbackUrl: web.fallbackUrl } : {}),
-          browse: (url) => session.pageHtml(url),
+          browse: (url) => session.searchPageHtml(url),
         }),
       )(),
   );

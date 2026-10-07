@@ -72,7 +72,12 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
  * rendered — is read-only, which is the answer that cannot cost anybody a row.
  */
 function allowsWrites(config: Record<string, unknown>): boolean {
-  return /^(y|yes|true|1)$/i.test(str(config.writes).trim());
+  return allowsToggle(config.writes);
+}
+
+/** Any `toggle` field, read the same way: only an affirmative is on. */
+function allowsToggle(value: unknown): boolean {
+  return /^(y|yes|true|1)$/i.test(str(value).trim());
 }
 
 /**
@@ -452,6 +457,82 @@ function localHttpRecipe(kind: string): Recipe {
     toSpec: (name) => ({ name, transport: 'http', url: catalogEntry(kind)?.url ?? '', headers: {} }),
   };
 }
+
+/**
+ * A hosted server that is open to anybody: nothing to sign in to, no key, no
+ * header. `hostedRecipe` would refuse it for want of a sign-in, so it gets its
+ * own, and `tools` narrows it when part of what it lists cannot work here.
+ */
+function openHttpRecipe(kind: string, tools?: string[]): Recipe {
+  return {
+    validate: () => (catalogEntry(kind)?.url ? null : `No address is known for "${kind}".`),
+    toSpec: (name) => ({
+      name,
+      transport: 'http',
+      url: catalogEntry(kind)?.url ?? '',
+      headers: {},
+      ...(tools ? { tools } : {}),
+    }),
+  };
+}
+
+/**
+ * A vendor's own npm server that takes one key in its environment: the key
+ * never in argv, `extraEnv` for the fixed settings beside it.
+ */
+function keyedStdioRecipe(
+  pkg: string[],
+  envKey: string,
+  extraEnv: (config: Record<string, unknown>) => Record<string, string> = () => ({}),
+): Recipe {
+  return {
+    validate: (_c, s) => ((s.apiKey ?? '').trim() ? null : 'An API key is required.'),
+    toSpec: (name, c, s) => ({
+      name,
+      transport: 'stdio',
+      command: npxCommand(),
+      args: ['-y', ...pkg],
+      env: { [envKey]: (s.apiKey ?? '').trim(), ...extraEnv(c) },
+    }),
+  };
+}
+
+/**
+ * Adyen's tools that its own server annotates read-only (`readOnlyHint`),
+ * listed from `@adyen/mcp` 0.6.0's tools/list. Passed as `--tools` and as
+ * `spec.tools` unless changes are allowed. Left out: creating and updating
+ * payment links and sessions, refunds, cancels, terminal actions and settings,
+ * onboarding links, and the two webhook tests, which send a request.
+ */
+export const ADYEN_READ_ONLY_TOOLS = [
+  'get_payment_link',
+  'get_payment_session',
+  'get_payment_methods',
+  'list_merchant_accounts',
+  'get_merchant_account',
+  'get_android_app',
+  'get_terminal_settings',
+  'list_android_apps',
+  'list_android_certificates',
+  'list_terminals',
+  'list_terminal_actions',
+  'get_legal_entity',
+  'get_account_holder',
+  'list_all_company_webhooks',
+  'get_company_webhook',
+  'list_all_merchant_webhooks',
+  'get_merchant_webhook',
+  'list_company_users',
+  'get_company_user_details',
+  'list_merchant_users',
+  'get_merchant_user_details',
+  'list_all_payment_methods_merchant',
+  'get_payment_methods_details_merchant',
+  'list_all_company_api_credentials',
+  'list_all_merchant_api_credentials',
+  'list_all_company_allowed_origins',
+  'list_all_merchant_allowed_origins',
+];
 
 const RECIPES: Record<string, Recipe> = {
   filesystem: {
@@ -833,6 +914,102 @@ const RECIPES: Record<string, Recipe> = {
   heygen: hostedRecipe('heygen'),
   paypal: hostedRecipe('paypal'),
   coinbase: hostedRecipe('coinbase'),
+  /*
+   * The third batch (catalog.ts says how each was checked). Apollo, Mercury
+   * and Ramp narrow their sign-in with the catalogue's `scopes`; that is
+   * mcpAuth.ts's job, not the recipe's.
+   */
+  apollo: hostedRecipe('apollo'),
+  clay: hostedRecipe('clay'),
+  scrapio: hostedRecipe('scrapio'),
+  /*
+   * A key, not a sign-in: Hunter's docs offer only the key, sent as a bearer
+   * (or X-API-KEY). `hostedRecipe` alone would ask a keyless row to "sign in".
+   */
+  hunter: {
+    validate: (_c, s) => ((s.token ?? '').trim() ? null : 'An API key is required.'),
+    toSpec: hostedRecipe('hunter', { tokenKey: 'token' }).toSpec,
+  },
+  lusha: hostedRecipe('lusha'),
+  zoominfo: hostedRecipe('zoominfo'),
+  apify: hostedRecipe('apify', { tokenKey: 'token' }),
+  firecrawl: hostedRecipe('firecrawl'),
+  exa: hostedRecipe('exa'),
+  tavily: hostedRecipe('tavily'),
+  attio: hostedRecipe('attio'),
+  hubspot: hostedRecipe('hubspot'),
+  robinhood: hostedRecipe('robinhood'),
+  mercury: hostedRecipe('mercury'),
+  ramp: hostedRecipe('ramp'),
+  square: hostedRecipe('square'),
+  // `proxy_tool_call` needs a signed x402 payment no bot here can make: left out rather than offered to fail.
+  'x402-bazaar': openHttpRecipe('x402-bazaar', ['search_resources', 'validate_endpoint']),
+  /*
+   * Coinbase's CDP command line, `cdp mcp`, with the API key in the two
+   * variables its docs name. Never CDP_WALLET_SECRET: without it nothing can
+   * sign, export or send from a CDP wallet. The catalogue has no field for it.
+   */
+  'coinbase-cdp': {
+    validate: (_c, s) =>
+      (s.keyId ?? '').trim() && (s.keySecret ?? '').trim() ? null : 'The API key ID and its secret are both required.',
+    toSpec: (name, _c, s) => ({
+      name,
+      transport: 'stdio',
+      command: npxCommand(),
+      args: ['-y', '@coinbase/cdp-cli', 'mcp'],
+      env: { CDP_KEY_ID: (s.keyId ?? '').trim(), CDP_KEY_SECRET: (s.keySecret ?? '').trim() },
+    }),
+  },
+  /*
+   * ALCHEMY_API_KEY only. Its `sendTransaction` and `swap` tools work only
+   * through a wallet server named in AGENT_WALLET_SERVER, which is never set
+   * here, so they fail rather than send anything.
+   */
+  alchemy: keyedStdioRecipe(['@alchemy/mcp-server'], 'ALCHEMY_API_KEY'),
+  moralis: keyedStdioRecipe(['@moralisweb3/api-mcp-server'], 'MORALIS_API_KEY'),
+  /*
+   * HELIUS_MCP_SHARED_CREDENTIAL is the server's own switch for running
+   * without a wallet (its utils/runtime.ts): no keypair is generated or loaded
+   * from disk, and transfers, staking, signing and paid sign-up are refused.
+   * It also keeps the API key out of tool output.
+   */
+  helius: keyedStdioRecipe(['helius-mcp'], 'HELIUS_API_KEY', (c) => ({
+    HELIUS_NETWORK: allowsToggle(c.devnet) ? 'devnet' : 'mainnet-beta',
+    HELIUS_MCP_SHARED_CREDENTIAL: '1',
+  })),
+  /*
+   * Adyen's server, with the key in ADYEN_API_KEY (it reads that when no
+   * --adyenApiKey is given, and warns against the flag). Test unless the row
+   * says live, which also needs the live prefix. Read-only tools only unless
+   * changes are allowed: `--tools` for the server, `tools` for the pool.
+   */
+  adyen: {
+    validate: (c, s) => {
+      if (!(s.apiKey ?? '').trim()) return 'An API key is required.';
+      if (!allowsToggle(c.live)) return null;
+      const prefix = str(c.livePrefix).trim();
+      if (!prefix) return 'A live account needs its live URL prefix.';
+      if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(prefix)) {
+        return 'That does not look like a live URL prefix: it is letters, digits and dashes, like 1797a841fbb37ca7-AdyenDemo.';
+      }
+      return null;
+    },
+    toSpec: (name, c, s) => {
+      const live = allowsToggle(c.live);
+      const args = ['-y', '@adyen/mcp', `--env=${live ? 'LIVE' : 'TEST'}`];
+      if (live) args.push(`--livePrefix=${str(c.livePrefix).trim()}`);
+      const readOnly = !allowsWrites(c);
+      if (readOnly) args.push(`--tools=${ADYEN_READ_ONLY_TOOLS.join(',')}`);
+      return {
+        name,
+        transport: 'stdio',
+        command: npxCommand(),
+        args,
+        env: { ADYEN_API_KEY: (s.apiKey ?? '').trim() },
+        ...(readOnly ? { tools: [...ADYEN_READ_ONLY_TOOLS] } : {}),
+      };
+    },
+  },
   /*
    * Microsoft's Azure server, on this computer. It signs in with the Azure
    * CLI's own session (`az login`), which it finds through HOME -- one of the

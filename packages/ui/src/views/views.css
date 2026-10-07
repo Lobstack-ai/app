@@ -2513,6 +2513,36 @@
   margin: 0 0 var(--s-6);
 }
 
+/* A row of category buttons above a long library: connectors, skills. */
+.shelfbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+  margin: 0 0 var(--s-4);
+}
+.shelfbar__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 var(--s-3);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+}
+.shelfbar__btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.shelfbar__btn.is-on {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.shelfbar__count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.6;
+}
+
 /* Connector shelves: the Browse list, by category. */
 .cat-shelf + .cat-shelf {
   margin-top: 18px;

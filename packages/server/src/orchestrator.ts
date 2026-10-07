@@ -73,6 +73,8 @@ import type { ThreadImage } from './outputs/design.js';
 import type { RepoManager } from './git.js';
 import { buildShellTool } from './shellTool.js';
 import { buildFileTools } from './fileTools.js';
+import { toolsBack, toolsBackNote } from './toolsBack.js';
+import { selfCheckNote, wronglyClaimedMissing } from './selfCheck.js';
 import { redact, redactValue } from './vault.js';
 import { log } from './logger.js';
 import { actsInDryRun, simulateLocalTools, simulatedResult, withDryRunNote } from './dryRun.js';
@@ -158,6 +160,8 @@ interface LiveSession {
    * needs a different list cannot reuse it (see ensureSession).
    */
   tools: string | null;
+  /** The harness tools this session was given, by name. See toolsBack.ts. */
+  toolNames: readonly string[];
 }
 
 /** One spelling for "these tools", so two lists in another order are the same list. */
@@ -1131,10 +1135,18 @@ export class Orchestrator {
 
     /* Per turn, not in the system prompt: a session outlives its run, and the next run on it may be real. */
     const instruction = this.promptFor(thread, bot, active, input);
-    const prompt = this.withRecall(active.dryRun ? withDryRunNote(instruction) : instruction, thread, bot, active, input, live);
+    const recalled = this.withRecall(active.dryRun ? withDryRunNote(instruction) : instruction, thread, bot, active, input, live);
+    const back = toolsBackNote(this.toolsBackFor(thread, bot, live));
+    const prompt = back ? `${recalled}\n\n${back}` : recalled;
     const { images, prompt: withAttachments } = this.attachmentsFor(active, input, prompt);
     try {
       await live.session.send(withAttachments, images, this.turnOptions(bot, active.effort));
+      /* A reply that says "no access" to tools this run has gets one more turn (selfCheck.ts). */
+      const wrong = active.cancelled ? [] : wronglyClaimedMissing(this.store.messages.get(active.messageId)?.bodyMd ?? '', live.toolNames);
+      if (wrong.length > 0) {
+        log().info('orchestrator', 'reply claimed no access to tools the run has; asking again', { runId: active.runId, tools: wrong.slice(0, 8) });
+        await live.session.send(selfCheckNote(wrong.slice(0, 8)), [], this.turnOptions(bot, active.effort));
+      }
       if (!active.cancelled) this.finishRun(active, 'done', null);
     } catch (err) {
       if (!active.cancelled) this.finishRun(active, 'failed', errorMessage(err));
@@ -1301,6 +1313,13 @@ export class Orchestrator {
       runId: active.runId,
     });
     return recalled.block ? `${prompt}\n\n${recalled.block}` : prompt;
+  }
+
+  /** Harness tools this thread once said were missing, that this session has (toolsBack.ts). */
+  private toolsBackFor(thread: Thread, bot: Bot, live: LiveSession): string[] {
+    const mine = new Set(this.store.runs.listByThread(thread.id).filter((r) => r.botId === bot.id).map((r) => r.id));
+    const calls = this.store.toolCalls.listByThread(thread.id).filter((c) => mine.has(c.runId));
+    return toolsBack(calls, live.toolNames);
   }
 
   private promptFor(
@@ -1996,6 +2015,7 @@ export class Orchestrator {
       lastActiveAt: Date.now(),
       memoryInPrompt: sysMemory.inPrompt,
       tools: toolsKey(toolAllowlist),
+      toolNames: allowed.map((t) => t.name),
     };
     this.liveSessions.set(key, live);
     try {

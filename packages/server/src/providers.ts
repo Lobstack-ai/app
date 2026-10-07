@@ -454,10 +454,11 @@ export function resolveProvider(
 }
 
 /**
- * The Gateway's web search, for the built-in `web_search` tool: only when the
- * bot runs on the Lobstack engine with a key. Copilot and your own key have no
- * Lobstack credential to meter a search against, so their bots search in
- * their own browser instead (browser/src/web.ts).
+ * The Gateway's web search, for the built-in `web_search` tool, when the bot
+ * runs on the Lobstack engine with a key. On Copilot or your own key, main.ts
+ * passes the app's Lobstack sign-in here as a Lobstack engine (`signedInSearch`)
+ * so a signed-in person's bots still search through Lobstack; with no sign-in
+ * at all they search in their own browser (browser/src/web.ts).
  */
 export function webSearchAccess(resolved: Pick<ResolvedProvider, 'engine' | 'apiKey' | 'baseUrl'>): {
   url: string;

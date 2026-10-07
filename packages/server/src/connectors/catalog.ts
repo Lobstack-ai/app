@@ -139,7 +139,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['list_channels', 'post_message', 'get_thread_replies', 'search_messages'],
-    category: 'work',
+    category: 'messaging',
     auth: 'token',
     status: 'available',
     package: '@modelcontextprotocol/server-slack',
@@ -192,7 +192,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['list_issues', 'create_issue', 'update_issue', 'list_projects'],
-    category: 'work',
+    category: 'projects',
     auth: 'token',
     status: 'available',
     package: 'mcp-linear',
@@ -244,7 +244,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['list_customers', 'get_customer', 'list_subscriptions', 'list_invoices'],
-    category: 'sales',
+    category: 'payments',
     auth: 'token',
     status: 'available',
     money: true,
@@ -509,7 +509,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://mcp.linear.app/mcp',
     fields: [],
     sampleTools: ['list_issues', 'get_issue', 'create_issue', 'update_issue', 'list_projects'],
-    category: 'work',
+    category: 'projects',
     auth: 'signin',
     status: 'available',
     examples: ['List my issues due this week', 'File a bug in the Web team from this report', 'Move ENG-123 to In Progress'],
@@ -535,7 +535,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://mcp.atlassian.com/v1/mcp',
     fields: [],
     sampleTools: ['searchJiraIssuesUsingJql', 'getJiraIssue', 'createJiraIssue', 'getConfluencePage', 'searchConfluenceUsingCql'],
-    category: 'work',
+    category: 'projects',
     auth: 'signin',
     status: 'available',
     examples: ['List my open Jira issues in this sprint', 'Create a Jira ticket for this bug', 'Summarise the Confluence page on our release process'],
@@ -548,7 +548,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://mcp.monday.com/mcp',
     fields: [],
     sampleTools: ['get_board_schema', 'get_board_items_by_name', 'create_item', 'change_item_column_values', 'create_update'],
-    category: 'work',
+    category: 'projects',
     auth: 'signin',
     status: 'available',
     examples: ['Add “Launch video” to the Marketing board', 'Mark the “Pricing page” item as Done', 'Post an update on this item with today’s progress'],
@@ -561,7 +561,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://ai.todoist.net/mcp',
     fields: [],
     sampleTools: ['find-tasks', 'find-tasks-by-date', 'add-tasks', 'complete-tasks', 'find-projects'],
-    category: 'work',
+    category: 'projects',
     auth: 'signin',
     status: 'available',
     examples: ['What’s on my list for today?', 'Add “Send the invoice” for Friday', 'Complete every task tagged errands'],
@@ -577,7 +577,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     fields: [],
     // Zapier's tools are the actions you enable, so there is no fixed list.
     sampleTools: [],
-    category: 'work',
+    category: 'automation',
     auth: 'signin',
     status: 'available',
     examples: ['Draft a reply to Dana’s last email in Gmail', 'Put a call with Sam on my calendar tomorrow at 3pm', 'Save this summary as a doc in Google Drive'],
@@ -590,7 +590,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://mcp.miro.com/',
     fields: [],
     sampleTools: [],
-    category: 'design',
+    category: 'work',
     auth: 'signin',
     status: 'available',
     examples: ['Summarise the sticky notes on this board', 'Draw this process as a flowchart on a board', 'Turn this outline into a doc on the board'],
@@ -701,7 +701,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://mcp.cloudflare.com/mcp',
     fields: [],
     sampleTools: ['search', 'execute', 'docs'],
-    category: 'code',
+    category: 'cloud',
     auth: 'signin',
     status: 'available',
     examples: ['List my Workers and when each was last deployed', 'Show the DNS records for example.com', 'How do I bind a D1 database to a Worker?'],
@@ -726,7 +726,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['list_customers', 'list_invoices', 'list_subscriptions', 'retrieve_balance', 'create_payment_link'],
-    category: 'sales',
+    category: 'payments',
     auth: 'signin',
     status: 'available',
     // Refunds, payment links, invoices: every change asks, every time (prompt.ts).
@@ -741,7 +741,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://mcp.intercom.com/mcp',
     fields: [],
     sampleTools: ['search_conversations', 'get_conversation', 'search_contacts', 'get_contact'],
-    category: 'sales',
+    category: 'crm',
     auth: 'signin',
     status: 'available',
     examples: ['Summarise today’s open conversations', 'Find every conversation with this customer', 'What plan is this contact’s company on?'],
@@ -790,7 +790,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://aws-mcp.us-east-1.api.aws/mcp',
     fields: [],
     sampleTools: ['aws___run_script', 'aws___search_documentation', 'aws___read_documentation', 'aws___list_regions', 'aws___get_regional_availability'],
-    category: 'code',
+    category: 'cloud',
     auth: 'signin',
     status: 'available',
     examples: ['List my S3 buckets and how big each one is', 'Which EC2 instances are running in us-east-1?', 'How do I give a Lambda read access to one bucket?'],
@@ -803,7 +803,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://mcp.cal.com/mcp',
     fields: [],
     sampleTools: ['get_bookings', 'get_availability', 'create_booking', 'reschedule_booking', 'get_event_types'],
-    category: 'work',
+    category: 'calendar',
     auth: 'signin',
     status: 'available',
     examples: ['What meetings are booked for tomorrow?', 'When am I free on Thursday afternoon?', 'Reschedule my 3pm with Sam to Friday'],
@@ -870,7 +870,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://mcp.paypal.com/mcp',
     fields: [],
     sampleTools: ['list_invoices', 'list_transactions', 'list_disputes', 'create_invoice', 'create_refund'],
-    category: 'sales',
+    category: 'payments',
     auth: 'signin',
     status: 'available',
     money: true,
@@ -886,7 +886,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://agents.coinbase.com/mcp',
     fields: [],
     sampleTools: ['coinbase_portfolios_list', 'coinbase_products_ticker', 'coinbase_orders_list', 'coinbase_orders_fills'],
-    category: 'crypto',
+    category: 'trading',
     auth: 'signin',
     status: 'available',
     /*
@@ -937,7 +937,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['storage', 'monitor', 'keyvault', 'cosmos', 'compute'],
-    category: 'code',
+    category: 'cloud',
     auth: 'local',
     status: 'available',
     examples: ['List my storage accounts and their regions', 'Show the errors in this app’s logs from the last hour', 'Which of my VMs are running right now?'],
@@ -1058,7 +1058,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['get_recent_messages', 'list_chats', 'send_message', 'get_me'],
-    category: 'social',
+    category: 'messaging',
     auth: 'token',
     status: 'available',
     examples: ['Summarise what people sent the bot today', 'Post the release notes to our announcements channel', 'Which chats has the bot heard from?'],
@@ -1084,7 +1084,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       },
     ],
     sampleTools: ['list_servers', 'list_channels', 'read_messages', 'send_message'],
-    category: 'social',
+    category: 'messaging',
     auth: 'token',
     status: 'available',
     examples: ['Summarise #support from the last day', 'Post the changelog in #announcements', 'Which channels can the bot see?'],
@@ -1110,7 +1110,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://gmailmcp.googleapis.com/mcp/v1',
     fields: [],
     sampleTools: ['search_threads', 'get_thread', 'create_draft', 'list_labels', 'label_thread'],
-    category: 'work',
+    category: 'calendar',
     auth: 'signin',
     status: 'requested',
     pendingNote:
@@ -1126,7 +1126,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://calendarmcp.googleapis.com/mcp/v1',
     fields: [],
     sampleTools: ['list_events', 'search_events', 'suggest_time', 'create_event', 'update_event'],
-    category: 'work',
+    category: 'calendar',
     auth: 'signin',
     status: 'requested',
     pendingNote:
@@ -1188,7 +1188,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://mcp.vercel.com',
     fields: [],
     sampleTools: ['list_projects', 'list_deployments', 'get_deployment', 'get_runtime_logs'],
-    category: 'code',
+    category: 'cloud',
     auth: 'signin',
     status: 'requested',
     pendingNote: 'Vercel connects approved AI clients only. Waiting on Vercel to approve Lobstack.',
@@ -1223,7 +1223,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://mcp.calendly.com',
     fields: [],
     sampleTools: [],
-    category: 'work',
+    category: 'calendar',
     auth: 'signin',
     status: 'available',
     redirect: 'https',
@@ -1241,7 +1241,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://mcp.zoom.us/mcp/zoom/streamable',
     fields: [],
     sampleTools: [],
-    category: 'work',
+    category: 'calendar',
     auth: 'signin',
     status: 'requested',
     pendingNote: 'Zoom lets only registered apps sign in. Waiting on Lobstack’s app to be published on the Zoom Marketplace.',
@@ -1271,7 +1271,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://mcp.facebook.com/ads',
     fields: [],
     sampleTools: [],
-    category: 'social',
+    category: 'marketing',
     auth: 'signin',
     status: 'requested',
     pendingNote: 'Meta lets only approved apps sign in to its Ads server, and refuses Lobstack’s today. Waiting on Meta’s approval.',
@@ -1314,7 +1314,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://mcp.facebook.com/whatsapp_business_tools',
     fields: [],
     sampleTools: [],
-    category: 'social',
+    category: 'messaging',
     auth: 'signin',
     status: 'requested',
     pendingNote: 'Meta lets only approved apps sign in to its WhatsApp Business server, and refuses Lobstack’s today. Waiting on Meta’s approval.',
@@ -1327,7 +1327,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     transport: 'http',
     fields: [],
     sampleTools: [],
-    category: 'sales',
+    category: 'payments',
     auth: 'signin',
     status: 'requested',
     pendingNote: 'eBay signs in only through a registered eBay developer app. Waiting on Lobstack’s eBay app to be set up.',
@@ -1341,7 +1341,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://setup.shopify.com/mcp',
     fields: [],
     sampleTools: [],
-    category: 'sales',
+    category: 'payments',
     auth: 'signin',
     status: 'requested',
     pendingNote: 'Shopify lets only registered apps sign in to its store server. Waiting on Shopify to approve Lobstack’s app.',
@@ -1361,6 +1361,580 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       'pen.dev runs its MCP server from inside its app, and the command to start it is not published for every ' +
       'platform yet. Until it is, add it with “Any MCP server (command)”, using the command in pen.dev’s Settings → MCP.',
     examples: ['Describe the frames in my open design', 'Build this screen as a React component', 'Change the button colour to our brand blue'],
+  },
+  /*
+   * THE THIRD BATCH, 2026-10-07: leads, scraping, search, CRM, banking,
+   * payments, trading and onchain data. Every hosted one was registered and
+   * followed to its vendor's login page by the probe (docs/connector-probe.md,
+   * "the third batch"); every package was started here and its tools listed.
+   * Tool names below are the ones a server listed, or the vendor's own
+   * directory listing, unless a comment says otherwise.
+   */
+  {
+    kind: 'apollo',
+    label: 'Apollo.io',
+    blurb:
+      'Search Apollo’s people and companies, enrich contacts and save them to Apollo, through Apollo’s own server. ' +
+      'Lobstack asks for search, enrichment and contact access only: no sending email, no buying domains or ' +
+      'mailboxes. Enrichment uses your Apollo credits.',
+    transport: 'http',
+    url: 'https://mcp.apollo.io/mcp',
+    fields: [],
+    sampleTools: ['apollo_search_people', 'apollo_search_organizations', 'apollo_enrich_person', 'apollo_enrich_organization', 'apollo_create_contacts'],
+    category: 'leads',
+    auth: 'signin',
+    status: 'available',
+    /*
+     * Apollo's server lists 73 scopes, among them sending email now
+     * (`emailer_messages_send_now`), buying mailboxes and domains
+     * (`email_account_purchase_create`, `domain_purchase_create`) and phone
+     * calls. These are the search, enrichment and contact ones. The probe
+     * watched Apollo pass exactly this list to its consent page, and a sign-in
+     * granted anything more is refused (mcpAuth.ts, `scopeProblem`) -- which is
+     * why this is not `money`: the scopes that spend are never held.
+     */
+    scopes: [
+      'read_user_profile',
+      'mixed_people_api_search',
+      'mixed_companies_search',
+      'organizations_search',
+      'people_match',
+      'people_bulk_match',
+      'organizations_enrich',
+      'organizations_bulk_enrich',
+      'organizations_job_posting',
+      'contacts_search',
+      'contact_read',
+      'contact_write',
+      'contact_update',
+      'api_usage_stats_read',
+      'credit_usage_stats_read',
+    ],
+    examples: ['Find heads of marketing at Series B fintechs in New York', 'Enrich these emails with job titles and companies', 'Save these five people as contacts in Apollo'],
+  },
+  {
+    kind: 'clay',
+    label: 'Clay',
+    blurb:
+      'Find companies and people and enrich them with Clay’s data providers, through Clay’s own server (clay.com). ' +
+      'Every lookup spends your Clay workspace’s credits, at the same rate as inside Clay.',
+    transport: 'http',
+    url: 'https://api.clay.com/v3/mcp',
+    fields: [],
+    sampleTools: ['find-and-enrich-company', 'find-and-enrich-contacts-at-company', 'find-and-enrich-list-of-contacts', 'add-contact-data-points', 'get-credits-available'],
+    category: 'leads',
+    auth: 'signin',
+    status: 'available',
+    examples: ['Find the CEO and CFO of these ten companies, with work emails', 'Enrich Acme with headcount, funding and tech stack', 'How many Clay credits do I have left?'],
+  },
+  {
+    kind: 'scrapio',
+    label: 'Scrap.io',
+    blurb:
+      'Search and export businesses from Google Maps in any country, through Scrap.io’s own server. Counting is ' +
+      'free; exports spend your Scrap.io credits.',
+    transport: 'http',
+    url: 'https://scrap.io/mcp',
+    fields: [],
+    // Scrap.io publishes no tool list, and its server lists none without a sign-in.
+    sampleTools: [],
+    category: 'leads',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote:
+      'Scrap.io’s server accepts Lobstack’s sign-in, but its tools are not published and have not been seen with ' +
+      'a real account yet. Listed until a sign-in shows what it offers.',
+    examples: ['How many estate agents in Lyon have an email address?', 'Export Bordeaux restaurants rated above 4 with an email', 'Find businesses within 10 km of Nantes with a mobile number'],
+  },
+  {
+    kind: 'hunter',
+    label: 'Hunter',
+    blurb:
+      'Find and verify professional email addresses, and enrich people and companies, through Hunter’s own server. ' +
+      'Searches and verifications use your Hunter plan’s credits.',
+    transport: 'http',
+    url: 'https://mcp.hunter.io/mcp',
+    fields: [
+      {
+        key: 'token',
+        label: 'API key',
+        placeholder: 'Your Hunter API key',
+        secret: true,
+        required: true,
+        help: 'From your Hunter account’s API page. Stored in your credential store, never in the workspace database.',
+        link: { url: 'https://hunter.io/api-keys', label: 'Hunter API keys' },
+      },
+    ],
+    /*
+     * Hunter does not publish the hosted server's tool list, and it lists none
+     * without a key. These are the tools of Hunter's own earlier local server
+     * (github.com/hunter-io/hunter-mcp, now deprecated in favour of this one),
+     * the closest names verified. Hunter's server also advertises standard
+     * sign-in and registered Lobstack in the probe; its docs offer the key only.
+     */
+    sampleTools: ['domain_search', 'email_finder', 'email_verifier', 'enrich_company'],
+    category: 'leads',
+    auth: 'token',
+    status: 'available',
+    examples: ['Find the email address of Jane Doe at acme.com', 'Is sam@example.com a real, deliverable address?', 'Which people does Hunter know at stripe.com?'],
+  },
+  {
+    kind: 'lusha',
+    label: 'Lusha',
+    blurb:
+      'Search and enrich B2B contacts and companies in Lusha, through Lusha’s own server. Revealing a contact uses ' +
+      'your Lusha credits.',
+    transport: 'http',
+    // The root, not /mcp: /mcp is a 404 there.
+    url: 'https://mcp.lusha.com',
+    fields: [],
+    sampleTools: ['contacts_search', 'companies_search', 'prospecting_contact_search', 'prospecting_contact_enrich', 'prospecting_company_enrich'],
+    category: 'leads',
+    auth: 'signin',
+    status: 'available',
+    examples: ['Find VPs of sales at SaaS companies in Chicago', 'Get the work email and phone for this person', 'Enrich these three companies with size and industry'],
+  },
+  {
+    kind: 'zoominfo',
+    label: 'ZoomInfo',
+    blurb:
+      'Search and enrich contacts and companies with ZoomInfo’s data and intent signals, through ZoomInfo’s own ' +
+      'server. Needs a ZoomInfo licence; usage counts against your plan.',
+    transport: 'http',
+    url: 'https://mcp.zoominfo.com/mcp',
+    fields: [],
+    sampleTools: ['search_contacts', 'enrich_contact', 'search_companies', 'enrich_company', 'account_research'],
+    category: 'leads',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote: 'ZoomInfo lets only approved vendors register, and refuses Lobstack today. Waiting on ZoomInfo’s approval.',
+    examples: ['Find IT directors at hospitals in Illinois', 'Which accounts are showing intent for CRM software?', 'Enrich this contact with phone and title'],
+  },
+  {
+    kind: 'apify',
+    label: 'Apify',
+    blurb:
+      'Run any of Apify’s thousands of ready-made scrapers and read their results, through Apify’s own server. ' +
+      'Sign in, or paste an API token. Runs are billed to your Apify account.',
+    transport: 'http',
+    url: 'https://mcp.apify.com',
+    fields: [
+      {
+        key: 'token',
+        label: 'API token (instead of signing in)',
+        placeholder: 'apify_api_...',
+        secret: true,
+        required: false,
+        help: 'Only if you would rather not sign in. When set it is used instead of the sign-in, and runs are billed to it.',
+        link: { url: 'https://console.apify.com/account/integrations', label: 'Apify API tokens' },
+      },
+    ],
+    sampleTools: ['search-actors', 'fetch-actor-details', 'call-actor', 'get-actor-run', 'get-dataset-items'],
+    category: 'scraping',
+    auth: 'signin',
+    status: 'available',
+    examples: ['Scrape the reviews for this Google Maps place', 'Find an Apify scraper for Instagram profiles', 'Get the results of my last Apify run'],
+  },
+  {
+    kind: 'firecrawl',
+    label: 'Firecrawl',
+    blurb: 'Scrape pages into clean text and search the web, through Firecrawl’s own server. Usage is billed to your Firecrawl account.',
+    transport: 'http',
+    // The sign-in address. Its keyless sibling, /v2/mcp, is rate-limited and has no account behind it.
+    url: 'https://mcp.firecrawl.dev/v2/mcp-oauth',
+    fields: [],
+    // Listed by the keyless endpoint, the same server; a signed-in session may offer more.
+    sampleTools: ['firecrawl_scrape', 'firecrawl_search', 'firecrawl_parse'],
+    category: 'scraping',
+    auth: 'signin',
+    status: 'available',
+    examples: ['Scrape this pricing page into a table', 'Search the web for reviews of our product', 'Turn this PDF link into clean text'],
+  },
+  {
+    kind: 'exa',
+    label: 'Exa',
+    blurb: 'Web search and page fetching from Exa’s search engine, through Exa’s own server. Usage is billed to your Exa account.',
+    transport: 'http',
+    // `?login` is Exa's signed-in address; without it the server answers keyless, with a low rate limit.
+    url: 'https://mcp.exa.ai/mcp?login',
+    fields: [],
+    sampleTools: ['web_search_exa', 'web_fetch_exa'],
+    category: 'search',
+    auth: 'signin',
+    status: 'available',
+    examples: ['Find recent papers on retrieval for coding agents', 'Find companies building AI for dental clinics', 'Fetch this article and summarise it'],
+  },
+  {
+    kind: 'tavily',
+    label: 'Tavily',
+    blurb:
+      'Web search, page extraction and site crawling built for agents, through Tavily’s own server. Usage is billed ' +
+      'to your Tavily API credits.',
+    transport: 'http',
+    url: 'https://mcp.tavily.com/mcp/',
+    fields: [],
+    sampleTools: ['tavily_search', 'tavily_extract', 'tavily_crawl', 'tavily_map'],
+    category: 'search',
+    auth: 'signin',
+    status: 'available',
+    examples: ['Search for this week’s news on our competitors', 'Extract the text of these three pages', 'Map every page under docs.example.com'],
+  },
+  {
+    kind: 'attio',
+    label: 'Attio',
+    blurb: 'Records, notes, tasks and lists in your Attio CRM, through Attio’s own server.',
+    transport: 'http',
+    url: 'https://mcp.attio.com/mcp',
+    fields: [],
+    sampleTools: ['get-records-by-ids', 'list-attribute-definitions', 'create-record', 'create-note', 'create-task'],
+    category: 'crm',
+    auth: 'signin',
+    status: 'available',
+    examples: ['What’s the latest note on the Acme deal?', 'Add a follow-up task for Dana next Tuesday', 'Log a note on this company from my call'],
+  },
+  {
+    kind: 'hubspot',
+    label: 'HubSpot',
+    blurb: 'Contacts, companies, deals and tickets in your HubSpot CRM, through HubSpot’s own server.',
+    transport: 'http',
+    url: 'https://mcp.hubspot.com',
+    fields: [],
+    sampleTools: ['get_crm_objects', 'get_properties', 'get_organization_details', 'get_campaign_attribution_reports'],
+    category: 'crm',
+    auth: 'signin',
+    status: 'requested',
+    pendingNote:
+      'HubSpot’s server has no open registration: it signs in only through a HubSpot app with a client secret. ' +
+      'Waiting on Lobstack’s HubSpot app.',
+    examples: ['Which deals are closing this month?', 'Find the contact record for dana@acme.com', 'Summarise the open tickets for Acme'],
+  },
+  {
+    kind: 'robinhood',
+    label: 'Robinhood',
+    blurb: 'Your Robinhood portfolio, quotes and orders for stocks, options and crypto, through Robinhood’s own server.',
+    transport: 'http',
+    url: 'https://agent.robinhood.com/mcp/trading',
+    fields: [],
+    sampleTools: ['get_portfolio', 'get_equity_positions', 'get_equity_quotes', 'get_crypto_quotes', 'get_equity_orders'],
+    category: 'trading',
+    auth: 'signin',
+    status: 'requested',
+    /*
+     * Registration and the authorize page work (the probe). What is missing is
+     * a read-only grant: the server lists one scope, `internal`, and the same
+     * sign-in that reads a portfolio can call `place_equity_order`.
+     */
+    pendingNote:
+      'Robinhood’s server has one all-or-nothing permission and no read-only one, so any sign-in would let a bot ' +
+      'place trades. It also works only for US customers, through a separate Robinhood Agentic account opened ' +
+      'first. Listed until Robinhood offers read-only access.',
+    money: true,
+    examples: ['What is my portfolio worth today?', 'What is the bid and ask on BTC right now?', 'Which of my orders filled this week?'],
+  },
+  {
+    kind: 'mercury',
+    label: 'Mercury',
+    blurb:
+      'Your Mercury bank accounts, transactions, recipients and statements, through Mercury’s own server. ' +
+      'Read-only: Lobstack asks Mercury for read access only, so a bot cannot send money or change anything.',
+    transport: 'http',
+    url: 'https://mcp.mercury.com/mcp',
+    fields: [],
+    sampleTools: ['load_account', 'load_transaction', 'load_recipient', 'load_account_statement', 'load_accounts_card'],
+    category: 'banking',
+    auth: 'signin',
+    status: 'available',
+    /*
+     * Mercury's server also lists `transfers:request`, `transactions:request`,
+     * `transactions:update` and the category scopes. Never those: read, plus
+     * offline_access so the sign-in renews. `money` is the second lock, as
+     * with Coinbase.
+     */
+    scopes: ['read', 'offline_access'],
+    money: true,
+    examples: ['What is our balance across all accounts?', 'List card spend over $1,000 this month', 'Who did we pay most last quarter?'],
+  },
+  {
+    kind: 'ramp',
+    label: 'Ramp',
+    blurb:
+      'Spend, cards, bills, reimbursements and vendors in Ramp, through Ramp’s own server. Lobstack asks Ramp for ' +
+      'read access only, so a bot cannot move funds, issue cards or approve anything.',
+    transport: 'http',
+    url: 'https://mcp.ramp.com/mcp',
+    fields: [],
+    sampleTools: ['execute_query', 'load_spend_export', 'load_cards', 'load_limits', 'load_purchase_orders'],
+    category: 'banking',
+    auth: 'signin',
+    status: 'available',
+    /*
+     * Every `:read` scope Ramp lists, and nothing else: not `funds:write`,
+     * `bank_accounts:write`, `cards:write`, `x402:write` or any other write,
+     * and not `cards:read_agentic`, which reads agent card details. Ramp lists
+     * no offline_access. `money` is the second lock.
+     */
+    scopes: [
+      'bills:read',
+      'cards:read',
+      'departments:read',
+      'entities:read',
+      'limits:read',
+      'locations:read',
+      'memos:read',
+      'purchase_orders:read',
+      'reimbursements:read',
+      'spend_programs:read',
+      'transactions:read',
+      'users:read',
+      'vendors:read',
+      'treasury:read',
+      'accounting:read',
+      'ai_spend:read',
+      'tasks:read',
+      'business:read',
+      'trips:read',
+      'statements:read',
+      'workflows:read',
+      'unified_requests:read',
+      'sourcing:read',
+      'merchants:read',
+      'spend_requests:read',
+      'reporting:read',
+      'agent_wallet_policy:read',
+      'audit_logs:read',
+      'bank_accounts:read',
+      'agent_account_numbers:read',
+    ],
+    money: true,
+    examples: ['How much did we spend on software last month?', 'Which bills are due this week?', 'Who has the highest card limit?'],
+  },
+  {
+    kind: 'square',
+    label: 'Square',
+    blurb:
+      'Payments, orders, customers, catalog and invoices in your Square account, through Square’s own server. ' +
+      'Anything that is not a read, refunds and charges included, asks you every time, and never runs on a schedule.',
+    transport: 'http',
+    url: 'https://mcp.squareup.com/mcp',
+    fields: [],
+    sampleTools: ['get_service_info', 'get_type_info', 'make_api_request'],
+    category: 'payments',
+    auth: 'signin',
+    status: 'available',
+    money: true,
+    examples: ['What were yesterday’s sales by location?', 'Find the customer who ordered this morning', 'Which catalog items are out of stock?'],
+  },
+  {
+    kind: 'adyen',
+    label: 'Adyen',
+    blurb:
+      'Payments, payment links, terminals and webhooks in your Adyen account, through Adyen’s own server on this ' +
+      'computer. Read-only unless you allow changes; with changes on, refunds and payment links ask you every time.',
+    transport: 'stdio',
+    package: '@adyen/mcp',
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'API key',
+        placeholder: 'AQE...',
+        secret: true,
+        required: true,
+        help:
+          'The key of a web service user made for this, with only the roles the tools need. Stored in your credential ' +
+          'store, never in the workspace database.',
+        link: { url: 'https://ca-test.adyen.com', label: 'Adyen Customer Area (test)' },
+      },
+      {
+        key: 'live',
+        label: 'Live account',
+        input: 'toggle',
+        secret: false,
+        required: false,
+        help: 'Off, it reaches your test account. On, your live one, which also needs the live URL prefix below.',
+      },
+      {
+        key: 'livePrefix',
+        label: 'Live URL prefix',
+        placeholder: '1797a841fbb37ca7-AdyenDemo',
+        secret: false,
+        required: false,
+        help: 'Only for a live account: the prefix of your live endpoints, from the Customer Area.',
+        link: { url: 'https://docs.adyen.com/development-resources/live-endpoints/', label: 'Adyen live endpoints' },
+      },
+      {
+        key: 'writes',
+        label: 'Allow changes',
+        input: 'toggle',
+        secret: false,
+        required: false,
+        help:
+          'Off, the server offers its read-only tools only. On, it can also create payment links, refund and cancel ' +
+          'payments, and change terminals.',
+      },
+    ],
+    sampleTools: ['list_merchant_accounts', 'get_payment_link', 'get_payment_session', 'list_terminals', 'list_all_merchant_webhooks'],
+    category: 'payments',
+    auth: 'token',
+    status: 'available',
+    money: true,
+    examples: ['Which merchant accounts does our company have?', 'Has the payment link I sent Acme been paid?', 'List the terminals in the Amsterdam store'],
+  },
+  /*
+   * THE x402 BAZAAR is open: no sign-in, no key, nothing to fill in. It finds
+   * APIs that charge per call over x402; calling one needs a signed payment
+   * (`_meta.x402/payment`) that no bot here can make, so its proxy tool is
+   * left out of the spec rather than offered to fail (manager.ts).
+   */
+  {
+    kind: 'x402-bazaar',
+    label: 'x402 Bazaar',
+    blurb:
+      'Find pay-per-call APIs that accept x402 payments, in Coinbase’s x402 Bazaar. Open, with nothing to sign in ' +
+      'to. A bot can search and check endpoints but cannot pay for or call one: that takes a payment it cannot make.',
+    transport: 'http',
+    url: 'https://api.cdp.coinbase.com/platform/v2/x402/discovery/mcp',
+    fields: [],
+    sampleTools: ['search_resources', 'validate_endpoint'],
+    category: 'crypto',
+    auth: 'none',
+    status: 'available',
+    examples: ['Find x402 APIs for weather data under a cent a call', 'Is my endpoint set up correctly for the Bazaar?', 'Which paid APIs offer token prices on Base?'],
+  },
+  /*
+   * ONCHAIN DATA AND COINBASE'S DEVELOPER PLATFORM, ON THIS COMPUTER. Each is
+   * the vendor's own npm package, started here and its tools listed with a
+   * made-up key. None of them annotates a tool read-only, so every call asks
+   * a person under the default policy anyway.
+   */
+  {
+    kind: 'coinbase-cdp',
+    label: 'Coinbase Developer Platform',
+    blurb:
+      'Your Coinbase Developer Platform project through Coinbase’s own CDP command line: server wallet balances, ' +
+      'onchain data queries, transfers and payments. It gets no wallet secret, so it cannot sign transactions; ' +
+      'anything that is not a read asks you every time.',
+    transport: 'stdio',
+    package: '@coinbase/cdp-cli',
+    fields: [
+      {
+        key: 'keyId',
+        label: 'API key ID',
+        placeholder: 'organizations/.../apiKeys/...',
+        secret: true,
+        required: true,
+        help: 'From the CDP Portal’s API keys page. Stored in your credential store, never in the workspace database.',
+        link: { url: 'https://portal.cdp.coinbase.com/projects/api-keys', label: 'CDP API keys' },
+      },
+      {
+        key: 'keySecret',
+        label: 'API key secret',
+        placeholder: '-----BEGIN EC PRIVATE KEY----- or base64',
+        secret: true,
+        required: true,
+        help: 'Shown once, when the key is made. Not the wallet secret: Lobstack never asks for that.',
+      },
+    ],
+    sampleTools: ['cdp_accounts_list', 'cdp_accounts_balances', 'cdp_evm_token_balances_get', 'cdp_data_query_run', 'cdp_transfers_list'],
+    category: 'crypto',
+    auth: 'token',
+    status: 'available',
+    /*
+     * With only the API key it cannot sign (no CDP_WALLET_SECRET), but the
+     * API key alone can still create transfers, payment-session captures and
+     * refunds. So: `money`.
+     */
+    money: true,
+    examples: ['What do my CDP server wallets hold on Base?', 'Query today’s USDC transfers to this address', 'List this month’s transfers and their status'],
+  },
+  {
+    kind: 'alchemy',
+    label: 'Alchemy',
+    blurb:
+      'Token prices, balances, NFTs and transaction history on Ethereum, Base, Solana and 100+ chains, from ' +
+      'Alchemy’s APIs. Read-only here: it has no wallet, so it cannot send or swap. Calls use your Alchemy plan.',
+    transport: 'stdio',
+    package: '@alchemy/mcp-server',
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'API key',
+        placeholder: 'Your Alchemy API key',
+        secret: true,
+        required: true,
+        help: 'From an app in your Alchemy dashboard. Stored in your credential store, never in the workspace database.',
+        link: { url: 'https://dashboard.alchemy.com', label: 'Alchemy dashboard' },
+      },
+    ],
+    sampleTools: ['fetchTokenPriceBySymbol', 'fetchTokensOwnedByMultichainAddresses', 'fetchAddressTransactionHistory', 'getNFTsForOwner', 'simulateAssetChanges'],
+    category: 'crypto',
+    auth: 'token',
+    status: 'available',
+    examples: ['What is ETH trading at, and how did it move this week?', 'What tokens does this address hold on Base?', 'Show the last ten transfers from this wallet'],
+  },
+  {
+    kind: 'moralis',
+    label: 'Moralis',
+    blurb:
+      'Wallet net worth, token balances, prices, swaps and DeFi positions across EVM chains and Solana, from ' +
+      'Moralis’s APIs. Read-only. Calls use your Moralis plan.',
+    transport: 'stdio',
+    package: '@moralisweb3/api-mcp-server',
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'API key',
+        placeholder: 'Your Moralis API key',
+        secret: true,
+        required: true,
+        help: 'Stored in your credential store, never in the workspace database.',
+        link: { url: 'https://admin.moralis.com/api-keys', label: 'Moralis API keys' },
+      },
+    ],
+    sampleTools: ['evm_getwalletnetworth', 'evm_getwallettokenbalancesprice', 'evm_getwallethistory', 'evm_getdefipositionssummary', 'solana_getportfolio'],
+    category: 'crypto',
+    auth: 'token',
+    status: 'available',
+    examples: ['What is this wallet worth across all chains?', 'Which DeFi positions does this address hold?', 'Is PEPE trending up or down this week?'],
+  },
+  {
+    kind: 'helius',
+    label: 'Helius',
+    blurb:
+      'Solana wallets, tokens, NFTs, transactions and webhooks, from Helius’s APIs. Lobstack runs it with no wallet, ' +
+      'so it cannot sign, send, stake or buy a plan. Calls use your Helius plan’s credits.',
+    transport: 'stdio',
+    package: 'helius-mcp',
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'API key',
+        placeholder: 'Your Helius API key',
+        secret: true,
+        required: true,
+        help: 'Stored in your credential store, never in the workspace database.',
+        link: { url: 'https://dashboard.helius.dev', label: 'Helius dashboard' },
+      },
+      {
+        key: 'devnet',
+        label: 'Devnet',
+        input: 'toggle',
+        secret: false,
+        required: false,
+        help: 'Off, it reads Solana mainnet. On, devnet.',
+      },
+    ],
+    sampleTools: ['heliusWallet', 'heliusAsset', 'heliusTransaction', 'heliusChain', 'heliusKnowledge'],
+    category: 'crypto',
+    auth: 'token',
+    status: 'available',
+    /*
+     * Its `heliusWrite` tool transfers and stakes, and `signup` can pay for a
+     * plan from a keypair it generates. Run with HELIUS_MCP_SHARED_CREDENTIAL
+     * (manager.ts) it holds no keypair and refuses all of that; `money` is the
+     * second lock.
+     */
+    money: true,
+    examples: ['What tokens and NFTs does this Solana wallet hold?', 'Explain what happened in this transaction', 'Show this wallet’s last ten transfers'],
   },
   {
     /*

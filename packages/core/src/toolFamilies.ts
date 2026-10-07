@@ -277,7 +277,9 @@ export function toolsSection(tools?: readonly string[]): string {
   return (
     `## Your tools\n\n` +
     `Your own tools, by what they are for. When a request matches one, use it and do the work; do not describe ` +
-    `the steps for the person to do.\n\n${lines.join('\n')}\n\n${PERSON_ONLY}`
+    `the steps for the person to do. This list is what you have now: if earlier in this conversation a tool was ` +
+    `missing or you said you lacked access, that was an earlier run -- call the tool and see.\n\n` +
+    `${lines.join('\n')}\n\n${PERSON_ONLY}`
   );
 }
 

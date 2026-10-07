@@ -115,6 +115,11 @@ const SIMPLE_ICONS = {
   instagram: 'siInstagram',
   whatsapp: 'siWhatsapp',
   shopify: 'siShopify',
+  robinhood: 'siRobinhood',
+  hubspot: 'siHubspot',
+  square: 'siSquare',
+  adyen: 'siAdyen',
+  alchemy: 'siAlchemy',
 };
 
 /*
@@ -126,7 +131,8 @@ const SIMPLE_ICONS = {
  * neither source (or only as a wordmark), and come from the third source
  * below. HeyGen, Higgsfield and pen.dev are in no licensed set we have found,
  * and keep the generic glyphs ConnectorIcon.tsx draws for what they do, never
- * an imitation of their marks.
+ * an imitation of their marks; so do the third batch's kinds the README in
+ * scripts/brand-svgs lists (Attio's mark is published as "Trademark" only).
  */
 const ALIASES = {
   'linear-hosted': 'linear',
@@ -136,6 +142,8 @@ const ALIASES = {
   'stripe-hosted': 'stripe',
   'airtable-hosted': 'airtable',
   'figma-desktop': 'figma',
+  // Coinbase Developer Platform is Coinbase's: the same mark, a different server.
+  'coinbase-cdp': 'coinbase',
 };
 
 const BUNDLE = require.resolve('developer-icons/dist/main.js');
@@ -205,9 +213,10 @@ function readIcon(name) {
  *
  * scripts/brand-svgs/<kind>.svg, each copied unchanged from an openly licensed
  * set (the README there names the set, version and licence of every file).
- * Only solid-filled <path>, <circle> and <ellipse> are read; circles and
- * ellipses become arcs so the output stays one shape. Anything else in a file
- * throws, so a mark cannot arrive with a part missing.
+ * Only solid-filled <path>, <circle>, <ellipse> and <rect> are read; circles,
+ * ellipses and rounded rects become arcs so the output stays one shape. A
+ * <title> is a name, not a part of the drawing, and is skipped. Anything else
+ * in a file throws, so a mark cannot arrive with a part missing.
  */
 const VENDORED_DIR = join(ROOT, 'scripts/brand-svgs');
 
@@ -218,7 +227,7 @@ function readVendored(file) {
   const attr = (el, key) => new RegExp(`\\s${key}="([^"]*)"`).exec(el)?.[1] ?? null;
   const paths = [];
   for (const [el, tag] of svg.matchAll(/<([a-z]+)\b[^>]*>/g)) {
-    if (tag === 'svg') continue;
+    if (tag === 'svg' || tag === 'title') continue;
     let d;
     if (tag === 'path') d = attr(el, 'd');
     else if (tag === 'circle' || tag === 'ellipse') {
@@ -226,6 +235,14 @@ function readVendored(file) {
       const rx = Number(attr(el, tag === 'circle' ? 'r' : 'rx'));
       const ry = Number(attr(el, tag === 'circle' ? 'r' : 'ry'));
       d = `M${cx - rx} ${cy}a${rx} ${ry} 0 1 0 ${2 * rx} 0a${rx} ${ry} 0 1 0 ${-2 * rx} 0z`;
+    } else if (tag === 'rect') {
+      // Apollo.io's mark is its glyph on a rounded yellow square: the square is part of the mark.
+      const [x, y] = [Number(attr(el, 'x') ?? 0), Number(attr(el, 'y') ?? 0)];
+      const [w, h] = [Number(attr(el, 'width')), Number(attr(el, 'height'))];
+      const r = Math.min(Number(attr(el, 'rx') ?? attr(el, 'ry') ?? 0), w / 2, h / 2);
+      d = r
+        ? `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${-(w - 2 * r)}a${r} ${r} 0 0 1 ${-r} ${-r}v${-(h - 2 * r)}a${r} ${r} 0 0 1 ${r} ${-r}z`
+        : `M${x} ${y}h${w}v${h}h${-w}z`;
     } else throw new Error(`${file}: <${tag}> is not read by this extractor`);
     const fill = attr(el, 'fill');
     if (!d || !fill || fill.startsWith('url(')) throw new Error(`${file}: <${tag}> without a solid fill`);

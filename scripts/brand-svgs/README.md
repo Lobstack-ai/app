@@ -17,14 +17,22 @@ are used nominatively, to say which service a connector reaches.
 | `coinbase-wallet.svg` | `@web3icons/core` 4.0.56, `svgs/wallets/branded/coinbase` | MIT |
 | `coinbase.svg` | `@web3icons/core` 4.0.56, `svgs/exchanges/branded/coinbase` | MIT |
 | `ebay.svg` | `@thesvg/icons` 3.3.9, `ebay` | CC0-1.0 |
+| `apollo.svg` | `@thesvg/icons` 3.3.12, `apollodotio` | MIT |
+| `exa.svg` | `@thesvg/icons` 3.3.12, `exa` | MIT |
+| `firecrawl.svg` | `@thesvg/icons` 3.3.12, `firecrawl` (its `light` variant: the orange flame; the default is white) | MIT |
+| `tavily.svg` | `@thesvg/icons` 3.3.12, `tavily` | MIT |
 
 The files are vendored rather than installed because the three sets together
-are over 150 MB for six logos. To refresh one, copy the new file over the old
+are over 150 MB for ten logos. To refresh one, copy the new file over the old
 and re-run `node scripts/gen-brand-icons.mjs`.
 
-The extractor reads `<path>`, `<circle>` and `<ellipse>` elements with a solid
-`fill`. A file that needs anything else (gradients, `<use>`, transforms) fails
+The extractor reads `<path>`, `<circle>`, `<ellipse>` and `<rect>` elements with
+a solid `fill`, and skips `<title>`. A file that needs anything else (gradients, `<use>`, transforms) fails
 the generator rather than arriving half-drawn.
 
 HeyGen, Higgsfield and pen.dev are in none of these sets and keep the drawn
 glyphs in `ConnectorIcon.tsx` until a licensed source for their marks is found.
+So do Clay, Hunter, Lusha, ZoomInfo, Scrap.io, Apify, Mercury, Ramp, Moralis,
+Helius and the x402 Bazaar. Attio is in `@thesvg/icons`, but that set lists its
+licence as "Trademark" rather than an open licence, so it is not vendored here
+and keeps a glyph too.

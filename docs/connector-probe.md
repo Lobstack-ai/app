@@ -1,7 +1,8 @@
 # Hosted MCP servers: can Lobstack sign in by itself?
 
 Probed **2026-09-28** (23:07 UTC), and again for a second batch of services on **2026-09-29**
-(19:11 UTC, [below](#2026-09-29-the-second-batch)), with `scripts/probe-mcp-servers.mjs --register`,
+(19:11 UTC, [below](#2026-09-29-the-second-batch)), and a third on **2026-10-07**
+([below](#2026-10-07-the-third-batch)), with `scripts/probe-mcp-servers.mjs --register`,
 from a network that reaches the public internet through an HTTPS proxy. Re-run it with:
 
 ```sh
@@ -168,3 +169,76 @@ Registration succeeded and the authorize URL led to Calendly's login page, so Ca
 the code exchange) was not done from here and still needs one run by a person, after the site's
 hand-back page is deployed. Until that page is live on www.lobstack.ai, a Calendly sign-in reaches
 Calendly's consent and then a 404.
+
+## 2026-10-07: the third batch
+
+Probed at 01:21 UTC (Mercury, Ramp, Attio and Tavily again at 01:22, see below) with
+`NODE_USE_ENV_PROXY=1 node scripts/probe-mcp-servers.mjs --register --only=apollo,clay,scrap,hunter,lusha,zoominfo,apify,firecrawl,exa,tavily,attio,hubspot,robinhood,square,mercury,ramp,x402`.
+Apollo, Mercury and Ramp were probed with the narrowed scopes the app asks for (catalog.ts `scopes`).
+
+| Service | URL | Unauthenticated POST | Authorization server | DCR advertised | PKCE S256 | CIMD advertised | Registers (--register) | Authorization page | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| Apollo | https://mcp.apollo.io/mcp | 401 + WWW-Authenticate | https://mcp.apollo.io | yes | yes | no | yes | 200 at app.apollo.io/ [page mentions: Error] | DCR + PKCE |
+| Clay | https://api.clay.com/v3/mcp | 401 + WWW-Authenticate | https://api.clay.com | yes | yes | no | yes | 200 at app.clay.com/oauth/authorize "Go to market with unique data — and the ability to" | DCR + PKCE |
+| Scrap.io | https://scrap.io/mcp | 401 + WWW-Authenticate | https://scrap.io | yes | yes | no | yes | 200 at scrap.io/app/login "Scrap.io / Login" [page mentions: error] | DCR + PKCE |
+| Hunter | https://mcp.hunter.io/mcp | 401 | https://hunter.io | yes | yes | no | yes | 200 at hunter.io/users/sign_in "Sign in • Hunter" | DCR + PKCE |
+| Lusha | https://mcp.lusha.com | 401 + WWW-Authenticate | https://auth.lusha.com | yes | yes | no | yes | 200 at auth.lusha.com/login "Lusha / Sign in" | DCR + PKCE |
+| ZoomInfo | https://mcp.zoominfo.com/mcp | 401 + WWW-Authenticate | https://mcp.zoominfo.com | yes | yes | no | refused: Vendor with name Lobstack was not found in approved vendors | — | registration refused |
+| Apify | https://mcp.apify.com | 401 + WWW-Authenticate | https://console-backend.apify.com | yes | yes | yes | yes | 200 at console.apify.com/authorize/oauth "Apify Console" [page mentions: error] | DCR + PKCE |
+| Firecrawl | https://mcp.firecrawl.dev/v2/mcp-oauth | 401 + WWW-Authenticate | https://www.firecrawl.dev | yes | yes | yes | yes | 200 at www.firecrawl.dev/oauth/consent "Firecrawl / Web Data API for AI Agents" | DCR + PKCE |
+| Exa | https://mcp.exa.ai/mcp?login | 401 + WWW-Authenticate | https://auth.exa.ai | yes | yes | yes | yes | 200 at auth.exa.ai/ "Exa Login" [page mentions: error] | DCR + PKCE |
+| Tavily | https://mcp.tavily.com/mcp/ | 401 + WWW-Authenticate | https://mcp.tavily.com/ | yes | yes | yes | yes | 400 at auth.tavily.com/u/login/identifier (200 "Log in / Tavily Remote MCP Auth" with cookies kept, below) | DCR + PKCE |
+| Attio | https://mcp.attio.com/mcp | 401 + WWW-Authenticate | https://app.attio.com | yes | yes | no | yes | 200 at app.attio.com/auth/sign-in "Attio" | DCR + PKCE |
+| HubSpot | https://mcp.hubspot.com | 401 + WWW-Authenticate | https://mcp.hubspot.com | no | yes | no | — | — | OAuth, no DCR |
+| Robinhood | https://agent.robinhood.com/mcp/trading | 401 + WWW-Authenticate | https://agent.robinhood.com/mcp/trading | yes | yes | no | yes | 200 at robinhood.com/oauth | DCR + PKCE |
+| Square | https://mcp.squareup.com/mcp | 401 + WWW-Authenticate | https://mcp.squareup.com | yes | yes | no | yes | 200 at mcp.squareup.com/authorize "OAuth Approval / Square MCP" | DCR + PKCE |
+| Mercury | https://mcp.mercury.com/mcp | 401 + WWW-Authenticate | https://mcp.mercury.com/ | yes | yes | no | yes | 200 at app.mercury.com/oauth2/login "Mercury / Banking for Startups" | DCR + PKCE |
+| Ramp | https://mcp.ramp.com/mcp | 401 + WWW-Authenticate | https://mcp.ramp.com | yes | yes | no | yes | error: fetch failed (by hand: 307 → 200 at app.ramp.com/v1/authorize "Ramp", below) | DCR + PKCE |
+| x402 Bazaar | https://api.cdp.coinbase.com/platform/v2/x402/discovery/mcp | 200 | — | no | no | no | — | — | HTTP 200 — no protected-resource metadata (Resource server does not implement OAuth 2.0 Protected Resource Metadata.) |
+
+**The probe's state was too short for Mercury.** Its first run sent `state=probe`, and Mercury redirected
+straight back with `invalid_state` ("must be at least 8 characters"), and Attio's first run ended in a 400
+at its authorize endpoint. The app's state is 32 random bytes (mcpAuth.ts `signInState`), so the
+probe now sends a 43-character one, and both reached their login pages on the re-run above.
+
+**Ramp and Tavily, followed by hand.** The probe's own fetch failed on Ramp's second hop; with curl, the
+authorize URL answers 307 to `app.ramp.com/v1/authorize` with the narrowed read scopes intact, and that
+answers 200 (Ramp's sign-in). Tavily's login is Auth0's, which sets a cookie on the first hop and answers
+400 to a client that drops it; with cookies kept it is a 200, "Log in | Tavily Remote MCP Auth".
+
+**Apollo honours the narrowed request.** Its authorize endpoint passes the requested `scope` through to
+its consent page unchanged (`scope=contacts_search+contact_read` for a two-scope request), so a sign-in
+asks only for search, enrichment and contacts, never `emailer_messages_send_now`,
+`email_account_purchase_create` or `domain_purchase_create`. What a real consent grants still needs one
+sign-in by a person; a grant beyond the request is refused (`scopeProblem`).
+
+**Hunter** answers 401 without a `WWW-Authenticate` header, but publishes protected-resource metadata at
+its origin and registered a client. Its docs offer only an API key (`Authorization: Bearer` or
+`X-API-KEY`), so the connector takes the key; sign-in is there if Hunter documents it.
+
+**Robinhood** registers and reaches its authorize page, but lists one scope, `internal`: the same grant
+reads a portfolio and places orders. **HubSpot** lists no `registration_endpoint` and accepts
+`client_secret_post` only. **ZoomInfo** refuses registration by name.
+
+### Servers that are not signed in to
+
+Started here with a made-up key and asked for `tools/list` (no tool called): `@alchemy/mcp-server`
+0.3.0 (97 tools), `@moralisweb3/api-mcp-server` 1.8.2 (74), `helius-mcp` 2.2.0 (10, the same with
+`HELIUS_MCP_SHARED_CREDENTIAL=1`), `@coinbase/cdp-cli` 2.0.103 `mcp` (133), `@adyen/mcp` 0.6.0 (38;
+`--tools=` narrows the list, checked with three). Only Adyen annotates tools read-only (27 of 38). Each
+service answers a made-up key with 401 at the address its check uses (check.ts). The x402 Bazaar answers
+`initialize` and `tools/list` with no credential at all: `proxy_tool_call`, `search_resources`,
+`validate_endpoint`.
+
+### What it decided (third batch)
+
+**Standard MCP sign-in**: Apollo (narrowed scopes), Clay, Lusha, Apify (or a pasted token), Firecrawl,
+Exa (`?login`), Tavily, Attio, Square, Mercury (`read offline_access`), Ramp (its `:read` scopes).
+**Token**: Hunter (hosted, bearer), Alchemy, Moralis, Helius (no wallet), Coinbase Developer Platform (API
+key, never the wallet secret), Adyen (read-only unless changes are allowed). **Open**: the x402 Bazaar,
+without `proxy_tool_call`.
+
+**Waiting** (`status: 'requested'`): Scrap.io (its tools are unpublished and unseen until a real
+sign-in), ZoomInfo (refuses registration), HubSpot (needs a HubSpot app), Robinhood (no read-only grant).
+
+Square, Mercury, Ramp, Adyen, Helius, Coinbase Developer Platform and Robinhood are `money`.

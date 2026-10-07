@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CONNECTOR_CATEGORIES, RELAY_PROVIDER_FOR_KIND } from '@harness/core';
 import { CONNECTOR_CATALOG, catalogEntry, movesMoney, offeredCatalog } from './catalog.js';
 import { CREDENTIAL_CHECKED_KINDS, HANDSHAKE_CHECKED_KINDS } from './check.js';
-import { connectorSpec, recipeKinds, validateConnectorConfig } from './manager.js';
+import { ADYEN_READ_ONLY_TOOLS, connectorSpec, recipeKinds, validateConnectorConfig } from './manager.js';
 import { MCP_OAUTH_KEY, readStoredOAuth, writeStoredOAuth, type StoredOAuth } from './mcpAuth.js';
 import { fieldsForToken } from './signIn.js';
 
@@ -25,6 +25,19 @@ const NO_BRAND = new Set([
   'heygen',
   'higgsfield',
   'pen-dev',
+  'clay',
+  'hunter',
+  'lusha',
+  'zoominfo',
+  'scrapio',
+  'apify',
+  'mercury',
+  'ramp',
+  'moralis',
+  'helius',
+  'x402-bazaar',
+  // In @thesvg/icons, but listed there as "Trademark", not under an open licence.
+  'attio',
 ]);
 
 describe('the connector library', () => {
@@ -98,6 +111,7 @@ describe('the connector library', () => {
     // A replacement is the same brand as what it replaced.
     expect(brandMark('linear-hosted')).toBe(BRAND_MARKS.linear);
     expect(brandMark('figma-desktop')).toBe(BRAND_MARKS.figma);
+    expect(brandMark('coinbase-cdp')).toBe(BRAND_MARKS.coinbase);
   });
 
   it('keeps the replaced local packages for old rows, and offers only their hosted replacements', () => {
@@ -227,9 +241,21 @@ describe('relay tokens for Google and Canva', () => {
 });
 
 describe('connectors that can move money', () => {
-  it('are exactly PayPal, Stripe and Coinbase', () => {
+  it('are exactly the payment, banking, trading and wallet-capable ones', () => {
     const money = CONNECTOR_CATALOG.filter((e) => e.money).map((e) => e.kind);
-    expect(money.sort()).toEqual(['coinbase', 'paypal', 'stripe', 'stripe-hosted']);
+    expect(money.sort()).toEqual([
+      'adyen',
+      'coinbase',
+      'coinbase-cdp',
+      'helius',
+      'mercury',
+      'paypal',
+      'ramp',
+      'robinhood',
+      'square',
+      'stripe',
+      'stripe-hosted',
+    ]);
     expect(movesMoney('paypal')).toBe(true);
     expect(movesMoney('stripe-hosted')).toBe(true);
     expect(movesMoney('linear-hosted')).toBe(false);
@@ -246,7 +272,34 @@ describe('connectors that can move money', () => {
       expect(scopes).not.toContain(forbidden);
     }
     // Nothing else narrows its scopes today; a new one should be a decision.
-    expect(CONNECTOR_CATALOG.filter((e) => e.scopes).map((e) => e.kind)).toEqual(['coinbase']);
+    expect(CONNECTOR_CATALOG.filter((e) => e.scopes).map((e) => e.kind).sort()).toEqual(['apollo', 'coinbase', 'mercury', 'ramp']);
+  });
+
+  it('asks Mercury for read and renewal only, and nothing that requests a transfer', () => {
+    expect(catalogEntry('mercury')?.scopes).toEqual(['read', 'offline_access']);
+  });
+
+  it('asks Ramp for read scopes only: no funds, cards, bank accounts, x402 or agent card details', () => {
+    const scopes = catalogEntry('ramp')?.scopes ?? [];
+    expect(scopes.length).toBeGreaterThan(0);
+    for (const s of scopes) expect(/:read$/.test(s), s).toBe(true);
+    for (const forbidden of ['funds:write', 'bank_accounts:write', 'cards:write', 'x402:write', 'x402_provisioning:write', 'cards:read_agentic']) {
+      expect(scopes).not.toContain(forbidden);
+    }
+  });
+
+  it('asks Apollo for search, enrichment and contacts: nothing that sends, buys or calls', () => {
+    const scopes = catalogEntry('apollo')?.scopes ?? [];
+    expect(scopes).toContain('mixed_people_api_search');
+    for (const s of scopes) expect(s, s).not.toMatch(/^emailer_|purchase|send|phone_call|bulk_create|agent_task|^app_scopes$/);
+    // Holding none of the scopes that spend, Apollo is not a money connector.
+    expect(movesMoney('apollo')).toBe(false);
+  });
+
+  it('lists Robinhood but cannot add it: it has no read-only grant', () => {
+    const e = catalogEntry('robinhood')!;
+    expect(e).toMatchObject({ status: 'requested', money: true, category: 'trading' });
+    expect(e.pendingNote).toMatch(/no read-only/);
   });
 });
 
@@ -339,3 +392,86 @@ describe('the second batch of recipes', () => {
   });
 });
 
+describe('the third batch of recipes', () => {
+  it('sends a Hunter key as the bearer, and asks for the key rather than a sign-in', () => {
+    expect(validateConnectorConfig('hunter', {}, {})).toBe('An API key is required.');
+    const spec = connectorSpec('hunter', {}, { token: 'hunter-key' })!;
+    expect(spec).toMatchObject({ transport: 'http', url: 'https://mcp.hunter.io/mcp', headers: { Authorization: 'Bearer hunter-key' } });
+  });
+
+  it('lets Apify sign in, or take a pasted token instead', () => {
+    expect(validateConnectorConfig('apify', {}, {})).toBe('Not signed in to Apify yet. Press Sign in.');
+    expect(connectorSpec('apify', {}, { token: 'apify_api_x' })?.headers).toEqual({ Authorization: 'Bearer apify_api_x' });
+  });
+
+  it('keeps Exa’s sign-in address, `?login` and all', () => {
+    expect(catalogEntry('exa')?.url).toBe('https://mcp.exa.ai/mcp?login');
+  });
+
+  it('reaches the x402 Bazaar with no credential, and without the tool that needs a payment', () => {
+    expect(validateConnectorConfig('x402-bazaar', {}, {})).toBeNull();
+    expect(connectorSpec('x402-bazaar', {}, {})).toEqual({
+      name: 'x402-bazaar',
+      transport: 'http',
+      url: 'https://api.cdp.coinbase.com/platform/v2/x402/discovery/mcp',
+      headers: {},
+      tools: ['search_resources', 'validate_endpoint'],
+    });
+    expect(catalogEntry('x402-bazaar')).toMatchObject({ auth: 'none', fields: [] });
+    expect(catalogEntry('x402-bazaar')?.blurb).toMatch(/cannot pay/);
+  });
+
+  it('runs the onchain servers with the key in the environment, never in argv', () => {
+    for (const [kind, pkg, envKey] of [
+      ['alchemy', '@alchemy/mcp-server', 'ALCHEMY_API_KEY'],
+      ['moralis', '@moralisweb3/api-mcp-server', 'MORALIS_API_KEY'],
+      ['helius', 'helius-mcp', 'HELIUS_API_KEY'],
+    ] as const) {
+      expect(validateConnectorConfig(kind, {}, {}), kind).toBe('An API key is required.');
+      const spec = connectorSpec(kind, {}, { apiKey: 'k-secret' })!;
+      expect(spec.args, kind).toEqual(['-y', pkg]);
+      expect(spec.env?.[envKey], kind).toBe('k-secret');
+      expect(JSON.stringify(spec.args), kind).not.toContain('k-secret');
+    }
+    // Alchemy's send and swap need a wallet server; it is never named.
+    expect(connectorSpec('alchemy', {}, { apiKey: 'k' })?.env).toEqual({ ALCHEMY_API_KEY: 'k' });
+  });
+
+  it('runs Helius with no wallet, on mainnet unless devnet is on', () => {
+    const main = connectorSpec('helius', {}, { apiKey: 'k' })!;
+    expect(main.env).toEqual({ HELIUS_API_KEY: 'k', HELIUS_NETWORK: 'mainnet-beta', HELIUS_MCP_SHARED_CREDENTIAL: '1' });
+    expect(connectorSpec('helius', { devnet: 'yes' }, { apiKey: 'k' })?.env?.HELIUS_NETWORK).toBe('devnet');
+  });
+
+  it('runs CDP with its API key and never a wallet secret', () => {
+    expect(validateConnectorConfig('coinbase-cdp', {}, { keyId: 'id' })).toMatch(/both required/);
+    const spec = connectorSpec('coinbase-cdp', {}, { keyId: 'id', keySecret: 'shh-secret' })!;
+    expect(spec.args).toEqual(['-y', '@coinbase/cdp-cli', 'mcp']);
+    expect(spec.env).toEqual({ CDP_KEY_ID: 'id', CDP_KEY_SECRET: 'shh-secret' });
+    expect(JSON.stringify(spec)).not.toContain('CDP_WALLET_SECRET');
+    for (const f of catalogEntry('coinbase-cdp')!.fields) expect(f.key, f.key).not.toMatch(/wallet/i);
+  });
+
+  it('runs Adyen read-only on test by default, and live only with its prefix', () => {
+    const ro = connectorSpec('adyen', {}, { apiKey: 'AQE-secret' })!;
+    expect(ro.args).toEqual(['-y', '@adyen/mcp', '--env=TEST', `--tools=${ADYEN_READ_ONLY_TOOLS.join(',')}`]);
+    expect(ro.tools).toEqual(ADYEN_READ_ONLY_TOOLS);
+    expect(ro.env).toEqual({ ADYEN_API_KEY: 'AQE-secret' });
+    expect(JSON.stringify(ro.args)).not.toContain('AQE-secret');
+    for (const write of ['refund_payment', 'cancel_payment', 'create_payment_links', 'update_payment_link', 'test_merchant_webhook']) {
+      expect(ADYEN_READ_ONLY_TOOLS).not.toContain(write);
+    }
+
+    expect(validateConnectorConfig('adyen', { live: 'yes' }, { apiKey: 'k' })).toMatch(/live URL prefix/);
+    expect(validateConnectorConfig('adyen', { live: 'yes', livePrefix: 'not a prefix!' }, { apiKey: 'k' })).toMatch(/does not look like/);
+    const live = connectorSpec('adyen', { live: 'yes', livePrefix: '1797a841fbb37ca7-AdyenDemo', writes: 'yes' }, { apiKey: 'k' })!;
+    expect(live.args).toEqual(['-y', '@adyen/mcp', '--env=LIVE', '--livePrefix=1797a841fbb37ca7-AdyenDemo']);
+    expect(live.tools).toBeUndefined();
+  });
+
+  it('lists the ones still waiting on something, each saying what', () => {
+    for (const kind of ['scrapio', 'zoominfo', 'hubspot', 'robinhood']) {
+      expect(catalogEntry(kind), kind).toMatchObject({ status: 'requested', pendingNote: expect.stringMatching(/\w/) });
+    }
+  });
+});

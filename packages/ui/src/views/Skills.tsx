@@ -457,13 +457,31 @@ export function SkillShelves({
   adding: string | null;
   onAdd: (entry: SkillLibraryEntry) => void;
 }): JSX.Element {
+  /* Eighteen shelves: one at a time, or all (Brandon, 2026-10-07). */
+  const [only, setOnly] = useState<string>('all');
+  const present = SKILL_CATEGORIES.filter((c) => entries.some((e) => e.category === c));
   return (
     <>
       <p className="empty__note skills__lede">
         {entries.length} procedures that ship with the app. Add one here, then give it to the bots
         that do that kind of work.
       </p>
-      {SKILL_CATEGORIES.map((category) => {
+      <div className="shelfbar" role="radiogroup" aria-label="Show a shelf">
+        {['all', ...present].map((c) => (
+          <button
+            key={c}
+            type="button"
+            role="radio"
+            aria-checked={only === c}
+            className={`shelfbar__btn${only === c ? ' is-on' : ''}`}
+            onClick={() => setOnly(c)}
+          >
+            {c === 'all' ? 'All' : SKILL_CATEGORY_LABELS[c as (typeof present)[number]]}
+            <span className="shelfbar__count">{c === 'all' ? entries.length : entries.filter((e) => e.category === c).length}</span>
+          </button>
+        ))}
+      </div>
+      {SKILL_CATEGORIES.filter((c) => only === 'all' || only === c).map((category) => {
         const shelf = entries.filter((e) => e.category === category);
         if (shelf.length === 0) return null;
         return (
