@@ -302,7 +302,7 @@ name: meeting-notes-to-actions
 description: "Turn a meeting transcript or rough notes into decisions, owned actions with dates, and open questions, and nothing else."
 metadata:
   title: "Meeting notes to action items"
-  category: communication
+  category: personal
   tags: [meetings, actions]
 ---
 
@@ -341,7 +341,7 @@ name: inbox-triage
 description: "Sort a mailbox, channel or queue into what needs a person today, this week, or never, with a reason and a suggested action for each."
 metadata:
   title: "Inbox triage"
-  category: communication
+  category: personal
   tags: [email, triage]
 ---
 
@@ -541,7 +541,7 @@ name: customer-reply
 description: "Draft a reply to a customer that answers what they actually asked, in their register, with the next step clear. Left unsent for review."
 metadata:
   title: "Customer reply"
-  category: communication
+  category: support
   tags: [support, email]
 ---
 
@@ -819,7 +819,7 @@ name: customer-feedback-themes
 description: "Group customer feedback (tickets, reviews, survey answers, call notes) into themes, each with a count, a word-for-word quote and the decision it bears on."
 metadata:
   title: "Themes from customer feedback"
-  category: research
+  category: product
   tags: [customers, feedback]
 ---
 
@@ -895,7 +895,7 @@ name: data-question
 description: "Answer a question from a database or table: read the schema, write a read-only query, sanity-check the result, and answer with the query shown."
 metadata:
   title: "Answer a question from data"
-  category: research
+  category: data
   tags: [data, sql]
 ---
 
@@ -974,7 +974,7 @@ name: spec-to-tickets
 description: "Split a spec, plan or thread into small tickets that each ship on their own, with order, dependencies and a check for done. Shown before anything is filed."
 metadata:
   title: "Break a spec into tickets"
-  category: engineering
+  category: product
   tags: [planning, tickets]
 ---
 
@@ -1091,7 +1091,7 @@ name: feature-spec
 description: "Turn a request, thread or idea into a one-to-two page feature spec: the problem, who it is for, scope, non-goals, acceptance checks and open questions."
 metadata:
   title: "Feature spec"
-  category: writing
+  category: product
   tags: [product, planning]
 ---
 
@@ -1333,7 +1333,7 @@ name: social-post-set
 description: "Turn one article, launch or update into a set of posts for each social platform, in the house voice, each with its own hook and link, left as drafts."
 metadata:
   title: "Posts from one piece"
-  category: marketing
+  category: social
   tags: [social, content]
 ---
 
@@ -1410,7 +1410,7 @@ name: account-research
 description: "Build a one-page brief on a company or contact from public sources: what they do, recent news, likely priorities, fit, and who to talk to. Every line sourced."
 metadata:
   title: "Account research"
-  category: sales
+  category: prospecting
   tags: [sales, research]
 ---
 
@@ -1798,7 +1798,7 @@ name: data-report
 description: "Turn a dataset or export into a report: the working spreadsheet with formulas, and a short document with charts that says what the numbers mean."
 metadata:
   title: "Data report with spreadsheet"
-  category: finance
+  category: data
   tags: [data, spreadsheet, charts]
 ---
 
@@ -1858,6 +1858,473 @@ is about to change how parts connect.
 Never commit a diagram to a repository or wiki without asking.
 `,
   },
+  {
+    slug: 'lead-list-build',
+    file: `---
+name: lead-list-build
+description: "Find companies that fit a profile, check each one, and add them to a table yourself with upsert_rows, so the list grows without duplicates."
+metadata:
+  title: "Build a lead list into a table"
+  category: prospecting
+  tags: [leads, tables, research]
+---
+
+## When to use this
+
+Someone asks for more prospects, leads or accounts, and there is a table to
+keep them in (Leads, Prospects, Accounts) -- or they want one started.
+
+## How
+
+1. Read the table first with query_table: its columns, what a good row looks
+   like, and who is already there. Never re-add a company it holds.
+2. Pin the profile: who fits, who does not, and the signal that makes a
+   company worth writing to now. Ask only if nothing in the thread says.
+3. Search with web_search, then read each candidate's own site with web_fetch.
+   Keep a company only when you can link the signal.
+4. Add them yourself with upsert_rows, matching on Website or Company, a few
+   rows at a time: every column the table has, the signal link in its own
+   column, Status left for the person. Do not paste rows for someone to copy.
+5. Reply with what you added, what you skipped and why, and the table's new
+   row count.
+
+If a tool refuses (the table is not shared with you, or read-only), quote its
+words and say where the person changes that. Never claim you have no tools
+without calling them first.
+`,
+  },
+
+  {
+    slug: 'lead-enrichment',
+    file: `---
+name: lead-enrichment
+description: "Fill in the blanks on rows already in a table -- website, size, signal, contact role -- from sourced public facts, and write them back with update_rows."
+metadata:
+  title: "Enrich the rows in a lead table"
+  category: prospecting
+  tags: [leads, tables, enrichment]
+---
+
+## When to use this
+
+A lead or account table has rows with empty or stale columns, and someone wants
+them filled before outreach.
+
+## How
+
+1. query_table for the rows with gaps, all of them, following next_offset.
+   Say how many there are before starting.
+2. For each row, find the missing facts on the company's own site first, then
+   news and public profiles. An enrichment connector (Apollo, Clay, Hunter)
+   is fine when the bot has one; say which source each fact came from.
+3. Write each row back with update_rows as you go, not all at the end, so a
+   stopped run keeps its work. Put the source link in Notes or a link column.
+4. Leave a cell empty rather than guess. Mark doubtful facts as such.
+5. Finish with a count: rows filled, rows still missing something, and why.
+
+Business facts only: no home addresses, family or personal life, even when
+public. Personal email addresses only from an enrichment tool the person
+connected, never guessed.
+`,
+  },
+
+  {
+    slug: 'ideal-customer-profile',
+    file: `---
+name: ideal-customer-profile
+description: "Write a one-page ideal customer profile from real wins, losses and conversations: who buys, why now, what disqualifies, and the signals to search for."
+metadata:
+  title: "Ideal customer profile"
+  category: prospecting
+  tags: [sales, strategy]
+---
+
+## When to use this
+
+Before building a lead list, or when outreach replies are thin and nobody can
+say who the product is really for.
+
+## How
+
+1. Gather evidence, not opinions: customers who paid, deals that were lost,
+   replies to outreach, support threads. search_history and the tables are a
+   start; ask the person for what you cannot see.
+2. Write the profile:
+   - **Who**: industry, size, region, team that buys, the job title who signs.
+   - **Why now**: the event that makes them look -- a hire, a launch, a cost.
+   - **Disqualifiers**: what makes a company a bad fit, however big.
+   - **Signals**: what can be found on the web to spot one (job ads, pages,
+     technology used), each with an example link.
+3. Mark every line as seen in N cases or as a guess.
+4. End with three search queries a lead-list run could start from.
+
+Post it as a document. A profile that fits everyone finds no one: cut until it
+excludes someone.
+`,
+  },
+
+  {
+    slug: 'support-ticket-triage',
+    file: `---
+name: support-ticket-triage
+description: "Sort incoming support requests by urgency and type, draft a reply for each, and flag the ones a person must answer."
+metadata:
+  title: "Triage support requests"
+  category: support
+  tags: [support, email]
+---
+
+## When to use this
+
+A queue of customer messages -- an inbox, a channel, a helpdesk -- needs sorting
+before anyone answers.
+
+## How
+
+1. Read every open request, oldest first. Note who, what they need, and how
+   long they have waited.
+2. Sort each into: broken for them now, billing or account, how-do-I,
+   feature request, other. Urgent means blocked, paying, or waiting over a day.
+3. For each, draft a reply that answers what was asked, in plain words, with
+   the next step and when they will hear back. Link to docs where they exist.
+4. Flag for a person, without drafting a promise: refunds, legal, security,
+   angry customers, anything about money moving.
+5. Post one summary: counts by type, the urgent list, and the drafts.
+
+Drafts only. Sending is the person's call unless they have said otherwise.
+Never guess at a fix; say what you will check.
+`,
+  },
+
+  {
+    slug: 'faq-from-tickets',
+    file: `---
+name: faq-from-tickets
+description: "Turn repeated support questions into a short FAQ, each answer checked against the product as it is today."
+metadata:
+  title: "FAQ from support questions"
+  category: support
+  tags: [support, docs]
+---
+
+## When to use this
+
+The same questions keep arriving, and there is no page to point people to, or
+the page that exists has drifted from the product.
+
+## How
+
+1. Collect the questions from the inbox, the support channel and
+   search_history. Group the ones that ask the same thing in other words.
+2. Keep the groups with at least three askers. Rank by how often.
+3. For each, write the question in the customer's words and an answer under
+   80 words. Check the answer against the product and the docs, and link
+   the source. Mark anything you could not confirm.
+4. Note the questions that point at a product problem rather than a missing
+   answer -- those belong to whoever owns the product.
+5. Post it as a document, ready to publish, with the count behind each entry.
+
+An FAQ answer that is wrong costs more than none: leave out what you could
+not check.
+`,
+  },
+
+  {
+    slug: 'roadmap-update',
+    file: `---
+name: roadmap-update
+description: "Write a short roadmap update from what actually shipped and what is next: done, in progress, next, and what moved and why."
+metadata:
+  title: "Roadmap update"
+  category: product
+  tags: [product, planning]
+---
+
+## When to use this
+
+A team, investors or customers need to know where the product is going, and
+the last update is out of date.
+
+## How
+
+1. Start from evidence: releases, merged changes, closed issues and the
+   board, for the period since the last update. Read the last update too.
+2. Write four short sections:
+   - **Shipped**: each with its date and who it is for.
+   - **In progress**: with an honest expected date, or none.
+   - **Next**: the few things chosen, and the one reason for each.
+   - **Moved**: anything that slipped or was dropped, and why.
+3. Put the customer's benefit first in each line; the feature name second.
+4. Link every shipped item to its release note or change.
+
+No dates you cannot defend. A roadmap that keeps its promises is worth more
+than a long one.
+`,
+  },
+
+  {
+    slug: 'metric-anomaly-check',
+    file: `---
+name: metric-anomaly-check
+description: "Check a set of numbers for what changed: compare to the usual range, find the biggest moves, and say which ones are real."
+metadata:
+  title: "What changed in the numbers"
+  category: data
+  tags: [data, analysis]
+---
+
+## When to use this
+
+A daily or weekly look at signups, revenue, spend, traffic or errors, or
+someone asks why a number looks off.
+
+## How
+
+1. Pull the series for the period and the same span before it, from the
+   table, database or file the person named. Say the source and the range.
+2. Work out the usual range from the earlier span (median and spread), and
+   flag values outside it. Run the arithmetic; do not estimate it.
+3. For each flag, look for the plain cause first: a missing day, a changed
+   definition, a holiday, one large customer, a release on that date.
+4. Report the moves that are real, biggest first, each with the number, the
+   usual range and the likely cause, marked as checked or as a guess.
+5. Say what you did not check.
+
+A chart helps only if it shows the usual range. Flat is a finding too.
+`,
+  },
+
+  {
+    slug: 'content-calendar',
+    file: `---
+name: content-calendar
+description: "Plan two to four weeks of posts across channels from real news, launches and customer stories, with a draft for each slot."
+metadata:
+  title: "Content calendar"
+  category: social
+  tags: [social, marketing]
+---
+
+## When to use this
+
+Someone wants a steady stream of posts on X, LinkedIn or elsewhere and does
+not want to decide what to say every morning.
+
+## How
+
+1. Collect what is true and new: releases, customer results, things learned,
+   events. Link each. Read the last month of posts so nothing repeats.
+2. Set the rhythm per channel from what the person can keep up, not the most
+   possible. Fewer, better posts.
+3. Lay it out as a table: date, channel, topic, angle, link, status. Mix
+   kinds -- news, how-to, proof, opinion -- so no week is all announcements.
+4. Draft each post in that channel's shape and length, with one clear point.
+5. Mark anything that needs a picture or a person's approval.
+
+Drafts only; posting is the person's call. Never invent a customer, a number
+or a quote.
+`,
+  },
+
+  {
+    slug: 'token-research',
+    file: `---
+name: token-research
+description: "Research a crypto token or protocol from primary sources: what it does, who controls it, supply and unlocks, on-chain activity and the risks. Not advice."
+metadata:
+  title: "Token or protocol research"
+  category: crypto
+  tags: [crypto, research]
+---
+
+## When to use this
+
+Someone wants to understand a token, protocol or project before working with
+it, writing about it, or deciding for themselves whether to hold it.
+
+## How
+
+1. Start from the project's own docs, contracts and audits, then explorers
+   and data sites. Note the chain and the contract address you checked.
+2. Write the brief:
+   - **What it does** and who uses it, in plain words.
+   - **Control**: who can upgrade, mint or pause; multisig or not.
+   - **Supply**: circulating, total, upcoming unlocks, with dates.
+   - **Activity**: holders, volume and fees, with the source and date.
+   - **Risks**: audits found, incidents, concentration, regulation.
+3. Link every number and date it. Data older than a week is marked.
+4. State plainly that this is research, not financial advice, and give no
+   buy or sell view.
+
+Read-only: never connect a wallet, sign or move anything for this.
+`,
+  },
+
+  {
+    slug: 'wallet-activity-report',
+    file: `---
+name: wallet-activity-report
+description: "Summarise what a set of public wallet addresses did over a period -- balances, transfers in and out, notable contracts -- read-only."
+metadata:
+  title: "Wallet activity report"
+  category: crypto
+  tags: [crypto, reporting]
+---
+
+## When to use this
+
+Someone wants a plain account of their own or their company's public wallets:
+for bookkeeping, a weekly review, or to check nothing unexpected happened.
+
+## How
+
+1. Confirm the addresses, chains and period. Only addresses the person gave
+   you; never go looking for someone else's.
+2. Read balances and history with the chain data connector the bot has
+   (Moralis, Alchemy, Helius, a wallet connector) or a public explorer.
+3. Report:
+   - opening and closing balance per asset, with the price source and time;
+   - transfers in and out, largest first, with counterparties where known;
+   - approvals and contract interactions worth a second look.
+4. Flag anything unusual: a new counterparty, an unlimited approval, a
+   transfer at an odd hour. Say why each is flagged.
+
+Read-only, always: never sign, approve or move anything. Not tax or
+financial advice.
+`,
+  },
+
+  {
+    slug: 'job-description',
+    file: `---
+name: job-description
+description: "Write a job description from what the role must actually do in its first six months, with honest requirements and a clear way to apply."
+metadata:
+  title: "Job description"
+  category: people
+  tags: [hiring, writing]
+---
+
+## When to use this
+
+A team is about to hire and needs a posting, or an old posting no longer
+describes the job.
+
+## How
+
+1. Ask, or find in the thread: what this person must have done after three
+   and six months, who they work with, and why the role exists now.
+2. Write it in this order:
+   - two lines on the company and the team;
+   - **What you will do**: the real work, as outcomes;
+   - **What you need**: only what the work requires -- each line must be
+     something a candidate without it would fail at;
+   - **Nice to have**, kept short;
+   - pay range, location, and how to apply.
+3. Cut jargon, years-of-experience counts that do not matter, and words that
+   narrow who applies for no reason.
+4. Check it against the six-month outcomes: every requirement maps to one.
+
+Ask before publishing it anywhere.
+`,
+  },
+
+  {
+    slug: 'candidate-screen-summary',
+    file: `---
+name: candidate-screen-summary
+description: "Summarise a candidate against the role's real requirements from their application and interview notes: evidence for, evidence against, open questions."
+metadata:
+  title: "Candidate screen summary"
+  category: people
+  tags: [hiring]
+---
+
+## When to use this
+
+After an application or an interview, someone needs a fair, short summary to
+decide on the next step.
+
+## How
+
+1. Read the role's requirements first, then the candidate's materials and
+   any interview notes. Nothing else -- no searching their personal life.
+2. For each requirement, write what the evidence shows, quoted or cited, and
+   mark it met, unclear or not shown.
+3. List open questions for the next conversation, tied to the gaps.
+4. Give a recommendation for the next step, with the one reason that decides
+   it, and leave the decision to the person.
+
+Judge only on the work. Leave out age, family, health, origin, religion and
+anything else that is not about the job, even when it appears in the notes.
+`,
+  },
+
+  {
+    slug: 'contract-summary',
+    file: `---
+name: contract-summary
+description: "Summarise a contract in plain words: who owes what, money and dates, renewal and exit, the clauses to look at twice. Not legal advice."
+metadata:
+  title: "Contract in plain words"
+  category: legal
+  tags: [legal, documents]
+---
+
+## When to use this
+
+Someone has an agreement to sign or renew -- a vendor contract, an NDA, terms of
+service -- and wants to know what it says before a lawyer or they decide.
+
+## How
+
+1. Read the whole document, including schedules and anything it refers to.
+2. Write the summary:
+   - **Parties and what each must do**, in two or three lines;
+   - **Money**: amounts, when, increases, late fees;
+   - **Dates**: start, term, renewal, notice periods;
+   - **Exit**: how either side ends it and what it costs;
+   - **Look twice**: liability caps, indemnities, exclusivity, data use,
+     auto-renewal, anything unusual -- each with its clause number.
+3. Quote the clause for every point; paraphrase only beside the quote.
+4. List questions to ask the other side.
+
+Say plainly this is not legal advice, and that a lawyer should review
+anything signed for real money.
+`,
+  },
+
+  {
+    slug: 'daily-brief',
+    file: `---
+name: daily-brief
+description: "A short morning brief: what needs the person today, what changed overnight, and what the bots finished -- each with a link."
+metadata:
+  title: "Daily brief"
+  category: personal
+  tags: [productivity, routine]
+---
+
+## When to use this
+
+Every morning, usually as a routine, or when someone asks what they need to
+know today.
+
+## How
+
+1. Look at what is connected and shared with you: approvals waiting, channels
+   you are in, tables you can read, the calendar and inbox if connected.
+2. Write three short sections:
+   - **Needs you today**: approvals, replies owed, meetings, deadlines.
+   - **What changed**: new rows, closed work, numbers that moved.
+   - **Done by the bots**: finished runs and files, one line each.
+3. Link every item to where it lives. One line each; no padding.
+4. End with the single most important thing to do first, and why.
+
+Under 200 words. If nothing needs them, say so in one line -- that is good
+news, not an empty brief.
+`,
+  },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -1913,27 +2380,46 @@ export const SEED_SKILL_SLUGS = [
 export const SKILL_CATEGORIES = [
   'writing',
   'research',
+  'prospecting',
+  'sales',
+  'marketing',
+  'social',
+  'support',
+  'product',
   'engineering',
+  'data',
+  'design',
   'operations',
   'communication',
-  'marketing',
-  'sales',
   'finance',
-  'design',
+  'crypto',
+  'people',
+  'legal',
+  'personal',
 ] as const;
 
 export type SkillCategory = (typeof SKILL_CATEGORIES)[number];
 
+/** In Title Case, as the shelves are shown (Brandon, 2026-10-07: bigger and more diverse). */
 export const SKILL_CATEGORY_LABELS: Record<SkillCategory, string> = {
   writing: 'Writing',
   research: 'Research',
+  prospecting: 'Lead Gen & Prospecting',
+  sales: 'Sales',
+  marketing: 'Marketing',
+  social: 'Social Media',
+  support: 'Customer Support',
+  product: 'Product',
   engineering: 'Engineering',
+  data: 'Data & Analytics',
+  design: 'Design',
   operations: 'Operations',
   communication: 'Communication',
-  marketing: 'Marketing',
-  sales: 'Sales',
   finance: 'Finance',
-  design: 'Design',
+  crypto: 'Crypto & Web3',
+  people: 'Hiring & People',
+  legal: 'Legal & Contracts',
+  personal: 'Personal Productivity',
 };
 
 export function isSkillCategory(value: string): value is SkillCategory {

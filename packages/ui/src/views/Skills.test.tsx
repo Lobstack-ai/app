@@ -24,7 +24,7 @@ describe('the skill library', () => {
     const html = renderToStaticMarkup(
       <SkillShelves entries={entries} have={have} adding={null} onAdd={() => undefined} />,
     );
-    for (const label of Object.values(SKILL_CATEGORY_LABELS)) expect(html).toContain(label);
+    for (const label of Object.values(SKILL_CATEGORY_LABELS)) expect(html).toContain(label.replace(/&/g, '&amp;'));
     // The fixture workspace has a release-notes skill from a folder, so that
     // card reads Added and nothing else does.
     expect(html).toContain('aria-label="Release notes from merged work added"');
