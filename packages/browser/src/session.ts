@@ -555,27 +555,31 @@ export class BrowserSession {
   }
 
   /**
-   * Open a page in the active tab and hand back its HTML, for a tool that
-   * parses a page rather than reading it -- `web_search`'s fallback, which
-   * loads a results page and pulls the links out. Checked by the same policy,
-   * and the same arrival check, as `navigate`.
+   * A results page, loaded in a tab of its own and closed again: web_search's
+   * fallback. Not the active tab -- Brandon, 2026-10-07: a bot that searched
+   * three things at once sent one tab to three addresses, Chromium abandoned
+   * the first two (`net::ERR_ABORTED`), and the page it was reading was
+   * navigated away underneath it.
    */
-  async pageHtml(rawUrl: string): Promise<{ html: string; url: string } | { error: string }> {
+  async searchPageHtml(rawUrl: string): Promise<{ html: string; url: string } | { error: string }> {
     const url = normaliseUrl(rawUrl);
     const decision = this.policy.allows(url);
     if (!decision.ok) return { error: decision.reason as string };
+    let page: Page | null = null;
     let html = '';
     let finalUrl = url;
     const outcome = await this.guarded(`loading ${url}`, async () => {
-      const page = await this.currentPage();
-      this.lastBlocked = null;
+      const context = await this.ensureContext();
+      page = await context.newPage();
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: this.options.navigationTimeoutMs });
-      const breach = await this.ensureAllowedPage(page);
-      if (breach) return breach;
+      if (page.url().startsWith('chrome-error://') || !this.policy.allows(page.url()).ok) {
+        return { text: `The results page went somewhere it may not (${page.url()}).`, isError: true };
+      }
       html = await page.content();
       finalUrl = page.url();
       return { text: 'ok' };
     });
+    if (page) await (page as Page).close().catch(() => undefined);
     return outcome.isError ? { error: outcome.text } : { html, url: finalUrl };
   }
 

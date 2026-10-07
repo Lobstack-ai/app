@@ -525,6 +525,8 @@ export interface SearchOptions {
   fallbackUrl?: string;
   /** Loads a page in the bot's browser and returns its HTML; the fallback. */
   browse?: (url: string) => Promise<{ html: string; url: string } | { error: string }>;
+  /** The results pages the fallback tries, in order. Default `SEARCH_ENGINES`. */
+  engines?: readonly SearchEngine[];
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }
@@ -636,12 +638,109 @@ function formatResults(query: string, results: SearchResult[], source: string): 
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* The browser fallback: more than one results page                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Bing wraps every result in `bing.com/ck/a?…&u=a1<base64url of the address>`.
+ * The real address is read out of `u`, so the bot cites the page.
+ */
+function unwrapBing(href: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(href, 'https://www.bing.com/');
+  } catch {
+    return null;
+  }
+  if (/(^|\.)bing\.com$/.test(u.hostname) && u.pathname.startsWith('/ck/')) {
+    const packed = u.searchParams.get('u') ?? '';
+    if (!packed.startsWith('a1')) return null;
+    try {
+      const inner = Buffer.from(packed.slice(2).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+      return /^https?:\/\//i.test(inner) ? inner : null;
+    } catch {
+      return null;
+    }
+  }
+  return /^https?:$/.test(u.protocol) && !/(^|\.)bing\.com$/.test(u.hostname) ? u.toString() : null;
+}
+
+/** Result links out of a Bing results page: `li.b_algo`, its `h2 a`, its first paragraph. */
+export function parseBingPage(html: string, count: number): SearchResult[] {
+  const results: SearchResult[] = [];
+  for (const m of html.matchAll(/<li\b[^>]*class="[^"]*\bb_algo\b[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const item = m[1] ?? '';
+    const a = /<h2\b[^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>/i.exec(item);
+    if (!a) continue;
+    const href = /\bhref\s*=\s*"([^"]*)"/i.exec(a[1] ?? '')?.[1];
+    const url = href ? unwrapBing(decodeEntities(href)) : null;
+    if (!url) continue;
+    const p = /<p\b[^>]*>([\s\S]*?)<\/p>/i.exec(item);
+    results.push({ title: textOf(a[2] ?? '') || url, url, snippet: p ? textOf(p[1] ?? '') : '' });
+    if (results.length >= count) break;
+  }
+  return results;
+}
+
+export interface SearchEngine {
+  name: string;
+  /** The results page, with `{query}` where the query goes. */
+  url: string;
+  parse: (html: string, pageUrl: string, count: number) => SearchResult[];
+}
+
+/**
+ * Tried in order until one gives results. DuckDuckGo's HTML page first (no
+ * script, no tracking), Bing second. A configured `fallbackUrl` goes in front,
+ * read as a DuckDuckGo-style page, as before.
+ */
+export const SEARCH_ENGINES: readonly SearchEngine[] = [
+  { name: 'DuckDuckGo', url: DEFAULT_SEARCH_FALLBACK, parse: parseSearchPage },
+  { name: 'Bing', url: 'https://www.bing.com/search?q={query}&setlang=en', parse: (html, _u, n) => parseBingPage(html, n) },
+];
+
+/**
+ * A page that asks the browser to prove it is a person, instead of results.
+ *
+ * We do not try to get past one. A person can, once, in the bot's browser
+ * (`request_help`), and the browser remembers it; or search goes through an
+ * API that is meant for this (Lobstack's, or the Brave Search connector).
+ */
+export function isBotCheck(html: string): boolean {
+  return (
+    /bots use DuckDuckGo too|anomaly-modal|class="anomaly/i.test(html) ||
+    /\bcaptcha\b|challenge-form|cf-chl-|verify you are (?:a )?human|unusual traffic|are you a robot/i.test(html)
+  );
+}
+
+/**
+ * Whether results are about the query at all.
+ *
+ * A search engine that takes a browser for a bot does not always refuse it: on
+ * 2026-10-07 Bing answered "8th Light agentic AI studio" with pages about the
+ * spelling of "8th", and "Qubika AccelerateAI" with Google Maps -- it had kept
+ * the first word, or none. Handing that to a bot as results is worse than
+ * saying the search failed, so a page where most results share fewer than half
+ * of the query's words counts as no results.
+ */
+export function looksRelevant(query: string, results: readonly SearchResult[]): boolean {
+  const terms = [...new Set(query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2))];
+  if (terms.length === 0 || results.length === 0) return results.length > 0;
+  const need = Math.max(1, Math.ceil(terms.length / 2));
+  const hits = results.filter((r) => {
+    const hay = `${r.title} ${r.snippet} ${r.url}`.toLowerCase();
+    return terms.filter((t) => hay.includes(t)).length >= need;
+  });
+  return hits.length * 2 >= results.length;
+}
+
 export async function webSearch(query: string, rawCount: number | undefined, opts: SearchOptions): Promise<ToolOutcome> {
   const q = query.trim();
   if (!q) return { text: 'Say what to search for.', isError: true };
   const count = Math.min(10, Math.max(1, Math.round(rawCount ?? 5)));
 
-  let why = 'no Lobstack key on this engine';
+  let why = 'no Lobstack sign-in to search with';
   if (opts.gatewayUrl && opts.apiKey) {
     const answer = await gatewaySearch(q, count, opts);
     if (typeof answer !== 'string') return { text: formatResults(q, answer, 'Lobstack search') };
@@ -652,11 +751,51 @@ export async function webSearch(query: string, rawCount: number | undefined, opt
   if (!opts.browse) {
     return { text: `Search is not available here: ${why}, and there is no browser to search with.`, isError: true };
   }
-  const template = opts.fallbackUrl || DEFAULT_SEARCH_FALLBACK;
-  const pageUrl = template.replace('{query}', encodeURIComponent(q));
-  const page = await opts.browse(pageUrl);
-  if ('error' in page) {
-    return { text: `Search did not work: ${why}, and the browser could not load the results page — ${page.error}`, isError: true };
+
+  const engines: SearchEngine[] = [
+    ...(opts.fallbackUrl ? [{ name: 'the configured search page', url: opts.fallbackUrl, parse: parseSearchPage }] : []),
+    ...(opts.engines ?? SEARCH_ENGINES),
+  ];
+  const tried: string[] = [];
+  let checked = 0;
+  for (const engine of engines) {
+    const pageUrl = engine.url.replace('{query}', encodeURIComponent(q));
+    const page = await opts.browse(pageUrl);
+    if ('error' in page) {
+      tried.push(`${engine.name}: ${page.error}`);
+      continue;
+    }
+    const results = engine.parse(page.html, page.url, count);
+    if (results.length > 0 && looksRelevant(q, results)) {
+      return { text: formatResults(q, results, `searched ${engine.name} in your browser`) };
+    }
+    if (results.length > 0) {
+      tried.push(`${engine.name} answered with pages unrelated to the query, which is what it does when it takes the browser for a bot`);
+      checked += 1;
+    } else if (isBotCheck(page.html)) {
+      checked += 1;
+      tried.push(`${engine.name} asked the browser to prove it is a person`);
+    } else {
+      tried.push(`${engine.name} had no results`);
+    }
   }
-  return { text: formatResults(q, parseSearchPage(page.html, page.url, count), 'searched in the browser') };
+
+  if (checked === 0) {
+    const none = tried.every((t) => t.endsWith('had no results'));
+    if (none) return { text: formatResults(q, [], 'searched in your browser') };
+  }
+  const first = engines[0]!.url.includes('duckduckgo') ? `https://duckduckgo.com/?q=${encodeURIComponent(q)}` : engines[0]!.url.replace('{query}', encodeURIComponent(q));
+  return {
+    text:
+      `Search did not work (${why}). In your browser: ${tried.join('; ')}.\n\n` +
+      `What to do now: open the search yourself with browser_navigate (${first}) and read the results with ` +
+      `browser_read.` +
+      (checked > 0
+        ? ` If a "prove you are a person" check appears, call request_help so the person can pass it once in your ` +
+          `browser -- it is remembered, and later searches work. Never try to answer the check yourself.`
+        : '') +
+      ` For search that needs no browser, the person can sign in to Lobstack in Settings, or add the Brave Search ` +
+      `connector. Meanwhile, sites you already know can be read with web_fetch.`,
+    isError: true,
+  };
 }

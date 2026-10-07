@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { htmlToText, isPrivateAddress, parseSearchPage, webFetch, webSearch } from './web.js';
+import { htmlToText, isBotCheck, isPrivateAddress, looksRelevant, parseBingPage, parseSearchPage, webFetch, webSearch } from './web.js';
 
 /*
  * web_fetch and web_search, against a real local HTTP server. Nothing here
@@ -166,6 +166,17 @@ const DDG_PAGE = `<html><body>
   <div class="result"><a class="result__a" href="https://direct.example/page">Direct link</a><a class="result__snippet">Plain.</a></div>
 </body></html>`;
 
+const DDG_CHECK = `<html><body><div class="anomaly-modal__title">Unfortunately, bots use DuckDuckGo too.</div>
+  <p>Please complete the following challenge to confirm this search was made by a human.</p></body></html>`;
+
+const b64 = (u: string): string => Buffer.from(u).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const BING_PAGE = `<html><body><ol id="b_results">
+  <li class="b_algo" data-id="1"><h2><a target="_blank" href="https://www.bing.com/ck/a?!&amp;&amp;p=abc&amp;u=a1${b64('https://thoughtbot.com/services/ai')}&amp;ntb=1">thoughtbot <strong>AI</strong> services</a></h2>
+    <div class="b_caption"><p class="b_lineclamp2">Production <strong>AI</strong> for clients.</p></div></li>
+  <li class="b_ad"><h2><a href="https://ads.example/">An ad</a></h2></li>
+  <li class="b_algo"><h2><a href="https://8thlight.com/">8th Light</a></h2></li>
+</ol></body></html>`;
+
 describe('web_search', () => {
   it('asks the Gateway with the key, and returns titles, URLs and snippets', async () => {
     seen.length = 0;
@@ -191,7 +202,7 @@ describe('web_search', () => {
       },
     });
     expect(loaded).toBe('https://search.test/?q=blue%20widgets');
-    expect(r.text).toContain('searched in the browser');
+    expect(r.text).toContain('searched the configured search page in your browser');
     expect(r.text).toContain('1. The blue widget\n   https://widgets.example/blue\n   It costs 40 dollars.');
     expect(r.text).toContain('2. Direct link\n   https://direct.example/page');
     expect(r.text).not.toContain('AD');
@@ -200,7 +211,48 @@ describe('web_search', () => {
   it('falls back with no key at all, and says so when there is no browser either', async () => {
     const r = await webSearch('x', 5, { browse: async () => ({ error: 'no browser' }) });
     expect(r.isError).toBe(true);
-    expect(r.text).toMatch(/no Lobstack key.*no browser/);
+    expect(r.text).toMatch(/no Lobstack sign-in.*DuckDuckGo: no browser; Bing: no browser/);
+    expect(r.text).toMatch(/browser_navigate \(https:\/\/duckduckgo\.com\/\?q=x\)/);
+    expect(await webSearch('x', 5, {})).toMatchObject({ isError: true, text: expect.stringMatching(/no browser to search with/) });
+  });
+
+  it('moves on from a page that asks for a person, to Bing, and unwraps its links (Brandon, 2026-10-07)', async () => {
+    const loaded: string[] = [];
+    const r = await webSearch('thoughtbot services', 5, {
+      browse: async (url) => {
+        loaded.push(url);
+        return url.includes('duckduckgo') ? { html: DDG_CHECK, url } : { html: BING_PAGE, url };
+      },
+    });
+    expect(loaded.map((u) => new URL(u).hostname)).toEqual(['html.duckduckgo.com', 'www.bing.com']);
+    expect(r.isError).toBeFalsy();
+    expect(r.text).toContain('searched Bing in your browser');
+    expect(r.text).toContain('1. thoughtbot AI services\n   https://thoughtbot.com/services/ai\n   Production AI for clients.');
+    expect(r.text).toContain('2. 8th Light\n   https://8thlight.com/');
+  });
+
+  it('says how a person can help when every page asks for one, and never answers the check itself', async () => {
+    const r = await webSearch('ai agencies', 5, { browse: async (url) => ({ html: DDG_CHECK, url }) });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/DuckDuckGo asked the browser to prove it is a person; Bing asked/);
+    expect(r.text).toMatch(/call request_help so the person can pass it once/);
+    expect(r.text).toMatch(/Never try to answer the check yourself/);
+  });
+
+  it('reads Bing results, and tells a bot check from an empty page', () => {
+    expect(parseBingPage(BING_PAGE, 1)).toEqual([
+      { title: 'thoughtbot AI services', url: 'https://thoughtbot.com/services/ai', snippet: 'Production AI for clients.' },
+    ]);
+    expect(isBotCheck(DDG_CHECK)).toBe(true);
+    expect(isBotCheck('<html><body>No results.</body></html>')).toBe(false);
+  });
+
+  it('does not pass off unrelated pages as results (Bing, 2026-10-07)', () => {
+    const r = (title: string, url = 'https://x.example/') => ({ title, url, snippet: '' });
+    expect(looksRelevant('8th Light agentic AI studio', [r('8th or 8st - Which is Correct?'), r('Ordinal Numbers in English')])).toBe(false);
+    expect(looksRelevant('Qubika AccelerateAI', [r('Google Maps', 'https://maps.google.com/')])).toBe(false);
+    expect(looksRelevant('thoughtbot AI services', [r('thoughtbot', 'https://thoughtbot.com/'), r('Giant Robots: thoughtbot Blog')])).toBe(true);
+    expect(looksRelevant('AI', [r('Anything')])).toBe(true);
   });
 
   it('caps the count at 10', () => {

@@ -283,6 +283,26 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   }
 
   /*
+   * web_search through Lobstack for a person signed in to Lobstack in the app,
+   * whatever engine their bots think with -- the same sign-in the phone relay
+   * uses, below. Brandon, 2026-10-07: his bots run on his own Anthropic key,
+   * so web_search fell back to a results page in a headless browser, which the
+   * search engines answer with a bot check, and every search failed while his
+   * Lobstack key sat in the vault. Each search is metered to his Lobstack
+   * credit at the Gateway's per-call price; with no sign-in it is null and the
+   * bot searches in its own browser, as before.
+   */
+  const signedInSearch = (): { url: string; apiKey: string } | null => {
+    const apiKey = readCredential(vault, 'lobstack') || config.lobstackApiKey;
+    if (!apiKey) return null;
+    const base =
+      normaliseGatewayBaseUrl(config.lobstackBaseUrl) ||
+      readProviderSettings(config.providerFile).lobstack.baseUrl ||
+      DEFAULT_LOBSTACK_BASE_URL;
+    return webSearchAccess({ engine: 'lobstack', apiKey, baseUrl: base });
+  };
+
+  /*
    * Approve from your phone. One for the install: the phones belong to this
    * computer's Lobstack sign-in, whichever workspace a card comes from. It
    * does nothing -- no request of any kind -- until a phone is paired.
@@ -439,7 +459,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       return shared ? { shared } : undefined;
     },
     // Read at each run: switching engine in Settings switches this with it.
-    webSearch: () => runtime.webSearch,
+    // On another engine, the app's Lobstack sign-in still searches (signedInSearch).
+    webSearch: () => runtime.webSearch ?? signedInSearch(),
     vault,
     workDir: config.workDir,
     // Where a bot's create_trigger makes triggers, per workspace.
