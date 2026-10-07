@@ -609,3 +609,50 @@ describe('Brave Search', () => {
     expect(result.message).not.toContain('BSAnotreal');
   });
 });
+
+describe('the onchain-data keys and Adyen', () => {
+  const refusing = (seen: string[]): typeof fetch =>
+    (async (url: string | URL, init?: RequestInit) => {
+      seen.push(`${String(url)} ${JSON.stringify(init?.headers ?? {})}`);
+      return new Response(JSON.stringify({ message: 'Unauthorized' }), { status: 401 });
+    }) as typeof fetch;
+
+  it('asks each service about the key, reads 401 as refused, and never repeats the key', async () => {
+    for (const [kind, config, host] of [
+      ['alchemy', {}, 'eth-mainnet.g.alchemy.com/v2/'],
+      ['moralis', {}, 'deep-index.moralis.io/api/v2.2/web3/version'],
+      ['helius', {}, 'mainnet.helius-rpc.com/?api-key='],
+      ['helius', { devnet: 'yes' }, 'devnet.helius-rpc.com/?api-key='],
+      ['adyen', {}, 'management-test.adyen.com/v3/me'],
+      ['adyen', { live: 'yes', livePrefix: 'abc-Demo' }, 'management-live.adyen.com/v3/me'],
+    ] as const) {
+      const seen: string[] = [];
+      const result = await checkConnector(kind, config, { apiKey: 'key-not-real-123' }, { fetch: refusing(seen) });
+      expect(result.outcome, kind).toBe('auth_failed');
+      expect(seen[0], kind).toContain(host);
+      expect(result.message, kind).not.toContain('key-not-real-123');
+    }
+  });
+});
+
+describe('servers whose handshake proves nothing about a key', () => {
+  const pool = (name: string, tool: string) => async () => ({
+    status: () => [{ name, connected: true }],
+    tools: () => [{ wireName: `${name}__${tool}`, tool, readOnly: false }],
+    callReadOnly: async () => ({ ok: true, text: '' }),
+    listResources: async () => ({ ok: true, text: '' }),
+    close: async () => undefined,
+  });
+
+  it('says CDP lists its tools with any key', async () => {
+    const result = await checkConnector('coinbase-cdp', {}, { keyId: 'id', keySecret: 'secret-value' }, { connect: pool('coinbase-cdp', 'cdp_accounts_list') });
+    expect(result.outcome).toBe('reachable');
+    expect(result.message).toMatch(/does not prove yours works/);
+  });
+
+  it('says the x402 Bazaar is open, with nothing to sign in to', async () => {
+    const result = await checkConnector('x402-bazaar', {}, {}, { connect: pool('x402-bazaar', 'search_resources') });
+    expect(result).toMatchObject({ outcome: 'reachable', tools: ['search_resources'] });
+    expect(result.message).toMatch(/open: there is nothing to sign in to/);
+  });
+});

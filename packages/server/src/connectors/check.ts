@@ -119,6 +119,8 @@ interface ServiceRequest {
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+/** A `toggle` field, read as manager.ts reads it: only an affirmative is on. */
+const on = (v: unknown): boolean => /^(y|yes|true|1)$/i.test(str(v));
 const bearer = (token: string | undefined): Record<string, string> => ({
   Authorization: `Bearer ${token ?? ''}`,
 });
@@ -257,6 +259,42 @@ const SERVICE_REQUESTS: Record<
     // Brave answers an unknown key with 422 SUBSCRIPTION_TOKEN_INVALID.
     authStatuses: [401, 403, 422],
   }),
+  /*
+   * The onchain-data servers start with any key and list their tools, so each
+   * service is asked directly, with the lightest read it has. Each answered a
+   * made-up key with 401 when probed (2026-10-07).
+   */
+  alchemy: (_c, s) => ({
+    service: 'Alchemy',
+    // The key is in the path: Alchemy's RPC has no other place for it. `checkConnector` scrubs it from every message.
+    url: `https://eth-mainnet.g.alchemy.com/v2/${encodeURIComponent((s.apiKey ?? '').trim())}`,
+    init: {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }),
+    },
+  }),
+  moralis: (_c, s) => ({
+    service: 'Moralis',
+    url: 'https://deep-index.moralis.io/api/v2.2/web3/version',
+    init: { headers: { 'X-API-Key': (s.apiKey ?? '').trim(), Accept: 'application/json' } },
+  }),
+  helius: (c, s) => ({
+    service: 'Helius',
+    // The key is in the query, as Helius's RPC takes it; scrubbed like the others.
+    url: `https://${on(c.devnet) ? 'devnet' : 'mainnet'}.helius-rpc.com/?api-key=${encodeURIComponent((s.apiKey ?? '').trim())}`,
+    init: {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getHealth' }),
+    },
+  }),
+  adyen: (c, s) => ({
+    service: 'Adyen',
+    // The Management API's "who am I": the API credential the key belongs to. Its host has no live prefix.
+    url: `https://management-${on(c.live) ? 'live' : 'test'}.adyen.com/v3/me`,
+    init: { headers: { 'X-API-Key': (s.apiKey ?? '').trim(), Accept: 'application/json' } },
+  }),
 };
 
 /*
@@ -306,6 +344,23 @@ export const HANDSHAKE_CHECKED_KINDS = [
   'instagram',
   'whatsapp',
   'shopify',
+  // The third batch: each answered an unauthenticated `initialize` with 401 (Hunter: and a made-up key too).
+  'apollo',
+  'clay',
+  'scrapio',
+  'hunter',
+  'lusha',
+  'zoominfo',
+  'apify',
+  'firecrawl',
+  'exa',
+  'tavily',
+  'attio',
+  'hubspot',
+  'robinhood',
+  'mercury',
+  'ramp',
+  'square',
 ];
 
 async function checkService(
@@ -369,7 +424,10 @@ async function checkService(
  */
 const SERVER_READS: Record<
   string,
-  (pool: CheckPool, server: string) => Promise<{ ok: boolean; text: string } | 'skipped' | { unverified: string }>
+  (
+    pool: CheckPool,
+    server: string,
+  ) => Promise<{ ok: boolean; text: string } | 'skipped' | { unverified: string } | { note: string }>
 > = {
   /*
    * AWS answers `initialize` and `tools/list` with no token, or a made-up one
@@ -380,6 +438,18 @@ const SERVER_READS: Record<
   aws: async () => ({
     unverified: 'AWS lists its tools without a sign-in, so this does not prove yours works; the first real call will.',
   }),
+  /*
+   * Coinbase's CDP server lists its tools with any key at all, and proving the
+   * key means a signed JWT this check does not mint. Said plainly, as for AWS.
+   */
+  'coinbase-cdp': async () => ({
+    unverified: 'CDP’s server lists its tools with any key, so this does not prove yours works; the first real call will.',
+  }),
+  /*
+   * The x402 Bazaar is open. The handshake and the tool list are the whole
+   * check, and there is no credential to prove.
+   */
+  'x402-bazaar': async () => ({ note: 'It is open: there is nothing to sign in to.' }),
   postgres: (pool, server) => pool.listResources(server),
   mongodb: async (pool, server) => {
     const tool = pool.tools().find((t) => t.tool === 'list-databases');
@@ -476,6 +546,8 @@ async function runCheck(
         credentialNote = 'Credentials not verified: the server offers no read it marks as safe.';
       } else if ('unverified' in result) {
         credentialNote = result.unverified;
+      } else if ('note' in result) {
+        credentialNote = result.note;
       } else if (!result.ok) {
         const why = redact(result.text.replace(/^Error:\s*/, ''));
         return looksLikeAuthFailure(why)
