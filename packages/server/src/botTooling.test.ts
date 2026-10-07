@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { PAYMENT_TOOLS } from './payments/tools.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -91,8 +92,9 @@ describe('the tool list and the families the prompt describes', () => {
 
     // A tool nobody described is a tool the prompt never mentions.
     expect(names.filter((n) => !familyOf(n))).toEqual([]);
-    // shell, edit_file and write_file are built beside the repository, not here.
-    const elsewhere = new Set(['shell', 'edit_file', 'write_file']);
+    // shell, edit_file and write_file are built beside the repository, and the
+    // payment tools by the orchestrator when Labs payments are on, not here.
+    const elsewhere = new Set<string>(['shell', 'edit_file', 'write_file', ...PAYMENT_TOOLS]);
     const missing = TOOL_FAMILIES.flatMap((f) => f.tools).filter((t) => !names.includes(t) && !elsewhere.has(t));
     expect(missing).toEqual([]);
   });

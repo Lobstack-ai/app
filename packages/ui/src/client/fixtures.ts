@@ -67,6 +67,11 @@ import {
   type FeedbackEvent,
   type TasteProposal,
   type ComputerAction,
+  MONAD_TESTNET,
+  cleanSpendingRules,
+  spentSoFar,
+  type BotWalletView,
+  type ChainPayment,
 } from '@harness/core';
 import { attachmentBytes, primeAttachmentBytes } from '../lib/attachmentUrl.js';
 import {
@@ -144,6 +149,7 @@ const workspace: Workspace = {
   memoryBudgetChars: 24_000,
   logo: null,
   billTo: 'Acme',
+  labsPayments: true,
   createdAt: iso(120 * DAY),
   updatedAt: iso(3 * DAY),
 };
@@ -2832,6 +2838,17 @@ export class FixtureTransport implements Transport {
           return { ok: true };
         case 'computer.audit':
           return FIXTURE_AUDIT;
+        case 'wallet.get':
+          return walletView(String(p['botId']));
+        case 'wallet.create':
+          return createWallet(String(p['botId']));
+        case 'wallet.setRules': {
+          const botId = String(p['botId']);
+          const wallet = fixtureWallets.get(botId);
+          if (!wallet) throw new RequestError('NOT_FOUND', 'This bot has no wallet yet.');
+          wallet.rules = cleanSpendingRules(p['rules']);
+          return walletView(botId);
+        }
         case 'browser.control':
           this.#emit('browser.state', { botId: String(p['botId']), control: p['action'] === 'takeover' ? 'person' : 'bot', url: 'https://dashboard.example.com/q3', running: true });
           return { ok: true };
@@ -4368,6 +4385,132 @@ const FIXTURE_AUDIT: ComputerAction[] = [
   { id: 'cxa_2', runId: 'run_board_pack', botId: 'bot_ledger', tool: 'click', app: 'Numbers', detail: { kind: 'click', x: 412, y: 220 }, outcome: 'done', error: null, approvalId: 'apr_x', beforeSha: null, afterSha: null, createdAt: iso(3 * HOUR + 5 * MIN) },
   { id: 'cxa_1', runId: 'run_board_pack', botId: 'bot_ledger', tool: 'open_app', app: 'Finder', detail: { kind: 'open_app', app: 'Numbers' }, outcome: 'done', error: null, approvalId: 'apr_x', beforeSha: null, afterSha: null, createdAt: iso(3 * HOUR + 6 * MIN) },
 ];
+
+/*
+ * Agent payments (Labs): Ledger has a wallet on Monad testnet with a little
+ * test money, two verified payments today and one its rules refused. Every
+ * other bot has none until Create Wallet.
+ */
+const LEDGER_WALLET = '0x8eE653A4AAC7823dfC91D10C30cFaeb5E9C9A4F7' as const;
+const fixtureWallets = new Map<string, NonNullable<BotWalletView['wallet']>>([
+  [
+    'bot_ledger',
+    {
+      botId: 'bot_ledger',
+      network: MONAD_TESTNET.id,
+      address: LEDGER_WALLET,
+      rules: { perPaymentUsd: 1, dailyUsd: 5, autoApproveUsd: 0.1, unattendedDailyUsd: 0.25, allowedPayees: [] },
+      createdAt: iso(2 * DAY),
+    },
+  ],
+]);
+const fixturePayments: ChainPayment[] = [
+  {
+    id: 'pay_3',
+    botId: 'bot_ledger',
+    runId: 'run_board_pack',
+    kind: 'x402',
+    network: MONAD_TESTNET.id,
+    asset: MONAD_TESTNET.usdc.address,
+    amount: '10000',
+    amountUsd: 0.01,
+    from: LEDGER_WALLET,
+    payTo: '0x9a3c51E2b0f6D4c8A7e3B19f2d0C6a5E8b4F1d27',
+    host: 'localhost',
+    unattended: false,
+    status: 'verified',
+    plan: {
+      simulated: { ok: true, transfers: [] },
+      resource: { url: 'http://localhost:4021/monad/status', description: 'Monad testnet status' },
+      verdict: { verdict: 'allow', why: 'At or under $0.1, which goes ahead without asking.' },
+    },
+    txHash: '0x5f2c9e1a7b3d4c6e8f0a1b2c3d4e5f60718293a4b5c6d7e8f9012a3b4c5d6e7f',
+    verification: 'Verified on Monad testnet in block 4,812,113: 0.01 USDC from 0x8eE6… to 0x9a3c…, as planned.',
+    createdAt: iso(14 * MIN),
+    updatedAt: iso(14 * MIN),
+  },
+  {
+    id: 'pay_2',
+    botId: 'bot_ledger',
+    runId: 'run_board_pack',
+    kind: 'transfer',
+    network: MONAD_TESTNET.id,
+    asset: MONAD_TESTNET.usdc.address,
+    amount: '50000',
+    amountUsd: 0.05,
+    from: LEDGER_WALLET,
+    payTo: '0x3B7e0d2F9c41A8b6E5d7C0f1a2B3c4D5e6F7a8B9',
+    host: null,
+    unattended: false,
+    status: 'verified',
+    plan: {
+      simulated: { ok: true, transfers: [] },
+      gasLimit: '65000',
+      verdict: { verdict: 'allow', why: 'At or under $0.1, which goes ahead without asking.' },
+    },
+    txHash: '0xa1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
+    verification: 'Verified on Monad testnet in block 4,811,862: 0.05 USDC from 0x8eE6… to 0x3B7e…, as planned.',
+    createdAt: iso(52 * MIN),
+    updatedAt: iso(52 * MIN),
+  },
+  {
+    id: 'pay_1',
+    botId: 'bot_ledger',
+    runId: 'run_board_pack',
+    kind: 'transfer',
+    network: MONAD_TESTNET.id,
+    asset: MONAD_TESTNET.usdc.address,
+    amount: '1500000',
+    amountUsd: 1.5,
+    from: LEDGER_WALLET,
+    payTo: '0x3B7e0d2F9c41A8b6E5d7C0f1a2B3c4D5e6F7a8B9',
+    host: null,
+    unattended: false,
+    status: 'refused',
+    plan: {
+      simulated: { ok: true, transfers: [] },
+      verdict: { verdict: 'refuse', why: "$1.5 is over this bot's limit of $1 a payment." },
+    },
+    txHash: null,
+    verification: null,
+    createdAt: iso(HOUR + 5 * MIN),
+    updatedAt: iso(HOUR + 5 * MIN),
+  },
+];
+
+function walletView(botId: string): BotWalletView {
+  const wallet = fixtureWallets.get(botId) ?? null;
+  const payments = fixturePayments.filter((x) => x.botId === botId);
+  return {
+    botId,
+    enabled: workspace.labsPayments === true,
+    wallet,
+    network: MONAD_TESTNET,
+    balances: wallet
+      ? botId === 'bot_ledger'
+        ? { native: '0.4812', usdc: '4.9' }
+        : { native: '0', usdc: '0' }
+      : { native: null, usdc: null },
+    // Today's spend as the daemon counts it; the fixture's payments are all from today.
+    spent: botId === 'bot_ledger' ? { todayUsd: 0.06, unattendedTodayUsd: 0 } : spentSoFar(payments, new Date().toISOString()),
+    payments,
+  };
+}
+
+function createWallet(botId: string): BotWalletView {
+  if (!workspace.labsPayments) throw new RequestError('FORBIDDEN', 'Agent payments are off. Turn them on in Settings → Labs.');
+  if (!fixtureWallets.has(botId)) {
+    const hex = [...botId].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0');
+    fixtureWallets.set(botId, {
+      botId,
+      network: MONAD_TESTNET.id,
+      address: `0x${hex.repeat(5)}`,
+      rules: cleanSpendingRules({}),
+      createdAt: new Date().toISOString(),
+    });
+  }
+  return walletView(botId);
+}
 
 /** Versions saved in this window: a person's edits in the canvas. */
 const canvasEdits: Artifact[] = [LETTER_V2];

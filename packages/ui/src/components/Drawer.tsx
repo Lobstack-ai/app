@@ -44,6 +44,7 @@ import { BillToSuggestions } from './BillTo.js';
 import './drawer.css';
 import { BotBrowserSignIn, ConnectorSignIn, signsInDirectly, useSignInAvailable } from './ConnectorSignIn.js';
 import { SkillPicker } from './SkillPicker.js';
+import { BotWallet } from './BotWallet.js';
 import { Collapsible } from './Collapsible.js';
 import { usePresence } from '../lib/presence.js';
 import { Tooltip } from './Tooltip.js';
@@ -617,6 +618,14 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
           the bot pauses instead of spending more.
         </p>
       </Section>
+
+      {/* Labs: agent payments. Its rules save with their own button, not with
+          this profile's Save changes -- see BotWallet.tsx. */}
+      {state.workspace?.labsPayments ? (
+        <Section title="Wallet" id="bot-wallet">
+          <BotWallet botId={bot.id} />
+        </Section>
+      ) : null}
 
       <footer className="drawer__foot">
         <button type="button" className="btn btn--primary btn--tall" disabled={!dirty} onClick={save}>

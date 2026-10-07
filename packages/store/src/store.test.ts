@@ -833,6 +833,7 @@ describe('patch updates round-trip every field the type admits', () => {
       // Not false: false is the default.
       routeWithModel: true,
       labsDesktop: true,
+      labsPayments: true,
       desktopApps: ['Notes'],
     };
 

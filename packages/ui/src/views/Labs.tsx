@@ -13,6 +13,9 @@ import './labs.css';
  * action asks; "for this session" is one app for ten minutes; never with
  * nobody watching; never a password or a payment; Ctrl+Alt+Esc stops it all.
  * The audit below is the daemon's own record, not this window's memory.
+ *
+ * Agent payments (Labs) sits under it: one switch here, and each bot's wallet
+ * and spending rules in its profile (BotWallet.tsx).
  */
 
 export function LabsTab(): JSX.Element {
@@ -21,6 +24,7 @@ export function LabsTab(): JSX.Element {
   const ws = state.workspace;
   const on = ws?.labsDesktop === true;
   const apps = ws?.desktopApps ?? [];
+  const payments = ws?.labsPayments === true;
   const [status, setStatus] = useState<MethodResults['computer.status'] | null>(null);
   const [adding, setAdding] = useState('');
   const [audit, setAudit] = useState<ComputerAction[] | null>(null);
@@ -146,6 +150,26 @@ export function LabsTab(): JSX.Element {
             ))}
           </ul>
         )}
+      </section>
+
+      <section className="sect">
+        <h3 className="sect__title">Agent Payments</h3>
+        <p className="hint">
+          Bots get their own wallet on Monad testnet and can pay for things — x402 paid APIs and USDC transfers — inside
+          spending rules you set. Every payment is planned and simulated first, then verified on chain. Test money only.
+        </p>
+        <label className="check check--wide">
+          <input
+            type="checkbox"
+            checked={payments}
+            onChange={(e) => void actions.updateWorkspace({ labsPayments: e.target.checked })}
+          />
+          <span className="check__label">Agent payments (Labs)</span>
+        </label>
+        <p className="hint">
+          Turning it on or off applies to new conversations: a conversation keeps the tools it started with. Each bot’s
+          wallet and spending rules are in its profile, under Wallet.
+        </p>
       </section>
     </>
   );

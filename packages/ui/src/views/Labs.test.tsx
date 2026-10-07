@@ -19,9 +19,19 @@ describe('Labs and computer use in the app', () => {
   it('Labs says what the daemon enforces, and the switch starts off', async () => {
     const html = await wrap(<LabsTab />);
     expect(html).toContain('Desktop control (Labs)');
-    expect(html).not.toMatch(/type="checkbox"[^>]*checked/);
+    // The first switch is desktop control; the fixture workspace has payments on, not it.
+    const switches = [...html.matchAll(/<input type="checkbox"[^>]*>/g)].map((m) => m[0]);
+    expect(switches[0]).not.toMatch(/checked/);
     expect(html).toContain('only the apps you list below');
     expect(html).toContain('Stop Computer Use Now');
+  });
+
+  it('Agent Payments is a second Labs switch, and says when a change takes effect', async () => {
+    const html = await wrap(<LabsTab />);
+    expect(html).toContain('Agent Payments');
+    expect(html).toContain('Agent payments (Labs)');
+    expect(html).toContain('Test money only.');
+    expect(html).toContain('applies to new conversations');
   });
 
   it('no bar while no bot has the computer', async () => {

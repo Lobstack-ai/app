@@ -1,0 +1,192 @@
+/**
+ * Reading a payment network: clients, balances, simulation, receipts.
+ *
+ * Nothing here signs. Signing is in wallet.ts, and only for a payment that has
+ * a plan (transfer.ts, x402.ts).
+ */
+import {
+  createPublicClient,
+  decodeEventLog,
+  defineChain,
+  encodeFunctionData,
+  erc20Abi,
+  fallback,
+  http,
+  type Chain,
+  type Hex,
+  type PublicClient,
+} from 'viem';
+import { fromAtomic, type BalanceChange, type PaymentNetwork } from '@harness/core';
+
+/** keccak256("Transfer(address,address,uint256)") */
+export const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+
+export interface ChainDeps {
+  /** For tests: a fetch to answer JSON-RPC with. */
+  fetchImpl?: typeof fetch;
+}
+
+const chains = new Map<string, Chain>();
+
+export function chainFor(network: PaymentNetwork): Chain {
+  let c = chains.get(network.id);
+  if (!c) {
+    c = defineChain({
+      id: network.chainId,
+      name: network.name,
+      nativeCurrency: { name: network.native.symbol, symbol: network.native.symbol, decimals: network.native.decimals },
+      rpcUrls: { default: { http: [...network.rpc] } },
+      blockExplorers: { default: { name: 'Explorer', url: network.explorer } },
+      testnet: network.testnet,
+    });
+    chains.set(network.id, c);
+  }
+  return c;
+}
+
+export function transportFor(network: PaymentNetwork, deps: ChainDeps = {}) {
+  const opts = deps.fetchImpl ? { fetchFn: deps.fetchImpl, timeout: 15_000 } : { timeout: 15_000 };
+  return fallback(network.rpc.map((url) => http(url, opts)));
+}
+
+export function publicClient(network: PaymentNetwork, deps: ChainDeps = {}): PublicClient {
+  return createPublicClient({ chain: chainFor(network), transport: transportFor(network, deps) }) as PublicClient;
+}
+
+/** The first RPC, which is the one that answers eth_simulateV1 (checked 2026-10-07). */
+function simulationClient(network: PaymentNetwork, deps: ChainDeps): PublicClient {
+  const opts = deps.fetchImpl ? { fetchFn: deps.fetchImpl, timeout: 15_000 } : { timeout: 15_000 };
+  return createPublicClient({ chain: chainFor(network), transport: http(network.rpc[0], opts) }) as PublicClient;
+}
+
+export async function balancesOf(
+  network: PaymentNetwork,
+  address: `0x${string}`,
+  deps: ChainDeps = {},
+): Promise<{ native: bigint; usdc: bigint }> {
+  const client = publicClient(network, deps);
+  const [native, usdc] = await Promise.all([
+    client.getBalance({ address }),
+    client.readContract({ address: network.usdc.address, abi: erc20Abi, functionName: 'balanceOf', args: [address] }),
+  ]);
+  return { native, usdc: usdc as bigint };
+}
+
+export function usdcTransferData(to: `0x${string}`, amount: bigint): Hex {
+  return encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [to, amount] });
+}
+
+interface RawLog {
+  address: string;
+  topics: string[];
+  data: string;
+}
+
+/** ERC-20 Transfer logs as balance changes: one negative for the sender, one positive for the receiver. */
+export function transfersFromLogs(logs: readonly RawLog[], decimalsFor: (asset: string) => number): BalanceChange[] {
+  const out: BalanceChange[] = [];
+  for (const log of logs) {
+    if (log.topics[0]?.toLowerCase() !== TRANSFER_TOPIC || log.topics.length < 3) continue;
+    try {
+      const ev = decodeEventLog({ abi: erc20Abi, data: log.data as Hex, topics: log.topics as [Hex, ...Hex[]] });
+      if (ev.eventName !== 'Transfer') continue;
+      const { from, to, value } = ev.args as { from: string; to: string; value: bigint };
+      const decimals = decimalsFor(log.address);
+      out.push({ address: from.toLowerCase(), asset: log.address.toLowerCase(), delta: (-value).toString(), decimals });
+      out.push({ address: to.toLowerCase(), asset: log.address.toLowerCase(), delta: value.toString(), decimals });
+    } catch {
+      /* not an ERC-20 Transfer after all (an ERC-721 has a fourth topic) */
+    }
+  }
+  return out;
+}
+
+export interface SimulatedCall {
+  ok: boolean;
+  error?: string;
+  logs: RawLog[];
+}
+
+/**
+ * Run calls against the latest block without sending anything (eth_simulateV1).
+ *
+ * Monad reports a simulated call's gasUsed as the whole gas it was given (it
+ * charges on the limit), so gas comes from eth_estimateGas, never from here.
+ */
+export async function simulateCalls(
+  network: PaymentNetwork,
+  calls: readonly { from: `0x${string}`; to: `0x${string}`; data: Hex }[],
+  deps: ChainDeps = {},
+): Promise<SimulatedCall[]> {
+  const client = simulationClient(network, deps);
+  type Block = { calls: { status: string; logs?: RawLog[]; error?: { message?: string }; returnData?: string }[] };
+  const result = (await client.request({
+    method: 'eth_simulateV1' as never,
+    params: [{ blockStateCalls: [{ calls: calls.map((c) => ({ from: c.from, to: c.to, data: c.data })) }] }, 'latest'] as never,
+  })) as unknown as Block[];
+  const block = result?.[0];
+  if (!block || !Array.isArray(block.calls)) throw new Error('the network gave no simulation result');
+  return block.calls.map((c) => ({
+    ok: c.status === '0x1',
+    ...(c.status === '0x1' ? {} : { error: c.error?.message || revertReason(c.returnData) || 'it would revert' }),
+    logs: c.logs ?? [],
+  }));
+}
+
+/** `Error(string)` out of revert data, when there is one. */
+function revertReason(data: string | undefined): string | null {
+  if (!data || !data.startsWith('0x08c379a0') || data.length < 138) return null;
+  try {
+    const len = Number.parseInt(data.slice(74, 138), 16);
+    return Buffer.from(data.slice(138, 138 + len * 2), 'hex').toString('utf8') || null;
+  } catch {
+    return null;
+  }
+}
+
+export interface ReceiptCheck {
+  ok: boolean;
+  status: 'success' | 'reverted' | 'missing';
+  transfers: BalanceChange[];
+  blockNumber: bigint | null;
+}
+
+export async function readReceipt(
+  network: PaymentNetwork,
+  hash: `0x${string}`,
+  deps: ChainDeps & { waitMs?: number } = {},
+): Promise<ReceiptCheck> {
+  const client = publicClient(network, deps);
+  try {
+    const receipt = deps.waitMs
+      ? await client.waitForTransactionReceipt({ hash, timeout: deps.waitMs, pollingInterval: 400 })
+      : await client.getTransactionReceipt({ hash });
+    const transfers = transfersFromLogs(
+      receipt.logs.map((l) => ({ address: l.address, topics: l.topics as string[], data: l.data })),
+      (asset) => (asset.toLowerCase() === network.usdc.address.toLowerCase() ? network.usdc.decimals : 18),
+    );
+    return { ok: receipt.status === 'success', status: receipt.status, transfers, blockNumber: receipt.blockNumber };
+  } catch {
+    return { ok: false, status: 'missing', transfers: [], blockNumber: null };
+  }
+}
+
+/** Did `from` send exactly `amount` of `asset` to `to` in these transfers? */
+export function sawTransfer(transfers: readonly BalanceChange[], asset: string, from: string, to: string, amount: bigint): boolean {
+  const a = asset.toLowerCase();
+  const f = from.toLowerCase();
+  const t = to.toLowerCase();
+  const debits = transfers.filter((c) => c.asset === a && c.address === f && BigInt(c.delta) === -amount);
+  const credits = transfers.filter((c) => c.asset === a && c.address === t && BigInt(c.delta) === amount);
+  return debits.length > 0 && credits.length > 0;
+}
+
+export function describeTransfers(network: PaymentNetwork, transfers: readonly BalanceChange[], label: (address: string) => string): string[] {
+  return transfers
+    .filter((c) => BigInt(c.delta) < 0n)
+    .map((c) => {
+      const credit = transfers.find((x) => x.asset === c.asset && BigInt(x.delta) === -BigInt(c.delta) && x.address !== c.address);
+      const asset = c.asset === network.usdc.address.toLowerCase() ? 'USDC' : c.asset;
+      return `${label(c.address)} → ${credit ? label(credit.address) : '?'}: ${fromAtomic(-BigInt(c.delta), c.decimals)} ${asset}`;
+    });
+}

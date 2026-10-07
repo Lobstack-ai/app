@@ -55,6 +55,7 @@ import {
   type DispatchedRun,
   type Message,
   type RouteDecision,
+  cleanSpendingRules,
 } from '@harness/core';
 import { createPrompt, personRoute, routeFor } from './router.js';
 import { existsSync } from 'node:fs';
@@ -125,6 +126,7 @@ import type { JobService } from './jobs.js';
 import { systemMemory } from './memory.js';
 import { distilSkill } from './skills-distill.js';
 import { rememberSecretForRedaction, type SecretVault } from './vault.js';
+import { PaymentService } from './payments/service.js';
 import {
   ReportSendError,
   getPreviousCrash,
@@ -2113,6 +2115,7 @@ export const handlers: HandlerMap = {
     if (patch.billTo !== undefined) patch.billTo = billToOrRefuse(patch.billTo);
     if (patch.routeWithModel !== undefined) patch.routeWithModel = patch.routeWithModel === true;
     if (patch.labsDesktop !== undefined) patch.labsDesktop = patch.labsDesktop === true;
+    if (patch.labsPayments !== undefined) patch.labsPayments = patch.labsPayments === true;
     if (patch.desktopApps !== undefined) {
       if (!Array.isArray(patch.desktopApps)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'The app list must be a list of names.');
       patch.desktopApps = [...new Set(patch.desktopApps.map((a) => String(a).replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80)).filter(Boolean))].slice(0, 50);
@@ -2602,11 +2605,47 @@ export const handlers: HandlerMap = {
     return requirePhoneRelay(deps).setWindow(p.window);
   },
 
+  /* ---------------- agent payments (Labs) ---------------- */
+
+  /*
+   * A bot's wallet. Admin only to create one or change its rules: the rules
+   * are what decides whether money moves, and no bot tool reaches these.
+   */
+  'wallet.get': (p, deps) => {
+    deps.store.bots.require(p.botId);
+    return paymentsFor(deps).view(p.botId);
+  },
+
+  'wallet.create': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can give a bot a wallet.');
+    const payments = paymentsFor(deps);
+    if (!payments.enabled()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Turn on Payments in Settings → Labs first.');
+    try {
+      payments.create(p.botId);
+    } catch (err) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, err instanceof Error ? err.message : String(err));
+    }
+    return payments.view(p.botId);
+  },
+
+  'wallet.setRules': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can change what a bot may spend.');
+    const payments = paymentsFor(deps);
+    if (!payments.wallet(p.botId)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'This bot has no wallet yet.');
+    payments.setRules(p.botId, cleanSpendingRules(p.rules));
+    return payments.view(p.botId);
+  },
+
   'report.dismissCrash': () => {
     setPreviousCrash(null);
     return { ok: true };
   },
 };
+
+/** The wallet service for the workspace this call is in. Stateless apart from the store and the vault. */
+function paymentsFor(deps: RpcDeps): PaymentService {
+  return new PaymentService(deps.store, deps.vault);
+}
 
 /** The provider panel's data, assembled from settings + vault + live engine. */
 /**

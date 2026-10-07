@@ -1,0 +1,171 @@
+/**
+ * A bot's wallet, its rules, and the one decision about whether a payment may
+ * go ahead. docs/specs/agent-payments.md is the reader's guide.
+ *
+ * THE KEY
+ *
+ * Made here with viem's generatePrivateKey, stored in the vault (AES-256-GCM,
+ * its own key from the OS credential store) under `wallet:<bot>:<network>`,
+ * registered with the redactor so it can never reach a log or a stored row,
+ * and read back only by `account()` to sign a payment that has a plan. No
+ * tool returns it, no RPC returns it, and the database holds the address only.
+ */
+import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
+import {
+  DEFAULT_PAYMENT_NETWORK,
+  DEFAULT_SPENDING_RULES,
+  evaluateSpend,
+  fromAtomic,
+  spentSoFar,
+  type BotWallet,
+  type BotWalletView,
+  type ChainPayment,
+  type Id,
+  type PaymentNetwork,
+  type PermissionAsk,
+  type PolicyOutcome,
+  type SpendingRules,
+  type SpendVerdict,
+} from '@harness/core';
+import type { Store } from '@harness/store';
+import { rememberSecretForRedaction, type SecretVault } from '../vault.js';
+import { balancesOf, type ChainDeps } from './chain.js';
+
+/** A plan older than this is not acted on: the balances it simulated may be gone. */
+export const PLAN_TTL_MS = 15 * 60_000;
+
+/** `pay_` + 20 hex: how a plan is named on its card, and found again from it. */
+export const PLAN_ID_RE = /\b(pay_[0-9a-f]{20})\b/;
+
+export class PaymentService {
+  readonly network: PaymentNetwork;
+
+  constructor(
+    private readonly store: Store,
+    private readonly vault: SecretVault,
+    private readonly deps: ChainDeps = {},
+    network: PaymentNetwork = DEFAULT_PAYMENT_NETWORK,
+  ) {
+    this.network = network;
+  }
+
+  /** Settings → Labs. */
+  enabled(): boolean {
+    return this.store.workspace.get().labsPayments === true;
+  }
+
+  private ref(botId: Id): string {
+    return `wallet:${botId}:${this.network.id}`;
+  }
+
+  wallet(botId: Id): BotWallet | null {
+    return this.store.payments.wallet(botId, this.network.id);
+  }
+
+  /** Give a bot its own wallet, once. A second call returns the first. */
+  create(botId: Id): BotWallet {
+    this.store.bots.require(botId);
+    const existing = this.wallet(botId);
+    if (existing && this.vault.has(this.ref(botId))) return existing;
+    if (existing) throw new Error('This bot has a wallet address but its key is missing from this computer. It cannot pay.');
+    const privateKey = generatePrivateKey();
+    rememberSecretForRedaction(privateKey);
+    const account = privateKeyToAccount(privateKey);
+    this.vault.put(this.ref(botId), { privateKey });
+    return this.store.payments.createWallet({ botId, network: this.network.id, address: account.address, rules: DEFAULT_SPENDING_RULES });
+  }
+
+  /** The signer. Only plan-bound code calls this (transfer.ts, x402.ts). */
+  account(botId: Id): PrivateKeyAccount | null {
+    const key = this.vault.get(this.ref(botId)).privateKey;
+    if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) return null;
+    rememberSecretForRedaction(key);
+    return privateKeyToAccount(key as `0x${string}`);
+  }
+
+  setRules(botId: Id, rules: SpendingRules): BotWallet {
+    if (!this.wallet(botId)) throw new Error('This bot has no wallet yet.');
+    return this.store.payments.setRules(botId, this.network.id, rules);
+  }
+
+  spent(botId: Id, exceptPaymentId?: Id): ReturnType<typeof spentSoFar> {
+    const now = new Date().toISOString();
+    const dayStart = `${now.slice(0, 10)}T00:00:00.000Z`;
+    const list = this.store.payments.listSince(botId, dayStart).filter((p) => p.id !== exceptPaymentId);
+    return spentSoFar(list, now);
+  }
+
+  /** The rules' answer for a payment, from stored rules and recorded payments only. */
+  verdict(botId: Id, p: Pick<ChainPayment, 'amountUsd' | 'payTo' | 'host' | 'network' | 'unattended'> & { id?: Id }): SpendVerdict {
+    const w = this.wallet(botId);
+    if (!w) return { verdict: 'refuse', why: 'This bot has no wallet. The person creates one in the bot’s settings, under Wallet.' };
+    return evaluateSpend(
+      w.rules,
+      { amountUsd: p.amountUsd, payTo: p.payTo, host: p.host, network: p.network, unattended: p.unattended },
+      this.spent(botId, p.id),
+    );
+  }
+
+  /** A planned payment this bot may act on now, or the reason it may not. */
+  actionable(botId: Id, planId: Id): { payment: ChainPayment } | { refused: string } {
+    const p = this.store.payments.get(planId);
+    if (!p || p.botId !== botId) return { refused: `There is no plan ${planId} for this bot.` };
+    if (p.status !== 'planned') return { refused: `Plan ${planId} is ${p.status}, so it cannot be acted on again. Make a new plan.` };
+    if (Date.now() - Date.parse(p.createdAt) > PLAN_TTL_MS) {
+      this.store.payments.setStatus(p.id, 'expired');
+      return { refused: `Plan ${planId} is over 15 minutes old. Make a new one: balances may have changed.` };
+    }
+    return { payment: p };
+  }
+
+  /**
+   * The approval policy for a `payment` ask (Orchestrator.policyFor).
+   *
+   * The plan is found from its id on the card, so what is judged is what the
+   * person would be shown. Re-judged here with today's payments, not trusted
+   * from planning time.
+   */
+  policy(botId: Id, ask: PermissionAsk, unattended: boolean): PolicyOutcome {
+    if (!this.enabled()) return { action: 'auto_deny', reason: 'Payments are off. The person turns them on in Settings → Labs.' };
+    const id = PLAN_ID_RE.exec(ask.detail)?.[1];
+    if (!id) {
+      // paid_fetch on a page that asked for nothing: there is nothing to pay.
+      if (/^No payment needed\b/.test(ask.detail)) return { action: 'auto_approve', reason: 'Nothing to pay.' };
+      return { action: 'auto_deny', reason: 'A payment needs a plan, and this call has none.' };
+    }
+    const found = this.actionable(botId, id);
+    if ('refused' in found) return { action: 'auto_deny', reason: found.refused };
+    const p = found.payment;
+    if (!p.plan.simulated.ok) return { action: 'auto_deny', reason: `The simulation says it would fail: ${p.plan.simulated.error ?? 'unknown reason'}.` };
+    const v = this.verdict(botId, { ...p, unattended });
+    if (v.verdict === 'refuse') {
+      this.store.payments.setStatus(p.id, 'refused', { verification: v.why });
+      return { action: 'auto_deny', reason: v.why };
+    }
+    if (v.verdict === 'allow') return { action: 'auto_approve', reason: v.why };
+    if (unattended) return { action: 'auto_deny', reason: 'A person has to approve this payment, and nobody is watching this run.' };
+    return { action: 'ask' };
+  }
+
+  async view(botId: Id): Promise<BotWalletView> {
+    const wallet = this.wallet(botId);
+    let balances: BotWalletView['balances'] = { native: null, usdc: null };
+    if (wallet) {
+      try {
+        const b = await balancesOf(this.network, wallet.address, this.deps);
+        balances = { native: fromAtomic(b.native, this.network.native.decimals), usdc: fromAtomic(b.usdc, this.network.usdc.decimals) };
+      } catch (err) {
+        balances = { native: null, usdc: null, error: `Could not read balances from ${this.network.name}: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}` };
+      }
+    }
+    return {
+      botId,
+      enabled: this.enabled(),
+      wallet,
+      network: this.network,
+      balances,
+      spent: this.spent(botId),
+      payments: this.store.payments.listByBot(botId, 25),
+    };
+  }
+}
