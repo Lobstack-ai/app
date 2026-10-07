@@ -69,12 +69,18 @@ import type {
   WorkflowRunStatus,
   WorkflowStep,
   WorkflowStepState,
+  BotWallet,
+  ChainPayment,
+  ChainPaymentKind,
+  ChainPaymentStatus,
+  PaymentPlanDetail,
+  SpendingRules,
 } from '@harness/core';
 
 export interface WorkspaceRepo {
   get(): Workspace;
   update(
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps'>>,
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments'>>,
   ): Workspace;
 }
 
@@ -739,6 +745,32 @@ export interface FeedbackRepo {
   keys(): Set<string>;
 }
 
+export interface PaymentRepo {
+  wallet(botId: Id, network: string): BotWallet | null;
+  createWallet(input: { botId: Id; network: string; address: string; rules: SpendingRules }): BotWallet;
+  setRules(botId: Id, network: string, rules: SpendingRules): BotWallet;
+  record(input: {
+    botId: Id;
+    runId: Id | null;
+    kind: ChainPaymentKind;
+    network: string;
+    asset: string;
+    amount: string;
+    amountUsd: number;
+    from: string;
+    payTo: string;
+    host: string | null;
+    unattended: boolean;
+    status: ChainPaymentStatus;
+    plan: PaymentPlanDetail;
+  }): ChainPayment;
+  get(id: Id): ChainPayment | null;
+  setStatus(id: Id, status: ChainPaymentStatus, extra?: { txHash?: string | null; verification?: string | null }): ChainPayment;
+  listByBot(botId: Id, limit?: number): ChainPayment[];
+  listSince(botId: Id, sinceIso: string): ChainPayment[];
+  listByRun(runId: Id): ChainPayment[];
+}
+
 export interface JobRepo {
   get(id: Id): Job | undefined;
   /** The job a thread is the working thread of. */
@@ -849,6 +881,8 @@ export interface Store {
   readonly history: HistoryRepo;
   /** Delegated jobs. See repos/jobs.ts and core/src/jobs.ts. */
   readonly jobs: JobRepo;
+  /** Bot wallets and their payments (migration 40). See repos/payments.ts and core/src/payments.ts. */
+  readonly payments: PaymentRepo;
   /** Feedback events and taste proposals (E7). See repos/feedback.ts and core/src/taste.ts. */
   readonly feedback: FeedbackRepo;
   /** The desktop action audit (E8.3). See repos/computer.ts and core/src/computer.ts. */

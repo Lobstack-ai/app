@@ -58,6 +58,8 @@ export interface Workspace {
   labsDesktop?: boolean;
   /** The apps a bot may use when Labs is on, by name. Empty: none. */
   desktopApps?: string[];
+  /** Settings → Labs: bots may hold a wallet and pay (Monad testnet). Off by default. */
+  labsPayments?: boolean;
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }
@@ -789,6 +791,13 @@ export type ApprovalKind =
    * "for this session" is one app for ten minutes.
    */
   | 'computer'
+  /**
+   * Paying: an on-chain transfer or an x402 payment from the bot's own wallet
+   * (docs/specs/agent-payments.md). Judged by the bot's spending rules in
+   * `Orchestrator.policyFor`, never by "Never ask"; never remembered; never
+   * approvable from the phone.
+   */
+  | 'payment'
   /**
    * Changing how the workspace is set up: what a table is (its name, a
    * column's name or choices, removing a column, deleting the table), a

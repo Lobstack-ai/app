@@ -1518,6 +1518,60 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 40,
+    name: 'agent_payments',
+    /*
+     * Agent payments (docs/specs/agent-payments.md), a Labs feature.
+     *
+     * `bot_wallet`: a bot's own wallet on one network -- its ADDRESS and its
+     * spending rules. The key is not here: it is in the vault under
+     * `wallet:<bot>:<network>`, and nothing that reads this table can sign.
+     *
+     * `chain_payment`: every payment a bot planned, from the plan to what the
+     * receipt said. The plan (simulation, verdict) and the verification are
+     * kept as written at the time, so the record says what the person was
+     * shown, not what a later reading would say.
+     *
+     * `workspace.labs_payments`: the Labs switch. Off by default.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE bot_wallet (
+          bot_id      TEXT NOT NULL REFERENCES bot(id) ON DELETE CASCADE,
+          network     TEXT NOT NULL,
+          address     TEXT NOT NULL,
+          rules_json  TEXT NOT NULL DEFAULT '{}',
+          created_at  TEXT NOT NULL,
+          updated_at  TEXT NOT NULL,
+          PRIMARY KEY (bot_id, network)
+        );
+        CREATE TABLE chain_payment (
+          id           TEXT PRIMARY KEY,
+          bot_id       TEXT NOT NULL,
+          run_id       TEXT,
+          kind         TEXT NOT NULL,
+          network      TEXT NOT NULL,
+          asset        TEXT NOT NULL,
+          amount       TEXT NOT NULL,
+          amount_usd   REAL NOT NULL,
+          from_address TEXT NOT NULL,
+          pay_to       TEXT NOT NULL,
+          host         TEXT,
+          unattended   INTEGER NOT NULL DEFAULT 0,
+          status       TEXT NOT NULL,
+          plan_json    TEXT NOT NULL,
+          tx_hash      TEXT,
+          verification TEXT,
+          created_at   TEXT NOT NULL,
+          updated_at   TEXT NOT NULL
+        );
+        CREATE INDEX chain_payment_bot_idx ON chain_payment(bot_id, created_at DESC);
+        CREATE INDEX chain_payment_run_idx ON chain_payment(run_id);
+        ALTER TABLE workspace ADD COLUMN labs_payments INTEGER NOT NULL DEFAULT 0;
+      `);
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */

@@ -40,6 +40,7 @@ import { makeAutomationRunRepo } from './repos/automationRuns.js';
 import { makeMemoryRepo, OWNER } from './repos/memory.js';
 import { makeHistoryRepo } from './repos/history.js';
 import { makeJobRepo } from './repos/jobs.js';
+import { makePaymentRepo } from './repos/payments.js';
 import { makeFeedbackRepo } from './repos/feedback.js';
 import { makeComputerActionRepo } from './repos/computer.js';
 import { makeUsageRepo } from './repos/usage.js';
@@ -148,6 +149,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const memory = makeMemoryRepo(db);
   const history = makeHistoryRepo(db);
   const jobs = makeJobRepo(db);
+  const payments = makePaymentRepo(db);
   const feedback = makeFeedbackRepo(db);
   const computerActions = makeComputerActionRepo(db);
   const usage = makeUsageRepo(db);
@@ -284,6 +286,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     memory,
     history,
     jobs,
+    payments,
     feedback,
     computerActions,
     usage,

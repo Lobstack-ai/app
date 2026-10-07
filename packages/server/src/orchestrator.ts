@@ -74,6 +74,8 @@ import type { RepoManager } from './git.js';
 import { buildShellTool } from './shellTool.js';
 import { buildFileTools } from './fileTools.js';
 import { toolsBack, toolsBackNote } from './toolsBack.js';
+import { buildPaymentTools } from './payments/tools.js';
+import type { PaymentService } from './payments/service.js';
 import { selfCheckNote, wronglyClaimedMissing } from './selfCheck.js';
 import { redact, redactValue } from './vault.js';
 import { log } from './logger.js';
@@ -1000,6 +1002,13 @@ export class Orchestrator {
     this.desktop = desktop;
   }
 
+  /** Agent payments for this workspace (docs/specs/agent-payments.md). Absent: no payment tools, every payment refused. */
+  private payments: PaymentService | null = null;
+
+  attachPayments(payments: PaymentService): void {
+    this.payments = payments;
+  }
+
   /** The approval that let this run's latest desktop action go ahead, for the audit. */
   private lastComputerApproval(runId: Id): Id | null {
     const granted = this.store.approvals.listByRun(runId).filter((a) => a.kind === 'computer' && a.state === 'granted');
@@ -1911,6 +1920,19 @@ export class Orchestrator {
     // routine, including `ask_human`, the only way an unattended run can
     // report that it is stuck.
     localTools.push(...repoTools);
+    /* Payments (Labs): plan, act, verify on chain. The policy is PaymentService.policy, through policyFor. */
+    const payments = this.payments;
+    if (payments?.enabled()) {
+      localTools.push(
+        ...buildPaymentTools({
+          payments,
+          store: this.store,
+          botId: bot.id,
+          runId: () => current().runId,
+          isUnattended: () => current().unattended,
+        }),
+      );
+    }
     /* `skip_step`, only in a workflow's thread: a step whose "only if" does not hold says so. */
     if (this.workflows?.isWorkflowThread(thread.id)) {
       localTools.push(buildSkipStepTool(this.workflows, () => current().runId));
@@ -2353,7 +2375,7 @@ export class Orchestrator {
     const remembered = live.sessionRules;
 
     // Money connectors (PayPal, Stripe, Coinbase): every change asks, every time.
-    const money = movesMoney(ask.server);
+    const money = movesMoney(ask.server) || ask.kind === 'payment';
     const outcome = this.policyFor(bot.id, active, ask, remembered);
 
     /*
@@ -2514,6 +2536,10 @@ export class Orchestrator {
    */
   private policyFor(botId: Id, active: ActiveRun, ask: PermissionAsk, remembered: ReadonlySet<string>): PolicyOutcome {
     const bot = this.store.bots.require(botId);
+    /* A payment is judged by the bot's spending rules, never by its approval setting (agent-payments.md). */
+    if (ask.kind === 'payment') {
+      return this.payments ? this.payments.policy(bot.id, ask, active.unattended) : { action: 'auto_deny', reason: 'Payments are not set up in this workspace.' };
+    }
     /* A workflow step may ask more (or less) than the bot usually does, for its own run only. */
     return applyApprovalPolicy(active.approvalPolicy ?? bot.approvalPolicy, ask, remembered, {
       unattended: active.unattended,
@@ -2846,7 +2872,7 @@ function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string 
     }
   }
   // A payment is never remembered: "Always allow" on one is approved once, and the next one asks.
-  if (movesMoney(server)) return null;
+  if (movesMoney(server) || kind === 'payment') return null;
   return ruleFor({
     requestId: '',
     kind,

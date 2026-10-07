@@ -1,0 +1,304 @@
+/**
+ * x402 v2, as a buyer: a 402 becomes a plan, the plan is simulated on chain,
+ * and only then is the signed authorization sent.
+ *
+ * plan:   request the resource; on 402, read what the seller accepts
+ *         (PAYMENT-REQUIRED), pick USDC on our network with the `exact`
+ *         scheme, sign the EIP-3009 authorization HERE (it never leaves the
+ *         computer at this point), and simulate exactly the call the
+ *         facilitator would make with it -- transferWithAuthorization, from
+ *         the facilitator's own signer -- to see the transfer it produces.
+ * act:    re-judge, then repeat the request with PAYMENT-SIGNATURE.
+ * verify: read the settlement transaction from PAYMENT-RESPONSE and check its
+ *         receipt for the Transfer the plan predicted.
+ *
+ * The signed payload is kept in memory only, keyed by plan id, for as long as
+ * the plan may be acted on. It is a bearer instrument for exactly one payment
+ * of exactly the planned amount to exactly the planned payee, and it is never
+ * written to disk or shown to the model.
+ */
+import { encodeFunctionData, getAddress, parseSignature, type Hex } from 'viem';
+import { x402Client } from '@x402/core/client';
+import { x402HTTPClient } from '@x402/core/client';
+import { registerExactEvmScheme } from '@x402/evm/exact/client';
+import type { PaymentPayload, PaymentRequired, PaymentRequirements } from '@x402/core/types';
+import { fromAtomic, usdcToUsd, type ChainPayment, type Id, type PaymentPlanDetail } from '@harness/core';
+import type { Store } from '@harness/store';
+import { simulateCalls, transfersFromLogs, type ChainDeps } from './chain.js';
+import { PLAN_TTL_MS, type PaymentService } from './service.js';
+import { shortOfUsdc, verifyPayment } from './transfer.js';
+
+const EIP3009_ABI = [
+  {
+    type: 'function',
+    name: 'transferWithAuthorization',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'from', type: 'address' },
+      { name: 'to', type: 'address' },
+      { name: 'value', type: 'uint256' },
+      { name: 'validAfter', type: 'uint256' },
+      { name: 'validBefore', type: 'uint256' },
+      { name: 'nonce', type: 'bytes32' },
+      { name: 'v', type: 'uint8' },
+      { name: 'r', type: 'bytes32' },
+      { name: 's', type: 'bytes32' },
+    ],
+    outputs: [],
+  },
+] as const;
+
+/** Monad's facilitator's signer (its /supported, 2026-10-07). Used only as the `from` of the simulation. */
+export const MONAD_FACILITATOR_SIGNER = '0x7f6a2850669202519f0FE8aa912451238820Db86';
+
+const MAX_BODY_BYTES = 512 * 1024;
+const MAX_TEXT_CHARS = 20_000;
+
+export interface PaidRequest {
+  botId: Id;
+  runId: Id | null;
+  url: string;
+  method: 'GET' | 'POST';
+  body: string | null;
+  /** The most the bot said it will pay for this, in USDC. */
+  maxUsdc: number;
+  unattended: boolean;
+}
+
+interface Held {
+  payload: PaymentPayload;
+  req: Pick<PaidRequest, 'url' | 'method' | 'body'>;
+  until: number;
+}
+
+/** Signed payloads waiting to be acted on, by plan id. Memory only. */
+const held = new Map<Id, Held>();
+
+function sweep(): void {
+  const now = Date.now();
+  for (const [id, h] of held) if (h.until < now) held.delete(id);
+}
+
+export interface HttpDeps extends ChainDeps {
+  /** Tests and the demo seller: let loopback through on a testnet. */
+  allowLoopback?: boolean;
+}
+
+/** Only public https -- and, on a testnet, your own computer, so a person can test their own paid endpoint. */
+export function checkUrl(raw: string, testnet: boolean): URL | string {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return `"${raw}" is not a URL.`;
+  }
+  const loopback = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname);
+  if (loopback && testnet) return u;
+  if (u.protocol !== 'https:') return 'Only https addresses can be paid.';
+  if (/^(10|127|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(u.hostname) || u.hostname.endsWith('.local') || u.hostname === 'localhost') {
+    return 'That address is on a private network.';
+  }
+  return u;
+}
+
+async function request(url: string, req: Pick<PaidRequest, 'method' | 'body'>, headers: Record<string, string>, deps: HttpDeps) {
+  const f = deps.fetchImpl ?? fetch;
+  const res = await f(url, {
+    method: req.method,
+    headers: { accept: 'application/json, text/plain, text/html;q=0.8, */*;q=0.5', ...(req.body ? { 'content-type': 'application/json' } : {}), ...headers },
+    ...(req.body && req.method === 'POST' ? { body: req.body } : {}),
+    redirect: 'follow',
+    signal: AbortSignal.timeout(20_000),
+  });
+  const buf = Buffer.from(await res.arrayBuffer());
+  const text = buf.subarray(0, MAX_BODY_BYTES).toString('utf8');
+  return { res, text };
+}
+
+function clientFor(payments: PaymentService, botId: Id): x402HTTPClient | null {
+  const account = payments.account(botId);
+  if (!account) return null;
+  const core = new x402Client();
+  registerExactEvmScheme(core, { signer: account, networks: [payments.network.id as `eip155:${number}`] });
+  return new x402HTTPClient(core);
+}
+
+export type PlanX402Result =
+  | { kind: 'free'; status: number; text: string }
+  | { kind: 'plan'; payment: ChainPayment }
+  | { kind: 'error'; error: string };
+
+export async function planX402(payments: PaymentService, store: Store, req: PaidRequest, deps: HttpDeps = {}): Promise<PlanX402Result> {
+  sweep();
+  const net = payments.network;
+  const url = checkUrl(req.url, net.testnet);
+  if (typeof url === 'string') return { kind: 'error', error: url };
+  const wallet = payments.wallet(req.botId);
+  if (!wallet) return { kind: 'error', error: 'This bot has no wallet. The person creates one in the bot’s settings, under Wallet.' };
+
+  let first: Awaited<ReturnType<typeof request>>;
+  try {
+    first = await request(url.toString(), req, {}, deps);
+  } catch (err) {
+    return { kind: 'error', error: `Could not reach ${url.host}: ${(err as Error).message}` };
+  }
+  if (first.res.status !== 402) return { kind: 'free', status: first.res.status, text: first.text.slice(0, MAX_TEXT_CHARS) };
+
+  const http = clientFor(payments, req.botId);
+  if (!http) return { kind: 'error', error: 'This bot’s key is not on this computer, so it cannot sign.' };
+  let required: PaymentRequired;
+  try {
+    let body: unknown = undefined;
+    try {
+      body = JSON.parse(first.text);
+    } catch {
+      /* v2 carries it in the header; a v1 body is JSON when it is there at all */
+    }
+    required = http.getPaymentRequiredResponse((n) => first.res.headers.get(n), body);
+  } catch (err) {
+    return { kind: 'error', error: `${url.host} answered 402 but not in a form x402 can read: ${(err as Error).message}` };
+  }
+
+  const usdc = net.usdc.address.toLowerCase();
+  const pick: PaymentRequirements | undefined = required.accepts.find(
+    (a) => a.network === net.id && a.scheme === 'exact' && a.asset.toLowerCase() === usdc,
+  );
+  if (!pick) {
+    const offered = required.accepts.map((a) => `${a.scheme} on ${a.network}`).join(', ') || 'nothing';
+    return { kind: 'error', error: `${url.host} does not take USDC on ${net.name} (exact). It accepts: ${offered}.` };
+  }
+  const amount = BigInt(pick.amount);
+  const amountUsd = usdcToUsd(amount, net.usdc.decimals);
+  const resource = { url: url.toString(), ...(required.resource?.description ? { description: String(required.resource.description).slice(0, 200) } : {}) };
+
+  const plan: PaymentPlanDetail = {
+    simulated: { ok: false, transfers: [] },
+    resource,
+    verdict: { verdict: 'refuse', why: 'not judged yet' },
+  };
+  let payload: PaymentPayload | null = null;
+  if (amountUsd > req.maxUsdc) {
+    plan.simulated = { ok: false, error: `the seller asks ${fromAtomic(amount, net.usdc.decimals)} USDC, over the ${req.maxUsdc} USDC this call allowed`, transfers: [] };
+  } else {
+    try {
+      const short = await shortOfUsdc(payments, wallet.address, amount, deps);
+      if (short) {
+        plan.simulated = { ok: false, error: short, transfers: [] };
+      } else {
+        payload = await http.createPaymentPayload({ ...required, accepts: [pick] });
+        plan.simulated = await simulateAuthorization(payments, payload, deps);
+      }
+    } catch (err) {
+      plan.simulated = { ok: false, error: `could not sign or simulate the payment: ${(err as Error).message.split('\n')[0]}`, transfers: [] };
+    }
+  }
+  plan.verdict = plan.simulated.ok
+    ? payments.verdict(req.botId, { amountUsd, payTo: pick.payTo, host: url.hostname, network: net.id, unattended: req.unattended })
+    : { verdict: 'refuse', why: `The simulation says it would fail: ${plan.simulated.error}.` };
+
+  const payment = store.payments.record({
+    botId: req.botId,
+    runId: req.runId,
+    kind: 'x402',
+    network: net.id,
+    asset: net.usdc.address,
+    amount: amount.toString(),
+    amountUsd,
+    from: wallet.address,
+    payTo: getAddress(pick.payTo).toLowerCase(),
+    host: url.hostname,
+    unattended: req.unattended,
+    status: plan.verdict.verdict === 'refuse' ? 'refused' : 'planned',
+    plan,
+  });
+  if (payload && payment.status === 'planned') {
+    held.set(payment.id, { payload, req: { url: url.toString(), method: req.method, body: req.body }, until: Date.now() + PLAN_TTL_MS });
+  }
+  return { kind: 'plan', payment };
+}
+
+/** Simulate the facilitator's transferWithAuthorization with this exact signature. */
+async function simulateAuthorization(payments: PaymentService, payload: PaymentPayload, deps: ChainDeps): Promise<PaymentPlanDetail['simulated']> {
+  const net = payments.network;
+  const p = payload.payload as { signature?: string; authorization?: Record<string, string> };
+  const auth = p.authorization;
+  if (!p.signature || !auth) return { ok: false, error: 'the payment is not an EIP-3009 authorization', transfers: [] };
+  const sig = parseSignature(p.signature as Hex);
+  const data = encodeFunctionData({
+    abi: EIP3009_ABI,
+    functionName: 'transferWithAuthorization',
+    args: [
+      getAddress(auth.from!),
+      getAddress(auth.to!),
+      BigInt(auth.value!),
+      BigInt(auth.validAfter!),
+      BigInt(auth.validBefore!),
+      auth.nonce as Hex,
+      Number(sig.v ?? BigInt(sig.yParity + 27)),
+      sig.r,
+      sig.s,
+    ],
+  });
+  const [sim] = await simulateCalls(net, [{ from: MONAD_FACILITATOR_SIGNER, to: net.usdc.address, data }], deps);
+  const transfers = sim ? transfersFromLogs(sim.logs, (a) => (a.toLowerCase() === net.usdc.address.toLowerCase() ? net.usdc.decimals : 18)) : [];
+  return { ok: Boolean(sim?.ok), ...(sim?.ok ? {} : { error: sim?.error ?? 'no result' }), transfers };
+}
+
+export interface PaidResponse {
+  payment: ChainPayment;
+  status: number;
+  text: string;
+  receipt: string;
+}
+
+export async function payX402(payments: PaymentService, store: Store, botId: Id, planId: Id, unattended: boolean, deps: HttpDeps = {}): Promise<PaidResponse> {
+  sweep();
+  const found = payments.actionable(botId, planId);
+  if ('refused' in found) throw new Error(found.refused);
+  const p = found.payment;
+  if (p.kind !== 'x402') throw new Error(`Plan ${planId} is a transfer; send_payment acts on those.`);
+  const h = held.get(p.id);
+  if (!h) {
+    store.payments.setStatus(p.id, 'expired', { verification: 'The signed authorization is gone (the app restarted, or it expired). Nothing was sent.' });
+    throw new Error('This plan’s signed authorization is gone (the app restarted or it expired). Plan again; nothing was paid.');
+  }
+  const v = payments.verdict(botId, { ...p, unattended });
+  if (v.verdict === 'refuse') {
+    held.delete(p.id);
+    store.payments.setStatus(p.id, 'refused', { verification: v.why });
+    throw new Error(v.why);
+  }
+  const http = clientFor(payments, botId);
+  if (!http) throw new Error('This bot’s key is not on this computer, so it cannot sign.');
+
+  held.delete(p.id); // one use, whatever happens next
+  store.payments.setStatus(p.id, 'sent');
+  let out: Awaited<ReturnType<typeof request>>;
+  try {
+    out = await request(h.req.url, h.req, http.encodePaymentSignatureHeader(h.payload), deps);
+  } catch (err) {
+    const failed = store.payments.setStatus(p.id, 'failed', { verification: `The paid request failed to send: ${(err as Error).message}. The authorization may still be settled; check the wallet.` });
+    return { payment: failed, status: 0, text: '', receipt: failed.verification ?? '' };
+  }
+
+  let tx: string | null = null;
+  let settleError: string | null = null;
+  try {
+    const settle = http.getPaymentSettleResponse((n) => out.res.headers.get(n));
+    if (settle.success && settle.transaction) tx = settle.transaction;
+    else settleError = settle.errorReason ?? settle.errorMessage ?? 'the seller reported the payment did not settle';
+  } catch {
+    settleError = out.res.status === 402 ? 'the seller answered 402 again: it did not accept the payment' : 'the seller sent no settlement receipt';
+  }
+  if (!tx) {
+    const failed = store.payments.setStatus(p.id, 'failed', { verification: `Not settled: ${settleError}. (HTTP ${out.res.status})` });
+    return { payment: failed, status: out.res.status, text: out.text.slice(0, MAX_TEXT_CHARS), receipt: failed.verification ?? '' };
+  }
+  const verified = await verifyPayment(payments, store, p.id, tx as `0x${string}`, deps);
+  return { payment: verified.payment, status: out.res.status, text: out.text.slice(0, MAX_TEXT_CHARS), receipt: verified.text };
+}
+
+/** For tests: forget every held authorization. */
+export function __clearHeld(): void {
+  held.clear();
+}

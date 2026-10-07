@@ -54,6 +54,7 @@ import { Scheduler } from '../routines.js';
 import type { TriggerToolHost } from '../triggers/tools.js';
 import { seedIfEmpty } from '../seed.js';
 import type { SecretVault } from '../vault.js';
+import { PaymentService } from '../payments/service.js';
 import type { AgentRuntime } from '@harness/core';
 import { WorkspaceRegistry, type WorkspaceProblem } from './registry.js';
 
@@ -502,6 +503,7 @@ export class WorkspaceManager {
       interrupt: (runId) => orchestrator.interrupt(runId),
     });
     orchestrator.attachDesktop(desktop);
+    orchestrator.attachPayments(new PaymentService(store, this.opts.vault));
     scheduler = new Scheduler(store, orchestrator, bus, {
       ...(this.opts.schedulerIntervalMs !== undefined
         ? { intervalMs: this.opts.schedulerIntervalMs }

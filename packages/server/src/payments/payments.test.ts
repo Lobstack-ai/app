@@ -1,0 +1,331 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { decodeFunctionData, erc20Abi, keccak256, parseTransaction, pad, toHex, type Hex } from 'viem';
+import { encodePaymentRequiredHeader, encodePaymentResponseHeader, decodePaymentSignatureHeader } from '@x402/core/http';
+import { MONAD_TESTNET, type PermissionAsk } from '@harness/core';
+import { openStore, type Store } from '@harness/store';
+import { memoryVault } from '../vault.js';
+import { TRANSFER_TOPIC } from './chain.js';
+import { PaymentService } from './service.js';
+import { buildPaymentTools } from './tools.js';
+import { __clearHeld } from './x402.js';
+
+/*
+ * A fake Monad testnet: enough JSON-RPC for viem to read balances, simulate,
+ * estimate, sign and send, and for the app to read receipts back. The x402
+ * seller below is a real HTTP server speaking x402 v2 headers, and the bot's
+ * side is the real @x402 client signing a real EIP-3009 authorization.
+ */
+const USDC = MONAD_TESTNET.usdc.address.toLowerCase();
+const PAYEE = '0x00000000000000000000000000000000000000b2';
+const word = (v: bigint) => pad(toHex(v), { size: 32 });
+const topicAddr = (a: string) => pad(a as Hex, { size: 32 }).toLowerCase();
+
+interface Chain {
+  usdc: Map<string, bigint>;
+  native: Map<string, bigint>;
+  receipts: Map<string, { status: '0x1' | '0x0'; logs: { address: string; topics: string[]; data: string }[] }>;
+  simulateRevert: string | null;
+  sent: string[];
+}
+let chain: Chain;
+
+function transferLog(from: string, to: string, value: bigint) {
+  return { address: USDC, topics: [TRANSFER_TOPIC, topicAddr(from), topicAddr(to)], data: word(value) };
+}
+
+/** Effects of a call on USDC: transfer, or transferWithAuthorization (EIP-3009). */
+function effect(from: string, data: Hex): { logs: ReturnType<typeof transferLog>[]; revert?: string } {
+  if (data.startsWith('0xa9059cbb')) {
+    const { args } = decodeFunctionData({ abi: erc20Abi, data });
+    const [to, value] = args as [string, bigint];
+    if ((chain.usdc.get(from.toLowerCase()) ?? 0n) < value) return { logs: [], revert: 'ERC20: transfer amount exceeds balance' };
+    return { logs: [transferLog(from.toLowerCase(), to.toLowerCase(), value)] };
+  }
+  if (data.startsWith('0xe3ee160e')) {
+    // transferWithAuthorization(from, to, value, validAfter, validBefore, nonce, v, r, s)
+    const body = data.slice(10);
+    const arg = (i: number) => body.slice(i * 64, (i + 1) * 64);
+    const f = `0x${arg(0).slice(24)}`;
+    const t = `0x${arg(1).slice(24)}`;
+    const value = BigInt(`0x${arg(2)}`);
+    if ((chain.usdc.get(f) ?? 0n) < value) return { logs: [], revert: 'FiatTokenV2: transfer amount exceeds balance' };
+    return { logs: [transferLog(f, t, value)] };
+  }
+  return { logs: [] };
+}
+
+function rpc(method: string, params: unknown[]): unknown {
+  switch (method) {
+    case 'eth_chainId':
+      return toHex(MONAD_TESTNET.chainId);
+    case 'eth_getBalance':
+      return toHex(chain.native.get(String(params[0]).toLowerCase()) ?? 0n);
+    case 'eth_gasPrice':
+    case 'eth_maxPriorityFeePerGas':
+      return toHex(1_000_000_000n);
+    case 'eth_getBlockByNumber':
+      return { number: '0x10', baseFeePerGas: toHex(1_000_000_000n), timestamp: toHex(Math.floor(Date.now() / 1000)), hash: `0x${'1'.repeat(64)}`, transactions: [] };
+    case 'eth_getTransactionCount':
+      return '0x0';
+    case 'eth_estimateGas':
+      return toHex(60_000n);
+    case 'eth_call': {
+      const call = params[0] as { to: string; data: Hex };
+      if (call.data.startsWith('0x70a08231')) return word(chain.usdc.get(`0x${call.data.slice(34)}`.toLowerCase()) ?? 0n);
+      return '0x';
+    }
+    case 'eth_simulateV1': {
+      const req = params[0] as { blockStateCalls: { calls: { from: string; data: Hex }[] }[] };
+      const calls = req.blockStateCalls[0]!.calls.map((c) => {
+        if (chain.simulateRevert) return { status: '0x0', logs: [], error: { message: chain.simulateRevert } };
+        const e = effect(c.from, c.data);
+        return e.revert ? { status: '0x0', logs: [], error: { message: e.revert } } : { status: '0x1', logs: e.logs, gasUsed: '0x8f0d180' };
+      });
+      return [{ calls }];
+    }
+    case 'eth_sendRawTransaction': {
+      const raw = params[0] as Hex;
+      const tx = parseTransaction(raw);
+      const hash = keccak256(raw);
+      chain.sent.push(hash);
+      const from = '0x' + '0'.repeat(40); // the receipt below is built from the wallet we know sent it
+      void from;
+      const e = effect(walletAddress, tx.data as Hex);
+      chain.receipts.set(hash, { status: e.revert ? '0x0' : '0x1', logs: e.logs });
+      return hash;
+    }
+    case 'eth_getTransactionReceipt': {
+      const r = chain.receipts.get(String(params[0]));
+      if (!r) return null;
+      return {
+        transactionHash: params[0], blockHash: `0x${'2'.repeat(64)}`, blockNumber: '0x11', transactionIndex: '0x0',
+        from: walletAddress, to: USDC, cumulativeGasUsed: '0xea60', gasUsed: '0xea60', effectiveGasPrice: '0x3b9aca00',
+        contractAddress: null, status: r.status, type: '0x2', logsBloom: `0x${'0'.repeat(512)}`,
+        logs: r.logs.map((l, i) => ({ ...l, logIndex: toHex(i), blockNumber: '0x11', blockHash: `0x${'2'.repeat(64)}`, transactionHash: params[0], transactionIndex: '0x0', removed: false })),
+      };
+    }
+    case 'eth_blockNumber':
+      return '0x11';
+    default:
+      throw new Error(`fake chain: ${method} not supported`);
+  }
+}
+
+let walletAddress = '';
+
+const fakeFetch: typeof fetch = async (input, init) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  if (!MONAD_TESTNET.rpc.includes(url.replace(/\/$/, ''))) return fetch(input, init);
+  const body = JSON.parse(String(init?.body)) as { id: number; method: string; params: unknown[] } | { id: number; method: string; params: unknown[] }[];
+  const one = (b: { id: number; method: string; params: unknown[] }) => {
+    try {
+      return { jsonrpc: '2.0', id: b.id, result: rpc(b.method, b.params) };
+    } catch (err) {
+      return { jsonrpc: '2.0', id: b.id, error: { code: -32601, message: (err as Error).message } };
+    }
+  };
+  const out = Array.isArray(body) ? body.map(one) : one(body);
+  return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } });
+};
+
+/* ---- an x402 seller ---- */
+let seller: Server;
+let sellerUrl = '';
+let sellerPrice = 50_000n; // 0.05 USDC
+let paidSignatures = 0;
+
+beforeAll(async () => {
+  seller = createServer((req, res) => {
+    const sig = req.headers['payment-signature'];
+    const requirements = { scheme: 'exact', network: MONAD_TESTNET.id, asset: MONAD_TESTNET.usdc.address, amount: sellerPrice.toString(), payTo: PAYEE, maxTimeoutSeconds: 120, extra: { name: 'USDC', version: '2' } };
+    if (req.url === '/free') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{"free":true}');
+      return;
+    }
+    if (!sig) {
+      const required = { x402Version: 2, resource: { url: `${sellerUrl}${req.url}`, description: 'Monad gas oracle', mimeType: 'application/json' }, accepts: [requirements] };
+      res.writeHead(402, { 'payment-required': encodePaymentRequiredHeader(required as never), 'content-type': 'application/json' }).end('{}');
+      return;
+    }
+    // A real seller asks a facilitator to verify and settle; this one settles on the fake chain.
+    const payload = decodePaymentSignatureHeader(String(sig)) as unknown as { payload: { authorization: { from: string; to: string; value: string } } };
+    const a = payload.payload.authorization;
+    paidSignatures += 1;
+    const hash = keccak256(toHex(`settle-${paidSignatures}`));
+    chain.receipts.set(hash, { status: '0x1', logs: [transferLog(a.from.toLowerCase(), a.to.toLowerCase(), BigInt(a.value))] });
+    const settle = { success: true, transaction: hash, network: MONAD_TESTNET.id, payer: a.from };
+    res.writeHead(200, { 'payment-response': encodePaymentResponseHeader(settle as never), 'content-type': 'application/json' }).end('{"gas":"52 gwei"}');
+  });
+  await new Promise<void>((r) => seller.listen(0, '127.0.0.1', () => r()));
+  sellerUrl = `http://127.0.0.1:${(seller.address() as AddressInfo).port}`;
+});
+afterAll(() => new Promise<void>((r) => seller.close(() => r())));
+
+/* ---- the app side ---- */
+let store: Store;
+let payments: PaymentService;
+let botId: string;
+let unattended = false;
+
+function tool(name: string) {
+  const t = buildPaymentTools({ payments, store, botId, runId: () => null, isUnattended: () => unattended, deps: { fetchImpl: fakeFetch } }).find((x) => x.name === name);
+  if (!t) throw new Error(`no tool ${name}`);
+  return t;
+}
+
+/** What the engine and the orchestrator do: detail (the plan), the policy, then the handler with what was shown. */
+async function call(name: string, args: Record<string, unknown>): Promise<{ policy: string; reason?: string; result?: unknown; error?: string }> {
+  const t = tool(name);
+  let detail: string;
+  try {
+    detail = t.detailFor ? await t.detailFor(args) : JSON.stringify(args);
+  } catch (err) {
+    return { policy: 'not shown', error: (err as Error).message };
+  }
+  const ask: PermissionAsk = { requestId: 'r', kind: 'payment', intention: '', target: '', detail, readOnly: false, canRememberForSession: false, server: null, args };
+  const outcome = payments.policy(botId, ask, unattended);
+  if (outcome.action === 'auto_deny') return { policy: 'denied', reason: outcome.reason };
+  if (outcome.action === 'ask') return { policy: 'ask' };
+  try {
+    return { policy: 'approved', result: await t.handler(args, { detail }) };
+  } catch (err) {
+    return { policy: 'approved', error: (err as Error).message };
+  }
+}
+
+beforeEach(() => {
+  __clearHeld();
+  store = openStore({ file: ':memory:', workspaceName: 'Acme' });
+  store.workspace.update({ labsPayments: true });
+  botId = store.bots.create({ name: 'Buyer', role: 'ops', systemPrompt: '', approvalPolicy: 'auto' }).id;
+  payments = new PaymentService(store, memoryVault(), { fetchImpl: fakeFetch });
+  const w = payments.create(botId);
+  walletAddress = w.address.toLowerCase();
+  chain = { usdc: new Map([[walletAddress, 2_000_000n]]), native: new Map([[walletAddress, 10n ** 18n]]), receipts: new Map(), simulateRevert: null, sent: [] };
+  sellerPrice = 50_000n;
+  paidSignatures = 0;
+  unattended = false;
+});
+
+describe('a bot wallet', () => {
+  it('keeps the key in the vault, never in the store, and says so in its status', async () => {
+    const vault = memoryVault();
+    const s = new PaymentService(store, vault, { fetchImpl: fakeFetch });
+    const other = store.bots.create({ name: 'Other', role: 'ops', systemPrompt: '', approvalPolicy: 'auto' }).id;
+    const w = s.create(other);
+    expect(vault.get(`wallet:${other}:${MONAD_TESTNET.id}`).privateKey).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(JSON.stringify(store.payments.wallet(other, MONAD_TESTNET.id))).not.toContain(vault.get(`wallet:${other}:${MONAD_TESTNET.id}`).privateKey);
+    expect(s.create(other).address).toBe(w.address);
+    const status = (await tool('wallet_status').handler({})) as { address: string; balances: { USDC: string } };
+    expect(status.address.toLowerCase()).toBe(walletAddress);
+    expect(status.balances.USDC).toBe('2');
+  });
+});
+
+describe('Plan → Act → Verify: a transfer', () => {
+  it('plans with a simulation and gas, sends inside the allowance, and verifies the receipt', async () => {
+    store.payments.setRules(botId, MONAD_TESTNET.id, { perPaymentUsd: 1, dailyUsd: 5, autoApproveUsd: 0.5, unattendedDailyUsd: 0, allowedPayees: [] });
+    const plan = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.25', why: 'test' })) as { plan_id: string; plan: string; planned: boolean };
+    expect(plan.planned).toBe(true);
+    expect(plan.plan).toMatch(/Simulated on Monad testnet: succeeds, 1 transfer, exactly as planned/);
+    expect(plan.plan).toMatch(/Gas limit 69000/);
+    const out = await call('send_payment', { plan_id: plan.plan_id });
+    expect(out.policy).toBe('approved');
+    expect(out.result).toMatchObject({ status: 'verified' });
+    expect(String((out.result as { receipt: string }).receipt)).toMatch(/Verified on Monad testnet in block 17: 0.25 USDC .* as planned/);
+    expect(chain.sent).toHaveLength(1);
+    // A plan is used once.
+    const again = await call('send_payment', { plan_id: plan.plan_id });
+    expect(again.error ?? again.reason).toMatch(/is verified, so it cannot be acted on again/);
+  });
+
+  it('asks the person above the auto-approve line, and refuses over the limit before anything is signed', async () => {
+    const plan = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.5', why: 'test' })) as { plan_id: string };
+    expect((await call('send_payment', { plan_id: plan.plan_id })).policy).toBe('ask');
+    const big = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '1.5', why: 'test' })) as { planned: boolean; plan: string };
+    expect(big.planned).toBe(false);
+    expect(big.plan).toMatch(/over this bot's limit of \$1 a payment/);
+    expect(chain.sent).toHaveLength(0);
+  });
+
+  it('will not plan what the chain says would fail', async () => {
+    const plan = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.9', why: 'test' })) as { planned: boolean };
+    expect(plan.planned).toBe(true);
+    chain.usdc.set(walletAddress, 1n);
+    const poor = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.05', why: 'test' })) as { planned: boolean; plan: string };
+    expect(poor.planned).toBe(false);
+    expect(poor.plan).toMatch(/FAILS -- the wallet holds 0.000001 USDC and this needs 0.05 \(test USDC: faucet.circle.com\)/);
+    chain.usdc.set(walletAddress, 2_000_000n);
+    chain.simulateRevert = 'Blacklistable: account is blacklisted';
+    const reverts = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.05', why: 'test' })) as { planned: boolean; plan: string };
+    expect(reverts.planned).toBe(false);
+    expect(reverts.plan).toMatch(/FAILS -- Blacklistable: account is blacklisted/);
+  });
+
+  it('refuses a scheduled run unless the person gave scheduled runs an allowance', async () => {
+    unattended = true;
+    const plan = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.05', why: 'test' })) as { planned: boolean; plan: string };
+    expect(plan.planned).toBe(false);
+    expect(plan.plan).toMatch(/Scheduled runs of this bot may not pay/);
+    store.payments.setRules(botId, MONAD_TESTNET.id, { perPaymentUsd: 1, dailyUsd: 5, autoApproveUsd: 0.1, unattendedDailyUsd: 0.2, allowedPayees: [] });
+    const ok = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.05', why: 'test' })) as { plan_id: string };
+    const out = await call('send_payment', { plan_id: ok.plan_id });
+    expect(out.result).toMatchObject({ status: 'verified' });
+  });
+
+  it('will not act on a plan the card did not show', async () => {
+    const plan = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.05', why: 'test' })) as { plan_id: string };
+    await expect(tool('send_payment').handler({ plan_id: plan.plan_id }, { detail: 'something else' })).rejects.toThrow(/only sent with its plan on the approval card/);
+    expect(chain.sent).toHaveLength(0);
+  });
+});
+
+describe('Plan → Act → Verify: x402', () => {
+  it('reads the 402, signs and simulates the authorization, pays, and verifies the settlement', async () => {
+    const out = await call('paid_fetch', { url: `${sellerUrl}/gas`, max_usdc: 0.1, why: 'test' });
+    expect(out.policy).toBe('approved');
+    const r = out.result as { paid: boolean; content: string; receipt: string; payment: string };
+    expect(r).toMatchObject({ paid: true, payment: 'verified', content: '{"gas":"52 gwei"}' });
+    expect(r.receipt).toMatch(/Verified on Monad testnet .* 0.05 USDC from 0x[0-9a-f]+ to 0x0{38}b2, as planned/i);
+    expect(paidSignatures).toBe(1);
+    const row = store.payments.listByBot(botId)[0]!;
+    expect(row).toMatchObject({ kind: 'x402', host: '127.0.0.1', status: 'verified', amountUsd: 0.05 });
+    expect(row.plan.resource?.description).toBe('Monad gas oracle');
+  });
+
+  it('pays nothing for a page that asks for nothing', async () => {
+    const out = await call('paid_fetch', { url: `${sellerUrl}/free`, max_usdc: 0.1, why: 'test' });
+    expect(out.result).toMatchObject({ paid: false, status: 200, content: '{"free":true}' });
+    expect(paidSignatures).toBe(0);
+  });
+
+  it('refuses a price over what the bot said it is worth, without signing anything away', async () => {
+    sellerPrice = 300_000n;
+    const out = await call('paid_fetch', { url: `${sellerUrl}/gas`, max_usdc: 0.1, why: 'test' });
+    expect(out.policy).toBe('not shown');
+    expect(out.error).toMatch(/the seller asks 0.3 USDC, over the 0.1 USDC this call allowed/);
+    expect(paidSignatures).toBe(0);
+  });
+
+  it('only pays hosts on the payee list when there is one', async () => {
+    store.payments.setRules(botId, MONAD_TESTNET.id, { perPaymentUsd: 1, dailyUsd: 5, autoApproveUsd: 0.5, unattendedDailyUsd: 0, allowedPayees: ['api.example.com'] });
+    const out = await call('paid_fetch', { url: `${sellerUrl}/gas`, max_usdc: 0.1, why: 'test' });
+    expect(out.error).toMatch(/127.0.0.1 is not on this bot's list of payees/);
+    expect(paidSignatures).toBe(0);
+  });
+
+  it('is refused when payments are switched off, whatever the plan', async () => {
+    const out = await call('paid_fetch', { url: `${sellerUrl}/gas`, max_usdc: 0.1, why: 'test' });
+    expect(out.policy).toBe('approved');
+    store.workspace.update({ labsPayments: false });
+    const ask: PermissionAsk = { requestId: 'r', kind: 'payment', intention: '', target: '', detail: 'Plan pay_0123456789abcdef0123: …', readOnly: false, canRememberForSession: false, server: null, args: {} };
+    expect(payments.policy(botId, ask, false)).toMatchObject({ action: 'auto_deny', reason: expect.stringMatching(/Payments are off/) });
+  });
+
+  it('only pays https, except your own computer on a testnet', async () => {
+    const out = await call('paid_fetch', { url: 'http://api.example.com/x', max_usdc: 0.1, why: 'test' });
+    expect(out.error).toMatch(/Only https addresses can be paid/);
+  });
+});
