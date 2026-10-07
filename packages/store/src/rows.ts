@@ -193,6 +193,7 @@ const APPROVAL_KINDS = [
   'trigger',
   'memory',
   'computer',
+  'payment',
   'setup',
   'custom_tool',
   'other',
@@ -222,6 +223,7 @@ export interface WorkspaceRow {
   /** Migration 36. */
   labs_desktop?: number | null;
   desktop_apps_json?: string | null;
+  labs_payments?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -503,6 +505,7 @@ export function toWorkspace(r: WorkspaceRow): Workspace {
     routeWithModel: r.route_with_model === 1,
     labsDesktop: r.labs_desktop === 1,
     desktopApps: readApps(r.desktop_apps_json ?? null),
+    labsPayments: r.labs_payments === 1,
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
   };

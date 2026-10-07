@@ -45,3 +45,4 @@ export * from './canvas.js';
 export * from './workflows.js';
 export * from './toolFamilies.js';
 export * from './framePicker.js';
+export * from './payments.js';

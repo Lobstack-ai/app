@@ -53,7 +53,7 @@ import {
  */
 
 /** Kinds the policy treats as acting even when the engine says read-only. */
-const ALWAYS_ACTING: ReadonlySet<ApprovalKind> = new Set(['trigger', 'setup', 'memory', 'computer']);
+const ALWAYS_ACTING: ReadonlySet<ApprovalKind> = new Set(['trigger', 'setup', 'memory', 'computer', 'payment']);
 /** Kinds that read, or that only reach the run's own thread. These run for real. */
 const NEVER_ACTING: ReadonlySet<ApprovalKind> = new Set(['read', 'url', 'artifact']);
 

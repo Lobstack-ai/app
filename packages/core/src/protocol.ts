@@ -64,6 +64,7 @@ import type { ComputerAction } from './computer.js';
 import type { AutomationRun, BrowserAction, BrowserHelpRequest, CatchUpPolicy, DesignInfo, KeyModifier, PagePoint, WorkflowRun, WorkflowStep } from './canvas.js';
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
+import type { BotWalletView, SpendingRules } from './payments.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
 import type { PackImportSummary } from './packs.js';
 import type {
@@ -908,7 +909,7 @@ export interface MethodParams {
    */
   'bot.memoryPreview': { botId: Id };
   'workspace.update': {
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps'>>;
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments'>>;
   };
 
   /** Every workspace on this install, with what each one is waiting on. */
@@ -1140,6 +1141,15 @@ export interface MethodParams {
   'phone.remove': { phoneId: string };
   /** How long a card waits on the phone. */
   'phone.setWindow': { window: PhoneWindow };
+
+  /* ---------------- agent payments (Labs) ---------------- */
+
+  /** A bot's wallet: address, balances, rules, recent payments. Never a key. */
+  'wallet.get': { botId: Id };
+  /** Give a bot its own wallet. The key is made here and stays in the vault. */
+  'wallet.create': { botId: Id };
+  /** Change what a bot may spend. Only from the app: no bot tool reaches this. */
+  'wallet.setRules': { botId: Id; rules: SpendingRules };
 }
 
 export interface MethodResults {
@@ -1441,6 +1451,10 @@ export interface MethodResults {
   'phone.pairCancel': PhoneRelayView;
   'phone.remove': PhoneRelayView;
   'phone.setWindow': PhoneRelayView;
+
+  'wallet.get': BotWalletView;
+  'wallet.create': BotWalletView;
+  'wallet.setRules': BotWalletView;
 }
 
 export type MethodName = keyof MethodParams;

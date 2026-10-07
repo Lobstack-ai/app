@@ -127,6 +127,16 @@ export const TOOL_FAMILIES: readonly ToolFamily[] = [
       'depends on earlier work. There are no one-off reminders: to follow something up later, offer a routine.',
   },
   {
+    id: 'payments',
+    title: 'Payments',
+    tools: ['wallet_status', 'find_paid_services', 'plan_payment', 'send_payment', 'paid_fetch', 'check_transaction'],
+    purpose:
+      'Your own wallet, on Monad. Every payment is Plan, Act, Verify: plan_payment (or paid_fetch, which plans from the ' +
+      "seller's 402) simulates it and checks your rules; send_payment / paid_fetch acts on that plan and verifies the " +
+      'receipt on chain. Use find_paid_services to discover paid APIs. Never invent a transaction hash or say a payment ' +
+      'went through unless the result says verified; report a mismatch or a refusal plainly.',
+  },
+  {
     id: 'spend',
     title: 'Spend',
     tools: ['my_spend'],
