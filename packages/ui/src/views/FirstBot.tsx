@@ -422,6 +422,7 @@ export function Form({
       </section>
 
       {draft.from ? <Reach template={draft.from} /> : null}
+      {draft.from?.labs ? <LabsNeed need={draft.from.labs} on={state.workspace?.labsPayments === true} /> : null}
 
       <div className="row-gap">
         <button
@@ -437,6 +438,24 @@ export function Form({
         </button>
       </div>
     </>
+  );
+}
+
+/**
+ * A job that only works with a Labs feature says how to turn it on, before
+ * the button: an x402 Payments Agent with no wallet answers every request
+ * with "I have no wallet", which reads as a broken template.
+ */
+export function LabsNeed({ need, on }: { need: 'payments'; on: boolean }): JSX.Element {
+  return (
+    <section className="block">
+      <h2 className="sect-title block__title">Before it can pay</h2>
+      <p className="hint hint--strong">
+        {need === 'payments' && on
+          ? 'Agent Payments is on. Once the bot exists, open its profile, go to Wallet and create its wallet, then fund it from the testnet faucets shown there and set its spending rules. Test money only, on Monad testnet.'
+          : 'This job pays for things, which needs Agent Payments: turn it on in Settings → Labs. Then open the bot’s profile, go to Wallet and create its wallet, fund it from the testnet faucets shown there and set its spending rules. Test money only, on Monad testnet.'}
+      </p>
+    </section>
   );
 }
 
