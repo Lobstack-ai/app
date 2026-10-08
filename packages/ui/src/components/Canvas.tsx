@@ -7,7 +7,7 @@ import { artifactTarget, type ViewerTarget } from './ArtifactViewer.js';
 import { fixturesRequested } from '../client/fixtures.js';
 import { CanvasShell } from './canvas/CanvasShell.js';
 import type { LinkAction } from '../lib/links.js';
-import { openUrl } from '../lib/openUrl.js';
+import { openPage, type LinkBrowser } from '../lib/openUrl.js';
 import './canvas.css';
 
 /*
@@ -115,10 +115,11 @@ export function openInCanvas(target: ViewerTarget): void {
 
 /**
  * Do what a clicked web link should (lib/links.ts): a file in the thread or a
- * media preview in the canvas, a page in the person's browser. A browser that
- * will not open says so -- a click that does nothing is the bug this replaced.
+ * media preview in the canvas, a page in Lobstack's browser -- or the person's
+ * own, when the click asked for it (`browserFor`). A browser that will not
+ * open says so -- a click that does nothing is the bug this replaced.
  */
-export function followLink(act: LinkAction, onError: (text: string) => void): void {
+export function followLink(act: LinkAction, onError: (text: string) => void, where: LinkBrowser = 'lobstack'): void {
   if (act.kind === 'artifact') {
     openInCanvas(artifactTarget(act.artifact));
     return;
@@ -127,7 +128,9 @@ export function followLink(act: LinkAction, onError: (text: string) => void): vo
     canvasState.openLink(act.url);
     return;
   }
-  void openUrl(act.url).catch((err: unknown) =>
-    onError(`Could not open ${act.url} in your browser: ${err instanceof Error ? err.message : 'it was refused'}.`),
+  void openPage(act.url, where).catch((err: unknown) =>
+    onError(
+      `Could not open ${act.url} in ${where === 'yours' ? 'your browser' : 'Lobstack’s browser'}: ${err instanceof Error ? err.message : 'it was refused'}.`,
+    ),
   );
 }

@@ -14,7 +14,7 @@ import { installExternalLinks } from './lib/openUrl.js';
 
 applyTheme(readTheme());
 
-// A `target="_blank"` link does nothing in a webview; send web links to the person's browser.
+// A `target="_blank"` link does nothing in a webview; open web links in Lobstack's browser.
 if (isDesktopShell()) installExternalLinks();
 
 // Inside the desktop shell the daemon's address comes from the shell itself,
