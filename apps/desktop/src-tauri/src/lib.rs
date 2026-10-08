@@ -476,15 +476,112 @@ async fn open_artifact(app: tauri::AppHandle, name: String, data: Vec<u8>) -> Re
 #[tauri::command]
 async fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    let lower = url.trim().to_ascii_lowercase();
-    let web = lower.starts_with("https://") || lower.starts_with("http://");
-    if !web || url.trim().chars().any(|c| c.is_control() || c == ' ') {
-        return Err("only http and https links can be opened".into());
-    }
+    web_url(&url)?;
     app.opener()
         .open_url(url.trim(), None::<&str>)
         .map_err(|e| format!("could not open it: {e}"))
 }
+
+/// The window label of Lobstack's own browser. One window, reused.
+const WEB_WINDOW: &str = "web";
+
+/// A web address the shell will open, or why not: http and https only, no
+/// control characters or spaces. Shared by both openers.
+fn web_url(url: &str) -> Result<tauri::Url, String> {
+    let trimmed = url.trim();
+    if trimmed.chars().any(|c| c.is_control() || c == ' ') {
+        return Err("only http and https links can be opened".into());
+    }
+    let parsed: tauri::Url = trimmed
+        .parse()
+        .map_err(|_| "only http and https links can be opened".to_string())?;
+    match parsed.scheme() {
+        "http" | "https" => Ok(parsed),
+        _ => Err("only http and https links can be opened".into()),
+    }
+}
+
+/// Open a web page in Lobstack's own browser (2026-10-08): a link in a bot's
+/// message, or any other web link clicked in the app.
+///
+/// A window of the app's own, not the person's default browser and not a
+/// bot's. A bot's browser has the bot's profile and cookies, and a click is
+/// the person's, not the bot's; the default browser takes them out of the
+/// app for every link. ⌘/Ctrl-click still goes to their own browser.
+///
+/// What keeps it safe to point at a stranger's page:
+/// - It has no IPC. Capabilities (`capabilities/default.json`) name the
+///   `main` window only and allow no remote origin, so a page here can call
+///   no command -- not this one, not `open_url`.
+/// - It only ever shows http and https. A navigation to any other scheme is
+///   refused (`file:`, a custom scheme an installed app registered).
+/// - It is one window. A page that opens a new window (`target="_blank"`,
+///   `window.open`) gets this one navigated instead, so a page cannot fill the
+///   screen with windows.
+/// - The one script it adds is the keys for Back, Forward and Reload, which
+///   a window with no toolbar would otherwise not have.
+#[tauri::command]
+async fn open_in_app(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    let target = web_url(&url)?;
+    if let Some(window) = app.get_webview_window(WEB_WINDOW) {
+        window
+            .navigate(target)
+            .map_err(|e| format!("could not open it: {e}"))?;
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+
+    let for_new = app.clone();
+    tauri::WebviewWindowBuilder::new(&app, WEB_WINDOW, tauri::WebviewUrl::External(target))
+        .title("Lobstack Browser")
+        .inner_size(1180.0, 820.0)
+        .min_inner_size(420.0, 320.0)
+        .on_navigation(|url| matches!(url.scheme(), "http" | "https" | "about"))
+        .on_new_window(move |url, _features| {
+            if matches!(url.scheme(), "http" | "https") {
+                let app = for_new.clone();
+                /* Off this callback: it runs inside the webview's own handler. */
+                std::thread::spawn(move || {
+                    if let Some(window) = app.get_webview_window(WEB_WINDOW) {
+                        let _ = window.navigate(url);
+                    }
+                });
+            }
+            tauri::webview::NewWindowResponse::Deny
+        })
+        .on_document_title_changed(|window, title| {
+            let title = title.trim();
+            let _ = window.set_title(if title.is_empty() {
+                "Lobstack Browser".to_string()
+            } else {
+                format!("{title} — Lobstack Browser")
+            }
+            .as_str());
+        })
+        .initialization_script(WEB_WINDOW_KEYS)
+        .build()
+        .map(|window| {
+            let _ = window.set_focus();
+        })
+        .map_err(|e| format!("could not open Lobstack's browser: {e}"))
+}
+
+/// Back, Forward and Reload for a window with no toolbar: ⌘[ ⌘] ⌘R on macOS,
+/// Alt+← Alt+→ Ctrl+R / F5 elsewhere. Page script only -- it calls no command.
+const WEB_WINDOW_KEYS: &str = r#"
+(function () {
+  if (window.top !== window) return;
+  var mac = /Mac/.test(navigator.platform || '');
+  window.addEventListener('keydown', function (e) {
+    var mod = mac ? e.metaKey : e.ctrlKey;
+    if ((mod && e.key === '[') || (!mac && e.altKey && e.key === 'ArrowLeft')) { history.back(); e.preventDefault(); }
+    else if ((mod && e.key === ']') || (!mac && e.altKey && e.key === 'ArrowRight')) { history.forward(); e.preventDefault(); }
+    else if ((mod && (e.key === 'r' || e.key === 'R')) || e.key === 'F5') { location.reload(); e.preventDefault(); }
+  }, true);
+})();
+"#;
 
 /// Ask where to keep it, then write it there.
 ///
@@ -1448,6 +1545,7 @@ pub fn run() {
             open_artifact,
             save_artifact,
             open_url,
+            open_in_app,
             focus_main_window,
             print_page,
             chrome::chrome_kind,

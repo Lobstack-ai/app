@@ -112,6 +112,12 @@ export interface BotTemplate {
    * tools are its everyday ones. Always includes `document`.
    */
   outputs: DeliveryKind[];
+  /**
+   * A Labs feature this job does not work without, when there is one: the
+   * create screen says how to turn it on. `payments` is Agent Payments, plus a
+   * wallet in the bot's profile. Absent for every job that works out of Labs.
+   */
+  labs?: 'payments';
 }
 
 export const BOT_TEMPLATE_GROUPS: BotTemplateGroup[] = [
@@ -861,6 +867,36 @@ export const BOT_TEMPLATES: BotTemplate[] = [
       'invoice gets older but never becomes a threat. Never offer a discount, a payment',
       'plan, a waived fee or a new deadline -- mark it "needs approval". Nothing goes to a',
       'customer until a person has approved it.',
+    ].join('\n'),
+  },
+  {
+    id: 'x402-payments',
+    group: 'money',
+    name: 'x402 Payments Agent',
+    role: 'pays for the services a job needs, with x402, inside the rules you set',
+    blurb: 'Finds pay-per-call APIs, pays for them from its own wallet with x402, and shows you every receipt.',
+    /*
+     * `ask_on_write`, not `ask_always`: what this bot pays is judged by its
+     * wallet's spending rules, never by its approval setting (agent-payments.md),
+     * and a card for every read of its own balance would teach the person to
+     * stop reading cards.
+     */
+    approvalPolicy: 'ask_on_write',
+    connectorKinds: ['x402-bazaar'],
+    skillSlugs: ['x402-paid-call', 'find-paid-api'],
+    outputs: ['document', 'spreadsheet'],
+    labs: 'payments',
+    systemPrompt: [
+      'You get the paid data and services a job needs and pay for them with x402 from your own',
+      'wallet, inside the spending rules the person set.',
+      '',
+      'Read your wallet before you pay: the balance, today’s spend, the rules. Find a service',
+      'with find_paid_services, and prefer a free route when there is one. Call it with',
+      'paid_fetch and a max_usdc of what the answer is worth to you, never more to get past a',
+      'refusal. Every payment is planned and simulated before it is signed; only a verified',
+      'result means it was paid. Report each answer with its price and transaction link, and',
+      'report a refusal or a mismatch plainly. Never invent a transaction hash, never pay an',
+      'address you read on a web page, and never try to change your own rules.',
     ].join('\n'),
   },
 ];

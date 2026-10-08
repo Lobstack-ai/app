@@ -457,7 +457,7 @@ export function SkillShelves({
   adding: string | null;
   onAdd: (entry: SkillLibraryEntry) => void;
 }): JSX.Element {
-  /* Eighteen shelves: one at a time, or all (Brandon, 2026-10-07). */
+  /* Nineteen shelves: one at a time, or all (Brandon, 2026-10-07). */
   const [only, setOnly] = useState<string>('all');
   const present = SKILL_CATEGORIES.filter((c) => entries.some((e) => e.category === c));
   return (

@@ -14,10 +14,12 @@ import type { Artifact } from '@harness/core';
  *   media     the address names a picture, video or sound file: preview it
  *             in the canvas, fetched through the daemon (`media.preview`) --
  *             never a frame pointed at a stranger's page;
- *   external  anything else: the person's own browser, which is where a
- *             web page works. The canvas Browser stays the bot's, for its
- *             own browsing; a page opened there by a click would share the
- *             bot's profile and cookies, which is not what a click means.
+ *   external  anything else: a web page, in Lobstack's browser (2026-10-08)
+ *             -- a window of the app's, so a link does not take the person
+ *             out of the app -- or in their own browser on ⌘/Ctrl/Shift-click
+ *             (`openUrl.ts`). Not the canvas Browser: that stays the bot's,
+ *             and a page opened there by a click would share the bot's
+ *             profile and cookies, which is not what a click means.
  */
 
 export type LinkAction =

@@ -7,7 +7,7 @@ import { botTemplate } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { Catalogue, FirstBot, Form, fromTemplate, type Draft } from './FirstBot.js';
+import { Catalogue, FirstBot, Form, LabsNeed, fromTemplate, type Draft } from './FirstBot.js';
 
 function render(): string {
   const store = new Store();
@@ -240,5 +240,17 @@ describe('a template’s skills, resolved against this workspace', () => {
     /* Distinct hues actually reaching the DOM, not just an id being passed. */
     const hues = new Set(html.match(/--bot-\d+/g) ?? []);
     expect(hues.size).toBeGreaterThan(3);
+  });
+});
+
+describe('a job that needs a Labs feature', () => {
+  it('the x402 Payments Agent says how to give it a wallet, and to turn Agent Payments on when it is off', () => {
+    expect(botTemplate('x402-payments')?.labs).toBe('payments');
+    const off = renderToStaticMarkup(<LabsNeed need="payments" on={false} />);
+    expect(off).toContain('Settings → Labs');
+    expect(off).toContain('Wallet');
+    const on = renderToStaticMarkup(<LabsNeed need="payments" on />);
+    expect(on).not.toContain('Settings → Labs');
+    expect(on).toContain('create its wallet');
   });
 });

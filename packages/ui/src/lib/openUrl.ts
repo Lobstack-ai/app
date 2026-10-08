@@ -20,13 +20,54 @@ export async function openUrl(url: string): Promise<void> {
 }
 
 /**
+ * Which browser a clicked link opens in (2026-10-08). Lobstack's own, unless
+ * the click asked for the person's: ⌘-click on a Mac, Ctrl-click elsewhere,
+ * or Shift-click -- the keys that already mean "somewhere else" in a browser.
+ */
+export type LinkBrowser = 'lobstack' | 'yours';
+
+export function browserFor(e: { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean }): LinkBrowser {
+  return e.metaKey || e.ctrlKey || e.shiftKey ? 'yours' : 'lobstack';
+}
+
+/**
+ * Open a web page in Lobstack's own browser: a window of the app's, so a link
+ * in a bot's message does not take the person out of the app. It is not a
+ * bot's browser -- that has the bot's profile and cookies -- and the page in
+ * it can call nothing in the app (the shell's `open_in_app` says how).
+ *
+ * In a browser tab there is no window of the app's to open, so it is a new
+ * tab, as `openUrl` is. A shell that cannot open the window (an older one, a
+ * refusal) falls back to the person's browser rather than to nothing.
+ */
+export async function openInLobstack(url: string): Promise<void> {
+  if (!/^https?:\/\/[^\s]+$/i.test(url.trim())) throw new Error('Only http and https links can be opened.');
+  const invoke = (await waitForBridge())?.invoke;
+  if (typeof invoke === 'function') {
+    try {
+      await invoke('open_in_app', { url });
+    } catch {
+      await invoke('open_url', { url });
+    }
+    return;
+  }
+  globalThis.open?.(url, '_blank', 'noopener,noreferrer');
+}
+
+/** A web page, in the browser the click asked for. */
+export function openPage(url: string, where: LinkBrowser): Promise<void> {
+  return where === 'yours' ? openUrl(url) : openInLobstack(url);
+}
+
+/**
  * The desktop app's answer to every `<a target="_blank">` nothing else handled.
  *
  * A webview has no new window to open: on macOS a `_blank` click does nothing
  * at all, which is how a bot's link to a generated image came to be dead
  * (2026-10-04). Message links are routed by lib/links.ts; this catches the
- * rest -- a link in a file preview, a connector's docs link -- and sends a web
- * address to the person's browser. Bubble phase, so a handler that already
+ * rest -- a link in a file preview, a connector's docs link -- and opens a web
+ * address in Lobstack's browser, or the person's own on a ⌘/Ctrl/Shift-click
+ * (`browserFor`). Bubble phase, so a handler that already
  * dealt with the click (and prevented its default) wins. The daemon's own
  * addresses are left alone: they are files, not pages.
  */
@@ -44,7 +85,7 @@ export function installExternalLinks(doc: Document = document): () => void {
       return;
     }
     e.preventDefault();
-    void openUrl(href).catch(() => undefined);
+    void openPage(href, browserFor(e)).catch(() => undefined);
   };
   doc.addEventListener('click', onClick);
   return () => doc.removeEventListener('click', onClick);

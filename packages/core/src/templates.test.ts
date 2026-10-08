@@ -204,3 +204,18 @@ describe('every template, including the ones added later', () => {
     expect(botTemplate('collections')?.approvalPolicy).toBe('ask_always');
   });
 });
+
+describe('the x402 Payments Agent', () => {
+  it('sits with the money jobs, starts with the payments skills, and says it needs Agent Payments', () => {
+    const t = botTemplate('x402-payments');
+    expect(t?.group).toBe('money');
+    expect(t?.labs).toBe('payments');
+    expect(t?.connectorKinds).toEqual(['x402-bazaar']);
+    expect(t?.skillSlugs).toEqual(['x402-paid-call', 'find-paid-api']);
+    expect(t?.approvalPolicy).not.toBe('auto');
+  });
+
+  it('is the only template that needs a Labs feature', () => {
+    expect(BOT_TEMPLATES.filter((t) => t.labs).map((t) => t.id)).toEqual(['x402-payments']);
+  });
+});

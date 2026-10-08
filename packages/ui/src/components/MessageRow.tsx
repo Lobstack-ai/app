@@ -14,6 +14,7 @@ import { JobCard } from './JobCard.js';
 import { ArtifactViewer, artifactTarget, type ViewerTarget } from './ArtifactViewer.js';
 import { followLink, openInCanvas } from './Canvas.js';
 import { linkAction } from '../lib/links.js';
+import { browserFor } from '../lib/openUrl.js';
 import { RouteChip } from './RouteChip.js';
 import { InlinePreview, inlineKind, isInteractive } from './preview/InlinePreview.js';
 import { enhance, needsEnhance } from '../lib/preview/enhance.js';
@@ -37,7 +38,7 @@ import { useHighlighterVersion } from '../lib/preview/highlight.js';
  * (`search_history` hands them out) opens that conversation here, at the
  * message. A web link does what lib/links.ts decides -- a file already in the
  * thread opens in the canvas, a media file is previewed there, a page opens
- * in the person's browser -- because the default, `target="_blank"`, does
+ * in Lobstack's browser (the person's own on ⌘/Ctrl/Shift-click) -- because the default, `target="_blank"`, does
  * nothing at all in the desktop app's webview.
  */
 function openMessageLink(e: React.MouseEvent, actions: Actions): void {
@@ -54,7 +55,7 @@ function openMessageLink(e: React.MouseEvent, actions: Actions): void {
   const act = linkAction(href, actions.store.findArtifactBySource);
   if (!act) return;
   e.preventDefault();
-  followLink(act, (text) => actions.store.toast('error', text));
+  followLink(act, (text) => actions.store.toast('error', text), browserFor(e));
 }
 
 export function MessageRow({ id }: { id: Id }): JSX.Element | null {

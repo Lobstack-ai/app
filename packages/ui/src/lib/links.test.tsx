@@ -2,12 +2,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Artifact } from '@harness/core';
 
-const opened = vi.hoisted(() => ({ urls: [] as string[], fail: false }));
+const opened = vi.hoisted(() => ({ urls: [] as string[], where: [] as string[], fail: false }));
 vi.mock('./openUrl.js', async (real) => ({
   ...(await real<typeof import('./openUrl.js')>()),
   openUrl: async (url: string) => {
     if (opened.fail) throw new Error('the system refused');
     opened.urls.push(url);
+  },
+  openPage: async (url: string, where: string) => {
+    if (opened.fail) throw new Error('the system refused');
+    opened.urls.push(url);
+    opened.where.push(where);
   },
 }));
 
@@ -16,7 +21,7 @@ import { canvasState } from './canvasState.js';
 import { followLink } from '../components/Canvas.js';
 import { VideoView } from '../components/preview/MediaView.js';
 import { LinkView } from '../components/canvas/LinkTab.js';
-import { installExternalLinks } from './openUrl.js';
+import { browserFor, installExternalLinks } from './openUrl.js';
 import { tabGlyph } from '../components/canvas/tabs.js';
 
 /*
@@ -46,6 +51,7 @@ const find = (url: string): Artifact | null => (sourceUrlOf(captured) === url ? 
 afterEach(() => {
   canvasState.close();
   opened.urls = [];
+  opened.where = [];
   opened.fail = false;
 });
 
@@ -90,26 +96,40 @@ describe('following a link', () => {
     expect(tabGlyph(snap.items[0]!)).toBe('media');
   });
 
-  it('a page opens in the person’s browser, and says so when it cannot', async () => {
+  it('a page opens in Lobstack’s browser, in the person’s own when the click asks, and says so when it cannot', async () => {
     const errors: string[] = [];
     followLink({ kind: 'external', url: 'https://higgsfield.ai/create' }, (t) => errors.push(t));
+    followLink({ kind: 'external', url: 'https://higgsfield.ai/mine' }, (t) => errors.push(t), 'yours');
     await Promise.resolve();
-    expect(opened.urls).toEqual(['https://higgsfield.ai/create']);
+    expect(opened.urls).toEqual(['https://higgsfield.ai/create', 'https://higgsfield.ai/mine']);
+    expect(opened.where).toEqual(['lobstack', 'yours']);
     opened.fail = true;
     followLink({ kind: 'external', url: 'https://higgsfield.ai/x' }, (t) => errors.push(t));
+    followLink({ kind: 'external', url: 'https://higgsfield.ai/y' }, (t) => errors.push(t), 'yours');
     await new Promise((r) => setTimeout(r, 0));
-    expect(errors).toEqual(['Could not open https://higgsfield.ai/x in your browser: the system refused.']);
+    expect(errors).toEqual([
+      'Could not open https://higgsfield.ai/x in Lobstack’s browser: the system refused.',
+      'Could not open https://higgsfield.ai/y in your browser: the system refused.',
+    ]);
   });
 
-  it('in the desktop app, any other _blank web link goes to the browser; the daemon’s own links do not', () => {
+  it('a plain click means Lobstack’s browser; ⌘, Ctrl or Shift means the person’s own', () => {
+    expect(browserFor({})).toBe('lobstack');
+    expect(browserFor({ metaKey: true })).toBe('yours');
+    expect(browserFor({ ctrlKey: true })).toBe('yours');
+    expect(browserFor({ shiftKey: true })).toBe('yours');
+  });
+
+  it('in the desktop app, any other _blank web link goes to Lobstack’s browser; the daemon’s own links do not', () => {
     let handler: ((e: unknown) => void) | null = null;
     const doc = { addEventListener: (_t: string, h: (e: unknown) => void) => (handler = h), removeEventListener: () => undefined } as unknown as Document;
     installExternalLinks(doc);
-    const click = (href: string) => {
+    const click = (href: string, keys: { metaKey?: boolean } = {}) => {
       let prevented = false;
       handler!({
         defaultPrevented: false,
         button: 0,
+        ...keys,
         target: { closest: () => ({ getAttribute: () => href }) },
         preventDefault: () => (prevented = true),
       });
@@ -118,6 +138,7 @@ describe('following a link', () => {
     expect(click('https://docs.example.com/page')).toBe(true);
     expect(click('http://127.0.0.1:8787/attachments/abc')).toBe(false);
     expect(click('/relative')).toBe(false);
+    expect(click('https://docs.example.com/other', { metaKey: true })).toBe(true);
   });
 });
 
