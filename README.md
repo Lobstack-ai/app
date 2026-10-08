@@ -25,7 +25,7 @@ Lobstack, or GitHub Copilot, or your own key.
 
 ---
 
-## Status: v0.11.7, public beta, not code-signed
+## Status: v0.11.8, public beta, not code-signed
 
 Read this before anything else.
 
@@ -86,11 +86,11 @@ of this repository.
   See [Web access](#web-access).
 - **Connectors.** Thirty-six services and local tools, most with a **Sign in**
   button, plus any MCP server. See [Connectors](#connectors).
-- **A skills library.** Skills → **Library** has 45 procedures on nine shelves
+- **A skills library.** Skills → **Library** has 64 procedures on nineteen shelves
   that you can add to a workspace and give to a bot — weekly status reports,
   meeting notes to actions, research briefs, bug reproduction, security
   reviews, SEO audits, first-touch outreach, revenue snapshots, invoice
-  follow-ups and more. A new workspace starts with six of them.
+  follow-ups, x402 payments and more. A new workspace starts with six of them.
 - **Getting around.** A menu bar (File, Edit, View, Go, Window, Help) and a bar
   across the top of every view that shows where you are and holds that view's
   buttons. The sidebar folds to icons with ⌘B (Ctrl+B on Windows and Linux).
