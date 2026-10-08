@@ -21,6 +21,30 @@ are used nominatively, to say which service a connector reaches.
 | `exa.svg` | `@thesvg/icons` 3.3.12, `exa` | MIT |
 | `firecrawl.svg` | `@thesvg/icons` 3.3.12, `firecrawl` (its `light` variant: the orange flame; the default is white) | MIT |
 | `tavily.svg` | `@thesvg/icons` 3.3.12, `tavily` | MIT |
+| `apify.svg` | `@iconify-json/devicon` 1.2.69, `apify` | MIT |
+| `attio.svg` | `@thesvg/icons` 3.3.12, `attio` (sizing attributes removed) | collection MIT; mark listed as "Trademark" |
+
+## Vendor-published marks
+
+The marks below are in none of the sets above. Each is the vendor's own
+published file, taken from their site or press kit in October 2026 and used
+nominatively, as everything here is. Where the vendor publishes a wordmark only,
+the icon part is cut out of it unchanged; where a file needed something the
+extractor cannot read, the change is named. Coordinates are rounded to at most
+two decimals, which is invisible at tile size.
+
+| File | Source | Change |
+| --- | --- | --- |
+| `lusha.svg` | lusha.com, `/wp-content/uploads/2026/08/lusha_icon.svg` | rounded |
+| `mercury.svg` | mercury.com, `/icon.svg` | rounded to whole units (500-unit grid); dark-mode `<style>` dropped |
+| `x402-bazaar.svg` | x402.org, `x402_logo.svg` | the X mark only, from the wordmark |
+| `helius.svg` | helius.dev, `/favicon.svg` | each gradient flattened to its end colour |
+| `heygen.svg` | heygen.com, `/images/heygen-logo.svg` | the icon only, from the wordmark |
+| `ramp.svg` | ramp.com, the header wordmark | the mark only, from the wordmark |
+| `clay.svg` | clay.com/press, the press-kit mark | none |
+| `hunter.svg` | hunter.io, the header logo | the fox only; its flip-and-scale transform baked into the coordinates |
+| `higgsfield.svg` | higgsfield.ai, the header logo | none |
+| `moralis.svg` | Moralis brand kit (linked from moralis.com/brand), `[LightBG]Moralis.svg` | the icon only; gradients flattened, the thin highlight dropped |
 
 The files are vendored rather than installed because the three sets together
 are over 150 MB for ten logos. To refresh one, copy the new file over the old
@@ -30,9 +54,5 @@ The extractor reads `<path>`, `<circle>`, `<ellipse>` and `<rect>` elements with
 a solid `fill`, and skips `<title>`. A file that needs anything else (gradients, `<use>`, transforms) fails
 the generator rather than arriving half-drawn.
 
-HeyGen, Higgsfield and pen.dev are in none of these sets and keep the drawn
-glyphs in `ConnectorIcon.tsx` until a licensed source for their marks is found.
-So do Clay, Hunter, Lusha, ZoomInfo, Scrap.io, Apify, Mercury, Ramp, Moralis,
-Helius and the x402 Bazaar. Attio is in `@thesvg/icons`, but that set lists its
-licence as "Trademark" rather than an open licence, so it is not vendored here
-and keeps a glyph too.
+pen.dev, ZoomInfo and Scrap.io still keep the drawn glyphs in
+`ConnectorIcon.tsx`.

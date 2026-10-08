@@ -129,10 +129,10 @@ const SIMPLE_ICONS = {
  *
  * monday.com, MetaMask, Phantom, Coinbase, Coinbase Wallet and eBay are in
  * neither source (or only as a wordmark), and come from the third source
- * below. HeyGen, Higgsfield and pen.dev are in no licensed set we have found,
- * and keep the generic glyphs ConnectorIcon.tsx draws for what they do, never
- * an imitation of their marks; so do the third batch's kinds the README in
- * scripts/brand-svgs lists (Attio's mark is published as "Trademark" only).
+ * below, as do the vendor-published marks the README there lists (HeyGen,
+ * Higgsfield, Attio and the rest). pen.dev, ZoomInfo and Scrap.io keep the
+ * generic glyphs ConnectorIcon.tsx draws for what they do, never an imitation
+ * of their marks.
  */
 const ALIASES = {
   'linear-hosted': 'linear',
