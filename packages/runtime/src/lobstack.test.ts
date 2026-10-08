@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { createLobstackRuntime } from './lobstack.js';
+import { createLobstackRuntime, gatewayError } from './lobstack.js';
 import { NS } from './mcp.js';
-import { combineSavings, describeSaving } from '@harness/core';
+import { combineSavings, describeSaving, isOutOfCredit, outOfCreditMessage } from '@harness/core';
 import type { LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec, UsageDelta } from '@harness/core';
 
 /**
@@ -1109,5 +1109,35 @@ describe('the thinking dial on the Gateway', () => {
     expect(events.find((e) => e.type === 'thinking_delta')).toEqual({ type: 'thinking_delta', text: 'Thinking it over.' });
     await s.send('again');
     expect(bodies[1]!.model).toBe(SPEC().model);
+  });
+});
+
+describe('a Gateway refusal for an account out of money (0.11.9)', () => {
+  const refusal = (headers: Record<string, string>, error: Record<string, unknown>) =>
+    new Response(JSON.stringify({ error }), {
+      status: 402,
+      headers: { 'content-type': 'application/json', 'x-lobstack-request-id': 'req_9', ...headers },
+    });
+
+  it('is reworded to say what ran out and when it resets, with the request id kept', async () => {
+    const said = await gatewayError(
+      refusal(
+        { 'x-lobstack-quota-meter': 'spend', 'x-lobstack-quota-resets': '2026-11-01T00:00:00.000Z' },
+        { message: 'monthly allowance exhausted ($10.50 of $10.50 of model spend).', code: 402 },
+      ),
+    );
+    expect(said).toBe(`${outOfCreditMessage('2026-11-01T00:00:00.000Z')} (request req_9)`);
+    expect(isOutOfCredit(said)).toBe(true);
+  });
+
+  it('leaves every other 402 in the Gateway’s own words', async () => {
+    const said = await gatewayError(
+      refusal(
+        { 'x-lobstack-quota-meter': 'spend' },
+        { message: 'client "acme" has reached its monthly budget.', code: 402, error_code: 'CLIENT_BUDGET_EXHAUSTED' },
+      ),
+    );
+    expect(said).toBe('client "acme" has reached its monthly budget. (request req_9)');
+    expect(isOutOfCredit(said)).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import type { AuthStatus, EventPayloads, MethodResults, ProviderView } from '@harness/core';
+import { resetDay, type AuthStatus, type EventPayloads, type LobstackBalance, type MethodResults, type ProviderView } from '@harness/core';
 
 /*
  * "Sign in with Lobstack", without React.
@@ -125,4 +125,38 @@ export function connectedLine(orgName: string, credit: SignInResult['credit']): 
   const who = orgName.trim() ? `Connected to ${orgName.trim()}.` : 'Connected to Lobstack.';
   const extra = creditLine(credit);
   return extra ? `${who} ${extra}` : who;
+}
+
+/** "$10", "$3.20": whole dollars stay whole, as the plans are priced. */
+function money(usd: number): string {
+  const v = Math.max(0, usd);
+  return Number.isInteger(v) ? `$${v}` : `$${v.toFixed(2)}`;
+}
+
+/**
+ * The account card's balance lines (0.11.9), in order. Two balances, never one
+ * sum: included usage is a month at provider prices, credit is what was bought
+ * and does not expire (core/lobstackCredit.ts). A line whose figure the Gateway
+ * did not send is left out, not printed as $0.
+ *
+ *   Included usage: $3.20 of $10 used · resets Nov 1
+ *   Credit: $25 left · does not expire
+ *   Free credit: $0.40 of $1 left this week · tops up Oct 12   (Free)
+ */
+export function balanceLines(b: LobstackBalance | null): string[] {
+  if (!b) return [];
+  const lines: string[] = [];
+  if (b.included) {
+    const day = resetDay(b.included.resetsAt);
+    lines.push(
+      `Included usage: ${money(b.included.usedUsd)} of ${money(b.included.usd)} used${day ? ` · resets ${day}` : ''}`,
+    );
+    if (b.creditUsd !== null) lines.push(`Credit: ${money(b.creditUsd)} left · does not expire`);
+  } else if (b.weekly) {
+    const day = resetDay(b.weekly.resetsAt);
+    lines.push(
+      `Free credit: ${money(b.weekly.remainingUsd)} of ${money(b.weekly.amountUsd)} left this week${day ? ` · tops up ${day}` : ''}`,
+    );
+  }
+  return lines;
 }

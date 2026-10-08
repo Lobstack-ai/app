@@ -21,7 +21,7 @@ import { canvasState } from './canvasState.js';
 import { followLink } from '../components/Canvas.js';
 import { VideoView } from '../components/preview/MediaView.js';
 import { LinkView } from '../components/canvas/LinkTab.js';
-import { browserFor, installExternalLinks } from './openUrl.js';
+import { browserFor, installExternalLinks, needsYourBrowser } from './openUrl.js';
 import { tabGlyph } from '../components/canvas/tabs.js';
 
 /*
@@ -159,5 +159,21 @@ describe('what the canvas shows', () => {
     expect(html).toContain('Open in Your Browser');
     expect(html).toContain('Copy Link');
     expect(html).toContain('>https://images.example.com/ref.jpg</p>');
+  });
+});
+
+describe('pages that need the person’s own browser (0.11.9)', () => {
+  it('the Lobstack Console, Billing and Top up above all, go to the person’s browser', () => {
+    expect(needsYourBrowser('https://www.lobstack.ai/dashboard/settings?tab=billing&topup=open')).toBe(true);
+    expect(needsYourBrowser('https://lobstack.ai/dashboard/settings?tab=billing')).toBe(true);
+    expect(needsYourBrowser('https://www.lobstack.ai/dashboard')).toBe(true);
+  });
+
+  it('the rest of lobstack.ai, and look-alike hosts, do not', () => {
+    expect(needsYourBrowser('https://www.lobstack.ai/docs')).toBe(false);
+    expect(needsYourBrowser('https://www.lobstack.ai/dashboards-are-great')).toBe(false);
+    expect(needsYourBrowser('https://lobstack.ai.example.com/dashboard')).toBe(false);
+    expect(needsYourBrowser('https://example.com/dashboard')).toBe(false);
+    expect(needsYourBrowser('not a url')).toBe(false);
   });
 });

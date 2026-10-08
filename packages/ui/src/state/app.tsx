@@ -677,6 +677,18 @@ export class Actions {
     }
   }
 
+  /**
+   * What the signed-in Lobstack account has left, for its card. Null on any
+   * failure, quietly: a balance the card cannot show is no reason for a toast.
+   */
+  async lobstackBalance(): Promise<MethodResults['provider.balance']['balance']> {
+    try {
+      return (await this.transport.request('provider.balance', {})).balance;
+    } catch {
+      return null;
+    }
+  }
+
   /*
    * "Sign in with Lobstack". The daemon holds the claim, stores the key and
    * switches engines itself; the window opens the page, shows the code and

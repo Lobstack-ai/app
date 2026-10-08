@@ -54,9 +54,28 @@ export async function openInLobstack(url: string): Promise<void> {
   globalThis.open?.(url, '_blank', 'noopener,noreferrer');
 }
 
-/** A web page, in the browser the click asked for. */
+/**
+ * Pages that open in the person's own browser whatever the click (0.11.9):
+ * the Lobstack Console, `lobstack.ai/dashboard/...` -- Billing and Top up
+ * above all. The person's lobstack.ai session and Stripe Checkout live in
+ * their real browser; Lobstack's browser has neither, so a top-up opened there
+ * would start at a sign-in page and pay in a window the person did not choose.
+ * The same reason sign-in links (`openUrl`) never went to Lobstack's browser.
+ */
+export function needsYourBrowser(url: string): boolean {
+  try {
+    const u = new URL(url.trim());
+    const host = u.hostname.toLowerCase();
+    if (host !== 'lobstack.ai' && host !== 'www.lobstack.ai') return false;
+    return u.pathname === '/dashboard' || u.pathname.startsWith('/dashboard/');
+  } catch {
+    return false;
+  }
+}
+
+/** A web page, in the browser the click asked for -- or the person's own, for a page that needs it. */
 export function openPage(url: string, where: LinkBrowser): Promise<void> {
-  return where === 'yours' ? openUrl(url) : openInLobstack(url);
+  return where === 'yours' || needsYourBrowser(url) ? openUrl(url) : openInLobstack(url);
 }
 
 /**

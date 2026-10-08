@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { LobstackBalance } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { openUrl } from '../lib/openUrl.js';
 import { copyText } from '../lib/clipboard.js';
@@ -8,6 +9,7 @@ import {
   CONSOLE_KEYS_URL,
   WELCOME_LINE,
   accountName,
+  balanceLines,
   connectedLine,
   creditLine,
   lobstackAccount,
@@ -16,6 +18,7 @@ import {
 } from '../lib/lobstackSignIn.js';
 import { ArrowOut, Check, Refresh, Spinner } from './Icon.js';
 import { Confirm } from './Menu.js';
+import { TopUpButton } from './TopUp.js';
 import './signin.css';
 
 /*
@@ -61,6 +64,25 @@ export function LobstackSignIn({
   const [checking, setChecking] = useState(false);
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /*
+   * The balance, on the card (0.11.9). Asked once per signed-in key, and not
+   * on the Home checklist's one-line form, which has no room for it. A
+   * failed read leaves it null and the card shows no balance lines.
+   */
+  const [balance, setBalance] = useState<LobstackBalance | null>(null);
+  const balanceKey = account.kind === 'signed-in' && variant !== 'compact' ? account.keyHint || 'key' : '';
+  useEffect(() => {
+    setBalance(null);
+    if (!balanceKey) return;
+    let live = true;
+    void actions.lobstackBalance().then((b) => {
+      if (live) setBalance(b);
+    });
+    return () => {
+      live = false;
+    };
+  }, [balanceKey, actions]);
 
   useEffect(
     () => () => {
@@ -127,6 +149,7 @@ export function LobstackSignIn({
       checking={checking}
       copied={copied}
       problem={problem}
+      balance={balance}
       {...handlers}
     />
   );
@@ -157,6 +180,7 @@ export function LobstackSignInView({
   checking = false,
   copied = false,
   problem = null,
+  balance = null,
   ...h
 }: {
   phase: SignInPhase;
@@ -169,6 +193,8 @@ export function LobstackSignInView({
   checking?: boolean;
   copied?: boolean;
   problem?: string | null;
+  /** The account's balance (provider.balance), when it was read. */
+  balance?: LobstackBalance | null;
 } & SignInHandlers): JSX.Element {
   if (phase.kind === 'waiting') {
     return <Waiting phase={phase} desktop={desktop} switching={account.kind !== 'none'} copied={copied} {...h} />;
@@ -185,6 +211,7 @@ export function LobstackSignInView({
         signingOut={signingOut}
         checking={checking}
         problem={problem}
+        balance={balance}
         {...h}
       />
     );
@@ -309,6 +336,7 @@ function Account({
   signingOut,
   checking,
   problem,
+  balance,
   onStart,
   onRetry,
   onUseGateway,
@@ -324,6 +352,7 @@ function Account({
   signingOut: boolean;
   checking: boolean;
   problem: string | null;
+  balance: LobstackBalance | null;
 } & SignInHandlers): JSX.Element {
   const who = accountName(account.orgName);
 
@@ -355,6 +384,13 @@ function Account({
         {lead}
       </p>
       {credit ? <p className="lsi-acct__credit">{credit}</p> : null}
+      {account.kind === 'signed-in'
+        ? balanceLines(balance).map((line) => (
+            <p key={line} className="lsi-acct__credit">
+              {line}
+            </p>
+          ))
+        : null}
       <p className="lsi-acct__who">
         {who}
         <span className="lsi-acct__key">{account.keyHint}</span>
@@ -391,6 +427,7 @@ function Account({
         />
       ) : (
         <div className="lsi-acct__actions">
+          {account.kind === 'signed-in' && balance?.topUps ? <TopUpButton /> : null}
           {account.kind === 'unverified' ? (
             <button type="button" className="btn btn--sm" disabled={checking} onClick={onRetry}>
               {checking ? <Spinner /> : <Refresh />}
