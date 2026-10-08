@@ -2889,6 +2889,16 @@ export class FixtureTransport implements Transport {
           return this.#setProvider(p as unknown as MethodParams['provider.set']);
         case 'provider.test':
           return { provider: providerView(), auth: providerAuth(), models };
+        case 'provider.balance': {
+          // A Developer plan a third of the way through its month, with a top-up.
+          const n = new Date();
+          const resetsAt = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 1)).toISOString();
+          return {
+            balance: providerState.lobstack.key
+              ? { weekly: null, included: { usd: 10, usedUsd: 3.2, resetsAt }, creditUsd: 25, topUps: true }
+              : null,
+          };
+        }
         case 'provider.signIn':
           return this.#engineSignIn();
         case 'provider.signInCancel': {

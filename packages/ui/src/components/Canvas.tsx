@@ -7,7 +7,7 @@ import { artifactTarget, type ViewerTarget } from './ArtifactViewer.js';
 import { fixturesRequested } from '../client/fixtures.js';
 import { CanvasShell } from './canvas/CanvasShell.js';
 import type { LinkAction } from '../lib/links.js';
-import { openPage, type LinkBrowser } from '../lib/openUrl.js';
+import { needsYourBrowser, openPage, type LinkBrowser } from '../lib/openUrl.js';
 import './canvas.css';
 
 /*
@@ -130,7 +130,7 @@ export function followLink(act: LinkAction, onError: (text: string) => void, whe
   }
   void openPage(act.url, where).catch((err: unknown) =>
     onError(
-      `Could not open ${act.url} in ${where === 'yours' ? 'your browser' : 'Lobstack’s browser'}: ${err instanceof Error ? err.message : 'it was refused'}.`,
+      `Could not open ${act.url} in ${where === 'yours' || needsYourBrowser(act.url) ? 'your browser' : 'Lobstack’s browser'}: ${err instanceof Error ? err.message : 'it was refused'}.`,
     ),
   );
 }

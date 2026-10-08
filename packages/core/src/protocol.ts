@@ -15,6 +15,7 @@
  */
 
 import type { TriggerCatalogInfo } from './triggers.js';
+import type { LobstackBalance } from './lobstackCredit.js';
 import type { BotShellEntry, BotShellEvent, TerminalInfo } from './terminal.js';
 import type { ReportBase, ReportContext, ReportPayload } from './report.js';
 import type { AccessView, PersonRole, PersonView } from './access.js';
@@ -1102,6 +1103,13 @@ export interface MethodParams {
    * listed in the Console, where it can be revoked.
    */
   'provider.signOut': Record<string, never>;
+  /**
+   * What the signed-in Lobstack account has left (lobstackCredit.ts), read
+   * with its Gateway key. `balance` is null with no key, a key that may not
+   * read usage, or a Gateway that did not answer: the card then shows no
+   * balance lines, rather than $0.00.
+   */
+  'provider.balance': Record<string, never>;
 
   /**
    * "Send report", step one: gather and clean what the daemon knows (version,
@@ -1392,6 +1400,7 @@ export interface MethodResults {
   'provider.signIn': EngineSignInStarted;
   'provider.signInCancel': { ok: true };
   'provider.signOut': ProviderResult;
+  'provider.balance': { balance: LobstackBalance | null };
   'spend.summary': SpendSummary;
 
   'run.timeline': RunTimeline;

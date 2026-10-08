@@ -8,6 +8,7 @@ import {
   IDLE,
   WELCOME_LINE,
   afterResult,
+  balanceLines,
   connectedLine,
   creditLine,
   waitingFor,
@@ -339,5 +340,55 @@ describe('one sign-in for the whole window', () => {
     actions.engineSignInCancel();
     transport.close();
     expect(store.getSnapshot().engineSignIn).toEqual(IDLE);
+  });
+});
+
+describe('the balance on the signed-in card (0.11.9)', () => {
+  const SIGNED_IN = { kind: 'signed-in' as const, orgName: 'Northwind', keyHint: '••••f80a', detail: '' };
+  const PAID = {
+    weekly: null,
+    included: { usd: 10, usedUsd: 3.2, resetsAt: '2026-11-01T00:00:00.000Z' },
+    creditUsd: 25,
+    topUps: true,
+  };
+
+  it('prints included usage and credit as two lines, never one sum, with the reset day in UTC', () => {
+    expect(balanceLines(PAID)).toEqual([
+      'Included usage: $3.20 of $10 used · resets Nov 1',
+      'Credit: $25 left · does not expire',
+    ]);
+  });
+
+  it('leaves out what the Gateway did not send, rather than printing $0', () => {
+    expect(balanceLines(null)).toEqual([]);
+    expect(balanceLines({ ...PAID, creditUsd: null })).toEqual(['Included usage: $3.20 of $10 used · resets Nov 1']);
+    expect(balanceLines({ ...PAID, included: { ...PAID.included, resetsAt: null }, creditUsd: null })).toEqual([
+      'Included usage: $3.20 of $10 used',
+    ]);
+  });
+
+  it('keeps Free on its weekly credit', () => {
+    expect(
+      balanceLines({
+        weekly: { amountUsd: 1, remainingUsd: 0.4, resetsAt: '2026-10-12T00:00:00.000Z' },
+        included: null,
+        creditUsd: null,
+        topUps: false,
+      }),
+    ).toEqual(['Free credit: $0.40 of $1 left this week · tops up Oct 12']);
+  });
+
+  it('shows the lines and a Top up button on a plan that can top up', () => {
+    const html = view(IDLE, 'inline', { account: SIGNED_IN, balance: PAID });
+    expect(html).toContain('Included usage: $3.20 of $10 used · resets Nov 1');
+    expect(html).toContain('Credit: $25 left · does not expire');
+    expect(html).toContain('Top up');
+  });
+
+  it('has no Top up button for a plan that cannot, or when no balance was read', () => {
+    expect(view(IDLE, 'inline', { account: SIGNED_IN, balance: { ...PAID, topUps: false } })).not.toContain('Top up');
+    const none = view(IDLE, 'inline', { account: SIGNED_IN });
+    expect(none).not.toContain('Top up');
+    expect(none).not.toContain('Included usage');
   });
 });

@@ -103,6 +103,8 @@ import {
   type RuntimeSession,
   type StartSessionSpec,
   splitToolImages,
+  isOutOfCreditRefusal,
+  outOfCreditMessage,
 } from '@harness/core';
 
 /* ------------------------------------------------------------------ */
@@ -1145,15 +1147,29 @@ function streamErrorMessage(err: { message?: string; request_id?: string }): str
   return err.request_id ? `${base} (request ${err.request_id})` : base;
 }
 
-/** The Gateway's error shape, with its request id — which support will ask for. */
-async function gatewayError(res: Response): Promise<string> {
+/**
+ * The Gateway's error shape, with its request id — which support will ask for.
+ *
+ * One refusal is reworded: the account is out of money (see
+ * `isOutOfCreditRefusal`). The Gateway's own sentence is written for a
+ * developer reading a 402 ("monthly allowance exhausted ($10.50 of $10.50 of
+ * model spend)") and quotes ledger dollars, which are not the figures the app
+ * shows. The app's sentence says what ran out, when it resets and that a Top
+ * up fixes it, and the thread puts the button beside it.
+ */
+export async function gatewayError(res: Response): Promise<string> {
   const requestId = res.headers.get('x-lobstack-request-id');
   let detail = '';
+  let errorCode: string | null = null;
   try {
-    const body = (await res.json()) as { error?: { message?: string } };
+    const body = (await res.json()) as { error?: { message?: string; error_code?: string } };
     detail = body?.error?.message ?? '';
+    errorCode = typeof body?.error?.error_code === 'string' ? body.error.error_code : null;
   } catch {
     detail = await res.text().catch(() => '');
+  }
+  if (isOutOfCreditRefusal(res.status, res.headers, errorCode)) {
+    detail = outOfCreditMessage(res.headers.get('x-lobstack-quota-resets'));
   }
   const base = detail || `HTTP ${res.status}`;
   return requestId ? `${base} (request ${requestId})` : base;

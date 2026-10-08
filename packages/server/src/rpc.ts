@@ -153,6 +153,7 @@ import {
   type ResolvedProvider,
 } from './providers.js';
 import { DeviceSignIn, friendlyDeviceName, type DeviceOutcome } from './engineSignIn.js';
+import { fetchLobstackBalance } from './lobstackBalance.js';
 import type { RuntimeHost } from './runtimeHost.js';
 import type { Renderer } from '@harness/browser/render';
 import type { WorkspaceManager } from './workspaces/manager.js';
@@ -2502,6 +2503,24 @@ export const handlers: HandlerMap = {
     }));
     const models = await deps.runtime.models().catch(() => []);
     return { provider: providerView(deps), auth, models };
+  },
+
+  /*
+   * The account's balance, for the card in Settings › AI engine. Read with the
+   * Lobstack key whatever engine is running -- the card shows a stored key
+   * too -- and resolved the way sign-out resolves it, so a daemon pointed at
+   * staging reads staging's balance.
+   */
+  'provider.balance': async (_p, deps) => {
+    const settings = readProviderSettings(deps.config.providerFile);
+    const resolved = resolveProvider(
+      settings,
+      deps.vault,
+      'lobstack',
+      deps.config.lobstackApiKey,
+      deps.config.lobstackBaseUrl,
+    );
+    return { balance: await fetchLobstackBalance({ baseUrl: resolved.baseUrl, apiKey: resolved.apiKey }) };
   },
 
   'provider.test': async (_p, deps) => {

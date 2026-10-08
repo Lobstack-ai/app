@@ -25,7 +25,7 @@ Lobstack, or GitHub Copilot, or your own key.
 
 ---
 
-## Status: v0.11.8, public beta, not code-signed
+## Status: v0.11.9, public beta, not code-signed
 
 Read this before anything else.
 
