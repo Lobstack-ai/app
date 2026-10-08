@@ -193,8 +193,9 @@ const BY_KIND: Record<string, (p: Props) => JSX.Element> = {
   'http-mcp': Link,
   'stdio-mcp': Terminal,
   /*
-   * Services whose marks are in no licensed source yet. A glyph for what the
-   * connector does, not a freehand copy of a trademark (see above).
+   * A glyph for what the connector does, not a freehand copy of a trademark
+   * (see above). Kinds with a mark in brandMarks.ts draw that instead; these
+   * stay as the fallback, and are all that pen.dev, ZoomInfo and Scrap.io have.
    */
   heygen: Film,
   higgsfield: Film,
@@ -208,7 +209,6 @@ const BY_KIND: Record<string, (p: Props) => JSX.Element> = {
   hunter: PersonSearch,
   lusha: PersonSearch,
   zoominfo: PersonSearch,
-  // Attio's mark is in @thesvg/icons, but listed there as "Trademark", not under an open licence.
   attio: ContactCard,
   scrapio: MapPin,
   apify: Web,

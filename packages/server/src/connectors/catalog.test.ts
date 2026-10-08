@@ -21,23 +21,10 @@ const NO_BRAND = new Set([
   'browser',
   'http-mcp',
   'stdio-mcp',
-  // In no licensed icon source yet: drawn with a glyph for what they do (ConnectorIcon.tsx).
-  'heygen',
-  'higgsfield',
+  // No mark found yet: drawn with a glyph for what they do (ConnectorIcon.tsx).
   'pen-dev',
-  'clay',
-  'hunter',
-  'lusha',
   'zoominfo',
   'scrapio',
-  'apify',
-  'mercury',
-  'ramp',
-  'moralis',
-  'helius',
-  'x402-bazaar',
-  // In @thesvg/icons, but listed there as "Trademark", not under an open licence.
-  'attio',
 ]);
 
 describe('the connector library', () => {
