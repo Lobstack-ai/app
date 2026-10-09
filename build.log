@@ -1,0 +1,59 @@
+Scope: all 9 workspace projects
+Lockfile is up to date, resolution step is skipped
+Packages: +414
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 0, reused 0, downloaded 1, added 0
+Progress: resolved 0, reused 0, downloaded 14, added 0
+Progress: resolved 0, reused 0, downloaded 46, added 12
+Progress: resolved 0, reused 0, downloaded 59, added 16
+Progress: resolved 0, reused 0, downloaded 60, added 16
+Progress: resolved 0, reused 0, downloaded 69, added 18
+Progress: resolved 0, reused 0, downloaded 95, added 26
+Progress: resolved 0, reused 0, downloaded 125, added 36
+Progress: resolved 0, reused 0, downloaded 139, added 40
+Progress: resolved 0, reused 0, downloaded 146, added 42
+Progress: resolved 0, reused 0, downloaded 172, added 47
+Progress: resolved 0, reused 0, downloaded 224, added 62
+Progress: resolved 0, reused 0, downloaded 266, added 76
+Progress: resolved 0, reused 0, downloaded 281, added 81
+Progress: resolved 0, reused 0, downloaded 338, added 98
+Progress: resolved 0, reused 0, downloaded 397, added 118
+Progress: resolved 0, reused 0, downloaded 411, added 136
+Progress: resolved 0, reused 0, downloaded 411, added 148
+Progress: resolved 0, reused 0, downloaded 411, added 411
+Progress: resolved 0, reused 0, downloaded 411, added 414, done
+node_modules/koffi install$ node ./cnoke.cjs -P . -D src/koffi --prebuild --release
+node_modules/vite/node_modules/esbuild postinstall$ node install.js
+node_modules/better-sqlite3 install$ prebuild-install || node-gyp rebuild --release
+node_modules/esbuild postinstall$ node install.js
+node_modules/koffi install: Done
+node_modules/esbuild postinstall: Done
+node_modules/vite/node_modules/esbuild postinstall: Done
+node_modules/better-sqlite3 install: Done
+
+Done in 20.5s using pnpm v10.28.0
+
+> agent-harness@0.11.9 verify /Users/runner/work/lob-bot/lob-bot
+> node scripts/verify.mjs --phase=pkg
+
+
+  [1mPhase verification[0m
+
+[36mPKG[0m  [1mThe installed app does not need the workspace[0m
+     [32m✓[0m  the daemon packages
+     [32m✓[0m  a Node runtime ships with it
+     [32m✓[0m  so does its database module
+     [32m✓[0m  and the terminal's pseudo-terminal, which the shipped runtime loads[2m  @lydell/node-pty-darwin-arm64[0m
+     [32m✓[0m  and npx, which every connector needs
+     [32m✓[0m  and the browser driver, with no browser to download
+     [32m✓[0m  it starts with no workspace anywhere above it
+     [32m✓[0m  the database opens and the workspace seeds
+     [32m✓[0m  it finds its own product.config.json
+     [32m✓[0m  the packaged browser server starts, cheaply, with the web tools[2m  123 ms to list 16 tools[0m
+     [32m✓[0m  web_fetch reads a page with no browser at all
+     [32m✓[0m  and it drives a real browser found on this machine, with nothing downloaded
+     [32m✓[0m  the packaged built-in server starts, and every wallet tool is read-only[2m  list_addresses, get_balances[0m
+     [32m✓[0m  and the packaged daemon is gone once verify is done with it[2m  port 8796[0m
+
+  [1m14 passed[0m
+
