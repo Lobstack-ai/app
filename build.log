@@ -1,0 +1,43 @@
+Scope: all 9 workspace projects
+Lockfile is up to date, resolution step is skipped
+Packages: +413
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 0, reused 1, downloaded 0, added 0
+Progress: resolved 0, reused 69, downloaded 0, added 0
+Progress: resolved 0, reused 388, downloaded 0, added 0
+Progress: resolved 0, reused 410, downloaded 0, added 10
+Progress: resolved 0, reused 410, downloaded 0, added 52
+Progress: resolved 0, reused 410, downloaded 0, added 54
+Progress: resolved 0, reused 410, downloaded 0, added 55
+Progress: resolved 0, reused 410, downloaded 0, added 125
+Progress: resolved 0, reused 410, downloaded 0, added 126
+Progress: resolved 0, reused 410, downloaded 0, added 263
+Progress: resolved 0, reused 410, downloaded 0, added 413
+Progress: resolved 0, reused 410, downloaded 0, added 413, done
+
+Done in 26s using pnpm v10.28.0
+
+> agent-harness@0.11.10 verify D:\a\lob-bot\lob-bot
+> node scripts/verify.mjs "--phase=pkg"
+
+
+  [1mPhase verification[0m
+
+[36mPKG[0m  [1mThe installed app does not need the workspace[0m
+     [32m✓[0m  the daemon packages
+     [32m✓[0m  a Node runtime ships with it
+     [32m✓[0m  so does its database module
+     [32m✓[0m  and the terminal's pseudo-terminal, which the shipped runtime loads[2m  @lydell/node-pty-win32-x64[0m
+     [32m✓[0m  and npx, which every connector needs
+     [32m✓[0m  and the browser driver, with no browser to download
+     [32m✓[0m  it starts with no workspace anywhere above it
+     [32m✓[0m  the database opens and the workspace seeds
+     [32m✓[0m  it finds its own product.config.json
+     [32m✓[0m  the packaged browser server starts, cheaply, with the web tools[2m  185 ms to list 16 tools[0m
+     [32m✓[0m  web_fetch reads a page with no browser at all
+     [32m✓[0m  and it drives a real browser found on this machine, with nothing downloaded
+     [32m✓[0m  the packaged built-in server starts, and every wallet tool is read-only[2m  list_addresses, get_balances[0m
+     [32m✓[0m  and the packaged daemon is gone once verify is done with it[2m  port 8796[0m
+
+  [1m14 passed[0m
+
