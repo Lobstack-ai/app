@@ -25,7 +25,7 @@ Lobstack, or GitHub Copilot, or your own key.
 
 ---
 
-## Status: v0.11.9, public beta, not code-signed
+## Status: v0.11.10, public beta, code-signed
 
 Read this before anything else.
 
@@ -38,15 +38,12 @@ Read this before anything else.
   `lobstack.ai` on launch and install in place; there is no reinstall. Intel
   Macs are told there is no update, because there is no Intel build — which is
   the honest answer rather than a download that will not launch.
-- **It is not code-signed and not notarised.** Windows shows a SmartScreen
-  warning once (More info → Run anyway). On macOS the first launch is refused
-  with "Apple could not verify…": press Done, then open System Settings →
-  Privacy & Security, scroll to Security and press **Open Anyway** next to
-  Lobstack. macOS 15 removed the old right-click → Open shortcut, so this is the
-  only way in. It is asked once. That is not a bug in the build; no certificate has been bought. The release workflow
-  already has the signing step and skips it while the certificate is absent,
-  and the app says "This build is not code-signed" under Settings → Updates.
-  What it takes to turn signing on is in
+- **It is code-signed.** Since v0.11.10 the Windows installer and app are
+  signed through Azure Artifact Signing (publisher: Brandon Crenshaw, verified
+  by Microsoft), and the Mac app and disk image are signed with an Apple
+  Developer ID and notarized, so neither SmartScreen nor Gatekeeper stops the
+  first launch. Linux packages are not signed; nothing on Linux asks. How
+  signing is set up is in
   [docs/RELEASING.md](docs/RELEASING.md#code-signing).
 - **Your workspace stays on your computer.** Your Lobstack account pays for
   model calls; it does not hold your bots or threads. Sharing is opt-in:
