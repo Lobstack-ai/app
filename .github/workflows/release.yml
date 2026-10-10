@@ -107,6 +107,9 @@ jobs:
     # skipped dependency would otherwise skip the builds with it.
     needs: [draft]
     if: ${{ always() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
+    # A build is ~25 minutes and notarization has taken 43; 150 leaves room
+    # for a slow Apple day while making a hang fail in hours, not the default 6.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -250,7 +253,15 @@ jobs:
           KEYCHAIN="$RUNNER_TEMP/build.keychain"
           PASS=$(openssl rand -base64 24)
           security create-keychain -p "$PASS" "$KEYCHAIN"
-          security set-keychain-settings -lut 900 "$KEYCHAIN"
+          # NO AUTO-LOCK. This used to be `-lut 900`: lock after 15 idle minutes.
+          # Notarizing the .app waits on Apple with nothing touching the
+          # keychain, and the first real run waited 43 minutes, so by the time
+          # Tauri signed the .dmg the keychain had locked and codesign sat
+          # waiting for a password dialog no runner can answer -- five hours,
+          # until the job limit cancelled it (run 38020384313, 2026-10-10).
+          # No flags means no timeout and no lock on sleep; the keychain dies
+          # with the runner anyway.
+          security set-keychain-settings "$KEYCHAIN"
           security unlock-keychain -p "$PASS" "$KEYCHAIN"
           echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
           security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" \
