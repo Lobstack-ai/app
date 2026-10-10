@@ -4,7 +4,7 @@ Lobstack is now code-signed: the Windows installer and app are signed, and the M
 
 The installer, the app and its uninstaller are signed through Microsoft's Azure Artifact Signing.
 - Windows names the publisher, Brandon Crenshaw, verified by Microsoft, instead of "Unknown publisher".
-- You no longer have to press More info → Run anyway to install it.
+- SmartScreen also weighs a certificate's reputation, and a new one starts with none, so for the first weeks Windows may still say it protected your PC. Choose More info: it names the publisher. Then Run anyway.
 
 ## macOS
 
