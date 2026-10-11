@@ -1,0 +1,34 @@
+# Submit a new Lobstack version to winget (microsoft/winget-pkgs).
+#
+# Manual only. Do not run it until the first submission (packaging/winget)
+# has been merged into winget-pkgs; see packaging/winget/README.md.
+#
+# The installer URL is lobstack.ai, not GitHub: lob-bot is private, so a
+# release asset URL is a 404 for winget. The site route serves only the
+# *current* published release, so run this right after the tag is published.
+name: winget
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to submit, e.g. v0.11.12
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    runs-on: windows-latest
+    steps:
+      - name: Submit update with wingetcreate
+        shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          $version = $env:TAG.TrimStart('v')
+          $url = "https://www.lobstack.ai/api/download/lob-bot?platform=windows&asset=Lobstack_${version}_x64-setup.exe"
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          .\wingetcreate.exe update Lobstack.Lobstack --version $version --urls "$url|x64" --submit --token $env:WINGET_TOKEN
