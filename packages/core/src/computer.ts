@@ -62,6 +62,27 @@ export function appAllowed(app: string, allowlist: readonly string[]): boolean {
   return k !== '' && allowlist.some((a) => appKey(a) === k);
 }
 
+export interface WindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function insideBounds(x: number, y: number, b: WindowBounds): boolean {
+  return b.width > 0 && b.height > 0 && x >= b.x && y >= b.y && x < b.x + b.width && y < b.y + b.height;
+}
+
+/**
+ * Lobstack's own window is never a target: its Terminal panel is the person's,
+ * and a bot typing there would be running commands nobody approved as commands.
+ */
+export function isLobstackItself(app: string): boolean {
+  const k = appKey(app);
+  return k === 'lobstack' || k === 'lob bot' || k === 'harness-desktop';
+}
+const OWN_APP = 'That is Lobstack itself. Bots never control Lobstack’s own window, and its Terminal panel belongs to the person.';
+
 /** Thirteen to nineteen digits (spaces and dashes allowed) that pass the Luhn check. */
 export function isCardNumber(text: string): boolean {
   const digits = text.replace(/[\s-]/g, '');
@@ -93,15 +114,42 @@ const SENSITIVE_WINDOW = /\b(password|passcode|sign ?in|log ?in|login|verify|ver
  */
 export function refuseDesktopAction(
   action: DesktopAction,
-  ctx: { frontApp: string; windowTitle: string; allowlist: readonly string[] },
+  ctx: {
+    frontApp: string;
+    windowTitle: string;
+    allowlist: readonly string[];
+    /** The front window's rectangle, in screenshot coordinates. Null: the driver tried and could not read it (a click is refused). Absent: the driver does not report it. */
+    bounds?: WindowBounds | null;
+    /** The apps the person said yes to for this run (request_computer_control). Absent: the workspace list alone. */
+    granted?: readonly string[] | null;
+  },
 ): string | null {
+  const notGranted = (app: string): boolean => Boolean(ctx.granted) && !appAllowed(app, ctx.granted ?? []);
   if (action.kind === 'open_app') {
-    return appAllowed(action.app, ctx.allowlist)
-      ? null
-      : `"${action.app}" is not on the person's list of apps a bot may use. Ask them to add it in Settings → Labs, or do this another way.`;
+    if (isLobstackItself(action.app)) return OWN_APP;
+    if (!appAllowed(action.app, ctx.allowlist)) {
+      return `"${action.app}" is not on the person's list of apps a bot may use. Ask them to add it in Settings → Labs, or do this another way.`;
+    }
+    return notGranted(action.app) ? `"${action.app}" is not one of the apps the person said yes to for this run.` : null;
   }
+  if (action.kind !== 'screenshot' && isLobstackItself(ctx.frontApp)) return OWN_APP;
   if (action.kind !== 'screenshot' && !appAllowed(ctx.frontApp, ctx.allowlist)) {
     return `The app in front is "${ctx.frontApp || 'unknown'}", which is not on the person's list of apps a bot may use. Open one that is (open_app), or ask them.`;
+  }
+  if (action.kind !== 'screenshot' && notGranted(ctx.frontApp)) {
+    return `The app in front is "${ctx.frontApp}", which is not one of the apps the person said yes to for this run. Open one that is (open_app).`;
+  }
+  /*
+   * A click lands where it lands, whatever app is in front. The run that
+   * prompted this (2026-10-11) had an allowed app in front and clicked the
+   * Windows taskbar, opening a jump list. So the point itself must be inside
+   * the front window -- the taskbar, the Start menu and every other app are not.
+   */
+  if (action.kind === 'click' && ctx.bounds === null) {
+    return `Lobstack could not read where the ${ctx.frontApp || 'app'} window is, so it did not click. Take a screenshot and try again.`;
+  }
+  if (action.kind === 'click' && ctx.bounds && !insideBounds(action.x, action.y, ctx.bounds)) {
+    return `That point (${Math.round(action.x)}, ${Math.round(action.y)}) is outside the ${ctx.frontApp || 'allowed app'} window, so it was not clicked. Only click inside the app you were allowed (take a screenshot to see where it is).`;
   }
   if (action.kind === 'type') {
     if (action.text.length > COMPUTER_TYPE_MAX) return `That is more than ${COMPUTER_TYPE_MAX} characters to type at once. Send it in parts.`;

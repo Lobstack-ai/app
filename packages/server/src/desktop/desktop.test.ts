@@ -13,7 +13,9 @@ import { dispatch, type RpcDeps } from '../rpc.js';
 import { memoryVault } from '../vault.js';
 import {
   appleString,
+  insetBounds,
   macDriver,
+  parseBounds,
   macKeyScript,
   macTypeScript,
   parseKeys,
@@ -35,7 +37,7 @@ const tmp = (): string => {
 };
 
 /** A desktop that records what was done to it. */
-function fakeDriver(front = { app: 'Notes', title: 'Groceries' }) {
+function fakeDriver(front: { app: string; title: string; bounds?: { x: number; y: number; width: number; height: number } | null } = { app: 'Notes', title: 'Groceries' }) {
   const did: string[] = [];
   const state = { front };
   const driver: DesktopDriver = {
@@ -96,8 +98,57 @@ describe('the desktop service', () => {
       attachmentDir: dir,
       interrupt: async (runId) => void interrupted.push(runId),
     });
+    // These tests are about what happens once the person said yes in a run.
+    for (const runId of ['run_1', 'r', 'run_a', 'run_b', 'run_c']) svc.grant(runId, opts.apps ?? ['Notes']);
     return { store, svc, fake, events, interrupted, dir };
   }
+
+  it('does nothing in a run the person has not said yes to', async () => {
+    const t = await setup();
+    const r = await t.svc.act({ kind: 'click', x: 1, y: 1 }, { runId: 'run_new', botId: 'b' });
+    expect(r.ok).toBe(false);
+    expect(r.text).toMatch(/request_computer_control/);
+    expect(t.fake.did).toEqual([]);
+    // Their own message asking for the screen is that yes.
+    expect((await t.svc.act({ kind: 'click', x: 1, y: 1 }, { runId: 'run_new', botId: 'b', askedInMessage: true })).ok).toBe(true);
+  });
+
+  it('a click outside the granted window is refused: the taskbar, the Start menu, other apps (2026-10-11)', async () => {
+    const t = await setup();
+    t.fake.state.front = { app: 'Notes', title: 'Groceries', bounds: { x: 100, y: 100, width: 800, height: 600 } } as never;
+    const taskbar = await t.svc.act({ kind: 'click', x: 40, y: 1060 }, { runId: 'r', botId: 'b' });
+    expect(taskbar.ok).toBe(false);
+    expect(taskbar.text).toMatch(/outside the Notes window/);
+    expect(t.fake.did).toEqual([]);
+    expect(t.store.computerActions.list()[0]).toMatchObject({ outcome: 'refused' });
+    expect((await t.svc.act({ kind: 'click', x: 500, y: 400 }, { runId: 'r', botId: 'b' })).ok).toBe(true);
+    // Could not read where the window is: no click rather than a blind one.
+    t.fake.state.front = { app: 'Notes', title: 'Groceries', bounds: null } as never;
+    expect((await t.svc.act({ kind: 'click', x: 500, y: 400 }, { runId: 'r', botId: 'b' })).text).toMatch(/could not read where/);
+  });
+
+  it('Windows: the invisible resize border is not part of the window, so a maximized window does not reach the taskbar', () => {
+    // A maximized 1920x1040 work area: GetWindowRect reports -8,-8 1936x1056.
+    const b = insetBounds(parseBounds('-8,-8,1936,1056', 0, 0)!, { left: 8, right: 8, bottom: 8 });
+    expect(b).toEqual({ x: 0, y: -8, width: 1920, height: 1048 });
+    expect(b.y + b.height).toBeLessThanOrEqual(1040);
+    // A monitor to the left: the screenshot starts at -1920, so bounds move by it.
+    expect(parseBounds('-1900,100,800,600', -1920, 0)).toEqual({ x: 20, y: 100, width: 800, height: 600 });
+    expect(parseBounds('garbage', 0, 0)).toBeNull();
+  });
+
+  it('only the apps the person said yes to in this run, and never Lobstack itself', async () => {
+    const t = await setup({ apps: ['Notes', 'Calculator', 'Lobstack'] });
+    t.svc.grant('run_x', ['Calculator']);
+    const notes = await t.svc.act({ kind: 'type', text: 'hi' }, { runId: 'run_x', botId: 'b' });
+    expect(notes.text).toMatch(/said yes to for this run/);
+    t.fake.state.front = { app: 'Lobstack', title: 'Lobstack' };
+    const own = await t.svc.act({ kind: 'type', text: 'rm -rf' }, { runId: 'r', botId: 'b', askedInMessage: true });
+    expect(own.text).toMatch(/Lobstack itself/);
+    expect(t.fake.did).toEqual([]);
+    t.svc.released('run_x');
+    expect(t.svc.grantFor('run_x')).toBeNull();
+  });
 
   it('does nothing with Labs off', async () => {
     const t = await setup({ labs: false });
@@ -214,7 +265,8 @@ describe('approvals for the computer', () => {
 
     await desktop.prime(ada.id);
     const th = store.threads.create({ channelId: store.channels.dmFor(ada.id, ada.name).id, botId: ada.id });
-    const one = await orchestrator.startRun({ threadId: th.id, botId: ada.id, prompt: 'use:computer_type {"text":"eggs"}' });
+    // Not offered by default, even with Labs on: asked for in the person's own message here.
+    const one = await orchestrator.startRun({ threadId: th.id, botId: ada.id, prompt: 'use my computer: use:computer_type {"text":"eggs"}' });
     const first = await pending();
     expect(first).toMatchObject({ kind: 'computer', target: 'computer Notes' });
     await call('approval.decide', { approvalId: first.id, decision: 'approve_for_session' });
@@ -223,10 +275,15 @@ describe('approvals for the computer', () => {
     expect(store.computerActions.list()[0]).toMatchObject({ approvalId: first.id, outcome: 'done' });
 
     // Within ten minutes, the same app: no card.
-    const two = await orchestrator.startRun({ threadId: th.id, botId: ada.id, prompt: 'use:computer_type {"text":"milk"}' });
+    const two = await orchestrator.startRun({ threadId: th.id, botId: ada.id, prompt: 'use my computer again: use:computer_type {"text":"milk"}' });
     await orchestrator.waitFor(two.runId);
     expect(fake.did).toEqual(['type eggs', 'type milk']);
     expect(store.approvals.listByRun(two.runId)[0]).toMatchObject({ state: 'granted', decidedBy: 'policy' });
+
+    // A run that did not ask for the screen and got no yes: the tools are not there.
+    const plain = await orchestrator.startRun({ threadId: th.id, botId: ada.id, prompt: 'use:computer_type {"text":"nope"}' });
+    await orchestrator.waitFor(plain.runId);
+    expect(fake.did).toHaveLength(2);
 
     // Nobody watching: the tools are not even there.
     const th2 = store.threads.create({ channelId: store.channels.dmFor(ada.id, ada.name).id, botId: ada.id });

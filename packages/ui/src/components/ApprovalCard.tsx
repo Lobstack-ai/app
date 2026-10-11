@@ -203,7 +203,28 @@ function Detail({ approval }: { approval: Approval }): JSX.Element | null {
       </>
     );
   }
+  /* A bot asking for access (setupTools.ts) writes the card in sentences: show them as sentences. */
+  if (accessLabel(approval) && approval.detail) {
+    return (
+      <div className="apr__prose">
+        {approval.detail.split(/\n{2,}/).map((p, i) => (
+          <p key={i} style={{ margin: '0 0 8px', whiteSpace: 'pre-line' }}>
+            {p}
+          </p>
+        ))}
+      </div>
+    );
+  }
   return approval.detail ? <pre className="code">{approval.detail}</pre> : null;
+}
+
+/** The button for a bot's request for access says what it does. Null for every other card. */
+function accessLabel(approval: Approval): string | null {
+  if (approval.kind !== 'setup') return null;
+  if (approval.target.startsWith('request_repo_binding:')) return 'Add repository';
+  if (approval.target.startsWith('request_connector_writes:')) return 'Allow changes';
+  if (approval.target === 'request_computer_control') return 'Yes, for this run';
+  return null;
 }
 
 /**
@@ -392,7 +413,7 @@ export function ApprovalCard({
             onClick={() => decide('approve_once')}
           >
             {deciding ? <Spinner /> : <Check />}
-            {deciding ? 'Deciding…' : 'Approve'}
+            {deciding ? 'Deciding…' : accessLabel(approval) ?? 'Approve'}
           </button>
           )}
           {canRemember && approval.kind !== 'trigger' ? (

@@ -1,4 +1,13 @@
-Connectors that work on any computer, and errors that say what to do.
+Bots that know what they can do, connectors that work on any computer, and errors that say what to do.
+
+## Bots
+
+Bots now know what they can do on your computer, and ask for exactly what they need with one click.
+- Each bot is told, at the start of every run, what it actually has: whether a repository is bound and where its working copy is, which connectors are read-only, and whether it may use your screen. It no longer guesses.
+- When something is missing, the bot asks once with a card: Add repository, Allow changes (for a read-only connector such as GitHub), or, as a last resort, Yes, for this run to control your screen. After you say yes, it carries on by itself.
+- Add repository copies a private GitHub repository with the GitHub account you already connected. You don't need to set up Git sign-in separately.
+- Bots no longer reach for your screen to do things they have tools for. Desktop control (Labs) is off until you say yes in that run or ask for it in your message, and a click outside the app you allowed, such as on the taskbar, is refused.
+- Bots stop saying "You're right!" when they aren't, and stop offering a list of options when they're blocked. They say the one fix.
 
 ## Connectors
 

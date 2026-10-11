@@ -54,9 +54,10 @@ export function LabsTab(): JSX.Element {
       <section className="sect">
         <h3 className="sect__title">Let bots use apps on this computer</h3>
         <p className="hint">
-          A bot can look at the screen, click, type and open apps — only the apps you list below, only while you are here
-          to approve each action, and never a password or payment details, which it asks you to type. Every action is
-          written down with a picture of the screen before and after.
+          A bot can look at the screen, click, type and open apps — only as a last resort, after you say yes for that
+          run (or ask for it in your message), only inside the apps you list below, only while you are here to approve
+          each action, and never a password or payment details, which it asks you to type. Every action is written down
+          with a picture of the screen before and after.
         </p>
         {status && !status.supported ? (
           <p className="labs__note">

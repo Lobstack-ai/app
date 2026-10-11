@@ -21,6 +21,7 @@ import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { WindowBounds } from '@harness/core';
 
 export interface Screen {
   jpeg: Buffer;
@@ -31,8 +32,11 @@ export interface Screen {
 
 export interface DesktopDriver {
   readonly platform: 'darwin' | 'win32';
-  /** The app in front and its window's title. */
-  front(): Promise<{ app: string; title: string }>;
+  /**
+   * The app in front, its window's title, and its rectangle in the same
+   * coordinates a screenshot and a click use (null when it cannot be read).
+   */
+  front(): Promise<{ app: string; title: string; bounds?: WindowBounds | null }>;
   screenshot(): Promise<Screen>;
   click(x: number, y: number, button: 'left' | 'right', double: boolean): Promise<void>;
   type(text: string): Promise<void>;
@@ -51,6 +55,30 @@ export const exec: Exec = (file, args, timeoutMs = 15_000) =>
       else resolve(String(stdout));
     });
   });
+
+/**
+ * "x,y,w,h" in desktop coordinates → a rectangle in screenshot coordinates
+ * (minus the screenshot's origin). Null for anything unreadable.
+ */
+export function parseBounds(text: string, originX: number, originY: number): WindowBounds | null {
+  const n = text.trim().split(',').map((v) => Number(v.trim()));
+  if (n.length !== 4 || n.some((v) => !Number.isFinite(v))) return null;
+  const [x, y, width, height] = n as [number, number, number, number];
+  if (width <= 0 || height <= 0) return null;
+  return { x: x - originX, y: y - originY, width, height };
+}
+
+/** A rectangle with its edges pulled in; never below one pixel wide or tall. */
+export function insetBounds(b: WindowBounds, by: { left?: number; top?: number; right?: number; bottom?: number }): WindowBounds {
+  const l = by.left ?? 0;
+  const t = by.top ?? 0;
+  return {
+    x: b.x + l,
+    y: b.y + t,
+    width: Math.max(1, b.width - l - (by.right ?? 0)),
+    height: Math.max(1, b.height - t - (by.bottom ?? 0)),
+  };
+}
 
 /** The keys a bot may press, by name. */
 const NAMED_KEYS = ['enter', 'return', 'tab', 'space', 'backspace', 'delete', 'escape', 'esc', 'up', 'down', 'left', 'right', 'home', 'end', 'pageup', 'pagedown'] as const;
@@ -119,14 +147,20 @@ export function macDriver(run: Exec = exec): DesktopDriver {
         '-e', 'set p to first application process whose frontmost is true',
         '-e', 'set n to name of p',
         '-e', 'set t to ""',
+        '-e', 'set r to ""',
         '-e', 'try',
         '-e', 'set t to name of front window of p',
         '-e', 'end try',
-        '-e', 'return n & linefeed & t',
+        '-e', 'try',
+        '-e', 'set {wx, wy} to position of front window of p',
+        '-e', 'set {ww, wh} to size of front window of p',
+        '-e', 'set r to (wx as text) & "," & (wy as text) & "," & (ww as text) & "," & (wh as text)',
+        '-e', 'end try',
+        '-e', 'return n & linefeed & t & linefeed & r',
         '-e', 'end tell',
       ]);
-      const [app = '', title = ''] = out.replace(/\r/g, '').split('\n');
-      return { app: app.trim(), title: title.trim() };
+      const [app = '', title = '', rect = ''] = out.replace(/\r/g, '').split('\n');
+      return { app: app.trim(), title: title.trim(), bounds: parseBounds(rect, 0, 0) };
     },
     async screenshot() {
       const dir = mkdtempSync(join(tmpdir(), 'lob-screen-'));
@@ -191,6 +225,8 @@ public static class LobU {
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, int d, UIntPtr e);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L; public int T; public int R; public int B; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
 }
 "@`;
 
@@ -201,16 +237,29 @@ export function winClickScript(x: number, y: number, button: 'left' | 'right', d
 }
 
 export function windowsDriver(run: Exec = exec): DesktopDriver {
+  /** Where the screenshot's (0, 0) is on the desktop; read with the window in front. */
+  let screenOrigin = { x: 0, y: 0 };
   const ps = (script: string, timeoutMs?: number): Promise<string> =>
     run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], timeoutMs);
   return {
     platform: 'win32',
     async front() {
       const out = await ps(
-        `${USER32}\n$h = [LobU]::GetForegroundWindow(); $sb = New-Object System.Text.StringBuilder 512; [LobU]::GetWindowText($h, $sb, 512) | Out-Null; $p = 0; [LobU]::GetWindowThreadProcessId($h, [ref]$p) | Out-Null; $n = (Get-Process -Id $p).ProcessName; Write-Output $n; Write-Output $sb.ToString()`,
+        `${USER32}\nAdd-Type -AssemblyName System.Windows.Forms\n$h = [LobU]::GetForegroundWindow(); $sb = New-Object System.Text.StringBuilder 512; [LobU]::GetWindowText($h, $sb, 512) | Out-Null; $p = 0; [LobU]::GetWindowThreadProcessId($h, [ref]$p) | Out-Null; $n = ''; try { $n = (Get-Process -Id $p -ErrorAction Stop).ProcessName } catch {}; $r = New-Object LobU+RECT; [LobU]::GetWindowRect($h, [ref]$r) | Out-Null; $v = [System.Windows.Forms.SystemInformation]::VirtualScreen; Write-Output $n; Write-Output $sb.ToString(); Write-Output "$($r.L),$($r.T),$($r.R - $r.L),$($r.B - $r.T)"; Write-Output "$($v.Left),$($v.Top)"`,
       );
-      const [app = '', title = ''] = out.replace(/\r/g, '').split('\n');
-      return { app: app.trim(), title: title.trim() };
+      const [app = '', title = '', rect = '', origin = ''] = out.replace(/\r/g, '').split('\n');
+      const [ox = 0, oy = 0] = origin.split(',').map(Number);
+      screenOrigin = { x: Number.isFinite(ox) ? ox : 0, y: Number.isFinite(oy) ? oy : 0 };
+      /*
+       * GetWindowRect includes Windows 10/11's invisible resize border (about
+       * 8 px left, right and bottom), which on a maximized window reaches into
+       * the taskbar. Taken off, in the same units as the screenshot and the
+       * click -- the DWM frame would be in physical pixels, which differ from
+       * these at any scaling but 100%.
+       */
+      const raw = parseBounds(rect, screenOrigin.x, screenOrigin.y);
+      const bounds = raw ? insetBounds(raw, { left: 8, right: 8, bottom: 8 }) : null;
+      return { app: app.trim(), title: title.trim(), bounds };
     },
     async screenshot() {
       const dir = mkdtempSync(join(tmpdir(), 'lob-screen-'));
@@ -226,7 +275,8 @@ export function windowsDriver(run: Exec = exec): DesktopDriver {
       }
     },
     async click(x, y, button, double) {
-      await ps(winClickScript(x, y, button, double));
+      /* The screenshot starts at the virtual screen's corner, which is negative with a monitor to the left or above. */
+      await ps(winClickScript(x + screenOrigin.x, y + screenOrigin.y, button, double));
     },
     async type(text) {
       await ps(`Add-Type -AssemblyName System.Windows.Forms\n[System.Windows.Forms.SendKeys]::SendWait(${psString(sendKeysEscape(text))})`);

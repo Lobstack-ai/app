@@ -161,6 +161,14 @@ export const TOOL_FAMILIES: readonly ToolFamily[] = [
     purpose: 'Your working copy of the repository: run commands, change files with a diff.',
   },
   {
+    id: 'access',
+    title: 'Asking for access',
+    tools: ['request_repo_binding', 'request_connector_writes', 'request_computer_control'],
+    purpose:
+      'One card the person answers with one click: a working copy of a repository, changes through a read-only ' +
+      'connector, or (last resort) their screen. Ask once for exactly what the work needs; the run continues after a yes.',
+  },
+  {
     id: 'computer',
     title: "The person's computer",
     tools: ['computer_screenshot', 'computer_click', 'computer_type', 'computer_key', 'computer_scroll', 'computer_open_app'],

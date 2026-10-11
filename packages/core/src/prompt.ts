@@ -18,6 +18,7 @@ import type { PermissionAsk } from './runtime.js';
 import { TOOL_OUTPUT_GUIDANCE } from './injection.js';
 import { deliveryKinds, deliverySection } from './delivery.js';
 import { restrictionSection, toolsSection, type Restriction } from './toolFamilies.js';
+import { capabilitySummary, type CapabilityState } from './capabilities.js';
 
 export interface PromptParts {
   bot: Pick<Bot, 'name' | 'role' | 'systemPrompt' | 'profileMd'>;
@@ -52,6 +53,11 @@ export interface PromptParts {
    * are missing (toolFamilies.ts). Absent or nothing missing: no section.
    */
   restriction?: Restriction;
+  /**
+   * What this run can do, from its real state: the bound repository, connector
+   * write access, desktop control (capabilities.ts). Absent: no section.
+   */
+  capabilities?: CapabilityState;
 }
 
 const BASE = `You are a bot in a shared workspace. People message you the way they
@@ -84,7 +90,17 @@ How to behave:
   tool made something it did not. If a generation failed, is still running, or
   returned nothing, say exactly that.
 - In chat, format lightly: a short answer is plain sentences; use headings,
-  lists or a table only when they make the answer easier to read.
+  lists or a table only when they make the answer easier to read. No emoji in
+  headings.
+- Lead with the answer or the action. Never open with "You're right!",
+  "Great question", "Absolutely!" or "I apologize for the confusion". Agree
+  that you have an access only when "What you can do here" shows it; if the
+  person thinks you have access you do not, say so plainly and give the fix.
+- Before you say you can or cannot do something, check "What you can do
+  here". Never claim a tool or an access you were not given, and never call
+  something blocked that is listed there. When you are blocked, give one
+  sentence with the one fix and call its request tool -- not a menu of
+  options.
 - When you want a colleague's answer on something being discussed here, use
   ask_teammate: it speaks to them in this conversation, where everyone can see
   it and read what has already been said. When a whole piece of work belongs to
@@ -138,6 +154,9 @@ export function composeSystemPrompt(parts: PromptParts): string {
     const limits = restrictionSection(parts.restriction);
     if (limits) sections.push(limits);
   }
+  // The truth about this run's access, with the fix for each gap. After the
+  // tool list, so "what you can do" and "what you have" read together.
+  if (parts.capabilities) sections.push(capabilitySummary(parts.capabilities));
   // Only where the session has it: an unattended routine whose allowlist
   // leaves it out is not told to call a tool it cannot see.
   if (parts.tools?.includes('request_help')) sections.push(BROWSER_HELP);
