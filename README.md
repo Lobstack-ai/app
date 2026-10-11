@@ -41,8 +41,11 @@ Read this before anything else.
 - **It is code-signed.** Since v0.11.10 the Windows installer and app are
   signed through Azure Artifact Signing (publisher: Brandon Crenshaw, verified
   by Microsoft), and the Mac app and disk image are signed with an Apple
-  Developer ID and notarized, so neither SmartScreen nor Gatekeeper stops the
-  first launch. Linux packages are not signed; nothing on Linux asks. How
+  Developer ID and notarized, so Gatekeeper does not stop the
+  first launch on a Mac. On Windows, SmartScreen also weighs reputation, which a
+  new certificate builds over weeks of installs, so it may still ask once (More
+  info shows the publisher; then Run anyway). Linux packages are not signed;
+  nothing on Linux asks. How
   signing is set up is in
   [docs/RELEASING.md](docs/RELEASING.md#code-signing).
 - **Your workspace stays on your computer.** Your Lobstack account pays for
