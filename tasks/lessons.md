@@ -507,3 +507,14 @@ anybody would watch it on, and three separate checks said it was fine.
     read. **Two rules: pass a child the person's own network settings
     (`networkEnv`), and never discard a child's stderr** -- "Connection
     closed" is the symptom of every failure, so it diagnoses none of them.
+54. **A bot that is not told what it can do will guess, and its guesses
+    act.** 2026-10-11: asked to change the Lobstack repo with only a
+    read-only connector and no repository bound, Product Engineer said
+    "You're right!", decided "I have computer access which means I can use
+    the terminal!", and clicked the Windows taskbar. Every step was a guess
+    about its own access, and the only tool it could act with was the most
+    dangerous one, because desktop control was offered by default. **Tell the
+    model its access from the run's real state, with the one fix for each
+    gap; offer the riskiest tool last and only on a yes; and check a click
+    lands inside the window that was allowed, not just that an allowed app is
+    in front.**

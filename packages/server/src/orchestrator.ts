@@ -53,6 +53,9 @@ import {
   allowedUnder,
   type Restriction,
   type ConnectorResult,
+  asksForScreen,
+  type CapabilityState,
+  type RepoCapability,
 } from '@harness/core';
 import type { MemoryRepo, Store } from '@harness/store';
 import { recallForTurn, systemMemory } from './memory.js';
@@ -77,7 +80,10 @@ import { buildFileTools } from './fileTools.js';
 import { toolsBack, toolsBackNote } from './toolsBack.js';
 import { buildPaymentTools } from './payments/tools.js';
 import type { PaymentService } from './payments/service.js';
-import { selfCheckNote, wronglyClaimedMissing } from './selfCheck.js';
+import { continueNote, selfCheckFor } from './selfCheck.js';
+import { bindRepoForBot, buildSetupTools, writableConnectors } from './setupTools.js';
+import { gitMissingMessage } from './git.js';
+import type { SecretVault } from './vault.js';
 import { redact, redactValue } from './vault.js';
 import { log } from './logger.js';
 import { actsInDryRun, simulateLocalTools, simulatedResult, withDryRunNote } from './dryRun.js';
@@ -165,6 +171,13 @@ interface LiveSession {
   tools: string | null;
   /** The harness tools this session was given, by name. See toolsBack.ts. */
   toolNames: readonly string[];
+  /** What the session's system prompt told the bot it can do (capabilities.ts). */
+  capability: CapabilityState;
+  /**
+   * The access the session opened with -- repo state, connector writes,
+   * desktop yes -- so a change (a setup card's yes) reopens it with new tools.
+   */
+  capabilityKey: string;
 }
 
 /** One spelling for "these tools", so two lists in another order are the same list. */
@@ -265,6 +278,12 @@ interface ActiveRun {
   simulatedResults: Set<string>;
   /** Media this run already brought in from connectors, and the prompts it was asked for. See mediaCapture.ts. */
   media: CaptureMemory;
+  /** Setup cards this run already put to the person: one per need (setupTools.ts). */
+  asked: Set<string>;
+  /** A setup card's yes changed what this run can do; the session reopens with the new tools. */
+  toolsChanged: boolean;
+  /** The person's own message asked the bot to use their computer or screen: that is the yes. */
+  askedForScreen: boolean;
 }
 
 export interface StartRunInput {
@@ -497,6 +516,12 @@ export class Orchestrator {
        */
       repos?: RepoManager;
       /**
+       * The secret store, for one thing here: lending a connected GitHub
+       * account's token to a repository a bot asked for (request_repo_binding).
+       * Absent: that tool is not offered.
+       */
+      vault?: SecretVault;
+      /**
        * Where this workspace's attachment content lives.
        *
        * Optional so a test harness that never attaches anything does not have
@@ -662,6 +687,9 @@ export class Orchestrator {
       dryRun: input.dryRun ?? false,
       simulatedResults: new Set(),
       media: captureMemory(),
+      asked: new Set(),
+      toolsChanged: false,
+      askedForScreen: !(input.unattended ?? false) && (input.initiator ?? 'person') === 'person' && asksForScreen(input.prompt),
     };
     this.runs.set(run.id, active);
 
@@ -1183,11 +1211,40 @@ export class Orchestrator {
     const { images, prompt: withAttachments } = this.attachmentsFor(active, input, prompt);
     try {
       await live.session.send(withAttachments, images, this.turnOptions(bot, active.effort));
-      /* A reply that says "no access" to tools this run has gets one more turn (selfCheck.ts). */
-      const wrong = active.cancelled ? [] : wronglyClaimedMissing(this.store.messages.get(active.messageId)?.bodyMd ?? '', live.toolNames);
-      if (wrong.length > 0) {
-        log().info('orchestrator', 'reply claimed no access to tools the run has; asking again', { runId: active.runId, tools: wrong.slice(0, 8) });
-        await live.session.send(selfCheckNote(wrong.slice(0, 8)), [], this.turnOptions(bot, active.effort));
+      let liveNow = live;
+      /*
+       * A setup card's yes (a repository, connector writes, the screen) changed
+       * what this run can do. The session keeps the tools it opened with, so it
+       * is reopened -- same engine session, same conversation, new tools -- and
+       * the run carries on by itself. Bounded: three needs, three reopenings.
+       */
+      for (let i = 0; i < 3 && active.toolsChanged && !active.cancelled; i += 1) {
+        active.toolsChanged = false;
+        /* Another run took this session (a channel bot answering twice): its tools are not ours to swap mid-run. The yes holds for the next message. */
+        const held = this.liveSessions.get(sessionKey(thread.id, bot.id));
+        if (held && held.currentRunId !== null && held.currentRunId !== active.runId) {
+          log().info('orchestrator', 'a setup yes could not reopen a shared session; it applies next run', { runId: active.runId });
+          break;
+        }
+        const fresh = this.store.bots.get(bot.id) ?? bot;
+        liveNow = await this.ensureSession(thread, fresh, active, input.toolAllowlist);
+        log().info('orchestrator', 'a setup card changed the run’s tools; continuing with them', { runId: active.runId });
+        await liveNow.session.send(continueNote(liveNow.capability), [], this.turnOptions(bot, active.effort));
+      }
+      /*
+       * One corrective turn per run when the reply is wrong about its own
+       * access, either way (selfCheck.ts): "no access" to tools it has, a
+       * blocker the summary says is not there, or an access it was not given.
+       */
+      const reply = this.store.messages.get(active.messageId)?.bodyMd ?? '';
+      const shellRefused = this.store.approvals
+        .listByRun(active.runId)
+        .some((a) => a.kind === 'shell' && a.state !== 'granted');
+      const askedForRepo = [...active.asked].some((k) => k.startsWith('repo:'));
+      const note = active.cancelled ? null : selfCheckFor(reply, liveNow.toolNames, liveNow.capability, { shellRefused, askedForRepo });
+      if (note) {
+        log().info('orchestrator', 'reply was wrong about its own access; asking again', { runId: active.runId, kind: note.kind });
+        await liveNow.session.send(note.text, [], this.turnOptions(bot, active.effort));
       }
       if (!active.cancelled) this.finishRun(active, 'done', null);
     } catch (err) {
@@ -1432,7 +1489,7 @@ export class Orchestrator {
        * it, as before.
        */
       const busy = live.currentRunId !== null && live.currentRunId !== active.runId;
-      if (live.tools === toolsKey(toolAllowlist) || busy) {
+      if ((live.tools === toolsKey(toolAllowlist) && live.capabilityKey === this.capabilityKey(bot, active)) || busy) {
         live.currentRunId = active.runId;
         live.lastActiveAt = Date.now();
         return live;
@@ -1616,6 +1673,60 @@ export class Orchestrator {
    * trigger. Read off the run that opened it -- the same run whose allowlist
    * this is.
    */
+  /** The bound repository, as a run sees it, without spawning anything. */
+  private repoCapability(bot: Bot, worktree: { path: string; branch: string } | null): RepoCapability {
+    if (!bot.repoId) return { kind: 'none' };
+    const repo = this.store.repos.get(bot.repoId);
+    if (!repo) return { kind: 'none' };
+    if (repo.state === 'ready') {
+      return { kind: 'ready', name: repo.name, path: worktree?.path ?? 'your own worktree of it', branch: worktree?.branch ?? repo.defaultBranch };
+    }
+    if (repo.state === 'error') {
+      const gitMissing = (repo.error ?? '') === gitMissingMessage() || /\bspawn git ENOENT\b|Git isn’t installed/i.test(repo.error ?? '');
+      return { kind: 'failed', name: repo.name, error: repo.error ?? 'no reason recorded', gitMissing };
+    }
+    return { kind: 'cloning', name: repo.name };
+  }
+
+  /** What this run can do, for "## What you can do here" (capabilities.ts). */
+  private capabilityState(
+    bot: Bot,
+    active: ActiveRun,
+    tools: readonly string[],
+    desktopOn: boolean,
+    worktree: { path: string; branch: string } | null = null,
+  ): CapabilityState {
+    const repo = this.repoCapability(bot, worktree);
+    const connectors = writableConnectors(this.store, bot.id).map((c) => ({ label: c.label, kind: c.kind, writes: c.writes }));
+    const grant = this.desktop?.grantFor(active.runId) ?? null;
+    const available = Boolean(this.desktop?.available()) && !active.unattended;
+    const on = desktopOn && tools.includes('computer_click');
+    return {
+      repo:
+        repo.kind === 'ready' && !tools.includes('shell')
+          ? { kind: 'unavailable', name: repo.name, reason: worktree ? 'this run is limited to fewer tools' : 'its working copy could not be opened' }
+          : repo,
+      connectors,
+      desktop: on ? 'on' : available ? 'ask' : 'off',
+      ...(on ? { desktopApps: grant ?? this.store.workspace.get().desktopApps ?? [] } : {}),
+      unattended: active.unattended,
+      tools,
+    };
+  }
+
+  /** A fingerprint of the access a session would open with; a change reopens it. */
+  private capabilityKey(bot: Bot, active: ActiveRun): string {
+    const current = this.store.bots.get(bot.id) ?? bot;
+    const repo = current.repoId ? this.store.repos.get(current.repoId) : undefined;
+    const writes = writableConnectors(this.store, bot.id)
+      .map((c) => `${c.id}:${c.writes ? 1 : 0}`)
+      .join(',');
+    const grant = this.desktop?.grantFor(active.runId);
+    /* A refresh of an existing copy passes through "cloning"; that is not a change of access. */
+    const repoState = !repo ? 'none' : repo.state === 'ready' || (repo.state === 'cloning' && this.opts.repos?.isCloned(repo.id)) ? 'ready' : repo.state;
+    return [repo ? `${repo.id}:${repoState}` : 'none', writes, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no'].join(';');
+  }
+
   private restrictionFor(active: ActiveRun, toolAllowlist: readonly string[], missing: string[]): Restriction {
     const run = this.store.runs.get(active.runId);
     if (toolAllowlist.includes(`${LOCAL_TOOL_SERVER}/propose_plan`)) return { why: 'planning', missing };
@@ -1630,6 +1741,8 @@ export class Orchestrator {
     active: ActiveRun,
     toolAllowlist?: string[],
   ): Promise<LiveSession> {
+    /* Before any await: the key must describe the state the tools below are built from. */
+    const openedWith = this.capabilityKey(bot, active);
 
     const workspace = this.store.workspace.get();
     const channel = this.store.channels.get(thread.channelId);
@@ -1764,12 +1877,14 @@ export class Orchestrator {
     /* `shell`, and the file tools beside it: one checkout, built together, so
        a bot that can run a command can always change a file with a diff. */
     let repoTools: LocalToolSpec[] = [];
+    let worktree: { path: string; branch: string } | null = null;
     if (bot.repoId && this.opts.repos) {
       const repo = this.store.repos.get(bot.repoId);
       if (repo && repo.state === 'ready') {
         try {
           const wt = await this.opts.repos.ensureWorktree(repo.id, thread.id);
           workspaceDir = wt.path;
+          worktree = { path: wt.path, branch: wt.branch };
           /*
            * THE LINE THAT MAKES `netjail` EXIST.
            *
@@ -1821,7 +1936,14 @@ export class Orchestrator {
     }
 
     /* The person's computer (E8.2): offered with Labs on and a person watching. Read the app in front now, for the first card. */
-    const desktopOffered = Boolean(this.desktop?.available()) && !active.unattended;
+    /*
+     * Not by default, even with Labs on (2026-10-11): desktop control is the
+     * last resort. Offered only once the person said yes in this run
+     * (request_computer_control), or their own message asked for it.
+     */
+    const desktopAvailable = Boolean(this.desktop?.available()) && !active.unattended;
+    const desktopGrant = this.desktop?.grantFor(active.runId) ?? null;
+    const desktopOffered = desktopAvailable && (desktopGrant !== null || active.askedForScreen);
     if (desktopOffered) void this.desktop?.prime(bot.id);
     const localTools = buildLocalTools({
       triggerHost: this.opts.triggerTools?.() ?? null,
@@ -1905,7 +2027,12 @@ export class Orchestrator {
                 const run = current();
                 if (!this.desktop) return Promise.resolve({ ok: false, text: 'Desktop control is not available.' });
                 if (run.unattended) return Promise.resolve({ ok: false, text: 'A run with nobody watching never uses the computer.' });
-                return this.desktop.act(action, { runId: run.runId, botId: bot.id, approvalId: this.lastComputerApproval(run.runId) });
+                return this.desktop.act(action, {
+                  runId: run.runId,
+                  botId: bot.id,
+                  approvalId: this.lastComputerApproval(run.runId),
+                  askedInMessage: run.askedForScreen,
+                });
               },
             },
           }
@@ -1953,6 +2080,40 @@ export class Orchestrator {
     // routine, including `ask_human`, the only way an unattended run can
     // report that it is stuck.
     localTools.push(...repoTools);
+    /*
+     * One-click fixes for what this run lacks (setupTools.ts). Never with
+     * nobody watching: nobody could answer the card.
+     */
+    if (!active.unattended) {
+      const repos = this.opts.repos;
+      const vault = this.opts.vault;
+      const desktop = this.desktop;
+      const repoReady = repoTools.length > 0;
+      localTools.push(
+        ...buildSetupTools({
+          store: this.store,
+          botId: bot.id,
+          botName: bot.name,
+          askedThisRun: () => current().asked,
+          ...(repos && vault && !repoReady
+            ? { bind: (ref) => bindRepoForBot({ store: this.store, vault, repos, bus: this.bus }, bot.id, ref) }
+            : {}),
+          ...(desktop && desktopAvailable && !desktopOffered
+            ? {
+                desktop: {
+                  capability: () => this.capabilityState(bot, current(), localTools.map((t) => t.name), false),
+                  allowedApps: () => this.store.workspace.get().desktopApps ?? [],
+                  grant: (apps) => desktop.grant(current().runId, apps),
+                },
+              }
+            : {}),
+          onChanged: () => {
+            current().toolsChanged = true;
+          },
+          bus: this.bus,
+        }),
+      );
+    }
     /* Payments (Labs): plan, act, verify on chain. The policy is PaymentService.policy, through policyFor. */
     const payments = this.payments;
     if (payments?.enabled()) {
@@ -1997,6 +2158,7 @@ export class Orchestrator {
      * more.
      */
     const sysMemory = systemMemory(this.store, this.opts.userMemory, bot, workspace);
+    const capability = this.capabilityState(bot, active, allowed.map((t) => t.name), desktopOffered, worktree);
     const systemPrompt = composeSystemPrompt({
       bot,
       workspace,
@@ -2004,7 +2166,17 @@ export class Orchestrator {
       skills,
       tools: allowed.map((t) => t.name),
       userMemory: sysMemory.userSection,
+      capabilities: capability,
       ...(restriction ? { restriction } : {}),
+    });
+    /* What the model was offered, written down: the truth about what the bot could do (Step 0 of the handoff). */
+    log().info('orchestrator', 'session tools', {
+      runId: active.runId,
+      botId: bot.id,
+      tools: allowed.map((t) => t.name),
+      connectors: specs.map((x) => x.name),
+      repo: capability.repo.kind,
+      desktop: capability.desktop,
     });
 
     const spec = {
@@ -2071,6 +2243,8 @@ export class Orchestrator {
       memoryInPrompt: sysMemory.inPrompt,
       tools: toolsKey(toolAllowlist),
       toolNames: allowed.map((t) => t.name),
+      capability,
+      capabilityKey: openedWith,
     };
     this.liveSessions.set(key, live);
     try {

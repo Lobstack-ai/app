@@ -22,7 +22,8 @@ describe('Labs and computer use in the app', () => {
     // The first switch is desktop control; the fixture workspace has payments on, not it.
     const switches = [...html.matchAll(/<input type="checkbox"[^>]*>/g)].map((m) => m[0]);
     expect(switches[0]).not.toMatch(/checked/);
-    expect(html).toContain('only the apps you list below');
+    expect(html).toContain('inside the apps you list below');
+    expect(html).toContain('after you say yes for that');
     expect(html).toContain('Stop Computer Use Now');
   });
 

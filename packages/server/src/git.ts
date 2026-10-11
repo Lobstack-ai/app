@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { join, win32 } from 'node:path';
 import { ErrorCodes, ProtocolError, type Id, type Repo } from '@harness/core';
@@ -397,6 +397,20 @@ export function classifyProbeFailure(stderr: string, timedOut: boolean, hadToken
   return { ...base, needsAuth: false, message: line.replace(/^fatal:\s*/i, '') };
 }
 
+/**
+ * Does this checkout's `.git/config` hold the token anywhere? The shell tool can
+ * read that file, so a token left there is a token handed to every command.
+ */
+export function configHoldsToken(gitDir: string, token: string | null): boolean {
+  if (!token) return false;
+  for (const f of [join(gitDir, '.git', 'config'), join(gitDir, 'config')]) {
+    if (!existsSync(f)) continue;
+    const text = readFileSync(f, 'utf8');
+    if (text.includes(token) || /x-access-token:[^@\s]+@/.test(text)) return true;
+  }
+  return false;
+}
+
 export function authedRemote(remoteUrl: string, token: string | null): string {
   if (!token) return remoteUrl;
   try {
@@ -462,7 +476,22 @@ export class RepoManager {
    * Idempotent: an existing clone is fetched rather than re-cloned, so calling
    * this on boot for every repo is safe and cheap.
    */
-  async clone(repoId: Id): Promise<Repo> {
+  /**
+   * One copy at a time per repository. Two callers -- a bot's
+   * request_repo_binding and the Repository panel, or two runs -- used to
+   * clone into the same folder, and the loser marked a good clone "error".
+   */
+  private readonly inFlight = new Map<Id, Promise<Repo>>();
+
+  clone(repoId: Id): Promise<Repo> {
+    const pending = this.inFlight.get(repoId);
+    if (pending) return pending;
+    const p = this.cloneOnce(repoId).finally(() => this.inFlight.delete(repoId));
+    this.inFlight.set(repoId, p);
+    return p;
+  }
+
+  private async cloneOnce(repoId: Id): Promise<Repo> {
     const repo = this.store.repos.get(repoId);
     if (!repo) throw new Error(`No repository ${repoId}`);
 
@@ -511,6 +540,11 @@ export class RepoManager {
         // The remote is rewritten WITHOUT the token, so nothing durable holds
         // it: `.git/config` is a file the shell tool can read.
         await git(['remote', 'set-url', 'origin', repo.remoteUrl], { cwd: gitDir });
+        // And checked, not assumed: a clone that left the token behind is an error, not a clone.
+        if (configHoldsToken(gitDir, token)) {
+          await rm(gitDir, { recursive: true, force: true });
+          return this.store.repos.setState(repoId, 'error', 'The clone kept a credential in its settings, so it was removed. Try again.');
+        }
       }
 
       const branch = await this.detectDefaultBranch(repoId, repo.defaultBranch);

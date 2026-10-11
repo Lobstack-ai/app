@@ -479,6 +479,7 @@ export class WorkspaceManager {
       },
       workDir: this.opts.workDir,
       repos,
+      vault: this.opts.vault,
       // Beside this workspace's database, so a switch takes the attachments
       // with it rather than reading the previous workspace's folder.
       attachmentDir: registry.dir(id),

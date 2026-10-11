@@ -641,3 +641,45 @@ All green: core 577, store 98, runtime 155, server 1345, client 837, browser 102
 Checked by hand on the real daemon (mock engine), 1440 and 390 wide: the scorecard matched a count of the thread's runs
 (12 of 24 right first time, 6 corrections, 0 of 6 approvals as drafted, 18 finished). Thumbs were already on every reply.
 Decisions for review are in the spec under "Decisions made while building".
+
+---
+
+## 2026-10-11 — bots that know what they can do
+
+Plan from `claude/2026-10-11-bots-that-know-what-they-can-do-handoff.md`
+(project doc). #166 and #167 were already fixed on main by the session above;
+this builds on them.
+
+- [x] **Step 0, root cause** (from the code; the PC's data folder was not
+      readable from this session -- see the shipped report): Product Engineer
+      had no repository bound, so `shell` was never offered; the GitHub
+      connector was read-only; desktop control (Labs) was offered by default;
+      nothing in the prompt said any of that. The bot guessed, claimed "I can
+      use the terminal", and drove the screen. Separately, `spawn git ENOENT`
+      the same day meant no repo on that PC could have cloned (#166).
+- [x] **Fix 1 — a capability self-model.** `capabilitySummary()` (core,
+      pure) → "## What you can do here", from the tools actually offered and
+      the reason for each gap; regenerated per session. Base-prompt rule: never
+      claim an access or blocker the list does not show; one fix, no menu.
+      `selfCheckFor()` extends the 0.11.7 check: claimed terminal/clone/screen
+      access it lacks, and "terminal blocked" while it has `shell`.
+      The offered tools are now logged per session.
+- [x] **Fix 2 — setup cards.** `request_repo_binding` (bind + clone with the
+      connected GitHub account's token; `.git/config` checked to hold no
+      token), `request_connector_writes`. One card per need per run; never
+      unattended; a yes reopens the session with the new tools and the run
+      continues by itself (`continueNote`).
+- [x] **Fix 3 — desktop control last.** Not offered by default even with
+      Labs on: only after `request_computer_control` (router refuses code,
+      git, files, web, connectors) or when the person's own message asks.
+      Clicks outside the front window are refused (window rect from
+      `GetWindowRect` / System Events), Lobstack's own window is never a
+      target, and the Windows click now adds the virtual-screen origin.
+- [x] **Fix 4 — style.** No "You're right!" / filler openers, no emoji
+      headings, one fix when blocked; eval on canned transcripts
+      (`capabilities.test.ts`).
+
+### Review
+
+Tests: core 592, store 99, runtime 181, server 1381, client 840, browser 102; typecheck; `pnpm verify` 147 passed (on main with bots-that-learn phase 1).
+Not done here: the recorded Windows acceptance run (needs Brandon's PC).

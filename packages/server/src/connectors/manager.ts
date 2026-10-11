@@ -71,7 +71,7 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
  * that is not an affirmative — empty, "no", a typo, a field that was never
  * rendered — is read-only, which is the answer that cannot cost anybody a row.
  */
-function allowsWrites(config: Record<string, unknown>): boolean {
+export function allowsWrites(config: Record<string, unknown>): boolean {
   return allowsToggle(config.writes);
 }
 
