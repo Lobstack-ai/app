@@ -47,7 +47,10 @@ const FONT = join(ROOT, 'packages/ui/public/fonts/geist-latin.woff2');
 const MONO = join(ROOT, 'packages/ui/public/fonts/jetbrains-mono-400.woff2');
 
 /** The name drawn on the panels. The title bar above them says "<name> Setup". */
-const NAME = 'LOBSTACK';
+const NAME = 'Lobstack';
+/** The sidebar's line under the name: tauri.conf.json's shortDescription, broken in two. */
+const LINE_1 = 'A desktop home';
+const LINE_2 = 'for your AI agents.';
 const SITE = 'lobstack.ai';
 
 /* Brand tokens, from packages/ui/src/styles/tokens.css (dark theme). */
@@ -63,6 +66,16 @@ const TOKENS = {
 
 /** Supersampling. Drawn at 4x and resampled, as the masters always were. */
 const SCALE = 4;
+
+/**
+ * The bitmaps are written at TWICE the panel's size (328×628 and 300×114).
+ * The installer is per-monitor DPI aware (the Tauri template sets
+ * ManifestDPIAware and PerMonitorV2), and MUI stretches each bitmap to fit its
+ * control. At 1x the art was upscaled on every 150% and 200% laptop, which is
+ * most of them, and came out soft. At 2x it is exact at 200%, downscaled at
+ * 150%, and only shrunk on 100% screens.
+ */
+const OUT = 2;
 
 const c = {
   dim: (s) => `\u001b[2m${s}\u001b[0m`,
@@ -110,53 +123,51 @@ const FACES = `
  * would say the name twice.
  */
 function sidebarPage(mark) {
+  /* 0.11.11 design ("A, refined dark", Brandon 2026-10-10): the mark large and
+     left-aligned, the wordmark in sentence case beneath it rather than tracked
+     capitals, the app's own one-line description, the address at the foot, on
+     a faint grid lit from behind the mark. Laid out in the panel's 164×314
+     points; the script writes it at OUT× (see main). */
   return `<!doctype html><html><head><style>${FACES}
     .panel {
       position: relative; width: 164px; height: 314px; overflow: hidden;
-      background: linear-gradient(180deg, ${TOKENS.top} 0%, ${TOKENS.top} 30%, ${TOKENS.bottom} 100%);
+      background:
+        radial-gradient(120px 120px at 50% 30%, rgba(255,255,255,0.085), transparent 70%),
+        linear-gradient(180deg, ${TOKENS.top} 0%, ${TOKENS.bottom} 100%);
       font-family: 'Geist', sans-serif; color: ${TOKENS.text};
     }
-    .pool {
-      position: absolute; left: 50%; top: 95px; width: 150px; height: 150px;
-      transform: translate(-50%, -50%);
-      background: radial-gradient(closest-side, rgba(255,255,255,0.075), rgba(255,255,255,0.025) 55%, rgba(255,255,255,0) 100%);
+    .grid {
+      position: absolute; inset: 0;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px);
+      background-size: 16px 16px;
+      -webkit-mask-image: radial-gradient(130px 160px at 50% 32%, #000, transparent);
     }
-    .mark {
-      position: absolute; left: 50%; top: 95px; height: 64px;
-      transform: translate(-50%, -50%);
-      filter: drop-shadow(0 3px 6px rgba(0,0,0,0.55));
-    }
-    .name {
-      position: absolute; left: 0; right: 0; top: 176px; text-align: center;
-      font-size: 14px; font-weight: 500; line-height: 1; letter-spacing: 0.3em;
-      /* Tracking adds space after the last letter too; this puts it back so
-         the word is centred on its ink and not on its ink plus one gap. */
-      text-indent: 0.3em;
-    }
-    .rule {
-      position: absolute; left: 33px; right: 33px; top: 277px; height: 0.5px;
-      background: ${TOKENS.border};
-    }
+    .mark { position: absolute; left: 24px; top: 40px; height: 46px; filter: drop-shadow(0 4px 10px rgba(0,0,0,0.6)); }
+    .name { position: absolute; left: 24px; top: 104px; font-size: 21px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
+    .line { position: absolute; left: 24px; top: 136px; font-size: 10px; line-height: 1.45; color: ${TOKENS.text}; opacity: 0.62; white-space: nowrap; }
     .site {
-      position: absolute; left: 0; right: 0; top: 287px; text-align: center;
-      font-family: 'JetBrains Mono', monospace; font-size: 6.5px; letter-spacing: 0.12em;
-      color: ${TOKENS.faint}; opacity: 0.8;
+      position: absolute; left: 24px; bottom: 20px;
+      font-family: 'JetBrains Mono', monospace; font-size: 6.5px; letter-spacing: 0.08em;
+      text-transform: uppercase; color: ${TOKENS.faint};
     }
   </style></head><body>
     <div class="panel" id="art">
-      <div class="pool"></div>
+      <div class="grid"></div>
       <img class="mark" src="${mark}" alt="">
       <div class="name">${NAME}</div>
-      <div class="rule"></div>
+      <div class="line">${LINE_1}<br>${LINE_2}</div>
       <div class="site">${SITE}</div>
     </div>
   </body></html>`;
 }
 
 /**
- * The header strip on every page in between, 150×57. The wizard's own title
- * and subtitle are drawn to the left of it on white; this is the dark tab at
- * the right, carrying the mark and the name.
+ * The header image, 150×57 points. The Tauri template does not define
+ * MUI_HEADERIMAGE_RIGHT, so NSIS draws this at the LEFT of the header strip
+ * with the page's title and subtitle to its right, on white: a dark tab
+ * carrying the mark and the name, left-aligned like the sidebar.
  */
 function headerPage(mark) {
   return `<!doctype html><html><head><style>${FACES}
@@ -164,10 +175,10 @@ function headerPage(mark) {
       position: relative; width: 150px; height: 57px; overflow: hidden;
       background: linear-gradient(90deg, ${TOKENS.top} 0%, #0a0a0b 100%);
       font-family: 'Geist', sans-serif; color: ${TOKENS.text};
-      display: flex; align-items: center; gap: 10px; padding-left: 15px;
+      display: flex; align-items: center; gap: 9px; padding-left: 16px;
     }
-    .mark { height: 26px; display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.5)); }
-    .name { font-size: 11.5px; font-weight: 500; line-height: 1; letter-spacing: 0.24em; }
+    .mark { height: 25px; display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.5)); }
+    .name { font-size: 14px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
   </style></head><body>
     <div class="panel" id="art">
       <img class="mark" src="${mark}" alt="">
@@ -267,11 +278,12 @@ async function main() {
       const master = await screenshot(page, html, w, h, SCALE);
       writeFileSync(join(INSTALLER, 'src', `${kind}@4x.png`), master);
 
-      const rgb = await sharp(master).resize(w, h, { kernel: 'lanczos3' }).removeAlpha().raw().toBuffer();
-      hairlines(kind, w, h, rgb);
-      const bmp = buildBmp(w, h, rgb);
+      const [ow, oh] = [w * OUT, h * OUT];
+      const rgb = await sharp(master).resize(ow, oh, { kernel: 'lanczos3' }).removeAlpha().raw().toBuffer();
+      hairlines(kind, ow, oh, rgb);
+      const bmp = buildBmp(ow, oh, rgb);
       writeFileSync(join(INSTALLER, `${kind}.bmp`), bmp);
-      console.log(`  ${c.ok('✓')} installer/${kind}.bmp  ${w}×${h}  24-bit  ${c.dim(`${bmp.length} B`)}`);
+      console.log(`  ${c.ok('✓')} installer/${kind}.bmp  ${ow}×${oh}  24-bit  ${c.dim(`${bmp.length} B`)}`);
     }
     await ctx.close();
   } finally {

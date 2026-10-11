@@ -3,10 +3,15 @@
 The two bitmaps the Windows installer draws. Referenced from `tauri.conf.json`
 under `bundle.windows.nsis`:
 
-| file           | size (px) | where it appears                                  |
-|----------------|-----------|---------------------------------------------------|
-| `sidebar.bmp`  | 164 × 314 | the left panel of the Welcome and Finish pages    |
-| `header.bmp`   | 150 × 57  | the header strip on every page in between         |
+| file           | size (px) | panel (points) | where it appears                                  |
+|----------------|-----------|----------------|---------------------------------------------------|
+| `sidebar.bmp`  | 328 × 628 | 164 × 314      | the left panel of the Welcome and Finish pages    |
+| `header.bmp`   | 300 × 114 | 150 × 57       | the header strip on every page in between, at its LEFT end (the template does not set `MUI_HEADERIMAGE_RIGHT`) |
+
+Both are drawn at **twice** the panel size. The installer is per-monitor DPI
+aware and MUI stretches each bitmap to its control, so 1x art was upscaled, and
+soft, on every 150% and 200% screen. At 2x it is exact at 200% and only shrunk
+at 100%.
 
 ## The format is not negotiable
 
@@ -16,10 +21,10 @@ profile, no PNG-in-a-BMP-extension. A file that opens fine in every viewer you
 own will still render as a black rectangle, or fail the build outright, if it
 carries an alpha channel. `file sidebar.bmp` should say:
 
-    PC bitmap, Windows 3.x format, 164 x 314 x 24
+    PC bitmap, Windows 3.x format, 328 x 628 x 24
 
-The dimensions are equally fixed: NSIS does not scale. A larger image is
-cropped, a smaller one leaves the panel's background showing through.
+Keep the 2:1 ratio to the panel exactly: MUI stretches to fit, so any other
+proportion distorts.
 
 ## Regenerating them
 

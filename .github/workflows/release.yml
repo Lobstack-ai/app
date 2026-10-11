@@ -352,6 +352,48 @@ jobs:
           if (-not $az) { echo "::error::the Azure CLI is not on this runner"; exit 1 }
           "AZURE_CLI_PATH=$az" >> $env:GITHUB_ENV
 
+      # FETCH THE SIGNING DLIB OURSELVES, VERIFIED.
+      #
+      # artifact-signing-cli 0.11.0 downloads Microsoft.ArtifactSigning.Client
+      # from NuGet on first use, ignores whether the download succeeded, and
+      # unzips whatever landed: "signing client can't be unzipped:
+      # InvalidArchive("Could not find EOCD")" on 2 of 3 Windows runs on
+      # 2026-10-10 (release 38061085484, rehearsal 38096847196). It skips the
+      # download when ~/.artifact-signing-cli/lib/bin/x64/Azure.CodeSigning.Dlib.dll
+      # already exists, so put it there first: fetched with retries, checked
+      # against NuGet's published SHA-512, then extracted. The version and hash
+      # are the ones the CLI pins (main.rs, pkg_version = "1.0.128").
+      - name: Fetch the Azure signing dlib (verified)
+        if: matrix.target == 'windows' && env.WINDOWS_SIGNING_HOW == 'azure-artifact-signing'
+        shell: pwsh
+        run: |
+          $version = '1.0.128'
+          $sha512 = 'mPBqaR9Pwvoi8Z3PhVZzPphgf775GjEsRTubB5jMkIja4KyzbjibVSoRtNIyAyR4W4VBwrUQkackwFvF31y/lQ=='
+          $url = "https://api.nuget.org/v3-flatcontainer/microsoft.artifactsigning.client/$version/microsoft.artifactsigning.client.$version.nupkg"
+          $dir = Join-Path $HOME '.artifact-signing-cli'
+          $pkg = Join-Path $env:RUNNER_TEMP "signing-client.$version.nupkg"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $ok = $false
+          foreach ($attempt in 1..5) {
+            try {
+              Invoke-WebRequest -Uri $url -OutFile $pkg -UseBasicParsing -TimeoutSec 120
+              $hash = [Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash([IO.File]::ReadAllBytes($pkg)))
+              if ($hash -eq $sha512) { $ok = $true; break }
+              echo "  attempt ${attempt}: hash mismatch ($((Get-Item $pkg).Length) bytes), retrying"
+            } catch {
+              echo "  attempt ${attempt}: $($_.Exception.Message)"
+            }
+            Start-Sleep -Seconds (5 * $attempt)
+          }
+          if (-not $ok) { echo "::error::could not download Microsoft.ArtifactSigning.Client $version intact from NuGet after 5 attempts"; exit 1 }
+          $lib = Join-Path $dir 'lib'
+          if (Test-Path $lib) { Remove-Item -Recurse -Force $lib }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::ExtractToDirectory($pkg, $lib)
+          $dll = Join-Path $lib 'bin\x64\Azure.CodeSigning.Dlib.dll'
+          if (-not (Test-Path $dll)) { echo "::error::the signing client package has no bin\x64\Azure.CodeSigning.Dlib.dll"; exit 1 }
+          echo "  signing dlib: $dll (sha512 verified)"
+
       # One signature, on a throwaway copy of the CLI itself, BEFORE fifteen
       # minutes of compiling. Wrong secret, missing role, wrong region, a
       # profile name typo, identity validation not finished: each fails here,
