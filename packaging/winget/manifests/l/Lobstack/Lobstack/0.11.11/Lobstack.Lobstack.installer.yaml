@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+
+PackageIdentifier: Lobstack.Lobstack
+PackageVersion: 0.11.11
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+InstallerSwitches:
+  Silent: /S
+  SilentWithProgress: /S
+UpgradeBehavior: install
+ProductCode: Lobstack
+ReleaseDate: 2026-10-11
+AppsAndFeaturesEntries:
+- DisplayName: Lobstack
+  Publisher: Lobstack
+  ProductCode: Lobstack
+Installers:
+- Architecture: x64
+  InstallerUrl: https://www.lobstack.ai/api/download/lob-bot?platform=windows&asset=Lobstack_0.11.11_x64-setup.exe
+  InstallerSha256: 767370802DB8DD88C2001E06E5211560440D951BDCB28E8FB9D59B58693E7B76
+ManifestType: installer
+ManifestVersion: 1.10.0
