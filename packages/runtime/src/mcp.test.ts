@@ -337,9 +337,11 @@ describe('a stdio server that dies before it is ready', () => {
     expect(log?.stderrTail).not.toContain('ghp_supersecretvalue123');
   });
 
-  it('says which spawn error stopped it from starting at all', async () => {
+  it('says when the program it runs is not there', async () => {
     const pool = await connect([{ name: 'nope', transport: 'stdio', command: 'definitely-not-a-real-binary-xyz' }]);
-    expect(pool.status()[0]?.startLog?.spawnError).toBe('ENOENT');
+    // POSIX fails the spawn (ENOENT); Windows runs it through cmd.exe, which says "not recognized".
+    expect(pool.status()[0]?.error).toBe('The program it runs isn’t on this computer: definitely-not-a-real-binary-xyz.');
+    if (process.platform !== 'win32') expect(pool.status()[0]?.startLog?.spawnError).toBe('ENOENT');
   });
 
   it('still starts a server that is chatty on stderr before it answers', async () => {

@@ -57,6 +57,11 @@ describe('why a connector did not start', () => {
     expect(describeStartFailure('spawn uvx ENOENT', l, '/usr/local/bin/uvx').summary).toMatch(/isn’t on this computer: uvx/);
   });
 
+  it('names a program Windows could not find', () => {
+    const l = log({ stderrTail: "'uvx' is not recognized as an internal or external command,\r\noperable program or batch file." });
+    expect(describeStartFailure(CLOSED, l).summary).toBe('The program it runs isn’t on this computer: uvx.');
+  });
+
   it('a slow first start is a timeout, not a crash', () => {
     const l = log({ exitCode: null, reason: 'MCP error -32001: Request timed out' });
     expect(describeStartFailure('MCP error -32001: Request timed out', l).summary).toBe(TOO_SLOW);

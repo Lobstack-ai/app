@@ -62,7 +62,9 @@ describe('the app’s own Node is on a connector’s PATH', () => {
     mkdirSync(join(root, 'runtime', 'bin'), { recursive: true });
     process.env.HARNESS_RESOURCES = root;
     const spec = connectorSpec('stdio-mcp', { command: 'my-server' });
-    expect(spec?.env?.PATH?.startsWith(join(root, 'runtime', 'bin'))).toBe(true);
+    const dir = bundledNodeDir();
+    expect(dir).not.toBeNull();
+    expect(spec?.env?.PATH?.split(delimiter)[0]).toBe(dir);
   });
 });
 
