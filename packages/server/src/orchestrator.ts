@@ -28,6 +28,7 @@ import {
   type ApprovalPolicy,
   type Caller,
   type Bot,
+  type FeedbackKind,
   type Id,
   type Initiator,
   type ContextMessage,
@@ -180,6 +181,11 @@ export interface JobHooks {
   proposePlan(threadId: Id, runId: Id, raw: { summary?: unknown; steps?: unknown; tools?: unknown; estimate?: unknown }): Promise<{ approvedAlready: boolean }>;
   progress(threadId: Id, step: number): unknown;
   submit(threadId: Id, summary: string): unknown;
+}
+
+/** Where the orchestrator records feedback (taste.ts `TasteService`), kept to an interface like `JobHooks`. */
+export interface FeedbackSink {
+  record(input: { kind: FeedbackKind; botId: Id; runId: Id; text?: string }): unknown;
 }
 
 interface ActiveRun {
@@ -758,6 +764,22 @@ export class Orchestrator {
     );
     this.pendingAsks.delete(approval.requestId);
     /*
+     * The answer is feedback on the bot's work (bots that learn, phase 1).
+     * Here, in the one function every answer goes through -- the window and a
+     * paired phone alike -- so neither can skip it. Nothing can be edited on
+     * an approval card, so a yes is always the call sent exactly as drafted.
+     */
+    const reason = feedback?.trim() ?? '';
+    try {
+      this.feedback?.record(
+        decision === 'deny'
+          ? { kind: reason ? 'deny_reason' : 'deny', botId: approval.botId, runId: approval.runId, ...(reason ? { text: reason } : {}) }
+          : { kind: 'sent_unedited', botId: approval.botId, runId: approval.runId, text: approval.intention },
+      );
+    } catch (err) {
+      log().warn('orchestrator', 'could not record the answer to an approval as feedback', { err });
+    }
+    /*
      * Written before the session is told, so the tool's handler -- which runs
      * the moment the engine hears "yes" -- reads the choice that came with it.
      */
@@ -1000,6 +1022,17 @@ export class Orchestrator {
 
   attachDesktop(desktop: DesktopService): void {
     this.desktop = desktop;
+  }
+
+  /**
+   * Where a person's answer to an approval is recorded as feedback (taste.ts):
+   * a yes is the draft sent as drafted, a no is a denial with or without a
+   * reason. Attached after construction; absent, nothing is recorded.
+   */
+  private feedback: FeedbackSink | null = null;
+
+  attachFeedback(feedback: FeedbackSink): void {
+    this.feedback = feedback;
   }
 
   /** Agent payments for this workspace (docs/specs/agent-payments.md). Absent: no payment tools, every payment refused. */

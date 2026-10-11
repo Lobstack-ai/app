@@ -23,9 +23,28 @@
 
 import type { Id, IsoDate } from './domain.js';
 
-export type FeedbackKind = 'accept' | 'reject' | 'edit' | 'thumb_up' | 'thumb_down' | 'deny_reason' | 'correction' | 'reroute';
+export type FeedbackKind =
+  | 'accept'
+  | 'reject'
+  | 'edit'
+  | 'thumb_up'
+  | 'thumb_down'
+  | 'deny_reason'
+  | 'correction'
+  | 'reroute'
+  /** A denial with no reason given (bots that learn, phase 1). With a reason it is `deny_reason`. */
+  | 'deny'
+  /** A person approved what the bot drafted, and it went out exactly as drafted. */
+  | 'sent_unedited';
 
-export const FEEDBACK_KINDS: readonly FeedbackKind[] = ['accept', 'reject', 'edit', 'thumb_up', 'thumb_down', 'deny_reason', 'correction', 'reroute'];
+export const FEEDBACK_KINDS: readonly FeedbackKind[] = ['accept', 'reject', 'edit', 'thumb_up', 'thumb_down', 'deny_reason', 'correction', 'reroute', 'deny', 'sent_unedited'];
+
+/**
+ * The kinds taste reads. `deny` and `sent_unedited` carry no words and no
+ * edit, so they say nothing about style: they are counted on the scorecard,
+ * and they neither start a taste pass nor reach the light model.
+ */
+export const TASTE_SIGNALS: ReadonlySet<FeedbackKind> = new Set<FeedbackKind>(['accept', 'reject', 'edit', 'thumb_up', 'thumb_down', 'deny_reason', 'correction', 'reroute']);
 
 export interface FeedbackEvent {
   id: Id;
@@ -34,6 +53,12 @@ export interface FeedbackEvent {
   messageId: Id | null;
   artifactId: Id | null;
   jobId: Id | null;
+  /**
+   * The run this is about, worked out when it was recorded: the run that wrote
+   * the reply or the file, the run a correction answers, the run an approval
+   * belonged to. Null when there is none. Migration 42; absent from older daemons.
+   */
+  runId?: Id | null;
   /** The words: a reason, a note, a correction, a review note. */
   text: string;
   /** For an edit: the text before and after (capped). For a reroute: from and to. */

@@ -224,6 +224,8 @@ export interface WorkspaceRow {
   labs_desktop?: number | null;
   desktop_apps_json?: string | null;
   labs_payments?: number | null;
+  /** Migration 42. Absent (before it) reads as on, its default. */
+  labs_learning?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -332,6 +334,8 @@ export interface RunRow {
   workflow_run_id?: string | null;
   /** Migration 39. */
   dry_run?: number;
+  /** Migration 42. */
+  outcome?: string | null;
 }
 
 export interface StepRow {
@@ -506,6 +510,7 @@ export function toWorkspace(r: WorkspaceRow): Workspace {
     labsDesktop: r.labs_desktop === 1,
     desktopApps: readApps(r.desktop_apps_json ?? null),
     labsPayments: r.labs_payments === 1,
+    labsLearning: r.labs_learning !== 0,
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
   };
@@ -764,6 +769,7 @@ export function toRun(r: RunRow): Run {
     effort: isEffort(r.effort) ? r.effort : null,
     workflowRunId: nullableStr(r.workflow_run_id ?? null),
     dryRun: intToBool(r.dry_run ?? 0),
+    outcome: (RUN_OUTCOMES as readonly string[]).includes(r.outcome ?? '') ? (r.outcome as RunOutcome) : null,
   };
 }
 
@@ -1294,7 +1300,7 @@ export function fromArtifact(a: Artifact): ArtifactRow {
  * throwing, so nothing failed. The list lives beside the type in
  * `@harness/core` now, with a compile-time assertion that the two agree.
  */
-import { INITIATORS, isEffort } from '@harness/core';
+import { INITIATORS, isEffort, RUN_OUTCOMES, type RunOutcome } from '@harness/core';
 export { INITIATORS };
 
 /** Narrow a stored initiator, defaulting to the interactive case. */

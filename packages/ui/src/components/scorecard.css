@@ -1,0 +1,150 @@
+/*
+ * The scorecard (Scorecard.tsx) in a bot's profile. Five quiet tiles, two to
+ * a row in the drawer, then the last runs as plain rows. No red anywhere:
+ * outcomes are told apart by words first, and colour only says "worked" or
+ * "look at this".
+ */
+
+.score {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.score__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.score__tile {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    'label label'
+    'value trend'
+    'basis basis';
+  gap: 2px var(--s-2);
+  align-items: end;
+  padding: var(--s-3);
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.score__label {
+  grid-area: label;
+  font-size: var(--t-xs);
+  color: var(--text-muted);
+}
+
+.score__value {
+  grid-area: value;
+  font-size: var(--t-xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.score__basis {
+  grid-area: basis;
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.score__trend {
+  grid-area: trend;
+  align-self: center;
+  color: var(--text-muted);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.score__trend circle {
+  fill: currentColor;
+  stroke: none;
+}
+
+.score__trend--none {
+  display: inline-block;
+  width: 72px;
+}
+
+.score__runs {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.score__run {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  min-height: 32px;
+  padding: var(--s-1) var(--s-2);
+  margin: 0 calc(var(--s-2) * -1);
+  border-radius: var(--r-sm);
+  font-size: var(--t-sm);
+  color: var(--text);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.score__run:hover {
+  background: var(--surface-hover);
+}
+
+.score__run:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+
+.score__prompt {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.score__when {
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.score__chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: var(--t-xs);
+  white-space: nowrap;
+  color: var(--text-muted);
+  background: var(--surface-quiet);
+}
+
+.score__chip.is-finished {
+  color: var(--text);
+  border-color: var(--accent-line);
+  background: var(--accent-wash);
+}
+
+.score__chip.is-failed,
+.score__chip.is-denied,
+.score__chip.is-abandoned,
+.score__chip.is-waiting {
+  color: var(--warn);
+  border-color: var(--warn-line);
+  background: var(--warn-quiet);
+}

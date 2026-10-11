@@ -620,3 +620,22 @@ All 23 local catalogue connectors start on the bundled Node alone (Linux;
 Windows runs in CI). Every available hosted connector's server answers
 (`probe-mcp-servers.mjs`). `pnpm verify`: 147 passed. Tests: core 557,
 runtime 180, store 94, server 1354, ui 836, browser 102.
+## Bots that learn — phase 1: outcomes and the scorecard (#87, #91), 2026-10-11
+
+Spec: `docs/specs/bots-that-learn.md`. Derive first; store only what cannot be derived.
+
+- [x] core `outcomes.ts`: `RunOutcome`, `classifyOutcome` (pure, tested), `buildScorecard` (pure, tested)
+- [x] feedback kinds `deny`, `sent_unedited`; `feedback_event.run_id`
+- [x] migration 42: `run.outcome`, `feedback_event.run_id`, `bot_score_day`, `workspace.labs_learning`
+- [x] store `scores` repo: settle a run, roll a bot-day, rebuild (backfill on the open that applies 41)
+- [x] orchestrator records `deny` / `deny_reason` / `sent_unedited` at the one decide path (window and phone)
+- [x] server `LearningService`: settle on run end, on feedback, on a person's reply, and a sweep for abandoned
+- [x] rpc `bot.scorecard`; UI Learning section on the bot profile; Labs switch
+- [x] fixture workspace: scorecard equals a hand count; backfill covers the last 30 days
+- [x] tests, typecheck, `pnpm verify`
+
+### Review
+All green: core 577, store 98, runtime 155, server 1345, client 837, browser 102, typecheck, `pnpm verify` 147.
+Checked by hand on the real daemon (mock engine), 1440 and 390 wide: the scorecard matched a count of the thread's runs
+(12 of 24 right first time, 6 corrections, 0 of 6 approvals as drafted, 18 finished). Thumbs were already on every reply.
+Decisions for review are in the spec under "Decisions made while building".

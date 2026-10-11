@@ -75,12 +75,17 @@ import type {
   ChainPaymentStatus,
   PaymentPlanDetail,
   SpendingRules,
+  BotScoreDay,
+  DayKey,
+  IsoDate as ScoreIsoDate,
+  RunOutcome,
+  ScoredRun,
 } from '@harness/core';
 
 export interface WorkspaceRepo {
   get(): Workspace;
   update(
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments'>>,
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning'>>,
   ): Workspace;
 }
 
@@ -727,13 +732,15 @@ export interface FeedbackRepo {
     messageId?: Id | null;
     artifactId?: Id | null;
     jobId?: Id | null;
+    /** The run it is about. Absent: worked out from what it points at (`resolveFeedbackRun`). */
+    runId?: Id | null;
     text?: string;
     before?: string;
     after?: string;
   }): FeedbackEvent;
   get(id: Id): FeedbackEvent | undefined;
   /** Oldest first, the newest `limit`. `botId: null` is events with no bot. */
-  list(filter?: { botId?: Id | null; unread?: boolean; limit?: number; ids?: Id[] }): FeedbackEvent[];
+  list(filter?: { botId?: Id | null; unread?: boolean; limit?: number; ids?: Id[]; kinds?: readonly FeedbackKind[] }): FeedbackEvent[];
   markRead(ids: Id[]): void;
   propose(p: ProposedTaste): TasteProposal;
   proposal(id: Id): TasteProposal | undefined;
@@ -743,6 +750,32 @@ export interface FeedbackRepo {
   decide(id: Id, status: 'kept' | 'dismissed', opts?: { text?: string; memoryId?: Id }): TasteProposal | undefined;
   /** Every preference ever proposed, by `tasteKey`, so none is proposed twice. */
   keys(): Set<string>;
+}
+
+/**
+ * Run outcomes and the per-bot daily scorecard (migration 42). See
+ * repos/scores.ts and core/src/outcomes.ts.
+ */
+export interface ScoreRepo {
+  /**
+   * Work a run's outcome out again from its rows, store it if it changed, and
+   * recount the bot's day it ended on. Undefined for a run that does not exist.
+   */
+  settle(runId: Id, now?: ScoreIsoDate): { botId: Id; outcome: RunOutcome | null; changed: boolean } | undefined;
+  /**
+   * Every ended run with no outcome yet -- waiting on an answer -- settled
+   * again: answered since, or past the day it is given. One thread's, or all.
+   * Returns the bots whose scorecard changed.
+   */
+  settlePending(now?: ScoreIsoDate, threadId?: Id | null): Id[];
+  /** Recount one bot's day from the source rows. Null when the day has nothing in it. */
+  rollDay(botId: Id, day: DayKey): BotScoreDay | null;
+  /** A bot's days, `from` to `to` inclusive, oldest first. */
+  days(botId: Id, from: DayKey, to: DayKey): BotScoreDay[];
+  /** A bot's most recently ended runs (not dry runs), newest first. */
+  recentRuns(botId: Id, limit?: number): ScoredRun[];
+  /** Every feedback link, outcome and day, again from the source rows. */
+  rebuild(now?: ScoreIsoDate): { runs: number; days: number };
 }
 
 export interface PaymentRepo {
@@ -889,6 +922,8 @@ export interface Store {
   readonly computerActions: ComputerActionRepo;
   /** The request ledger (migration 37): every model request, turns and side calls. */
   readonly usage: UsageRepo;
+  /** Run outcomes and each bot's daily scorecard (migration 42). See repos/scores.ts. */
+  readonly scores: ScoreRepo;
 
   /**
    * How many rows -- in EITHER table -- still point at this blob.

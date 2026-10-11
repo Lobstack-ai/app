@@ -1,4 +1,5 @@
 import { TastePanel } from './TastePanel.js';
+import { BotScorecard } from './Scorecard.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Bot,
@@ -365,6 +366,15 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         <Notes value={draft.profileMd} onChange={(profileMd) => patch({ profileMd })} />
         <MemoryPreview botId={bot.id} />
       </Section>
+
+      {/* Bots that learn (Labs, on by default). Phase 1 only measures; what the bot
+          proposes it learned will be listed here too. */}
+      {state.workspace?.labsLearning !== false ? (
+        <Section title="Learning" id="bot-learning">
+          <p className="drawer__prose">How {bot.name} has been doing over the last 30 days, from the runs it finished.</p>
+          <BotScorecard botId={bot.id} who={bot.name} />
+        </Section>
+      ) : null}
 
       <Section title="Taste" id="bot-taste">
         <p className="drawer__prose">

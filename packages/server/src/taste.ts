@@ -9,6 +9,7 @@ import {
   detectTaste,
   parseTasteAnswer,
   TASTE_EVERY,
+  TASTE_SIGNALS,
   tasteKey,
   tastePrompt,
   type AgentRuntime,
@@ -27,6 +28,8 @@ import { USER_SCOPE_ID } from './memory.js';
 
 /** How many recent events a pass reads. Enough to see a habit; not the whole history. */
 const WINDOW = 200;
+/** What a pass reads: the events that can say something about style. */
+const SIGNALS = [...TASTE_SIGNALS];
 const MODEL_TIMEOUT_MS = 20_000;
 
 export class TasteError extends Error {}
@@ -41,20 +44,29 @@ export class TasteService {
     private readonly opts: { runtime?: AgentRuntime | null; userMemory?: MemoryRepo | null } = {},
   ) {}
 
-  /** Record what the person did. Every tenth unread event for a bot starts a pass. */
+  /**
+   * Record what the person did. Every tenth unread taste signal for a bot
+   * starts a pass; `deny` and `sent_unedited` are for the scorecard only.
+   */
   record(input: {
     kind: FeedbackKind;
     botId?: Id | null;
     messageId?: Id | null;
     artifactId?: Id | null;
     jobId?: Id | null;
+    /** The run it is about. Absent: worked out from what it points at. */
+    runId?: Id | null;
     text?: string;
     before?: string;
     after?: string;
   }): FeedbackEvent {
     const event = this.store.feedback.record(input);
     this.bus.emit('feedback.recorded', { event });
-    if (event.botId && this.store.feedback.list({ botId: event.botId, unread: true, limit: TASTE_EVERY }).length >= TASTE_EVERY) {
+    if (
+      event.botId &&
+      TASTE_SIGNALS.has(event.kind) &&
+      this.store.feedback.list({ botId: event.botId, unread: true, limit: TASTE_EVERY, kinds: SIGNALS }).length >= TASTE_EVERY
+    ) {
       void this.learn(event.botId);
     }
     return event;
@@ -70,7 +82,7 @@ export class TasteService {
     if (this.#running.has(key)) return [];
     this.#running.add(key);
     try {
-      const events = this.store.feedback.list({ limit: WINDOW });
+      const events = this.store.feedback.list({ limit: WINDOW, kinds: SIGNALS });
       const already = this.store.feedback.keys();
       const found: ProposedTaste[] = detectTaste(events, already);
 
