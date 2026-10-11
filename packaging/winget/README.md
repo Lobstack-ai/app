@@ -38,18 +38,16 @@ Facts the manifests depend on:
 
 `Lobstack-ai/lob-bot` is private. A release asset URL returns 404 to anyone
 without a token, and that includes winget. So `InstallerUrl` is the site's
-download route, pinned to the exact file:
+download route, pinned to the exact release and file:
 
 ```
-https://www.lobstack.ai/api/download/lob-bot?platform=windows&asset=Lobstack_0.11.11_x64-setup.exe
+https://www.lobstack.ai/api/download/lob-bot?platform=windows&version=0.11.11&asset=Lobstack_0.11.11_x64-setup.exe&utm_source=winget
 ```
 
-The route has a limit: **it only serves assets from the current published
-release.** When 0.11.12 ships, this 0.11.11 URL starts returning 404. That is
-fine as long as every new release is submitted to winget, because winget installs
-the newest manifest. It also means a version should be submitted *while it is
-the current release*. Two ways to remove the limit later: make the repo public,
-or let the route serve any published tag.
+`version=` resolves that one published release (never a draft), so the URL keeps
+serving the same bytes, and the same SHA-256, after newer releases ship. Without
+it the route serves the newest release, and every older manifest's hash would
+stop matching. `utm_source=winget` counts the installs in the download funnel.
 
 The same is true of the other links. `LicenseUrl`, `ReleaseNotesUrl` and
 `PublisherSupportUrl` point at lobstack.ai (`/terms`, `/docs/changelog`,
@@ -105,7 +103,7 @@ copies everything else from the version already in winget-pkgs:
 
 ```powershell
 wingetcreate update Lobstack.Lobstack --version 0.11.12 `
-  --urls "https://www.lobstack.ai/api/download/lob-bot?platform=windows&asset=Lobstack_0.11.12_x64-setup.exe|x64" `
+  --urls "https://www.lobstack.ai/api/download/lob-bot?platform=windows&version=0.11.12&asset=Lobstack_0.11.12_x64-setup.exe&utm_source=winget|x64" `
   --submit --token <PAT>
 ```
 
@@ -113,8 +111,7 @@ wingetcreate update Lobstack.Lobstack --version 0.11.12 `
 runs when started by hand (Actions, then winget, then Run workflow, with the
 tag), and it needs a `WINGET_TOKEN` repository secret holding the PAT. **Do not
 use it until the first submission is merged.** `wingetcreate update` needs an
-existing package to update. Run it after the release is published, while it is
-the current release, because the download route serves only that one.
+existing package to update. Run it any time after the release is published.
 
 You do not need to update the copies in this folder for each release. They are
 the record of the first submission.
