@@ -550,7 +550,7 @@ describe('the BYOK adapter, OpenAI-compatible wire', () => {
   });
 
   it('honours a custom base URL, which is how every other compatible host is reached', async () => {
-    // Azure, OpenRouter, Together, Groq, Ollama, LM Studio: same code path.
+    // Azure, OpenRouter, Together, Ollama, LM Studio: same code path.
     let url = '';
     const rt = createByokRuntime({
       apiKey: 'sk-local',

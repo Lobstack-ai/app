@@ -56,7 +56,7 @@ export interface StreamChoiceDelta {
   content?: string | null;
   /**
    * Reasoning, from the OpenAI-compatible providers that stream it
-   * (DeepSeek's `reasoning_content`, OpenRouter-style `reasoning`). Shown in
+   * (`reasoning_content` on some hosts, `reasoning` on OpenRouter). Shown in
    * the run's Thinking block; never part of the reply.
    */
   reasoning_content?: string | null;

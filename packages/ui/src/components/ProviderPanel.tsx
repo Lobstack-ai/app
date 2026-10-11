@@ -344,7 +344,7 @@ export function ProviderPanel({
                 {choice === 'lobstack'
                   ? 'Empty means the Gateway’s own host. The HOST only — if you paste the ' +
                     'https://www.lobstack.ai/api/gateway/v1 the docs give you for an SDK, the path is dropped.'
-                  : 'Empty means the vendor’s own host. This is where an OpenAI-compatible endpoint goes — Azure, OpenRouter, Together, Groq, or a local Ollama or LM Studio.'}
+                  : 'Empty means the vendor’s own host. This is where an OpenAI-compatible endpoint goes — Azure, OpenRouter, Together, or a local Ollama or LM Studio.'}
               </p>
             </>
           ) : null}

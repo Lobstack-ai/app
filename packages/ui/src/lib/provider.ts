@@ -175,7 +175,7 @@ export const ENGINES: EngineChoice[] = [
     engine: 'byok',
     name: 'Your own key',
     cost: 'Billed by the vendor, direct. Nothing is metered by us, and nothing about these turns reaches the Console.',
-    needs: 'A key from OpenAI or Anthropic. Any OpenAI-compatible host — Azure, OpenRouter, Together, Groq, Ollama, LM Studio — is the OpenAI choice with its own base URL.',
+    needs: 'A key from OpenAI or Anthropic. Any OpenAI-compatible host — Azure, OpenRouter, Together, Ollama, LM Studio — is the OpenAI choice with its own base URL.',
   },
 ];
 

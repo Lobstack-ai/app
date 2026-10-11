@@ -23,7 +23,7 @@
  *
  * `vendor: 'openai'` is Chat Completions, which is the lingua franca: with a
  * custom `baseUrl` the same code path reaches Azure, OpenRouter, Together,
- * Groq, Fireworks, a local Ollama or an LM Studio server. Nothing below is
+ * Fireworks, a local Ollama or an LM Studio server. Nothing below is
  * specific to OpenAI the company, which is why it is spelled "OpenAI-compatible"
  * throughout.
  *
