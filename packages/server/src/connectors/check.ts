@@ -1,5 +1,5 @@
-import type { ConnectorCheckOutcome, McpServerSpec } from '@harness/core';
-import { McpPool } from '@harness/runtime';
+import { joinCheckMessage, type ConnectorCheckOutcome, type McpServerSpec } from '@harness/core';
+import { McpPool, formatStartLog, type StartLog } from '@harness/runtime';
 import { redact } from '../vault.js';
 import { connectorSpec, validateConnectorConfig } from './manager.js';
 import { linearAuthorization } from './signIn.js';
@@ -41,7 +41,7 @@ export interface CheckResult {
 
 /** The part of `McpPool` a check uses, so a test can stand in for it. */
 export interface CheckPool {
-  status(): Array<{ name: string; connected: boolean; error?: string }>;
+  status(): Array<{ name: string; connected: boolean; error?: string; startLog?: StartLog }>;
   tools(): Array<{ wireName: string; tool: string; readOnly: boolean }>;
   callReadOnly(wireName: string, args: unknown): Promise<{ ok: boolean; text: string }>;
   listResources(server: string): Promise<{ ok: boolean; text: string }>;
@@ -62,6 +62,12 @@ export interface CheckDeps {
 
 export const HTTP_TIMEOUT_MS = 5_000;
 const STDIO_TIMEOUT_MS = 20_000;
+/**
+ * A stdio connector's first start downloads it from npm, which on a slow line
+ * takes well past the ordinary timeout -- and a timeout there read as "it does
+ * not work" when it was only still downloading. Used until one start succeeds.
+ */
+export const FIRST_START_TIMEOUT_MS = 120_000;
 
 type Verdict = { outcome: ConnectorCheckOutcome; message: string };
 
@@ -521,12 +527,13 @@ async function runCheck(
           tools: [],
         };
       }
-      return {
-        outcome: 'unreachable',
-        message:
-          spec.transport === 'http' ? `Could not reach it: ${why}` : `Could not start it: ${why}`,
-        tools: [],
-      };
+      if (spec.transport === 'stdio') {
+        // The pool's sentence already says why; the raw facts go under it.
+        const log = status?.startLog;
+        if (!log) return { outcome: 'unreachable', message: `Could not start it: ${why}`, tools: [] };
+        return { outcome: 'unreachable', message: joinCheckMessage(why, redact(formatStartLog(log.reason, log))), tools: [] };
+      }
+      return { outcome: 'unreachable', message: `Could not reach it: ${why}`, tools: [] };
     }
 
     const tools = pool

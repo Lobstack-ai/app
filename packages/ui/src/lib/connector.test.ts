@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Connector } from '@harness/core';
+import { joinCheckMessage, type Connector } from '@harness/core';
 import { readConnector, toolLabel } from './connector.js';
 
 const NOW = Date.parse('2026-09-27T12:00:00Z');
@@ -83,5 +83,35 @@ describe('toolLabel', () => {
     ['listProjects', 'List projects'],
   ])('%s reads as %s', (raw, label) => {
     expect(toolLabel(raw)).toBe(label);
+  });
+});
+
+describe('a connector that did not start (#167)', () => {
+  const failed = connector({
+    transport: 'stdio',
+    status: 'error',
+    checkOutcome: 'unreachable',
+    checkedAt: '2026-10-11T00:00:00.000Z',
+    statusMessage: joinCheckMessage(
+      'Lobstack couldn’t download this connector. Check that npmjs.org is reachable — a VPN, firewall or proxy can block it — then test again.',
+      'Exit code: 1\nError: MCP error -32000: Connection closed\n\nnpm error code ENOTFOUND',
+    ),
+  });
+
+  it('shows the sentence, and keeps the raw facts for Show details', () => {
+    const r = readConnector(failed);
+    expect(r.detail).toMatch(/^Lobstack couldn’t download this connector/);
+    expect(r.detail).not.toContain('ENOTFOUND');
+    expect(r.log).toContain('npm error code ENOTFOUND');
+    expect(r.log).toContain('Exit code: 1');
+  });
+
+  it('does not send someone to check an address a local connector does not have', () => {
+    expect(readConnector(failed).fix).toMatch(/runs on this computer/);
+    expect(readConnector({ ...failed, transport: 'http' }).fix).toMatch(/Nothing answered/);
+  });
+
+  it('a message with no details has no log', () => {
+    expect(readConnector({ ...failed, statusMessage: 'Connected. 3 tools.', checkOutcome: 'reachable' }).log).toBe('');
   });
 });

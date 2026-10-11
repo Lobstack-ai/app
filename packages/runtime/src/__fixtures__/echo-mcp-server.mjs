@@ -47,4 +47,8 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
   return { content: [{ type: 'text', text: `no such tool: ${name}` }], isError: true };
 });
 
+// A server chatty on stderr before it answers, as npm is while installing one.
+const chatter = Number(process.env.ECHO_STDERR_BYTES ?? 0);
+for (let sent = 0; sent < chatter; sent += 1000) process.stderr.write(`${'x'.repeat(999)}\n`);
+
 await server.connect(new StdioServerTransport());

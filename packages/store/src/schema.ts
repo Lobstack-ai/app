@@ -1572,6 +1572,28 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 41,
+    name: 'github_connector_http',
+    /*
+     * The GitHub connector moved from `npx @modelcontextprotocol/server-github`
+     * (deprecated, and a download plus a working Node on first start) to
+     * GitHub's own hosted server over HTTPS (#167). The spec is rebuilt from
+     * the kind and the vaulted token on every run, so the same token keeps
+     * working with nothing to re-enter; only the row's recorded transport,
+     * which the window reads, has to follow. The old stdio check verdict says
+     * nothing about the new server, so it is cleared to "not tested yet".
+     */
+    up: (db) => {
+      db.exec(`
+        UPDATE connector
+           SET transport = 'http', check_outcome = NULL, checked_at = NULL,
+               status = 'ready',
+               status_message = 'Now connects through GitHub’s own server. Not tested yet.'
+         WHERE kind = 'github' AND transport = 'stdio';
+      `);
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */

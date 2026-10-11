@@ -36,6 +36,7 @@ import { ResultSchema } from '@modelcontextprotocol/sdk/types.js';
 
 import type { McpServerSpec } from '@harness/core';
 
+import { describeStartFailure } from './startFailure.js';
 import { normalizeToolSchema, wireToolName } from './toolSchema.js';
 
 /** Wire separator between a server name and its tool. */
@@ -60,6 +61,75 @@ export interface McpServerStatus {
   connected: boolean;
   toolCount: number;
   error?: string;
+  /**
+   * For a stdio server that did not start: the last lines it printed to
+   * stderr and how it exited, with the spec's own secret values removed.
+   * "Connection closed" says the process ended; this says why.
+   */
+  startLog?: StartLog;
+}
+
+/** What a stdio server left behind when it failed to start. */
+export interface StartLog {
+  /** The last lines of stderr, oldest first. May be empty. */
+  stderrTail: string;
+  exitCode: number | null;
+  signal: string | null;
+  /** The spawn itself failed: `ENOENT`, `EPERM`, `EACCES`... */
+  spawnError: string | null;
+  /** The client's own error, before it was explained ("Connection closed"). */
+  reason: string;
+}
+
+/** Enough tail to show why, small enough to keep in a status line. */
+const STDERR_TAIL_LINES = 40;
+const STDERR_TAIL_BYTES = 8_000;
+
+/**
+ * The last lines of a stream, kept as it is read.
+ *
+ * It is read for the whole life of the connection, not only while starting:
+ * the SDK pipes a child's stderr into a stream that nothing drained, and a
+ * server whose stderr writes block (anything not written in Node) stalls on a
+ * full pipe once a few tens of kilobytes are waiting.
+ */
+export class TailBuffer {
+  private text = '';
+  push(chunk: string): void {
+    this.text += chunk;
+    if (this.text.length > STDERR_TAIL_BYTES * 2) this.text = this.text.slice(-STDERR_TAIL_BYTES);
+  }
+  tail(): string {
+    const lines = this.text.replace(/\r\n?/g, '\n').split('\n');
+    return lines
+      .slice(-STDERR_TAIL_LINES - 1)
+      .join('\n')
+      .trim()
+      .slice(-STDERR_TAIL_BYTES);
+  }
+}
+
+/**
+ * Remove the spec's own secret values from anything a server printed.
+ * Every env value and header value long enough to be a credential, and the
+ * token after `Bearer`, are replaced -- a server echoing its config on a crash
+ * must not put a token on a card or into a report.
+ */
+export function redactWithSpec(text: string, spec: McpServerSpec): string {
+  const values = new Set<string>();
+  for (const [k, v] of Object.entries(spec.env ?? {})) {
+    // Locations, not secrets: redacting PATH would blank every path in the log.
+    if (/^(path|home|userprofile|appdata|localappdata|temp|tmp)$/i.test(k)) continue;
+    if (v && v.length >= 6) values.add(v);
+  }
+  for (const v of Object.values(spec.headers ?? {})) {
+    if (!v) continue;
+    const bare = v.replace(/^(Bearer|Basic|token)\s+/i, '');
+    if (bare.length >= 6) values.add(bare);
+  }
+  let out = text;
+  for (const v of [...values].sort((a, b) => b.length - a.length)) out = out.split(v).join('[redacted]');
+  return out.replace(/:\/\/[^/@\s:]*:[^@\s]*@/g, '://[redacted]@');
 }
 
 /** A tool name is only valid to a provider if it matches this. */
@@ -252,6 +322,7 @@ interface Connected {
 export class McpPool {
   private readonly servers = new Map<string, Connected>();
   private readonly failures = new Map<string, string>();
+  private readonly startLogs = new Map<string, StartLog>();
   private closed = false;
 
   static async connect(
@@ -273,14 +344,22 @@ export class McpPool {
     onNote?: (m: string) => void,
   ): Promise<void> {
     const name = safeName(spec.name);
+    const limit = spec.startTimeoutMs ?? timeout;
+    const tail = new TailBuffer();
+    let transport: Awaited<ReturnType<typeof transportFor>> | null = null;
     try {
       const client = new Client(
         { name: 'lobstack', version: '1.0.0' },
         { capabilities: {} },
       );
-      await client.connect(await transportFor(spec), { timeout });
+      transport = await transportFor(spec);
+      if (transport instanceof ObservedStdioTransport) {
+        // Drained for the life of the connection, not only while starting.
+        transport.stderr?.on('data', (d: Buffer | string) => tail.push(d.toString()));
+      }
+      await client.connect(transport, { timeout: limit });
 
-      const listed = { tools: await listAllTools(client, timeout, (m) => onNote?.(`${spec.name}: ${m}`)) };
+      const listed = { tools: await listAllTools(client, limit, (m) => onNote?.(`${spec.name}: ${m}`)) };
       const allow = spec.tools ? new Set(spec.tools) : null;
 
       // Names already in use by the OTHER servers; this server's own earlier
@@ -316,6 +395,16 @@ export class McpPool {
       const c = (err as { cause?: { code?: unknown; message?: unknown } })?.cause;
       const cause = typeof c?.code === 'string' ? c.code : typeof c?.message === 'string' ? c.message : null;
       if (cause && !message.includes(cause)) message = `${message} (${cause})`;
+      message = redactWithSpec(message, spec);
+      if (transport instanceof ObservedStdioTransport) {
+        const found = await startLogOf(transport, tail, err);
+        const log = { ...found, stderrTail: redactWithSpec(found.stderrTail, spec), reason: message };
+        this.startLogs.set(name, log);
+        // The sentence a person can act on; the raw facts stay on `startLog`.
+        message = describeStartFailure(message, log, spec.command).summary;
+        // A server that is still running after a timeout is not left behind.
+        await transport.close().catch(() => undefined);
+      }
       this.failures.set(name, message);
       onNote?.(`connector "${name}" did not start: ${message}`);
     }
@@ -332,12 +421,16 @@ export class McpPool {
         connected: true,
         toolCount: s.tools.length,
       })),
-      ...[...this.failures.entries()].map(([name, error]) => ({
-        name,
-        connected: false,
-        toolCount: 0,
-        error,
-      })),
+      ...[...this.failures.entries()].map(([name, error]) => {
+        const startLog = this.startLogs.get(name);
+        return {
+          name,
+          connected: false,
+          toolCount: 0,
+          error,
+          ...(startLog ? { startLog } : {}),
+        };
+      }),
     ];
   }
 
@@ -433,6 +526,76 @@ export class McpPool {
 }
 
 /**
+ * The SDK's stdio transport, plus how its child ended.
+ *
+ * The SDK forgets its child the moment it closes, so the exit code a person
+ * needs ("it ran and exited 1" versus "it never started") was gone by the time
+ * anyone asked. This keeps it.
+ */
+class ObservedStdioTransport extends StdioClientTransport {
+  exit: { code: number | null; signal: string | null } | null = null;
+  private exitedResolve: () => void = () => undefined;
+  readonly exited = new Promise<void>((resolve) => {
+    this.exitedResolve = resolve;
+  });
+
+  override async start(): Promise<void> {
+    await super.start();
+    const child = (this as unknown as { _process?: import('node:child_process').ChildProcess })._process;
+    child?.once('exit', (code, signal) => {
+      this.exit = { code, signal };
+      this.exitedResolve();
+    });
+  }
+}
+
+/**
+ * How a stdio child ended, read after it failed. A process that has just
+ * closed its stdout may not have reported its exit yet, and the last of its
+ * stderr can land just after; a short wait gives both time.
+ */
+async function startLogOf(
+  transport: ObservedStdioTransport,
+  tail: TailBuffer,
+  err: unknown,
+): Promise<Omit<StartLog, 'reason'>> {
+  const spawnCode = (err as { code?: unknown })?.code;
+  const spawnError = typeof spawnCode === 'string' && /^E[A-Z]+$/.test(spawnCode) ? spawnCode : null;
+  if (!transport.exit && !spawnError) {
+    await Promise.race([transport.exited, new Promise((r) => setTimeout(r, 500))]);
+  }
+  await new Promise((r) => setTimeout(r, 50));
+  return {
+    stderrTail: tail.tail(),
+    exitCode: transport.exit?.code ?? null,
+    signal: transport.exit?.signal ?? null,
+    spawnError,
+  };
+}
+
+/**
+ * The settings a connector needs to reach the internet from this machine.
+ *
+ * The SDK hands a stdio child only a short list of variables (PATH, HOME,
+ * APPDATA...). That list has no proxy and no extra certificate authority, so
+ * on any network that routes through a proxy or inspects TLS -- most company
+ * networks, many VPNs -- every first start died inside `npx` with
+ * SELF_SIGNED_CERT_IN_CHAIN or a connection refused, while the same command
+ * in the person's own terminal worked (#167). These are the person's own
+ * network settings, passed through unchanged; nothing else is added.
+ */
+const NETWORK_VARS =
+  /^(https?_proxy|no_proxy|all_proxy|node_extra_ca_certs|node_use_env_proxy|ssl_cert_file|ssl_cert_dir|npm_config_(proxy|https_proxy|noproxy|no_proxy|cafile|ca|registry|strict_ssl|userconfig|globalconfig|cache)|comspec|pathext)$/i;
+
+export function networkEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (v !== undefined && v !== '' && NETWORK_VARS.test(k) && !v.startsWith('()')) out[k] = v;
+  }
+  return out;
+}
+
+/**
  * Build a transport for one spec.
  *
  * HTTP tries Streamable HTTP first and falls back to SSE. The two are not
@@ -457,13 +620,13 @@ async function transportFor(spec: McpServerSpec) {
   }
 
   if (!spec.command) throw new Error('a stdio connector needs a command');
-  return new StdioClientTransport({
+  return new ObservedStdioTransport({
     command: spec.command,
     args: spec.args ?? [],
     // The child inherits nothing by default in the SDK's safe-env mode; the
     // spec's env is what the connector was configured with, and PATH has to be
-    // there or `npx` cannot be found.
-    env: { ...(process.env.PATH ? { PATH: process.env.PATH } : {}), ...(spec.env ?? {}) },
+    // there or `npx` cannot be found. The network settings go too: see networkEnv.
+    env: { ...networkEnv(), ...(process.env.PATH ? { PATH: process.env.PATH } : {}), ...(spec.env ?? {}) },
     ...(spec.cwd ? { cwd: spec.cwd } : {}),
     // Piped, not inherited: a connector writing to stderr must not interleave
     // with the daemon's own log stream, which is parsed as JSON lines.

@@ -904,6 +904,27 @@ export type ConnectorStatus = 'unconfigured' | 'ready' | 'error';
  */
 export type ConnectorCheckOutcome = 'reachable' | 'auth_failed' | 'unreachable' | 'misconfigured';
 
+/**
+ * A connector check's message, with the raw facts behind it.
+ *
+ * A start that failed has two readers: the person, who needs one sentence
+ * ("Lobstack couldn't download this connector..."), and whoever debugs it, who
+ * needs the exit code and the last lines the server printed. Both travel in
+ * `statusMessage`, the sentence first and the facts after this mark, so a row
+ * needs no new column and an older window simply shows all of it.
+ */
+export const CHECK_DETAIL_MARK = '\n\nDetails:\n';
+
+export function joinCheckMessage(summary: string, detail: string): string {
+  return detail.trim() ? `${summary}${CHECK_DETAIL_MARK}${detail.trim()}` : summary;
+}
+
+export function splitCheckMessage(message: string): { summary: string; detail: string } {
+  const at = message.indexOf(CHECK_DETAIL_MARK);
+  if (at < 0) return { summary: message, detail: '' };
+  return { summary: message.slice(0, at), detail: message.slice(at + CHECK_DETAIL_MARK.length) };
+}
+
 export interface Connector {
   id: Id;
   workspaceId: Id;

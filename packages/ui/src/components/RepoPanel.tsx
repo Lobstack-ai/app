@@ -534,7 +534,17 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
             </p>
           ) : null}
           {probeResult && !probeResult.reachable ? (
-            <p className={probeResult.needsAuth ? 'found__note' : 'repo-add__error'}>{probeResult.message}</p>
+            <p className={probeResult.needsAuth || probeResult.gitMissing ? 'found__note' : 'repo-add__error'}>
+              {probeResult.message}
+              {probeResult.gitMissing && probeResult.helpUrl ? (
+                <>
+                  {' '}
+                  <a className="linkish" href={probeResult.helpUrl} target="_blank" rel="noreferrer noopener">
+                    Get Git
+                  </a>
+                </>
+              ) : null}
+            </p>
           ) : null}
 
           {clone && (probeResult?.needsAuth || access !== 'none') ? (
@@ -616,7 +626,17 @@ const TOKEN_NOTE =
 type ProbeState =
   | { kind: 'idle' }
   | { kind: 'checking' }
-  | { kind: 'done'; result: { reachable: boolean; needsAuth: boolean; defaultBranch: string | null; message: string } };
+  | {
+      kind: 'done';
+      result: {
+        reachable: boolean;
+        needsAuth: boolean;
+        gitMissing?: boolean;
+        helpUrl?: string;
+        defaultBranch: string | null;
+        message: string;
+      };
+    };
 
 /** What the server said, as a state: a dot and a word. */
 function ProbeBadge({
@@ -648,6 +668,15 @@ function ProbeBadge({
       <span className="state state--ok">
         <span className="state__dot" aria-hidden="true" />
         Found{r.defaultBranch ? ` · ${r.defaultBranch}` : ''}
+      </span>
+    );
+  }
+  // Git missing on this computer says nothing about the repository: never "Not found".
+  if (r.gitMissing) {
+    return (
+      <span className="state state--wait">
+        <span className="state__dot" aria-hidden="true" />
+        Git needed
       </span>
     );
   }

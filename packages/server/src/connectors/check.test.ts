@@ -222,11 +222,12 @@ describe.each(SERVICES)('connector check: $kind', (c) => {
     expect(r.message).toMatch(/did not answer within/);
   });
 
-  it('says unreachable when the server process will not start, even with good credentials', async () => {
+  it('says unreachable when the server will not start or answer, even with good credentials', async () => {
     const d = deps({ response: c.ok, pool: { connected: false, error: 'spawn npx ENOENT' } });
     const r = await checkConnector(c.kind, c.config, c.secrets, d);
     expect(r.outcome).toBe('unreachable');
-    expect(r.message).toMatch(/Could not start it/);
+    // A local server "could not start"; a hosted one, like GitHub's, "could not be reached".
+    expect(r.message).toMatch(/Could not (start|reach) it/);
   });
 
   it('refuses a malformed configuration without any network or process I/O', async () => {

@@ -1,4 +1,4 @@
-import type { Connector, ConnectorAuth, ConnectorCatalogEntry } from '@harness/core';
+import { splitCheckMessage, type Connector, type ConnectorAuth, type ConnectorCatalogEntry } from '@harness/core';
 import { formatRelative } from './format.js';
 
 /**
@@ -20,6 +20,11 @@ export interface ConnectorReading {
   headline: string;
   /** What the daemon last said, qualifying the headline. */
   detail: string;
+  /**
+   * The raw facts behind a failed start -- exit code, the last lines the
+   * server printed -- for "Show details" and a report. Empty when there are none.
+   */
+  log: string;
   /** Which of the shared `.state--*` tones this is. */
   tone: 'ok' | 'bad' | 'quiet';
   /**
@@ -56,6 +61,14 @@ const FIXES: Record<Exclude<NonNullable<Connector['checkOutcome']>, 'reachable'>
   misconfigured: 'Something it needs is missing or wrong. Fill it in under Settings below.',
 };
 
+/*
+ * A connector that runs on this computer has no address and no service to be
+ * down: "nothing answered" sent people to check things that were fine. The
+ * message above the fix already says what stopped it.
+ */
+const LOCAL_UNREACHABLE =
+  'It runs on this computer, so the fix is here rather than at the service. Do what the message says, then test again.';
+
 /**
  * The headline comes from the last CHECK, not from `status`.
  *
@@ -65,7 +78,9 @@ const FIXES: Record<Exclude<NonNullable<Connector['checkOutcome']>, 'reachable'>
  * that has never been checked says so, in the quiet tone.
  */
 export function readConnector(connector: Connector, now = Date.now(), auth?: ConnectorAuth): ConnectorReading {
-  const message = connector.statusMessage?.trim() ?? '';
+  const split = splitCheckMessage(connector.statusMessage?.trim() ?? '');
+  const message = split.summary.trim();
+  const log = split.detail.trim();
   const tested = connector.checkedAt
     ? `Last tested: ${formatRelative(connector.checkedAt, now)}`
     : 'Never tested';
@@ -81,6 +96,7 @@ export function readConnector(connector: Connector, now = Date.now(), auth?: Con
       detail: 'Every bot can search, read and browse the web without this connector.',
       tone: 'quiet',
       fix: 'Built in now — you can remove this.',
+      log: '',
       tested,
     };
   }
@@ -95,7 +111,10 @@ export function readConnector(connector: Connector, now = Date.now(), auth?: Con
           ? null
           : connector.checkOutcome === 'auth_failed' && auth === 'signin'
             ? 'The service no longer accepts this sign-in. Sign in again under Settings below.'
-            : FIXES[connector.checkOutcome],
+            : connector.checkOutcome === 'unreachable' && connector.transport === 'stdio'
+              ? LOCAL_UNREACHABLE
+              : FIXES[connector.checkOutcome],
+      log,
       tested,
     };
   }
@@ -106,6 +125,7 @@ export function readConnector(connector: Connector, now = Date.now(), auth?: Con
       detail: message || 'It could not be started.',
       tone: 'bad',
       fix: 'Test it to see what is wrong, or change its settings below.',
+      log,
       tested,
     };
   }
@@ -116,6 +136,7 @@ export function readConnector(connector: Connector, now = Date.now(), auth?: Con
       detail: message || 'Something it needs has not been filled in.',
       tone: 'quiet',
       fix: FIXES.misconfigured,
+      log,
       tested,
     };
   }
@@ -125,6 +146,7 @@ export function readConnector(connector: Connector, now = Date.now(), auth?: Con
     detail: message || 'Set up, not tested yet.',
     tone: 'quiet',
     fix: null,
+    log,
     tested,
   };
 }

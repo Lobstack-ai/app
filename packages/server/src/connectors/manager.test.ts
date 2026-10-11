@@ -222,7 +222,6 @@ describe('the connectors added alongside the brand marks', () => {
 describe('the credential a connector collects reaches the server it runs', () => {
   /** Recipe -> the environment variable that package's own source reads. */
   const CREDENTIAL_ENV: Record<string, { secrets: Record<string, string>; env: string }> = {
-    github: { secrets: { token: 'ghp_x' }, env: 'GITHUB_PERSONAL_ACCESS_TOKEN' },
     slack: { secrets: { botToken: 'xoxb-x' }, env: 'SLACK_BOT_TOKEN' },
     linear: { secrets: { apiKey: 'lin_api_x' }, env: 'LINEAR_API_KEY' },
     notion: { secrets: { apiKey: 'ntn_x' }, env: 'NOTION_TOKEN' },
@@ -278,13 +277,9 @@ describe('the credential a connector collects reaches the server it runs', () =>
     vi.resetModules();
     const { connectorSpec } = await import('./manager.js');
 
+    // GitHub's own server: its read-only mode, asked for by header, registers no write tool.
     const githubRO = connectorSpec('github', {}, { token: 'ghp_x' });
-    expect(githubRO?.tools).toBeDefined();
-    expect(githubRO?.tools).not.toContain('create_issue');
-    expect(githubRO?.tools).not.toContain('merge_pull_request');
-    expect(githubRO?.tools).not.toContain('push_files');
-    expect(githubRO?.tools).toContain('get_issue');
-    expect(githubRO?.tools).toContain('list_pull_requests');
+    expect(githubRO?.headers?.['X-MCP-Readonly']).toBe('true');
     const gitlabRO = connectorSpec('gitlab', {}, { token: 'glpat_x' });
     expect(gitlabRO?.env?.GITLAB_READ_ONLY_MODE).toBe('true');
     const mongoRO = connectorSpec('mongodb', {}, { connectionString: 'mongodb://h/db' });
@@ -295,7 +290,7 @@ describe('the credential a connector collects reaches the server it runs', () =>
     // Anything that is not an affirmative stays read-only: a blank box, a "no",
     // and the answer somebody types when they mean no.
     for (const writes of ['', 'no', 'nope', 'false', '0']) {
-      expect(connectorSpec('github', { writes }, { token: 'ghp_x' })?.tools).toBeDefined();
+      expect(connectorSpec('github', { writes }, { token: 'ghp_x' })?.headers?.['X-MCP-Readonly']).toBe('true');
       expect(connectorSpec('gitlab', { writes }, { token: 'glpat_x' })?.env?.GITLAB_READ_ONLY_MODE).toBe('true');
       expect(
         connectorSpec('mongodb', { writes }, { connectionString: 'mongodb://h/db' })?.env?.MDB_MCP_READ_ONLY,
@@ -303,7 +298,7 @@ describe('the credential a connector collects reaches the server it runs', () =>
     }
 
     for (const writes of ['yes', 'YES', 'y', 'true', '1']) {
-      expect(connectorSpec('github', { writes }, { token: 'ghp_x' })?.tools).toBeUndefined();
+      expect(connectorSpec('github', { writes }, { token: 'ghp_x' })?.headers?.['X-MCP-Readonly']).toBeUndefined();
       expect(connectorSpec('gitlab', { writes }, { token: 'glpat_x' })?.env?.GITLAB_READ_ONLY_MODE).toBe('false');
       expect(
         connectorSpec('mongodb', { writes }, { connectionString: 'mongodb://h/db' })?.env?.MDB_MCP_READ_ONLY,
@@ -452,5 +447,29 @@ describe('a browser connector gives each bot its own profile', () => {
     expect(connectorSpec('browser', { allow: '' }, {}, { botId: 'bt_eeeeeeeeeeeeeeeeeeee' })).toBe(
       null,
     );
+  });
+});
+
+/*
+ * #167: GitHub runs on GitHub's own hosted server now -- no npx download, no
+ * deprecated package, no Node needed on the machine.
+ */
+describe('the GitHub connector', () => {
+  it('reaches GitHub’s hosted server over HTTPS with the same token, sent as a bearer header', async () => {
+    vi.resetModules();
+    const { connectorSpec, GITHUB_MCP_URL } = await import('./manager.js');
+    const spec = connectorSpec('github', {}, { token: ' ghp_abc ' });
+    expect(spec).toMatchObject({ name: 'github', transport: 'http', url: 'https://api.githubcopilot.com/mcp/' });
+    expect(GITHUB_MCP_URL).toBe(spec?.url);
+    expect(spec?.headers?.Authorization).toBe('Bearer ghp_abc');
+    expect(spec?.command).toBeUndefined();
+    expect(spec?.env).toBeUndefined();
+  });
+
+  it('refuses without a token', async () => {
+    vi.resetModules();
+    const { connectorSpec, validateConnectorConfig } = await import('./manager.js');
+    expect(connectorSpec('github', {}, { token: '  ' })).toBeNull();
+    expect(validateConnectorConfig('github', {}, {})).toMatch(/personal access token/);
   });
 });

@@ -39,6 +39,13 @@ export interface McpServerSpec {
   headers?: Record<string, string>;
   /** Restrict to these tool names. Undefined means all. */
   tools?: string[];
+  /**
+   * How long to wait for this server to start, when it should differ from the
+   * caller's default. The first start of an `npx` connector downloads it, which
+   * can take a minute on a slow line; once it has started here, the ordinary
+   * timeout applies.
+   */
+  startTimeoutMs?: number;
 }
 
 /**

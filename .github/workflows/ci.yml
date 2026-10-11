@@ -120,6 +120,41 @@ jobs:
       - name: P0 — an approval outlives its process
         run: pnpm spike
 
+  # #166 and #167 were Windows-only: a machine with no git said "Not found"
+  # about a repository it never asked, and every connector died before its
+  # handshake because the app's own Node was not on the connector's PATH.
+  # Neither is visible on a Linux runner or on a developer's machine, where
+  # git and Node are always installed. This job is the customer's machine.
+  windows-connectors:
+    name: Windows — connectors on the app's own Node, and no git
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # The git-missing tests empty PATH and point every Windows install
+      # location somewhere empty, so the runner's own Git does not count.
+      - name: No git says "install Git", never "Not found"
+        run: pnpm --filter @harness/server exec vitest run src/gitMissing.test.ts
+
+      - name: A connector that dies says why
+        run: |
+          pnpm --filter @harness/runtime exec vitest run src/mcp.test.ts src/startFailure.test.ts
+          pnpm --filter @harness/server exec vitest run src/connectors/startup.test.ts
+
+      # Every catalogue connector that runs locally, started through npx the
+      # way the installed app starts it: the runner's Node laid out as the
+      # app's bundled runtime and taken off PATH. Fails if any connector is
+      # stopped before it can read its configuration.
+      - name: Every local connector starts on the bundled Node alone
+        run: node scripts/sweep-connectors.mjs --packaged
+
   docker:
     name: Container image
     runs-on: ubuntu-latest

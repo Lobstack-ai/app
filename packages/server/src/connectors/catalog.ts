@@ -42,8 +42,9 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
   {
     kind: 'github',
     label: 'GitHub',
-    blurb: 'Issues, pull requests, code search and repository files.',
-    transport: 'stdio',
+    blurb: 'Issues, pull requests, code search and repository files, through GitHub’s own server.',
+    transport: 'http',
+    url: 'https://api.githubcopilot.com/mcp/',
     fields: [
       {
         key: 'token',
@@ -74,11 +75,10 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
           'merge anything. A bot with a repository can still push its own branch without this.',
       },
     ],
-    sampleTools: ['search_issues', 'get_issue', 'create_issue', 'list_pull_requests', 'get_file_contents'],
+    sampleTools: ['search_issues', 'issue_read', 'list_pull_requests', 'get_file_contents', 'search_code'],
     category: 'code',
     auth: 'token',
     status: 'available',
-    package: '@modelcontextprotocol/server-github',
     examples: [
       'List the open issues labelled bug',
       'Summarise what pull request #42 changes',

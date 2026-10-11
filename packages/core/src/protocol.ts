@@ -1266,6 +1266,10 @@ export interface MethodResults {
   'repo.probe': {
     reachable: boolean;
     needsAuth: boolean;
+    /** Git itself is missing on the daemon's machine; the address was never asked. */
+    gitMissing?: boolean;
+    /** Where to install git from, when `gitMissing`. */
+    helpUrl?: string;
     defaultBranch: string | null;
     message: string;
   };
@@ -1870,6 +1874,8 @@ export const ErrorCodes = {
   BUDGET_EXCEEDED: 'budget_exceeded',
   /** Signed in, but this person may not do this -- e.g. approve somebody else's run. */
   FORBIDDEN: 'forbidden',
+  /** Git is not installed on the machine the daemon runs on. The message says how to fix it. */
+  GIT_MISSING: 'git_missing',
   INTERNAL: 'internal',
 } as const;
 
