@@ -681,5 +681,5 @@ this builds on them.
 
 ### Review
 
-Tests: core, server, ui, runtime, store, browser all green; `pnpm verify` 147 passed (before rebasing on bots-that-learn; re-run after).
+Tests: core 592, store 99, runtime 181, server 1381, client 840, browser 102; typecheck; `pnpm verify` 147 passed (on main with bots-that-learn phase 1).
 Not done here: the recorded Windows acceptance run (needs Brandon's PC).
