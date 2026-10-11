@@ -37,6 +37,8 @@ const REGISTRY =
 const SECURITY =
   /\bEPERM\b|\bEACCES\b|operation not permitted|access is denied|blocked by (your )?(group policy|administrator|smart app control)|this app has been blocked|virus or potentially unwanted software/i;
 const NO_NODE = /'node' is not recognized|node: (command )?not found|env: .?node.?: no such file|cannot find (the )?node/i;
+/* cmd.exe's word for a program that is not there (cross-spawn runs a missing command through it). */
+const NOT_RECOGNIZED = /'([^']+)' is not recognized as an internal or external command/i;
 const NO_PACKAGE = /\bE404\b|404 not found|is not in this registry|no matching version found|notarget/i;
 const TIMED_OUT = /timed out|-32001|did not answer within/i;
 
@@ -53,6 +55,8 @@ export function describeStartFailure(raw: string, log: StartLog | null, command?
   }
   if (REGISTRY.test(said)) return { summary: DOWNLOAD_BLOCKED, detail };
   if (NO_NODE.test(tail)) return { summary: NODE_MISSING, detail };
+  const missing = NOT_RECOGNIZED.exec(tail);
+  if (missing) return { summary: `The program it runs isn’t on this computer: ${programName(missing[1])}.`, detail };
   if (NO_PACKAGE.test(tail)) return { summary: PACKAGE_GONE, detail };
   // The client gave up waiting. Any exit seen after that is the close we sent, not a crash.
   if (TIMED_OUT.test(raw)) return { summary: TOO_SLOW, detail };
