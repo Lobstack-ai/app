@@ -7,6 +7,7 @@
  *   node scripts/sweep-connectors.mjs --packaged      # as the installed app: its own Node only
  *   node scripts/sweep-connectors.mjs --json          # raw rows
  *   node scripts/sweep-connectors.mjs --only=slack,gitlab
+ *   node scripts/sweep-connectors.mjs --parallel=4 --timeout=300   # seconds
  *
  * WHY (#167). Every stdio connector is `npx -y <package>`. On a developer's
  * machine that always works, because Node is installed; on a customer's it is
@@ -44,8 +45,14 @@ const PACKAGED = args.includes('--packaged');
 const JSON_OUT = args.includes('--json');
 const WITHOUT_PATH_FIX = args.includes('--without-path-fix');
 const ONLY = (args.find((a) => a.startsWith('--only='))?.slice('--only='.length) ?? '').split(',').filter(Boolean);
-const TIMEOUT_MS = 120_000;
-const PARALLEL = 4;
+const num = (name, fallback) => {
+  const raw = args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+  return raw && Number(raw) > 0 ? Number(raw) : fallback;
+};
+/** The app's own first-start limit (check.ts FIRST_START_TIMEOUT_MS) unless told otherwise. */
+const TIMEOUT_MS = num('timeout', 300) * 1000;
+/** One at a time by default: that is how a person tests connectors, and parallel npx installs share one cache lock. */
+const PARALLEL = num('parallel', 1);
 
 const scratch = mkdtempSync(join(tmpdir(), 'lobstack-sweep-'));
 

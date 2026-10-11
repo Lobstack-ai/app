@@ -6,7 +6,7 @@ import type { Connector, ConnectorCheckOutcome, Id, McpServerSpec } from '@harne
 import type { Store } from '@harness/store';
 import type { SecretVault } from '../vault.js';
 import { catalogEntry } from './catalog.js';
-import { FIRST_START_TIMEOUT_MS, checkConnector, type CheckDeps, type CheckPool } from './check.js';
+import { FIRST_START_TIMEOUT_MS, RUN_FIRST_START_TIMEOUT_MS, checkConnector, type CheckDeps, type CheckPool } from './check.js';
 import { McpPool } from '@harness/runtime';
 import { loadProduct, resourceDir } from '../config.js';
 import { TOOL_READ_ONLY } from '@harness/browser/tool-table';
@@ -1185,7 +1185,7 @@ export class ConnectorManager {
 
       // Never started here: its first start may be an npx download.
       if (built.spec.transport === 'stdio' && connector.checkOutcome !== 'reachable') {
-        built.spec.startTimeoutMs = FIRST_START_TIMEOUT_MS;
+        built.spec.startTimeoutMs = RUN_FIRST_START_TIMEOUT_MS;
       }
       specs.push(built.spec);
     }

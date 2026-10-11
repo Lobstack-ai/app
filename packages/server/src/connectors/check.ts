@@ -63,11 +63,20 @@ export interface CheckDeps {
 export const HTTP_TIMEOUT_MS = 5_000;
 const STDIO_TIMEOUT_MS = 20_000;
 /**
- * A stdio connector's first start downloads it from npm, which on a slow line
- * takes well past the ordinary timeout -- and a timeout there read as "it does
- * not work" when it was only still downloading. Used until one start succeeds.
+ * A stdio connector's first start downloads it from npm, which takes far past
+ * the ordinary timeout -- and a timeout there read as "it does not work" when
+ * it was only still downloading. Measured on a GitHub windows-latest runner,
+ * one connector at a time: 30-105 s for most, MongoDB past 120 s; a home
+ * connection and antivirus scanning every file are slower still. Used for a
+ * test until the connector has started once.
  */
-export const FIRST_START_TIMEOUT_MS = 120_000;
+export const FIRST_START_TIMEOUT_MS = 300_000;
+/**
+ * The same, for a bot's run: long enough for an ordinary download, short
+ * enough that a connector that never starts does not hold every run for five
+ * minutes. A person pressing Test gets the full wait.
+ */
+export const RUN_FIRST_START_TIMEOUT_MS = 120_000;
 
 type Verdict = { outcome: ConnectorCheckOutcome; message: string };
 
