@@ -486,3 +486,24 @@ anybody would watch it on, and three separate checks said it was fine.
     `installExternalLinks` sends any other `_blank` web link to the system
     browser. A link is verified when it is clicked inside the shell, not when
     the anchor renders.
+52. **A bundled runtime is bundled for its children too.** The app shipped
+    its own Node and pointed every connector at its own `npx` -- and every
+    connector still died with "Connection closed" on a machine without Node.
+    npx does not run a package; it installs it and runs the package's bin,
+    a shim that looks for `node` on PATH, and on POSIX `npx` itself starts
+    with `#!/usr/bin/env node`. The command was bundled; the thing the
+    command runs was not. Reproduced with `node scripts/sweep-connectors.mjs
+    --packaged --without-path-fix` (every connector: `/usr/bin/env: 'node':
+    No such file or directory`); fixed by putting the bundled Node first on
+    each stdio connector's PATH (`withBundledNode`). **When you ship a
+    runtime, test on a machine that has only that runtime** -- which is what
+    the `windows-connectors` CI job now is.
+53. **A "safe" environment is also one with no network settings.** The MCP
+    SDK gives a stdio child a short list of variables, and that list has no
+    proxy and no extra certificate authority. On any network that routes
+    through a proxy or inspects TLS, `npx` failed with
+    SELF_SIGNED_CERT_IN_CHAIN inside the app while the same command worked
+    in the person's own terminal -- and the error was on a stderr nothing
+    read. **Two rules: pass a child the person's own network settings
+    (`networkEnv`), and never discard a child's stderr** -- "Connection
+    closed" is the symptom of every failure, so it diagnoses none of them.

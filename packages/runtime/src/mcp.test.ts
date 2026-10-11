@@ -297,3 +297,115 @@ describe('reads a caller with nobody watching may make', () => {
     }
   });
 });
+
+/*
+ * #167: a connector that died before the handshake said "Connection closed"
+ * and nothing else. What it printed and how it exited were thrown away.
+ */
+describe('a stdio server that dies before it is ready', () => {
+  const dies = (script: string, env: Record<string, string> = {}): McpServerSpec => ({
+    name: 'dies',
+    transport: 'stdio',
+    command: process.execPath,
+    args: ['-e', script],
+    env,
+  });
+
+  it('keeps what it printed and how it exited', async () => {
+    const pool = await connect([
+      dies("console.error('npm error code ENOTFOUND'); console.error('npm error network request to https://registry.npmjs.org failed'); process.exit(1)"),
+    ]);
+    const status = pool.status()[0];
+    expect(status?.connected).toBe(false);
+    // The sentence says what to do; the raw "Connection closed" is kept beside it.
+    expect(status?.error).toMatch(/couldn’t download this connector/);
+    expect(status?.startLog?.reason).toMatch(/closed/i);
+    expect(status?.startLog?.exitCode).toBe(1);
+    expect(status?.startLog?.stderrTail).toContain('npm error code ENOTFOUND');
+    expect(status?.startLog?.stderrTail).toContain('registry.npmjs.org');
+  });
+
+  it('removes the spec’s own secrets from what it printed', async () => {
+    const pool = await connect([
+      dies("console.error('token is ' + process.env.GITHUB_PERSONAL_ACCESS_TOKEN); process.exit(2)", {
+        GITHUB_PERSONAL_ACCESS_TOKEN: 'ghp_supersecretvalue123',
+      }),
+    ]);
+    const log = pool.status()[0]?.startLog;
+    expect(log?.exitCode).toBe(2);
+    expect(log?.stderrTail).toContain('token is [redacted]');
+    expect(log?.stderrTail).not.toContain('ghp_supersecretvalue123');
+  });
+
+  it('says which spawn error stopped it from starting at all', async () => {
+    const pool = await connect([{ name: 'nope', transport: 'stdio', command: 'definitely-not-a-real-binary-xyz' }]);
+    expect(pool.status()[0]?.startLog?.spawnError).toBe('ENOENT');
+  });
+
+  it('still starts a server that is chatty on stderr before it answers', async () => {
+    // ~200 KB to stderr before answering: far past any pipe buffer.
+    const pool = await connect([
+      stdioSpec('chatty', { env: { ECHO_STDERR_BYTES: '200000' } }),
+    ]);
+    expect(pool.status()[0]?.connected).toBe(true);
+  });
+
+  it('waits longer for a server that asks for it', async () => {
+    const pool = await McpPool.connect(
+      [dies("setTimeout(() => process.exit(3), 600)")],
+      undefined,
+      { timeoutMs: 50 },
+    );
+    pools.push(pool);
+    // Exited (code 3) rather than timed out at 50ms, because nothing asked for longer...
+    expect(pool.status()[0]?.startLog?.exitCode).not.toBe(3);
+    const patient = await McpPool.connect(
+      [{ ...dies("setTimeout(() => process.exit(3), 300)"), startTimeoutMs: 5_000 }],
+      undefined,
+      { timeoutMs: 50 },
+    );
+    pools.push(patient);
+    // ...and with startTimeoutMs it was given the time to say how it ended.
+    expect(patient.status()[0]?.startLog?.exitCode).toBe(3);
+  });
+});
+
+describe('a connector’s network settings', () => {
+  it('passes the person’s proxy and certificate settings through, and nothing else', async () => {
+    const { networkEnv } = await import('./mcp.js');
+    const env = networkEnv({
+      HTTPS_PROXY: 'http://proxy:8080',
+      no_proxy: 'localhost',
+      NODE_EXTRA_CA_CERTS: '/etc/corp-ca.pem',
+      npm_config_cafile: '/etc/corp-ca.pem',
+      npm_config_registry: 'https://npm.corp/',
+      ComSpec: 'C:\\Windows\\system32\\cmd.exe',
+      HARNESS_VAULT_KEY: 'secret',
+      GITHUB_TOKEN: 'ghp_x',
+      AWS_SECRET_ACCESS_KEY: 'x',
+      HOME: '/home/x',
+    });
+    expect(Object.keys(env).sort()).toEqual(
+      ['ComSpec', 'HTTPS_PROXY', 'NODE_EXTRA_CA_CERTS', 'no_proxy', 'npm_config_cafile', 'npm_config_registry'].sort(),
+    );
+  });
+
+  it('reaches a stdio child', async () => {
+    const before = process.env.HTTPS_PROXY;
+    process.env.HTTPS_PROXY = 'http://proxy.example:3128';
+    try {
+      const pool = await connect([
+        {
+          name: 'env',
+          transport: 'stdio',
+          command: process.execPath,
+          args: ['-e', "console.error('proxy=' + process.env.HTTPS_PROXY); process.exit(4)"],
+        },
+      ]);
+      expect(pool.status()[0]?.startLog?.stderrTail).toContain('proxy=http://proxy.example:3128');
+    } finally {
+      if (before === undefined) delete process.env.HTTPS_PROXY;
+      else process.env.HTTPS_PROXY = before;
+    }
+  });
+});

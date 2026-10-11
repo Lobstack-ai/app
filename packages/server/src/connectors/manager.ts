@@ -1,12 +1,12 @@
 import { liveToken } from '../liveBrowser.js';
 import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Connector, ConnectorCheckOutcome, Id, McpServerSpec } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { SecretVault } from '../vault.js';
 import { catalogEntry } from './catalog.js';
-import { checkConnector, type CheckDeps, type CheckPool } from './check.js';
+import { FIRST_START_TIMEOUT_MS, checkConnector, type CheckDeps, type CheckPool } from './check.js';
 import { McpPool } from '@harness/runtime';
 import { loadProduct, resourceDir } from '../config.js';
 import { TOOL_READ_ONLY } from '@harness/browser/tool-table';
@@ -81,32 +81,24 @@ function allowsToggle(value: unknown): boolean {
 }
 
 /**
- * The read half of `@modelcontextprotocol/server-github`'s fixed tool list,
- * by hand, because the server does not offer a read-only mode to ask for one.
- * Search, get and list; nothing that creates, updates, merges or pushes.
+ * GitHub's own MCP server, hosted by GitHub.
  *
- * Kept in sync with the server's tool list is a real risk of a hand-copied
- * list like this one -- see `tasks/lessons.md` on exactly that failure mode.
- * `manager.test.ts` pins the exact write-tool names this excludes, so a
- * package upgrade that adds a new write tool fails the test rather than
- * silently reaching the wire.
+ * It replaced `npx @modelcontextprotocol/server-github` (#167): that package
+ * is deprecated, and as an npx server it needed a download on first start and
+ * a working Node -- the two things that failed on Windows machines. This one is
+ * an HTTPS call with the same personal access token, available to every
+ * GitHub account.
+ *
+ * Read-only is the server's own mode, asked for with `X-MCP-Readonly`: it then
+ * registers no tool that can change anything. That replaces a hand-copied list
+ * of the old package's read tools -- a list that drifts the first time the
+ * server adds a tool (`tasks/lessons.md`).
+ *
+ * Verified 2026-10-11 against docs/remote-server.md in github/github-mcp-server
+ * and the endpoint itself (a bad token is refused with a Bearer challenge).
  */
-const GITHUB_READ_ONLY_TOOLS = [
-  'get_file_contents',
-  'search_repositories',
-  'search_code',
-  'search_issues',
-  'search_users',
-  'get_issue',
-  'list_issues',
-  'get_pull_request',
-  'list_pull_requests',
-  'get_pull_request_files',
-  'get_pull_request_status',
-  'get_pull_request_comments',
-  'get_pull_request_reviews',
-  'list_commits',
-];
+export const GITHUB_MCP_URL = 'https://api.githubcopilot.com/mcp/';
+export const GITHUB_READONLY_HEADER = 'X-MCP-Readonly';
 
 /**
  * How to run the bundled browser server (`@harness/browser`).
@@ -289,7 +281,35 @@ export function connectorSpec(
   const recipe = RECIPES[kind];
   if (!recipe) return null;
   if (recipe.validate?.(config, secrets)) return null;
-  return recipe.toSpec(kind, config, secrets, ctx);
+  return withBundledNode(recipe.toSpec(kind, config, secrets, ctx));
+}
+
+/**
+ * The directory holding the Node this app ships, or null when running from
+ * source. `runtime/` on Windows (node.exe, npx.cmd), `runtime/bin` elsewhere.
+ */
+export function bundledNodeDir(platform: NodeJS.Platform = process.platform): string | null {
+  const packaged = resourceDir();
+  if (!packaged) return null;
+  const dir = platform === 'win32' ? join(packaged, 'runtime') : join(packaged, 'runtime', 'bin');
+  return existsSync(dir) ? dir : null;
+}
+
+/**
+ * Put the app's own Node first on a stdio connector's PATH.
+ *
+ * WHY. `npx` was the bundled one, but npx does not run a package itself: it
+ * installs it and runs the package's bin, and that bin is a shim that runs
+ * `node` -- found on PATH, which on a computer without Node installed is
+ * nothing. Every catalogue connector died before its handshake, as
+ * "Connection closed", on exactly the machines the bundled runtime exists for
+ * (#167). The connector's own PATH, if it set one, still wins.
+ */
+export function withBundledNode(spec: McpServerSpec, nodeDir: string | null = bundledNodeDir()): McpServerSpec {
+  if (spec.transport !== 'stdio' || !nodeDir) return spec;
+  if (spec.env && Object.keys(spec.env).some((k) => k.toUpperCase() === 'PATH')) return spec;
+  const inherited = process.env.PATH ?? '';
+  return { ...spec, env: { PATH: inherited ? `${nodeDir}${delimiter}${inherited}` : nodeDir, ...spec.env } };
 }
 
 /** Every kind with a recipe, catalogued or retired. */
@@ -545,27 +565,20 @@ const RECIPES: Record<string, Recipe> = {
     }),
   },
   /*
-   * M1.5 asked whether GitHub should stay write-enabled by default now that a
-   * bot can also push from a worktree via the `shell` tool -- two write paths
-   * to the same repo being one more than needed. This keeps both, but makes
-   * GitHub read-only by default like GitLab and MongoDB below.
-   *
-   * `@modelcontextprotocol/server-github` has no read-only switch of its own
-   * -- unlike the GitLab and Mongo servers, it always registers every tool --
-   * so the restriction happens here, on `spec.tools`, using the same allowlist
-   * mechanism `resolveConnectors` already applies for a routine's tool grants.
-   * Read-only means: search, get and list. Write means: create, update,
-   * merge, push, fork -- anything that changes something on GitHub.
+   * Read-only by default, like GitLab and MongoDB below: a bot can search,
+   * read and list, and a person types yes before it can create, comment,
+   * merge or push. A bot with a repository can still push its own branch.
    */
   github: {
-    validate: (_c, s) => (s.token ? null : 'A personal access token is required.'),
+    validate: (_c, s) => (s.token?.trim() ? null : 'A personal access token is required.'),
     toSpec: (name, c, s) => ({
       name,
-      transport: 'stdio',
-      command: npxCommand(),
-      args: ['-y', '@modelcontextprotocol/server-github'],
-      env: { GITHUB_PERSONAL_ACCESS_TOKEN: s.token ?? '' },
-      ...(allowsWrites(c) ? {} : { tools: GITHUB_READ_ONLY_TOOLS }),
+      transport: 'http',
+      url: GITHUB_MCP_URL,
+      headers: {
+        Authorization: `Bearer ${(s.token ?? '').trim()}`,
+        ...(allowsWrites(c) ? {} : { [GITHUB_READONLY_HEADER]: 'true' }),
+      },
     }),
   },
   postgres: {
@@ -667,7 +680,9 @@ const RECIPES: Record<string, Recipe> = {
       name,
       transport: 'stdio',
       command: npxCommand(),
-      args: ['-y', '@stripe/mcp', '--tools=all'],
+      // `--tools` was removed from @stripe/mcp (0.3): a restricted key's own
+      // permissions decide the tools now, and the flag only printed a warning.
+      args: ['-y', '@stripe/mcp'],
       env: { STRIPE_SECRET_KEY: s.apiKey ?? '' },
     }),
   },
@@ -1168,6 +1183,10 @@ export class ConnectorManager {
         built.spec.tools = allowed;
       }
 
+      // Never started here: its first start may be an npx download.
+      if (built.spec.transport === 'stdio' && connector.checkOutcome !== 'reachable') {
+        built.spec.startTimeoutMs = FIRST_START_TIMEOUT_MS;
+      }
       specs.push(built.spec);
     }
     return { specs, skipped };
@@ -1355,7 +1374,12 @@ export class ConnectorManager {
     const read = this.readRow(connector);
     if ('error' in read) return this.record(connectorId, 'misconfigured', read.error, []);
 
-    const result = await checkConnector(connector.kind, read.config, read.secrets, this.checkDeps);
+    // Until it has started once, a start may include downloading it.
+    const firstStart = connector.checkOutcome !== 'reachable';
+    const result = await checkConnector(connector.kind, read.config, read.secrets, {
+      ...this.checkDeps,
+      ...(firstStart && this.checkDeps.stdioTimeoutMs === undefined ? { stdioTimeoutMs: FIRST_START_TIMEOUT_MS } : {}),
+    });
     return this.record(connectorId, result.outcome, result.message, result.tools);
   }
 
@@ -1406,7 +1430,8 @@ export class ConnectorManager {
     const connect =
       this.checkDeps.connect ??
       ((s: McpServerSpec, timeoutMs: number) => McpPool.connect([s], undefined, { timeoutMs }) as Promise<CheckPool>);
-    const pool = await connect(spec, spec.transport === 'http' ? 10_000 : 30_000);
+    const firstStart = connector.checkOutcome !== 'reachable';
+    const pool = await connect(spec, spec.transport === 'http' ? 10_000 : firstStart ? FIRST_START_TIMEOUT_MS : 30_000);
     try {
       const status = pool.status().find((s) => s.name === spec.name) ?? pool.status()[0];
       if (!status?.connected) throw new Error(redactArg(status?.error ?? 'It did not start.'));

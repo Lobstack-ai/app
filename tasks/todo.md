@@ -581,3 +581,42 @@ Report: BYOK through a reseller, app Spend $0.169 / 23k in / 4.3k out; provider 
 ### Review
 All tests pass (core 502, store 81, runtime 133, ui 634, server 1095), typecheck, verify 132. Spend screen checked at 1440 and 390 in fixtures.
 Not reconcilable from the app: a reseller's own rates. At Anthropic list price the reported tokens come to ~$1.44 (5m writes) to ~$2.08 (1h writes) vs the reseller's $2.88.
+
+---
+
+## 2026-10-11 — #166 "spawn git ENOENT" and #167 connectors that die at start
+
+Plan from `claude/2026-10-11-git-and-connector-startup-handoff.md` (project doc).
+
+- [x] **#166 one git-missing error.** `findGit()` (PATH, then where Git for
+      Windows installs, so installing it needs no restart; only a hit is
+      cached). `git()` throws `GitMissingError` (code `git_missing`) for every
+      caller. The add-repository panel says "Git needed" with a link, never
+      "Not found".
+- [x] **#167 keep the reason.** The pool reads each stdio child's stderr for
+      its whole life, records exit code / signal / spawn error, removes the
+      spec's own secrets, and explains the failure (`startFailure.ts`):
+      download blocked, security software, no Node, package gone, program
+      missing, too slow, or "it stopped (exit code N). It said: …". The card
+      shows the sentence with "Show details"; a report carries both.
+- [x] **Root cause 1:** the bundled Node was never on a connector's PATH
+      (lessons 52). `withBundledNode` puts it first.
+- [x] **Root cause 2:** proxy and CA settings were stripped from children
+      (lessons 53). `networkEnv` passes them through.
+- [x] **First start is a download.** 120 s until a connector has started
+      once, and the card says it is downloading. (Measured cold: MongoDB 54 s,
+      Helius 23 s -- both past the old 20 s.)
+- [x] **GitHub on GitHub's hosted server** (`https://api.githubcopilot.com/mcp/`,
+      Bearer PAT, read-only via `X-MCP-Readonly: true`). Migration 41 moves
+      existing rows; the token carries over. No stdio fallback: the old
+      package is deprecated, and keeping it would keep the failure mode.
+- [x] **Sweep.** `scripts/sweep-connectors.mjs --packaged`; a
+      `windows-connectors` CI job runs it, plus the git-missing tests.
+- [x] Stripe: dropped `--tools=all`, removed from `@stripe/mcp` 0.3.
+
+### Review
+
+All 23 local catalogue connectors start on the bundled Node alone (Linux;
+Windows runs in CI). Every available hosted connector's server answers
+(`probe-mcp-servers.mjs`). `pnpm verify`: 147 passed. Tests: core 557,
+runtime 180, store 94, server 1354, ui 836, browser 102.

@@ -638,6 +638,28 @@
   font-size: var(--t-sm);
 }
 
+/* The raw facts behind a failed start: folded away, there when asked for. */
+.start-log {
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-sm);
+}
+.start-log > summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.start-log > pre {
+  margin: var(--s-2) 0 0;
+  padding: var(--s-3);
+  max-height: 240px;
+  overflow: auto;
+  border-radius: var(--r-control);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 /* What to do about a failing connector: one sentence, set apart from what happened. */
 .fix-line {
   margin: var(--s-2) 0 0;

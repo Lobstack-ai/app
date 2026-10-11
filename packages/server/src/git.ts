@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
-import type { Id, Repo } from '@harness/core';
+import { join, win32 } from 'node:path';
+import { ErrorCodes, ProtocolError, type Id, type Repo } from '@harness/core';
 import type { Store } from '@harness/store';
 
 /**
@@ -41,6 +41,8 @@ export interface GitResult {
   stderr: string;
   /** True when the command was killed for running past its timeout. */
   timedOut: boolean;
+  /** Set when the command never started: `ENOENT` (no such program), `EACCES`... */
+  spawnError?: string;
 }
 
 /**
@@ -56,7 +58,18 @@ export async function git(
   args: string[],
   opts: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv } = {},
 ): Promise<GitResult> {
-  return run('git', args, {
+  /*
+   * NO GIT IS ONE ERROR, NOT TWENTY.
+   *
+   * Windows does not ship git. Before this, every caller met its absence as
+   * an ordinary failed command and read `spawn git ENOENT` as whatever it was
+   * expecting to go wrong: the add form said "Not found" about a repository it
+   * never asked, the code tab said a branch did not exist. So the absence is
+   * decided here, once, and thrown as the one error that says what to do.
+   */
+  const bin = await findGit();
+  if (!bin) throw new GitMissingError();
+  const res = await run(bin, args, {
     cwd: opts.cwd,
     timeoutMs: opts.timeoutMs ?? GIT_TIMEOUT_MS,
     env: {
@@ -67,6 +80,103 @@ export async function git(
       ...opts.env,
     },
   });
+  // Uninstalled since it was found: forget it, and say so the same way.
+  if (res.spawnError === 'ENOENT' || res.spawnError === 'EACCES') {
+    resolvedGit = null;
+    throw new GitMissingError();
+  }
+  return res;
+}
+
+/**
+ * Git is not on this machine. A ProtocolError with its own code, so it reaches
+ * the window intact through every RPC that touches git, and the window can
+ * tell it apart from a repository that really is not there.
+ */
+export class GitMissingError extends ProtocolError {
+  readonly helpUrl: string;
+  constructor(platform: NodeJS.Platform = process.platform) {
+    super(ErrorCodes.GIT_MISSING, gitMissingMessage(platform));
+    this.name = 'GitMissingError';
+    this.helpUrl = gitInstallUrl(platform);
+  }
+}
+
+/** One sentence, in the person's terms, for their operating system. */
+export function gitMissingMessage(platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') {
+    return 'Git isn’t installed on this computer. Install Git for Windows, then try again. If it still says this, restart Lobstack.';
+  }
+  if (platform === 'darwin') {
+    return 'Git isn’t installed on this computer. Open Terminal, run xcode-select --install, then try again.';
+  }
+  return 'Git isn’t installed on this computer. Install it with your package manager (for example sudo apt install git), then try again.';
+}
+
+export function gitInstallUrl(platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') return 'https://git-scm.com/download/win';
+  if (platform === 'darwin') return 'https://git-scm.com/download/mac';
+  return 'https://git-scm.com/download/linux';
+}
+
+/**
+ * Where Git for Windows installs itself, for a daemon whose PATH predates it.
+ *
+ * The installer adds `Git\cmd` to PATH in the registry, and a process that was
+ * already running keeps the PATH it started with. Looking in the two places
+ * the installer uses means installing Git works without restarting the app.
+ */
+export function windowsGitCandidates(env: NodeJS.ProcessEnv): string[] {
+  const out: string[] = [];
+  // The literal is only for a process started with no ProgramFiles at all.
+  const roots = [env.ProgramFiles ?? 'C:\\Program Files', env.ProgramW6432, env['ProgramFiles(x86)']];
+  for (const root of roots) {
+    if (root) out.push(win32.join(root, 'Git', 'cmd', 'git.exe'));
+  }
+  if (env.LOCALAPPDATA) out.push(win32.join(env.LOCALAPPDATA, 'Programs', 'Git', 'cmd', 'git.exe'));
+  return [...new Set(out)];
+}
+
+export interface FindGitDeps {
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  exists?: (path: string) => boolean;
+  /** Does `<bin> --version` run? */
+  works?: (bin: string) => Promise<boolean>;
+}
+
+let resolvedGit: string | null = null;
+
+/**
+ * The git to run, or null when there is none.
+ *
+ * Only a hit is cached. A miss is asked again next time -- it costs one failed
+ * spawn -- so a person who installs git and presses the button again is not
+ * told it is still missing for the rest of the session.
+ */
+export async function findGit(deps: FindGitDeps = {}): Promise<string | null> {
+  const testing = Object.keys(deps).length > 0;
+  if (resolvedGit && !testing) return resolvedGit;
+  const platform = deps.platform ?? process.platform;
+  const env = deps.env ?? process.env;
+  const exists = deps.exists ?? existsSync;
+  const works =
+    deps.works ??
+    (async (bin: string) => (await run(bin, ['--version'], { timeoutMs: 10_000, env: cleanEnv() })).ok);
+
+  const candidates = ['git', ...(platform === 'win32' ? windowsGitCandidates(env).filter((p) => exists(p)) : [])];
+  for (const bin of candidates) {
+    if (await works(bin)) {
+      if (!testing) resolvedGit = bin;
+      return bin;
+    }
+  }
+  return null;
+}
+
+/** For tests: forget the git that was found. */
+export function resetGitCache(): void {
+  resolvedGit = null;
 }
 
 /**
@@ -176,9 +286,16 @@ export async function run(
       killTree(child.pid, () => child.kill('SIGKILL'));
     }, opts.timeoutMs);
 
-    child.on('error', (err: Error) => {
+    child.on('error', (err: NodeJS.ErrnoException) => {
       clearTimeout(timer);
-      resolve({ ok: false, code: null, stdout, stderr: stderr || err.message, timedOut });
+      resolve({
+        ok: false,
+        code: null,
+        stdout,
+        stderr: stderr || err.message,
+        timedOut,
+        ...(typeof err.code === 'string' ? { spawnError: err.code } : {}),
+      });
     });
 
     child.on('close', (code) => {
@@ -188,13 +305,9 @@ export async function run(
   });
 }
 
-/** Is git on this machine at all? Answered once, cached, because it cannot change mid-session. */
-let gitAvailable: boolean | null = null;
+/** Is git on this machine at all? */
 export async function hasGit(): Promise<boolean> {
-  if (gitAvailable !== null) return gitAvailable;
-  const res = await git(['--version'], { timeoutMs: 10_000 });
-  gitAvailable = res.ok;
-  return gitAvailable;
+  return (await findGit()) !== null;
 }
 
 /**
@@ -218,6 +331,10 @@ export async function hasGit(): Promise<boolean> {
  */
 export interface RemoteProbe {
   reachable: boolean;
+  /** Git itself is missing, so the address was never asked. Not "not found". */
+  gitMissing?: boolean;
+  /** Where to get git, when it is missing. */
+  helpUrl?: string;
   /** The server refused without credentials, or hid the repository (GitHub's "not found" for private). */
   needsAuth: boolean;
   defaultBranch: string | null;
@@ -228,9 +345,15 @@ export interface RemoteProbe {
 const PROBE_TIMEOUT_MS = 20_000;
 
 export async function probeRemote(remoteUrl: string, token: string | null): Promise<RemoteProbe> {
-  const out = await git(['ls-remote', '--symref', authedRemote(remoteUrl, token), 'HEAD'], {
-    timeoutMs: PROBE_TIMEOUT_MS,
-  });
+  let out: GitResult;
+  try {
+    out = await git(['ls-remote', '--symref', authedRemote(remoteUrl, token), 'HEAD'], {
+      timeoutMs: PROBE_TIMEOUT_MS,
+    });
+  } catch (err) {
+    if (!(err instanceof GitMissingError)) throw err;
+    return { reachable: false, needsAuth: false, gitMissing: true, helpUrl: err.helpUrl, defaultBranch: null, message: err.message };
+  }
   if (out.ok) {
     const m = /^ref:\s+refs\/heads\/(\S+)\s+HEAD/m.exec(out.stdout);
     const branch = m?.[1] ?? null;
@@ -344,11 +467,7 @@ export class RepoManager {
     if (!repo) throw new Error(`No repository ${repoId}`);
 
     if (!(await hasGit())) {
-      return this.store.repos.setState(
-        repoId,
-        'error',
-        'git is not installed, or not on this machine’s PATH.',
-      );
+      return this.store.repos.setState(repoId, 'error', gitMissingMessage());
     }
 
     /*

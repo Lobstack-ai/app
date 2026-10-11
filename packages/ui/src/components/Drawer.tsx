@@ -989,8 +989,9 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
           {reading.headline}
         </p>
         <p className={`hint hint--strong${reading.tone === 'bad' ? ' err' : ''}`} role="status">
-          {testing ? 'Testing — checking the credentials, then starting it…' : reading.detail}
+          {testing ? testingLine(connector) : reading.detail}
         </p>
+        {reading.log && !testing ? <StartLogDetails log={reading.log} /> : null}
         {reading.fix && !testing ? <p className="fix-line">{reading.fix}</p> : null}
         <div className="row-gap">
           <button type="button" className="btn" disabled={testing} onClick={() => void test()}>
@@ -1011,7 +1012,7 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
                 actions.store.openReport({
                   kind: 'connector',
                   what: `The ${entry?.label ?? connector.kind} connector is not working`,
-                  message: `${reading.headline}: ${reading.detail}`,
+                  message: `${reading.headline}: ${reading.detail}${reading.log ? `\n\n${reading.log}` : ''}`,
                 })
               }
             >
@@ -1224,8 +1225,9 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
             {saved.label} — {reading.headline.toLowerCase()}
           </p>
           <p className={`hint hint--strong${reading.tone === 'bad' ? ' err' : ''}`} role="status">
-            {checking ? 'Testing — starting it and asking what it offers…' : reading.detail}
+            {checking ? testingLine(saved) : reading.detail}
           </p>
+          {reading.log && !checking ? <StartLogDetails log={reading.log} /> : null}
           <div className="row-gap">
             <button
               type="button"
@@ -2140,5 +2142,27 @@ export function Drawer(): JSX.Element | null {
         <div className="drawer__body">{body}</div>
       </aside>
     </>
+  );
+}
+
+/**
+ * What a test is doing while it runs. A stdio connector that has never started
+ * here is downloaded by its first start, which can take a minute -- said up
+ * front, because a silent minute reads as a hang.
+ */
+function testingLine(connector: Connector): string {
+  if (connector.transport === 'stdio' && connector.checkOutcome !== 'reachable') {
+    return 'Testing — downloading the connector (first time only), then starting it…';
+  }
+  return 'Testing — checking the credentials, then starting it…';
+}
+
+/** The exit code and the last lines a failed start printed, folded away. */
+function StartLogDetails({ log }: { log: string }): JSX.Element {
+  return (
+    <details className="start-log">
+      <summary>Show details</summary>
+      <pre>{log}</pre>
+    </details>
   );
 }
