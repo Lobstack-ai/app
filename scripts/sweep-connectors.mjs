@@ -50,7 +50,7 @@ const num = (name, fallback) => {
   return raw && Number(raw) > 0 ? Number(raw) : fallback;
 };
 /** The app's own first-start limit (check.ts FIRST_START_TIMEOUT_MS) unless told otherwise. */
-const TIMEOUT_MS = num('timeout', 120) * 1000;
+const TIMEOUT_MS = num('timeout', 300) * 1000;
 /** One at a time by default: that is how a person tests connectors, and parallel npx installs share one cache lock. */
 const PARALLEL = num('parallel', 1);
 

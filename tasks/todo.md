@@ -603,9 +603,11 @@ Plan from `claude/2026-10-11-git-and-connector-startup-handoff.md` (project doc)
       (lessons 52). `withBundledNode` puts it first.
 - [x] **Root cause 2:** proxy and CA settings were stripped from children
       (lessons 53). `networkEnv` passes them through.
-- [x] **First start is a download.** 120 s until a connector has started
-      once, and the card says it is downloading. (Measured cold: MongoDB 54 s,
-      Helius 23 s -- both past the old 20 s.)
+- [x] **First start is a download.** Until a connector has started once, a
+      test waits 300 s and a run 120 s, and the card says it is downloading.
+      Measured on windows-latest, one at a time: 30-105 s for most, MongoDB
+      past 120 s. The old 20 s limit failed nearly every connector's first
+      start on Windows -- likely the bulk of what Brandon saw.
 - [x] **GitHub on GitHub's hosted server** (`https://api.githubcopilot.com/mcp/`,
       Bearer PAT, read-only via `X-MCP-Readonly: true`). Migration 41 moves
       existing rows; the token carries over. No stdio fallback: the old
