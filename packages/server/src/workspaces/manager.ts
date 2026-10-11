@@ -40,6 +40,7 @@ import type { Renderer } from '@harness/browser/render';
 import type { EventName, EventPayloads, WorkspaceSummary } from '@harness/core';
 import { openStore, type MemoryRepo, type Store } from '@harness/store';
 import { JobService } from '../jobs.js';
+import { LearningService } from '../learning.js';
 import { TasteService } from '../taste.js';
 import { DesktopService } from '../desktop/service.js';
 import type { DesktopDriver } from '../desktop/driver.js';
@@ -497,6 +498,10 @@ export class WorkspaceManager {
     orchestrator.attachJobs(jobs);
     const taste = new TasteService(store, bus, { runtime: this.opts.runtime, userMemory: this.opts.userMemory ?? null });
     jobs.attachTaste(taste);
+    orchestrator.attachFeedback(taste);
+    /* Outcomes and scorecards (bots that learn): measured as things happen, on this computer. */
+    const learning = new LearningService(store, bus);
+    learning.start();
     const desktop = new DesktopService(store, bus, {
       driver: this.opts.desktopDriver ?? null,
       attachmentDir: registry.dir(id),
@@ -538,7 +543,7 @@ export class WorkspaceManager {
 
     if (this.schedulersRunning) scheduler.start();
 
-    const detachers: Array<() => void> = [];
+    const detachers: Array<() => void> = [() => learning.stop()];
     const fromHook = this.opts.onOpen?.(handle);
     if (fromHook) detachers.push(fromHook);
     detachers.push(bus.onAny((event) => this.noticeBackgroundWork(id, event)));

@@ -38,6 +38,7 @@ async function setup() {
   orchestrator.attachJobs(jobs);
   const taste = new TasteService(store, bus, { runtime, userMemory });
   jobs.attachTaste(taste);
+  orchestrator.attachFeedback(taste);
   const ada = store.bots.create({ name: 'Ada', role: 'writer', systemPrompt: '', approvalPolicy: 'auto' });
   const thread = store.threads.create({ channelId: store.channels.dmFor(ada.id, ada.name).id, botId: ada.id, title: 'Writing' });
   const deps = { store, bus, orchestrator, dispatcher, jobs, taste, runtime, userMemory, workspaceDir: dir } as unknown as RpcDeps;
@@ -50,7 +51,7 @@ async function setup() {
     await orchestrator.waitFor(runId);
     return store.artifacts.listByRun(runId);
   };
-  return { store, userMemory, specs, taste, ada, thread, call, settle, post, close: async () => { jobs.stop(); await orchestrator.shutdown(); await runtime.stop(); } };
+  return { store, userMemory, specs, taste, orchestrator, ada, thread, call, settle, post, close: async () => { jobs.stop(); await orchestrator.shutdown(); await runtime.stop(); } };
 }
 
 describe('feedback: every source writes an event', () => {
@@ -89,6 +90,9 @@ describe('feedback: every source writes an event', () => {
     await t.settle();
     const kinds = t.store.feedback.list().map((e) => e.kind);
     expect(kinds).toEqual(['correction', 'reroute']);
+    /* The correction is about the run it answers: the first one. */
+    const [first] = t.store.runs.listByThread(t.thread.id);
+    expect(t.store.feedback.list()[0]!.runId).toBe(first!.id);
     expect(t.store.feedback.list()[1]).toMatchObject({ before: 'chat', after: 'create:document' });
     await t.close();
   });
@@ -115,7 +119,38 @@ describe('feedback: every source writes an event', () => {
     }
     await t.call('approval.decide', { approvalId: approval!.id, decision: 'deny', feedback: 'Never delete; archive instead' });
     await t.settle();
-    expect(t.store.feedback.list().at(-1)).toMatchObject({ kind: 'deny_reason', botId: careful.id, text: 'Never delete; archive instead' });
+    expect(t.store.feedback.list().at(-1)).toMatchObject({ kind: 'deny_reason', botId: careful.id, runId: approval!.runId, text: 'Never delete; archive instead' });
+    await t.close();
+  });
+
+  it('every answer to an approval: a no without a reason, and a yes sent as drafted -- from the window or a phone', async () => {
+    const t = await setup();
+    const careful = t.store.bots.create({ name: 'Cal', role: '', systemPrompt: '' });
+    const th = t.store.threads.create({ channelId: t.store.channels.dmFor(careful.id, careful.name).id, botId: careful.id });
+    const asked = async (): Promise<Approval> => {
+      for (let i = 0; i < 100; i += 1) {
+        const a = t.store.approvals.listPending()[0];
+        if (a) return a;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      throw new Error('no approval was asked for');
+    };
+
+    await t.call('message.send', { threadId: th.id, body: 'delete the stale records' });
+    const no = await asked();
+    await t.call('approval.decide', { approvalId: no.id, decision: 'deny' });
+    await t.settle();
+    expect(t.store.feedback.list().at(-1)).toMatchObject({ kind: 'deny', botId: careful.id, runId: no.runId, text: '' });
+
+    await t.call('message.send', { threadId: th.id, body: 'write the summary to notes.md' });
+    const yes = await asked();
+    /* The phone's path: straight to the orchestrator, not through approval.decide. */
+    await t.orchestrator.decideApproval(yes.id, 'approve_once', undefined, undefined, { kind: 'phone', label: 'Pixel' });
+    await t.settle();
+    expect(t.store.feedback.list().at(-1)).toMatchObject({ kind: 'sent_unedited', botId: careful.id, runId: yes.runId });
+
+    /* Neither says anything about style, so neither starts a taste pass or reaches the model. */
+    expect(t.store.feedback.list({ kinds: ['deny', 'sent_unedited'] })).toHaveLength(2);
     await t.close();
   });
 });

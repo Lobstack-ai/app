@@ -26,6 +26,8 @@ interface EventRow {
   message_id: string | null;
   artifact_id: string | null;
   job_id: string | null;
+  /** Migration 42. */
+  run_id?: string | null;
   text: string;
   before_text: string | null;
   after_text: string | null;
@@ -53,6 +55,7 @@ const toEvent = (r: EventRow): FeedbackEvent => ({
   messageId: r.message_id,
   artifactId: r.artifact_id,
   jobId: r.job_id,
+  runId: r.run_id ?? null,
   text: r.text,
   ...(r.before_text !== null ? { before: r.before_text } : {}),
   ...(r.after_text !== null ? { after: r.after_text } : {}),
@@ -82,10 +85,56 @@ const toProposal = (r: ProposalRow): TasteProposal => {
   };
 };
 
+/**
+ * The run a piece of feedback is about (migration 42), from what it points at:
+ *
+ *   a file          the run that made it
+ *   a bot's reply   the run that wrote it
+ *   a person's message (a correction)   the bot's latest run in that thread
+ *                   that started before the message -- the one being answered
+ *   a job           the owner's latest run in the job's thread
+ *
+ * Null when it points at none of these. Worked out once, when the event is
+ * recorded (and by the backfill), so a later run cannot steal it.
+ */
+export function resolveFeedbackRun(
+  db: Database,
+  e: { botId?: Id | null; messageId?: Id | null; artifactId?: Id | null; jobId?: Id | null; at: string },
+): Id | null {
+  if (e.artifactId) {
+    const a = db.prepare('SELECT run_id FROM artifact WHERE id = ?').get(e.artifactId) as { run_id: string | null } | undefined;
+    if (a?.run_id) return a.run_id;
+  }
+  if (e.messageId) {
+    const own = db.prepare('SELECT id FROM run WHERE message_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1').get(e.messageId) as { id: string } | undefined;
+    if (own) return own.id;
+    const m = db.prepare('SELECT thread_id, created_at FROM message WHERE id = ?').get(e.messageId) as { thread_id: string; created_at: string } | undefined;
+    if (m) {
+      const prior = db
+        .prepare(
+          `SELECT id FROM run WHERE thread_id = ? AND (? IS NULL OR bot_id = ?) AND started_at < ?
+            ORDER BY started_at DESC, rowid DESC LIMIT 1`,
+        )
+        .get(m.thread_id, e.botId ?? null, e.botId ?? null, m.created_at) as { id: string } | undefined;
+      if (prior) return prior.id;
+    }
+  }
+  if (e.jobId) {
+    const r = db
+      .prepare(
+        `SELECT r.id FROM job j JOIN run r ON r.thread_id = j.thread_id AND r.bot_id = j.owner_bot_id
+          WHERE j.id = ? AND r.started_at <= ? ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1`,
+      )
+      .get(e.jobId, e.at) as { id: string } | undefined;
+    if (r) return r.id;
+  }
+  return null;
+}
+
 export function makeFeedbackRepo(db: Database): FeedbackRepo {
   const insertEvent = db.prepare(
-    `INSERT INTO feedback_event (id, kind, bot_id, message_id, artifact_id, job_id, text, before_text, after_text, created_at)
-     VALUES (@id, @kind, @bot_id, @message_id, @artifact_id, @job_id, @text, @before_text, @after_text, @created_at)`,
+    `INSERT INTO feedback_event (id, kind, bot_id, message_id, artifact_id, job_id, run_id, text, before_text, after_text, created_at)
+     VALUES (@id, @kind, @bot_id, @message_id, @artifact_id, @job_id, @run_id, @text, @before_text, @after_text, @created_at)`,
   );
   const selectEvent = db.prepare('SELECT * FROM feedback_event WHERE id = ?');
   const insertProposal = db.prepare(
@@ -100,6 +149,7 @@ export function makeFeedbackRepo(db: Database): FeedbackRepo {
 
   return {
     record(input) {
+      const createdAt = nowIso();
       const row: EventRow = {
         id: newId('fbk'),
         kind: input.kind,
@@ -107,10 +157,11 @@ export function makeFeedbackRepo(db: Database): FeedbackRepo {
         message_id: input.messageId ?? null,
         artifact_id: input.artifactId ?? null,
         job_id: input.jobId ?? null,
+        run_id: input.runId !== undefined ? input.runId : resolveFeedbackRun(db, { ...input, at: createdAt }),
         text: (input.text ?? '').slice(0, 4000),
         before_text: cap(input.before),
         after_text: cap(input.after),
-        created_at: nowIso(),
+        created_at: createdAt,
         read_at: null,
       };
       insertEvent.run(row);
@@ -120,9 +171,14 @@ export function makeFeedbackRepo(db: Database): FeedbackRepo {
       const r = selectEvent.get(id) as EventRow | undefined;
       return r ? toEvent(r) : undefined;
     },
-    list({ botId, unread, limit = 200, ids } = {}) {
+    list({ botId, unread, limit = 200, ids, kinds } = {}) {
       const where: string[] = [];
       const params: unknown[] = [];
+      if (kinds) {
+        if (kinds.length === 0) return [];
+        where.push(`kind IN (${kinds.map(() => '?').join(',')})`);
+        params.push(...kinds);
+      }
       if (botId !== undefined) {
         where.push(botId === null ? 'bot_id IS NULL' : 'bot_id = ?');
         if (botId !== null) params.push(botId);

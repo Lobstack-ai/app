@@ -16,6 +16,9 @@ import './labs.css';
  *
  * Agent payments (Labs) sits under it: one switch here, and each bot's wallet
  * and spending rules in its profile (BotWallet.tsx).
+ *
+ * Bots that learn (docs/specs/bots-that-learn.md): on by default. In phase 1
+ * it only measures, and turning it off hides each bot's scorecard.
  */
 
 export function LabsTab(): JSX.Element {
@@ -25,6 +28,7 @@ export function LabsTab(): JSX.Element {
   const on = ws?.labsDesktop === true;
   const apps = ws?.desktopApps ?? [];
   const payments = ws?.labsPayments === true;
+  const learning = ws?.labsLearning !== false;
   const [status, setStatus] = useState<MethodResults['computer.status'] | null>(null);
   const [adding, setAdding] = useState('');
   const [audit, setAudit] = useState<ComputerAction[] | null>(null);
@@ -150,6 +154,23 @@ export function LabsTab(): JSX.Element {
             ))}
           </ul>
         )}
+      </section>
+
+      <section className="sect">
+        <h3 className="sect__title">Bots that learn</h3>
+        <p className="hint">
+          Each bot’s profile shows how it is doing: how often it is right first time, what you had to change, what failed
+          and what it cost — worked out from what you approved, changed and said. For now it only measures; it changes
+          nothing a bot does. Everything stays on this computer.
+        </p>
+        <label className="check check--wide">
+          <input
+            type="checkbox"
+            checked={learning}
+            onChange={(e) => void actions.updateWorkspace({ labsLearning: e.target.checked })}
+          />
+          <span className="check__label">Bots that learn (Labs)</span>
+        </label>
       </section>
 
       <section className="sect">

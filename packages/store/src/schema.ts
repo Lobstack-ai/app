@@ -1594,6 +1594,57 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 42,
+    name: 'run_outcomes',
+    /*
+     * Bots that learn, phase 1 (docs/specs/bots-that-learn.md): how each run
+     * turned out, and a scorecard per bot per day.
+     *
+     * - `run.outcome`: core/src/outcomes.ts `classifyOutcome`. NULL while a
+     *   run is going or waiting on an answer.
+     * - `feedback_event.run_id`: the run a piece of feedback is about, so an
+     *   edit or a correction can change that run's outcome.
+     * - `bot_score_day`: one row per bot per local day, worked out again from
+     *   the rows above whenever one of them changes. A cache, not a record:
+     *   every number in it can be rebuilt (repos/scores.ts `rebuild`), which
+     *   is what the open that applies this migration does.
+     * - `workspace.labs_learning`: Settings → Labs → "Bots that learn". On.
+     *
+     * No backfill in SQL here: the rules are in TypeScript, and a migration
+     * that copied them would be a second definition of "finished" that only
+     * old databases ever ran.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE run ADD COLUMN outcome TEXT;
+        CREATE INDEX run_bot_ended_idx ON run(bot_id, ended_at);
+        ALTER TABLE feedback_event ADD COLUMN run_id TEXT;
+        CREATE INDEX feedback_event_run_idx ON feedback_event(run_id);
+        CREATE INDEX feedback_event_created_idx ON feedback_event(bot_id, created_at);
+        CREATE TABLE bot_score_day (
+          bot_id                 TEXT NOT NULL,
+          day                    TEXT NOT NULL,
+          runs                   INTEGER NOT NULL DEFAULT 0,
+          finished               INTEGER NOT NULL DEFAULT 0,
+          finished_with_changes  INTEGER NOT NULL DEFAULT 0,
+          denied                 INTEGER NOT NULL DEFAULT 0,
+          failed                 INTEGER NOT NULL DEFAULT 0,
+          stopped                INTEGER NOT NULL DEFAULT 0,
+          abandoned              INTEGER NOT NULL DEFAULT 0,
+          approvals              INTEGER NOT NULL DEFAULT 0,
+          approved_unedited      INTEGER NOT NULL DEFAULT 0,
+          corrections            INTEGER NOT NULL DEFAULT 0,
+          thumbs_up              INTEGER NOT NULL DEFAULT 0,
+          thumbs_down            INTEGER NOT NULL DEFAULT 0,
+          cost_usd               REAL NOT NULL DEFAULT 0,
+          active_minutes         REAL NOT NULL DEFAULT 0,
+          PRIMARY KEY (bot_id, day)
+        );
+        ALTER TABLE workspace ADD COLUMN labs_learning INTEGER NOT NULL DEFAULT 1;
+      `);
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */

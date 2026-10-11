@@ -114,6 +114,7 @@ import { historyHandlers } from './rpcHistory.js';
 import { jobHandlers } from './rpcJobs.js';
 import { artifactHandlers } from './rpcArtifacts.js';
 import { tasteHandlers } from './rpcTaste.js';
+import { learningHandlers } from './rpcLearning.js';
 import { browserHandlers } from './rpcBrowser.js';
 import { designHandlers } from './rpcDesign.js';
 import { workflowHandlers } from './rpcWorkflows.js';
@@ -490,6 +491,7 @@ export const handlers: HandlerMap = {
   ...artifactHandlers,
   /* Taste: thumbs, proposals, kept preferences. See rpcTaste.ts. */
   ...tasteHandlers,
+  ...learningHandlers,
   /* Watching and taking over a bot's browser. See rpcBrowser.ts. */
   ...browserHandlers,
   ...designHandlers,
@@ -967,11 +969,7 @@ export const handlers: HandlerMap = {
   'approval.history': (p, deps) => deps.store.approvals.listDecided(p.limit ?? 50),
 
   'approval.decide': async (p, deps) => {
-    /* A reason given with a deny is feedback (E7). Read before deciding: the card moves on. */
-    if (p.decision === 'deny' && p.feedback?.trim() && deps.taste) {
-      const approval = deps.store.approvals.get(p.approvalId);
-      if (approval) deps.taste.record({ kind: 'deny_reason', botId: approval.botId, text: p.feedback.trim() });
-    }
+    /* The answer -- a yes, a no, a reason -- is recorded as feedback in `decideApproval` itself, so the phone's answers count too. */
     await deps.orchestrator.decideApproval(
       p.approvalId,
       p.decision,
@@ -2117,6 +2115,7 @@ export const handlers: HandlerMap = {
     if (patch.routeWithModel !== undefined) patch.routeWithModel = patch.routeWithModel === true;
     if (patch.labsDesktop !== undefined) patch.labsDesktop = patch.labsDesktop === true;
     if (patch.labsPayments !== undefined) patch.labsPayments = patch.labsPayments === true;
+    if (patch.labsLearning !== undefined) patch.labsLearning = patch.labsLearning === true;
     if (patch.desktopApps !== undefined) {
       if (!Array.isArray(patch.desktopApps)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'The app list must be a list of names.');
       patch.desktopApps = [...new Set(patch.desktopApps.map((a) => String(a).replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80)).filter(Boolean))].slice(0, 50);

@@ -44,6 +44,7 @@ import { makePaymentRepo } from './repos/payments.js';
 import { makeFeedbackRepo } from './repos/feedback.js';
 import { makeComputerActionRepo } from './repos/computer.js';
 import { makeUsageRepo } from './repos/usage.js';
+import { makeScoreRepo } from './repos/scores.js';
 import type { BotRepo, MemoryRepo, OpenStoreOptions, Store, WorkspaceRepo } from './types.js';
 
 /**
@@ -122,7 +123,7 @@ export function openUserMemory(file: string): MemoryRepo & { close(): void } {
 export function openStore(opts: OpenStoreOptions): Store {
   const db = new Database(opts.file);
   applyPragmas(db);
-  migrate(db);
+  const applied = migrate(db);
 
   const workspaceId = ensureWorkspace(db, opts.workspaceName ?? 'Workspace');
 
@@ -153,7 +154,10 @@ export function openStore(opts: OpenStoreOptions): Store {
   const feedback = makeFeedbackRepo(db);
   const computerActions = makeComputerActionRepo(db);
   const usage = makeUsageRepo(db);
+  const scores = makeScoreRepo(db);
   keepMemoryInStep(bots, workspace, memory, workspaceId);
+  /* Outcomes and scorecards for everything that happened before they existed (migration 42). */
+  if (applied.includes(42)) scores.rebuild();
 
   const latestRunStatus = db.prepare(
     'SELECT status FROM run WHERE bot_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1',
@@ -290,6 +294,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     feedback,
     computerActions,
     usage,
+    scores,
     presence,
     spendSummary,
     tx<T>(fn: () => T): T {

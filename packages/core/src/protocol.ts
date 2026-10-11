@@ -61,6 +61,7 @@ import type { Effort } from './effort.js';
 import type { Job, JobPlan } from './jobs.js';
 import type { CreateKind, Intent } from './router.js';
 import type { FeedbackEvent, TasteProposal } from './taste.js';
+import type { Scorecard, ScoredRun } from './outcomes.js';
 import type { ComputerAction } from './computer.js';
 import type { AutomationRun, BrowserAction, BrowserHelpRequest, CatchUpPolicy, DesignInfo, KeyModifier, PagePoint, WorkflowRun, WorkflowStep } from './canvas.js';
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
@@ -643,6 +644,8 @@ export interface MethodParams {
   'taste.learn': { botId?: Id };
   /** "Why this style?": the taste in force when a file was made. */
   'artifact.taste': { artifactId: Id };
+  /** How a bot is doing (bots that learn, phase 1): the last 30 days and its last runs. */
+  'bot.scorecard': { botId: Id };
   /** Watch a bot's browser live (E8.1). `ok: false` when it has no browser running. */
   'browser.watch': { botId: Id };
   'browser.unwatch': { botId: Id };
@@ -910,7 +913,7 @@ export interface MethodParams {
    */
   'bot.memoryPreview': { botId: Id };
   'workspace.update': {
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments'>>;
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning'>>;
   };
 
   /** Every workspace on this install, with what each one is waiting on. */
@@ -1253,6 +1256,7 @@ export interface MethodResults {
   'taste.dismiss': TasteProposal;
   'taste.learn': TasteProposal[];
   'artifact.taste': MemoryItem[];
+  'bot.scorecard': { scorecard: Scorecard; runs: ScoredRun[] };
   'browser.watch': { ok: boolean };
   'browser.unwatch': { ok: true };
   'browser.control': { ok: boolean };
@@ -1783,6 +1787,8 @@ export interface EventPayloads {
   'feedback.recorded': { event: FeedbackEvent };
   /** Taste proposals were made, kept or dismissed. */
   'taste.updated': { proposals: TasteProposal[] };
+  /** A bot's scorecard changed: a run got its outcome, or feedback about one arrived. */
+  'score.updated': { botId: Id };
   /** A frame of a bot's browser, while someone watches (E8.1). JPEG, base64. */
   /** A terminal's output, batched. */
   'terminal.data': { terminalId: string; data: string };

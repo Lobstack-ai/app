@@ -1,6 +1,7 @@
 import type { CatchUpPolicy, WorkflowStep } from './canvas.js';
 import type { RouteDecision } from './router.js';
 import type { Effort } from './effort.js';
+import type { RunOutcome } from './outcomes.js';
 /**
  * Domain model for the harness.
  *
@@ -60,6 +61,11 @@ export interface Workspace {
   desktopApps?: string[];
   /** Settings → Labs: bots may hold a wallet and pay (Monad testnet). Off by default. */
   labsPayments?: boolean;
+  /**
+   * Settings → Labs: "Bots that learn". On by default: in phase 1 it only
+   * measures (each bot's scorecard), on this computer. Migration 42.
+   */
+  labsLearning?: boolean;
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }
@@ -636,6 +642,12 @@ export interface Run {
   dryRun?: boolean;
   /** The workflow run this step run belongs to. Migration 38. */
   workflowRunId?: Id | null;
+  /**
+   * How it turned out (outcomes.ts `classifyOutcome`). Null while it is going,
+   * or while it waits on an answer to a question it asked. Worked out again
+   * when feedback about it arrives. Migration 42; absent from older daemons.
+   */
+  outcome?: RunOutcome | null;
 }
 
 /**

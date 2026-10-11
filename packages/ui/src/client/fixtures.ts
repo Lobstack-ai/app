@@ -72,6 +72,11 @@ import {
   spentSoFar,
   type BotWalletView,
   type ChainPayment,
+  addDays,
+  buildScorecard,
+  localDay,
+  type BotScoreDay,
+  type RunOutcome,
 } from '@harness/core';
 import { attachmentBytes, primeAttachmentBytes } from '../lib/attachmentUrl.js';
 import {
@@ -2752,6 +2757,8 @@ export class FixtureTransport implements Transport {
         }
         case 'taste.learn':
           return [];
+        case 'bot.scorecard':
+          return fixtureScorecard(String(p['botId']));
         case 'feedback.thumb':
           return { id: `fbk_${Date.now()}`, kind: p['up'] ? 'thumb_up' : 'thumb_down', botId: null, messageId: (p['messageId'] as string) ?? null, artifactId: (p['artifactId'] as string) ?? null, jobId: null, text: '', createdAt: new Date().toISOString(), readAt: null };
         case 'artifact.taste': {
@@ -4967,4 +4974,59 @@ let fixtureChanges: NonNullable<MethodResults['repo.changes']> = {
 export function fixturesRequested(search = globalThis.location?.search ?? ''): boolean {
   const v = new URLSearchParams(search).get('fixtures');
   return v === '1' || v === 'true';
+}
+
+/**
+ * A bot's scorecard in the fixtures (bots that learn, phase 1): six weeks of
+ * steady, made-up days -- a bot that gets better week on week -- and its real
+ * fixture runs as the recent list.
+ */
+function fixtureScorecard(botId: string): MethodResults['bot.scorecard'] {
+  const today = localDay(new Date(now));
+  const seed = [...botId].reduce((a, c) => a + c.charCodeAt(0), 0);
+  const days: BotScoreDay[] = [];
+  for (let i = 0; i < 42; i += 1) {
+    const r = (seed + i * 7) % 5;
+    if (r === 4) continue; // a quiet day
+    const week = Math.floor((41 - i) / 7);
+    const runsToday = 2 + (r % 3);
+    const failed = r === 0 && week < 3 ? 1 : 0;
+    const changed = week < 2 ? 1 : r === 1 ? 1 : 0;
+    days.push({
+      botId,
+      day: addDays(today, -(41 - i)),
+      runs: runsToday,
+      finished: Math.max(0, runsToday - failed - changed),
+      finishedWithChanges: changed,
+      denied: 0,
+      failed,
+      stopped: 0,
+      abandoned: 0,
+      approvals: 1,
+      approvedUnedited: week < 2 ? 0 : 1,
+      corrections: changed,
+      thumbsUp: r % 2,
+      thumbsDown: 0,
+      costUsd: 0.018 * runsToday,
+      activeMinutes: 1.5 * runsToday,
+    });
+  }
+  const outcomeOf = (status: string): RunOutcome | null =>
+    status === 'done' ? 'finished' : status === 'failed' ? 'failed' : status === 'cancelled' ? 'stopped' : null;
+  return {
+    scorecard: buildScorecard(botId, days, today),
+    runs: runs
+      .filter((r) => r.botId === botId && r.endedAt)
+      .sort((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? ''))
+      .slice(0, 20)
+      .map((r) => ({
+        runId: r.id,
+        threadId: r.threadId,
+        prompt: (r.prompt.split('\n')[0] ?? '').slice(0, 200),
+        startedAt: r.startedAt,
+        endedAt: r.endedAt,
+        outcome: r.outcome ?? outcomeOf(r.status),
+        costUsd: r.costUsd,
+      })),
+  };
 }

@@ -835,6 +835,8 @@ describe('patch updates round-trip every field the type admits', () => {
       labsDesktop: true,
       labsPayments: true,
       desktopApps: ['Notes'],
+      // Not true: true is the default.
+      labsLearning: false,
     };
 
     const returned = store.workspace.update(patch);
