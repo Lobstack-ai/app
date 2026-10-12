@@ -37,6 +37,8 @@ import {
   NO_CASES_NOTE,
   ProtocolError,
   REPLAY_MAX_CASES,
+  DEFAULT_LEARNING_BUDGET_USD,
+  LEARNING_SOURCES,
   buildChecks,
   caseVerdict,
   dayRange,
@@ -53,7 +55,6 @@ import {
   type Bot,
   type FeedbackKind,
   type Id,
-  type ModelCallSource,
   type ReplayCandidate,
   type ReplayCase,
   type ReplayChange,
@@ -67,15 +68,6 @@ import { log } from './logger.js';
 import type { Orchestrator } from './orchestrator.js';
 import { MAX_SKILL_CHARS } from './skills-distill.js';
 
-/** Today's learning budget per bot until step 2 makes it editable (docs/specs/bots-that-learn.md). */
-export const DEFAULT_LEARNING_BUDGET_USD = 0.05;
-
-/**
- * Side calls that count against the learning budget: everything the app does
- * on its own except routing a message. New learning kinds (step 2's review
- * and episodes) are counted by being added here.
- */
-export const LEARNING_SOURCES: readonly ModelCallSource[] = ['taste', 'replay'];
 
 /** A replay run that has not finished by now is stopped and counted as no answer. */
 const RUN_DEADLINE_MS = 4 * 60_000;
@@ -89,7 +81,7 @@ export interface ReplayDeps {
   store: Store;
   orchestrator: Pick<Orchestrator, 'startRun' | 'waitFor' | 'interrupt' | 'closeSessionFor'>;
   runtime: AgentRuntime;
-  /** The bot's daily learning budget in USD. Step 2 makes this per-bot and editable. */
+  /** The bot's daily learning budget in USD. Default: the bot's own (its profile › Learning). */
   budgetFor?: (bot: Bot) => number;
   now?: () => number;
   /** For the judge's coin flip; injectable so tests are deterministic. */
@@ -136,9 +128,9 @@ export class ReplayService {
 
   /** What today's learning has cost this bot so far, and what is left. */
   budget(bot: Bot): { budgetUsd: number; spentUsd: number; leftUsd: number } {
-    const budgetUsd = this.deps.budgetFor?.(bot) ?? DEFAULT_LEARNING_BUDGET_USD;
+    const budgetUsd = this.deps.budgetFor?.(bot) ?? bot.learningBudgetUsd ?? DEFAULT_LEARNING_BUDGET_USD;
     const today = dayRange(localDay(new Date(this.now()))).from;
-    const spentUsd = this.deps.store.usage.sideCostSince(bot.id, today, LEARNING_SOURCES);
+    const spentUsd = this.deps.store.usage.sideCostSince(bot.id, LEARNING_SOURCES, today);
     return { budgetUsd, spentUsd, leftUsd: Math.max(0, budgetUsd - spentUsd) };
   }
 
@@ -357,7 +349,7 @@ export class ReplayService {
     const { store } = this.deps;
     const swap = (this.deps.random ?? Math.random)() < 0.5;
     const since = new Date(Date.now() - 60_000).toISOString();
-    const before = store.usage.sideCostSince(bot.id, since, ['replay']);
+    const before = store.usage.sideCostSince(bot.id, 'replay', since);
     const text = await askLightModel(
       this.deps.runtime,
       {
@@ -369,7 +361,7 @@ export class ReplayService {
       JUDGE_TIMEOUT_MS,
       { store, source: 'replay' },
     );
-    const after = store.usage.sideCostSince(bot.id, since, ['replay']);
+    const after = store.usage.sideCostSince(bot.id, 'replay', since);
     return { result: parseJudge(text, swap), costUsd: round6(Math.max(0, after - before)) };
   }
 }
@@ -380,3 +372,19 @@ function readSkill(store: Store, runId: Id, slug: string): boolean {
 }
 
 const round6 = (usd: number) => Math.round(usd * 1_000_000) / 1_000_000;
+
+/*
+ * One service per workspace store, made on first use: the RPC (rpcReplay.ts)
+ * and the review (review.ts, a suggested skill edit) share it, so "one test per
+ * bot at a time" holds whichever asked. Keyed on the store, so a workspace
+ * switch gets its own.
+ */
+const services = new WeakMap<Store, ReplayService>();
+export function replayServiceFor(deps: Pick<ReplayDeps, 'store' | 'orchestrator' | 'runtime'>): ReplayService {
+  let s = services.get(deps.store);
+  if (!s) {
+    s = new ReplayService({ store: deps.store, orchestrator: deps.orchestrator, runtime: deps.runtime });
+    services.set(deps.store, s);
+  }
+  return s;
+}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { formatUsd, type Id, type MethodResults, type RunOutcome, type ScoreMetric, type ScorePoint } from '@harness/core';
+import { formatUsd, localDay, marksByWeek, type Id, type ScoreMark, type MethodResults, type RunOutcome, type ScoreMetric, type ScorePoint } from '@harness/core';
 import { useActions } from '../state/app.js';
 import { formatRelative } from '../lib/format.js';
 import './scorecard.css';
@@ -54,7 +54,7 @@ export function metricBasis(m: ScoreMetric): string {
 }
 
 /** A line through the weekly points; a week with nothing to count is a gap, not a zero. */
-function Trend({ points }: { points: ScorePoint[] }): JSX.Element | null {
+function Trend({ points, marks = [] }: { points: ScorePoint[]; marks?: ScoreMark[] }): JSX.Element | null {
   const values = points.map((p) => p.value).filter((v): v is number => v !== null);
   if (values.length < 2) return <span className="score__trend score__trend--none" aria-hidden="true" />;
   const W = 72;
@@ -77,6 +77,14 @@ function Trend({ points }: { points: ScorePoint[] }): JSX.Element | null {
     <svg className="score__trend" viewBox={`0 0 ${W} ${H}`} width={W} height={H} aria-hidden="true">
       {runs.map((pts) => (pts.includes(' ') ? <polyline key={pts} points={pts} /> : null))}
       {lastIndex >= 0 ? <circle cx={x(lastIndex)} cy={y(points[lastIndex]!.value!)} r={2} /> : null}
+      {/* A change that took effect that week: a small tick on the floor, named on hover. */}
+      {[...marksByWeek(points.map((p) => p.from), marks, (at) => localDay(at)).entries()].map(([i, ms]) => (
+        <g key={`m${i}`} className="score__mark">
+          <title>{ms.map((m) => m.label).join('\n')}</title>
+          <line x1={x(i)} x2={x(i)} y1={H - 4} y2={H} />
+          <rect x={x(i) - 3} y={0} width={6} height={H} />
+        </g>
+      ))}
     </svg>
   );
 }
@@ -131,7 +139,7 @@ export function ScorecardView({
               <span className="score__label">{m.label}</span>
               <span className="score__value">{metricValue(m)}</span>
               <span className="score__basis">{metricBasis(m)}</span>
-              <Trend points={m.trend} />
+              <Trend points={m.trend} marks={card.marks ?? []} />
             </li>
           ))}
         </ul>

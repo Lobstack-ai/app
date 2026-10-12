@@ -14,6 +14,7 @@
  */
 
 import {
+  applySkillEdit,
   BATCH_KEEPABLE,
   canUndo,
   IMPROVEMENT_EXPIRE_DAYS,
@@ -26,6 +27,7 @@ import { OWNER, type MemoryRepo, type Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import { log } from './logger.js';
 import type { TasteService } from './taste.js';
+import { restoreVersion, saveVersion } from './skillService.js';
 
 export class ImprovementError extends Error {}
 
@@ -109,11 +111,7 @@ export class ImprovementService {
       this.changed(after);
       return after;
     }
-    if (i.kind === 'skill_edit') {
-      // Applied by step 3's skill versions once the two are joined; until then
-      // the review never proposes one, so this is only ever a stale row.
-      throw new ImprovementError('Skill changes cannot be kept yet.');
-    }
+    if (i.kind === 'skill_edit') return this.keepSkillEdit(i, text, decidedBy);
 
     const words = (text ?? i.afterText).replace(/\s+/g, ' ').trim();
     if (!words && i.kind !== 'memory_forget') throw new ImprovementError('A note needs some words.');
@@ -209,6 +207,7 @@ export class ImprovementService {
     if (!canUndo(i, this.now())) {
       throw new ImprovementError(i.status === 'kept' || i.status === 'edited' ? 'It has been more than 7 days, so this can no longer be undone here. Edit the note in Memory instead.' : 'Only a kept suggestion can be undone.');
     }
+    if (i.kind === 'skill_edit') return this.undoSkillEdit(i);
     const repo = this.repoFor(i);
     const ref = i.appliedRef!;
     const from = FROM(i.id);
@@ -237,6 +236,62 @@ export class ImprovementService {
     this.changed(undone, item);
     return undone;
   }
+
+  /* ---------------- Skill edits (bots that learn, the join with step 3) ---------------- */
+
+  /**
+   * Keep a suggested skill edit: the one line it changes, applied to the
+   * skill as it is now, saved as a new version (`source: 'improvement'`).
+   * `appliedRef` is that version's id, which is what Undo puts back from.
+   */
+  private keepSkillEdit(i: Improvement, text: string | undefined, decidedBy: string): Improvement {
+    const words = (text ?? i.afterText).replace(/\s+/g, ' ').trim();
+    if (!words) throw new ImprovementError('A skill change needs some words.');
+    const skill = i.targetId ? this.store.skills.get(i.targetId) : undefined;
+    if (!skill) throw new ImprovementError('The skill it would change is gone.');
+    const body = applySkillEdit(skill.body, i.beforeText, words);
+    if (body === null) {
+      throw new ImprovementError(
+        'The skill changed since this was suggested, so the line it would replace is not there any more. Reject it, or edit the skill yourself.',
+      );
+    }
+    const version = saveVersion(
+      { store: this.store, bus: this.bus },
+      { skillId: skill.id, body, source: 'improvement', improvementId: i.id, createdBy: decidedBy === 'owner' ? null : decidedBy },
+    );
+    const edited = words !== i.afterText.trim();
+    const decided = this.store.improvements.decide(i.id, edited ? 'edited' : 'kept', {
+      ...(edited ? { afterText: words } : {}),
+      decidedBy,
+      appliedRef: version.id,
+    });
+    if (!decided) throw new ImprovementError('That suggestion was already decided.');
+    this.changed(decided);
+    return decided;
+  }
+
+  /**
+   * Undo a kept skill edit by restoring the version before it -- as a new
+   * version, so history still shows both. Only while the edit is still the
+   * current version: if the skill moved on, putting an older one back here
+   * would throw away someone's later change, so History is the place for that.
+   */
+  private undoSkillEdit(i: Improvement): Improvement {
+    const skill = i.targetId ? this.store.skills.get(i.targetId) : undefined;
+    if (!skill) throw new ImprovementError('The skill it changed is gone.');
+    const applied = this.store.skills.versions(skill.id).find((v) => v.id === i.appliedRef);
+    if (!applied) throw new ImprovementError('The version it made is no longer in the skill’s history.');
+    if (skill.currentVersion !== applied.n) {
+      throw new ImprovementError('The skill was changed again after this. Open its History to put back the version you want.');
+    }
+    if (applied.n <= 1) throw new ImprovementError('There is no earlier version to go back to.');
+    restoreVersion({ store: this.store, bus: this.bus }, { skillId: skill.id, n: applied.n - 1 });
+    const undone = this.store.improvements.markUndone(i.id);
+    if (!undone) throw new ImprovementError('That suggestion was already undone.');
+    this.changed(undone);
+    return undone;
+  }
+
 }
 
 /**

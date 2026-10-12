@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { nowIso } from '@harness/core';
-import { applyPragmas, migrate, MIGRATIONS, type Migration } from './schema.js';
+import { applyPragmas, migrate, MIGRATIONS } from './schema.js';
 import { openStore } from './store.js';
 
 /**
@@ -48,15 +48,11 @@ describe('migration 44: skill versions', () => {
     // merges second must still run on a machine that opened the first.
     const db = new Database(':memory:');
     applyPragmas(db);
-    migrate(db); // up to 44
-    const late: Migration = {
-      version: 43,
-      name: 'landed_after_44',
-      up: (d) => d.exec('CREATE TABLE late_one (id TEXT)'),
-    };
-    expect(migrate(db, [...MIGRATIONS, late])).toEqual([43]);
-    expect(migrate(db, [...MIGRATIONS, late])).toEqual([]);
-    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'late_one'").get()).toBeTruthy();
+    // A machine that opened step 3's 44 before step 2's 43 existed.
+    migrate(db, MIGRATIONS.filter((m) => m.version !== 43));
+    expect(migrate(db)).toEqual([43]);
+    expect(migrate(db)).toEqual([]);
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'improvement'").get()).toBeTruthy();
   });
 });
 

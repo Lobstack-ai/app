@@ -59,6 +59,8 @@ export function replayEngine(opts: {
   turnCostUsd?: number;
   judgeCostUsd?: number;
   judge?: () => string;
+  /** Any other side session (a review): its answer, or undefined to act as a work session. */
+  side?: (system: string, prompt: string) => string | undefined;
 }): ReplayEngine {
   const outbound: string[] = [];
   const decisions: PermissionDecision['decision'][] = [];
@@ -89,7 +91,7 @@ export function replayEngine(opts: {
       const pending = new Map<string, (d: PermissionDecision) => void>();
       const emit = (e: RuntimeEvent) => handlers.forEach((h) => h(e));
       const isJudge = spec.systemPrompt === JUDGE_SYSTEM;
-      if (!isJudge) systems.push(spec.systemPrompt);
+      if (!isJudge && !opts.side?.(spec.systemPrompt, '')) systems.push(spec.systemPrompt);
       const id = `fake_${++sessions}`;
       const session: RuntimeSession = {
         sessionId: id,
@@ -107,6 +109,13 @@ export function replayEngine(opts: {
             engine.judgeCalls++;
             emit(usage(opts.judgeCostUsd ?? 0.0005));
             emit({ type: 'message', text: opts.judge?.() ?? '{"winner":"tie","reason":"Both answer the request."}' });
+            emit({ type: 'idle' });
+            return;
+          }
+          const side = opts.side?.(spec.systemPrompt, prompt);
+          if (side !== undefined) {
+            emit(usage(opts.judgeCostUsd ?? 0.0005));
+            emit({ type: 'message', text: side });
             emit({ type: 'idle' });
             return;
           }

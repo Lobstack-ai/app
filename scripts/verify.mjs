@@ -246,6 +246,10 @@ async function phase2() {
   record('replay never writes: no email, no file, no skill, version or memory row', has(/never writes: no email, no file/));
   record('replay keeps to the learning budget: refuses, stops early', has(/refuses before spending anything/) && has(/stops early when the money runs out/));
   record('eval: replay calls the fixed skill better in at least 4 of 5', has(/eval: replay quality/));
+  // The join of steps 2 and 3.
+  record('a suggested skill edit is tested straight away, kept as a version, undone by restore', has(/tested by replay straight away/) && has(/Undo restores the one before/));
+  record('a skill edit is never kept by Keep all', has(/is never kept by Keep all/));
+  record('eval (join): the kept version scores better in at least 4 of 5', has(/eval \(join\)/));
 }
 
 /**

@@ -16,9 +16,8 @@ import {
   type MethodParams,
   type MethodResults,
 } from '@harness/core';
-import type { Store } from '@harness/store';
 import type { RpcDeps } from './rpc.js';
-import { ReplayService } from './replay.js';
+import { replayServiceFor, type ReplayService } from './replay.js';
 import { diffVersions, listVersions, restoreVersion } from './skillService.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
@@ -32,19 +31,8 @@ type Methods =
   | 'replay.list'
   | 'replay.budget';
 
-/*
- * One service per workspace store, made on first use. Keyed on the store so a
- * workspace switch gets its own, and so "one test per bot at a time" holds
- * across every socket that asks.
- */
-const services = new WeakMap<Store, ReplayService>();
 function replayFor(deps: RpcDeps): ReplayService {
-  let s = services.get(deps.store);
-  if (!s) {
-    s = new ReplayService({ store: deps.store, orchestrator: deps.orchestrator, runtime: deps.runtime });
-    services.set(deps.store, s);
-  }
-  return s;
+  return replayServiceFor({ store: deps.store, orchestrator: deps.orchestrator, runtime: deps.runtime });
 }
 
 function botOrRefuse(deps: RpcDeps, botId: string) {

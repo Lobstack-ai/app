@@ -692,24 +692,37 @@ Handoff: `claude/2026-10-12-bots-that-learn-step-3-handoff.md` (project). Runs i
 parallel with step 2; this task owns `skill_version`, skillService saves,
 `core/src/replay.ts`, `server/src/replay.ts`, `server/src/rpcReplay.ts`.
 
-- [ ] Migration 44: `skill_version`, `skill.current_version`, `replay_report`;
+- [x] Migration 44: `skill_version`, `skill.current_version`, `replay_report`;
       backfill v1 (`source='import'`). Runner applies any unrecorded version
       (not only `> max`), so 43/44 land in either merge order.
-- [ ] `skillService.saveVersion / restoreVersion / listVersions / diffVersions`;
+- [x] `skillService.saveVersion / restoreVersion / listVersions / diffVersions`;
       every body write goes through `saveVersion` (editor, `save_skill`,
       distil, `skill.add`, starter install, pack import / sync). History is local.
-- [ ] `core/src/replay.ts`: types, case picking order, correction targets,
+- [x] `core/src/replay.ts`: types, case picking order, correction targets,
       edit distance, `scoreCase`, `summarize`. Pure, tested.
-- [ ] Orchestrator `replay` override on `StartRunInput`: candidate skill body /
+- [x] Orchestrator `replay` override on `StartRunInput`: candidate skill body /
       memory line in the system prompt only; no memory use recorded; usage
       ledgered as `source='replay'` (side call on Spend).
-- [ ] `server/src/replay.ts`: pick cases, two Dry Runs per case in scratch
+- [x] `server/src/replay.ts`: pick cases, two Dry Runs per case in scratch
       threads (deleted after), Light-model judge, budget estimate + early stop,
       store `replay_report`. `rpcReplay.ts`: `replay.run/get/list`,
       `skill.versions/diff/restore`.
-- [ ] UI: skill History (list, diff, Restore with confirm), Test an edit
+- [x] UI: skill History (list, diff, Restore with confirm), Test an edit
       (scratch editor → report), replay report view. 1440 and 390.
-- [ ] Tests: versions (n+1, no-op, restore, backfill, concurrent), safety (no
+- [x] Tests: versions (n+1, no-op, restore, backfill, concurrent), safety (no
       connector call, no file, row counts), budget (refuse, early stop),
       replay quality eval (5 fixtures, ≥ 4). `docs/evals/learning.md` step 3.
-- [ ] `pnpm verify`, real daemon with mock engine, PR, report.
+- [x] `pnpm verify`, real daemon with mock engine, PR, report.
+- [x] The join (step 2 merged first as #178): review proposes one-line
+      `skill_edit`s, replayed on insert; Keep → `saveVersion`, Undo →
+      `restoreVersion`; Test this change; shared learning budget; scorecard marks.
+
+### Review
+
+Tests: core 666, store 116, runtime 181, server 1436, client 854; typecheck;
+`pnpm verify` green (see the PR). Checked on the real daemon with the mock
+engine at 1440 and 390: History, Restore, Test an edit, the report. That pass
+found three bugs the tests had missed (a correction's own run replayed as a
+job; "Owner" instead of "You"; a no-newline diff glitch), fixed with tests.
+Also fixed on the way: compiled tests in dist ran in every tsc-built package
+(vitest 4 no longer skips dist), and a midnight flake in the step 1 backfill test.

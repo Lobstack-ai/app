@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 /**
  * Every meaningful test in this package launches a real Chromium against a
@@ -15,5 +15,7 @@ export default defineConfig({
     testTimeout: 120_000,
     hookTimeout: 120_000,
     fileParallelism: false,
+    /* From src only: a built package has its compiled tests in dist too (see core/vitest.config.ts). */
+    exclude: [...configDefaults.exclude, 'dist/**'],
   },
 });

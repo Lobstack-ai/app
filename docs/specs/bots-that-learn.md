@@ -233,3 +233,25 @@ recall ≥ 45/50 (do not regress E1); replay better in ≥ 4/5.
   fits and says "Tested 1 of 3 …". One replay per bot at a time.
 - **No red**: removed lines in history are struck through (`DiffView` tone
   `quiet`), Restore confirms on a plain strip (`Confirm` tone `plain`).
+
+## The join: decisions made while building
+
+- **A skill edit is one line.** The review is shown the bot's own skills (at
+  most three, when a run it reviews was denied, finished with changes or
+  corrected) and may suggest `skill_edit` with `find` (one whole line, exactly
+  once in the skill, or empty for a new last line) and `text` (the line that
+  goes there). `beforeText` is that line or null; `afterText` the new one. A
+  rewrite cannot be expressed, by construction (`applySkillEdit`).
+- **Keep** applies the line to the skill as it is now and saves a version
+  (`source: 'improvement'`, `improvement_id`); `applied_ref` is the version id.
+  If the line is gone, Keep refuses rather than guess. **Undo** restores the
+  version before, as a new version, and only while the edit is still current.
+- **Replay on cards.** A skill edit is replayed as soon as the review stores it
+  (in the background; over budget or busy, the card offers Test this change).
+  Other kinds have Test this change (`improvements.test`), replayed as a line
+  of memory; a forget is not testable. Results live in `improvement.replay_json`.
+- **One budget.** `LEARNING_SOURCES = ['review', 'replay']`: reviews, episodes
+  and replays share each bot's daily learning budget (`bot.learningBudgetUsd`).
+- **Markers.** `bot.scorecard` returns `marks`: kept improvements and new skill
+  versions (not imports; a version an improvement made shows once, as the
+  improvement), drawn as ticks on each trend line, named on hover.

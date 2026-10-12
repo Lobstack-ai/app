@@ -55,6 +55,12 @@ export interface ReplayReport {
   createdAt: number;
 }
 
+/**
+ * Side calls that count against a bot's daily learning budget: looking back at
+ * work (reviews and episodes, step 2) and testing changes (replay, step 3).
+ */
+export const LEARNING_SOURCES = ['review', 'replay'] as const;
+
 /** Up to this many past runs per replay. Each costs two Dry Runs and a judge call. */
 export const REPLAY_MAX_CASES = 3;
 
@@ -317,4 +323,67 @@ export function withReplayMemory(
   return memory!.scope === 'workspace'
     ? { ...texts, knowledgeMd: add(texts.knowledgeMd) }
     : { ...texts, profileMd: add(texts.profileMd) };
+}
+
+/* ------------------------------------------------------------------ */
+/* A suggested skill edit (the join with step 2)                        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Apply a `skill_edit` improvement to a SKILL.md body: a minimal, line-level
+ * edit, never a rewrite. `before` is one whole line of the body (compared
+ * trimmed) that `after` replaces; null adds `after` as a new last line. Null
+ * when `before` is not there exactly once -- the skill changed since the
+ * suggestion was made, and guessing where it went would be a rewrite.
+ */
+export function applySkillEdit(body: string, before: string | null, after: string): string | null {
+  const line = after.trim();
+  if (!line) return null;
+  if (before === null || !before.trim()) {
+    const trimmed = body.replace(/\s+$/, '');
+    return trimmed ? `${trimmed}\n${line}` : line;
+  }
+  const lines = body.split('\n');
+  const at = lines.flatMap((l, i) => (l.trim() === before.trim() ? [i] : []));
+  if (at.length !== 1) return null;
+  const indent = /^\s*/.exec(lines[at[0]!]!)?.[0] ?? '';
+  lines[at[0]!] = `${indent}${line}`;
+  return lines.join('\n');
+}
+
+/* ------------------------------------------------------------------ */
+/* Markers on the scorecard (the join)                                  */
+/* ------------------------------------------------------------------ */
+
+/** A change worth seeing on a bot's Learning trend lines: a kept improvement, or a new skill version. */
+export interface ScoreMark {
+  /** ISO time it took effect. */
+  at: string;
+  kind: 'improvement' | 'skill';
+  /** The tooltip, naming the change. */
+  label: string;
+}
+
+/**
+ * Which weekly point each mark falls in: the last week starting on or before
+ * the mark's day. Marks before the first week are left out. `weekStarts` are
+ * the trend's `from` days (YYYY-MM-DD), oldest first; `dayOf` turns a mark's
+ * time into a local day the same way the scorecard does.
+ */
+export function marksByWeek(
+  weekStarts: readonly string[],
+  marks: readonly ScoreMark[],
+  dayOf: (iso: string) => string,
+): Map<number, ScoreMark[]> {
+  const out = new Map<number, ScoreMark[]>();
+  for (const m of marks) {
+    const day = dayOf(m.at);
+    let at = -1;
+    weekStarts.forEach((from, i) => {
+      if (from <= day) at = i;
+    });
+    if (at < 0) continue;
+    out.set(at, [...(out.get(at) ?? []), m]);
+  }
+  return out;
 }

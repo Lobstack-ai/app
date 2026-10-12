@@ -3,7 +3,9 @@ import {
   BATCH_KEEPABLE,
   canUndo,
   confidenceWords,
+  formatReplayUsd,
   IMPROVEMENT_KIND_LABEL,
+  type ReplayReport,
   type EvidenceLink,
   type Id,
   type Improvement,
@@ -13,6 +15,7 @@ import {
 import { useActions, useAppState } from '../state/app.js';
 import { formatRelative } from '../lib/format.js';
 import { Check, Spinner } from './Icon.js';
+import { ReplayReportView } from './ReplayReport.js';
 import './improvements.css';
 
 /*
@@ -144,6 +147,48 @@ function EvidenceLinks({ i, links }: { i: Improvement; links: Record<string, Evi
   );
 }
 
+/**
+ * The replay test on a card (bots that learn, the join): "Better in 2 of 3 ·
+ * $0.03", which opens the side-by-side report, or Test this change. A skill
+ * edit is tested as soon as it is suggested; anything else when asked.
+ */
+function ReplayLine({ i }: { i: Improvement }): JSX.Element {
+  const actions = useActions();
+  const [testing, setTesting] = useState(false);
+  const [report, setReport] = useState<ReplayReport | null>(null);
+  const [open, setOpen] = useState(false);
+  const r = i.replay;
+  const toggle = (): void => {
+    if (!r) return;
+    if (open) return setOpen(false);
+    setOpen(true);
+    if (!report || report.id !== r.reportId) void actions.ask('replay.get', { reportId: r.reportId }).then((x) => x && setReport(x));
+  };
+  return (
+    <div className="imp__replay">
+      {r ? (
+        <button type="button" className="btn btn--sm btn--quiet" aria-expanded={open} onClick={toggle}>
+          {r.of === 0 ? 'No past jobs to test against' : `Better in ${r.better} of ${r.of} · ${formatReplayUsd(r.costUsd)}`}
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="btn btn--sm btn--quiet"
+          disabled={testing}
+          onClick={() => {
+            setTesting(true);
+            void actions.ask('improvements.test', { id: i.id }).finally(() => setTesting(false));
+          }}
+        >
+          {testing ? <Spinner /> : null}
+          {testing ? 'Testing on past jobs…' : 'Test this change'}
+        </button>
+      )}
+      {open && report ? <ReplayReportView report={report} /> : null}
+    </div>
+  );
+}
+
 function Proposal({ i, links, busy, onAct }: { i: Improvement; links: Record<string, EvidenceLink>; busy: boolean; onAct: (fn: () => Promise<unknown>) => void }): JSX.Element {
   const actions = useActions();
   const state = useAppState();
@@ -175,6 +220,12 @@ function Proposal({ i, links, busy, onAct }: { i: Improvement; links: Record<str
             <del className="imp__before">{i.beforeText}</del>
             <ins className="imp__after">{i.afterText}</ins>
           </p>
+        ) : i.kind === 'skill_edit' ? (
+          <p className="imp__text">
+            <span className="imp__skill">In {state.skills.find((sk) => sk.id === i.targetId)?.title ?? 'a skill'}: </span>
+            {i.beforeText ? <del className="imp__before">{i.beforeText}</del> : <span className="imp__skill">add </span>}
+            <ins className="imp__after">{i.afterText}</ins>
+          </p>
         ) : i.kind === 'memory_forget' ? (
           <p className="imp__text">
             Forget: <span className="imp__forget">{i.afterText}</span>
@@ -188,6 +239,7 @@ function Proposal({ i, links, busy, onAct }: { i: Improvement; links: Record<str
           {where ? <span>{where}</span> : null}
           <EvidenceLinks i={i} links={links} />
         </p>
+        {i.kind !== 'memory_forget' && i.kind !== 'taste' ? <ReplayLine i={i} /> : null}
       </div>
       <div className="imp__actions">
         {busy ? <Spinner /> : null}

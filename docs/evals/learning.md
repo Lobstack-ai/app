@@ -108,3 +108,21 @@ only breaks ties the checks leave, and its order is randomised per case.
    skill a bot uses, change a line, press **Test**. The report opens under the
    editor. Nothing is saved until **Save**; **History** shows the new version,
    and **Restore this version** puts an old one back as a newer version.
+
+---
+
+## The join: steps 2 and 3 together
+
+**Status: passing.** `packages/server/src/join.test.ts`, on the same fake
+engine as step 3, with a review stand-in that suggests the fix as a one-line
+skill edit citing the corrections it was shown.
+
+| Eval | Bar | Result |
+| --- | --- | --- |
+| 5 synthetic skill-correction cases: the review suggests the edit, replay tests it at once, a person keeps it | the kept version scores better in at least 4 of 5 | **5 of 5** |
+| A suggested skill edit is tested by replay as soon as it is stored; testing changes nothing | — | passes |
+| Keep saves a new version (`source: 'improvement'`, its id in `applied_ref`); Undo restores the version before as a newer one; Undo refuses if the skill moved on since | — | passes |
+| `skill_edit` is never kept by Keep all | never | passes (server and window) |
+| Test this change on another kind (a lesson) puts the result on its card | — | passes |
+| Reviews, episodes and replays share one daily learning budget | — | passes |
+| Validation of a skill edit: a skill the review was shown, a line that is there exactly once (or a new last line), one line of text, the usual evidence, trust and policy rules, no duplicates | all | passes (`core/src/skillEdit.test.ts`) |

@@ -11,6 +11,7 @@ import type {
   Effort,
   EvidenceRef,
   Improvement,
+  ReplaySummary,
   ImprovementKind,
   ImprovementSource,
   ImprovementStatus,
@@ -794,6 +795,8 @@ export interface ImprovementRepo {
   decide(id: Id, status: 'kept' | 'edited' | 'rejected', opts: { afterText?: string; decidedBy: string; appliedRef?: string | null }): Improvement | undefined;
   /** Kept or edited → undone. Undefined when it was not kept. */
   markUndone(id: Id): Improvement | undefined;
+  /** Put a replay test's result on a card (bots that learn, the join). */
+  setReplay(id: Id, summary: ReplaySummary): Improvement | undefined;
   /** Every proposal made before `beforeIso` and still waiting becomes expired. Returns them. */
   expire(beforeIso: string): Improvement[];
 }

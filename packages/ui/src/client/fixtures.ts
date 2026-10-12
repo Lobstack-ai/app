@@ -2802,6 +2802,12 @@ export class FixtureTransport implements Transport {
           this.#emit('improvements.updated', { botId: String(p['botId']) });
           return { kept };
         }
+        case 'improvements.test': {
+          const imp = fixtureImprovements.find((i) => i.id === p['id'])!;
+          imp.replay = { better: 2, of: 3, costUsd: 0.033, reportId: `rpl_fx_${imp.id}` };
+          this.#emit('improvements.updated', { botId: imp.botId });
+          return imp;
+        }
         case 'improvements.review':
           return { proposed: 0, skipped: 'Nothing new since it last looked back.' };
         case 'skill.versions': {
@@ -4459,6 +4465,13 @@ const fixtureImprovements: Improvement[] = [
     afterText: 'Acme wants invoices itemised by project.', rationale: 'You said so when you sent back the Acme invoice.',
     evidence: [{ type: 'feedback', id: 'fbk_demo_5' }],
     confidence: 0.6, source: 'review', status: 'proposed', createdAt: now - 5 * HOUR, decidedAt: null, decidedBy: null, appliedRef: null, replay: null,
+  },
+  {
+    id: 'imp_demo_skill', botId: 'bot_ledger', scope: 'bot', scopeId: 'bot_ledger', kind: 'skill_edit', targetId: 'skl_release_notes',
+    beforeText: null, afterText: 'Sign off with "Thanks, team"', rationale: 'You added the same sign-off to the release notes twice.',
+    evidence: [{ type: 'feedback', id: 'fbk_demo_4' }, { type: 'feedback', id: 'fbk_demo_5' }],
+    confidence: 0.75, source: 'review', status: 'proposed', createdAt: now - HOUR, decidedAt: null, decidedBy: null, appliedRef: null,
+    replay: { better: 2, of: 3, costUsd: 0.033, reportId: 'rpl_fx_demo' },
   },
   {
     id: 'imp_demo_kept', botId: 'bot_ledger', scope: 'bot', scopeId: 'bot_ledger', kind: 'lesson', targetId: null, beforeText: null,

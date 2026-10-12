@@ -53,6 +53,7 @@ import { Dispatcher } from '../dispatch.js';
 import { log } from '../logger.js';
 import { RepoManager } from '../git.js';
 import { Orchestrator } from '../orchestrator.js';
+import { replayServiceFor } from '../replay.js';
 import { Scheduler } from '../routines.js';
 import type { TriggerToolHost } from '../triggers/tools.js';
 import { seedIfEmpty } from '../seed.js';
@@ -512,7 +513,13 @@ export class WorkspaceManager {
     /* Step 2: a bot looks back after work and proposes; nothing is applied until a person keeps it. */
     const improvements = new ImprovementService(store, bus, { taste, userMemory: this.opts.userMemory ?? null });
     improvements.start();
-    const review = new ReviewService(store, bus, { runtime: this.opts.runtime, taste });
+    /* The join with step 3: a suggested skill edit is tested by replay as soon as it is stored. */
+    const runtime = this.opts.runtime;
+    const review = new ReviewService(store, bus, {
+      runtime,
+      taste,
+      replay: (input) => replayServiceFor({ store, orchestrator, runtime }).run(input),
+    });
     review.start();
     const desktop = new DesktopService(store, bus, {
       driver: this.opts.desktopDriver ?? null,

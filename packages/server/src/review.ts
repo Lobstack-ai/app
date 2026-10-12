@@ -33,7 +33,13 @@ import {
   localDay,
   parseReviewAnswer,
   validateProposals,
+  applySkillEdit,
+  LEARNING_SOURCES,
   type AgentRuntime,
+  type Improvement,
+  type ReplayChange,
+  type ReplayReport,
+  type ReviewSkill,
   type Bot,
   type EventName,
   type EventPayloads,
@@ -90,6 +96,12 @@ export class ReviewService {
       now?: () => number;
       /** Tests run the work after a run ends at once, not on the next tick. */
       sync?: boolean;
+      /**
+       * The replay test (replay.ts), for a suggested skill edit: run as soon as
+       * it is stored, inside the bot's daily learning budget, and its result
+       * put on the card. Absent: cards are tested only when a person asks.
+       */
+      replay?: (input: { botId: Id; change: ReplayChange }) => Promise<ReplayReport>;
     } = {},
   ) {}
 
@@ -172,9 +184,10 @@ export class ReviewService {
   /* Gates                                                             */
   /* ---------------------------------------------------------------- */
 
-  /** What a bot spent on learning today (reviews and episodes), in USD. */
+  /** What a bot spent on learning today (reviews, episodes and replays), in USD. */
   spentToday(botId: Id): number {
-    return this.store.usage.sideCostSince(botId, 'review', dayRange(localDay(new Date(this.now()))).from);
+    // Reviews, episodes and replays share one budget (bots that learn, the join).
+    return this.store.usage.sideCostSince(botId, LEARNING_SOURCES, dayRange(localDay(new Date(this.now()))).from);
   }
 
   /** Null when this bot may spend on learning now; else why not. */
@@ -248,12 +261,14 @@ export class ReviewService {
     const evidence = new Map<string, KnownEvidence>();
     const reviewRuns = runs.map((r) => this.reviewRun(r, evidence));
     const notes = this.notesFor(scopes);
+    const skills = this.editableSkills(bot, runs, reviewRuns);
     const input = buildReviewInput(reviewRuns, {
       botName: bot.name,
       clientTag,
       repo: repo ? { id: repo.id, name: repo.name } : null,
       memory: notes,
       hints: hygieneHints(notes, this.now()),
+      skills,
     }, { redact });
 
     const answer = await askLightModel(
@@ -283,12 +298,14 @@ export class ReviewService {
       existing: [...existing.values()],
       pending: pending.map((p) => ({ afterText: p.afterText, kind: p.kind })),
       scopes,
+      skillEditsSupported: true,
+      skills,
     });
     for (const d of result.dropped) {
       log().info('review', 'dropped a suggestion', { botId: bot.id, reason: d.reason, kind: d.proposal.kind, ...(d.detail ? { detail: d.detail } : {}) });
     }
     for (const p of result.kept) {
-      this.store.improvements.propose({
+      const stored = this.store.improvements.propose({
         botId: bot.id,
         scope: p.scope,
         scopeId: p.scopeId,
@@ -301,8 +318,45 @@ export class ReviewService {
         confidence: p.confidence,
         source: 'review',
       });
+      if (stored.kind === 'skill_edit') void this.testSkillEdit(bot, stored);
     }
     return result.kept.length;
+  }
+
+  /**
+   * The skills a review may suggest an edit to: the bot's own, when a run it
+   * is reviewing went wrong -- denied, finished with changes, or corrected.
+   * Every bound skill is in every run's prompt, so each was "used"; ones a run
+   * read with `read_skill` come first. At most three, to keep the input small.
+   */
+  private editableSkills(bot: Bot, runs: readonly Run[], reviewRuns: readonly ReviewRun[]): ReviewSkill[] {
+    const wrong = reviewRuns.some(
+      (r) => r.outcome === 'denied' || r.outcome === 'finished_with_changes' || r.feedback.some((f) => f.kind === 'correction'),
+    );
+    if (!wrong || runs.length === 0) return [];
+    const read = new Set(reviewRuns.flatMap((r) => r.skills));
+    return bot.skillIds
+      .map((id) => this.store.skills.get(id))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s))
+      .sort((a, b) => Number(read.has(b.slug) || read.has(b.title)) - Number(read.has(a.slug) || read.has(a.title)))
+      .slice(0, 3)
+      .map((s) => ({ id: s.id, slug: s.slug, body: s.body }));
+  }
+
+  /** Test a suggested skill edit with replay and put the result on its card. Never throws. */
+  private async testSkillEdit(bot: Bot, imp: Improvement): Promise<void> {
+    if (!this.opts.replay || !imp.targetId) return;
+    const skill = this.store.skills.get(imp.targetId);
+    const body = skill ? applySkillEdit(skill.body, imp.beforeText, imp.afterText) : null;
+    if (!body) return;
+    try {
+      const r = await this.opts.replay({ botId: bot.id, change: { kind: 'skill', skillId: imp.targetId, body } });
+      this.store.improvements.setReplay(imp.id, { better: r.better, of: r.cases.length, costUsd: r.costUsd, reportId: r.id });
+      this.bus.emit('improvements.updated', { botId: bot.id });
+    } catch (err) {
+      // Over budget, or a test already running for this bot: the card offers Test this change instead.
+      log().info('review', 'did not test a suggested skill edit', { botId: bot.id, err: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   /** The notes a review may change and must not repeat: lessons first, then the newest. */

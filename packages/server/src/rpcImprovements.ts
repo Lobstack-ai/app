@@ -5,8 +5,10 @@
  */
 
 import {
+  applySkillEdit,
   ErrorCodes,
   ProtocolError,
+  type ReplayChange,
   type EvidenceLink,
   type EvidenceRef,
   type FeedbackKind,
@@ -17,6 +19,7 @@ import {
 } from '@harness/core';
 import type { Store } from '@harness/store';
 import { ImprovementError, type ImprovementService } from './improvements.js';
+import { replayServiceFor } from './replay.js';
 import type { RpcDeps } from './rpc.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
@@ -28,7 +31,8 @@ type Methods =
   | 'improvements.reject'
   | 'improvements.keepAll'
   | 'improvements.undo'
-  | 'improvements.review';
+  | 'improvements.review'
+  | 'improvements.test';
 
 /** How many decided improvements History lists. */
 const HISTORY = 50;
@@ -141,6 +145,33 @@ export const improvementHandlers: { [M in Methods]: Handler<M> } = {
     return { kept: plain(() => service(deps).keepAll(p.botId)) };
   },
   'improvements.undo': (p, deps) => plain(() => service(deps).undo(p.id)),
+
+  /*
+   * The join with step 3: test a suggestion by replaying past jobs with it.
+   * A skill edit is tested on the skill as it would read; anything else as a
+   * line of memory. Inside the bot's daily learning budget, like the review.
+   */
+  'improvements.test': async (p, deps) => {
+    const i = deps.store.improvements.get(p.id);
+    if (!i || !i.botId) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That suggestion is not here.');
+    let change: ReplayChange;
+    if (i.kind === 'skill_edit') {
+      const skill = i.targetId ? deps.store.skills.get(i.targetId) : undefined;
+      const body = skill ? applySkillEdit(skill.body, i.beforeText, i.afterText) : null;
+      if (!skill || body === null) {
+        throw new ProtocolError(ErrorCodes.CONFLICT, 'The skill changed since this was suggested, so there is nothing to test.');
+      }
+      change = { kind: 'skill', skillId: skill.id, body };
+    } else if (i.kind === 'memory_forget') {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Forgetting a note cannot be tested this way.');
+    } else {
+      change = { kind: 'memory', scope: i.scope, scopeId: i.scopeId, text: i.afterText };
+    }
+    const r = await replayServiceFor({ store: deps.store, orchestrator: deps.orchestrator, runtime: deps.runtime }).run({ botId: i.botId, change });
+    const updated = deps.store.improvements.setReplay(i.id, { better: r.better, of: r.cases.length, costUsd: r.costUsd, reportId: r.id });
+    deps.bus.emit('improvements.updated', { botId: i.botId });
+    return updated ?? i;
+  },
 
   'improvements.review': async (p, deps) => {
     requireBot(deps, p.botId);

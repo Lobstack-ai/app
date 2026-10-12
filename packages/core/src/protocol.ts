@@ -54,7 +54,7 @@ import type {
 import type { AuthStatus, ModelDescriptor } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
 import type { EvidenceLink, Improvement } from './improvements.js';
-import type { ReplayChange, ReplayReport } from './replay.js';
+import type { ReplayChange, ReplayReport, ScoreMark } from './replay.js';
 import type { LedgerFilter, LedgerSummary } from './ledger.js';
 import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } from './tables.js';
 import type { ArtifactDetail, HomeOverview, LibraryEntry } from './library.js';
@@ -665,6 +665,8 @@ export interface MethodParams {
   'improvements.undo': { id: Id };
   /** Look back at recent work now, rather than after the next quiet half hour. */
   'improvements.review': { botId: Id };
+  /** "Test this change": replay the suggestion against past jobs and put the result on its card (the join). */
+  'improvements.test': { id: Id };
   /* Bots that learn, step 3 (#90): skill history and the replay test (server/src/rpcReplay.ts). */
   'skill.versions': { skillId: Id };
   /** A line diff of SKILL.md from version `a` to version `b`. */
@@ -1287,7 +1289,8 @@ export interface MethodResults {
   'taste.dismiss': TasteProposal;
   'taste.learn': TasteProposal[];
   'artifact.taste': MemoryItem[];
-  'bot.scorecard': { scorecard: Scorecard; runs: ScoredRun[] };
+  /** `marks`: kept improvements and new skill versions in the window, for the trend lines (the join). */
+  'bot.scorecard': { scorecard: Scorecard; runs: ScoredRun[]; marks?: ScoreMark[] };
   'improvements.list': {
     proposed: Improvement[];
     /** Kept, edited, rejected, expired and undone, newest decision first. */
@@ -1303,6 +1306,7 @@ export interface MethodResults {
   'improvements.keepAll': { kept: Improvement[] };
   'improvements.undo': Improvement;
   'improvements.review': { proposed: number; skipped: string | null };
+  'improvements.test': Improvement;
   'skill.versions': { versions: SkillVersion[] };
   'skill.diff': { diff: string };
   'skill.restore': { skill: Skill; version: SkillVersion };
