@@ -43,6 +43,7 @@ import {
   formatReplayUsd,
   judgePrompt,
   localDay,
+  looksLikeCorrection,
   newId,
   parseJudge,
   pickMemoryCases,
@@ -199,7 +200,9 @@ export class ReplayService {
     let note: string | null = null;
     for (const p of prepared) {
       const left = this.budget(bot).leftUsd;
-      if (p.estimateUsd > left) {
+      // Once a case has run, what it really cost is the better guess.
+      const expect = Math.max(p.estimateUsd, cases.at(-1)?.costUsd ?? 0);
+      if (expect > left) {
         note = `Tested ${cases.length} of ${prepared.length} past runs: today's learning budget covers no more.`;
         break;
       }
@@ -212,7 +215,9 @@ export class ReplayService {
 
   private pickCases(bot: Bot, change: ReplayChange, max: number): PreparedCase[] {
     const { store } = this.deps;
-    const runs = store.runs.endedByBot(bot.id, 200).filter((r) => r.prompt.trim());
+    // A correction starts a run of its own ("No, sign off with…"). It is
+    // evidence about the run before it, not a job to repeat.
+    const runs = store.runs.endedByBot(bot.id, 200).filter((r) => r.prompt.trim() && !looksLikeCorrection(r.prompt));
     if (runs.length === 0) return [];
 
     const feedback = store.feedback.list({ botId: bot.id, kinds: CORRECTION_KINDS, limit: 1000 });

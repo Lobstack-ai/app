@@ -172,6 +172,8 @@ describe('replay: picking and budget', () => {
     const skillId = boundSkill(w, 'weekly-update', SKILL_V1);
     const plain = [1, 2, 3].map((i) => pastRun(w!, { prompt: `Plain job ${i}`, reply: 'x' }));
     const fixed = pastRun(w, { prompt: 'The corrected one', reply: 'x', correction: CORRECTION });
+    // The run the correction itself started is evidence, not a job to repeat.
+    pastRun(w, { prompt: CORRECTION, reply: 'Sorry, fixed.' });
     const report = await service(w).run({ botId: w.botId, change: { kind: 'skill', skillId, body: SKILL_FIXED } });
     expect(report.cases.map((c) => c.runId)).toEqual([fixed, plain[2], plain[1]]);
   });

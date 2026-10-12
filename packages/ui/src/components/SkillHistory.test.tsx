@@ -25,6 +25,7 @@ describe('a skill\'s history', () => {
     const bots = [{ id: 'bot_ops', name: 'Ops' }];
     expect(versionWho(v(1, ''), bots)).toBe('You');
     expect(versionWho(v(1, '', { createdBy: 'Sam' }), bots)).toBe('Sam');
+    expect(versionWho(v(1, '', { createdBy: 'Owner' }), bots, 'Owner')).toBe('You');
     expect(versionWho(v(1, '', { source: 'distill', createdBy: 'bot_ops' }), bots)).toBe('Distilled by Ops');
     expect(versionWho(v(1, '', { source: 'restore' }), bots)).toBe('Restored');
     expect(versionWho(v(1, '', { source: 'improvement' }), bots)).toBe('Improvement');

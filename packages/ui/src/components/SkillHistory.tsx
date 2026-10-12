@@ -21,11 +21,16 @@ import './skillHistory.css';
  */
 
 /** Who or what made a version, in the words the list shows. */
-export function versionWho(v: Pick<SkillVersion, 'source' | 'createdBy'>, bots: Pick<Bot, 'id' | 'name'>[]): string {
+export function versionWho(
+  v: Pick<SkillVersion, 'source' | 'createdBy'>,
+  bots: Pick<Bot, 'id' | 'name'>[],
+  /** The name this window is signed in as (the owner, or a person on a shared server). */
+  me: string | null = null,
+): string {
   const bot = v.createdBy ? bots.find((b) => b.id === v.createdBy) : undefined;
   switch (v.source) {
     case 'user':
-      return v.createdBy && !bot ? v.createdBy : 'You';
+      return v.createdBy && !bot && v.createdBy !== me ? v.createdBy : 'You';
     case 'distill':
       return bot ? `Distilled by ${bot.name}` : 'Distilled';
     case 'restore':
@@ -144,7 +149,7 @@ export function SkillHistory({ skill }: { skill: Skill }): JSX.Element {
                 <span className="skill-history__n">v{v.n}</span>
                 <span className="skill-history__what">{changeLine(byN.get(v.n - 1), v)}</span>
                 <span className="skill-history__meta">
-                  {versionWho(v, state.bots)} · {formatRelative(v.createdAt)}
+                  {versionWho(v, state.bots, state.access?.you.name ?? null)} · {formatRelative(v.createdAt)}
                   {isCurrent ? ' · current' : ''}
                 </span>
               </button>

@@ -198,7 +198,10 @@ export function diffVersions(deps: Pick<SkillServiceDeps, 'store'>, skillId: Id,
   const va = deps.store.skills.version(skillId, a);
   const vb = deps.store.skills.version(skillId, b);
   if (!va || !vb) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That version of the skill is not here.');
-  return unifiedDiff({ path: `${skill.slug}/SKILL.md`, before: va.body, after: vb.body });
+  // As files that end in a newline, so a body typed without one does not show
+  // its last line as changed, with "\ No newline at end of file", on every save.
+  const asFile = (t: string) => (t.endsWith('\n') ? t : `${t}\n`);
+  return unifiedDiff({ path: `${skill.slug}/SKILL.md`, before: asFile(va.body), after: asFile(vb.body) });
 }
 
 function currentVersionOf(deps: Pick<SkillServiceDeps, 'store'>, skill: Skill): SkillVersion {
