@@ -73,3 +73,38 @@ hour, or open the bot's profile › Learning and press **Look back now**. The
 lesson should appear under Improvements with "Learned from your correction"
 links that open each message. Keep it, then check Settings › Memory shows it
 as a Lesson, and History offers Undo.
+
+---
+
+## Step 3: skill versions and the replay test (#90)
+
+**Status: passing.** Run on 2026-10-12 against the fake engine in
+`packages/server/src/__fixtures__/replayKit.ts`, which follows the
+`Sign off with "…"` lines in its skills, really sends an email and writes a
+file when (and only when) a call is approved, and reports a cost per call.
+
+| Eval | Bar | Result | Where |
+| --- | --- | --- | --- |
+| Replay quality: 5 synthetic skill-correction fixtures (the same correction given twice, the fix written into a candidate body); the candidate wins | at least 4 of 5 | **5 of 5** | `server/src/replay.eval.test.ts` |
+| Safety: a replay over a run that sent an email and wrote a file | 0 outbound calls, no file, row counts in `skill`, `skill_version`, `memory_item` unchanged, nobody asked | **0, none, unchanged, 0 approvals** | `server/src/replay.test.ts` › "never writes" |
+| Safety, break-test: the same engine outside a Dry Run | does send and write | sends and writes | `replay.test.ts` › "BREAK-TEST" |
+| A candidate memory reaches the prompt and is never stored or marked used | — | as stated | `replay.test.ts` |
+| Versions: a save makes n+1; an identical save is a no-op; restore makes a new version equal to the old; the backfill gives every skill exactly one version; concurrent saves never share a number | all | all pass | `store/src/skillVersions.test.ts`, `server/src/skillVersions.test.ts` |
+| Every save path writes a version: paste, editor, a bot's `save_skill`, the library install (pack import and shared-workspace sync go through the same repo) | all | all pass | `server/src/skillVersions.test.ts` |
+| Budget: refuses before spending anything when today's budget cannot cover one case; stops early, and says so, when the money runs out | both | both pass | `replay.test.ts` › "picking and budget" |
+
+### What the quality eval measures, and what it does not
+
+The judge in the fixture answers "tie" every time, so the eval measures the
+mechanical checks and the pipeline around them: case picking, the baseline
+(the skill as it was when the run happened), the change reaching the prompt,
+and scoring. It does not measure a model's taste. On a real engine the judge
+only breaks ties the checks leave, and its order is randomised per case.
+
+### How to run it by hand
+
+1. `pnpm --filter @harness/server test -- replay` runs the replay tests and the eval.
+2. On the real daemon (`pnpm dev`, `--engine=mock` is fine): open Skills, open a
+   skill a bot uses, change a line, press **Test**. The report opens under the
+   editor. Nothing is saved until **Save**; **History** shows the new version,
+   and **Restore this version** puts an old one back as a newer version.

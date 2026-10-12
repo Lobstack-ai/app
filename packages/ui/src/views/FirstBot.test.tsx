@@ -178,6 +178,7 @@ describe('the form that actually makes the bot', () => {
       source: 'paste',
       sourcePath: null,
       sourceThreadId: null,
+      currentVersion: 1,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };

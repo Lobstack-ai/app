@@ -241,6 +241,11 @@ async function phase2() {
   record('a routine never inherits a refused tool', has(/refused tool/i));
   record('an unattended run refuses rather than guesses', has(/unattended|nobody is watching/i));
   record('a hosted connector signs in with standard MCP sign-in and renews itself', has(/mcpAuth\.test/));
+  // Bots that learn, step 3 (docs/evals/learning.md).
+  record('skills keep their history: every save path, restore, backfill', has(/every save path writes a version/) && has(/saves at the same moment do not share a number/));
+  record('replay never writes: no email, no file, no skill, version or memory row', has(/never writes: no email, no file/));
+  record('replay keeps to the learning budget: refuses, stops early', has(/refuses before spending anything/) && has(/stops early when the money runs out/));
+  record('eval: replay calls the fixed skill better in at least 4 of 5', has(/eval: replay quality/));
 }
 
 /**

@@ -155,6 +155,10 @@
   color: var(--text);
 }
 
+.confirm--plain {
+  background: var(--surface-raised);
+}
+
 .confirm--floating {
   position: fixed;
   z-index: 50;

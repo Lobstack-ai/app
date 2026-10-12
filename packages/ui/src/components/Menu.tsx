@@ -273,12 +273,18 @@ export function Confirm({
   onCancel,
   working = false,
   place,
+  tone = 'danger',
 }: {
   text: ReactNode;
   confirmLabel: string;
   onConfirm: () => void;
   onCancel: () => void;
   working?: boolean;
+  /**
+   * `plain` for a confirmation that loses nothing -- putting an old version of
+   * a skill back is itself undoable -- so it is not drawn as a warning.
+   */
+  tone?: 'danger' | 'plain';
   /** Pin the strip at a point instead of letting it flow in the layout — for
       a delete confirmed from a right-click menu, where there is no row left
       wide enough to hold it in place. */
@@ -296,7 +302,7 @@ export function Confirm({
 
   return (
     <div
-      className={`confirm${place ? ' confirm--floating' : ''}`}
+      className={`confirm${place ? ' confirm--floating' : ''}${tone === 'plain' ? ' confirm--plain' : ''}`}
       style={style}
       role="alertdialog"
       aria-label={confirmLabel}
@@ -320,7 +326,7 @@ export function Confirm({
         </button>
         <button
           type="button"
-          className="btn btn--danger-solid"
+          className={tone === 'plain' ? 'btn btn--primary' : 'btn btn--danger-solid'}
           onClick={onConfirm}
           disabled={working}
         >

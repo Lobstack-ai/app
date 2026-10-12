@@ -48,6 +48,16 @@
   color: var(--diff-del-ink);
 }
 
+.diff--quiet .diff__del {
+  background: var(--surface-sunken);
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+
+.diff--quiet .diff__del .diff__gutter {
+  color: var(--text-faint);
+}
+
 .diff__file,
 .diff__hunk {
   color: var(--text-faint);
