@@ -12,6 +12,7 @@
  */
 
 import {
+  DEFAULT_LEARNING_BUDGET_USD,
   DEFAULT_MEMORY_BUDGET_CHARS,
   DEFAULT_MODEL_POLICY,
   DISPATCH_REFUSALS,
@@ -226,6 +227,8 @@ export interface WorkspaceRow {
   labs_payments?: number | null;
   /** Migration 42. Absent (before it) reads as on, its default. */
   labs_learning?: number | null;
+  /** Migration 43. Absent reads as on, its default. */
+  labs_learning_improvements?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -248,6 +251,9 @@ export interface BotRow {
   archived: number;
   /** Migration 31. */
   thinking_default?: string | null;
+  /** Migration 43. */
+  learning_enabled?: number | null;
+  learning_budget_usd?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -378,6 +384,8 @@ export interface ToolCallRow {
   created_at: string;
   /** Migration 39. */
   simulated?: number;
+  /** Migration 43. */
+  trust?: string | null;
 }
 
 export interface ApprovalRow {
@@ -511,6 +519,7 @@ export function toWorkspace(r: WorkspaceRow): Workspace {
     desktopApps: readApps(r.desktop_apps_json ?? null),
     labsPayments: r.labs_payments === 1,
     labsLearning: r.labs_learning !== 0,
+    labsLearningImprovements: r.labs_learning_improvements !== 0,
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
   };
@@ -550,6 +559,8 @@ export function toBot(r: BotRow): Bot {
     avatar: r.avatar ? str(r.avatar) : null,
     billTo: r.bill_to ? str(r.bill_to) : null,
     thinkingDefault: isEffort(r.thinking_default) ? r.thinking_default : null,
+    learningEnabled: r.learning_enabled !== 0,
+    learningBudgetUsd: typeof r.learning_budget_usd === 'number' && r.learning_budget_usd >= 0 ? r.learning_budget_usd : DEFAULT_LEARNING_BUDGET_USD,
     archived: intToBool(r.archived),
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
@@ -573,6 +584,8 @@ export function fromBot(b: Bot): BotRow {
     avatar: b.avatar,
     bill_to: b.billTo,
     thinking_default: b.thinkingDefault ?? null,
+    learning_enabled: b.learningEnabled === false ? 0 : 1,
+    learning_budget_usd: typeof b.learningBudgetUsd === 'number' && b.learningBudgetUsd >= 0 ? b.learningBudgetUsd : DEFAULT_LEARNING_BUDGET_USD,
     archived: boolToInt(b.archived),
     created_at: b.createdAt,
     updated_at: b.updatedAt,
@@ -881,6 +894,7 @@ export function toToolCall(r: ToolCallRow): ToolCall {
     injection: parseInjection(r.injection_json),
     createdAt: str(r.created_at),
     simulated: intToBool(r.simulated ?? 0),
+    trust: r.trust === 'external' ? 'external' : 'internal',
   };
 }
 
@@ -898,6 +912,7 @@ export function fromToolCall(t: ToolCall): ToolCallRow {
     injection_json: t.injection ? JSON.stringify(t.injection) : null,
     created_at: t.createdAt,
     simulated: boolToInt(t.simulated ?? false),
+    trust: t.trust ?? 'internal',
   };
 }
 

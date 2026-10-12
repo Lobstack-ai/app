@@ -23,7 +23,7 @@ interface Row {
   incomplete: number;
 }
 
-const SOURCES: ModelCallSource[] = ['turn', 'router', 'taste'];
+const SOURCES: ModelCallSource[] = ['turn', 'router', 'taste', 'review'];
 const basisOf = (v: string): CostBasis => (v === 'metered' || v === 'unpriced' ? v : 'estimated');
 
 export function makeUsageRepo(db: Database): UsageRepo {
@@ -39,7 +39,14 @@ export function makeUsageRepo(db: Database): UsageRepo {
        FROM model_call WHERE created_at >= ?`,
   );
 
+  const sideCostStmt = db.prepare(
+    'SELECT COALESCE(SUM(cost_usd), 0) AS usd FROM model_call WHERE bot_id = ? AND source = ? AND created_at >= ?',
+  );
+
   return {
+    sideCostSince(botId, source, sinceIso) {
+      return (sideCostStmt.get(botId, source, sinceIso) as { usd: number }).usd;
+    },
     record(u) {
       insert.run({
         id: newId('mc'),

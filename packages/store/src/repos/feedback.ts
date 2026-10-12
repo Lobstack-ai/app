@@ -8,10 +8,12 @@ import {
   type FeedbackKind,
   type Id,
   type ProposedTaste,
+  type Improvement,
+  type ImprovementStatus,
   type TasteProposal,
-  type TasteStatus,
 } from '@harness/core';
-import type { FeedbackRepo } from '../types.js';
+import type { FeedbackRepo, ImprovementRepo } from '../types.js';
+import { detectorConfidence, makeImprovementRepo } from './improvements.js';
 
 /*
  * Feedback events and the taste proposed from them (E7, migration 35).
@@ -35,18 +37,23 @@ interface EventRow {
   read_at: string | null;
 }
 
-interface ProposalRow {
-  id: string;
-  scope: string;
-  bot_id: string | null;
-  text: string;
-  evidence_json: string;
-  source: string;
-  status: string;
-  memory_id: string | null;
-  created_at: string;
-  decided_at: string | null;
-}
+/*
+ * Taste's proposals live in `improvement` since migration 43 (kind 'taste'),
+ * read and written here in taste's own shape so the Taste panel and its
+ * detectors are unchanged. The detector that found one is its rationale.
+ */
+const fromImprovement = (i: Improvement): TasteProposal => ({
+  id: i.id,
+  scope: i.scope === 'user' ? 'user' : 'bot',
+  botId: i.botId || null,
+  text: i.afterText,
+  evidence: i.evidence.filter((e) => e.type === 'feedback').map((e) => e.id),
+  source: i.rationale || 'detector',
+  status: i.status === 'kept' || i.status === 'edited' ? 'kept' : i.status === 'proposed' ? 'proposed' : 'dismissed',
+  memoryId: i.appliedRef,
+  createdAt: new Date(i.createdAt).toISOString(),
+  decidedAt: i.decidedAt !== null ? new Date(i.decidedAt).toISOString() : null,
+});
 
 const toEvent = (r: EventRow): FeedbackEvent => ({
   id: r.id,
@@ -62,28 +69,6 @@ const toEvent = (r: EventRow): FeedbackEvent => ({
   createdAt: r.created_at,
   readAt: r.read_at,
 });
-
-const toProposal = (r: ProposalRow): TasteProposal => {
-  let evidence: string[] = [];
-  try {
-    const v = JSON.parse(r.evidence_json) as unknown;
-    if (Array.isArray(v)) evidence = v.map(String);
-  } catch {
-    evidence = [];
-  }
-  return {
-    id: r.id,
-    scope: r.scope === 'user' ? 'user' : 'bot',
-    botId: r.bot_id,
-    text: r.text,
-    evidence,
-    source: r.source,
-    status: (['proposed', 'kept', 'dismissed'].includes(r.status) ? r.status : 'proposed') as TasteStatus,
-    memoryId: r.memory_id,
-    createdAt: r.created_at,
-    decidedAt: r.decided_at,
-  };
-};
 
 /**
  * The run a piece of feedback is about (migration 42), from what it points at:
@@ -131,20 +116,16 @@ export function resolveFeedbackRun(
   return null;
 }
 
-export function makeFeedbackRepo(db: Database): FeedbackRepo {
+export function makeFeedbackRepo(db: Database, improvements: ImprovementRepo = makeImprovementRepo(db)): FeedbackRepo {
   const insertEvent = db.prepare(
     `INSERT INTO feedback_event (id, kind, bot_id, message_id, artifact_id, job_id, run_id, text, before_text, after_text, created_at)
      VALUES (@id, @kind, @bot_id, @message_id, @artifact_id, @job_id, @run_id, @text, @before_text, @after_text, @created_at)`,
   );
   const selectEvent = db.prepare('SELECT * FROM feedback_event WHERE id = ?');
-  const insertProposal = db.prepare(
-    `INSERT INTO taste_proposal (id, scope, bot_id, text, evidence_json, source, status, created_at)
-     VALUES (@id, @scope, @bot_id, @text, @evidence_json, @source, 'proposed', @created_at)`,
-  );
-  const selectProposal = db.prepare('SELECT * FROM taste_proposal WHERE id = ?');
-  const decideStmt = db.prepare(
-    `UPDATE taste_proposal SET status = ?, text = ?, memory_id = ?, decided_at = ? WHERE id = ? AND status = 'proposed' RETURNING *`,
-  );
+  const tasteOf = (id: Id): Improvement | undefined => {
+    const i = improvements.get(id);
+    return i?.kind === 'taste' ? i : undefined;
+  };
   const cap = (s: string | undefined): string | null => (s === undefined ? null : s.slice(0, EDIT_TEXT_CAP));
 
   return {
@@ -199,48 +180,54 @@ export function makeFeedbackRepo(db: Database): FeedbackRepo {
       db.transaction(() => ids.forEach((id) => stmt.run(now, id)))();
     },
     propose(p: ProposedTaste) {
-      const row = {
-        id: newId('tst'),
+      const i = improvements.propose({
+        botId: p.botId,
         scope: p.scope,
-        bot_id: p.botId,
-        text: p.text,
-        evidence_json: JSON.stringify(p.evidence),
-        source: p.source,
-        created_at: nowIso(),
-      };
-      insertProposal.run(row);
-      return toProposal(selectProposal.get(row.id) as ProposalRow);
+        scopeId: p.scope === 'user' ? 'me' : p.botId,
+        kind: 'taste',
+        afterText: p.text,
+        rationale: p.source,
+        evidence: p.evidence.map((id) => ({ type: 'feedback' as const, id })),
+        confidence: detectorConfidence(p.evidence.length),
+        source: 'detector',
+      });
+      return fromImprovement(i);
     },
     proposal(id) {
-      const r = selectProposal.get(id) as ProposalRow | undefined;
-      return r ? toProposal(r) : undefined;
+      const i = tasteOf(id);
+      return i ? fromImprovement(i) : undefined;
     },
     proposals({ botId, scope, status } = {}) {
-      const where: string[] = [];
-      const params: unknown[] = [];
-      if (botId) {
-        where.push('bot_id = ?');
-        params.push(botId);
-      }
-      if (scope) {
-        where.push('scope = ?');
-        params.push(scope);
-      }
-      if (status) {
-        where.push('status = ?');
-        params.push(status);
-      }
-      const sql = `SELECT * FROM taste_proposal ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC, rowid DESC`;
-      return (db.prepare(sql).all(...params) as ProposalRow[]).map(toProposal);
+      const statuses: ImprovementStatus[] | undefined =
+        status === 'kept' ? ['kept', 'edited'] : status === 'dismissed' ? ['rejected', 'expired', 'undone'] : status ? ['proposed'] : undefined;
+      return improvements
+        .list({
+          kinds: ['taste'],
+          ...(botId ? { botId } : {}),
+          ...(scope ? { scope } : {}),
+          ...(statuses ? { statuses } : {}),
+          limit: 1000,
+        })
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map(fromImprovement);
     },
     decide(id, status, opts = {}) {
-      const current = selectProposal.get(id) as ProposalRow | undefined;
-      if (!current) return undefined;
-      const r = decideStmt.get(status, opts.text ?? current.text, opts.memoryId ?? null, nowIso(), id) as ProposalRow | undefined;
-      return r ? toProposal(r) : undefined;
+      const cur = tasteOf(id);
+      if (!cur) return undefined;
+      const reworded = opts.text !== undefined && opts.text.trim() !== cur.afterText.trim();
+      const i = improvements.decide(id, status === 'kept' ? (reworded ? 'edited' : 'kept') : 'rejected', {
+        ...(opts.text !== undefined ? { afterText: opts.text } : {}),
+        decidedBy: 'owner',
+        appliedRef: opts.memoryId ?? null,
+      });
+      return i ? fromImprovement(i) : undefined;
     },
     keys() {
-      return new Set((db.prepare('SELECT scope, bot_id, text FROM taste_proposal').all() as ProposalRow[]).map((r) => tasteKey(r.scope === 'user' ? 'user' : 'bot', r.bot_id, r.text)));
+      return new Set(
+        improvements
+          .list({ kinds: ['taste'], limit: 100_000 })
+          .map((i) => tasteKey(i.scope === 'user' ? 'user' : 'bot', i.botId || null, i.afterText)),
+      );
     },
   };
 }

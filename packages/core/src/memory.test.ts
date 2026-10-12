@@ -6,6 +6,7 @@ import {
   lineSimilarity,
   memoryLines,
   rankRecall,
+  recallScore,
   recallBlock,
   reconcileMemory,
   renderMemory,
@@ -96,14 +97,14 @@ describe('recall', () => {
     expect(ftsQuery('a an the ?')).toBeNull();
   });
 
-  it('ranks narrower scopes and pins higher at equal relevance, then fits a budget', () => {
+  it('puts pinned items first, ranks narrower scopes higher at equal relevance, then fits a budget', () => {
     const ranked = rankRecall([
       { item: item({ id: 'w', text: 'workspace note', scope: 'workspace' }), rank: -1 },
       { item: item({ id: 't', text: 'thread note', scope: 'thread' }), rank: -1 },
       { item: item({ id: 'p', text: 'pinned workspace', scope: 'workspace', pinned: true }), rank: -1 },
     ]);
-    expect(ranked.map((i) => i.id)).toEqual(['t', 'p', 'w']);
-    expect(fitRecall(ranked, 30).map((i) => i.id)).toEqual(['t', 'p']);
+    expect(ranked.map((i) => i.id)).toEqual(['p', 't', 'w']);
+    expect(fitRecall(ranked, 30).map((i) => i.id)).toEqual(['p', 't']);
   });
 
   it('labels recalled notes with where they came from and when', () => {
@@ -123,5 +124,64 @@ describe('recall', () => {
     expect(s.keptIds).toEqual(['2', '3']);
     expect(s.text).toContain('- [pin] pinned\n- new');
     expect(userMemorySection([]).text).toBe('');
+  });
+});
+
+describe('recall ranking (bots that learn, step 2)', () => {
+  const now = Date.parse('2026-10-12T00:00:00.000Z');
+  const recent = '2026-10-10T00:00:00.000Z';
+
+  it('orders scopes thread, client and repo, bot, workspace, person at equal relevance', () => {
+    const scopes = ['user', 'workspace', 'bot', 'repo', 'client', 'thread'] as const;
+    const ranked = rankRecall(
+      scopes.map((scope) => ({ item: item({ id: scope, text: scope, scope, updatedAt: recent }), rank: -2 })),
+      now,
+    );
+    expect(ranked.map((i) => i.id)).toEqual(['thread', 'client', 'repo', 'bot', 'workspace', 'user']);
+  });
+
+  it('lets relevance beat scope when the gap is large', () => {
+    const ranked = rankRecall(
+      [
+        { item: item({ id: 'thread', text: 'x', scope: 'thread', updatedAt: recent }), rank: -1 },
+        { item: item({ id: 'ws', text: 'y', scope: 'workspace', updatedAt: recent }), rank: -5 },
+      ],
+      now,
+    );
+    expect(ranked.map((i) => i.id)).toEqual(['ws', 'thread']);
+  });
+
+  it('prefers the recent, the used and the lessons, other things equal', () => {
+    const base = { scope: 'bot' as const, text: 'n' };
+    const pair = (a: Partial<MemoryItem>, b: Partial<MemoryItem>) =>
+      rankRecall(
+        [
+          { item: item({ id: 'a', updatedAt: recent, ...base, ...a }), rank: -2 },
+          { item: item({ id: 'b', updatedAt: recent, ...base, ...b }), rank: -2 },
+        ],
+        now,
+      ).map((i) => i.id);
+    expect(pair({ updatedAt: '2025-06-01T00:00:00.000Z' }, {})).toEqual(['b', 'a']);
+    expect(pair({}, { useCount: 4 })).toEqual(['b', 'a']);
+    expect(pair({}, { kind: 'lesson' })).toEqual(['b', 'a']);
+    // A note never used is not scored as nothing.
+    expect(recallScore({ item: item({ id: 'z', text: 'z', updatedAt: recent }), rank: -2 }, now)).toBeGreaterThan(0);
+  });
+
+  it('always includes pinned items and taste, and drops the lowest scores first when over budget', () => {
+    const ranked = rankRecall(
+      [
+        { item: item({ id: 'hi', text: 'x'.repeat(20), scope: 'thread', updatedAt: recent }), rank: -9 },
+        { item: item({ id: 'lo', text: 'y'.repeat(20), scope: 'workspace', updatedAt: recent }), rank: -1 },
+        { item: item({ id: 'pin', text: 'p'.repeat(40), pinned: true, updatedAt: recent }), rank: -0.1 },
+        { item: item({ id: 'taste', text: 't'.repeat(10), kind: 'taste', updatedAt: recent }), rank: -0.1 },
+      ],
+      now,
+    );
+    expect(ranked.slice(0, 2).map((i) => i.id).sort()).toEqual(['pin', 'taste']);
+    // 40 + 10 + 2 = 52 for the two always-included; 21 left of 73 fits one more: the higher score.
+    expect(fitRecall(ranked, 73).map((i) => i.id).sort()).toEqual(['hi', 'pin', 'taste']);
+    // Even a budget too small for the pinned item keeps it.
+    expect(fitRecall(ranked, 5).map((i) => i.id).sort()).toEqual(['pin', 'taste']);
   });
 });

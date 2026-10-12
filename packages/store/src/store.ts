@@ -16,7 +16,7 @@ import {
   type PresenceState,
   type SpendSummary,
 } from '@harness/core';
-import { applyPragmas, migrate, MEMORY_DDL } from './schema.js';
+import { applyPragmas, ensureMemoryColumns, migrate, MEMORY_DDL } from './schema.js';
 import { makeApprovalRepo } from './repos/approvals.js';
 import { makeArtifactRepo } from './repos/artifacts.js';
 import { makeTableRepo } from './repos/tables.js';
@@ -42,6 +42,7 @@ import { makeHistoryRepo } from './repos/history.js';
 import { makeJobRepo } from './repos/jobs.js';
 import { makePaymentRepo } from './repos/payments.js';
 import { makeFeedbackRepo } from './repos/feedback.js';
+import { makeImprovementRepo } from './repos/improvements.js';
 import { makeComputerActionRepo } from './repos/computer.js';
 import { makeUsageRepo } from './repos/usage.js';
 import { makeScoreRepo } from './repos/scores.js';
@@ -116,6 +117,7 @@ export function openUserMemory(file: string): MemoryRepo & { close(): void } {
   const db = new Database(file);
   applyPragmas(db);
   db.exec(MEMORY_DDL);
+  ensureMemoryColumns(db);
   const repo = makeMemoryRepo(db);
   return Object.assign(repo, { close: () => db.close() });
 }
@@ -151,7 +153,8 @@ export function openStore(opts: OpenStoreOptions): Store {
   const history = makeHistoryRepo(db);
   const jobs = makeJobRepo(db);
   const payments = makePaymentRepo(db);
-  const feedback = makeFeedbackRepo(db);
+  const improvements = makeImprovementRepo(db);
+  const feedback = makeFeedbackRepo(db, improvements);
   const computerActions = makeComputerActionRepo(db);
   const usage = makeUsageRepo(db);
   const scores = makeScoreRepo(db);
@@ -295,6 +298,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     computerActions,
     usage,
     scores,
+    improvements,
     presence,
     spendSummary,
     tx<T>(fn: () => T): T {

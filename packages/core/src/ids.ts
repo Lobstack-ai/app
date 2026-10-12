@@ -9,7 +9,7 @@ export type IdPrefix =
   | 'stp' | 'tc' | 'apr' | 'con' | 'rtn' | 'art' | 'skl' | 'att'
   | 'repo' | 'rms' | 'trg' | 'tev' | 'shr'
   | 'tbl' | 'col' | 'row'
-  | 'mem' | 'mev' | 'job' | 'fbk' | 'cxa' | 'arv' | 'tst' | 'mc' | 'wfr' | 'pay';
+  | 'mem' | 'mev' | 'job' | 'fbk' | 'cxa' | 'arv' | 'tst' | 'mc' | 'wfr' | 'pay' | 'imp';
 
 export function newId(prefix: IdPrefix): string {
   return `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 20)}`;

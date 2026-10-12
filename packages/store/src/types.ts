@@ -9,6 +9,11 @@
 
 import type {
   Effort,
+  EvidenceRef,
+  Improvement,
+  ImprovementKind,
+  ImprovementSource,
+  ImprovementStatus,
   Job,
   JobOrigin,
   JobPlan,
@@ -85,7 +90,7 @@ import type {
 export interface WorkspaceRepo {
   get(): Workspace;
   update(
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning'>>,
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning' | 'labsLearningImprovements'>>,
   ): Workspace;
 }
 
@@ -706,6 +711,45 @@ export interface UsageRepo {
     sideByBot: Map<Id, number>;
     bySource: SpendSummary['bySource'];
   };
+  /** What side calls of one kind cost for one bot since an instant, in USD. The daily learning budget. */
+  sideCostSince(botId: Id, source: Exclude<ModelCallSource, 'turn'>, sinceIso: string): number;
+}
+
+/** A proposal as it is stored (repos/improvements.ts). */
+export interface NewImprovement {
+  /** Null only for a taste for the person, across bots. */
+  botId: Id | null;
+  scope: MemoryScope;
+  scopeId: string | null;
+  kind: ImprovementKind;
+  targetId?: Id | null;
+  beforeText?: string | null;
+  afterText: string;
+  rationale?: string;
+  evidence: EvidenceRef[];
+  confidence: number;
+  source: ImprovementSource;
+  /** Only for the taste migration and tests. */
+  createdAt?: string;
+}
+
+/**
+ * Improvements (bots that learn, step 2; migration 43). See
+ * repos/improvements.ts and core/src/improvements.ts.
+ */
+export interface ImprovementRepo {
+  get(id: Id): Improvement | undefined;
+  propose(p: NewImprovement): Improvement;
+  /** Newest decision or proposal first. `botId: null` is the person's taste. */
+  list(filter?: { botId?: Id | null; statuses?: readonly ImprovementStatus[]; kinds?: readonly ImprovementKind[]; scope?: MemoryScope; limit?: number }): Improvement[];
+  /** Proposals waiting, by bot. */
+  countProposed(opts?: { excludeKinds?: readonly ImprovementKind[] }): Record<Id, number>;
+  /** Proposed → a decision, once. Undefined when it was already decided. */
+  decide(id: Id, status: 'kept' | 'edited' | 'rejected', opts: { afterText?: string; decidedBy: string; appliedRef?: string | null }): Improvement | undefined;
+  /** Kept or edited → undone. Undefined when it was not kept. */
+  markUndone(id: Id): Improvement | undefined;
+  /** Every proposal made before `beforeIso` and still waiting becomes expired. Returns them. */
+  expire(beforeIso: string): Improvement[];
 }
 
 export interface ComputerActionRepo {
@@ -859,6 +903,9 @@ export interface NewMemoryItem {
   sourceRef?: string | null;
   pinned?: boolean;
   expiresAt?: string | null;
+  /** From a kept improvement (migration 43): how sure it was, and what it was learned from. */
+  confidence?: number | null;
+  evidence?: EvidenceRef[] | null;
 }
 
 export interface MemoryRepo {
@@ -924,6 +971,8 @@ export interface Store {
   readonly usage: UsageRepo;
   /** Run outcomes and each bot's daily scorecard (migration 42). See repos/scores.ts. */
   readonly scores: ScoreRepo;
+  /** Proposals with evidence, and what became of each (migration 43). See repos/improvements.ts. */
+  readonly improvements: ImprovementRepo;
 
   /**
    * How many rows -- in EITHER table -- still point at this blob.

@@ -66,6 +66,12 @@ export interface Workspace {
    * measures (each bot's scorecard), on this computer. Migration 42.
    */
   labsLearning?: boolean;
+  /**
+   * Settings → Labs → "Bots that learn" → "Suggest improvements": after work,
+   * a bot looks back and proposes what it learned, for a person to keep or
+   * reject. On by default. Migration 43.
+   */
+  labsLearningImprovements?: boolean;
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }
@@ -166,6 +172,14 @@ export interface Bot {
    * the dial existed. A person can pick another for one message.
    */
   thinkingDefault?: Effort | null;
+  /**
+   * Whether this bot reviews its work and suggests improvements, and writes
+   * episodes (bots that learn, step 2). On by default. Migration 43; absent
+   * from older daemons, which reads as on.
+   */
+  learningEnabled?: boolean;
+  /** The most this bot may spend on learning a day, in USD. $0.05 by default. Migration 43. */
+  learningBudgetUsd?: number;
   archived: boolean;
   createdAt: IsoDate;
   updatedAt: IsoDate;
@@ -749,6 +763,13 @@ export interface ToolCall {
    * (server/src/dryRun.ts). Migration 39.
    */
   simulated?: boolean;
+  /**
+   * Whether the result came from outside this app (a web page, an email, a
+   * file, any connector): `external`. Set at capture by core/src/review.ts
+   * `toolTrust`. A review never learns from external content alone.
+   * Migration 43; absent from older daemons.
+   */
+  trust?: 'internal' | 'external';
 }
 
 /* ------------------------------------------------------------------ */
@@ -1472,7 +1493,8 @@ export interface BotPresence {
 }
 
 /** Why a model request was made. A turn is a bot working; the rest are the app's own side jobs. */
-export type ModelCallSource = 'turn' | 'router' | 'taste';
+/** `review`: a bot looking back at its work and writing episodes (bots that learn, step 2). */
+export type ModelCallSource = 'turn' | 'router' | 'taste' | 'review';
 
 export interface SpendSummary {
   workspaceId: Id;

@@ -11,7 +11,8 @@ export function makeWorkspaceRepo(db: Database, workspaceId: string): WorkspaceR
   const selectOne = db.prepare('SELECT * FROM workspace WHERE id = ?');
   const update = db.prepare(
     `UPDATE workspace SET name = ?, knowledge_md = ?, memory_budget_chars = ?, logo = ?, bill_to = ?,
-                          history_retention_days = ?, route_with_model = ?, labs_desktop = ?, desktop_apps_json = ?, labs_payments = ?, labs_learning = ?, updated_at = ?
+                          history_retention_days = ?, route_with_model = ?, labs_desktop = ?, desktop_apps_json = ?, labs_payments = ?, labs_learning = ?,
+                          labs_learning_improvements = ?, updated_at = ?
      WHERE id = ? RETURNING *`,
   );
 
@@ -40,6 +41,7 @@ export function makeWorkspaceRepo(db: Database, workspaceId: string): WorkspaceR
         JSON.stringify(patch.desktopApps ?? current.desktopApps ?? []),
         (patch.labsPayments ?? current.labsPayments) ? 1 : 0,
         (patch.labsLearning ?? current.labsLearning ?? true) ? 1 : 0,
+        (patch.labsLearningImprovements ?? current.labsLearningImprovements ?? true) ? 1 : 0,
         nowIso(),
         workspaceId,
       ) as WorkspaceRow | undefined;
