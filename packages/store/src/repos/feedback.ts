@@ -152,7 +152,7 @@ export function makeFeedbackRepo(db: Database, improvements: ImprovementRepo = m
       const r = selectEvent.get(id) as EventRow | undefined;
       return r ? toEvent(r) : undefined;
     },
-    list({ botId, unread, limit = 200, ids, kinds } = {}) {
+    list({ botId, unread, limit = 200, ids, kinds, runId } = {}) {
       const where: string[] = [];
       const params: unknown[] = [];
       if (kinds) {
@@ -165,6 +165,10 @@ export function makeFeedbackRepo(db: Database, improvements: ImprovementRepo = m
         if (botId !== null) params.push(botId);
       }
       if (unread) where.push('read_at IS NULL');
+      if (runId) {
+        where.push('run_id = ?');
+        params.push(runId);
+      }
       if (ids) {
         if (ids.length === 0) return [];
         where.push(`id IN (${ids.map(() => '?').join(',')})`);

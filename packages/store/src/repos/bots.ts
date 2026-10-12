@@ -118,6 +118,12 @@ export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
     archive(id) {
       archiveOne.run(nowIso(), id);
     },
+    lastReviewAt(id) {
+      return (db.prepare('SELECT last_review_at AS t FROM bot WHERE id = ?').get(id) as { t: string | null } | undefined)?.t ?? null;
+    },
+    markReviewed(id, at) {
+      db.prepare('UPDATE bot SET last_review_at = ? WHERE id = ?').run(at, id);
+    },
     appendProfile(id, line) {
       const row = appendProfileStmt.get({ id, line, updated_at: nowIso() }) as BotRow | undefined;
       if (!row) throw new Error(`bot not found: ${id}`);

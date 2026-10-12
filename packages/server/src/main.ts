@@ -579,6 +579,12 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     get taste() {
       return workspaces.active().taste;
     },
+    get improvements() {
+      return workspaces.active().improvements;
+    },
+    get review() {
+      return workspaces.active().review;
+    },
     liveBrowser,
     terminal,
     renderer,

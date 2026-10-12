@@ -42,6 +42,8 @@ import { openStore, type MemoryRepo, type Store } from '@harness/store';
 import { JobService } from '../jobs.js';
 import { LearningService } from '../learning.js';
 import { TasteService } from '../taste.js';
+import { ImprovementService } from '../improvements.js';
+import { ReviewService } from '../review.js';
 import { DesktopService } from '../desktop/service.js';
 import type { DesktopDriver } from '../desktop/driver.js';
 import { join } from 'node:path';
@@ -76,6 +78,10 @@ export interface WorkspaceHandle {
   readonly jobs: JobService;
   /** Feedback and taste (taste.ts). */
   readonly taste: TasteService;
+  /** Bots that learn, step 2: keeping and undoing improvements (improvements.ts). */
+  readonly improvements: ImprovementService;
+  /** Bots that learn, step 2: when bots look back, and episodes (review.ts). */
+  readonly review: ReviewService;
   /** Desktop control, Labs (desktop/service.ts). */
   readonly desktop: DesktopService;
 }
@@ -503,6 +509,11 @@ export class WorkspaceManager {
     /* Outcomes and scorecards (bots that learn): measured as things happen, on this computer. */
     const learning = new LearningService(store, bus);
     learning.start();
+    /* Step 2: a bot looks back after work and proposes; nothing is applied until a person keeps it. */
+    const improvements = new ImprovementService(store, bus, { taste, userMemory: this.opts.userMemory ?? null });
+    improvements.start();
+    const review = new ReviewService(store, bus, { runtime: this.opts.runtime, taste });
+    review.start();
     const desktop = new DesktopService(store, bus, {
       driver: this.opts.desktopDriver ?? null,
       attachmentDir: registry.dir(id),
@@ -538,13 +549,15 @@ export class WorkspaceManager {
       scheduler,
       jobs,
       taste,
+      improvements,
+      review,
       desktop,
     };
     this.handles.set(id, handle);
 
     if (this.schedulersRunning) scheduler.start();
 
-    const detachers: Array<() => void> = [() => learning.stop()];
+    const detachers: Array<() => void> = [() => learning.stop(), () => improvements.stop(), () => review.stop()];
     const fromHook = this.opts.onOpen?.(handle);
     if (fromHook) detachers.push(fromHook);
     detachers.push(bus.onAny((event) => this.noticeBackgroundWork(id, event)));

@@ -12,6 +12,7 @@
  */
 
 import {
+  clientTagFor,
   ErrorCodes,
   MEMORY_KINDS,
   MEMORY_SCOPES,
@@ -80,9 +81,22 @@ function find(deps: RpcDeps, id: string): { repo: MemoryRepo; item: MemoryItem }
 function scopeIdFor(deps: RpcDeps, scope: MemoryScope, given: string | undefined): string {
   if (scope === 'user') return USER_SCOPE_ID;
   if (scope === 'workspace') return deps.store.workspace.get().id;
-  if (!given) throw new ProtocolError(ErrorCodes.BAD_REQUEST, scope === 'bot' ? 'Say which bot this memory is for.' : 'Say which conversation this memory is for.');
+  const ask: Record<string, string> = {
+    bot: 'Say which bot this memory is for.',
+    thread: 'Say which conversation this memory is for.',
+    client: 'Say which client this memory is for.',
+    repo: 'Say which repository this memory is for.',
+  };
+  if (!given) throw new ProtocolError(ErrorCodes.BAD_REQUEST, ask[scope] ?? 'Say where this memory is for.');
   if (scope === 'bot' && !deps.store.bots.get(given)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot no longer exists.');
   if (scope === 'thread' && !deps.store.threads.get(given)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That conversation no longer exists.');
+  if (scope === 'repo' && !deps.store.repos.get(given)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That repository has been removed.');
+  // A client item's id is the client's tag, so a name typed here becomes the tag the Gateway uses.
+  if (scope === 'client') {
+    const tag = clientTagFor(given);
+    if (!tag) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That client name has no letters or digits to tag it with.');
+    return tag;
+  }
   return given;
 }
 
@@ -210,6 +224,8 @@ export const memoryHandlers: { [M in Methods]: Handler<M> } = {
       section(`${ws.name} knowledge`, items.filter((i) => i.scope === 'workspace')),
       ...[...byBot].map(([id, list]) => section(`${botName(id) ?? 'A removed bot'}’s notes`, list)),
       section('Notes for single conversations', items.filter((i) => i.scope === 'thread')),
+      section('Notes for clients', items.filter((i) => i.scope === 'client')),
+      section('Notes for repositories', items.filter((i) => i.scope === 'repo')),
     ]
       .filter(Boolean)
       .join('\n');
@@ -236,7 +252,8 @@ export const memoryHandlers: { [M in Methods]: Handler<M> } = {
     for (const raw of file.items) {
       try {
         const scope = raw.scope;
-        if (!MEMORY_SCOPES.includes(scope) || scope === 'thread') { skipped += 1; continue; }
+        // Conversations, clients and repositories are this workspace's own ids: an export cannot name them elsewhere.
+        if (!MEMORY_SCOPES.includes(scope) || scope === 'thread' || scope === 'client' || scope === 'repo') { skipped += 1; continue; }
         let scopeId: string;
         if (scope === 'bot') {
           const bot = raw.bot ? deps.store.bots.findByName(raw.bot) : undefined;

@@ -33,6 +33,20 @@ export interface Improvement {
 export type EvidenceRef = { type: 'message' | 'run' | 'feedback' | 'approval'; id: string };
 export interface ReplaySummary { better: number; of: number; costUsd: number; reportId: string }
 
+/**
+ * Where a piece of evidence leads in the window: the exact message, run or
+ * approval. Worked out by the daemon, which has the rows.
+ */
+export interface EvidenceLink {
+  type: EvidenceRef['type'];
+  id: string;
+  /** "Your correction", "Run on 10 Oct", ... */
+  label: string;
+  runId: string | null;
+  threadId: string | null;
+  messageId: string | null;
+}
+
 /* ------------------------------------------------------------------ */
 /* Rules around the contract                                           */
 /* ------------------------------------------------------------------ */

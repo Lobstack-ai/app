@@ -52,6 +52,7 @@ import type {
 } from './domain.js';
 import type { AuthStatus, ModelDescriptor } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
+import type { EvidenceLink, Improvement } from './improvements.js';
 import type { LedgerFilter, LedgerSummary } from './ledger.js';
 import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } from './tables.js';
 import type { ArtifactDetail, HomeOverview, LibraryEntry } from './library.js';
@@ -646,6 +647,22 @@ export interface MethodParams {
   'artifact.taste': { artifactId: Id };
   /** How a bot is doing (bots that learn, phase 1): the last 30 days and its last runs. */
   'bot.scorecard': { botId: Id };
+  /**
+   * Bots that learn, step 2: a bot's improvements, waiting and decided, with
+   * where each piece of evidence leads. Nothing is applied until `keep`.
+   */
+  'improvements.list': { botId: Id };
+  /** How many are waiting, per bot, for Home › Needs you. */
+  'improvements.counts': Record<string, never>;
+  /** Keep a proposal, as it is or in the person's words ("Edit and keep"). */
+  'improvements.keep': { id: Id; text?: string };
+  'improvements.reject': { id: Id };
+  /** "Keep all from this bot": new notes and lessons only, never a skill edit. */
+  'improvements.keepAll': { botId: Id };
+  /** Within 7 days of a Keep: put memory back as it was. */
+  'improvements.undo': { id: Id };
+  /** Look back at recent work now, rather than after the next quiet half hour. */
+  'improvements.review': { botId: Id };
   /** Watch a bot's browser live (E8.1). `ok: false` when it has no browser running. */
   'browser.watch': { botId: Id };
   'browser.unwatch': { botId: Id };
@@ -913,7 +930,7 @@ export interface MethodParams {
    */
   'bot.memoryPreview': { botId: Id };
   'workspace.update': {
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning'>>;
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning' | 'labsLearningImprovements'>>;
   };
 
   /** Every workspace on this install, with what each one is waiting on. */
@@ -1257,6 +1274,21 @@ export interface MethodResults {
   'taste.learn': TasteProposal[];
   'artifact.taste': MemoryItem[];
   'bot.scorecard': { scorecard: Scorecard; runs: ScoredRun[] };
+  'improvements.list': {
+    proposed: Improvement[];
+    /** Kept, edited, rejected, expired and undone, newest decision first. */
+    history: Improvement[];
+    /** Where each cited id leads, by id. */
+    links: Record<string, EvidenceLink>;
+    /** What this bot has spent on learning today, against its budget. */
+    spentTodayUsd: number;
+  };
+  'improvements.counts': { byBot: Record<Id, number>; total: number };
+  'improvements.keep': Improvement;
+  'improvements.reject': Improvement;
+  'improvements.keepAll': { kept: Improvement[] };
+  'improvements.undo': Improvement;
+  'improvements.review': { proposed: number; skipped: string | null };
   'browser.watch': { ok: boolean };
   'browser.unwatch': { ok: true };
   'browser.control': { ok: boolean };
@@ -1789,6 +1821,8 @@ export interface EventPayloads {
   'taste.updated': { proposals: TasteProposal[] };
   /** A bot's scorecard changed: a run got its outcome, or feedback about one arrived. */
   'score.updated': { botId: Id };
+  /** Improvements were proposed, decided, undone or expired. `botId` null: the person's taste. */
+  'improvements.updated': { botId: Id | null };
   /** A frame of a bot's browser, while someone watches (E8.1). JPEG, base64. */
   /** A terminal's output, batched. */
   'terminal.data': { terminalId: string; data: string };

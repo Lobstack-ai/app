@@ -92,6 +92,10 @@ export interface MemoryEvent {
   before: string | null;
   after: string | null;
   at: string;
+  /** What made the change, when it was not a person's own edit: 'improvement' (migration 43). */
+  source?: string | null;
+  /** Its id: the improvement that was kept or undone. */
+  sourceRef?: string | null;
 }
 
 /** True for scopes whose items mirror a text a person edits. */

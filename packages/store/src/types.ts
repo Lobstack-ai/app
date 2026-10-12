@@ -117,6 +117,9 @@ export interface BotRepo {
   update(id: Id, patch: Partial<Omit<Bot, 'id' | 'workspaceId' | 'createdAt' | 'updatedAt'>>): Bot;
   archive(id: Id): void;
   /** Append a line to the bot's durable memory. Used by the `remember` tool. */
+  /** When this bot last looked back at its work (bots that learn, step 2). Null: never. */
+  lastReviewAt(id: Id): string | null;
+  markReviewed(id: Id, at: string): void;
   appendProfile(id: Id, line: string): Bot;
 }
 
@@ -784,7 +787,7 @@ export interface FeedbackRepo {
   }): FeedbackEvent;
   get(id: Id): FeedbackEvent | undefined;
   /** Oldest first, the newest `limit`. `botId: null` is events with no bot. */
-  list(filter?: { botId?: Id | null; unread?: boolean; limit?: number; ids?: Id[]; kinds?: readonly FeedbackKind[] }): FeedbackEvent[];
+  list(filter?: { botId?: Id | null; unread?: boolean; limit?: number; ids?: Id[]; kinds?: readonly FeedbackKind[]; runId?: Id }): FeedbackEvent[];
   markRead(ids: Id[]): void;
   propose(p: ProposedTaste): TasteProposal;
   proposal(id: Id): TasteProposal | undefined;
@@ -913,11 +916,14 @@ export interface MemoryRepo {
   list(filter?: { scope?: MemoryScope; scopeId?: string; kind?: MemoryKind; includeForgotten?: boolean }): MemoryItem[];
   /** For a text-backed scope the line is appended to its text too. */
   create(input: NewMemoryItem, actor: MemoryActor, runId?: string | null): MemoryItem;
-  edit(id: string, text: string, actor: MemoryActor, runId?: string | null): MemoryItem;
+  /** `from`: what made the change (a kept improvement), carried onto its event. */
+  edit(id: string, text: string, actor: MemoryActor, runId?: string | null, from?: { source?: string | null; sourceRef?: string | null }): MemoryItem;
   setPinned(id: string, pinned: boolean, actor: MemoryActor): MemoryItem;
   setKind(id: string, kind: MemoryKind, actor: MemoryActor): MemoryItem;
-  forget(id: string, actor: MemoryActor, runId?: string | null): MemoryItem;
-  restore(id: string, actor: MemoryActor): MemoryItem;
+  forget(id: string, actor: MemoryActor, runId?: string | null, from?: { source?: string | null; sourceRef?: string | null }): MemoryItem;
+  restore(id: string, actor: MemoryActor, from?: { source?: string | null; sourceRef?: string | null }): MemoryItem;
+  /** The items recalled for a run (their 'use' events). */
+  usedInRun(runId: string): MemoryItem[];
   /** Line the items of a text-backed scope up with its text as it is now. */
   reconcileText(scope: MemoryScope, scopeId: string, md: string, actor: MemoryActor, opts?: { source?: string; runId?: string | null }): void;
   /** Full-text search within the given scopes. */

@@ -976,7 +976,9 @@ CREATE TABLE IF NOT EXISTS memory_event (
   run_id      TEXT,
   before_text TEXT,
   after_text  TEXT,
-  at          TEXT NOT NULL
+  at          TEXT NOT NULL,
+  source      TEXT,
+  source_ref  TEXT
 );
 CREATE INDEX IF NOT EXISTS memory_event_item_idx ON memory_event(item_id, at);
 `;
@@ -1663,7 +1665,8 @@ export const MIGRATIONS: Migration[] = [
      *   (core/src/review.ts `toolTrust`), backfilled by tool name. A review never
      *   learns from external content alone.
      * - `memory_item.confidence` and `evidence_json`: what a kept improvement
-     *   was learned from. The `client` and `repo` scopes and the `episode` kind
+     *   was learned from; `memory_event.source` and `source_ref`: what made a
+     *   change ('improvement' and its id), which is how Undo finds it. The `client` and `repo` scopes and the `episode` kind
      *   need no change here: scope and kind are checked in TypeScript, not by
      *   CHECK constraints.
      * - Per bot: learning on or off, a daily learning budget ($0.05), and when
@@ -1733,6 +1736,10 @@ export function ensureMemoryColumns(db: Database): void {
   const have = new Set((db.prepare('PRAGMA table_info(memory_item)').all() as Array<{ name: string }>).map((c) => c.name));
   if (!have.has('confidence')) db.exec('ALTER TABLE memory_item ADD COLUMN confidence REAL');
   if (!have.has('evidence_json')) db.exec('ALTER TABLE memory_item ADD COLUMN evidence_json TEXT');
+  /* What made a change: 'improvement' and its id for a kept proposal, so Undo finds exactly it. */
+  const ev = new Set((db.prepare('PRAGMA table_info(memory_event)').all() as Array<{ name: string }>).map((c) => c.name));
+  if (!ev.has('source')) db.exec('ALTER TABLE memory_event ADD COLUMN source TEXT');
+  if (!ev.has('source_ref')) db.exec('ALTER TABLE memory_event ADD COLUMN source_ref TEXT');
 }
 
 /* ------------------------------------------------------------------ */
