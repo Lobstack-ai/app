@@ -16,8 +16,14 @@ export function DiffView({
   detail,
   full = false,
   label = 'Proposed change',
+  tone = 'default',
 }: {
   detail: string;
+  /**
+   * `quiet` draws a removed line struck through and faint instead of red: for
+   * a skill's history, where taking words out is as often the fix as adding them.
+   */
+  tone?: 'default' | 'quiet';
   /** Fill the space it is given instead of scrolling inside a 320px box. */
   full?: boolean;
   label?: string;
@@ -26,7 +32,7 @@ export function DiffView({
   // blank row of context tacked onto the end of the hunk.
   const lines = detail.replace(/\n+$/, '').split('\n');
   return (
-    <div className={`diff${full ? ' diff--full' : ''}`} role="group" aria-label={label}>
+    <div className={`diff${full ? ' diff--full' : ''}${tone === 'quiet' ? ' diff--quiet' : ''}`} role="group" aria-label={label}>
       {lines.map((line, i) => {
         /* Where one file ends and the next begins: drawn as the path, since
            "diff --git a/x b/x" says the same thing twice in git's words. */

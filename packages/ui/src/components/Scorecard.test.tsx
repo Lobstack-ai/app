@@ -29,6 +29,17 @@ describe('the scorecard in a bot profile', () => {
     expect(html).toContain('Nothing here is sent anywhere');
   });
 
+  it('marks the week a change took effect, named on hover (the join)', async () => {
+    const card = await new FixtureTransport().request('bot.scorecard', { botId: 'bot_repo' });
+    const metric = card.scorecard.metrics.find((m) => m.trend.filter((p) => p.value !== null).length >= 2)!;
+    const at = `${metric.trend.at(-1)!.from}T12:00:00.000Z`;
+    const html = renderToStaticMarkup(
+      <ScorecardView card={{ ...card, marks: [{ at, kind: 'skill', label: 'Release notes: version 3' }] }} who="Repo" onOpenRun={() => undefined} />,
+    );
+    expect(html).toContain('score__mark');
+    expect(html).toContain('<title>Release notes: version 3</title>');
+  });
+
   it('says plainly when there is nothing to count yet', () => {
     const html = renderToStaticMarkup(
       <ScorecardView

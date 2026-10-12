@@ -470,6 +470,9 @@ const ORDER: PackItemKind[] = ['connector', 'skill', 'bot', 'routine', 'trigger'
  * routine may use, raise a budget, switch a routine on or install a custom
  * connector unless its suggestion id is in `accept`.
  */
+/** A pack or a shared workspace wrote it: history says "imported" (skill versions are local). */
+const IMPORTED = { source: 'import' } as const;
+
 export function applyPack(deps: PackDeps, pack: Pack, opts: ApplyOptions = {}): PackImport {
   const { store } = deps;
   const accept = new Set(opts.accept ?? []);
@@ -694,11 +697,12 @@ export function applyPack(deps: PackDeps, pack: Pack, opts: ApplyOptions = {}): 
 
   /* ---------------- skills ---------------- */
 
+
   function writeSkill(id: Id, patch: Record<string, unknown>): Skill {
     const p = patch as Partial<PackItemOf<'skill'>['data']>;
     let skill = store.skills.require(id);
     if (p.slug && p.slug !== skill.slug && !store.skills.bySlug(p.slug)) {
-      skill = store.skills.rename(id, p.slug, p.title ?? skill.title);
+      skill = store.skills.rename(id, p.slug, p.title ?? skill.title, IMPORTED);
     }
     skill = store.skills.edit(id, {
       ...(p.title !== undefined ? { title: p.title } : {}),
@@ -709,7 +713,7 @@ export function applyPack(deps: PackDeps, pack: Pack, opts: ApplyOptions = {}): 
       ...(p.license !== undefined ? { license: p.license } : {}),
       ...(p.category !== undefined ? { category: p.category } : {}),
       ...(p.tags !== undefined ? { tags: p.tags } : {}),
-    });
+    }, IMPORTED);
     result.changed.skills.push(skill);
     return skill;
   }
@@ -764,6 +768,7 @@ export function applyPack(deps: PackDeps, pack: Pack, opts: ApplyOptions = {}): 
       tags: item.data.tags,
       source: 'paste',
       sourcePath: null,
+      versionMeta: IMPORTED,
     });
     result.changed.skills.push(skill);
     entry(item, 'add');

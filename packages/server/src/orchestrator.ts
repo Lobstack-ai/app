@@ -56,6 +56,8 @@ import {
   asksForScreen,
   type CapabilityState,
   type RepoCapability,
+  withReplayMemory,
+  type ReplayOverride,
 } from '@harness/core';
 import type { MemoryRepo, Store } from '@harness/store';
 import { recallForTurn, systemMemory } from './memory.js';
@@ -269,6 +271,8 @@ interface ActiveRun {
   client: string | null;
   /** Reads real, acting calls described instead of made. See dryRun.ts. */
   dryRun: boolean;
+  /** See `StartRunInput.replay`. Null for every run that is not part of a replay. */
+  replay: ReplayOverride | null;
   /**
    * The results this run's simulated calls were answered with, so the
    * `tool_end` that follows can be recognised as one when the engine could
@@ -369,6 +373,13 @@ export interface StartRunInput {
    * (`ToolCall.simulated`). Absent is a real run.
    */
   dryRun?: boolean;
+  /**
+   * Part of a replay test (server/src/replay.ts). Only with `dryRun`. The
+   * session sees the skill bodies and memory line it carries instead of what is
+   * stored, writes no memory use, and its model calls go on Spend as `replay`
+   * side calls rather than bot work. Nothing it carries is saved.
+   */
+  replay?: ReplayOverride;
 }
 
 /**
@@ -597,6 +608,12 @@ export class Orchestrator {
       throw new ProtocolError(ErrorCodes.CONFLICT, 'This thread is archived.');
     }
 
+    // A replay changes what the bot is told; outside a Dry Run that would be a
+    // real run on words nobody saved.
+    if (input.replay && !input.dryRun) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A replay only runs as a Dry Run.');
+    }
+
     // One run at a time per (thread, BOT). A bot is a colleague, not a thread
     // pool: two runs sharing one session interleave their output into each
     // other's messages and misattribute every token.
@@ -685,6 +702,7 @@ export class Orchestrator {
       cancelled: false,
       client,
       dryRun: input.dryRun ?? false,
+      replay: input.replay ?? null,
       simulatedResults: new Set(),
       media: captureMemory(),
       asked: new Set(),
@@ -1413,6 +1431,8 @@ export class Orchestrator {
       // Learned for the client this run is for, and about the repo this bot works in.
       clientTag: clientTagFor(this.store.runs.get(active.runId)?.client ?? null),
       repoId: bot.repoId,
+      // A replay reads memory as a real run would, and leaves no trace of it.
+      record: !active.replay,
     });
     return recalled.block ? `${prompt}\n\n${recalled.block}` : prompt;
   }
@@ -1747,7 +1767,13 @@ export class Orchestrator {
     /* Before any await: the key must describe the state the tools below are built from. */
     const openedWith = this.capabilityKey(bot, active);
 
-    const workspace = this.store.workspace.get();
+    // A replay's candidate memory line, in this session's prompt only.
+    const storedWorkspace = this.store.workspace.get();
+    const replayed = active.replay?.memory
+      ? withReplayMemory({ profileMd: bot.profileMd, knowledgeMd: storedWorkspace.knowledgeMd }, active.replay.memory)
+      : null;
+    const workspace = replayed ? { ...storedWorkspace, knowledgeMd: replayed.knowledgeMd } : storedWorkspace;
+    if (replayed) bot = { ...bot, profileMd: replayed.profileMd };
     const channel = this.store.channels.get(thread.channelId);
     const teammates = this.store.bots
       .list()
@@ -1759,10 +1785,12 @@ export class Orchestrator {
     // edited or removed in one place changes every bot that uses it on the next
     // run. An id that no longer resolves is dropped silently: a deleted skill
     // is not a reason to refuse to run, and `skill.remove` already unbinds it.
-    const skills = bot.skillIds
+    const overrides = active.replay?.skillBodies ?? {};
+    const skillIds = [...bot.skillIds, ...Object.keys(overrides).filter((id) => !bot.skillIds.includes(id))];
+    const skills = skillIds
       .map((id) => this.store.skills.get(id))
       .filter((s): s is NonNullable<typeof s> => Boolean(s))
-      .map((s) => ({ slug: s.slug, title: s.title, description: s.description, body: s.body }));
+      .map((s) => ({ slug: s.slug, title: s.title, description: s.description, body: overrides[s.id] ?? s.body }));
 
 
     // Trimmed memory is said in the prompt (see `memoryOmittedMarker`) and
@@ -2160,7 +2188,7 @@ export class Orchestrator {
      * session has -- a routine limited to three tools is not told about five
      * more.
      */
-    const sysMemory = systemMemory(this.store, this.opts.userMemory, bot, workspace);
+    const sysMemory = systemMemory(this.store, this.opts.userMemory, bot, workspace, { record: !active.replay });
     const capability = this.capabilityState(bot, active, allowed.map((t) => t.name), desktopOffered, worktree);
     const systemPrompt = composeSystemPrompt({
       bot,
@@ -2331,7 +2359,10 @@ export class Orchestrator {
       tokensCacheWrite: u.tokensCacheWrite ?? 0,
       costUsd: cost,
     });
-    this.store.usage.record({ source: 'turn', botId, runId, stepId: step.id, ...ledgerFields({ ...u, costUsd: cost }) });
+    // A replay's model calls are the app testing a change, not the bot working:
+    // a side call on Spend, and inside the bot's daily learning budget.
+    const source = this.runs.get(runId)?.replay ? 'replay' : 'turn';
+    this.store.usage.record({ source, botId, runId, stepId: step.id, ...ledgerFields({ ...u, costUsd: cost }) });
     this.bus.emit('step.updated', { step: completed, toolCall: null });
     this.bus.emit('run.updated', { run });
   }

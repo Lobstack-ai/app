@@ -72,6 +72,19 @@
   stroke: none;
 }
 
+.score__mark line {
+  stroke: var(--text-faint);
+  stroke-width: 1;
+}
+
+/* An invisible hit area, so the tick's name shows on hover. */
+.score__mark rect {
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
+  cursor: default;
+}
+
 .score__trend--none {
   display: inline-block;
   width: 72px;

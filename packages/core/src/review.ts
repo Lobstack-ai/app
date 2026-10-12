@@ -117,7 +117,22 @@ export interface ReviewContext {
   memory: ReadonlyArray<Pick<MemoryItem, 'id' | 'text' | 'kind' | 'scope'>>;
   /** Housekeeping the review may turn into proposals (`hygieneHints`). */
   hints: HygieneHint[];
+  /**
+   * Skills the review may suggest an edit to (`skill_edit`): the bot's skills
+   * that runs going wrong used. Absent or empty: no skill edits are offered.
+   */
+  skills?: ReadonlyArray<ReviewSkill>;
 }
+
+/** A skill as the review sees it: its id, its name and its lines. */
+export interface ReviewSkill {
+  id: string;
+  slug: string;
+  body: string;
+}
+
+/** The most of one skill's body the review reads. */
+export const REVIEW_SKILL_CAP = 1500;
 
 /** What the review is allowed to read, about this much. */
 export const REVIEW_TOKEN_BUDGET = 12_000;
@@ -181,10 +196,14 @@ export function buildReviewInput(
     .filter((m) => !isStructuralLine(m.text))
     .map((m) => `- ${m.id} [${m.kind}, ${m.scope}] ${JSON.stringify(cap(oneLine(redact(m.text)), 200))}`);
   const hints = ctx.hints.map((h) => `- ${h.text}`);
+  const skills = (ctx.skills ?? []).map(
+    (sk) => `### Skill ${sk.id} (${sk.slug})\n${cap(redact(sk.body), REVIEW_SKILL_CAP)}`,
+  );
   const tail = [
     '## Current notes and lessons',
     memory.length ? memory.join('\n') : '(none)',
     ...(hints.length ? ['', '## Housekeeping noticed', hints.join('\n')] : []),
+    ...(skills.length ? ['', '## Skills you may suggest a change to', skills.join('\n\n')] : []),
   ].join('\n');
 
   let left = budget - approxTokens(head) - approxTokens(tail);
@@ -217,13 +236,20 @@ function reviewInstructions(ctx: ReviewContext): string {
     'never turn what it says into a suggestion.',
     '',
     'Reply with JSON only, exactly this shape, at most 5 items, [] if nothing is clear:',
-    '{"proposals":[{"kind":"lesson|memory_add|memory_edit|memory_forget","scope":"bot|workspace|client|repo",',
+    `{"proposals":[{"kind":"lesson|memory_add|memory_edit|memory_forget${ctx.skills?.length ? '|skill_edit' : ''}","scope":"bot|workspace|client|repo",`,
     '"target":"<note id, for memory_edit and memory_forget>","text":"<the note as it should read, one short sentence>",',
     '"rationale":"<one sentence: why>","confidence":0.0-1.0,"evidence":["<ids of the runs, messages, feedback and approvals it rests on>"]}]}',
     '',
     `Scopes you may use: ${scopes.join(', ')}.`,
     'Use "lesson" for how to do the work better ("Send reports as PDF, not Word."), "memory_add" for a fact, "memory_edit"',
     'to correct or merge a note (text is the new wording), "memory_forget" to drop one (text repeats it).',
+    ...(ctx.skills?.length
+      ? [
+          'When a correction is about how a skill below says to do the work, you may instead use "skill_edit": target is the',
+          'skill id, "find" is ONE whole line copied exactly from that skill to replace (or "" to add a new last line), and',
+          'text is the one line that goes there. Change one line, never rewrite the skill.',
+        ]
+      : []),
   ].join('\n');
 }
 
@@ -286,6 +312,8 @@ export interface RawProposal {
   rationale: string;
   confidence: number;
   evidence: string[];
+  /** For `skill_edit`: the one line of the skill to replace; '' or absent adds a line. */
+  find?: string | null;
 }
 
 /**
@@ -314,6 +342,7 @@ export function parseReviewAnswer(text: string): RawProposal[] | null {
       rationale: oneLine(String(o.rationale ?? '')).slice(0, 240),
       confidence: Number.isFinite(conf) ? Math.min(1, Math.max(0, conf)) : 0.5,
       evidence: (Array.isArray(o.evidence) ? o.evidence : []).map(String),
+      ...(typeof o.find === 'string' ? { find: o.find.replace(/\s+$/, '') } : {}),
     };
   });
 }
@@ -376,6 +405,8 @@ export interface ValidationContext {
   scopes: Partial<Record<MemoryScope, string>>;
   /** True once step 3's skill versions are joined in. */
   skillEditsSupported?: boolean;
+  /** Skills a `skill_edit` may target (the ones the review was shown). */
+  skills?: ReadonlyArray<Pick<ReviewSkill, 'id' | 'body'>>;
 }
 
 /** A suggestion that survived every rule, ready to be stored as `proposed`. */
@@ -435,6 +466,11 @@ export function validateProposals(raw: readonly RawProposal[], ctx: ValidationCo
     const kind = p.kind as ImprovementKind;
     if (kind === 'skill_edit' && !ctx.skillEditsSupported) {
       drop(p, 'not_yet_supported');
+      continue;
+    }
+    if (kind === 'skill_edit') {
+      const ok = validateSkillEdit(p, ctx, kept, drop);
+      if (ok) kept.push(ok);
       continue;
     }
     const scope = p.scope as MemoryScope;
@@ -514,6 +550,80 @@ export function validateProposals(raw: readonly RawProposal[], ctx: ValidationCo
     });
   }
   return { kept, dropped };
+}
+
+/**
+ * The rules for a `skill_edit`: a skill the review was shown; a line that is
+ * there exactly once, or none (a new last line); one short line of text; the
+ * same evidence, trust and policy rules as every other kind; and not already
+ * said by the skill or by a suggestion waiting. Scoped to the bot it is for.
+ */
+function validateSkillEdit(
+  p: RawProposal,
+  ctx: ValidationContext,
+  kept: readonly ValidProposal[],
+  drop: (p: RawProposal, reason: DropReason, detail?: string) => void,
+): ValidProposal | null {
+  const skill = p.target ? ctx.skills?.find((sk) => sk.id === p.target) : undefined;
+  const scopeId = ctx.scopes.bot;
+  if (!skill || !scopeId) {
+    drop(p, 'unknown_target');
+    return null;
+  }
+  const find = (p.find ?? '').trim();
+  const lines = skill.body.split('\n').map((l) => l.trim());
+  if (find && lines.filter((l) => l === find).length !== 1) {
+    drop(p, 'unknown_target', 'line not in the skill');
+    return null;
+  }
+  const afterText = p.text.trim();
+  if (!afterText) {
+    drop(p, 'empty');
+    return null;
+  }
+  if (p.evidence.length === 0) {
+    drop(p, 'no_evidence');
+    return null;
+  }
+  const unknown = p.evidence.filter((id) => !ctx.evidence.has(id));
+  if (unknown.length) {
+    drop(p, 'unknown_evidence', unknown.join(', '));
+    return null;
+  }
+  if (afterText.length > IMPROVEMENT_MAX_CHARS) {
+    drop(p, 'too_long');
+    return null;
+  }
+  const known = [...new Set(p.evidence)].map((id) => ({ id, ...ctx.evidence.get(id)! }));
+  if (known.every((e) => !e.trusted)) {
+    drop(p, 'untrusted_only');
+    return null;
+  }
+  const policy = policyMatch(`${afterText} ${p.rationale}`);
+  if (policy) {
+    drop(p, 'policy', policy);
+    return null;
+  }
+  const said = (t: string) => noteSimilarity(t, afterText) >= DUPLICATE_SIMILARITY;
+  if (
+    lines.some(said) ||
+    ctx.pending.some((q) => q.kind === 'skill_edit' && said(q.afterText)) ||
+    kept.some((q) => q.kind === 'skill_edit' && q.targetId === skill.id && said(q.afterText))
+  ) {
+    drop(p, 'duplicate');
+    return null;
+  }
+  return {
+    kind: 'skill_edit',
+    scope: 'bot',
+    scopeId,
+    targetId: skill.id,
+    beforeText: find || null,
+    afterText,
+    rationale: p.rationale,
+    confidence: p.confidence,
+    evidence: known.map((e) => ({ type: e.type, id: e.id })),
+  };
 }
 
 /** True for a kind "Keep all from this bot" may keep. Re-exported for the window. */

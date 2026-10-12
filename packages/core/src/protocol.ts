@@ -44,6 +44,7 @@ import type {
   Run,
   Repo,
   Skill,
+  SkillVersion,
   SpendSummary,
   Step,
   Thread,
@@ -53,6 +54,7 @@ import type {
 import type { AuthStatus, ModelDescriptor } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
 import type { EvidenceLink, Improvement } from './improvements.js';
+import type { ReplayChange, ReplayReport, ScoreMark } from './replay.js';
 import type { LedgerFilter, LedgerSummary } from './ledger.js';
 import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } from './tables.js';
 import type { ArtifactDetail, HomeOverview, LibraryEntry } from './library.js';
@@ -663,6 +665,20 @@ export interface MethodParams {
   'improvements.undo': { id: Id };
   /** Look back at recent work now, rather than after the next quiet half hour. */
   'improvements.review': { botId: Id };
+  /** "Test this change": replay the suggestion against past jobs and put the result on its card (the join). */
+  'improvements.test': { id: Id };
+  /* Bots that learn, step 3 (#90): skill history and the replay test (server/src/rpcReplay.ts). */
+  'skill.versions': { skillId: Id };
+  /** A line diff of SKILL.md from version `a` to version `b`. */
+  'skill.diff': { skillId: Id; a: number; b: number };
+  /** Make version `n` current again, as a new version. */
+  'skill.restore': { skillId: Id; n: number };
+  /** Re-run a few past runs in Dry Run with and without a change. Waits for the result. */
+  'replay.run': { botId: Id; change: ReplayChange; maxCases?: number };
+  'replay.get': { reportId: Id };
+  'replay.list': { botId: Id };
+  /** Today's learning budget for a bot, and what is left of it. */
+  'replay.budget': { botId: Id };
   /** Watch a bot's browser live (E8.1). `ok: false` when it has no browser running. */
   'browser.watch': { botId: Id };
   'browser.unwatch': { botId: Id };
@@ -1273,7 +1289,8 @@ export interface MethodResults {
   'taste.dismiss': TasteProposal;
   'taste.learn': TasteProposal[];
   'artifact.taste': MemoryItem[];
-  'bot.scorecard': { scorecard: Scorecard; runs: ScoredRun[] };
+  /** `marks`: kept improvements and new skill versions in the window, for the trend lines (the join). */
+  'bot.scorecard': { scorecard: Scorecard; runs: ScoredRun[]; marks?: ScoreMark[] };
   'improvements.list': {
     proposed: Improvement[];
     /** Kept, edited, rejected, expired and undone, newest decision first. */
@@ -1289,6 +1306,14 @@ export interface MethodResults {
   'improvements.keepAll': { kept: Improvement[] };
   'improvements.undo': Improvement;
   'improvements.review': { proposed: number; skipped: string | null };
+  'improvements.test': Improvement;
+  'skill.versions': { versions: SkillVersion[] };
+  'skill.diff': { diff: string };
+  'skill.restore': { skill: Skill; version: SkillVersion };
+  'replay.run': ReplayReport;
+  'replay.get': ReplayReport;
+  'replay.list': { reports: ReplayReport[] };
+  'replay.budget': { budgetUsd: number; spentUsd: number; leftUsd: number };
   'browser.watch': { ok: boolean };
   'browser.unwatch': { ok: true };
   'browser.control': { ok: boolean };

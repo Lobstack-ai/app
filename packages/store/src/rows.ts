@@ -46,6 +46,8 @@ import {
   type RunStatus,
   type Skill,
   type SkillSource,
+  type SkillVersion,
+  type SkillVersionSource,
   type Step,
   type StepKind,
   type Thread,
@@ -427,8 +429,22 @@ export interface SkillRow {
   source: string;
   source_path: string | null;
   source_thread_id: string | null;
+  current_version: number | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface SkillVersionRow {
+  id: string;
+  skill_id: string;
+  n: number;
+  title: string;
+  description: string;
+  body: string;
+  created_at: string;
+  created_by: string | null;
+  source: string;
+  improvement_id: string | null;
 }
 
 export interface ConnectorRow {
@@ -1069,8 +1085,26 @@ export function toSkill(r: SkillRow): Skill {
     source: oneOf<SkillSource>(r.source, SKILL_SOURCES, 'paste'),
     sourcePath: nullableStr(r.source_path),
     sourceThreadId: nullableStr(r.source_thread_id),
+    currentVersion: typeof r.current_version === 'number' ? r.current_version : null,
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
+  };
+}
+
+const SKILL_VERSION_SOURCES: readonly SkillVersionSource[] = ['user', 'distill', 'import', 'improvement', 'restore'];
+
+export function toSkillVersion(r: SkillVersionRow): SkillVersion {
+  return {
+    id: str(r.id),
+    skillId: str(r.skill_id),
+    n: Number(r.n),
+    title: str(r.title),
+    description: str(r.description),
+    body: str(r.body),
+    createdAt: str(r.created_at),
+    createdBy: nullableStr(r.created_by),
+    source: oneOf<SkillVersionSource>(r.source, SKILL_VERSION_SOURCES, 'import'),
+    improvementId: nullableStr(r.improvement_id),
   };
 }
 
@@ -1090,6 +1124,7 @@ export function fromSkill(s: Skill): SkillRow {
     source: s.source,
     source_path: s.sourcePath,
     source_thread_id: s.sourceThreadId,
+    current_version: s.currentVersion,
     created_at: s.createdAt,
     updated_at: s.updatedAt,
   };

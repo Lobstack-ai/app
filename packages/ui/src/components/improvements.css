@@ -191,3 +191,15 @@
     grid-column: 2;
   }
 }
+
+/* The join with step 3: a skill edit names its skill; a card carries its replay test. */
+.imp__skill {
+  color: var(--text-muted);
+}
+
+.imp__replay {
+  display: grid;
+  gap: var(--s-2);
+  justify-items: start;
+  margin-top: var(--s-1);
+}

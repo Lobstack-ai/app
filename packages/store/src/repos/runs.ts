@@ -53,6 +53,10 @@ export function makeRunRepo(db: Database): RunRepo {
    * this month" and "Spend for this month" must be the same number, not two
    * numbers that agree to the cent.
    */
+  const endedByBotStmt = db.prepare(
+    `SELECT * FROM run WHERE bot_id = ? AND dry_run = 0 AND ended_at IS NOT NULL
+      ORDER BY started_at DESC, rowid DESC LIMIT ?`,
+  );
   const spendByBotStmt = db.prepare('SELECT bot_id AS botId, cost_usd AS usd FROM run WHERE started_at >= ?');
 
   const spendSinceStmt = db.prepare(
@@ -183,6 +187,9 @@ export function makeRunRepo(db: Database): RunRepo {
     },
     finishedSince(sinceIso, limit) {
       return (finishedSinceStmt.all(sinceIso, limit) as RunRow[]).map(toRun);
+    },
+    endedByBot(botId, limit) {
+      return (endedByBotStmt.all(botId, limit) as RunRow[]).map(toRun);
     },
     realTaskCount() {
       return (realTaskStmt.get() as { n: number }).n;

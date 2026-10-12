@@ -48,14 +48,15 @@ describe('the Improvements list', () => {
   it('keeps, edits, rejects and undoes through the protocol, and counts what waits', async () => {
     const t = new FixtureTransport();
     const before = await t.request('improvements.list', { botId: 'bot_ledger' });
-    expect(before.proposed.map((i) => i.kind)).toEqual(['lesson', 'memory_edit', 'memory_add']);
-    expect((await t.request('improvements.counts', {})).byBot).toEqual({ bot_ledger: 3 });
+    expect(before.proposed.map((i) => i.kind)).toEqual(['lesson', 'memory_edit', 'memory_add', 'skill_edit']);
+    expect((await t.request('improvements.counts', {})).byBot).toEqual({ bot_ledger: 4 });
     const edited = await t.request('improvements.keep', { id: 'imp_demo_pdf', text: 'Send reports as PDF, never Word.' });
     expect(edited.status).toBe('edited');
     await t.request('improvements.reject', { id: 'imp_demo_close' });
     const { kept } = await t.request('improvements.keepAll', { botId: 'bot_ledger' });
     expect(kept.map((i) => i.id)).toEqual(['imp_demo_acme']);
-    expect((await t.request('improvements.counts', {})).total).toBe(0);
+    // The skill edit is still waiting: it always needs its own Keep.
+    expect((await t.request('improvements.counts', {})).total).toBe(1);
     expect((await t.request('improvements.undo', { id: 'imp_demo_pdf' })).status).toBe('undone');
   });
 
@@ -66,6 +67,19 @@ describe('the Improvements list', () => {
     };
     const html = render({ proposed: [skill, { ...skill, id: 'imp_t' }], history: [], links: {}, spentTodayUsd: 0 });
     expect(html).not.toContain('Keep all');
+  });
+
+  it('a skill edit names its skill, and its replay test opens from the card', async () => {
+    const list = await new FixtureTransport().request('improvements.list', { botId: 'bot_ledger' });
+    const html = render({ ...list, proposed: list.proposed.filter((i) => i.kind === 'skill_edit') });
+    expect(html).toContain('Sign off with &quot;Thanks, team&quot;');
+    expect(html).toContain('Better in 2 of 3 · $0.03');
+    expect(html).not.toContain('Keep all');
+  });
+
+  it('a card without a test offers Test this change', () => {
+    const html = render({ proposed: [{ id: 'imp_l', botId: 'bot_ledger', scope: 'bot', scopeId: 'bot_ledger', kind: 'lesson', targetId: null, beforeText: null, afterText: 'Be brief.', rationale: 'r', evidence: [], confidence: 0.5, source: 'review', status: 'proposed', createdAt: 0, decidedAt: null, decidedBy: null, appliedRef: null, replay: null }], history: [], links: {}, spentTodayUsd: 0 });
+    expect(html).toContain('Test this change');
   });
 
   it('says what happens when there is nothing, and when suggestions are off', () => {

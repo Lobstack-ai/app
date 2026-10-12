@@ -11,6 +11,7 @@ import type {
   Effort,
   EvidenceRef,
   Improvement,
+  ReplaySummary,
   ImprovementKind,
   ImprovementSource,
   ImprovementStatus,
@@ -62,6 +63,9 @@ import type {
   Run,
   RunStatus,
   Skill,
+  SkillVersion,
+  SkillVersionSource,
+  ReplayReport,
   SpendSummary,
   ModelCallSource,
   Step,
@@ -144,6 +148,12 @@ export interface ThreadRepo {
   setTitle(id: Id, title: string): Thread;
   touch(id: Id): Thread;
   archive(id: Id): void;
+  /**
+   * Delete a thread and, by cascade, its messages, runs, steps and tool calls.
+   * Only for scratch threads nobody was shown (the replay test's); a person's
+   * conversation is archived, never removed.
+   */
+  remove(id: Id): void;
   /** Record that the person declined to save this thread as a skill. */
   dismissSkillHint(id: Id): Thread;
   /** Threads that have a live runtime session, for rehydration on boot. */
@@ -224,6 +234,8 @@ export interface RunRepo {
   spendSince(sinceIso: string): number;
   /** Runs that ended since this instant, newest first. */
   finishedSince(sinceIso: string, limit: number): Run[];
+  /** One bot's ended runs, not Dry Runs, newest started first: what a replay can test against. */
+  endedByBot(botId: Id, limit: number): Run[];
   /**
    * Finished runs a PERSON started that did real work: called at least one
    * tool or produced a file. "It answered me" is not "it did something", and
@@ -488,8 +500,10 @@ export interface SkillRepo {
     source: Skill['source'];
     sourcePath?: string | null;
     sourceThreadId?: Id | null;
+    /** Who and why, for the version this write appends. Absent: worked out from `source`. */
+    versionMeta?: SkillVersionMeta;
   }): { skill: Skill; replaced: boolean };
-  rename(id: Id, slug: string, title: string): Skill;
+  rename(id: Id, slug: string, title: string, meta?: SkillVersionMeta): Skill;
   /**
    * Change what a skill SAYS, in place.
    *
@@ -512,8 +526,34 @@ export interface SkillRepo {
   edit(
     id: Id,
     patch: Partial<Pick<Skill, 'title' | 'description' | 'body' | 'version' | 'author' | 'license' | 'category' | 'tags'>>,
+    /** Who and why, for the version this write appends. Absent: a person (`user`). */
+    meta?: SkillVersionMeta,
   ): Skill;
   remove(id: Id): void;
+  /** Every version of a skill, newest first. */
+  versions(skillId: Id): SkillVersion[];
+  version(skillId: Id, n: number): SkillVersion | undefined;
+  /** The version that was current at an ISO time: what a past run saw. */
+  versionAt(skillId: Id, at: string): SkillVersion | undefined;
+}
+
+/**
+ * Attached to a skill write so the version it appends says who made it and
+ * why. Every write that changes the words appends one (repos/skills.ts).
+ */
+export interface SkillVersionMeta {
+  source: SkillVersionSource;
+  /** A person's name, a bot id, or null. */
+  createdBy?: string | null;
+  improvementId?: Id | null;
+}
+
+/** What replays found (server/src/replay.ts). Written once, read back by id. */
+export interface ReplayReportRepo {
+  create(report: ReplayReport): ReplayReport;
+  get(id: Id): ReplayReport | undefined;
+  /** Newest first. */
+  listByBot(botId: Id, limit?: number): ReplayReport[];
 }
 
 export interface ConnectorRepo {
@@ -715,7 +755,11 @@ export interface UsageRepo {
     bySource: SpendSummary['bySource'];
   };
   /** What side calls of one kind cost for one bot since an instant, in USD. The daily learning budget. */
-  sideCostSince(botId: Id, source: Exclude<ModelCallSource, 'turn'>, sinceIso: string): number;
+  sideCostSince(
+    botId: Id,
+    source: Exclude<ModelCallSource, 'turn'> | readonly Exclude<ModelCallSource, 'turn'>[],
+    sinceIso: string,
+  ): number;
 }
 
 /** A proposal as it is stored (repos/improvements.ts). */
@@ -751,6 +795,8 @@ export interface ImprovementRepo {
   decide(id: Id, status: 'kept' | 'edited' | 'rejected', opts: { afterText?: string; decidedBy: string; appliedRef?: string | null }): Improvement | undefined;
   /** Kept or edited → undone. Undefined when it was not kept. */
   markUndone(id: Id): Improvement | undefined;
+  /** Put a replay test's result on a card (bots that learn, the join). */
+  setReplay(id: Id, summary: ReplaySummary): Improvement | undefined;
   /** Every proposal made before `beforeIso` and still waiting becomes expired. Returns them. */
   expire(beforeIso: string): Improvement[];
 }
@@ -953,6 +999,7 @@ export interface Store {
   readonly repos: RepoRepo;
   readonly triggers: TriggerRepo;
   readonly skills: SkillRepo;
+  readonly replayReports: ReplayReportRepo;
   readonly routines: RoutineRepo;
   readonly routineMisses: RoutineMissRepo;
   /** Workflow runs (migration 38). See repos/workflowRuns.ts and core/src/canvas.ts. */

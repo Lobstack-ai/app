@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Skill, SkillLibraryEntry } from '@harness/core';
+import type { ReplayReport, Skill, SkillLibraryEntry } from '@harness/core';
+import { formatReplayUsd } from '@harness/core';
 import { SKILL_CATEGORIES, SKILL_CATEGORY_LABELS } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { Check, Plus, Spinner, Trash, Pencil, ArrowOut, Page } from '../components/Icon.js';
@@ -7,6 +8,9 @@ import { Confirm, OverflowMenu } from '../components/Menu.js';
 import { SkeletonCards } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { useSlidingIndicator } from '../lib/indicator.js';
+import { SkillHistory } from '../components/SkillHistory.js';
+import { Select } from '../components/Select.js';
+import { ReplayReportView } from '../components/ReplayReport.js';
 import './views.css';
 
 /**
@@ -274,7 +278,93 @@ function SkillBody({ skill }: { skill: Skill }): JSX.Element {
           Save
         </button>
       </div>
+
+      <TestEdit skill={skill} body={body} />
+      <SkillHistory skill={skill} />
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Test an edit (bots that learn, step 3)                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Runs the unsaved instructions against a few of a bot's past jobs, in Dry
+ * Run, next to the saved ones, and shows which did better. The editor above
+ * IS the scratch copy: testing reads it and writes nothing, and Save stays a
+ * separate press that makes a new version.
+ */
+function TestEdit({ skill, body }: { skill: Skill; body: string }): JSX.Element {
+  const actions = useActions();
+  const state = useAppState();
+  const users = state.bots.filter((b) => !b.archived && b.skillIds.includes(skill.id));
+  const [botId, setBotId] = useState<string | null>(users[0]?.id ?? null);
+  const bot = users.find((b) => b.id === botId) ?? users[0];
+  const [budget, setBudget] = useState<{ leftUsd: number; budgetUsd: number } | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [report, setReport] = useState<ReplayReport | null>(null);
+
+  useEffect(() => {
+    if (!bot) return;
+    let live = true;
+    void actions.ask('replay.budget', { botId: bot.id }).then((r) => {
+      if (live && r) setBudget(r);
+    });
+    return () => {
+      live = false;
+    };
+  }, [actions, bot, report]);
+
+  const changed = body !== skill.body;
+  const test = (): void => {
+    if (!bot) return;
+    setTesting(true);
+    setReport(null);
+    void actions
+      .ask('replay.run', { botId: bot.id, change: { kind: 'skill', skillId: skill.id, body } })
+      .then((r) => {
+        if (r) setReport(r);
+      })
+      .finally(() => setTesting(false));
+  };
+
+  return (
+    <section className="skill-test" aria-label="Test this edit">
+      <div className="skill-test__row">
+        <div className="skill-test__copy">
+          <h4 className="skill-history__title">Test this edit</h4>
+          <p className="hint">
+            {!bot
+              ? 'No bot uses this skill yet, so there are no past jobs to test against.'
+              : `Runs up to 3 of ${bot.name}'s past jobs again in Dry Run, with and without your edit. Nothing real happens, and nothing is saved.`}
+            {bot && budget ? ` ${formatReplayUsd(budget.leftUsd)} left of today's ${formatReplayUsd(budget.budgetUsd)} learning budget.` : ''}
+          </p>
+        </div>
+        <div className="skill-test__actions">
+          {users.length > 1 ? (
+            <Select
+              value={bot?.id ?? ''}
+              ariaLabel="Test with"
+              options={users.map((b) => ({ value: b.id, label: b.name }))}
+              onChange={(id) => setBotId(id)}
+            />
+          ) : null}
+          <button type="button" className="btn" disabled={!bot || !changed || testing} onClick={test}>
+            {testing ? <Spinner /> : null}
+            {testing ? 'Testing…' : 'Test'}
+          </button>
+        </div>
+      </div>
+      {!changed && !report ? <p className="hint">Edit the instructions above, then test them before you save.</p> : null}
+      {testing ? <p className="hint">Running past jobs in Dry Run. This can take a minute.</p> : null}
+      {report ? (
+        <>
+          <ReplayReportView report={report} candidateLabel="With your edit" />
+          <p className="hint">Testing saved nothing. Press Save to keep the edit as a new version.</p>
+        </>
+      ) : null}
+    </section>
   );
 }
 

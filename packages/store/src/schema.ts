@@ -1724,6 +1724,60 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 44,
+    name: 'skill_versions',
+    /*
+     * Bots that learn, step 3 (#90): every skill keeps its history, and the
+     * replay test keeps its reports.
+     *
+     * - `skill_version`: one row per saved state of a skill's words. Written
+     *   by the skill repo on every change of title, description or body, so no
+     *   save path can skip it. Never updated: a restore is a new row. Local
+     *   only; shared workspaces sync the current body, not this.
+     * - `skill.current_version`: the `n` whose words are in `skill.body`.
+     * - Backfill: version 1 of every existing skill, `source = 'import'`.
+     * - `replay_report`: what a replay found (core/src/replay.ts). Its cases
+     *   hold the outputs, because the scratch threads they ran in are deleted.
+     *
+     * 44, not 43: step 2 of bots that learn takes 43 in parallel. The runner
+     * applies any version it has not recorded, so they land in either order.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE skill_version (
+          id             TEXT PRIMARY KEY,
+          skill_id       TEXT NOT NULL REFERENCES skill(id) ON DELETE CASCADE,
+          n              INTEGER NOT NULL,
+          title          TEXT NOT NULL DEFAULT '',
+          description    TEXT NOT NULL DEFAULT '',
+          body           TEXT NOT NULL DEFAULT '',
+          created_at     TEXT NOT NULL,
+          created_by     TEXT,
+          source         TEXT NOT NULL,
+          improvement_id TEXT
+        );
+        CREATE UNIQUE INDEX skill_version_n_idx ON skill_version(skill_id, n);
+        ALTER TABLE skill ADD COLUMN current_version INTEGER;
+        INSERT INTO skill_version (id, skill_id, n, title, description, body, created_at, created_by, source, improvement_id)
+          SELECT 'skv_' || substr(id, 5), id, 1, title, description, body, updated_at, NULL, 'import', NULL FROM skill;
+        UPDATE skill SET current_version = 1;
+        CREATE TABLE replay_report (
+          id          TEXT PRIMARY KEY,
+          bot_id      TEXT NOT NULL,
+          change_json TEXT NOT NULL,
+          cases_json  TEXT NOT NULL DEFAULT '[]',
+          better      INTEGER NOT NULL DEFAULT 0,
+          worse       INTEGER NOT NULL DEFAULT 0,
+          ties        INTEGER NOT NULL DEFAULT 0,
+          cost_usd    REAL NOT NULL DEFAULT 0,
+          note        TEXT,
+          created_at  INTEGER NOT NULL
+        );
+        CREATE INDEX replay_report_bot_idx ON replay_report(bot_id, created_at);
+      `);
+    },
+  },
 ];
 
 /**
@@ -1766,9 +1820,19 @@ export function currentVersion(db: Database): number {
  * that reopening the same database is a no-op.
  */
 export function migrate(db: Database, migrations: Migration[] = MIGRATIONS): number[] {
-  const from = currentVersion(db);
+  /*
+   * Every migration not yet recorded -- not only those above the highest one.
+   * Two branches built at once take neighbouring numbers (bots that learn,
+   * steps 2 and 3: 43 and 44); with "above the max", whichever merged second
+   * would never run on a machine that had already opened the first. Each
+   * migration only touches its own tables, so the order they land in is safe.
+   */
+  currentVersion(db);
+  const done = new Set(
+    (db.prepare('SELECT version FROM schema_migrations').all() as { version: number }[]).map((r) => r.version),
+  );
   const pending = migrations
-    .filter((m) => m.version > from)
+    .filter((m) => !done.has(m.version))
     .sort((a, b) => a.version - b.version);
   if (pending.length === 0) return [];
 

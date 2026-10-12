@@ -103,6 +103,7 @@ function skill(id: string, title: string): Skill {
     source: 'paste',
     sourcePath: null,
     sourceThreadId: null,
+    currentVersion: 1,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };

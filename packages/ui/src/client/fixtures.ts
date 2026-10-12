@@ -1,5 +1,6 @@
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
+import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
 import { AUTO_CHANNELS, AUTO_ROUTINES, bindFixtureJobs, bindFixtureRoutines } from './fixtures/canvas-auto.js';
 import type {
@@ -1898,6 +1899,7 @@ const skills: Skill[] = [
     source: 'folder',
     sourcePath: '~/code/northwind/.skills/release-notes',
     sourceThreadId: null,
+    currentVersion: 3,
     createdAt: iso(21 * DAY),
     updatedAt: iso(6 * DAY),
   },
@@ -1928,6 +1930,7 @@ const skills: Skill[] = [
     source: 'thread',
     sourcePath: null,
     sourceThreadId: 'thr_repo',
+    currentVersion: 1,
     createdAt: iso(9 * DAY),
     updatedAt: iso(9 * DAY),
   },
@@ -1959,6 +1962,7 @@ const skills: Skill[] = [
     source: 'paste',
     sourcePath: null,
     sourceThreadId: null,
+    currentVersion: 1,
     createdAt: iso(34 * DAY),
     updatedAt: iso(2 * DAY),
   },
@@ -2268,6 +2272,7 @@ export class FixtureTransport implements Transport {
       source: 'starter',
       sourcePath: null,
       sourceThreadId: null,
+      currentVersion: 1,
       createdAt: now,
       updatedAt: now,
     };
@@ -2797,8 +2802,37 @@ export class FixtureTransport implements Transport {
           this.#emit('improvements.updated', { botId: String(p['botId']) });
           return { kept };
         }
+        case 'improvements.test': {
+          const imp = fixtureImprovements.find((i) => i.id === p['id'])!;
+          imp.replay = { better: 2, of: 3, costUsd: 0.033, reportId: `rpl_fx_${imp.id}` };
+          this.#emit('improvements.updated', { botId: imp.botId });
+          return imp;
+        }
         case 'improvements.review':
           return { proposed: 0, skipped: 'Nothing new since it last looked back.' };
+        case 'skill.versions': {
+          const sk = skills.find((x) => x.id === p['skillId']);
+          return { versions: sk ? fixtureSkillVersions(sk) : [] };
+        }
+        case 'skill.diff': {
+          const sk = skills.find((x) => x.id === p['skillId']);
+          return { diff: sk ? fixtureSkillDiff(sk, Number(p['a']), Number(p['b'])) : '' };
+        }
+        case 'skill.restore': {
+          const sk = skills.find((x) => x.id === p['skillId']);
+          if (!sk) throw new Error('That skill is not here.');
+          const old = fixtureSkillVersions(sk).find((v) => v.n === Number(p['n']));
+          const n = (sk.currentVersion ?? 1) + 1;
+          if (old) Object.assign(sk, { body: old.body, currentVersion: n });
+          return { skill: { ...sk }, version: { ...fixtureSkillVersions(sk)[0]!, source: 'restore' } };
+        }
+        case 'replay.run':
+        case 'replay.get':
+          return fixtureReplay(String(p['botId'] ?? 'bot_fx'), (p['change'] as never) ?? { kind: 'memory', scope: 'bot', scopeId: null, text: '' });
+        case 'replay.list':
+          return { reports: [] };
+        case 'replay.budget':
+          return { budgetUsd: 0.05, spentUsd: 0.012, leftUsd: 0.038 };
         case 'feedback.thumb':
           return { id: `fbk_${Date.now()}`, kind: p['up'] ? 'thumb_up' : 'thumb_down', botId: null, messageId: (p['messageId'] as string) ?? null, artifactId: (p['artifactId'] as string) ?? null, jobId: null, text: '', createdAt: new Date().toISOString(), readAt: null };
         case 'artifact.taste': {
@@ -4431,6 +4465,13 @@ const fixtureImprovements: Improvement[] = [
     afterText: 'Acme wants invoices itemised by project.', rationale: 'You said so when you sent back the Acme invoice.',
     evidence: [{ type: 'feedback', id: 'fbk_demo_5' }],
     confidence: 0.6, source: 'review', status: 'proposed', createdAt: now - 5 * HOUR, decidedAt: null, decidedBy: null, appliedRef: null, replay: null,
+  },
+  {
+    id: 'imp_demo_skill', botId: 'bot_ledger', scope: 'bot', scopeId: 'bot_ledger', kind: 'skill_edit', targetId: 'skl_release_notes',
+    beforeText: null, afterText: 'Sign off with "Thanks, team"', rationale: 'You added the same sign-off to the release notes twice.',
+    evidence: [{ type: 'feedback', id: 'fbk_demo_4' }, { type: 'feedback', id: 'fbk_demo_5' }],
+    confidence: 0.75, source: 'review', status: 'proposed', createdAt: now - HOUR, decidedAt: null, decidedBy: null, appliedRef: null,
+    replay: { better: 2, of: 3, costUsd: 0.033, reportId: 'rpl_fx_demo' },
   },
   {
     id: 'imp_demo_kept', botId: 'bot_ledger', scope: 'bot', scopeId: 'bot_ledger', kind: 'lesson', targetId: null, beforeText: null,

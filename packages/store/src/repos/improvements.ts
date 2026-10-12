@@ -181,6 +181,9 @@ export function makeImprovementRepo(db: Database): ImprovementRepo {
     return r ? toImprovement(r) : undefined;
   };
 
+  /* What a replay test found (step 3, the join). Any status: a kept card keeps its result. */
+  const setReplayStmt = db.prepare('UPDATE improvement SET replay_json = ? WHERE id = ? RETURNING *');
+
   return {
     get,
     propose(p: NewImprovement) {
@@ -253,6 +256,10 @@ export function makeImprovementRepo(db: Database): ImprovementRepo {
     },
     markUndone(id) {
       const r = undoStmt.get(id) as Row | undefined;
+      return r ? toImprovement(r) : undefined;
+    },
+    setReplay(id, summary) {
+      const r = setReplayStmt.get(JSON.stringify(summary), id) as Row | undefined;
       return r ? toImprovement(r) : undefined;
     },
     expire(beforeIso) {

@@ -116,6 +116,7 @@ import { artifactHandlers } from './rpcArtifacts.js';
 import { tasteHandlers } from './rpcTaste.js';
 import { learningHandlers } from './rpcLearning.js';
 import { improvementHandlers } from './rpcImprovements.js';
+import { replayHandlers } from './rpcReplay.js';
 import { browserHandlers } from './rpcBrowser.js';
 import { designHandlers } from './rpcDesign.js';
 import { workflowHandlers } from './rpcWorkflows.js';
@@ -506,6 +507,7 @@ export const handlers: HandlerMap = {
   ...workflowHandlers,
   /* The integrated terminal, owner only. See rpcTerminal.ts. */
   ...terminalHandlers,
+  ...replayHandlers,
 
   'system.auth': (_p, deps) => deps.runtime.auth(),
 
@@ -1792,7 +1794,7 @@ export const handlers: HandlerMap = {
       ...(p.license !== undefined ? { license: p.license } : {}),
       ...(p.category !== undefined ? { category: p.category } : {}),
       ...(p.tags !== undefined ? { tags: p.tags } : {}),
-    }),
+    }, { source: 'user', createdBy: callerName(deps) }),
 
   /** Hand the file back out, so a skill can leave for another agent. */
   'skill.export': (p, deps) => {

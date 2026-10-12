@@ -68,13 +68,13 @@ describe('keep', () => {
     expect(k.store.memory.get(b.id)?.forgottenAt).not.toBeNull();
   });
 
-  it('refuses a second decision, and refuses to keep a skill edit before the join', async () => {
+  it('refuses a second decision, and a skill edit whose skill is gone', async () => {
     const k = kit();
     const p = k.propose();
     await k.call('improvements.reject', { id: p.id });
     await expect(k.call('improvements.keep', { id: p.id })).rejects.toThrow(/already decided/);
     const skill = k.propose({ kind: 'skill_edit', targetId: 'skl_1', afterText: 'x' });
-    await expect(k.call('improvements.keep', { id: skill.id })).rejects.toThrow(/cannot be kept yet/);
+    await expect(k.call('improvements.keep', { id: skill.id })).rejects.toThrow(/skill it would change is gone/);
   });
 
   it('"Keep all from this bot" keeps new notes and lessons only', async () => {

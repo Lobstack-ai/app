@@ -23,7 +23,7 @@ interface Row {
   incomplete: number;
 }
 
-const SOURCES: ModelCallSource[] = ['turn', 'router', 'taste', 'review'];
+const SOURCES: ModelCallSource[] = ['turn', 'router', 'taste', 'review', 'replay'];
 const basisOf = (v: string): CostBasis => (v === 'metered' || v === 'unpriced' ? v : 'estimated');
 
 export function makeUsageRepo(db: Database): UsageRepo {
@@ -45,7 +45,14 @@ export function makeUsageRepo(db: Database): UsageRepo {
 
   return {
     sideCostSince(botId, source, sinceIso) {
-      return (sideCostStmt.get(botId, source, sinceIso) as { usd: number }).usd;
+      if (typeof source === 'string') return (sideCostStmt.get(botId, source, sinceIso) as { usd: number }).usd;
+      if (source.length === 0) return 0;
+      // Several kinds at once (the learning budget is reviews and replays): summed
+      // in millionths, so a day of small calls adds up to what Spend shows.
+      const rows = db
+        .prepare(`SELECT cost_usd FROM model_call WHERE bot_id = ? AND created_at >= ? AND source IN (${source.map(() => '?').join(', ')})`)
+        .all(botId, sinceIso, ...source) as { cost_usd: number }[];
+      return rows.reduce((sum, r) => sum + Math.round(Number(r.cost_usd) * 1_000_000), 0) / 1_000_000;
     },
     record(u) {
       insert.run({

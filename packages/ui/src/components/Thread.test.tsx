@@ -170,6 +170,7 @@ describe('offering to save a thread as a skill', () => {
       source: 'thread' as const,
       sourcePath: null,
       sourceThreadId: 'th_1',
+      currentVersion: 1,
       createdAt: ISO,
       updatedAt: ISO,
     };

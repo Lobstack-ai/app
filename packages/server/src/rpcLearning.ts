@@ -13,7 +13,10 @@ import {
   ProtocolError,
   SCORE_TREND_WEEKS,
   SCORE_WINDOW_DAYS,
+  dayRange,
+  type Id,
   type MethodName,
+  type ScoreMark,
   type MethodParams,
   type MethodResults,
 } from '@harness/core';
@@ -36,6 +39,31 @@ export const learningHandlers: { [M in Methods]: Handler<M> } = {
     return {
       scorecard: buildScorecard(bot.id, deps.store.scores.days(bot.id, from, today), today),
       runs: deps.store.scores.recentRuns(bot.id, RECENT_RUNS),
+      marks: marksFor(deps, bot.id, bot.skillIds, dayRange(from).from),
     };
   },
 };
+
+/**
+ * What changed how this bot works, since `sinceIso`: improvements a person
+ * kept, and new versions of its skills (bots that learn, the join). A version
+ * a kept improvement made is shown once, as the improvement.
+ */
+function marksFor(deps: RpcDeps, botId: Id, skillIds: readonly Id[], sinceIso: string): ScoreMark[] {
+  const since = Date.parse(sinceIso);
+  const clip = (s: string) => (s.length > 80 ? `${s.slice(0, 79)}…` : s);
+  const marks: ScoreMark[] = [];
+  for (const i of deps.store.improvements.list({ botId, statuses: ['kept', 'edited'], limit: 200 })) {
+    if (i.decidedAt === null || i.decidedAt < since) continue;
+    marks.push({ at: new Date(i.decidedAt).toISOString(), kind: 'improvement', label: `Kept: ${clip(i.afterText)}` });
+  }
+  for (const id of skillIds) {
+    const skill = deps.store.skills.get(id);
+    if (!skill) continue;
+    for (const v of deps.store.skills.versions(id)) {
+      if (v.createdAt < sinceIso || v.source === 'import' || v.source === 'improvement') continue;
+      marks.push({ at: v.createdAt, kind: 'skill', label: `${skill.title}: version ${v.n}` });
+    }
+  }
+  return marks.sort((a, b) => a.at.localeCompare(b.at));
+}

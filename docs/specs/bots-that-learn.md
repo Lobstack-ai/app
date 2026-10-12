@@ -198,3 +198,60 @@ recall ≥ 45/50 (do not regress E1); replay better in ≥ 4/5.
   You keep what's right." Phase 3: "Skills get better, with a test that shows it".
 - Marketing claim only after phase 3 is live and the evals pass. Nothing may say
   bots learn on their own or train a model.
+
+---
+
+## Phase 3: decisions made while building (step 3, #90)
+
+- **Migration 44** (step 2 took 43 in parallel). The runner now applies every
+  migration it has not recorded, not only those above the highest, so 43 and
+  44 land in either merge order.
+- **History lives in the skill repo**, not in each caller: every write that
+  changes a skill's title, description or body appends a `skill_version` in the
+  same transaction. Seven paths write skills (editor, `save_skill`, Save as
+  skill, paste, starter install, pack import, shared-workspace sync); none can
+  skip it. `skillService.saveVersion / restoreVersion / listVersions /
+  diffVersions` is the API on top. A write that changes none of the three is
+  not a version. History is local; sync still carries only the current body.
+- **"Runs that used the skill"**: runs are not stamped with their skills, so
+  it is runs of a bot that has the skill, started after the skill existed, or
+  runs that read it with `read_skill`. Memory changes match on shared words in
+  the run's prompt (there is no FTS over `run.prompt`).
+- **The baseline** is the skill version current when the run started
+  (`versionAt`), else today's body. For a memory change it is memory as it is
+  now; the candidate adds the line to "What you have learned" (workspace
+  knowledge for that scope).
+- **Each replay run gets its own scratch thread**, a fresh session, deleted
+  afterwards with its run rows; the report keeps the outputs. Usage is ledgered
+  as `replay`, so Spend counts it once, as a side call. Replay runs record no
+  memory use, are attended (an unattended run refuses every write and would be
+  a different situation), and send no failure notification.
+- **Budget**: `DEFAULT_LEARNING_BUDGET_USD = 0.05` per bot per local day, read
+  from `taste` and `replay` side calls until step 2 makes it editable. Each
+  case is estimated as 2 × the original run's cost (floor $0.002) + $0.001 for
+  the judge. Refused only when not even one case fits; otherwise it runs what
+  fits and says "Tested 1 of 3 …". One replay per bot at a time.
+- **No red**: removed lines in history are struck through (`DiffView` tone
+  `quiet`), Restore confirms on a plain strip (`Confirm` tone `plain`).
+
+## The join: decisions made while building
+
+- **A skill edit is one line.** The review is shown the bot's own skills (at
+  most three, when a run it reviews was denied, finished with changes or
+  corrected) and may suggest `skill_edit` with `find` (one whole line, exactly
+  once in the skill, or empty for a new last line) and `text` (the line that
+  goes there). `beforeText` is that line or null; `afterText` the new one. A
+  rewrite cannot be expressed, by construction (`applySkillEdit`).
+- **Keep** applies the line to the skill as it is now and saves a version
+  (`source: 'improvement'`, `improvement_id`); `applied_ref` is the version id.
+  If the line is gone, Keep refuses rather than guess. **Undo** restores the
+  version before, as a new version, and only while the edit is still current.
+- **Replay on cards.** A skill edit is replayed as soon as the review stores it
+  (in the background; over budget or busy, the card offers Test this change).
+  Other kinds have Test this change (`improvements.test`), replayed as a line
+  of memory; a forget is not testable. Results live in `improvement.replay_json`.
+- **One budget.** `LEARNING_SOURCES = ['review', 'replay']`: reviews, episodes
+  and replays share each bot's daily learning budget (`bot.learningBudgetUsd`).
+- **Markers.** `bot.scorecard` returns `marks`: kept improvements and new skill
+  versions (not imports; a version an improvement made shows once, as the
+  improvement), drawn as ticks on each trend line, named on hover.

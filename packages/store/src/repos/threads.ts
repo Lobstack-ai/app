@@ -25,6 +25,7 @@ export function makeThreadRepo(db: Database): ThreadRepo {
   const setTitleStmt = db.prepare('UPDATE thread SET title = ? WHERE id = ? RETURNING *');
   const touchStmt = db.prepare('UPDATE thread SET last_active_at = ? WHERE id = ? RETURNING *');
   const archiveStmt = db.prepare("UPDATE thread SET status = 'archived' WHERE id = ?");
+  const removeStmt = db.prepare('DELETE FROM thread WHERE id = ?');
   const dismissStmt = db.prepare(
     'UPDATE thread SET skill_hint_dismissed_at = ? WHERE id = ? RETURNING *',
   );
@@ -81,6 +82,9 @@ export function makeThreadRepo(db: Database): ThreadRepo {
     },
     archive(id) {
       archiveStmt.run(id);
+    },
+    remove(id) {
+      removeStmt.run(id);
     },
     dismissSkillHint(id) {
       return updated(dismissStmt.get(nowIso(), id) as ThreadRow | undefined, id);

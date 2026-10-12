@@ -213,6 +213,9 @@ export function attachNotifier(
       const { run } = data as { run: Run };
       if (run.status !== 'failed' || !run.error) return;
       const unwatched = run.initiator === 'routine' || run.initiator === 'event';
+      // A Dry Run a person started is on their screen, and a replay's are the
+      // app's own test runs: the report says what happened to them.
+      if (run.dryRun && !unwatched) return;
       if (!unwatched && !opts.onFailure) return;
       // Failures are reported once per bot per window and never at high
       // priority: a failed run is waiting patiently, not blocking.

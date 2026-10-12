@@ -208,7 +208,10 @@ describe('the backfill', () => {
       db,
       MIGRATIONS.filter((m) => m.version <= 41),
     );
-    const at = (daysAgo: number, plusMs = 0): string => new Date(Date.now() - daysAgo * 86_400_000 + plusMs).toISOString();
+    /* From today's local noon, not now: a run that starts a minute before midnight ends on the next day. */
+    const noon = new Date();
+    noon.setHours(12, 0, 0, 0);
+    const at = (daysAgo: number, plusMs = 0): string => new Date(noon.getTime() - daysAgo * 86_400_000 + plusMs).toISOString();
     db.prepare(`INSERT INTO workspace (id, name, knowledge_md, created_at, updated_at) VALUES ('ws', 'W', '', ?, ?)`).run(at(60), at(60));
     db.prepare(`INSERT INTO bot (id, workspace_id, name, created_at, updated_at) VALUES ('bot', 'ws', 'Reports', ?, ?)`).run(at(60), at(60));
     db.prepare(`INSERT INTO channel (id, workspace_id, kind, name, created_at) VALUES ('ch', 'ws', 'dm', 'Reports', ?)`).run(at(60));
