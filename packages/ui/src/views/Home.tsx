@@ -14,6 +14,7 @@ import { botById, knownRepos, presenceFor, type AppState } from '../state/store.
 import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
 import { useReadinessFix } from '../components/Readiness.js';
+import { useImprovementCounts } from '../components/Improvements.js';
 import type { ViewerTarget } from '../components/ArtifactViewer.js';
 import { openInCanvas } from '../components/Canvas.js';
 import { BotSigil } from '../components/Sigil.js';
@@ -324,7 +325,13 @@ function NeedsYou(): JSX.Element {
   const paused = liveBots(state).filter((b) => presenceFor(state, b.id).budgetPaused);
   const missed = state.missedRoutines;
   const shown = approvals.slice(0, 4);
-  const total = approvals.length + blocked.length + paused.length + missed.length;
+  /* Bots that learn, step 2: suggestions waiting on a Keep, per bot. */
+  const improvementCounts = useImprovementCounts();
+  const improvements = liveBots(state)
+    .map((bot) => ({ bot, n: improvementCounts[bot.id] ?? 0 }))
+    .filter((x) => x.n > 0);
+  const improvementTotal = improvements.reduce((a, x) => a + x.n, 0);
+  const total = approvals.length + blocked.length + paused.length + missed.length + improvementTotal;
 
   return (
     <section className="hsect" aria-label="Needs you">
@@ -366,6 +373,25 @@ function NeedsYou(): JSX.Element {
               </button>
             </li>
           ) : null}
+          {improvements.map(({ bot, n }) => (
+            <li key={`imp-${bot.id}`} className="hrow">
+              <BotSigil id={bot.id} name={bot.name} size={22} />
+              <span className="hrow__main">
+                <span className="hrow__title">
+                  {n} {n === 1 ? 'improvement' : 'improvements'}
+                </span>
+                <span className="hrow__meta">
+                  <span style={botHueStyle(bot.id)} className="hrow__bot">
+                    {bot.name}
+                  </span>{' '}
+                  suggests what it learned · nothing changes until you keep it
+                </span>
+              </span>
+              <button type="button" className="btn btn--sm" onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'learning' })}>
+                Review
+              </button>
+            </li>
+          ))}
           {blocked.map(({ bot, item }) => (
             <BlockedBot key={bot.id} bot={bot} item={item} />
           ))}

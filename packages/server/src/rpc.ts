@@ -115,6 +115,7 @@ import { jobHandlers } from './rpcJobs.js';
 import { artifactHandlers } from './rpcArtifacts.js';
 import { tasteHandlers } from './rpcTaste.js';
 import { learningHandlers } from './rpcLearning.js';
+import { improvementHandlers } from './rpcImprovements.js';
 import { browserHandlers } from './rpcBrowser.js';
 import { designHandlers } from './rpcDesign.js';
 import { workflowHandlers } from './rpcWorkflows.js';
@@ -123,6 +124,8 @@ import type { TerminalHub } from './terminal.js';
 import { terminalHandlers } from './rpcTerminal.js';
 import type { DesktopService } from './desktop/service.js';
 import type { TasteService } from './taste.js';
+import type { ImprovementService } from './improvements.js';
+import type { ReviewService } from './review.js';
 import type { JobService } from './jobs.js';
 import { systemMemory } from './memory.js';
 import { distilSkill } from './skills-distill.js';
@@ -193,6 +196,10 @@ export interface RpcDeps {
   terminal?: TerminalHub;
   /** Taste (E7): feedback and proposed preferences. Absent on a daemon without it. */
   taste?: TasteService;
+  /** Bots that learn, step 2: keep, reject and undo improvements. Absent on a daemon without them. */
+  improvements?: ImprovementService;
+  /** Bots that learn, step 2: when a bot looks back at its work. */
+  review?: ReviewService;
   /**
    * The headless renderer, one per daemon: a person's edit of a design
    * re-renders its PNG and PDF (rpcDesign.ts). Absent: the edit is saved and
@@ -492,6 +499,7 @@ export const handlers: HandlerMap = {
   /* Taste: thumbs, proposals, kept preferences. See rpcTaste.ts. */
   ...tasteHandlers,
   ...learningHandlers,
+  ...improvementHandlers,
   /* Watching and taking over a bot's browser. See rpcBrowser.ts. */
   ...browserHandlers,
   ...designHandlers,
@@ -540,6 +548,13 @@ export const handlers: HandlerMap = {
     if (patch.billTo !== undefined) patch.billTo = billToOrRefuse(patch.billTo);
     if (patch.thinkingDefault !== undefined && patch.thinkingDefault !== null && !isEffort(patch.thinkingDefault)) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Thinking is Quick, Deliberate or Deep.');
+    }
+    if (patch.learningBudgetUsd !== undefined) {
+      const usd = Number(patch.learningBudgetUsd);
+      if (!Number.isFinite(usd) || usd < 0 || usd > 5) {
+        throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A daily learning budget is between $0 and $5.');
+      }
+      patch.learningBudgetUsd = Math.round(usd * 100) / 100;
     }
     const bot = deps.store.bots.update(p.botId, patch);
     deps.bus.emit('bot.updated', { bot });

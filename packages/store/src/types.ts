@@ -9,6 +9,11 @@
 
 import type {
   Effort,
+  EvidenceRef,
+  Improvement,
+  ImprovementKind,
+  ImprovementSource,
+  ImprovementStatus,
   Job,
   JobOrigin,
   JobPlan,
@@ -85,7 +90,7 @@ import type {
 export interface WorkspaceRepo {
   get(): Workspace;
   update(
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning'>>,
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning' | 'labsLearningImprovements'>>,
   ): Workspace;
 }
 
@@ -112,6 +117,9 @@ export interface BotRepo {
   update(id: Id, patch: Partial<Omit<Bot, 'id' | 'workspaceId' | 'createdAt' | 'updatedAt'>>): Bot;
   archive(id: Id): void;
   /** Append a line to the bot's durable memory. Used by the `remember` tool. */
+  /** When this bot last looked back at its work (bots that learn, step 2). Null: never. */
+  lastReviewAt(id: Id): string | null;
+  markReviewed(id: Id, at: string): void;
   appendProfile(id: Id, line: string): Bot;
 }
 
@@ -706,6 +714,45 @@ export interface UsageRepo {
     sideByBot: Map<Id, number>;
     bySource: SpendSummary['bySource'];
   };
+  /** What side calls of one kind cost for one bot since an instant, in USD. The daily learning budget. */
+  sideCostSince(botId: Id, source: Exclude<ModelCallSource, 'turn'>, sinceIso: string): number;
+}
+
+/** A proposal as it is stored (repos/improvements.ts). */
+export interface NewImprovement {
+  /** Null only for a taste for the person, across bots. */
+  botId: Id | null;
+  scope: MemoryScope;
+  scopeId: string | null;
+  kind: ImprovementKind;
+  targetId?: Id | null;
+  beforeText?: string | null;
+  afterText: string;
+  rationale?: string;
+  evidence: EvidenceRef[];
+  confidence: number;
+  source: ImprovementSource;
+  /** Only for the taste migration and tests. */
+  createdAt?: string;
+}
+
+/**
+ * Improvements (bots that learn, step 2; migration 43). See
+ * repos/improvements.ts and core/src/improvements.ts.
+ */
+export interface ImprovementRepo {
+  get(id: Id): Improvement | undefined;
+  propose(p: NewImprovement): Improvement;
+  /** Newest decision or proposal first. `botId: null` is the person's taste. */
+  list(filter?: { botId?: Id | null; statuses?: readonly ImprovementStatus[]; kinds?: readonly ImprovementKind[]; scope?: MemoryScope; limit?: number }): Improvement[];
+  /** Proposals waiting, by bot. */
+  countProposed(opts?: { excludeKinds?: readonly ImprovementKind[] }): Record<Id, number>;
+  /** Proposed → a decision, once. Undefined when it was already decided. */
+  decide(id: Id, status: 'kept' | 'edited' | 'rejected', opts: { afterText?: string; decidedBy: string; appliedRef?: string | null }): Improvement | undefined;
+  /** Kept or edited → undone. Undefined when it was not kept. */
+  markUndone(id: Id): Improvement | undefined;
+  /** Every proposal made before `beforeIso` and still waiting becomes expired. Returns them. */
+  expire(beforeIso: string): Improvement[];
 }
 
 export interface ComputerActionRepo {
@@ -740,7 +787,7 @@ export interface FeedbackRepo {
   }): FeedbackEvent;
   get(id: Id): FeedbackEvent | undefined;
   /** Oldest first, the newest `limit`. `botId: null` is events with no bot. */
-  list(filter?: { botId?: Id | null; unread?: boolean; limit?: number; ids?: Id[]; kinds?: readonly FeedbackKind[] }): FeedbackEvent[];
+  list(filter?: { botId?: Id | null; unread?: boolean; limit?: number; ids?: Id[]; kinds?: readonly FeedbackKind[]; runId?: Id }): FeedbackEvent[];
   markRead(ids: Id[]): void;
   propose(p: ProposedTaste): TasteProposal;
   proposal(id: Id): TasteProposal | undefined;
@@ -859,6 +906,9 @@ export interface NewMemoryItem {
   sourceRef?: string | null;
   pinned?: boolean;
   expiresAt?: string | null;
+  /** From a kept improvement (migration 43): how sure it was, and what it was learned from. */
+  confidence?: number | null;
+  evidence?: EvidenceRef[] | null;
 }
 
 export interface MemoryRepo {
@@ -866,11 +916,14 @@ export interface MemoryRepo {
   list(filter?: { scope?: MemoryScope; scopeId?: string; kind?: MemoryKind; includeForgotten?: boolean }): MemoryItem[];
   /** For a text-backed scope the line is appended to its text too. */
   create(input: NewMemoryItem, actor: MemoryActor, runId?: string | null): MemoryItem;
-  edit(id: string, text: string, actor: MemoryActor, runId?: string | null): MemoryItem;
+  /** `from`: what made the change (a kept improvement), carried onto its event. */
+  edit(id: string, text: string, actor: MemoryActor, runId?: string | null, from?: { source?: string | null; sourceRef?: string | null }): MemoryItem;
   setPinned(id: string, pinned: boolean, actor: MemoryActor): MemoryItem;
   setKind(id: string, kind: MemoryKind, actor: MemoryActor): MemoryItem;
-  forget(id: string, actor: MemoryActor, runId?: string | null): MemoryItem;
-  restore(id: string, actor: MemoryActor): MemoryItem;
+  forget(id: string, actor: MemoryActor, runId?: string | null, from?: { source?: string | null; sourceRef?: string | null }): MemoryItem;
+  restore(id: string, actor: MemoryActor, from?: { source?: string | null; sourceRef?: string | null }): MemoryItem;
+  /** The items recalled for a run (their 'use' events). */
+  usedInRun(runId: string): MemoryItem[];
   /** Line the items of a text-backed scope up with its text as it is now. */
   reconcileText(scope: MemoryScope, scopeId: string, md: string, actor: MemoryActor, opts?: { source?: string; runId?: string | null }): void;
   /** Full-text search within the given scopes. */
@@ -924,6 +977,8 @@ export interface Store {
   readonly usage: UsageRepo;
   /** Run outcomes and each bot's daily scorecard (migration 42). See repos/scores.ts. */
   readonly scores: ScoreRepo;
+  /** Proposals with evidence, and what became of each (migration 43). See repos/improvements.ts. */
+  readonly improvements: ImprovementRepo;
 
   /**
    * How many rows -- in EITHER table -- still point at this blob.

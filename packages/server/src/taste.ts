@@ -108,7 +108,10 @@ export class TasteService {
 
       this.store.feedback.markRead(events.filter((e) => !e.readAt).map((e) => e.id));
       const stored = found.map((p) => this.store.feedback.propose(p));
-      if (stored.length) this.bus.emit('taste.updated', { proposals: stored });
+      if (stored.length) {
+        this.bus.emit('taste.updated', { proposals: stored });
+        for (const b of new Set(stored.map((s) => s.botId))) this.bus.emit('improvements.updated', { botId: b });
+      }
       return stored;
     } catch (err) {
       log().warn('taste', 'a taste pass failed', { err });
@@ -132,7 +135,20 @@ export class TasteService {
     const repo = p.scope === 'user' ? this.opts.userMemory : this.store.memory;
     if (!repo) throw new TasteError('Your personal memory file could not be opened, so this cannot be kept as yours right now.');
     const scopeId = p.scope === 'user' ? USER_SCOPE_ID : p.botId!;
-    const item = repo.create({ scope: p.scope, scopeId, text: words, kind: 'taste', pinned: true, source: 'edit', sourceRef: p.id }, OWNER);
+    const item = repo.create(
+      {
+        scope: p.scope,
+        scopeId,
+        text: words,
+        kind: 'taste',
+        pinned: true,
+        // A taste proposal is an improvement (migration 43): its id rides on the item and its events, for Undo.
+        source: 'improvement',
+        sourceRef: p.id,
+        evidence: p.evidence.map((id) => ({ type: 'feedback' as const, id })),
+      },
+      OWNER,
+    );
     const proposal = this.store.feedback.decide(p.id, 'kept', { text: words, memoryId: item.id })!;
     this.bus.emit('memory.changed', { scope: item.scope, scopeId: item.scopeId });
     if (p.scope === 'bot') {
@@ -140,6 +156,7 @@ export class TasteService {
       if (bot) this.bus.emit('bot.updated', { bot });
     }
     this.bus.emit('taste.updated', { proposals: [proposal] });
+    this.bus.emit('improvements.updated', { botId: p.botId });
     return { proposal, item };
   }
 
@@ -147,6 +164,7 @@ export class TasteService {
     const p = this.store.feedback.decide(proposalId, 'dismissed');
     if (!p) throw new TasteError('That suggestion was already decided.');
     this.bus.emit('taste.updated', { proposals: [p] });
+    this.bus.emit('improvements.updated', { botId: p.botId });
     return p;
   }
 

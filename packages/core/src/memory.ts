@@ -20,13 +20,28 @@
  */
 
 import { isPinnedNote } from './prompt.js';
+import type { EvidenceRef } from './improvements.js';
 
-/** Where an item applies. Narrowest last. */
-export type MemoryScope = 'user' | 'workspace' | 'bot' | 'thread';
-export const MEMORY_SCOPES: readonly MemoryScope[] = ['user', 'workspace', 'bot', 'thread'];
+/**
+ * Where an item applies. Narrowest last.
+ *
+ * `client` and `repo` (bots that learn, step 2) follow the work rather than
+ * the bot: a client item's scope id is the "Bill to" client tag (clients.ts
+ * `clientTagFor`), so what was learned for Acme reaches every bot doing Acme's
+ * work; a repo item's scope id is the repo id, so how to run a repository's
+ * tests reaches any bot bound to it. Neither has a text behind it.
+ */
+export type MemoryScope = 'user' | 'workspace' | 'bot' | 'thread' | 'client' | 'repo';
+export const MEMORY_SCOPES: readonly MemoryScope[] = ['user', 'workspace', 'bot', 'thread', 'client', 'repo'];
 
-export type MemoryKind = 'fact' | 'preference' | 'decision' | 'lesson' | 'taste';
-export const MEMORY_KINDS: readonly MemoryKind[] = ['fact', 'preference', 'decision', 'lesson', 'taste'];
+/**
+ * `episode` (step 2) is what happened on a past job, written when a run
+ * finishes. It records, it does not instruct, so it is written directly
+ * rather than proposed. It lives in a bot's scope but never in its notes'
+ * text, and it expires unless it is used.
+ */
+export type MemoryKind = 'fact' | 'preference' | 'decision' | 'lesson' | 'taste' | 'episode';
+export const MEMORY_KINDS: readonly MemoryKind[] = ['fact', 'preference', 'decision', 'lesson', 'taste', 'episode'];
 
 /** What wrote an item, or did something to one. */
 export interface MemoryActor {
@@ -57,6 +72,13 @@ export interface MemoryItem {
   forgottenAt: string | null;
   lastUsedAt: string | null;
   useCount: number;
+  /**
+   * How sure the improvement that wrote it was, 0..1 (migration 43). Null for
+   * everything a person wrote, and absent from older daemons.
+   */
+  confidence?: number | null;
+  /** What it was learned from (migration 43): the messages, runs and feedback it cites. */
+  evidence?: EvidenceRef[] | null;
 }
 
 export type MemoryAction = 'create' | 'edit' | 'forget' | 'restore' | 'pin' | 'unpin' | 'use' | 'export' | 'import';
@@ -70,12 +92,28 @@ export interface MemoryEvent {
   before: string | null;
   after: string | null;
   at: string;
+  /** What made the change, when it was not a person's own edit: 'improvement' (migration 43). */
+  source?: string | null;
+  /** Its id: the improvement that was kept or undone. */
+  sourceRef?: string | null;
 }
 
 /** True for scopes whose items mirror a text a person edits. */
 export function isTextBacked(scope: MemoryScope): boolean {
   return scope === 'bot' || scope === 'workspace';
 }
+
+/**
+ * True when THIS item mirrors a line of its scope's text. An episode sits in
+ * a bot's scope but is not a note the person wrote or edits, so it is never
+ * written into the bot's notes and a reconcile of those notes leaves it alone.
+ */
+export function isTextBackedItem(scope: MemoryScope, kind: MemoryKind | undefined): boolean {
+  return isTextBacked(scope) && kind !== 'episode';
+}
+
+/** How long an episode lasts unless a turn uses it. Each use pushes it out again. */
+export const EPISODE_TTL_DAYS = 90;
 
 /**
  * The lines of a memory text that become items: every non-blank line, as it
@@ -258,8 +296,19 @@ export function ftsQuery(text: string, maxTerms = 12): string | null {
   return terms.length ? terms.join(' OR ') : null;
 }
 
-/** How much a scope counts for, narrowest first: a thread note beats a workspace fact. */
-export const SCOPE_WEIGHT: Record<MemoryScope, number> = { thread: 1.6, bot: 1.3, workspace: 1.0, user: 1.15 };
+/**
+ * How much a scope counts for. Highest first: this conversation, then the
+ * client or repository the work is for, then the bot, the workspace and the
+ * person. A thread note beats a workspace fact.
+ */
+export const SCOPE_WEIGHT: Record<MemoryScope, number> = { thread: 1.6, client: 1.45, repo: 1.45, bot: 1.3, workspace: 1.0, user: 0.95 };
+
+/** A lesson is something a person kept after seeing the evidence: a small boost. */
+export const LESSON_BOOST = 1.15;
+
+/** Recency: an item loses half its weight over this many days, never below RECENCY_FLOOR. */
+export const RECENCY_HALF_LIFE_DAYS = 120;
+export const RECENCY_FLOOR = 0.4;
 
 export interface RecallHit {
   item: MemoryItem;
@@ -267,32 +316,70 @@ export interface RecallHit {
   rank: number;
 }
 
+/** Always included, ahead of everything else: a pinned item, or a kept taste. */
+export function alwaysRecalled(item: Pick<MemoryItem, 'pinned' | 'kind'>): boolean {
+  return item.pinned || item.kind === 'taste';
+}
+
 /**
- * Order search hits for a turn: relevance, weighted by scope and pin, with a
- * small nudge for newer items. Deterministic for the same input.
+ * The score of one hit (bots that learn, step 2):
+ *
+ *   bm25 × scope weight × recency decay × (1 + log(useCount + 1)) × lesson boost
+ *
+ * `1 + log(...)` rather than `log(useCount + 1)` on its own: the bare log is
+ * zero for an item nobody has used yet, which would score every new note --
+ * including the one a person wrote a minute ago -- below everything, however
+ * well it matched. With the 1 in front, use only ever adds.
  */
-export function rankRecall(hits: readonly RecallHit[]): MemoryItem[] {
-  const score = (h: RecallHit): number => {
-    const relevance = -h.rank; // bm25: more negative is more relevant
-    const pin = h.item.pinned ? 1.25 : 1;
-    return relevance * SCOPE_WEIGHT[h.item.scope] * pin;
-  };
-  return [...hits]
-    .sort((a, b) => score(b) - score(a) || b.item.updatedAt.localeCompare(a.item.updatedAt) || a.item.id.localeCompare(b.item.id))
-    .map((h) => h.item);
+export function recallScore(h: RecallHit, now: number): number {
+  const relevance = Math.max(0, -h.rank); // bm25: more negative is more relevant
+  const at = Date.parse(h.item.lastUsedAt ?? h.item.updatedAt);
+  const ageDays = Number.isFinite(at) ? Math.max(0, (now - at) / 86_400_000) : 0;
+  const recency = Math.max(RECENCY_FLOOR, 0.5 ** (ageDays / RECENCY_HALF_LIFE_DAYS));
+  const use = 1 + Math.log(Math.max(0, h.item.useCount) + 1);
+  const lesson = h.item.kind === 'lesson' ? LESSON_BOOST : 1;
+  return relevance * SCOPE_WEIGHT[h.item.scope] * recency * use * lesson;
+}
+
+/**
+ * Order search hits for a turn. Pinned items and kept taste come first, in
+ * score order; then everything else by score. Deterministic for the same
+ * input and clock: ties go to the newer item, then the id.
+ */
+export function rankRecall(hits: readonly RecallHit[], now: number = Date.now()): MemoryItem[] {
+  const scored = hits.map((h) => ({ h, s: recallScore(h, now), always: alwaysRecalled(h.item) }));
+  return scored
+    .sort(
+      (a, b) =>
+        Number(b.always) - Number(a.always) ||
+        b.s - a.s ||
+        b.h.item.updatedAt.localeCompare(a.h.item.updatedAt) ||
+        a.h.item.id.localeCompare(b.h.item.id),
+    )
+    .map((x) => x.h.item);
 }
 
 /** How much a turn's recalled notes may add to the prompt, in characters. */
 export const RECALL_BUDGET_CHARS = 2_000;
 export const RECALL_MAX_ITEMS = 8;
 
-/** Take ranked items until the budget is spent. */
+/**
+ * Take ranked items until the budget is spent. Over budget, the lowest scores
+ * go first -- the list is in score order, so that is what is left behind --
+ * and a pinned item or kept taste is never dropped: it is taken even when it
+ * does not fit, and what it costs comes out of what is left for the rest.
+ */
 export function fitRecall(items: readonly MemoryItem[], budgetChars = RECALL_BUDGET_CHARS, max = RECALL_MAX_ITEMS): MemoryItem[] {
   const out: MemoryItem[] = [];
   let left = budgetChars;
   for (const it of items) {
-    if (out.length >= max) break;
     const cost = it.text.length + 1;
+    if (alwaysRecalled(it)) {
+      out.push(it);
+      left -= cost;
+      continue;
+    }
+    if (out.length >= max) break;
     if (cost > left) continue;
     out.push(it);
     left -= cost;
@@ -307,8 +394,18 @@ export function fitRecall(items: readonly MemoryItem[], budgetChars = RECALL_BUD
  */
 export function recallBlock(items: readonly MemoryItem[]): string {
   if (items.length === 0) return '';
-  const label: Record<MemoryScope, string> = { user: 'about the person', workspace: 'workspace', bot: 'yours', thread: 'this conversation' };
-  const lines = items.map((i) => `- ${i.text.replace(/^\s*[-*+]\s+/, '').replace(/\[pin\]\s*/i, '')} _(${label[i.scope]}, ${i.updatedAt.slice(0, 10)})_`);
+  const label: Record<MemoryScope, string> = {
+    user: 'about the person',
+    workspace: 'workspace',
+    bot: 'yours',
+    thread: 'this conversation',
+    client: 'this client',
+    repo: 'this repository',
+  };
+  const lines = items.map((i) => {
+    const what = i.kind === 'episode' ? `${label[i.scope]}, a past job` : label[i.scope];
+    return `- ${i.text.replace(/^\s*[-*+]\s+/, '').replace(/\[pin\]\s*/i, '')} _(${what}, ${i.updatedAt.slice(0, 10)})_`;
+  });
   return `_Notes from memory that may be relevant:_\n${lines.join('\n')}`;
 }
 

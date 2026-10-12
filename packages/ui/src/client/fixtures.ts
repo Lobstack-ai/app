@@ -66,6 +66,8 @@ import {
   type ArtifactDetail,
   type FeedbackEvent,
   type TasteProposal,
+  type Improvement,
+  type EvidenceLink,
   type ComputerAction,
   MONAD_TESTNET,
   cleanSpendingRules,
@@ -2759,6 +2761,44 @@ export class FixtureTransport implements Transport {
           return [];
         case 'bot.scorecard':
           return fixtureScorecard(String(p['botId']));
+        case 'improvements.list': {
+          const botId = String(p['botId']);
+          const mine = fixtureImprovements.filter((i) => i.botId === botId);
+          return {
+            proposed: mine.filter((i) => i.status === 'proposed'),
+            history: mine.filter((i) => i.status !== 'proposed').sort((a, b) => (b.decidedAt ?? 0) - (a.decidedAt ?? 0)),
+            links: fixtureImprovementLinks(),
+            spentTodayUsd: 0.012,
+          };
+        }
+        case 'improvements.counts': {
+          const byBot: Record<string, number> = {};
+          for (const i of fixtureImprovements) if (i.status === 'proposed') byBot[i.botId] = (byBot[i.botId] ?? 0) + 1;
+          return { byBot, total: Object.values(byBot).reduce((a, n) => a + n, 0) };
+        }
+        case 'improvements.keep':
+        case 'improvements.reject':
+        case 'improvements.undo': {
+          const imp = fixtureImprovements.find((i) => i.id === p['id'])!;
+          const text = typeof p['text'] === 'string' ? p['text'] : undefined;
+          imp.status = method === 'improvements.undo' ? 'undone' : method === 'improvements.reject' ? 'rejected' : text && text !== imp.afterText ? 'edited' : 'kept';
+          if (text && method === 'improvements.keep') imp.afterText = text;
+          if (method !== 'improvements.undo') {
+            imp.decidedAt = Date.now();
+            imp.decidedBy = 'owner';
+            imp.appliedRef = method === 'improvements.keep' ? `mem_${imp.id}` : null;
+          }
+          this.#emit('improvements.updated', { botId: imp.botId });
+          return imp;
+        }
+        case 'improvements.keepAll': {
+          const kept = fixtureImprovements.filter((i) => i.botId === p['botId'] && i.status === 'proposed' && (i.kind === 'lesson' || i.kind === 'memory_add'));
+          for (const i of kept) Object.assign(i, { status: 'kept', decidedAt: Date.now(), decidedBy: 'owner', appliedRef: `mem_${i.id}` });
+          this.#emit('improvements.updated', { botId: String(p['botId']) });
+          return { kept };
+        }
+        case 'improvements.review':
+          return { proposed: 0, skipped: 'Nothing new since it last looked back.' };
         case 'feedback.thumb':
           return { id: `fbk_${Date.now()}`, kind: p['up'] ? 'thumb_up' : 'thumb_down', botId: null, messageId: (p['messageId'] as string) ?? null, artifactId: (p['artifactId'] as string) ?? null, jobId: null, text: '', createdAt: new Date().toISOString(), readAt: null };
         case 'artifact.taste': {
@@ -4368,6 +4408,51 @@ const fixtureFeedback: FeedbackEvent[] = [1, 2, 3, 4, 5].map((n) => ({
   createdAt: iso((10 - n) * HOUR),
   readAt: iso(HOUR),
 }));
+/*
+ * Bots that learn, step 2: what the Ledger bot suggests it learned, waiting,
+ * and one it was told to keep, so the Improvements list and History both
+ * have something to show.
+ */
+const fixtureImprovements: Improvement[] = [
+  {
+    id: 'imp_demo_pdf', botId: 'bot_ledger', scope: 'bot', scopeId: 'bot_ledger', kind: 'lesson', targetId: null, beforeText: null,
+    afterText: 'Send reports as PDF, not Word.', rationale: 'You asked for a PDF on three reports in a row.',
+    evidence: [{ type: 'feedback', id: 'fbk_demo_4' }, { type: 'feedback', id: 'fbk_demo_5' }, { type: 'run', id: 'run_demo_imp' }],
+    confidence: 0.9, source: 'review', status: 'proposed', createdAt: now - 2 * HOUR, decidedAt: null, decidedBy: null, appliedRef: null, replay: null,
+  },
+  {
+    id: 'imp_demo_close', botId: 'bot_ledger', scope: 'bot', scopeId: 'bot_ledger', kind: 'memory_edit', targetId: 'mem_demo_close', beforeText: 'Month-end close is on the 3rd',
+    afterText: 'Month-end close is on the 5th working day', rationale: 'You corrected the close date twice this month.',
+    evidence: [{ type: 'feedback', id: 'fbk_demo_4' }, { type: 'feedback', id: 'fbk_demo_5' }],
+    confidence: 0.7, source: 'review', status: 'proposed', createdAt: now - 3 * HOUR, decidedAt: null, decidedBy: null, appliedRef: null, replay: null,
+  },
+  {
+    id: 'imp_demo_acme', botId: 'bot_ledger', scope: 'client', scopeId: 'acme', kind: 'memory_add', targetId: null, beforeText: null,
+    afterText: 'Acme wants invoices itemised by project.', rationale: 'You said so when you sent back the Acme invoice.',
+    evidence: [{ type: 'feedback', id: 'fbk_demo_5' }],
+    confidence: 0.6, source: 'review', status: 'proposed', createdAt: now - 5 * HOUR, decidedAt: null, decidedBy: null, appliedRef: null, replay: null,
+  },
+  {
+    id: 'imp_demo_kept', botId: 'bot_ledger', scope: 'bot', scopeId: 'bot_ledger', kind: 'lesson', targetId: null, beforeText: null,
+    afterText: 'Lead with the total, then the reasons.', rationale: 'You moved the total to the top twice.',
+    evidence: [{ type: 'feedback', id: 'fbk_demo_1' }, { type: 'feedback', id: 'fbk_demo_2' }],
+    confidence: 0.8, source: 'review', status: 'kept', createdAt: now - 2 * DAY, decidedAt: now - DAY, decidedBy: 'owner', appliedRef: 'mem_demo_kept', replay: null,
+  },
+];
+
+function fixtureImprovementLinks(): Record<string, EvidenceLink> {
+  const out: Record<string, EvidenceLink> = {};
+  for (const i of fixtureImprovements) {
+    for (const e of i.evidence) {
+      const f = fixtureFeedback.find((x) => x.id === e.id);
+      out[e.id] = e.type === 'run'
+        ? { type: 'run', id: e.id, label: 'Run yesterday', runId: e.id, threadId: null, messageId: null }
+        : { type: e.type, id: e.id, label: f?.kind === 'edit' ? 'Your edit' : 'Your correction', runId: null, threadId: null, messageId: null };
+    }
+  }
+  return out;
+}
+
 const fixtureTaste: TasteProposal[] = [
   {
     id: 'tst_demo_short',

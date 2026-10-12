@@ -24,6 +24,7 @@ import {
   userMemorySection,
   type Bot,
   type MemoryItem,
+  type MemoryScope,
   type RecallHit,
   type Workspace,
 } from '@harness/core';
@@ -77,17 +78,28 @@ export interface TurnRecall {
 export function recallForTurn(
   store: Store,
   userMemory: MemoryRepo | null | undefined,
-  input: { query: string; threadId: string; botId: string; workspaceId: string; exclude: ReadonlySet<string>; runId: string },
+  input: {
+    query: string;
+    threadId: string;
+    botId: string;
+    workspaceId: string;
+    exclude: ReadonlySet<string>;
+    runId: string;
+    /** The run's "Bill to" client tag: what was learned for this client comes along. */
+    clientTag?: string | null;
+    /** The bot's bound repo: what was learned about this repository comes along. */
+    repoId?: string | null;
+  },
 ): TurnRecall {
   try {
-    const hits: RecallHit[] = store.memory.search(input.query, {
-      scopes: [
-        { scope: 'thread', scopeId: input.threadId },
-        { scope: 'bot', scopeId: input.botId },
-        { scope: 'workspace', scopeId: input.workspaceId },
-      ],
-      limit: 24,
-    });
+    const scopes: Array<{ scope: MemoryScope; scopeId: string }> = [
+      { scope: 'thread', scopeId: input.threadId },
+      { scope: 'bot', scopeId: input.botId },
+      { scope: 'workspace', scopeId: input.workspaceId },
+    ];
+    if (input.clientTag) scopes.push({ scope: 'client', scopeId: input.clientTag });
+    if (input.repoId) scopes.push({ scope: 'repo', scopeId: input.repoId });
+    const hits: RecallHit[] = store.memory.search(input.query, { scopes, limit: 24 });
     if (userMemory) hits.push(...userMemory.search(input.query, { scopes: [{ scope: 'user', scopeId: USER_SCOPE_ID }], limit: 12 }));
     const fresh = hits.filter((h) => !input.exclude.has(h.item.id));
     const items = fitRecall(rankRecall(fresh));

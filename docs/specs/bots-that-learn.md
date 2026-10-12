@@ -105,24 +105,70 @@ Everything stays local. Runs and feedback never sync; nothing is sent to lobstac
 
 ---
 
-## Phase 2: review after work, the Improvements list, memory that holds up (#88, #89)
+## Phase 2: review after work, the Improvements list, memory that holds up (#88, #89, #63) — step 2
 
-- `improvement` table (migration 42) replacing `taste_proposal`:
-  `kind` memory_add | memory_edit | memory_forget | lesson | taste | skill_edit;
-  `source` detector | review; `status` proposed | kept | edited | rejected | expired.
-  Applied through the memory and skill repos (`MemoryEvent` source `improvement`).
-- Review engine (`server/src/review.ts`): after 30 quiet minutes or nightly; a pure,
-  capped (~12k tokens) input; the Light tier; $0.05/bot/day default; up to five
-  proposals as strict JSON, each with evidence ids.
-- Validation drops: no or unknown evidence; duplicates; over 300 characters;
-  evidence only from **untrusted content** (`tool_call.trust = 'external'`); and
-  instruction-override or policy patterns. Approvals and payment rules are never learnable.
-- Improvements list: Home › Needs you, and the bot's Learning section. Keep, Edit
-  and keep, Reject; batch keep only for memory_add and lesson; skill edits always
-  individually; 7-day undo; proposals expire after 14 days.
-- Memory: `episode` kind (written directly, 90-day expiry unless used); `client` and
-  `repo` scopes (closes #63); `confidence` and `evidence_json` on items; one tested
-  recall-ranking function; hygiene only by proposal.
+Built in step 2 (`bots-that-learn-step-2`), in parallel with phase 3 (step 3).
+
+### Improvements (`core/src/improvements.ts`, migration 43)
+
+- `improvement` table: `kind` memory_add | memory_edit | memory_forget | lesson |
+  taste | skill_edit; `source` detector | review; `status` proposed | kept | edited |
+  rejected | expired | undone. Taste's proposals moved in as `kind='taste'`;
+  `taste_proposal` is a read-only view for one release. Taste's detectors are unchanged.
+- Kept through the memory repo (`server/src/improvements.ts`), never by SQL: the
+  item carries `source='improvement'`, `sourceRef=<id>`, `confidence` and
+  `evidence_json`, and every memory event it causes carries the improvement's id
+  (`memory_event.source`, `source_ref`), which is how Undo finds exactly it.
+- Undo within 7 days: an add is forgotten, an edit gets its previous text back from
+  that event, a forget is restored. Proposals expire after 14 days (hourly sweep).
+- "Keep all from this bot": memory_add and lesson only, never skill_edit.
+- `skill_edit` is in the enum; until the join with phase 3 the review drops it
+  (`not_yet_supported`) and nothing applies one.
+
+### The review (`server/src/review.ts`, rules in `core/src/review.ts`)
+
+- When: 30 minutes after a run ends in a thread the person has gone quiet in, or
+  nightly at 02:00 local for bots with new runs; at most once an hour per bot
+  ("Look back now" in the profile is the person asking, and is not limited by the
+  hour). Only with Labs › Bots that learn › **Suggest improvements** on (on by
+  default), the bot's own learning switch on, and today's learning spend under its
+  daily budget ($0.05, editable in its Learning section; 0 turns it off).
+- Input (`buildReviewInput`, ~12k tokens, oldest runs dropped first): run outcomes,
+  tool names with ok/error and whether they read outside content (never payloads),
+  approvals and denials with reasons, feedback with before/after capped at 600
+  characters, memory recalled for each run, skills used, current notes and lessons,
+  and housekeeping hints. Secrets redacted with the logs' redaction.
+- Model: the bot's light model, a side call recorded as `review` on Spend. Strict
+  JSON, at most five proposals; anything else is no proposals and no retry.
+- Validation (`validateProposals`) drops, with the reason logged: unknown kind or
+  scope, no or unknown evidence, unknown target, duplicates (FTS candidates plus
+  normalised similarity ≥ 0.85, against notes, waiting proposals and each other),
+  over 300 characters, evidence only from outside content, policy patterns
+  (approve/skip/never ask, ignore instructions, approval rules and allowlists,
+  payments and wallets, credentials, any URL or email address), and skill edits.
+- Merged with taste: the detectors run first, and a review never repeats what is waiting.
+- Hygiene, only as proposals: near-duplicates (an edit plus a forget), lessons
+  unused for 120 days (a forget), and contradictions the review reads in corrections.
+
+### Memory that holds up
+
+- `episode` kind: after a `finished` or `finished_with_changes` run, one to three
+  lines (light model, inside the budget), scope `bot`, never in the bot's notes text,
+  90 days unless used (each use pushes it out again). Labelled Episode in Memory.
+- `client` scope (id: the "Bill to" client tag) and `repo` scope (id: the repo id).
+  Recall includes the run's client and the bot's bound repo; Settings › Memory has
+  Client and Repository filters. Closes #63.
+- Recall ranking (`rankRecall`): bm25 × scope weight (thread > client = repo > bot >
+  workspace > user) × recency (half-life 120 days, floor 0.4) × (1 + log(useCount + 1))
+  × 1.15 for lessons. `1 +` because the bare log is zero for a note nobody has used
+  yet. Pinned items and taste always come first and are never dropped by the budget.
+
+### Trust
+
+`tool_call.trust` is `external` for every connector (including the built-in web and
+browser tools and email) and for `read_file`, `shell`, tables, channels and history
+search — the same list the runtime marks `trust="untrusted"` for the model. Backfilled
+by tool name.
 
 ## Phase 3: skills that improve, and the proof (#90)
 
@@ -135,9 +181,9 @@ Everything stays local. Runs and feedback never sync; nothing is sent to lobstac
 
 ## Settings, cost and safety
 
-- Labs › Bots that learn: on in phase 1 (it only measures); review and proposals off
-  by default until phase 2 ships.
-- Per bot: learning on/off, a daily learning budget, which kinds it may propose.
+- Labs › Bots that learn: on. Labs › Suggest improvements: on from step 2.
+- Per bot: learning on/off and a daily learning budget (step 2). Which kinds it may
+  propose: not yet.
 - Learning spend appears as side calls on Spend. Secrets are redacted in everything
   the review reads.
 

@@ -26,7 +26,7 @@
  */
 
 import type { ApprovalKind, ConnectorResult, LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec } from '@harness/core';
-import { TOOL_FAMILIES, wrapToolOutput } from '@harness/core';
+import { TOOL_FAMILIES, UNTRUSTED_LOCAL_TOOLS, wrapToolOutput } from '@harness/core';
 
 import type { McpTool } from './mcp.js';
 import { createHash } from 'node:crypto';
@@ -425,15 +425,8 @@ export function controlSignal(): AbortSignal | undefined {
  *
  * Every other local tool replies with JSON this codebase wrote.
  */
-const UNTRUSTED_LOCAL_TOOLS = new Set([
-  'shell',
-  'split_work',
-  'query_table',
-  'describe_table',
-  'read_channel',
-  'read_file',
-  'search_history',
-]);
+/* One list, shared with the store's `tool_call.trust` (core/src/review.ts). */
+
 
 /** A connector's result: always untrusted, labelled with where it came from. */
 export function remoteToolOutput(server: string, tool: string, text: string, note?: string | null): string {

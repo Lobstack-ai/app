@@ -1,5 +1,6 @@
 import { TastePanel } from './TastePanel.js';
 import { BotScorecard } from './Scorecard.js';
+import { BotImprovements } from './Improvements.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Bot,
@@ -367,12 +368,37 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         <MemoryPreview botId={bot.id} />
       </Section>
 
-      {/* Bots that learn (Labs, on by default). Phase 1 only measures; what the bot
-          proposes it learned will be listed here too. */}
+      {/* Bots that learn (Labs, on by default): how the bot is doing, what it
+          suggests it learned (nothing changes until a person keeps it), and its
+          learning switch and daily budget, saved with this profile. */}
       {state.workspace?.labsLearning !== false ? (
         <Section title="Learning" id="bot-learning">
           <p className="drawer__prose">How {bot.name} has been doing over the last 30 days, from the runs it finished.</p>
-          <BotScorecard botId={bot.id} who={bot.name} />
+          <BotScorecard botId={bot.id} who={bot.name} beforeRuns={<BotImprovements botId={bot.id} who={bot.name} />} />
+          <label className="check check--wide">
+            <input
+              type="checkbox"
+              checked={draft.learningEnabled !== false}
+              onChange={(e) => patch({ learningEnabled: e.target.checked })}
+            />
+            <span className="check__label">Look back after work and suggest improvements</span>
+          </label>
+          <label className="stack">
+            <span className="label">Daily learning budget (USD)</span>
+            <NumberField
+              value={draft.learningBudgetUsd ?? 0.05}
+              min={0}
+              max={5}
+              step={0.01}
+              unit="$"
+              ariaLabel="Daily learning budget in US dollars"
+              onChange={(learningBudgetUsd) => patch({ learningBudgetUsd })}
+            />
+          </label>
+          <p className="hint">
+            Looking back and writing a short record of each finished job uses {bot.name}’s light model. It stops for the
+            day at this amount. 0 turns it off.
+          </p>
         </Section>
       ) : null}
 

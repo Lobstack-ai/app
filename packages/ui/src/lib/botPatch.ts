@@ -40,6 +40,11 @@ export function botPatch(draft: Bot): MethodParams['bot.update']['patch'] {
     billTo: draft.billTo,
     // Where the thinking dial starts for this bot. Null is Deliberate.
     thinkingDefault: draft.thinkingDefault ?? null,
+    // Bots that learn, step 2: whether it looks back and writes episodes, and
+    // what it may spend doing so a day. Absent from an older daemon's bot:
+    // not sent, so the daemon's defaults stand.
+    ...(draft.learningEnabled !== undefined ? { learningEnabled: draft.learningEnabled } : {}),
+    ...(draft.learningBudgetUsd !== undefined ? { learningBudgetUsd: draft.learningBudgetUsd } : {}),
   };
 }
 

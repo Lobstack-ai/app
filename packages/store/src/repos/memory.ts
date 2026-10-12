@@ -2,7 +2,8 @@ import type { Database } from 'better-sqlite3';
 import {
   ftsQuery,
   isStructuralLine,
-  isTextBacked,
+  EPISODE_TTL_DAYS,
+  isTextBackedItem,
   itemPinned,
   memoryLines,
   newId,
@@ -18,6 +19,7 @@ import {
   type RecallHit,
 } from '@harness/core';
 import type { MemoryRepo, NewMemoryItem } from '../types.js';
+import { parseEvidence } from './improvements.js';
 
 /**
  * Memory items and their history. See core/src/memory.ts for the model.
@@ -53,6 +55,9 @@ interface ItemRow {
   forgotten_at: string | null;
   last_used_at: string | null;
   use_count: number;
+  /** Migration 43. */
+  confidence?: number | null;
+  evidence_json?: string | null;
 }
 
 interface EventRow {
@@ -65,6 +70,15 @@ interface EventRow {
   before_text: string | null;
   after_text: string | null;
   at: string;
+  /** Migration 43. */
+  source?: string | null;
+  source_ref?: string | null;
+}
+
+/** What made a change, carried onto its event: a kept improvement and its id. */
+export interface ChangeSource {
+  source?: string | null;
+  sourceRef?: string | null;
 }
 
 function toItem(r: ItemRow): MemoryItem {
@@ -85,6 +99,8 @@ function toItem(r: ItemRow): MemoryItem {
     forgottenAt: r.forgotten_at,
     lastUsedAt: r.last_used_at,
     useCount: r.use_count,
+    confidence: typeof r.confidence === 'number' ? r.confidence : null,
+    evidence: r.evidence_json ? parseEvidence(r.evidence_json) : null,
   };
 }
 
@@ -98,6 +114,8 @@ function toEvent(r: EventRow): MemoryEvent {
     before: r.before_text,
     after: r.after_text,
     at: r.at,
+    source: r.source ?? null,
+    sourceRef: r.source_ref ?? null,
   };
 }
 
@@ -137,9 +155,11 @@ export function makeMemoryRepo(db: Database): MemoryRepo {
     (textTables ??= Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'bot'").get()));
 
   const selectOne = db.prepare('SELECT * FROM memory_item WHERE id = ?');
+  /* The items that mirror a scope's text: every live one but episodes, which no text holds. */
   const selectScope = db.prepare(
-    'SELECT * FROM memory_item WHERE scope = ? AND scope_id = ? AND forgotten_at IS NULL ORDER BY ord, created_at',
+    "SELECT * FROM memory_item WHERE scope = ? AND scope_id = ? AND forgotten_at IS NULL AND kind <> 'episode' ORDER BY ord, created_at",
   );
+  const setLearned = db.prepare('UPDATE memory_item SET confidence = ?, evidence_json = ? WHERE id = ?');
   const insertItem = db.prepare(
     `INSERT INTO memory_item (id, scope, scope_id, kind, text, pinned, source, source_ref, ord,
                               created_by_kind, created_by_id, created_at, updated_at, expires_at)
@@ -153,13 +173,23 @@ export function makeMemoryRepo(db: Database): MemoryRepo {
   const setPinnedOnly = db.prepare('UPDATE memory_item SET pinned = ?, updated_at = ? WHERE id = ?');
   const maxOrd = db.prepare('SELECT COALESCE(MAX(ord), -1) AS m FROM memory_item WHERE scope = ? AND scope_id = ? AND forgotten_at IS NULL');
   const insertEvent = db.prepare(
-    `INSERT INTO memory_event (id, item_id, action, actor_kind, actor_id, run_id, before_text, after_text, at)
-     VALUES (@id, @item_id, @action, @actor_kind, @actor_id, @run_id, @before_text, @after_text, @at)`,
+    `INSERT INTO memory_event (id, item_id, action, actor_kind, actor_id, run_id, before_text, after_text, at, source, source_ref)
+     VALUES (@id, @item_id, @action, @actor_kind, @actor_id, @run_id, @before_text, @after_text, @at, @source, @source_ref)`,
   );
   const selectEvents = db.prepare('SELECT * FROM memory_event WHERE item_id = ? ORDER BY at, rowid');
-  const markUsed = db.prepare('UPDATE memory_item SET last_used_at = ?, use_count = use_count + 1 WHERE id = ?');
+  /* A used episode lives another EPISODE_TTL_DAYS from the use: what keeps coming up is kept. */
+  const markUsed = db.prepare(
+    `UPDATE memory_item SET last_used_at = @now, use_count = use_count + 1,
+            expires_at = CASE WHEN kind = 'episode' THEN @episode_until ELSE expires_at END
+      WHERE id = @id`,
+  );
 
-  function log(itemId: string, action: MemoryAction, actor: MemoryActor, extra: { runId?: string | null; before?: string | null; after?: string | null } = {}): void {
+  function log(
+    itemId: string,
+    action: MemoryAction,
+    actor: MemoryActor,
+    extra: { runId?: string | null; before?: string | null; after?: string | null } & ChangeSource = {},
+  ): void {
     insertEvent.run({
       id: newId('mev'),
       item_id: itemId,
@@ -170,6 +200,8 @@ export function makeMemoryRepo(db: Database): MemoryRepo {
       before_text: extra.before ?? null,
       after_text: extra.after ?? null,
       at: nowIso(),
+      source: extra.source ?? null,
+      source_ref: extra.sourceRef ?? null,
     });
   }
 
@@ -256,7 +288,7 @@ export function makeMemoryRepo(db: Database): MemoryRepo {
     create(input: NewMemoryItem, actor, runId = null) {
       return db.transaction((): MemoryItem => {
         const now = nowIso();
-        const textBacked = isTextBacked(input.scope) && hasText();
+        const textBacked = isTextBackedItem(input.scope, input.kind) && hasText();
         let text = input.text.replace(/\n+/g, ' ').trimEnd();
         if (textBacked && !/^\s*[-*+]\s/.test(text)) text = `- ${text}`;
         if (input.pinned && !itemPinned(text)) text = withPin(text, true);
@@ -278,7 +310,10 @@ export function makeMemoryRepo(db: Database): MemoryRepo {
           updated_at: now,
           expires_at: input.expiresAt ?? null,
         });
-        log(id, 'create', actor, { runId, after: text });
+        log(id, 'create', actor, { runId, after: text, ...(input.source === 'improvement' ? { source: 'improvement', sourceRef: input.sourceRef ?? null } : {}) });
+        if (input.confidence != null || input.evidence?.length) {
+          setLearned.run(input.confidence ?? null, input.evidence?.length ? JSON.stringify(input.evidence) : null, id);
+        }
         if (textBacked) {
           const md = appendLine(readText(input.scope, input.scopeId), text);
           writeText(input.scope, input.scopeId, md);
@@ -288,7 +323,7 @@ export function makeMemoryRepo(db: Database): MemoryRepo {
       })();
     },
 
-    edit(id, text, actor, runId = null) {
+    edit(id, text, actor, runId = null, from = {}) {
       return db.transaction((): MemoryItem => {
         const it = requireItem(id);
         if (it.forgottenAt) throw new Error('That memory was forgotten. Restore it before editing.');
@@ -296,9 +331,9 @@ export function makeMemoryRepo(db: Database): MemoryRepo {
         if (!next.trim()) throw new Error('A memory cannot be empty. Forget it instead.');
         if (next === it.text) return it;
         const now = nowIso();
-        setText.run(next, itemPinned(next) || (!isTextBacked(it.scope) && it.pinned) ? 1 : 0, it.ord, now, id);
-        log(id, 'edit', actor, { runId, before: it.text, after: next });
-        if (isTextBacked(it.scope) && hasText()) {
+        setText.run(next, itemPinned(next) || (!isTextBackedItem(it.scope, it.kind) && it.pinned) ? 1 : 0, it.ord, now, id);
+        log(id, 'edit', actor, { runId, before: it.text, after: next, ...from });
+        if (isTextBackedItem(it.scope, it.kind) && hasText()) {
           const md = replaceLine(readText(it.scope, it.scopeId), it.ord, it.text, next);
           writeText(it.scope, it.scopeId, md);
           reconcileText(it.scope, it.scopeId, md, actor, { runId });
@@ -311,7 +346,7 @@ export function makeMemoryRepo(db: Database): MemoryRepo {
       return db.transaction((): MemoryItem => {
         const it = requireItem(id);
         if (it.pinned === pinned) return it;
-        if (isTextBacked(it.scope) && hasText()) {
+        if (isTextBackedItem(it.scope, it.kind) && hasText()) {
           const next = withPin(it.text, pinned);
           setText.run(next, pinned ? 1 : 0, it.ord, nowIso(), id);
           const md = replaceLine(readText(it.scope, it.scopeId), it.ord, it.text, next);
@@ -333,14 +368,14 @@ export function makeMemoryRepo(db: Database): MemoryRepo {
       return requireItem(id);
     },
 
-    forget(id, actor, runId = null) {
+    forget(id, actor, runId = null, from = {}) {
       return db.transaction((): MemoryItem => {
         const it = requireItem(id);
         if (it.forgottenAt) return it;
         const now = nowIso();
         setForgotten.run(now, now, id);
-        log(id, 'forget', actor, { runId, before: it.text });
-        if (isTextBacked(it.scope) && hasText()) {
+        log(id, 'forget', actor, { runId, before: it.text, ...from });
+        if (isTextBackedItem(it.scope, it.kind) && hasText()) {
           const md = replaceLine(readText(it.scope, it.scopeId), it.ord, it.text, null);
           writeText(it.scope, it.scopeId, md);
           reconcileText(it.scope, it.scopeId, md, actor, { runId });
@@ -349,15 +384,15 @@ export function makeMemoryRepo(db: Database): MemoryRepo {
       })();
     },
 
-    restore(id, actor) {
+    restore(id, actor, from = {}) {
       return db.transaction((): MemoryItem => {
         const it = requireItem(id);
         if (!it.forgottenAt) return it;
         const now = nowIso();
         const ord = (maxOrd.get(it.scope, it.scopeId) as { m: number }).m + 1;
         db.prepare('UPDATE memory_item SET forgotten_at = NULL, ord = ?, updated_at = ? WHERE id = ?').run(ord, now, id);
-        log(id, 'restore', actor, { after: it.text });
-        if (isTextBacked(it.scope) && hasText()) {
+        log(id, 'restore', actor, { after: it.text, ...from });
+        if (isTextBackedItem(it.scope, it.kind) && hasText()) {
           const md = appendLine(readText(it.scope, it.scopeId), it.text);
           writeText(it.scope, it.scopeId, md);
           reconcileText(it.scope, it.scopeId, md, actor);
@@ -398,12 +433,23 @@ export function makeMemoryRepo(db: Database): MemoryRepo {
       return (selectEvents.all(itemId) as EventRow[]).map(toEvent);
     },
 
+    usedInRun(runId) {
+      const rows = db
+        .prepare(
+          `SELECT DISTINCT i.* FROM memory_event e JOIN memory_item i ON i.id = e.item_id
+            WHERE e.run_id = ? AND e.action = 'use' ORDER BY i.id`,
+        )
+        .all(runId) as ItemRow[];
+      return rows.map(toItem);
+    },
+
     recordUse(ids, actor, runId = null, opts = {}) {
       if (ids.length === 0) return;
       db.transaction(() => {
         const now = nowIso();
+        const episodeUntil = new Date(Date.parse(now) + EPISODE_TTL_DAYS * 86_400_000).toISOString();
         for (const id of ids) {
-          markUsed.run(now, id);
+          markUsed.run({ now, episode_until: episodeUntil, id });
           if (!opts.quiet) log(id, 'use', actor, { runId });
         }
       })();

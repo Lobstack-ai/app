@@ -7,9 +7,10 @@
  * ships a bad migration fixes it with another migration, not a rollback.
  */
 
-import { DEFAULT_SHELL_NETWORK_ALLOW } from '@harness/core';
+import { DEFAULT_SHELL_NETWORK_ALLOW, UNTRUSTED_LOCAL_TOOLS } from '@harness/core';
 import type { Database } from 'better-sqlite3';
 import { backfillMemory } from './repos/memory.js';
+import { moveTasteToImprovements } from './repos/improvements.js';
 
 export interface Migration {
   version: number;
@@ -946,7 +947,9 @@ CREATE TABLE IF NOT EXISTS memory_item (
   expires_at    TEXT,
   forgotten_at  TEXT,
   last_used_at  TEXT,
-  use_count     INTEGER NOT NULL DEFAULT 0
+  use_count     INTEGER NOT NULL DEFAULT 0,
+  confidence    REAL,
+  evidence_json TEXT
 );
 CREATE INDEX IF NOT EXISTS memory_item_scope_idx ON memory_item(scope, scope_id, forgotten_at, ord);
 
@@ -973,7 +976,9 @@ CREATE TABLE IF NOT EXISTS memory_event (
   run_id      TEXT,
   before_text TEXT,
   after_text  TEXT,
-  at          TEXT NOT NULL
+  at          TEXT NOT NULL,
+  source      TEXT,
+  source_ref  TEXT
 );
 CREATE INDEX IF NOT EXISTS memory_event_item_idx ON memory_event(item_id, at);
 `;
@@ -1645,7 +1650,97 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 43,
+    name: 'improvements',
+    /*
+     * Bots that learn, step 2 (docs/specs/bots-that-learn.md): review after
+     * work, the Improvements list, and memory that holds up.
+     *
+     * - `improvement`: every change to how a bot behaves, as a proposal with
+     *   evidence that a person keeps, edits or rejects (core/src/improvements.ts).
+     *   Taste's proposals move in as `kind = 'taste'`, and `taste_proposal`
+     *   stays one more release as a read-only view over them.
+     * - `tool_call.trust`: 'external' for a result from outside this app
+     *   (core/src/review.ts `toolTrust`), backfilled by tool name. A review never
+     *   learns from external content alone.
+     * - `memory_item.confidence` and `evidence_json`: what a kept improvement
+     *   was learned from; `memory_event.source` and `source_ref`: what made a
+     *   change ('improvement' and its id), which is how Undo finds it. The `client` and `repo` scopes and the `episode` kind
+     *   need no change here: scope and kind are checked in TypeScript, not by
+     *   CHECK constraints.
+     * - Per bot: learning on or off, a daily learning budget ($0.05), and when
+     *   it last reviewed. Per workspace: Labs → "Suggest improvements", on.
+     *
+     * Step 3 of the same feature takes migration 44.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE improvement (
+          id            TEXT PRIMARY KEY,
+          bot_id        TEXT,
+          scope         TEXT NOT NULL,
+          scope_id      TEXT,
+          kind          TEXT NOT NULL,
+          target_id     TEXT,
+          before_text   TEXT,
+          after_text    TEXT NOT NULL,
+          rationale     TEXT NOT NULL DEFAULT '',
+          evidence_json TEXT NOT NULL DEFAULT '[]',
+          confidence    REAL NOT NULL DEFAULT 0.5,
+          source        TEXT NOT NULL,
+          status        TEXT NOT NULL DEFAULT 'proposed',
+          created_at    TEXT NOT NULL,
+          decided_at    TEXT,
+          decided_by    TEXT,
+          applied_ref   TEXT,
+          replay_json   TEXT
+        );
+        CREATE INDEX improvement_bot_status_idx ON improvement(bot_id, status);
+        CREATE INDEX improvement_status_created_idx ON improvement(status, created_at);
+
+        ALTER TABLE tool_call ADD COLUMN trust TEXT NOT NULL DEFAULT 'internal';
+
+        ALTER TABLE bot ADD COLUMN learning_enabled INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE bot ADD COLUMN learning_budget_usd REAL NOT NULL DEFAULT 0.05;
+        ALTER TABLE bot ADD COLUMN last_review_at TEXT;
+        ALTER TABLE workspace ADD COLUMN labs_learning_improvements INTEGER NOT NULL DEFAULT 1;
+      `);
+      /* The same rule as capture (core/src/review.ts toolTrust), by name. */
+      const untrusted = [...UNTRUSTED_LOCAL_TOOLS];
+      db.prepare(
+        `UPDATE tool_call SET trust = 'external'
+          WHERE server <> 'harness' OR tool IN (${untrusted.map(() => '?').join(',')})`,
+      ).run(...untrusted);
+      ensureMemoryColumns(db);
+      moveTasteToImprovements(db);
+      db.exec(`
+        DROP TABLE taste_proposal;
+        CREATE VIEW taste_proposal AS
+          SELECT id, scope, bot_id, after_text AS text, evidence_json, rationale AS source,
+                 CASE status WHEN 'rejected' THEN 'dismissed' WHEN 'edited' THEN 'kept' ELSE status END AS status,
+                 applied_ref AS memory_id, created_at, decided_at
+            FROM improvement WHERE kind = 'taste';
+      `);
+    },
+  },
 ];
+
+/**
+ * The columns migration 43 added to `memory_item`, on a database whose table
+ * was made before them. Also run on the person's own memory file, which has no
+ * migrations of its own (store.ts `openUserMemory`). A database made since
+ * has them from MEMORY_DDL already, so each is added only when missing.
+ */
+export function ensureMemoryColumns(db: Database): void {
+  const have = new Set((db.prepare('PRAGMA table_info(memory_item)').all() as Array<{ name: string }>).map((c) => c.name));
+  if (!have.has('confidence')) db.exec('ALTER TABLE memory_item ADD COLUMN confidence REAL');
+  if (!have.has('evidence_json')) db.exec('ALTER TABLE memory_item ADD COLUMN evidence_json TEXT');
+  /* What made a change: 'improvement' and its id for a kept proposal, so Undo finds exactly it. */
+  const ev = new Set((db.prepare('PRAGMA table_info(memory_event)').all() as Array<{ name: string }>).map((c) => c.name));
+  if (!ev.has('source')) db.exec('ALTER TABLE memory_event ADD COLUMN source TEXT');
+  if (!ev.has('source_ref')) db.exec('ALTER TABLE memory_event ADD COLUMN source_ref TEXT');
+}
 
 /* ------------------------------------------------------------------ */
 /* Runner                                                             */

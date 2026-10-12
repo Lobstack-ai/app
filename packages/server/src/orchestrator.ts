@@ -1410,6 +1410,9 @@ export class Orchestrator {
       workspaceId: this.store.workspace.get().id,
       exclude: live.memoryInPrompt,
       runId: active.runId,
+      // Learned for the client this run is for, and about the repo this bot works in.
+      clientTag: clientTagFor(this.store.runs.get(active.runId)?.client ?? null),
+      repoId: bot.repoId,
     });
     return recalled.block ? `${prompt}\n\n${recalled.block}` : prompt;
   }

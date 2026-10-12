@@ -1,0 +1,193 @@
+/* Improvements (Improvements.tsx): what a bot suggests it learned, and History. No red: a suggestion is a question. */
+
+.imp {
+  display: grid;
+  gap: var(--s-3);
+  min-width: 0;
+}
+
+.imp__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+
+.imp__head .sub-title {
+  margin: 0;
+}
+
+.imp__group {
+  display: grid;
+  gap: var(--s-2);
+}
+
+.imp__kind {
+  margin: 0;
+  font-size: var(--t-xs);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.imp__n {
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
+.imp__list,
+.imp__hlist {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.imp__card {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.imp__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.imp__text {
+  margin: 0;
+  font-size: var(--t-ui);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.imp__before {
+  display: block;
+  color: var(--text-faint);
+}
+
+.imp__after {
+  display: block;
+  text-decoration: none;
+}
+
+.imp__forget {
+  color: var(--text-muted);
+}
+
+.imp__why {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.imp__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s-2);
+  margin: 0;
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+.imp__meta > span + span::before {
+  content: '·';
+  margin-right: var(--s-2);
+}
+
+.imp__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.imp__link:hover {
+  color: var(--text);
+}
+
+.imp__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.imp__edit {
+  width: 100%;
+  resize: vertical;
+}
+
+.imp__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+
+.imp__history > summary {
+  cursor: pointer;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.imp__hlist {
+  margin-top: var(--s-2);
+}
+
+.imp__hrow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-sm);
+}
+
+.imp__status {
+  padding: 1px var(--s-2);
+  border: 1px solid var(--border-quiet);
+  border-radius: 999px;
+  font-size: var(--t-xs);
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.imp__status.is-kept,
+.imp__status.is-edited {
+  color: var(--text);
+  border-color: var(--accent-line);
+  background: var(--accent-wash);
+}
+
+.imp__htext {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.imp__when {
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .imp__hrow {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .imp__when {
+    grid-column: 2;
+  }
+}

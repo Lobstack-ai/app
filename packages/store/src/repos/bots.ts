@@ -17,10 +17,12 @@ export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
   const insert = db.prepare(
     `INSERT INTO bot (id, workspace_id, name, role, system_prompt, profile_md,
                       model_policy, connector_ids, skill_ids, approval_policy, budget_usd,
-                      repo_id, avatar, bill_to, thinking_default, archived, created_at, updated_at)
+                      repo_id, avatar, bill_to, thinking_default, learning_enabled, learning_budget_usd,
+                      archived, created_at, updated_at)
      VALUES (@id, @workspace_id, @name, @role, @system_prompt, @profile_md,
              @model_policy, @connector_ids, @skill_ids, @approval_policy, @budget_usd,
-             @repo_id, @avatar, @bill_to, @thinking_default, @archived, @created_at, @updated_at)`,
+             @repo_id, @avatar, @bill_to, @thinking_default, @learning_enabled, @learning_budget_usd,
+             @archived, @created_at, @updated_at)`,
   );
   const updateAll = db.prepare(
     `UPDATE bot SET name = @name, role = @role, system_prompt = @system_prompt,
@@ -28,7 +30,8 @@ export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
                     connector_ids = @connector_ids, skill_ids = @skill_ids,
                     approval_policy = @approval_policy, budget_usd = @budget_usd,
                     repo_id = @repo_id, avatar = @avatar, bill_to = @bill_to,
-                    thinking_default = @thinking_default, archived = @archived,
+                    thinking_default = @thinking_default, learning_enabled = @learning_enabled,
+                    learning_budget_usd = @learning_budget_usd, archived = @archived,
                     updated_at = @updated_at
      WHERE id = @id RETURNING *`,
   );
@@ -114,6 +117,12 @@ export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
     },
     archive(id) {
       archiveOne.run(nowIso(), id);
+    },
+    lastReviewAt(id) {
+      return (db.prepare('SELECT last_review_at AS t FROM bot WHERE id = ?').get(id) as { t: string | null } | undefined)?.t ?? null;
+    },
+    markReviewed(id, at) {
+      db.prepare('UPDATE bot SET last_review_at = ? WHERE id = ?').run(at, id);
     },
     appendProfile(id, line) {
       const row = appendProfileStmt.get({ id, line, updated_at: nowIso() }) as BotRow | undefined;

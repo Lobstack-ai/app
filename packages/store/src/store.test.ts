@@ -726,6 +726,9 @@ describe('patch updates round-trip every field the type admits', () => {
       billTo: 'Globex',
       // Not 'deliberate' or null: both are what a dropped column reads back as.
       thinkingDefault: 'deep',
+      // Not the defaults (on, $0.05): a dropped column reads those back.
+      learningEnabled: false,
+      learningBudgetUsd: 0.2,
       connectorIds: [connector.id],
       skillIds: [],
       approvalPolicy: 'ask_always',
@@ -837,6 +840,7 @@ describe('patch updates round-trip every field the type admits', () => {
       desktopApps: ['Notes'],
       // Not true: true is the default.
       labsLearning: false,
+      labsLearningImprovements: false,
     };
 
     const returned = store.workspace.update(patch);
