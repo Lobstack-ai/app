@@ -415,8 +415,43 @@ export interface Skill {
    * points back at a transcript a person can go re-read.
    */
   sourceThreadId: Id | null;
+  /**
+   * The number of the `SkillVersion` whose words are in `body` (migration 44).
+   * Null only on a row an older daemon wrote after the backfill.
+   */
+  currentVersion: number | null;
   createdAt: IsoDate;
   updatedAt: IsoDate;
+}
+
+/**
+ * Who or what made a version of a skill. `user` is a person saving in the
+ * editor or pasting a SKILL.md; `distill` is a bot writing one down (Save as
+ * skill, `save_skill`); `import` is the backfill, a starter, a pack or a shared
+ * workspace; `restore` is Restore this version; `improvement` is a kept
+ * suggestion (bots that learn, the join with step 2).
+ */
+export type SkillVersionSource = 'user' | 'distill' | 'import' | 'improvement' | 'restore';
+
+/**
+ * One saved state of a skill's words. History never rewrites: a restore is a
+ * new version that copies an old one. Local only -- shared workspaces sync the
+ * current body, never this history.
+ */
+export interface SkillVersion {
+  id: Id;
+  skillId: Id;
+  /** 1, 2, 3... per skill. Unique with `skillId`. */
+  n: number;
+  title: string;
+  description: string;
+  body: string;
+  createdAt: IsoDate;
+  /** A person's name, a bot id, or null when nobody in particular (backfill, a pack). */
+  createdBy: string | null;
+  source: SkillVersionSource;
+  /** The kept improvement this came from (step 2's `improvement` table). Null until the join. */
+  improvementId: Id | null;
 }
 
 /**
@@ -1493,8 +1528,11 @@ export interface BotPresence {
 }
 
 /** Why a model request was made. A turn is a bot working; the rest are the app's own side jobs. */
-/** `review`: a bot looking back at its work and writing episodes (bots that learn, step 2). */
-export type ModelCallSource = 'turn' | 'router' | 'taste' | 'review';
+/**
+ * `review`: a bot looking back at its work and writing episodes (bots that learn, step 2).
+ * `replay`: testing a change by re-running past jobs in Dry Run (step 3).
+ */
+export type ModelCallSource = 'turn' | 'router' | 'taste' | 'review' | 'replay';
 
 export interface SpendSummary {
   workspaceId: Id;

@@ -683,3 +683,33 @@ this builds on them.
 
 Tests: core 592, store 99, runtime 181, server 1381, client 840, browser 102; typecheck; `pnpm verify` 147 passed (on main with bots-that-learn phase 1).
 Not done here: the recorded Windows acceptance run (needs Brandon's PC).
+
+---
+
+## Bots that learn — step 3: skill versions and the replay test (#90)
+
+Handoff: `claude/2026-10-12-bots-that-learn-step-3-handoff.md` (project). Runs in
+parallel with step 2; this task owns `skill_version`, skillService saves,
+`core/src/replay.ts`, `server/src/replay.ts`, `server/src/rpcReplay.ts`.
+
+- [ ] Migration 44: `skill_version`, `skill.current_version`, `replay_report`;
+      backfill v1 (`source='import'`). Runner applies any unrecorded version
+      (not only `> max`), so 43/44 land in either merge order.
+- [ ] `skillService.saveVersion / restoreVersion / listVersions / diffVersions`;
+      every body write goes through `saveVersion` (editor, `save_skill`,
+      distil, `skill.add`, starter install, pack import / sync). History is local.
+- [ ] `core/src/replay.ts`: types, case picking order, correction targets,
+      edit distance, `scoreCase`, `summarize`. Pure, tested.
+- [ ] Orchestrator `replay` override on `StartRunInput`: candidate skill body /
+      memory line in the system prompt only; no memory use recorded; usage
+      ledgered as `source='replay'` (side call on Spend).
+- [ ] `server/src/replay.ts`: pick cases, two Dry Runs per case in scratch
+      threads (deleted after), Light-model judge, budget estimate + early stop,
+      store `replay_report`. `rpcReplay.ts`: `replay.run/get/list`,
+      `skill.versions/diff/restore`.
+- [ ] UI: skill History (list, diff, Restore with confirm), Test an edit
+      (scratch editor → report), replay report view. 1440 and 390.
+- [ ] Tests: versions (n+1, no-op, restore, backfill, concurrent), safety (no
+      connector call, no file, row counts), budget (refuse, early stop),
+      replay quality eval (5 fixtures, ≥ 4). `docs/evals/learning.md` step 3.
+- [ ] `pnpm verify`, real daemon with mock engine, PR, report.

@@ -61,6 +61,8 @@ function fileOf(s: Skill): string {
 export function buildSkillTools(ctx: SkillToolContext): LocalToolSpec[] {
   const { store, bus, botId } = ctx;
   const deps = { store, bus };
+  /** What this bot writes is history's "Distilled", by this bot. */
+  const written = { source: 'distill', createdBy: botId } as const;
 
   const bot = () => store.bots.get(botId);
 
@@ -180,12 +182,12 @@ export function buildSkillTools(ctx: SkillToolContext): LocalToolSpec[] {
       handler: async (args) => {
         const d = draft(obj(args));
         if (d.existing) {
-          const s = updateSkill(deps, d.existing.id, { title: redact(d.title), description: redact(d.description), body: redact(d.body) });
+          const s = updateSkill(deps, d.existing.id, { title: redact(d.title), description: redact(d.description), body: redact(d.body) }, written);
           return { ok: true, changed: s.slug };
         }
         const { skill } = addSkill(deps, {
           text: redact(renderSkillFile({ slug: d.slug, title: d.title, description: d.description, body: d.body, version: '', author: '', license: '', category: '', tags: [] })),
-        });
+        }, written);
         return { ok: true, added: skill.slug, note: 'Added to the workspace. attach_skill starts using it.' };
       },
     },

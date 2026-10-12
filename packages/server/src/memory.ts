@@ -89,6 +89,8 @@ export function recallForTurn(
     clientTag?: string | null;
     /** The bot's bound repo: what was learned about this repository comes along. */
     repoId?: string | null;
+    /** False for a replay: recall as normal, record no use. Default true. */
+    record?: boolean;
   },
 ): TurnRecall {
   try {
@@ -108,8 +110,10 @@ export function recallForTurn(
     const actor = { kind: 'bot' as const, id: input.botId };
     const mine = items.filter((i) => i.scope !== 'user').map((i) => i.id);
     const theirs = items.filter((i) => i.scope === 'user').map((i) => i.id);
-    store.memory.recordUse(mine, actor, input.runId);
-    userMemory?.recordUse(theirs, actor, input.runId);
+    if (input.record !== false) {
+      store.memory.recordUse(mine, actor, input.runId);
+      userMemory?.recordUse(theirs, actor, input.runId);
+    }
     return { block: recallBlock(items), items };
   } catch {
     return { block: '', items: [] };

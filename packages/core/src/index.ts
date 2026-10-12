@@ -51,3 +51,4 @@ export * from './lobstackCredit.js';
 export * from './outcomes.js';
 export * from './improvements.js';
 export * from './review.js';
+export * from './replay.js';

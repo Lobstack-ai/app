@@ -26,6 +26,7 @@ import { makeConnectorRepo } from './repos/connectors.js';
 import { makeRepoRepo } from './repos/gitRepos.js';
 import { makeTriggerRepo } from './repos/triggers.js';
 import { makeSkillRepo } from './repos/skills.js';
+import { makeReplayReportRepo } from './repos/replayReports.js';
 import { makeAttachmentRepo } from './repos/attachments.js';
 import { makeMessageRepo } from './repos/messages.js';
 import { makeRoutineRepo } from './repos/routines.js';
@@ -143,6 +144,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const repos = makeRepoRepo(db, workspaceId);
   const triggers = makeTriggerRepo(db, workspaceId);
   const skills = makeSkillRepo(db, workspaceId);
+  const replayReports = makeReplayReportRepo(db);
   const routines = makeRoutineRepo(db);
   const routineMisses = makeRoutineMissRepo(db, workspaceId);
   const workflowRuns = makeWorkflowRunRepo(db);
@@ -284,6 +286,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     repos,
     triggers,
     skills,
+    replayReports,
     routines,
     routineMisses,
     workflowRuns,
