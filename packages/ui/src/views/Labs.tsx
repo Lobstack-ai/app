@@ -29,6 +29,7 @@ export function LabsTab(): JSX.Element {
   const apps = ws?.desktopApps ?? [];
   const payments = ws?.labsPayments === true;
   const learning = ws?.labsLearning !== false;
+  const suggest = ws?.labsLearningImprovements !== false;
   const [status, setStatus] = useState<MethodResults['computer.status'] | null>(null);
   const [adding, setAdding] = useState('');
   const [audit, setAudit] = useState<ComputerAction[] | null>(null);
@@ -161,8 +162,7 @@ export function LabsTab(): JSX.Element {
         <h3 className="sect__title">Bots that learn</h3>
         <p className="hint">
           Each bot’s profile shows how it is doing: how often it is right first time, what you had to change, what failed
-          and what it cost — worked out from what you approved, changed and said. For now it only measures; it changes
-          nothing a bot does. Everything stays on this computer.
+          and what it cost — worked out from what you approved, changed and said. Everything stays on this computer.
         </p>
         <label className="check check--wide">
           <input
@@ -172,6 +172,20 @@ export function LabsTab(): JSX.Element {
           />
           <span className="check__label">Bots that learn (Labs)</span>
         </label>
+        <label className="check check--wide">
+          <input
+            type="checkbox"
+            checked={learning && suggest}
+            disabled={!learning}
+            onChange={(e) => void actions.updateWorkspace({ labsLearningImprovements: e.target.checked })}
+          />
+          <span className="check__label">Suggest improvements</span>
+        </label>
+        <p className="hint">
+          After work, a bot looks back and suggests what to remember — a lesson, a fact, a fix to a note — with the
+          messages it learned from. Nothing changes until you press Keep, and a Keep can be undone for 7 days. It costs a
+          little: each bot has a daily learning budget, $0.05 unless you change it in its profile.
+        </p>
       </section>
 
       <section className="sect">

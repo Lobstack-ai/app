@@ -23,6 +23,7 @@ const KIND_LABEL: Record<MemoryKind, string> = {
   decision: 'Decision',
   lesson: 'Lesson',
   taste: 'Taste',
+  episode: 'Episode',
 };
 
 const ACTION_LABEL: Record<MemoryEvent['action'], string> = {
@@ -37,7 +38,7 @@ const ACTION_LABEL: Record<MemoryEvent['action'], string> = {
   import: 'Imported',
 };
 
-type ScopeFilter = 'all' | 'user' | 'workspace' | 'thread' | `bot:${string}`;
+type ScopeFilter = 'all' | 'user' | 'workspace' | 'thread' | 'client' | 'repo' | `bot:${string}`;
 
 function day(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
@@ -81,9 +82,12 @@ export function MemoryList(): JSX.Element {
       if (it.scope === 'user') return 'About you';
       if (it.scope === 'workspace') return 'Workspace knowledge';
       if (it.scope === 'thread') return 'One conversation';
+      // A client's id is its tag ("acme-corp"); a repo's is its id, named from the workspace's repos.
+      if (it.scope === 'client') return `For client ${it.scopeId}`;
+      if (it.scope === 'repo') return `For ${state.repos.find((r) => r.id === it.scopeId)?.name ?? 'a removed repository'}`;
       return `${botName(it.scopeId)}’s notes`;
     },
-    [botName],
+    [botName, state.repos],
   );
   const by = useCallback(
     (it: MemoryItem): string => {
@@ -101,6 +105,8 @@ export function MemoryList(): JSX.Element {
       { value: 'workspace', label: 'Workspace knowledge' },
       ...state.bots.map((b) => ({ value: `bot:${b.id}` as ScopeFilter, label: `${b.name}’s notes` })),
       { value: 'thread', label: 'Single conversations' },
+      { value: 'client', label: 'Clients' },
+      { value: 'repo', label: 'Repositories' },
     ],
     [state.bots],
   );
@@ -119,6 +125,8 @@ export function MemoryList(): JSX.Element {
       if (scope === 'user') return false;
       if (scope === 'workspace' && it.scope !== 'workspace') return false;
       if (scope === 'thread' && it.scope !== 'thread') return false;
+      if (scope === 'client' && it.scope !== 'client') return false;
+      if (scope === 'repo' && it.scope !== 'repo') return false;
       if (scope.startsWith('bot:') && !(it.scope === 'bot' && it.scopeId === scope.slice(4))) return false;
       if (kind !== 'all' && it.kind !== kind) return false;
       if (q && !it.text.toLowerCase().includes(q)) return false;

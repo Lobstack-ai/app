@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { formatUsd, type Id, type MethodResults, type RunOutcome, type ScoreMetric, type ScorePoint } from '@harness/core';
 import { useActions } from '../state/app.js';
 import { formatRelative } from '../lib/format.js';
@@ -96,15 +96,26 @@ export function useScorecard(botId: Id): { card: Card | null; reload: () => void
   return { card, reload };
 }
 
-export function BotScorecard({ botId, who }: { botId: Id; who: string }): JSX.Element {
+export function BotScorecard({ botId, who, beforeRuns }: { botId: Id; who: string; beforeRuns?: ReactNode }): JSX.Element {
   const actions = useActions();
   const { card } = useScorecard(botId);
   if (!card) return <p className="hint">Working it out…</p>;
-  return <ScorecardView card={card} who={who} onOpenRun={(runId) => actions.setView({ kind: 'run', runId })} />;
+  return <ScorecardView card={card} who={who} beforeRuns={beforeRuns} onOpenRun={(runId) => actions.setView({ kind: 'run', runId })} />;
 }
 
 /** The scorecard itself, from data: what `BotScorecard` draws once it has it. */
-export function ScorecardView({ card, who, onOpenRun }: { card: Card; who: string; onOpenRun: (runId: Id) => void }): JSX.Element {
+export function ScorecardView({
+  card,
+  who,
+  onOpenRun,
+  beforeRuns = null,
+}: {
+  card: Card;
+  who: string;
+  onOpenRun: (runId: Id) => void;
+  /** What goes between the numbers and the run list: the bot's improvements (step 2). */
+  beforeRuns?: ReactNode;
+}): JSX.Element {
   const { scorecard, runs } = card;
   return (
     <div className="score">
@@ -125,6 +136,8 @@ export function ScorecardView({ card, who, onOpenRun }: { card: Card; who: strin
           ))}
         </ul>
       )}
+
+      {beforeRuns}
 
       {runs.length > 0 ? (
         <>
@@ -148,7 +161,7 @@ export function ScorecardView({ card, who, onOpenRun }: { card: Card; who: strin
 
       <p className="hint">
         Worked out on this computer from what you approved, changed and said. Nothing here is sent anywhere, and nothing
-        here changes how {who} works.
+        changes how {who} works until you keep a suggestion.
       </p>
     </div>
   );
