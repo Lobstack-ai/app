@@ -85,6 +85,8 @@ export function MemoryList(): JSX.Element {
       // A client's id is its tag ("acme-corp"); a repo's is its id, named from the workspace's repos.
       if (it.scope === 'client') return `For client ${it.scopeId}`;
       if (it.scope === 'repo') return `For ${state.repos.find((r) => r.id === it.scopeId)?.name ?? 'a removed repository'}`;
+      // An episode sits in a bot's scope but is a record of a past job, not a line in its notes.
+      if (it.kind === 'episode') return `${botName(it.scopeId)}’s past jobs`;
       return `${botName(it.scopeId)}’s notes`;
     },
     [botName, state.repos],

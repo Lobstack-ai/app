@@ -27,7 +27,8 @@ describe('the Improvements list', () => {
     expect(html).toContain('Seen twice'); // two corrections; the run is not counted twice
     expect(html).toContain('For client acme');
     expect(html).toContain('Learned from');
-    expect(html).toContain('your correction');
+    expect(html).toContain('your corrections <');
+    expect(html).toContain('aria-label="Your correction 2"');
     expect(html).toContain('Edit and keep');
     expect(html).toContain('Reject');
     // An edit shows before and after.

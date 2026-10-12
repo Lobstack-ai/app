@@ -85,6 +85,11 @@ function scopeWord(i: Improvement, repos: ReadonlyArray<{ id: string; name: stri
   return null;
 }
 
+/**
+ * "Learned from your corrections 1, 2, 3 and the run on Oct 11": each piece
+ * of evidence is its own link to the exact message or run, and three of the
+ * same kind read as one phrase rather than the same words three times.
+ */
 function EvidenceLinks({ i, links }: { i: Improvement; links: Record<string, EvidenceLink> }): JSX.Element | null {
   const actions = useActions();
   const shown = i.evidence.map((e) => links[e.id]).filter((l): l is EvidenceLink => l !== undefined);
@@ -96,15 +101,43 @@ function EvidenceLinks({ i, links }: { i: Improvement; links: Record<string, Evi
     }
     if (l.threadId) void actions.openThreadAt(l.threadId, l.messageId);
   };
+  const groups: Array<{ label: string; items: EvidenceLink[] }> = [];
+  for (const l of shown) {
+    const g = groups.find((x) => x.label === l.label);
+    if (g) g.items.push(l);
+    else groups.push({ label: l.label, items: [l] });
+  }
+  const lower = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
+  /* "Your correction" → "your corrections", "Run on Oct 11" → "runs on Oct 11", "An approval you denied" → "approvals you denied". */
+  const plural = (s: string): string => {
+    if (/^Your /.test(s)) return s.replace(/^Your (\S+)/, (_m, w: string) => `Your ${w.endsWith('s') ? w : `${w}s`}`);
+    if (/^An? /.test(s)) return s.replace(/^An? (\S+)/, (_m, w: string) => `${w}s`);
+    if (/^Run on /.test(s)) return s.replace(/^Run/, 'Runs');
+    return s;
+  };
   return (
     <span className="imp__evidence">
       Learned from{' '}
-      {shown.map((l, n) => (
-        <span key={l.id}>
-          {n > 0 ? (n === shown.length - 1 ? ' and ' : ', ') : null}
-          <button type="button" className="imp__link" onClick={() => open(l)}>
-            {l.label.charAt(0).toLowerCase() + l.label.slice(1)}
-          </button>
+      {groups.map((g, n) => (
+        <span key={g.label}>
+          {n > 0 ? (n === groups.length - 1 ? ' and ' : ', ') : null}
+          {g.items.length === 1 ? (
+            <button type="button" className="imp__link" onClick={() => open(g.items[0]!)}>
+              {lower(g.label)}
+            </button>
+          ) : (
+            <>
+              {lower(plural(g.label))}{' '}
+              {g.items.map((l, k) => (
+                <span key={l.id}>
+                  {k > 0 ? ', ' : null}
+                  <button type="button" className="imp__link" onClick={() => open(l)} aria-label={`${g.label} ${k + 1}`}>
+                    {k + 1}
+                  </button>
+                </span>
+              ))}
+            </>
+          )}
         </span>
       ))}
     </span>
