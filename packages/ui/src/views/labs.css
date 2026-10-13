@@ -97,3 +97,11 @@
   color: var(--text-muted);
   font-size: var(--t-xs);
 }
+
+/* What "Bots that learn" turns on, as short lines rather than one paragraph. */
+.labs__list {
+  margin: var(--s-2) 0 0;
+  padding-left: var(--s-4);
+  display: grid;
+  gap: var(--s-1);
+}

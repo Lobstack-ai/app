@@ -107,5 +107,5 @@ export const IMPROVEMENT_KIND_LABEL: Record<ImprovementKind, string> = {
   lesson: 'Lessons',
   taste: 'Taste',
   skill_edit: 'Skill changes',
-  autonomy_grant: 'Asking less',
+  autonomy_grant: 'Stop asking?',
 };

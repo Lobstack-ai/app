@@ -418,3 +418,15 @@
     margin-left: 34px;
   }
 }
+
+/* "When you have a minute": suggestions, under Needs you and quieter than it.
+   They never block work, so they never light the count above. */
+.hsect__sub {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-4) 0 var(--s-2);
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
+}

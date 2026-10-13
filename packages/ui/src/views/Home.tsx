@@ -331,7 +331,9 @@ function NeedsYou(): JSX.Element {
     .map((bot) => ({ bot, n: improvementCounts[bot.id] ?? 0 }))
     .filter((x) => x.n > 0);
   const improvementTotal = improvements.reduce((a, x) => a + x.n, 0);
-  const total = approvals.length + blocked.length + paused.length + missed.length + improvementTotal;
+  /* Suggestions never block work, so they do not light the count: they sit
+     below, under "When you have a minute" (docs/specs/trust-ux.md). */
+  const total = approvals.length + blocked.length + paused.length + missed.length;
 
   return (
     <section className="hsect" aria-label="Needs you">
@@ -340,7 +342,9 @@ function NeedsYou(): JSX.Element {
         {total > 0 ? <span className="hsect__count hsect__count--hot">{total}</span> : null}
       </h2>
       {total === 0 ? (
-        <p className="hsect__empty">Nothing. Your bots are either working or waiting for you to ask.</p>
+        <p className="hsect__empty">
+          {improvementTotal > 0 ? 'Nothing urgent.' : 'Nothing. Your bots are either working or waiting for you to ask.'}
+        </p>
       ) : (
         <ul className="hlist">
           {shown.map((a) => {
@@ -373,25 +377,6 @@ function NeedsYou(): JSX.Element {
               </button>
             </li>
           ) : null}
-          {improvements.map(({ bot, n }) => (
-            <li key={`imp-${bot.id}`} className="hrow">
-              <BotSigil id={bot.id} name={bot.name} size={22} />
-              <span className="hrow__main">
-                <span className="hrow__title">
-                  {n} {n === 1 ? 'improvement' : 'improvements'}
-                </span>
-                <span className="hrow__meta">
-                  <span style={botHueStyle(bot.id)} className="hrow__bot">
-                    {bot.name}
-                  </span>{' '}
-                  suggests what it learned · nothing changes until you keep it
-                </span>
-              </span>
-              <button type="button" className="btn btn--sm" onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'learning' })}>
-                Review
-              </button>
-            </li>
-          ))}
           {blocked.map(({ bot, item }) => (
             <BlockedBot key={bot.id} bot={bot} item={item} />
           ))}
@@ -433,6 +418,34 @@ function NeedsYou(): JSX.Element {
           })}
         </ul>
       )}
+      {improvementTotal > 0 ? (
+        <>
+          <h3 className="hsect__sub">
+            When you have a minute <span className="hsect__count">{improvementTotal}</span>
+          </h3>
+          <ul className="hlist">
+            {improvements.map(({ bot, n }) => (
+              <li key={`imp-${bot.id}`} className="hrow">
+                <BotSigil id={bot.id} name={bot.name} size={22} />
+                <span className="hrow__main">
+                  <span className="hrow__title">
+                    {n} {n === 1 ? 'suggestion' : 'suggestions'}
+                  </span>
+                  <span className="hrow__meta">
+                    <span style={botHueStyle(bot.id)} className="hrow__bot">
+                      {bot.name}
+                    </span>{' '}
+                    suggests what it learned · nothing changes until you keep it
+                  </span>
+                </span>
+                <button type="button" className="btn btn--sm" onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'learning' })}>
+                  Review
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
     </section>
   );
 }

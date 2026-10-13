@@ -137,6 +137,14 @@
   flex: 1;
 }
 
+/* "Unsaved changes": why the bar appeared, on the side away from the buttons. */
+.drawer__foot-note {
+  order: 1;
+  margin-left: auto;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
 /* ---------------------------------------------------------------- */
 /* Form furniture, shared by the drawer and the settings views       */
 /* ---------------------------------------------------------------- */
@@ -803,4 +811,25 @@
 .avpick .hint,
 .avpick .err {
   margin-top: var(--s-3);
+}
+
+/* The one-time explainer at the top of a bot's Learning section. Quiet: the
+   existing surface and border, never an alert colour. */
+.learn-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-3);
+  margin-bottom: var(--s-3);
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  background: var(--surface-quiet);
+}
+
+.learn-intro__text {
+  flex: 1 1 18rem;
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
 }
