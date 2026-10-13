@@ -48,15 +48,15 @@ describe('the Improvements list', () => {
   it('keeps, edits, rejects and undoes through the protocol, and counts what waits', async () => {
     const t = new FixtureTransport();
     const before = await t.request('improvements.list', { botId: 'bot_ledger' });
-    expect(before.proposed.map((i) => i.kind)).toEqual(['lesson', 'memory_edit', 'memory_add', 'skill_edit']);
-    expect((await t.request('improvements.counts', {})).byBot).toEqual({ bot_ledger: 4 });
+    expect(before.proposed.map((i) => i.kind)).toEqual(['lesson', 'memory_edit', 'memory_add', 'autonomy_grant', 'skill_edit']);
+    expect((await t.request('improvements.counts', {})).byBot).toEqual({ bot_ledger: 5 });
     const edited = await t.request('improvements.keep', { id: 'imp_demo_pdf', text: 'Send reports as PDF, never Word.' });
     expect(edited.status).toBe('edited');
     await t.request('improvements.reject', { id: 'imp_demo_close' });
     const { kept } = await t.request('improvements.keepAll', { botId: 'bot_ledger' });
     expect(kept.map((i) => i.id)).toEqual(['imp_demo_acme']);
-    // The skill edit is still waiting: it always needs its own Keep.
-    expect((await t.request('improvements.counts', {})).total).toBe(1);
+    // The skill edit and the earned permission are still waiting: each always needs its own Keep.
+    expect((await t.request('improvements.counts', {})).total).toBe(2);
     expect((await t.request('improvements.undo', { id: 'imp_demo_pdf' })).status).toBe('undone');
   });
 
@@ -86,5 +86,20 @@ describe('the Improvements list', () => {
     const empty = { proposed: [], history: [], links: {}, spentTodayUsd: 0 };
     expect(render(empty)).toContain('Nothing changes until you keep it');
     expect(render(empty, { suggestOn: false })).toContain('Suggestions are off in Settings › Labs.');
+  });
+});
+
+describe('earned autonomy on the Improvements list (step 4)', () => {
+  it('the offer says it plainly, with Keep, Keep for 7 days and Reject, no edit, and never Keep all', async () => {
+    const list = await new FixtureTransport().request('improvements.list', { botId: 'bot_ledger' });
+    const earned = list.proposed.filter((i) => i.kind === 'autonomy_grant');
+    const html = render({ ...list, proposed: earned });
+    expect(html).toContain('has asked 12 times to edit `reports/month-end.md`. You said yes every time, with no changes. Let it do this without asking?');
+    expect(html).toContain('12 clean yeses over 4 days');
+    expect(html).toContain('Keep for 7 days');
+    expect(html).toContain('Reject');
+    expect(html).not.toContain('Edit and keep');
+    expect(html).not.toContain('Keep all');
+    expect(html).not.toMatch(/danger/);
   });
 });

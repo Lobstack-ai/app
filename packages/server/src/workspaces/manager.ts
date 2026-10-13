@@ -43,6 +43,7 @@ import { JobService } from '../jobs.js';
 import { LearningService } from '../learning.js';
 import { TasteService } from '../taste.js';
 import { ImprovementService } from '../improvements.js';
+import { AutonomyService } from '../autonomy.js';
 import { ReviewService } from '../review.js';
 import { DesktopService } from '../desktop/service.js';
 import type { DesktopDriver } from '../desktop/driver.js';
@@ -81,6 +82,8 @@ export interface WorkspaceHandle {
   readonly taste: TasteService;
   /** Bots that learn, step 2: keeping and undoing improvements (improvements.ts). */
   readonly improvements: ImprovementService;
+  /** Bots that learn, step 4: earned permissions (autonomy.ts). */
+  readonly autonomy: AutonomyService;
   /** Bots that learn, step 2: when bots look back, and episodes (review.ts). */
   readonly review: ReviewService;
   /** Desktop control, Labs (desktop/service.ts). */
@@ -511,7 +514,10 @@ export class WorkspaceManager {
     const learning = new LearningService(store, bus);
     learning.start();
     /* Step 2: a bot looks back after work and proposes; nothing is applied until a person keeps it. */
-    const improvements = new ImprovementService(store, bus, { taste, userMemory: this.opts.userMemory ?? null });
+    /* Step 4: track records, offers to stop asking, and taking permissions back. */
+    const autonomy = new AutonomyService(store, bus);
+    autonomy.start();
+    const improvements = new ImprovementService(store, bus, { taste, userMemory: this.opts.userMemory ?? null, autonomy });
     improvements.start();
     /* The join with step 3: a suggested skill edit is tested by replay as soon as it is stored. */
     const runtime = this.opts.runtime;
@@ -557,6 +563,7 @@ export class WorkspaceManager {
       jobs,
       taste,
       improvements,
+      autonomy,
       review,
       desktop,
     };
@@ -564,7 +571,7 @@ export class WorkspaceManager {
 
     if (this.schedulersRunning) scheduler.start();
 
-    const detachers: Array<() => void> = [() => learning.stop(), () => improvements.stop(), () => review.stop()];
+    const detachers: Array<() => void> = [() => learning.stop(), () => improvements.stop(), () => review.stop(), () => autonomy.stop()];
     const fromHook = this.opts.onOpen?.(handle);
     if (fromHook) detachers.push(fromHook);
     detachers.push(bus.onAny((event) => this.noticeBackgroundWork(id, event)));

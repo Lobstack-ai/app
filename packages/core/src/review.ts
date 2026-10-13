@@ -18,7 +18,7 @@
 
 import type { FeedbackKind } from './taste.js';
 import type { EvidenceRef, ImprovementKind } from './improvements.js';
-import { BATCH_KEEPABLE, IMPROVEMENT_KINDS, IMPROVEMENT_MAX_CHARS } from './improvements.js';
+import { BATCH_KEEPABLE, DETECTED_ONLY_KINDS, IMPROVEMENT_KINDS, IMPROVEMENT_MAX_CHARS } from './improvements.js';
 import { isStructuralLine, lineSimilarity, type MemoryItem, type MemoryScope } from './memory.js';
 import type { RunOutcome } from './outcomes.js';
 
@@ -459,7 +459,9 @@ export function validateProposals(raw: readonly RawProposal[], ctx: ValidationCo
   };
 
   for (const p of raw) {
-    if (!(IMPROVEMENT_KINDS as readonly string[]).includes(p.kind) || p.kind === 'taste') {
+    // Taste comes from its detectors and earned autonomy from approval records
+    // (autonomy.ts): a model's answer can never propose either.
+    if (!(IMPROVEMENT_KINDS as readonly string[]).includes(p.kind) || DETECTED_ONLY_KINDS.has(p.kind as ImprovementKind)) {
       drop(p, 'bad_kind');
       continue;
     }

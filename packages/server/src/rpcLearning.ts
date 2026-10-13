@@ -65,5 +65,9 @@ function marksFor(deps: RpcDeps, botId: Id, skillIds: readonly Id[], sinceIso: s
       marks.push({ at: v.createdAt, kind: 'skill', label: `${skill.title}: version ${v.n}` });
     }
   }
+  // Earned permissions taken back (step 4); a kept one is already a kept improvement above.
+  for (const g of deps.store.grants.listByBot(botId)) {
+    if (g.revokedAt && g.revokedAt >= sinceIso) marks.push({ at: g.revokedAt, kind: 'improvement', label: `Asks again: ${clip(g.label)}` });
+  }
   return marks.sort((a, b) => a.at.localeCompare(b.at));
 }

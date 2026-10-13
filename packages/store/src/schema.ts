@@ -1778,6 +1778,70 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 45,
+    name: 'earned_autonomy',
+    /*
+     * Bots that learn, step 4 (docs/specs/earned-autonomy.md): a bot that keeps
+     * getting a clean yes for the same call offers to stop asking.
+     *
+     * - `trust_record`: one row per bot per call shape -- the "Always allow"
+     *   key (core/src/autonomy.ts `shapeOf`) -- with how it has gone. A cache:
+     *   worked out again from `approval`, `feedback_event` and `run` whenever
+     *   one of them changes (repos/trust.ts), and rebuilt in full by the open
+     *   that applies this migration.
+     * - `autonomy_grant`: a permission a person kept. Never synced: grants are
+     *   local to the machine that kept them, like proposals.
+     * - `workspace.labs_learning_autonomy`, `bot.autonomy_enabled`: the
+     *   switches. On.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE trust_record (
+          bot_id            TEXT NOT NULL,
+          fingerprint       TEXT NOT NULL,
+          kind              TEXT NOT NULL,
+          server            TEXT,
+          target            TEXT NOT NULL,
+          action_class      TEXT NOT NULL,
+          label             TEXT NOT NULL,
+          approved          INTEGER NOT NULL DEFAULT 0,
+          approved_unedited INTEGER NOT NULL DEFAULT 0,
+          edited            INTEGER NOT NULL DEFAULT 0,
+          denied            INTEGER NOT NULL DEFAULT 0,
+          corrected         INTEGER NOT NULL DEFAULT 0,
+          failed_after      INTEGER NOT NULL DEFAULT 0,
+          days              INTEGER NOT NULL DEFAULT 0,
+          streak            INTEGER NOT NULL DEFAULT 0,
+          streak_days       INTEGER NOT NULL DEFAULT 0,
+          streak_ids_json   TEXT NOT NULL DEFAULT '[]',
+          last_at           TEXT,
+          last_problem_at   TEXT,
+          updated_at        TEXT NOT NULL,
+          PRIMARY KEY (bot_id, fingerprint)
+        );
+        CREATE TABLE autonomy_grant (
+          id             TEXT PRIMARY KEY,
+          bot_id         TEXT NOT NULL,
+          fingerprint    TEXT NOT NULL,
+          action_class   TEXT NOT NULL,
+          label          TEXT NOT NULL,
+          attended_only  INTEGER NOT NULL DEFAULT 0,
+          granted_at     TEXT NOT NULL,
+          granted_by     TEXT,
+          expires_at     TEXT,
+          improvement_id TEXT,
+          revoked_at     TEXT,
+          revoked_reason TEXT,
+          uses           INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX autonomy_grant_bot_idx ON autonomy_grant(bot_id, fingerprint);
+        CREATE INDEX approval_bot_target_idx ON approval(bot_id, kind, target);
+        ALTER TABLE workspace ADD COLUMN labs_learning_autonomy INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE bot ADD COLUMN autonomy_enabled INTEGER NOT NULL DEFAULT 1;
+      `);
+    },
+  },
 ];
 
 /**

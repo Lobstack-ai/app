@@ -45,6 +45,8 @@ export function botPatch(draft: Bot): MethodParams['bot.update']['patch'] {
     // not sent, so the daemon's defaults stand.
     ...(draft.learningEnabled !== undefined ? { learningEnabled: draft.learningEnabled } : {}),
     ...(draft.learningBudgetUsd !== undefined ? { learningBudgetUsd: draft.learningBudgetUsd } : {}),
+    // Step 4: whether it may offer to stop asking for what it has earned.
+    ...(draft.autonomyEnabled !== undefined ? { autonomyEnabled: draft.autonomyEnabled } : {}),
   };
 }
 

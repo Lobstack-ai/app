@@ -61,9 +61,13 @@ const INITIATOR_LABEL: Record<Approval['initiator'], string> = {
   event: 'something arrived',
 };
 
+/** Approved by an earned permission (bots that learn, step 4): `grant:<id>`. */
+const isEarned = (a: Approval): boolean => a.decidedBy === 'policy' && (a.decidedByName ?? '').startsWith('grant:');
+
 /** The long version, for the title attribute. Says which half of it applied. */
 function whyAlone(a: Approval): string {
   if (a.decidedBy === 'policy') {
+    if (isEarned(a)) return 'Approved by a permission this bot earned and you kept. It asks again if it ever gets this wrong.';
     return a.initiator === 'routine'
       ? 'A schedule fired and the policy answered. Nobody saw this.'
       : 'The policy answered this without asking anyone.';
@@ -147,7 +151,7 @@ function Resolved({ decided }: { decided: Approval[] }): JSX.Element | null {
                   */}
                   {wasWatched(a) ? null : (
                     <span className="decided__alone" title={whyAlone(a)}>
-                      {a.decidedBy === 'policy' ? 'no one asked' : INITIATOR_LABEL[a.initiator]}
+                      {isEarned(a) ? 'earned permission' : a.decidedBy === 'policy' ? 'no one asked' : INITIATOR_LABEL[a.initiator]}
                     </span>
                   )}
                   {/* A record you cannot follow back to its context is a log,

@@ -28,6 +28,7 @@ import type { EventBus } from './bus.js';
 import { log } from './logger.js';
 import type { TasteService } from './taste.js';
 import { restoreVersion, saveVersion } from './skillService.js';
+import { revokeGrant, type AutonomyService } from './autonomy.js';
 
 export class ImprovementError extends Error {}
 
@@ -43,7 +44,13 @@ export class ImprovementService {
   constructor(
     private readonly store: Store,
     private readonly bus: EventBus,
-    private readonly opts: { taste?: TasteService | null; userMemory?: MemoryRepo | null; now?: () => number } = {},
+    private readonly opts: {
+      taste?: TasteService | null;
+      userMemory?: MemoryRepo | null;
+      now?: () => number;
+      /** Earned autonomy (step 4): what keeping an `autonomy_grant` offer does. */
+      autonomy?: AutonomyService | null;
+    } = {},
   ) {}
 
   /** The daily sweep: proposals older than 14 days become expired. Checked hourly. */
@@ -100,7 +107,7 @@ export class ImprovementService {
    * Keep a proposal. With `text` that differs from what was proposed, it is
    * "Edit and keep": the person's words are applied, and the status says so.
    */
-  keep(id: Id, text?: string, decidedBy = 'owner'): Improvement {
+  keep(id: Id, text?: string, decidedBy = 'owner', opts: { trial?: boolean } = {}): Improvement {
     const i = this.require(id);
     if (i.status !== 'proposed') throw new ImprovementError('That suggestion was already decided.');
 
@@ -112,6 +119,7 @@ export class ImprovementService {
       return after;
     }
     if (i.kind === 'skill_edit') return this.keepSkillEdit(i, text, decidedBy);
+    if (i.kind === 'autonomy_grant') return this.keepAutonomy(i, decidedBy, opts.trial === true);
 
     const words = (text ?? i.afterText).replace(/\s+/g, ' ').trim();
     if (!words && i.kind !== 'memory_forget') throw new ImprovementError('A note needs some words.');
@@ -208,6 +216,7 @@ export class ImprovementService {
       throw new ImprovementError(i.status === 'kept' || i.status === 'edited' ? 'It has been more than 7 days, so this can no longer be undone here. Edit the note in Memory instead.' : 'Only a kept suggestion can be undone.');
     }
     if (i.kind === 'skill_edit') return this.undoSkillEdit(i);
+    if (i.kind === 'autonomy_grant') return this.undoAutonomy(i);
     const repo = this.repoFor(i);
     const ref = i.appliedRef!;
     const from = FROM(i.id);
@@ -234,6 +243,36 @@ export class ImprovementService {
     const undone = this.store.improvements.markUndone(i.id);
     if (!undone) throw new ImprovementError('That suggestion was already undone.');
     this.changed(undone, item);
+    return undone;
+  }
+
+  /* ---------------- Earned autonomy (bots that learn, step 4) ---------------- */
+
+  /**
+   * Keep an offer to stop asking: the permission, for exactly that shape.
+   * Never edited (it is a permission, not words), and never by Keep all.
+   * `trial`: "Keep for 7 days", which ends on its own.
+   */
+  private keepAutonomy(i: Improvement, decidedBy: string, trial: boolean): Improvement {
+    if (!this.opts.autonomy) throw new ImprovementError('Earned autonomy is not available in this workspace.');
+    let grantId: string;
+    try {
+      grantId = this.opts.autonomy.grantFor(i, { trial, grantedBy: decidedBy === 'owner' ? null : decidedBy }).id;
+    } catch (err) {
+      throw new ImprovementError(err instanceof Error ? err.message : String(err));
+    }
+    const decided = this.store.improvements.decide(i.id, 'kept', { decidedBy, appliedRef: grantId });
+    if (!decided) throw new ImprovementError('That suggestion was already decided.');
+    this.changed(decided);
+    return decided;
+  }
+
+  /** Undo: the permission is taken back, and the bot asks again. */
+  private undoAutonomy(i: Improvement): Improvement {
+    if (i.appliedRef) revokeGrant({ store: this.store, bus: this.bus }, i.appliedRef, 'undone', null);
+    const undone = this.store.improvements.markUndone(i.id);
+    if (!undone) throw new ImprovementError('That suggestion was already undone.');
+    this.changed(undone);
     return undone;
   }
 

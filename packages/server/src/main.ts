@@ -585,6 +585,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     get review() {
       return workspaces.active().review;
     },
+    get autonomy() {
+      return workspaces.active().autonomy;
+    },
     liveBrowser,
     terminal,
     renderer,

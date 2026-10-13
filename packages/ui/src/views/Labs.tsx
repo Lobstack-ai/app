@@ -30,6 +30,7 @@ export function LabsTab(): JSX.Element {
   const payments = ws?.labsPayments === true;
   const learning = ws?.labsLearning !== false;
   const suggest = ws?.labsLearningImprovements !== false;
+  const earn = ws?.labsLearningAutonomy !== false;
   const [status, setStatus] = useState<MethodResults['computer.status'] | null>(null);
   const [adding, setAdding] = useState('');
   const [audit, setAudit] = useState<ComputerAction[] | null>(null);
@@ -185,6 +186,21 @@ export function LabsTab(): JSX.Element {
           After work, a bot looks back and suggests what to remember — a lesson, a fact, a fix to a note — with the
           messages it learned from. Nothing changes until you press Keep, and a Keep can be undone for 7 days. It costs a
           little: each bot has a daily learning budget, $0.05 unless you change it in its profile.
+        </p>
+        <label className="check check--wide">
+          <input
+            type="checkbox"
+            checked={learning && earn}
+            disabled={!learning}
+            onChange={(e) => void actions.updateWorkspace({ labsLearningAutonomy: e.target.checked })}
+          />
+          <span className="check__label">Let bots earn autonomy</span>
+        </label>
+        <p className="hint">
+          When a bot has asked for exactly the same thing many times and you said yes every time, it offers to stop
+          asking for it. You keep or reject the offer. One no, correction or failure and it asks again. Money, deleting,
+          settings and new recipients always ask. Off: no new offers; what you already kept keeps working until you
+          revoke it.
         </p>
       </section>
 

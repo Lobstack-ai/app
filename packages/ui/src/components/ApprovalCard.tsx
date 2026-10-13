@@ -6,6 +6,7 @@ import { formatRelative, parseJsonObject } from '../lib/format.js';
 import { ArrowOut, Check, Spinner } from './Icon.js';
 import { DiffView } from './DiffView.js';
 import './approval.css';
+import './autonomy.css';
 
 function ArgsTable({ rows }: { rows: Record<string, unknown> }): JSX.Element {
   return (
@@ -35,8 +36,13 @@ interface ApprovalDetail {
   canRememberForSession?: boolean;
   /** See `compareWithPrior` in core/novelty.ts. Absent on older rows. */
   novelty?: CallNovelty;
+  /** "8 of 10 toward asking less" (bots that learn, step 4), as it stood when asked. Absent: say nothing. */
+  towardAskingLess?: { have: number; need: number } | null;
   [key: string]: unknown;
 }
+
+/** Approved by a permission the bot earned and a person kept (`grant:<id>`). */
+const earnedGrant = (a: Approval): boolean => a.decidedBy === 'policy' && (a.decidedByName ?? '').startsWith('grant:');
 
 /**
  * What the bot is asking for, said the way a person would say it.
@@ -64,7 +70,7 @@ const KIND_ASK: Record<ApprovalKind, string> = {
 };
 
 /** Facts the card already prints above the detail; not worth a table row. */
-const HEADER_KEYS = new Set(['kind', 'server', 'target', 'intention', 'novelty']);
+const HEADER_KEYS = new Set(['kind', 'server', 'target', 'intention', 'novelty', 'towardAskingLess']);
 
 /**
  * What is different about this call, compared with what this bot was approved
@@ -266,6 +272,7 @@ export function ApprovalCard({
   const deciding = decidingSelf || busy;
   const bot = botById(state, approval.botId);
   const structured = structuredDetail(approval);
+  const towardLess = structured?.towardAskingLess && typeof structured.towardAskingLess.have === 'number' ? structured.towardAskingLess : null;
   const canRemember = structured?.canRememberForSession !== false;
   /*
    * On a server several people use, only the person who started the run can
@@ -296,7 +303,7 @@ export function ApprovalCard({
       <p className={`apr--resolved apr--${approval.state}`}>
         <span className="apr__verb">
           {verb}
-          {shared && approval.decidedByName ? ` by ${approval.decidedByName}` : ''}
+          {earnedGrant(approval) ? ' by an earned permission' : shared && approval.decidedByName ? ` by ${approval.decidedByName}` : ''}
           {approval.decidedVia === 'phone' && approval.decidedViaLabel ? ` from ${approval.decidedViaLabel}` : ''}
         </span>
         <span className="apr__resolved-text">{approval.intention}</span>
@@ -334,6 +341,11 @@ export function ApprovalCard({
         {structured?.server && approval.kind !== 'trigger' ? <span>{structured.server}</span> : null}
         <span>{formatRelative(approval.createdAt)}</span>
         {structured?.readOnly ? <span className="chip chip--ok">read-only</span> : null}
+        {towardLess ? (
+          <span className="chip apr__toward" title="After enough clean yeses for exactly this, the bot offers to stop asking. You decide.">
+            {towardLess.have} of {towardLess.need} toward asking less
+          </span>
+        ) : null}
         {showContext && bot ? (
           <button
             type="button"

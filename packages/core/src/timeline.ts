@@ -139,7 +139,11 @@ function toolError(tc: ToolCall | undefined): string | null {
 /** Who answered an approval, said the way the approval trail says it. */
 export function approvalDecider(a: Approval): string | null {
   if (a.state === 'pending') return null;
-  if (a.decidedBy === 'policy') return a.state === 'expired' ? 'nobody, it expired' : "the bot's approval setting";
+  if (a.decidedBy === 'policy') {
+    if (a.state === 'expired') return 'nobody, it expired';
+    // `grant:<id>`: a permission a person kept after the bot earned it (autonomy.ts).
+    return (a.decidedByName ?? '').startsWith('grant:') ? 'an earned permission' : "the bot's approval setting";
+  }
   const who = a.decidedByName?.trim() || 'you';
   return a.decidedVia === 'phone' && a.decidedViaLabel ? `${who}, from ${a.decidedViaLabel}` : who;
 }

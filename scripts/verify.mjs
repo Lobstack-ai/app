@@ -250,6 +250,12 @@ async function phase2() {
   record('a suggested skill edit is tested straight away, kept as a version, undone by restore', has(/tested by replay straight away/) && has(/Undo restores the one before/));
   record('a skill edit is never kept by Keep all', has(/is never kept by Keep all/));
   record('eval (join): the kept version scores better in at least 4 of 5', has(/eval \(join\)/));
+  // Step 4: earned autonomy.
+  record('earned autonomy: 12 clean yeses over 4 days make one offer; 9, or one day, make none', has(/eval: promotion/));
+  record('never earnable: money, deletes, settings, desktop, risky pushes, unpinned connectors, new recipients', has(/eval: never earnable/));
+  record('outside content earns nothing', has(/eval: outside content/));
+  record('UNATTENDED SHELL: a live shell grant still hits the hard stop', has(/UNATTENDED SHELL: a live shell grant/));
+  record('a deny, a correction, a failure, Undo or expiry take a permission back', has(/a correction after a grant takes it back/) && has(/Undo and expiry take it back/));
 }
 
 /**

@@ -55,6 +55,7 @@ import type { AuthStatus, ModelDescriptor } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
 import type { EvidenceLink, Improvement } from './improvements.js';
 import type { ReplayChange, ReplayReport, ScoreMark } from './replay.js';
+import type { AutonomyGrant } from './autonomy.js';
 import type { LedgerFilter, LedgerSummary } from './ledger.js';
 import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } from './tables.js';
 import type { ArtifactDetail, HomeOverview, LibraryEntry } from './library.js';
@@ -657,7 +658,13 @@ export interface MethodParams {
   /** How many are waiting, per bot, for Home › Needs you. */
   'improvements.counts': Record<string, never>;
   /** Keep a proposal, as it is or in the person's words ("Edit and keep"). */
-  'improvements.keep': { id: Id; text?: string };
+  /** `trial`: "Keep for 7 days", for an earned permission (autonomy_grant): it ends on its own. */
+  'improvements.keep': { id: Id; text?: string; trial?: boolean };
+  /* Bots that learn, step 4: earned autonomy (server/src/autonomy.ts). */
+  /** What a bot does without asking now, and what it used to. */
+  'autonomy.list': { botId: Id };
+  /** Take a permission back. The bot asks again from the next call. */
+  'autonomy.revoke': { grantId: Id };
   'improvements.reject': { id: Id };
   /** "Keep all from this bot": new notes and lessons only, never a skill edit. */
   'improvements.keepAll': { botId: Id };
@@ -946,7 +953,7 @@ export interface MethodParams {
    */
   'bot.memoryPreview': { botId: Id };
   'workspace.update': {
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning' | 'labsLearningImprovements'>>;
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning' | 'labsLearningImprovements' | 'labsLearningAutonomy'>>;
   };
 
   /** Every workspace on this install, with what each one is waiting on. */
@@ -1302,6 +1309,8 @@ export interface MethodResults {
   };
   'improvements.counts': { byBot: Record<Id, number>; total: number };
   'improvements.keep': Improvement;
+  'autonomy.list': { live: AutonomyGrant[]; history: AutonomyGrant[] };
+  'autonomy.revoke': AutonomyGrant;
   'improvements.reject': Improvement;
   'improvements.keepAll': { kept: Improvement[] };
   'improvements.undo': Improvement;
@@ -1848,6 +1857,8 @@ export interface EventPayloads {
   'score.updated': { botId: Id };
   /** Improvements were proposed, decided, undone or expired. `botId` null: the person's taste. */
   'improvements.updated': { botId: Id | null };
+  /** A bot's earned permissions changed: kept, used, revoked or expired. */
+  'autonomy.updated': { botId: Id };
   /** A frame of a bot's browser, while someone watches (E8.1). JPEG, base64. */
   /** A terminal's output, batched. */
   'terminal.data': { terminalId: string; data: string };

@@ -726,3 +726,27 @@ found three bugs the tests had missed (a correction's own run replayed as a
 job; "Owner" instead of "You"; a no-newline diff glitch), fixed with tests.
 Also fixed on the way: compiled tests in dist ran in every tsc-built package
 (vitest 4 no longer skips dist), and a midnight flake in the step 1 backfill test.
+
+---
+
+## Bots that learn — step 4: earned autonomy
+
+Handoff: `claude/2026-10-13-bots-that-learn-step-4-handoff.md` (project). Spec copied
+to `docs/specs/earned-autonomy.md`.
+
+- [ ] core `autonomy.ts`: `shapeOfApproval` (the "Always allow" key, `ruleFor`),
+      `actionClass`, `NEVER_EARNABLE` + `earnable()`, `trustRecord()` (pure),
+      `proposeAutonomy()` (pure), thresholds in one place, labels.
+- [ ] Migration 45: `trust_record`, `autonomy_grant`, `workspace.labs_learning_autonomy`,
+      `bot.autonomy_enabled`; backfill trust records.
+- [ ] Gate: `applyApprovalPolicy` takes an `earned` lookup, checked after every hard
+      stop and before the generic unattended refusal; row decided by `policy` with
+      `decidedByName: grant:<id>`; uses++; never in dry runs' counts.
+- [ ] Revoke: deny/correction on the shape, a granted call that fails, expiry, Undo,
+      Revoke button; one plain line in the thread.
+- [ ] `autonomy_grant` improvement kind: Keep / Keep for 7 days / Reject; never Keep all;
+      not proposable by the model review.
+- [ ] UI: "Does without asking" in Learning (live + history, Revoke), approval chip
+      "8 of 10 toward asking less", "Asks per run" metric + grant ticks, Labs
+      sub-toggle + per-bot switch. 1440 / 390.
+- [ ] Evals (step 4 section), `pnpm verify`, real daemon, PR, report.
