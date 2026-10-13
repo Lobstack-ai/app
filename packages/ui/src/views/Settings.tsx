@@ -667,7 +667,7 @@ function UpdateSection(): JSX.Element | null {
  * heading over each part is the same name. Everything under the heading stays
  * in sentence case.
  */
-const TABS: Array<{ id: SettingsTab; label: string; blurb: string }> = [
+export const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; blurb: string }> = [
   { id: 'general', label: 'General', blurb: 'The workspace’s name and how the app looks.' },
   { id: 'engine', label: 'AI Engine', blurb: 'Which service answers your bots, and what each model costs.' },
   { id: 'memory', label: 'Memory', blurb: 'What your bots remember, where each note came from, and what you want forgotten.' },
@@ -682,7 +682,7 @@ export function Settings(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const tab: SettingsTab = state.view.kind === 'settings' && state.view.tab ? state.view.tab : 'general';
-  const current = TABS.find((t) => t.id === tab) ?? TABS[0]!;
+  const current = SETTINGS_TABS.find((t) => t.id === tab) ?? SETTINGS_TABS[0]!;
   const navInd = useSlidingIndicator<HTMLElement>(tab);
 
   return (
@@ -695,7 +695,7 @@ export function Settings(): JSX.Element {
       <div className="page__body">
         <div className="settings">
           <nav className="settings__nav" aria-label="Settings" ref={navInd}>
-            {TABS.map((t) => (
+            {SETTINGS_TABS.map((t) => (
               <button
                 key={t.id}
                 type="button"

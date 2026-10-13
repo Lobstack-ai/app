@@ -243,3 +243,21 @@ describe('the bot drawer, models', () => {
     expect(html).not.toContain('Thinking by default');
   });
 });
+
+/* docs/specs/trust-ux.md: one clear place for trust. */
+describe('the Learning section reads as one thing', () => {
+  it('runs in the order a person acts: suggestions, without asking, how it is doing, settings', () => {
+    const html = renderBot();
+    const at = (s: string): number => html.indexOf(s);
+    expect(at('Lobstack notices what you approve')).toBeGreaterThan(at('id="bot-learning"'));
+    expect(at('How it’s doing')).toBeGreaterThan(at('Lobstack notices what you approve'));
+    expect(at('Suggest what to remember after work')).toBeGreaterThan(at('How it’s doing'));
+    expect(html).toContain('with no Save needed');
+  });
+
+  it('shows no Save bar until something in the profile changed', () => {
+    const html = renderBot();
+    expect(html).not.toContain('drawer__foot');
+    expect(html).not.toContain('Unsaved changes');
+  });
+});

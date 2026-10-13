@@ -3039,6 +3039,13 @@ export class FixtureTransport implements Transport {
           auth = providerAuth();
           this.#emit('provider.changed', { engine: providerState.engine, auth });
           return { provider: providerView(), auth, models };
+        case 'provider.forgetKey': {
+          const { vendor } = params as MethodParams['provider.forgetKey'];
+          providerState.byok.keys[vendor] = '';
+          auth = providerAuth();
+          this.#emit('provider.changed', { engine: providerState.engine, auth });
+          return { provider: providerView(), auth, models };
+        }
         /* Approve from your phone: a pretend pairing that always works. */
         case 'phone.status':
           phoneState = { ...phoneState, notifications: fixturePush() };
@@ -3904,9 +3911,13 @@ export class FixtureTransport implements Transport {
     if (typeof p.baseUrl === 'string' && p.engine !== 'copilot') {
       providerState[p.engine].baseUrl = p.baseUrl;
     }
-    if (typeof p.apiKey === 'string' && p.engine !== 'copilot') {
-      providerState[p.engine].key = p.apiKey;
-      if (p.engine === 'lobstack') providerState.lobstack.orgName = '';
+    if (typeof p.apiKey === 'string' && p.engine === 'lobstack') {
+      providerState.lobstack.key = p.apiKey;
+      providerState.lobstack.orgName = '';
+    }
+    // The key belongs to the vendor just chosen; the other vendor keeps its own.
+    if (typeof p.apiKey === 'string' && p.engine === 'byok') {
+      providerState.byok.keys[providerState.byok.vendor] = p.apiKey;
     }
     auth = providerAuth();
     this.#emit('provider.changed', { engine: providerState.engine, auth });
@@ -4004,8 +4015,16 @@ const providerState = {
     orgName: '',
     signIn: null as MethodResults['provider.signIn'] | null,
   },
-  byok: { vendor: 'openai' as 'openai' | 'anthropic', baseUrl: '', key: '' },
+  /** One key per vendor, as the daemon keeps them since #62. */
+  byok: {
+    vendor: 'openai' as 'openai' | 'anthropic',
+    baseUrl: '',
+    keys: { openai: '', anthropic: '' } as Record<'openai' | 'anthropic', string>,
+  },
 };
+
+/** The BYOK key of the vendor in use. */
+const byokKey = (): string => providerState.byok.keys[providerState.byok.vendor];
 
 const hint = (key: string): string => (key ? `••••${key.slice(-4)}` : '');
 
@@ -4024,8 +4043,12 @@ function providerView(): ProviderView {
     byok: {
       vendor: providerState.byok.vendor,
       baseUrl: providerState.byok.baseUrl,
-      hasKey: providerState.byok.key.length > 0,
-      keyHint: hint(providerState.byok.key),
+      hasKey: byokKey().length > 0,
+      keyHint: hint(byokKey()),
+      stored: {
+        openai: providerState.byok.keys.openai.length > 0,
+        anthropic: providerState.byok.keys.anthropic.length > 0,
+      },
     },
   };
 }
@@ -4039,9 +4062,8 @@ function providerAuth(): Bootstrap['auth'] {
       detail: 'GitHub Copilot, signed in as dan@northwind.com',
     };
   }
-  const side =
-    providerState.configured === 'lobstack' ? providerState.lobstack : providerState.byok;
-  if (!side.key) {
+  const key = providerState.configured === 'lobstack' ? providerState.lobstack.key : byokKey();
+  if (!key) {
     return {
       authenticated: false,
       method: 'none',
@@ -4056,8 +4078,8 @@ function providerAuth(): Bootstrap['auth'] {
     method: providerState.configured === 'lobstack' ? 'lobstack' : 'byok',
     detail:
       providerState.configured === 'lobstack'
-        ? `Lobstack Gateway, key ${hint(side.key)}, org Northwind`
-        : `${providerState.byok.vendor === 'anthropic' ? 'Anthropic' : 'OpenAI'}, key ${hint(side.key)}`,
+        ? `Lobstack Gateway, key ${hint(key)}, org Northwind`
+        : `${providerState.byok.vendor === 'anthropic' ? 'Anthropic' : 'OpenAI'}, key ${hint(key)}`,
   };
 }
 

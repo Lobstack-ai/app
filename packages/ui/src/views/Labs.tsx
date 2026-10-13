@@ -29,8 +29,6 @@ export function LabsTab(): JSX.Element {
   const apps = ws?.desktopApps ?? [];
   const payments = ws?.labsPayments === true;
   const learning = ws?.labsLearning !== false;
-  const suggest = ws?.labsLearningImprovements !== false;
-  const earn = ws?.labsLearningAutonomy !== false;
   const [status, setStatus] = useState<MethodResults['computer.status'] | null>(null);
   const [adding, setAdding] = useState('');
   const [audit, setAudit] = useState<ComputerAction[] | null>(null);
@@ -161,47 +159,38 @@ export function LabsTab(): JSX.Element {
 
       <section className="sect">
         <h3 className="sect__title">Bots that learn</h3>
-        <p className="hint">
-          Each bot’s profile shows how it is doing: how often it is right first time, what you had to change, what failed
-          and what it cost — worked out from what you approved, changed and said. Everything stays on this computer.
-        </p>
+        {/* One switch. It sets the three stored flags together (measuring,
+            suggestions, earned autonomy); each bot can still opt out of the
+            last two in its profile. Three switches here read as three products. */}
         <label className="check check--wide">
           <input
             type="checkbox"
             checked={learning}
-            onChange={(e) => void actions.updateWorkspace({ labsLearning: e.target.checked })}
+            onChange={(e) =>
+              void actions.updateWorkspace({
+                labsLearning: e.target.checked,
+                labsLearningImprovements: e.target.checked,
+                labsLearningAutonomy: e.target.checked,
+              })
+            }
           />
-          <span className="check__label">Bots that learn (Labs)</span>
+          <span className="check__label">Bots that learn</span>
         </label>
-        <label className="check check--wide">
-          <input
-            type="checkbox"
-            checked={learning && suggest}
-            disabled={!learning}
-            onChange={(e) => void actions.updateWorkspace({ labsLearningImprovements: e.target.checked })}
-          />
-          <span className="check__label">Suggest improvements</span>
-        </label>
-        <p className="hint">
-          After work, a bot looks back and suggests what to remember — a lesson, a fact, a fix to a note — with the
-          messages it learned from. Nothing changes until you press Keep, and a Keep can be undone for 7 days. It costs a
-          little: each bot has a daily learning budget, $0.05 unless you change it in its profile.
-        </p>
-        <label className="check check--wide">
-          <input
-            type="checkbox"
-            checked={learning && earn}
-            disabled={!learning}
-            onChange={(e) => void actions.updateWorkspace({ labsLearningAutonomy: e.target.checked })}
-          />
-          <span className="check__label">Let bots earn autonomy</span>
-        </label>
-        <p className="hint">
-          When a bot has asked for exactly the same thing many times and you said yes every time, it offers to stop
-          asking for it. You keep or reject the offer. One no, correction or failure and it asks again. Money, deleting,
-          settings and new recipients always ask. Off: no new offers; what you already kept keeps working until you
-          revoke it.
-        </p>
+        <ul className="hint labs__list">
+          <li>
+            Each bot’s profile shows how it is doing: right first time, what you changed, what failed and what it cost.
+            Everything stays on this computer.
+          </li>
+          <li>
+            After work, a bot suggests what to remember, with the messages it learned from. Nothing changes until you
+            press Keep, and a Keep can be undone for 7 days.
+          </li>
+          <li>
+            When you have said yes to exactly the same thing many times, the bot offers to stop asking for it. One no,
+            correction or failure and it asks again. Money, deleting, settings and new recipients always ask.
+          </li>
+          <li>Suggestions cost a little: each bot has a daily learning budget, $0.05 unless you change it.</li>
+        </ul>
       </section>
 
       <section className="sect">

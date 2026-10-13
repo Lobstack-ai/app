@@ -51,7 +51,7 @@ export function PhoneTab(): JSX.Element {
         <ul className="phone__rules">
           <li>Payments show on the phone, but you approve them here.</li>
           <li>Scheduled runs never ask your phone.</li>
-          <li>“Always allow” stays on this computer.</li>
+          <li>“Allow in this conversation” stays on this computer.</li>
           <li>Nothing is sent until you pair a phone.</li>
         </ul>
         {phone.available && phone.notifications === 'unavailable' ? <NoPush /> : null}

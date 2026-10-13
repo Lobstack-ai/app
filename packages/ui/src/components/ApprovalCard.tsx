@@ -309,7 +309,7 @@ export function ApprovalCard({
         <span className="apr__resolved-text">{approval.intention}</span>
         {approval.rememberRule ? (
           <span className="apr__remembered" title={approval.rememberRule}>
-            remembered
+            for this conversation
           </span>
         ) : null}
         <span className="apr__when">{formatRelative(approval.decidedAt ?? approval.createdAt)}</span>
@@ -342,7 +342,7 @@ export function ApprovalCard({
         <span>{formatRelative(approval.createdAt)}</span>
         {structured?.readOnly ? <span className="chip chip--ok">read-only</span> : null}
         {towardLess ? (
-          <span className="chip apr__toward" title="After enough clean yeses for exactly this, the bot offers to stop asking. You decide.">
+          <span className="chip apr__toward" title="Each clean yes to exactly this counts. At 10, over a few days, the bot offers to stop asking for it beyond this conversation. You keep or reject the offer.">
             {towardLess.have} of {towardLess.need} toward asking less
           </span>
         ) : null}
@@ -434,9 +434,9 @@ export function ApprovalCard({
               className="btn btn--tall"
               disabled={deciding || refusal !== null}
               onClick={() => decide('approve_for_session')}
-              title="Auto-approve calls of this shape for the rest of this session"
+              title="Yes to this exact call for the rest of this conversation. It ends with the conversation. A bot stops asking for good only by earning it: enough clean yeses, then an offer you keep."
             >
-              Always allow
+              Allow in this conversation
             </button>
           ) : null}
           {/* Deny is set apart from the two ways of saying yes, so it is never

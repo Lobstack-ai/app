@@ -155,6 +155,7 @@ import {
   readProviderSettings,
   resolveProvider,
   webSearchAccess,
+  writeByokCredential,
   writeCredential,
   writeProviderSettings,
   type ResolvedProvider,
@@ -2444,11 +2445,17 @@ export const handlers: HandlerMap = {
 
     // Undefined keeps what is stored; '' is an explicit forget. The difference
     // is what lets someone switch back to a provider they set up last week.
-    if (typeof p.apiKey === 'string' && (p.engine === 'lobstack' || p.engine === 'byok')) {
-      writeCredential(deps.vault, p.engine, p.apiKey);
+    if (typeof p.apiKey === 'string' && p.engine === 'lobstack') {
+      writeCredential(deps.vault, 'lobstack', p.apiKey);
       // A pasted (or forgotten) key says nothing about whose it is, so the
       // name the last sign-in left would now describe the wrong account.
-      if (p.engine === 'lobstack') settings.lobstack.orgName = '';
+      settings.lobstack.orgName = '';
+    }
+    // A BYOK key belongs to the vendor it was typed for (the one just chosen,
+    // set above). Every other vendor's key stays where it is, so switching
+    // vendor and back never needs a re-paste.
+    if (typeof p.apiKey === 'string' && p.engine === 'byok') {
+      writeByokCredential(deps.vault, settings.byok.vendor, p.apiKey);
     }
 
     const saved = writeProviderSettings(deps.config.providerFile, settings);
@@ -2530,6 +2537,33 @@ export const handlers: HandlerMap = {
         resolveProvider(saved, deps.vault, 'lobstack', deps.config.lobstackApiKey, deps.config.lobstackBaseUrl),
       );
     }
+    const auth = await deps.runtime.auth().catch((err: unknown) => ({
+      authenticated: false,
+      method: 'none' as const,
+      detail: err instanceof Error ? err.message : String(err),
+    }));
+    const models = await deps.runtime.models().catch(() => []);
+    return { provider: providerView(deps), auth, models };
+  },
+
+  /*
+   * Forget one BYOK vendor's key, from the stored-keys list in Settings.
+   *
+   * Touches that vendor's vault entry and nothing else: not the vendor in
+   * use, not the engine, not the other vendors' keys. Only when the running
+   * engine was spending with exactly this key is anything rebuilt -- keyless,
+   * through the same swap `provider.signOut` uses -- so the gate appears now
+   * instead of the next turn failing. Refused mid-turn in that case only.
+   */
+  'provider.forgetKey': async (p, deps) => {
+    if (!isByokVendor(p.vendor)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown vendor "${String(p.vendor)}".`);
+    }
+    const settings = readProviderSettings(deps.config.providerFile);
+    const inUse = deps.runtime.engine === 'byok' && settings.byok.vendor === p.vendor;
+    if (inUse) refuseWhileBusy(deps);
+    writeByokCredential(deps.vault, p.vendor, '');
+    if (inUse) return swapEngine(deps, resolveProvider(settings, deps.vault, 'byok'));
     const auth = await deps.runtime.auth().catch((err: unknown) => ({
       authenticated: false,
       method: 'none' as const,

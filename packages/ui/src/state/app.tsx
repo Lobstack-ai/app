@@ -675,6 +675,22 @@ export class Actions {
     }
   }
 
+  /**
+   * Forget one vendor's own key, leaving the others and the engine choice as
+   * they are. Returned rather than toasted, like `setProvider`.
+   */
+  async forgetVendorKey(
+    vendor: MethodParams['provider.forgetKey']['vendor'],
+  ): Promise<{ ok: true; result: ProviderResult } | { ok: false; message: string }> {
+    try {
+      const result = await this.transport.request('provider.forgetKey', { vendor });
+      this.#applyProvider(result);
+      return { ok: true, result };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
   /** Ask the engine in force whether its credential works. Changes nothing. */
   async testProvider(): Promise<
     { ok: true; result: ProviderResult } | { ok: false; message: string }

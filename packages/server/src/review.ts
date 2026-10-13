@@ -194,7 +194,7 @@ export class ReviewService {
   private learningBlocked(bot: Bot, what: 'review' | 'episode'): string | null {
     const ws = this.store.workspace.get();
     if (ws.labsLearning === false) return 'Bots that learn is off in Labs.';
-    if (what === 'review' && ws.labsLearningImprovements === false) return 'Suggest improvements is off in Labs.';
+    if (what === 'review' && ws.labsLearningImprovements === false) return 'Bots that learn is off in Settings › Labs.';
     if (bot.learningEnabled === false) return `Learning is off for ${bot.name}.`;
     if (bot.archived) return `${bot.name} is archived.`;
     if (!this.opts.runtime) return 'No engine is connected.';
@@ -218,7 +218,7 @@ export class ReviewService {
 
   /**
    * Look back at a bot's recent work and store what survives as proposals.
-   * `byPerson`: "Look back now" -- the hourly limit does not apply to a person
+   * `byPerson`: "Check for suggestions now" -- the hourly limit does not apply to a person
    * asking, the budget and the switches still do.
    */
   async review(botId: Id, opts: { byPerson?: boolean } = {}): Promise<ReviewOutcome> {

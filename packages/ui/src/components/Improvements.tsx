@@ -317,6 +317,7 @@ export function BotImprovements({ botId, who }: { botId: Id; who: string }): JSX
       botId={botId}
       who={who}
       suggestOn={state.workspace?.labsLearningImprovements !== false}
+      budgetUsd={state.bots.find((b) => b.id === botId)?.learningBudgetUsd ?? 0.05}
       busy={busy}
       note={note}
       onNote={setNote}
@@ -333,6 +334,7 @@ export function ImprovementsView({
   botId,
   who,
   suggestOn,
+  budgetUsd,
   busy = null,
   note = null,
   onNote = () => undefined,
@@ -343,6 +345,8 @@ export function ImprovementsView({
   botId: Id;
   who: string;
   suggestOn: boolean;
+  /** The bot's daily learning budget, shown next to what was spent today. */
+  budgetUsd?: number;
   busy?: Busy;
   note?: string | null;
   onNote?: (note: string | null) => void;
@@ -360,7 +364,7 @@ export function ImprovementsView({
   return (
     <div className="imp" aria-label={`What ${who} suggests it learned`}>
       <div className="imp__head">
-        <h4 className="sub-title">Improvements</h4>
+        <h4 className="sub-title">Suggestions</h4>
         {batch.length >= 2 ? (
           <button
             type="button"
@@ -377,8 +381,8 @@ export function ImprovementsView({
       {groups.length === 0 ? (
         <p className="hint">
           {suggestOn
-            ? `Nothing to look at. After work, ${who} looks back and suggests what to remember, with the messages it learned from. Nothing changes until you keep it.`
-            : 'Suggestions are off in Settings › Labs.'}
+            ? `No suggestions right now. After work, ${who} looks back and suggests what to remember, with the messages it learned from. Nothing changes until you keep it.`
+            : 'Bots that learn is off in Settings › Labs.'}
         </p>
       ) : (
         groups.map((g) => (
@@ -404,14 +408,17 @@ export function ImprovementsView({
             onClick={() =>
               act('review', async () => {
                 const r = await actions.ask('improvements.review', { botId });
-                if (r) onNote(r.skipped ?? (r.proposed === 0 ? 'Looked back. Nothing new to suggest.' : `Looked back. ${r.proposed} new ${r.proposed === 1 ? 'suggestion' : 'suggestions'}.`));
+                if (r) onNote(r.skipped ?? (r.proposed === 0 ? 'Checked. Nothing new to suggest.' : `Checked. ${r.proposed} new ${r.proposed === 1 ? 'suggestion' : 'suggestions'}.`));
               })
             }
           >
-            {busy === 'review' ? <Spinner /> : null} Look back now
+            {busy === 'review' ? <Spinner /> : null} Check for suggestions now
           </button>
         ) : null}
-        <span className="hint">Spent on learning today: ${list.spentTodayUsd.toFixed(3)}</span>
+        <span className="hint">
+          Learning cost today: ${list.spentTodayUsd.toFixed(2)}
+          {budgetUsd !== undefined ? ` of $${budgetUsd.toFixed(2)}` : ''}
+        </span>
         {note ? (
           <span className="hint" role="status">
             {note}
