@@ -274,7 +274,18 @@ export class Actions {
    * Every phone call answers with the whole view, which lands in the store.
    * A failure is toasted and answers false.
    */
-  async phone<M extends 'phone.status' | 'phone.pair' | 'phone.pairConfirm' | 'phone.pairCancel' | 'phone.remove' | 'phone.setWindow'>(
+  async phone<
+    M extends
+      | 'phone.status'
+      | 'phone.pair'
+      | 'phone.pairConfirm'
+      | 'phone.pairCancel'
+      | 'phone.remove'
+      | 'phone.setWindow'
+      | 'phone.telegramConnect'
+      | 'phone.telegramCancel'
+      | 'phone.telegramRemove',
+  >(
     method: M,
     params: MethodParams[M],
   ): Promise<boolean> {

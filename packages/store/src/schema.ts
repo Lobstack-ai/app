@@ -742,6 +742,7 @@ ALTER TABLE connector ADD COLUMN added_by TEXT;
  * v26: where an answer came from. `decided_via` is 'phone' when a paired phone
  * answered (approve from your phone), with the phone's name beside it so the
  * trail reads "Approved from iPhone · Safari" after the phone is long gone.
+ * 'telegram' (label "Telegram") when a button in the paired Telegram chat did.
  * Null for the desktop and for the policy, which is every row before this.
  */
 const V26 = `

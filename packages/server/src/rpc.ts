@@ -165,7 +165,7 @@ import type { RuntimeHost } from './runtimeHost.js';
 import type { Renderer } from '@harness/browser/render';
 import type { WorkspaceManager } from './workspaces/manager.js';
 import { PeopleError, type PeopleStore } from './people.js';
-import type { PhoneRelay } from './relay/index.js';
+import type { PhoneRelay, TelegramApprovals } from './relay/index.js';
 import { SharedHttpError, SharedOffline } from './sync/client.js';
 import { SharingError, type SharedSync } from './sync/engine.js';
 
@@ -287,6 +287,8 @@ export interface RpcDeps {
   people?: PeopleStore;
   /** Approve from your phone. Absent in a test harness that does not need it. */
   phoneRelay?: PhoneRelay;
+  /** Approve from Telegram, drawn inside the phone view. Absent where the phone relay is. */
+  telegramApprovals?: TelegramApprovals;
   /**
    * Who made THIS call. Set by `dispatch` for the one call, from the socket
    * it arrived on; never on the shared object `main.ts` builds.
@@ -330,6 +332,14 @@ function requirePhoneRelay(deps: RpcDeps): PhoneRelay {
     throw new ProtocolError(ErrorCodes.CONFLICT, 'This daemon does not do phone approvals.');
   }
   return deps.phoneRelay;
+}
+
+function requireTelegram(deps: RpcDeps): { relay: PhoneRelay; telegram: TelegramApprovals } {
+  const relay = requirePhoneRelay(deps);
+  if (!deps.telegramApprovals) {
+    throw new ProtocolError(ErrorCodes.CONFLICT, 'This daemon does not do Telegram approvals.');
+  }
+  return { relay, telegram: deps.telegramApprovals };
 }
 
 function requirePeople(deps: RpcDeps): PeopleStore {
@@ -2646,6 +2656,28 @@ export const handlers: HandlerMap = {
   'phone.setWindow': (p, deps) => {
     requireAdmin(deps, 'Only an admin can change this.');
     return requirePhoneRelay(deps).setWindow(p.window);
+  },
+  /*
+   * Telegram next to the phone (relay/telegram.ts). The token arrives here
+   * once and goes to the vault; nothing sends it back. Admin only, like
+   * pairing a phone: the paired chat can approve.
+   */
+  'phone.telegramConnect': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can connect Telegram for approvals.');
+    const { relay, telegram } = requireTelegram(deps);
+    await telegram.connect(typeof p.token === 'string' ? p.token : '');
+    return relay.view();
+  },
+  'phone.telegramCancel': (_p, deps) => {
+    const { relay, telegram } = requireTelegram(deps);
+    telegram.cancelPairing();
+    return relay.view();
+  },
+  'phone.telegramRemove': (_p, deps) => {
+    requireAdmin(deps, 'Only an admin can turn off Telegram approvals.');
+    const { relay, telegram } = requireTelegram(deps);
+    telegram.remove();
+    return relay.view();
   },
 
   /* ---------------- agent payments (Labs) ---------------- */

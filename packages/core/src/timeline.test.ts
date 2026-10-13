@@ -146,6 +146,10 @@ describe('the run timeline', () => {
       approvals: [{ ...APPROVAL, decidedVia: 'phone', decidedViaLabel: 'iPhone · Safari' }],
     }).entries.find((e) => e.kind === 'approval')!;
     expect(byPhone.decidedBy).toBe('Dan, from iPhone · Safari');
+    const byTelegram = build({
+      approvals: [{ ...APPROVAL, decidedVia: 'telegram', decidedViaLabel: 'Telegram' }],
+    }).entries.find((e) => e.kind === 'approval')!;
+    expect(byTelegram.decidedBy).toBe('Dan, from Telegram');
     const byPolicy = build({
       approvals: [{ ...APPROVAL, state: 'denied', decidedBy: 'policy', decidedByName: null }],
     }).entries.find((e) => e.kind === 'approval')!;

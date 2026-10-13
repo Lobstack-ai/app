@@ -3084,6 +3084,34 @@ export class FixtureTransport implements Transport {
         case 'phone.setWindow':
           phoneState = { ...phoneState, window: (params as MethodParams['phone.setWindow']).window };
           return phoneState;
+        /* Telegram: a pretend bot, and a pretend person who sends the code a few seconds later. */
+        case 'phone.telegramConnect': {
+          const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+          phoneState = {
+            ...phoneState,
+            telegram: {
+              bot: '@lobstack_approvals_bot',
+              chat: phoneState.telegram?.chat ?? null,
+              pairing: { code: 'K7F2QD9M', link: 'https://t.me/lobstack_approvals_bot?start=K7F2QD9M', expiresAt },
+              problem: null,
+            },
+          };
+          setTimeout(() => {
+            if (!phoneState.telegram?.pairing) return;
+            phoneState = {
+              ...phoneState,
+              telegram: { ...phoneState.telegram, pairing: null, chat: { name: 'Your private chat with the bot', person: '@dan', pairedAt: new Date().toISOString() } },
+            };
+            this.#emit('phone.updated', { phone: phoneState });
+          }, 4000);
+          return phoneState;
+        }
+        case 'phone.telegramCancel':
+          phoneState = { ...phoneState, telegram: { ...(phoneState.telegram ?? { bot: null, chat: null, problem: null }), pairing: null } };
+          return phoneState;
+        case 'phone.telegramRemove':
+          phoneState = { ...phoneState, telegram: { bot: null, chat: null, pairing: null, problem: null } };
+          return phoneState;
         /* Not shared. Without this the default `{ ok: true }` became the
            sharing view, and any bot's profile crashed on `items` in the demo. */
         case 'share.status':
@@ -3887,7 +3915,16 @@ export class FixtureTransport implements Transport {
 }
 
 /** Settings › Phone approvals, pretending: signed in, nothing paired yet. */
-let phoneState: PhoneRelayView = { available: true, reason: null, phones: [], window: '1h', pairing: null, notifications: 'unknown', out: {} };
+let phoneState: PhoneRelayView = {
+  available: true,
+  reason: null,
+  phones: [],
+  window: '1h',
+  pairing: null,
+  notifications: 'unknown',
+  out: {},
+  telegram: { bot: null, chat: null, pairing: null, problem: null },
+};
 
 /** `?push=off` pretends lobstack.ai has no push keys, so Settings says a phone won't buzz. */
 function fixturePush(): PhoneRelayView['notifications'] {

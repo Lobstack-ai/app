@@ -957,7 +957,7 @@ export function toApproval(r: ApprovalRow): Approval {
     decidedBy: toDecidedBy(r.decided_by),
     startedBy: nullableStr(r.started_by),
     decidedByName: nullableStr(r.decided_by_name),
-    decidedVia: r.decided_via === 'phone' ? 'phone' : null,
+    decidedVia: r.decided_via === 'phone' || r.decided_via === 'telegram' ? r.decided_via : null,
     decidedViaLabel: nullableStr(r.decided_via_label ?? null),
     choice: r.choice === 'turn_on' ? 'turn_on' : null,
     state: oneOf<ApprovalState>(r.state, APPROVAL_STATES, 'pending'),

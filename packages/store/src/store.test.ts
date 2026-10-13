@@ -1901,6 +1901,9 @@ describe('migration v26 -- where an answer came from', () => {
     expect(fromPhone.decidedViaLabel).toBe('iPhone · Safari');
     expect(store.approvals.require(phone.id).decidedViaLabel).toBe('iPhone · Safari');
     expect(store.approvals.require(desk.id).decidedViaLabel).toBeNull();
+    const tg = make('r3');
+    store.approvals.decide(tg.id, 'granted', 'person', null, null, { kind: 'telegram', label: 'Telegram' });
+    expect(store.approvals.require(tg.id)).toMatchObject({ decidedVia: 'telegram', decidedViaLabel: 'Telegram' });
     store.close();
   });
 });

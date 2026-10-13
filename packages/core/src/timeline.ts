@@ -145,7 +145,7 @@ export function approvalDecider(a: Approval): string | null {
     return (a.decidedByName ?? '').startsWith('grant:') ? 'an earned permission' : "the bot's approval setting";
   }
   const who = a.decidedByName?.trim() || 'you';
-  return a.decidedVia === 'phone' && a.decidedViaLabel ? `${who}, from ${a.decidedViaLabel}` : who;
+  return a.decidedVia && a.decidedViaLabel ? `${who}, from ${a.decidedViaLabel}` : who;
 }
 
 function labelFor(step: Step): CostLabel {

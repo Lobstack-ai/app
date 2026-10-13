@@ -37,7 +37,7 @@ import { RuntimeHost } from './runtimeHost.js';
 import { WorkspaceRegistry } from './workspaces/registry.js';
 import { WorkspaceManager } from './workspaces/manager.js';
 import { PeopleStore } from './people.js';
-import { PhoneRelay, RelayClient } from './relay/index.js';
+import { PhoneRelay, RelayClient, TelegramApprovals, telegramBotApi } from './relay/index.js';
 import { SharedSync } from './sync/engine.js';
 import { catalogEntry } from './connectors/catalog.js';
 import { createRenderer } from '@harness/browser/render';
@@ -327,6 +327,19 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     // same rule as the desktop -- only the person who started a run approves it.
     owner: () => ({ name: people.ownerName, role: 'admin', kind: 'owner' }),
   });
+  /*
+   * Approve from Telegram, next to the phone: the person's own bot, long-polled
+   * from here (no public URL). Silent until a token is saved in Settings.
+   */
+  const telegramApprovals = new TelegramApprovals({
+    vault,
+    api: (token) => telegramBotApi(token),
+    window: () => phoneRelay.currentWindow(),
+    owner: () => ({ name: people.ownerName, role: 'admin', kind: 'owner' }),
+    onChange: () => phoneRelay.changed(),
+    publicUrl: config.publicUrl,
+  });
+  phoneRelay.useTelegram(telegramApprovals);
 
   /*
    * Shared workspaces, through lobstack.ai (sync/engine.ts). Built before the
@@ -476,12 +489,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
         onFailure: config.notifyOnFailure,
       });
       // Every workspace's cards can reach the phone, not only the one on screen.
-      const offRelay = phoneRelay.attach({
-        id: handle.id,
-        store: handle.store,
-        bus: handle.bus,
-        orchestrator: handle.orchestrator,
-      });
+      const relayWs = { id: handle.id, store: handle.store, bus: handle.bus, orchestrator: handle.orchestrator };
+      const offRelay = phoneRelay.attach(relayWs);
+      const offTelegram = telegramApprovals.attach(relayWs);
       const synced = sync.attach(handle);
       // Every workspace's triggers fire, not only the one on screen.
       const offTriggers = triggerHub.attach({
@@ -494,12 +504,14 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       return () => {
         offNotify();
         offRelay();
+        offTelegram();
         synced();
         offTriggers();
       };
     },
   });
   void phoneRelay.start();
+  void telegramApprovals.start();
   manager = workspaces;
 
   workspaces.startSchedulers();
@@ -599,6 +611,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     config,
     workspaces,
     phoneRelay,
+    telegramApprovals,
     sync,
     triggers: triggerHub,
     daemonVersion: DAEMON_VERSION,
@@ -713,6 +726,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     // Every workspace, not the active one: they have all been running.
     mcpSignIn.stopAll();
     phoneRelay.stop();
+    telegramApprovals.stop();
     sync.stop();
     await triggerHub.stop();
     // No shell outlives the app that opened it.
