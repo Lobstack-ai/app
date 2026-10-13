@@ -1068,7 +1068,7 @@ async function phaseShell() {
   );
   record(
     'and says the policy made it, not a person',
-    /decide\(row\.id, state, 'policy'\)/.test(orch),
+    /decide\(row\.id, state, 'policy'[,)]/.test(orch),
     'a defaulted decidedBy would label every policy decision as somebody’s',
   );
   record(
