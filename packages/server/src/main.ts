@@ -32,6 +32,7 @@ import {
   webSearchAccess,
   LEGACY_DEFAULT_ENGINE,
   settleDefaultEngine,
+  upgradeByokCredential,
 } from './providers.js';
 import { RuntimeHost } from './runtimeHost.js';
 import { WorkspaceRegistry } from './workspaces/registry.js';
@@ -170,6 +171,24 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const providerSettings = readProviderSettings(config.providerFile);
   // ...nor, if the write failed, move an existing install onto the new default.
   if (existingInstall && !existsSync(config.providerFile)) providerSettings.engine = LEGACY_DEFAULT_ENGINE;
+  /*
+   * BYOK used to keep one key in one vault slot, whatever the vendor. It now
+   * keeps one per vendor, so a key saved by an older build is moved under the
+   * vendor it was saved with -- before the engine is resolved, so an upgrade
+   * keeps running without anyone opening Settings. If the move cannot be made
+   * safely the old entry stays as it was and the log says why. Never the key.
+   */
+  try {
+    const upgrade = upgradeByokCredential(vault, providerSettings.byok.vendor);
+    if (upgrade.status === 'moved') {
+      log().info('daemon', 'moved the BYOK key to its vendor slot', { vendor: upgrade.vendor });
+    } else if (upgrade.status === 'kept') {
+      log().warn('daemon', 'left the old BYOK key where it was', { vendor: upgrade.vendor, reason: upgrade.reason });
+    }
+  } catch (err) {
+    // An unwritable vault must not stop the daemon; the old slot is untouched.
+    log().warn('daemon', 'could not move the BYOK key to its vendor slot', { err });
+  }
   const resolved = resolveProvider(
     providerSettings,
     vault,

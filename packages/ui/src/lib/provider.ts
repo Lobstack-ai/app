@@ -82,15 +82,49 @@ export function providerSetParams(
   return params;
 }
 
-/** What is stored for an engine, or null for one that stores nothing here. */
+/**
+ * What is stored for an engine, or null for one that stores nothing here.
+ *
+ * BYOK keeps a key per vendor, so the answer for `byok` depends on which
+ * vendor the form is showing -- pass it as `vendor`. Only the vendor in use
+ * has a hint; for the others the daemon says "stored" and nothing more.
+ */
 export function storedKey(
   view: ProviderView | null,
   engine: Engine,
+  vendor?: Vendor,
 ): { hasKey: boolean; keyHint: string } | null {
   if (!view || engine === 'copilot') return null;
-  return engine === 'lobstack'
-    ? { hasKey: view.lobstack.hasKey, keyHint: view.lobstack.keyHint }
-    : { hasKey: view.byok.hasKey, keyHint: view.byok.keyHint };
+  if (engine === 'lobstack') return { hasKey: view.lobstack.hasKey, keyHint: view.lobstack.keyHint };
+  if (!vendor || vendor === view.byok.vendor) {
+    return { hasKey: view.byok.hasKey, keyHint: view.byok.keyHint };
+  }
+  return { hasKey: view.byok.stored?.[vendor] ?? false, keyHint: '' };
+}
+
+export interface VendorKey {
+  vendor: Vendor;
+  label: string;
+  /** A key is stored for this vendor. The key itself never reaches the window. */
+  hasKey: boolean;
+  /** The bots run on your own key, with this vendor. */
+  inUse: boolean;
+}
+
+/**
+ * One row per vendor for the "Saved keys" list: which have a key, which is in
+ * use. A daemon from before per-vendor keys sends no `stored` map; for that
+ * one, the vendor in use is the only one that can have a key.
+ */
+export function vendorKeys(view: ProviderView | null): VendorKey[] {
+  return VENDORS.map(({ value, label }) => {
+    const chosen = view?.byok.vendor === value;
+    const hasKey = view
+      ? (view.byok.stored?.[value] ?? (chosen ? view.byok.hasKey : false))
+      : false;
+    // "In use" only while the bots actually run on your own key.
+    return { vendor: value, label, hasKey, inUse: chosen && view?.configured === 'byok' };
+  });
 }
 
 /**

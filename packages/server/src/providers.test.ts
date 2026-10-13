@@ -16,13 +16,22 @@ import { openFileVault } from './vault.js';
 import { seedIfEmpty } from './seed.js';
 import { loadConfig, loadProduct } from './config.js';
 import {
+  BYOK_VENDORS,
   DEFAULT_LOBSTACK_BASE_URL,
+  LEGACY_BYOK_REF,
+  SELECTABLE_ENGINES,
+  byokCredentialRef,
+  credentialRef,
   defaultProviderSettings,
   gatewayClientId,
   isExistingInstall,
+  readByokCredential,
   readCredential,
   readProviderSettings,
+  resolveProvider,
   settleDefaultEngine,
+  upgradeByokCredential,
+  writeByokCredential,
   writeProviderSettings,
 } from './providers.js';
 import { DeviceSignIn } from './engineSignIn.js';
@@ -707,16 +716,224 @@ describe('an existing settings file that names no engine', () => {
 
 describe('the legacy Lobstack key flag', () => {
   it('is used for the Gateway and never as a BYOK key', async () => {
-    const { resolveProvider, writeCredential } = await import('./providers.js');
+    const { resolveProvider, writeByokCredential } = await import('./providers.js');
     const dir = mkdtempSync(join(tmpdir(), 'prov-flag-'));
     const vault = openFileVault(join(dir, 'vault.json'));
-    writeCredential(vault, 'byok', 'sk-byok-own');
     const settings = defaultProviderSettings();
+    writeByokCredential(vault, settings.byok.vendor, 'sk-byok-own');
 
     settings.engine = 'byok';
     expect(resolveProvider(settings, vault, null, 'lsk_from_flag').apiKey).toBe('sk-byok-own');
     settings.engine = 'lobstack';
     expect(resolveProvider(settings, vault, null, 'lsk_from_flag').apiKey).toBe('lsk_from_flag');
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* One key per BYOK vendor (#62)                                        */
+/* ------------------------------------------------------------------ */
+
+const OPENAI_KEY = 'sk-test-openai-0000';
+const ANTHROPIC_KEY = 'sk-test-anthropic-1111';
+
+type ByokView = {
+  provider: {
+    byok: {
+      vendor: string;
+      hasKey: boolean;
+      keyHint: string;
+      stored: { openai: boolean; anthropic: boolean };
+    };
+  };
+};
+
+describe('BYOK keys, one per vendor', () => {
+  beforeEach(async () => {
+    h = await makeHarness();
+  });
+
+  it('holds an OpenAI key and an Anthropic key at once, both readable', async () => {
+    await h.call('provider.set', { engine: 'byok', vendor: 'openai', apiKey: OPENAI_KEY, baseUrl: REFUSED });
+    const res = await h.call<ByokView>('provider.set', {
+      engine: 'byok',
+      vendor: 'anthropic',
+      apiKey: ANTHROPIC_KEY,
+      baseUrl: REFUSED,
+    });
+
+    expect(readByokCredential(h.deps.vault, 'openai')).toBe(OPENAI_KEY);
+    expect(readByokCredential(h.deps.vault, 'anthropic')).toBe(ANTHROPIC_KEY);
+    expect(res.provider.byok.stored).toEqual({ openai: true, anthropic: true });
+    expect(res.provider.byok.vendor).toBe('anthropic');
+    // The key not in use does not come back, in whole or in part.
+    const wire = JSON.stringify(res);
+    expect(wire).not.toContain(OPENAI_KEY);
+    expect(wire).not.toContain(ANTHROPIC_KEY);
+    expect(wire).not.toContain('0000');
+  });
+
+  it('switching vendor leaves the other key intact, and switching back needs no re-paste', async () => {
+    await h.call('provider.set', { engine: 'byok', vendor: 'anthropic', apiKey: ANTHROPIC_KEY, baseUrl: REFUSED });
+    await h.call('provider.set', { engine: 'byok', vendor: 'openai', apiKey: OPENAI_KEY, baseUrl: REFUSED });
+    expect(readByokCredential(h.deps.vault, 'anthropic')).toBe(ANTHROPIC_KEY);
+
+    // Back to Anthropic with no apiKey field at all.
+    const back = await h.call<ByokView>('provider.set', { engine: 'byok', vendor: 'anthropic', baseUrl: REFUSED });
+    expect(back.provider.byok.hasKey).toBe(true);
+    expect(back.provider.byok.keyHint).toBe('••••1111');
+    expect(readByokCredential(h.deps.vault, 'openai')).toBe(OPENAI_KEY);
+  });
+
+  it('the engine is built with the key of the vendor in use', async () => {
+    await h.call('provider.set', { engine: 'byok', vendor: 'openai', apiKey: OPENAI_KEY, baseUrl: REFUSED });
+    await h.call('provider.set', { engine: 'byok', vendor: 'anthropic', apiKey: ANTHROPIC_KEY, baseUrl: REFUSED });
+    const settings = readProviderSettings(h.deps.config.providerFile);
+    expect(resolveProvider(settings, h.deps.vault, null).apiKey).toBe(ANTHROPIC_KEY);
+    settings.byok.vendor = 'openai';
+    expect(resolveProvider(settings, h.deps.vault, null).apiKey).toBe(OPENAI_KEY);
+  });
+
+  it('an empty key forgets only the vendor it was sent for', async () => {
+    await h.call('provider.set', { engine: 'byok', vendor: 'openai', apiKey: OPENAI_KEY, baseUrl: REFUSED });
+    await h.call('provider.set', { engine: 'byok', vendor: 'anthropic', apiKey: ANTHROPIC_KEY, baseUrl: REFUSED });
+    const res = await h.call<ByokView>('provider.set', {
+      engine: 'byok',
+      vendor: 'anthropic',
+      apiKey: '',
+      baseUrl: REFUSED,
+    });
+    expect(res.provider.byok.stored).toEqual({ openai: true, anthropic: false });
+    expect(readByokCredential(h.deps.vault, 'openai')).toBe(OPENAI_KEY);
+  });
+
+  it('provider.forgetKey removes one vendor without touching the other or the choice', async () => {
+    await h.call('provider.set', { engine: 'byok', vendor: 'openai', apiKey: OPENAI_KEY, baseUrl: REFUSED });
+    await h.call('provider.set', { engine: 'byok', vendor: 'anthropic', apiKey: ANTHROPIC_KEY, baseUrl: REFUSED });
+
+    // Not the vendor in use: nothing about the running engine changes.
+    const res = await h.call<ByokView>('provider.forgetKey', { vendor: 'openai' });
+    expect(res.provider.byok.stored).toEqual({ openai: false, anthropic: true });
+    expect(res.provider.byok.vendor).toBe('anthropic');
+    expect(res.provider.byok.hasKey).toBe(true);
+    expect(readByokCredential(h.deps.vault, 'anthropic')).toBe(ANTHROPIC_KEY);
+    expect(readProviderSettings(h.deps.config.providerFile).engine).toBe('byok');
+
+    // The vendor in use: its key goes, the choice stays.
+    const gone = await h.call<ByokView>('provider.forgetKey', { vendor: 'anthropic' });
+    expect(gone.provider.byok.stored).toEqual({ openai: false, anthropic: false });
+    expect(gone.provider.byok.vendor).toBe('anthropic');
+    expect(gone.provider.byok.hasKey).toBe(false);
+  });
+
+  it('provider.forgetKey refuses a vendor it does not know', async () => {
+    await expect(h.call('provider.forgetKey', { vendor: 'gemini' })).rejects.toThrow(/Unknown vendor/);
+  });
+
+  it('the vendor refs cannot collide with an engine ref or a connector ref', () => {
+    const engineRefs = SELECTABLE_ENGINES.map(credentialRef);
+    for (const vendor of BYOK_VENDORS) {
+      const ref = byokCredentialRef(vendor);
+      expect(engineRefs).not.toContain(ref);
+      expect(ref.startsWith('provider:')).toBe(true);
+      expect(ref.startsWith('connector:')).toBe(false);
+    }
+  });
+});
+
+describe('upgrading the single BYOK slot', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'prov-upgrade-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /**
+   * A data directory as the current release leaves it: `provider.json` naming
+   * the vendor, and the key in the vault under `provider:byok` -- exactly the
+   * ref and the `{ apiKey }` shape the old `writeCredential(vault, 'byok', …)`
+   * wrote. The vault is then opened again, as a new daemon would.
+   */
+  function oldInstall(vendor: 'openai' | 'anthropic', key: string): { vaultFile: string; providerFile: string } {
+    const vaultFile = join(dir, 'vault.json');
+    const providerFile = join(dir, 'provider.json');
+    openFileVault(vaultFile).put('provider:byok', { apiKey: key });
+    writeProviderSettings(providerFile, {
+      ...defaultProviderSettings(),
+      engine: 'byok',
+      byok: { vendor, baseUrl: '' },
+    });
+    return { vaultFile, providerFile };
+  }
+
+  it('moves the key under the vendor it was saved with, and the engine keeps running on it', () => {
+    const { vaultFile, providerFile } = oldInstall('openai', OPENAI_KEY);
+
+    const vault = openFileVault(vaultFile);
+    const settings = readProviderSettings(providerFile);
+    expect(upgradeByokCredential(vault, settings.byok.vendor)).toEqual({ status: 'moved', vendor: 'openai' });
+
+    expect(readByokCredential(vault, 'openai')).toBe(OPENAI_KEY);
+    expect(readByokCredential(vault, 'anthropic')).toBe('');
+    expect(vault.has(LEGACY_BYOK_REF)).toBe(false);
+    expect(resolveProvider(settings, vault, null).apiKey).toBe(OPENAI_KEY);
+
+    // After a fresh open: the move persisted, and nothing is in the clear.
+    const reopened = openFileVault(vaultFile);
+    expect(readByokCredential(reopened, 'openai')).toBe(OPENAI_KEY);
+    expect(readFileSync(vaultFile, 'utf8')).not.toContain(OPENAI_KEY);
+  });
+
+  it('is idempotent: a second start finds nothing to move', () => {
+    const { vaultFile } = oldInstall('anthropic', ANTHROPIC_KEY);
+    const vault = openFileVault(vaultFile);
+    expect(upgradeByokCredential(vault, 'anthropic').status).toBe('moved');
+    expect(upgradeByokCredential(vault, 'anthropic')).toEqual({ status: 'none' });
+    expect(readByokCredential(vault, 'anthropic')).toBe(ANTHROPIC_KEY);
+  });
+
+  it('a fresh install has nothing to move', () => {
+    expect(upgradeByokCredential(openFileVault(join(dir, 'vault.json')), 'openai')).toEqual({ status: 'none' });
+  });
+
+  it('leaves the old entry alone when a different key is already under the vendor', () => {
+    const { vaultFile } = oldInstall('openai', OPENAI_KEY);
+    const vault = openFileVault(vaultFile);
+    writeByokCredential(vault, 'openai', 'sk-test-openai-newer');
+
+    const result = upgradeByokCredential(vault, 'openai');
+    expect(result.status).toBe('kept');
+    expect(vault.has(LEGACY_BYOK_REF)).toBe(true);
+    expect(readByokCredential(vault, 'openai')).toBe('sk-test-openai-newer');
+    // The reason goes to the log, so it must not carry either key.
+    expect(JSON.stringify(result)).not.toContain('sk-test');
+  });
+
+  it('removes the old entry when the same key is already under the vendor', () => {
+    const { vaultFile } = oldInstall('openai', OPENAI_KEY);
+    const vault = openFileVault(vaultFile);
+    writeByokCredential(vault, 'openai', OPENAI_KEY);
+    expect(upgradeByokCredential(vault, 'openai').status).toBe('moved');
+    expect(vault.has(LEGACY_BYOK_REF)).toBe(false);
+  });
+
+  it('leaves an entry it cannot read exactly where it is', () => {
+    const { vaultFile } = oldInstall('openai', OPENAI_KEY);
+    // Corrupt the ciphertext: the auth tag no longer matches, so it will not decrypt.
+    const raw = JSON.parse(readFileSync(vaultFile, 'utf8')) as {
+      entries: Record<string, { iv: string; tag: string; data: string }>;
+    };
+    raw.entries[LEGACY_BYOK_REF]!.data = Buffer.from('not the ciphertext').toString('base64');
+    writeFileSync(vaultFile, JSON.stringify(raw));
+    const before = readFileSync(vaultFile, 'utf8');
+
+    const vault = openFileVault(vaultFile);
+    const result = upgradeByokCredential(vault, 'openai');
+    expect(result.status).toBe('kept');
+    expect(vault.has(LEGACY_BYOK_REF)).toBe(true);
+    expect(readByokCredential(vault, 'openai')).toBe('');
+    expect(readFileSync(vaultFile, 'utf8')).toBe(before);
   });
 });

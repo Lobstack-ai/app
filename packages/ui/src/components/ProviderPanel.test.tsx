@@ -227,6 +227,38 @@ describe('ProviderPanel', () => {
     expect(html).toContain('not signed in');
   });
 
+  it('lists the saved key for each vendor, which is in use, and a remove for each one saved', () => {
+    const html = render(
+      view({
+        configured: 'byok',
+        engine: 'byok',
+        byok: {
+          vendor: 'anthropic',
+          baseUrl: '',
+          hasKey: true,
+          keyHint: '••••1111',
+          stored: { openai: true, anthropic: false },
+        },
+      }),
+      signedIn,
+    );
+    expect(html).toContain('Saved keys');
+    const rows = [...html.matchAll(/<li class="prov-keys__row">(.*?)<\/li>/g)].map((m) => m[1] ?? '');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain('OpenAI');
+    expect(rows[0]).toContain('Key saved');
+    expect(rows[0]).toContain('Remove');
+    expect(rows[0]).not.toContain('in use');
+    expect(rows[1]).toContain('Anthropic');
+    expect(rows[1]).toContain('No key');
+    expect(rows[1]).toContain('in use');
+    expect(rows[1]).not.toContain('Remove');
+    // Booleans only: the list never carries a hint of a key, in use or not.
+    expect(rows.join('')).not.toContain('••••');
+    // And nothing in it is drawn as an error.
+    expect(html.slice(html.indexOf('Saved keys'))).not.toMatch(/prov-keys[^"]*err/);
+  });
+
   it('does not offer to switch to the engine already in force', () => {
     const html = render(view(), signedIn);
     // "Save and switch" is disabled until something on the form differs.

@@ -88,6 +88,7 @@
     "phone.setWindow",
     "phone.status",
     "provider.balance",
+    "provider.forgetKey",
     "provider.get",
     "provider.set",
     "provider.signIn",

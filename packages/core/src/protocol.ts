@@ -345,7 +345,20 @@ export interface ProviderView {
      */
     signIn: EngineSignInStarted | null;
   };
-  byok: { vendor: 'openai' | 'anthropic'; baseUrl: string; hasKey: boolean; keyHint: string };
+  /**
+   * `vendor` is the one in use, and `hasKey`/`keyHint` describe its key.
+   * Each vendor keeps its own key, so switching vendors does not lose the
+   * other one. `stored` says which vendors have a key -- booleans only, so a
+   * key that is not in use is never shown even in part. Optional on the wire:
+   * a daemon from before per-vendor keys held one key and sends no map.
+   */
+  byok: {
+    vendor: 'openai' | 'anthropic';
+    baseUrl: string;
+    hasKey: boolean;
+    keyHint: string;
+    stored?: { openai: boolean; anthropic: boolean };
+  };
 }
 
 /** A "Sign in with Lobstack" the daemon is waiting on. The claim itself never leaves it. */
@@ -1128,6 +1141,8 @@ export interface MethodParams {
    * `apiKey` is write-only and optional: omitting it keeps whatever is stored,
    * which is what lets a user switch back to a provider they configured last
    * week without retyping the key. An empty string is the explicit "forget it".
+   * For `byok` the key belongs to `vendor` (or the stored vendor when that is
+   * omitted); every other vendor's key is left alone.
    */
   'provider.set': {
     engine: 'copilot' | 'lobstack' | 'byok';
@@ -1152,6 +1167,13 @@ export interface MethodParams {
    * listed in the Console, where it can be revoked.
    */
   'provider.signOut': Record<string, never>;
+  /**
+   * Forget one vendor's own key, and only that one. Changes no choice: the
+   * vendor in use stays in use. If it was that vendor's key the running
+   * engine depended on, the engine is rebuilt without it, so the app asks for
+   * a key now rather than failing on the next turn.
+   */
+  'provider.forgetKey': { vendor: 'openai' | 'anthropic' };
   /**
    * What the signed-in Lobstack account has left (lobstackCredit.ts), read
    * with its Gateway key. `balance` is null with no key, a key that may not
@@ -1480,6 +1502,7 @@ export interface MethodResults {
   'provider.signIn': EngineSignInStarted;
   'provider.signInCancel': { ok: true };
   'provider.signOut': ProviderResult;
+  'provider.forgetKey': ProviderResult;
   'provider.balance': { balance: LobstackBalance | null };
   'spend.summary': SpendSummary;
 
