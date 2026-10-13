@@ -103,11 +103,17 @@ import type {
  * now refuses a daemon that does not match instead of discovering it one
  * missing field at a time.
  *
+ * 3 from 0.11.14: 0.11.12 to 0.11.14 added the Improvements, replay and
+ * earned-autonomy methods without moving it, so a window newer than its daemon
+ * showed "Unknown method" in the bot's Learning section instead of saying to
+ * restart. `server/src/protocolSurface.test.ts` now pins the method list to
+ * this number, so adding a method without bumping fails a test.
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
