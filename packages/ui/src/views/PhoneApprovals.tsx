@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { qrEncode, qrPath, type PhoneRelayView, type PhoneWindow } from '@harness/core';
+import { qrEncode, qrPath, type PhoneRelayView, type PhoneWindow, type TelegramApprovalsView } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { Spinner } from '../components/Icon.js';
 import { Confirm } from '../components/Menu.js';
@@ -69,7 +69,9 @@ export function PhoneTab(): JSX.Element {
 
       {phone.phones.length > 0 ? <Phones phone={phone} /> : null}
 
-      <WindowSection value={phone.window} disabled={!phone.available} />
+      {phone.telegram ? <TelegramSection telegram={phone.telegram} /> : null}
+
+      <WindowSection value={phone.window} disabled={!phone.available && !phone.telegram?.chat} />
     </>
   );
 }
@@ -289,8 +291,8 @@ function WindowSection({ value, disabled }: { value: PhoneWindow; disabled: bool
   const seg = useSlidingIndicator<HTMLDivElement>(value);
   return (
     <section className="sect">
-      <span className="label">How long a card waits on the phone</span>
-      <div className="segmented" role="radiogroup" aria-label="How long a card waits on the phone" ref={seg}>
+      <span className="label">How long a card waits on the phone or in Telegram</span>
+      <div className="segmented" role="radiogroup" aria-label="How long a card waits on the phone or in Telegram" ref={seg}>
         {WINDOWS.map((w) => (
           <button
             key={w.value}
@@ -305,7 +307,174 @@ function WindowSection({ value, disabled }: { value: PhoneWindow; disabled: bool
           </button>
         ))}
       </div>
-      <p className="hint">After that, the card stays here on this computer but can’t be answered from the phone.</p>
+      <p className="hint">After that, the card stays here on this computer but can’t be answered from the phone or Telegram.</p>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Telegram                                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Telegram next to the phone app: the person's own bot, a code sent to it
+ * from the chat to pair, then Approve and Deny buttons in that chat. The
+ * daemon does the work (server/src/relay/telegram.ts); the token goes in once
+ * and is never shown again, only the bot's @name.
+ */
+function TelegramSection({ telegram }: { telegram: TelegramApprovalsView }): JSX.Element {
+  const actions = useActions();
+  const [token, setToken] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const now = useNow();
+
+  const connect = async (value: string) => {
+    setBusy(true);
+    const ok = await actions.phone('phone.telegramConnect', { token: value });
+    setBusy(false);
+    if (ok) setToken('');
+  };
+
+  const p = telegram.pairing;
+  const waiting = p && new Date(p.expiresAt).getTime() > now ? p : null;
+
+  return (
+    <section className="sect">
+      <h3 className="sect__title">Telegram</h3>
+      <p className="hint phone__lede">
+        Prefer Telegram? Approval requests can go to a Telegram chat instead of, or as well as, the phone app, with
+        Approve and Deny buttons under each one.
+      </p>
+      <ul className="phone__rules">
+        <li>Only the person who pairs the chat can answer. In a group, nobody else’s press counts.</li>
+        <li>Payments show in Telegram, but you approve them here.</li>
+        <li>Use a new bot made just for this, not one your bots post through.</li>
+      </ul>
+
+      {telegram.problem ? (
+        <div className="phone__notice" role="status">
+          <p className="phone__panel-title">{telegram.problem}</p>
+        </div>
+      ) : null}
+
+      {telegram.chat ? (
+        <ul className="phone__list">
+          <li className="phone__row">
+            <div className="phone__row-text">
+              <span className="phone__row-name">
+                {telegram.bot ?? 'Telegram'} · {telegram.chat.name}
+              </span>
+              <span className="phone__row-meta">
+                Paired {formatRelative(telegram.chat.pairedAt)} · answered by {telegram.chat.person}
+              </span>
+            </div>
+            {removing ? (
+              <Confirm
+                text="Requests stop going to Telegram straight away, and buttons already sent stop working."
+                confirmLabel="Turn off"
+                onConfirm={() => {
+                  setRemoving(false);
+                  void actions.phone('phone.telegramRemove', {});
+                }}
+                onCancel={() => setRemoving(false)}
+              />
+            ) : (
+              <div className="phone__actions phone__actions--row">
+                <button type="button" className="btn btn--sm btn--quiet" disabled={busy || !!waiting} onClick={() => void connect('')}>
+                  Pair another chat
+                </button>
+                <button type="button" className="btn btn--sm btn--quiet" onClick={() => setRemoving(true)}>
+                  Turn off
+                </button>
+              </div>
+            )}
+          </li>
+        </ul>
+      ) : null}
+
+      {waiting ? (
+        <div className="phone__panel">
+          <p className="phone__panel-title">Send this code to {telegram.bot ?? 'your bot'}</p>
+          <p className="phone__code" aria-label={`Code ${waiting.code.split('').join(' ')}`}>
+            {waiting.code}
+          </p>
+          <ol className="phone__steps">
+            <li>
+              Open{' '}
+              <a href={waiting.link} target="_blank" rel="noreferrer">
+                {waiting.link.replace(/^https:\/\//, '')}
+              </a>{' '}
+              and press Start. The code goes with it.
+            </li>
+            <li>
+              Or, in a group with the bot, send <span className="phone__code-inline">/start {waiting.code}</span>. Only you
+              will be able to answer there.
+            </li>
+          </ol>
+          <p className="hint" aria-live="off">
+            Works for {left(waiting.expiresAt, now)}.
+          </p>
+          <div className="phone__actions">
+            <button type="button" className="btn btn--quiet" onClick={() => void actions.phone('phone.telegramCancel', {})}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : !telegram.chat && telegram.bot ? (
+        <div className="phone__actions">
+          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void connect('')}>
+            {busy ? <Spinner /> : null}
+            Pair a chat with {telegram.bot}
+          </button>
+          {!removing ? (
+            <button type="button" className="btn btn--quiet" onClick={() => setRemoving(true)}>
+              Use another bot
+            </button>
+          ) : (
+            <Confirm
+              text="The saved bot token is forgotten."
+              confirmLabel="Forget it"
+              onConfirm={() => {
+                setRemoving(false);
+                void actions.phone('phone.telegramRemove', {});
+              }}
+              onCancel={() => setRemoving(false)}
+            />
+          )}
+        </div>
+      ) : !telegram.chat ? (
+        <form
+          className="phone__telegram-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (token.trim()) void connect(token);
+          }}
+        >
+          <label className="stack">
+            <span className="label">Bot token</span>
+            <input
+              className="field field--mono"
+              type="password"
+              autoComplete="new-password"
+              spellCheck={false}
+              placeholder="123456789:AA…"
+              value={token}
+              disabled={busy}
+              onChange={(e) => setToken(e.target.value)}
+            />
+          </label>
+          <p className="hint">
+            In Telegram, message @BotFather, send /newbot, and paste the token it gives you. It stays on this computer.
+          </p>
+          <div className="phone__actions">
+            <button type="submit" className="btn btn--primary" disabled={busy || !token.trim()}>
+              {busy ? <Spinner /> : null}
+              Connect Telegram
+            </button>
+          </div>
+        </form>
+      ) : null}
     </section>
   );
 }

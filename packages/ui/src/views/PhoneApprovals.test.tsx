@@ -129,6 +129,52 @@ describe('Settings › Phone approvals', () => {
   });
 });
 
+describe('Settings › Phone approvals › Telegram', () => {
+  const tg = { bot: null, chat: null, pairing: null, problem: null };
+
+  it('sits next to the phone app and asks for a bot token, even before Sign in with Lobstack', () => {
+    const html = render(<PhoneTab />, { ...base, available: false, reason: 'Sign in with Lobstack first, in Settings › AI Engine.', telegram: tg });
+    expect(html).toContain('Telegram</h3>');
+    expect(html).toContain('type="password"');
+    expect(html).toContain('message @BotFather, send /newbot');
+    expect(html).toContain('Connect Telegram</button>');
+    expect(html).toContain('Only the person who pairs the chat can answer.');
+    expect(html).toContain('Payments show in Telegram, but you approve them here.');
+    expect(html).not.toMatch(/sealed|window/i);
+    // A daemon without Telegram approvals: no section at all.
+    expect(render(<PhoneTab />, base)).not.toContain('Telegram</h3>');
+  });
+
+  it('shows the code to send the bot, with the link that carries it', () => {
+    const html = render(<PhoneTab />, {
+      ...base,
+      telegram: { ...tg, bot: '@lob_bot', pairing: { code: 'K7F2QD9M', link: 'https://t.me/lob_bot?start=K7F2QD9M', expiresAt: new Date(Date.now() + 9 * 60_000 + 30_000).toISOString() } },
+    });
+    expect(html).toContain('Send this code to @lob_bot');
+    expect(html).toContain('K7F2QD9M');
+    expect(html).toContain('href="https://t.me/lob_bot?start=K7F2QD9M"');
+    expect(html).toContain('/start K7F2QD9M');
+    expect(html).toMatch(/Works for 9:[23]\d\./);
+    expect(html).not.toContain('type="password"');
+  });
+
+  it('shows the paired chat and who answers, never the token', () => {
+    const html = render(<PhoneTab />, {
+      ...base,
+      telegram: { ...tg, bot: '@lob_bot', chat: { name: 'Ops', person: '@brandon', pairedAt: '2026-10-13T09:00:00.000Z' } },
+    });
+    expect(html).toContain('@lob_bot · Ops');
+    expect(html).toContain('answered by @brandon');
+    expect(html).toContain('Turn off</button>');
+    expect(html).not.toContain('type="password"');
+  });
+
+  it('says what went wrong in plain words', () => {
+    const html = render(<PhoneTab />, { ...base, telegram: { ...tg, problem: 'Telegram refused the bot token. Check it with @BotFather.' } });
+    expect(html).toContain('Telegram refused the bot token.');
+  });
+});
+
 describe('a card and the phone', () => {
   it('says a waiting card is also on the phone', () => {
     expect(render(<ApprovalCard approval={approval()} />, { ...base, out: { apr_1: ['iPhone · Safari'] } })).toContain('Also on iPhone · Safari');
@@ -141,5 +187,11 @@ describe('a card and the phone', () => {
       null,
     );
     expect(html).toContain('Approved from iPhone · Safari');
+    const tg = render(<ApprovalCard approval={approval({ state: 'denied', decidedBy: 'person', decidedVia: 'telegram', decidedViaLabel: 'Telegram' })} />, null);
+    expect(tg).toContain('Denied from Telegram');
+  });
+
+  it('says a waiting card is also in Telegram', () => {
+    expect(render(<ApprovalCard approval={approval()} />, { ...base, out: { apr_1: ['iPhone', 'Telegram'] } })).toContain('Also on iPhone and Telegram');
   });
 });

@@ -944,10 +944,11 @@ export interface Approval {
   decidedByName?: string | null;
   /**
    * Where the answer came from when it was not this window: `phone` for a
-   * phone paired for approvals. Null for the desktop and the policy.
+   * phone paired for approvals, `telegram` for a press of a button in the
+   * Telegram chat paired for them. Null for the desktop and the policy.
    */
-  decidedVia?: 'phone' | null;
-  /** The phone's name, for "Approved from iPhone · Safari". */
+  decidedVia?: 'phone' | 'telegram' | null;
+  /** The phone's name, for "Approved from iPhone · Safari", or "Telegram". */
   decidedViaLabel?: string | null;
   /**
    * When granted with "always allow this", the rule we stored so the same

@@ -304,7 +304,7 @@ export function ApprovalCard({
         <span className="apr__verb">
           {verb}
           {earnedGrant(approval) ? ' by an earned permission' : shared && approval.decidedByName ? ` by ${approval.decidedByName}` : ''}
-          {approval.decidedVia === 'phone' && approval.decidedViaLabel ? ` from ${approval.decidedViaLabel}` : ''}
+          {approval.decidedVia && approval.decidedViaLabel ? ` from ${approval.decidedViaLabel}` : ''}
         </span>
         <span className="apr__resolved-text">{approval.intention}</span>
         {approval.rememberRule ? (

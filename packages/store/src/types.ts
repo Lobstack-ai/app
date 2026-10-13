@@ -369,8 +369,8 @@ export interface ApprovalRepo {
     rememberRule?: string | null,
     /** Which person, on a shared server. Omitted for the policy and for tests. */
     decidedByName?: string | null,
-    /** Where the answer came from when it was not this window: a paired phone, by name. */
-    via?: { kind: 'phone'; label: string } | null,
+    /** Where the answer came from when it was not this window: a paired phone by name, or Telegram. */
+    via?: { kind: 'phone' | 'telegram'; label: string } | null,
   ): Approval;
   /** Rules the user granted with "always allow", scoped to a bot. */
   rememberedRules(botId: Id): Set<string>;

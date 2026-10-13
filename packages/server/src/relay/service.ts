@@ -24,6 +24,7 @@ import {
   type PhoneRelayView,
   type PhoneWindow,
   type RelayChannel,
+  type TelegramApprovalsView,
   type RelayPrivateJwk,
   type Run,
   type SentCard,
@@ -105,7 +106,7 @@ export interface RelayWorkspace {
       decision: 'approve_once' | 'deny',
       feedback?: string,
       by?: Caller,
-      via?: { kind: 'phone'; label: string },
+      via?: { kind: 'phone' | 'telegram'; label: string },
     ): Promise<void>;
   };
 }
@@ -155,6 +156,7 @@ export class PhoneRelay {
   private notifications: 'available' | 'unavailable' | 'unknown' = 'unknown';
   private notificationsAt = 0;
   private pairing: Pairing | null = null;
+  private telegram: { view(): TelegramApprovalsView; outIds(): string[] } | null = null;
   private polling = false;
   private scopeMissing = false;
   private stopped = false;
@@ -201,7 +203,33 @@ export class PhoneRelay {
   /* The view Settings and the cards draw                              */
   /* ---------------------------------------------------------------- */
 
+  /**
+   * Telegram approvals (./telegram.ts) sit next to the phone in Settings and
+   * share its window, so their state rides in this view and its event.
+   */
+  useTelegram(telegram: { view(): TelegramApprovalsView; outIds(): string[] }): void {
+    this.telegram = telegram;
+  }
+
+  /** How long a card can be answered away from the computer. */
+  currentWindow(): PhoneWindow {
+    return this.state.window;
+  }
+
+  /** Something drawn in Settings changed elsewhere (Telegram): send the view again. */
+  changed(): void {
+    this.emit();
+  }
+
   view(): PhoneRelayView {
+    const view = this.phoneView();
+    if (!this.telegram) return view;
+    const out = { ...view.out };
+    for (const id of this.telegram.outIds()) out[id] = [...(out[id] ?? []), 'Telegram'];
+    return { ...view, out, telegram: this.telegram.view() };
+  }
+
+  private phoneView(): PhoneRelayView {
     const signedIn = this.opts.client() !== null;
     const reason = !signedIn
       ? 'Sign in with Lobstack first, in Settings › AI Engine.'

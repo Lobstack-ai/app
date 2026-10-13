@@ -734,16 +734,17 @@ export class Orchestrator {
    * is neither attributed nor refused.
    *
    * `via` says the answer came from somewhere other than a window: a paired
-   * phone (relay/service.ts), which is recorded so the trail reads "Approved
-   * from iPhone · Safari". A phone can only ever send `approve_once` or
-   * `deny`; "approve for this session" is refused here as well as there.
+   * phone (relay/service.ts) or the paired Telegram chat (relay/telegram.ts),
+   * which is recorded so the trail reads "Approved from iPhone · Safari" or
+   * "from Telegram". Neither can ever send more than `approve_once` or `deny`;
+   * "approve for this session" is refused here as well as there.
    */
   async decideApproval(
     approvalId: Id,
     decision: 'approve_once' | 'approve_for_session' | 'deny',
     feedback?: string,
     by?: Caller,
-    via?: { kind: 'phone'; label: string },
+    via?: { kind: 'phone' | 'telegram'; label: string },
     /** A trigger card's "Approve and turn it on". Recorded on the row; ignored elsewhere. */
     choice: 'turn_on' | null = null,
   ): Promise<void> {

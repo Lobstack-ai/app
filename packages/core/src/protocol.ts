@@ -1220,6 +1220,16 @@ export interface MethodParams {
   'phone.remove': { phoneId: string };
   /** How long a card waits on the phone. */
   'phone.setWindow': { window: PhoneWindow };
+  /**
+   * Telegram, next to the phone: check the person's own bot token, keep it in
+   * the vault, and show the code to send the bot so the chat it comes from is
+   * the one approvals go to.
+   */
+  'phone.telegramConnect': { token: string };
+  /** Stop waiting for the code. The token stays until removed. */
+  'phone.telegramCancel': Record<string, never>;
+  /** Forget the token, the chat and the signing key. Buttons already sent stop working. */
+  'phone.telegramRemove': Record<string, never>;
 
   /* ---------------- agent payments (Labs) ---------------- */
 
@@ -1563,6 +1573,9 @@ export interface MethodResults {
   'phone.pairCancel': PhoneRelayView;
   'phone.remove': PhoneRelayView;
   'phone.setWindow': PhoneRelayView;
+  'phone.telegramConnect': PhoneRelayView;
+  'phone.telegramCancel': PhoneRelayView;
+  'phone.telegramRemove': PhoneRelayView;
 
   'wallet.get': BotWalletView;
   'wallet.create': BotWalletView;
@@ -1620,6 +1633,23 @@ export interface PhoneRelayView {
   notifications: 'available' | 'unavailable' | 'unknown';
   /** Approval id -> the labels of the phones it was also sent to. Only cards still out. */
   out: Record<string, string[]>;
+  /** Approvals by Telegram. Absent from a daemon that does not offer them. */
+  telegram?: TelegramApprovalsView;
+}
+
+/**
+ * Settings › Phone approvals › Telegram. Never carries the token: once saved
+ * it is only ever named by the bot it belongs to.
+ */
+export interface TelegramApprovalsView {
+  /** `@name_bot` once a token is saved and Telegram has said whose it is. */
+  bot: string | null;
+  /** The chat approvals go to, and the one person in it whose presses count. Null until paired. */
+  chat: { name: string; person: string; pairedAt: string } | null;
+  /** Waiting for the code to arrive from Telegram. */
+  pairing: { code: string; link: string; expiresAt: string } | null;
+  /** The last thing that went wrong, in a sentence. */
+  problem: string | null;
 }
 
 /** A connector the user can add, from the built-in registry. */

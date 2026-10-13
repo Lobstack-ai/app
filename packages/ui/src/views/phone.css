@@ -189,3 +189,21 @@
   color: var(--text);
   user-select: all;
 }
+
+/* Telegram, next to the phone. */
+.phone__actions--row {
+  margin-top: 0;
+  flex: none;
+}
+
+.phone__telegram-form {
+  max-width: 480px;
+}
+
+.phone__telegram-form .hint {
+  margin-top: var(--s-2);
+}
+
+.phone__notice .phone__panel-title:last-child {
+  margin-bottom: 0;
+}
