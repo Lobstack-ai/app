@@ -1,6 +1,6 @@
 cask "lobstack" do
-  version "0.11.11"
-  sha256 "57bd41b94a452a99fc15ebb41465878eeeeb976300c3dd88c5a0744c6c8133b1"
+  version "0.11.13"
+  sha256 "c80681a4f2098931da387d643cc51bd3f9ed00bdcd3ed7788f52e15441699488"
 
   # lob-bot is private, so the GitHub asset URL is a 404 for Homebrew.
   # `version=` pins lobstack.ai's download route to this one release.
