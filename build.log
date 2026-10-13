@@ -1,0 +1,837 @@
+Scope: all 9 workspace projects
+Lockfile is up to date, resolution step is skipped
+Packages: +414
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 0, reused 0, downloaded 1, added 0
+Progress: resolved 0, reused 0, downloaded 14, added 0
+Progress: resolved 0, reused 0, downloaded 29, added 5
+Progress: resolved 0, reused 0, downloaded 51, added 12
+Progress: resolved 0, reused 0, downloaded 58, added 16
+Progress: resolved 0, reused 0, downloaded 59, added 16
+Progress: resolved 0, reused 0, downloaded 67, added 17
+Progress: resolved 0, reused 0, downloaded 92, added 24
+Progress: resolved 0, reused 0, downloaded 104, added 28
+Progress: resolved 0, reused 0, downloaded 117, added 32
+Progress: resolved 0, reused 0, downloaded 133, added 39
+Progress: resolved 0, reused 0, downloaded 140, added 40
+Progress: resolved 0, reused 0, downloaded 146, added 43
+Progress: resolved 0, reused 0, downloaded 148, added 43
+Progress: resolved 0, reused 0, downloaded 169, added 46
+Progress: resolved 0, reused 0, downloaded 226, added 63
+Progress: resolved 0, reused 0, downloaded 260, added 75
+Progress: resolved 0, reused 0, downloaded 297, added 87
+Progress: resolved 0, reused 0, downloaded 334, added 99
+Progress: resolved 0, reused 0, downloaded 365, added 108
+Progress: resolved 0, reused 0, downloaded 410, added 121
+Progress: resolved 0, reused 0, downloaded 411, added 136
+Progress: resolved 0, reused 0, downloaded 411, added 137
+Progress: resolved 0, reused 0, downloaded 411, added 251
+Progress: resolved 0, reused 0, downloaded 411, added 413
+Progress: resolved 0, reused 0, downloaded 411, added 414, done
+node_modules/koffi install$ node ./cnoke.cjs -P . -D src/koffi --prebuild --release
+node_modules/vite/node_modules/esbuild postinstall$ node install.js
+node_modules/esbuild postinstall$ node install.js
+node_modules/better-sqlite3 install$ prebuild-install || node-gyp rebuild --release
+node_modules/koffi install: Done
+node_modules/esbuild postinstall: Done
+node_modules/vite/node_modules/esbuild postinstall: Done
+node_modules/better-sqlite3 install: Done
+
+Done in 26.5s using pnpm v10.28.0
+
+> agent-harness@0.11.14 verify /Users/runner/work/lob-bot/lob-bot
+> node scripts/verify.mjs --phase=pkg
+
+
+  [1mPhase verification[0m
+
+[36mPKG[0m  [1mThe installed app does not need the workspace[0m
+     [32m✓[0m  the daemon packages
+     [32m✓[0m  a Node runtime ships with it
+     [32m✓[0m  so does its database module
+     [32m✓[0m  and the terminal's pseudo-terminal, which the shipped runtime loads[2m  @lydell/node-pty-darwin-arm64[0m
+     [32m✓[0m  and npx, which every connector needs
+     [32m✓[0m  and the browser driver, with no browser to download
+     [32m✓[0m  it starts with no workspace anywhere above it
+     [32m✓[0m  the database opens and the workspace seeds
+     [32m✓[0m  it finds its own product.config.json
+     [32m✓[0m  the packaged browser server starts, cheaply, with the web tools[2m  272 ms to list 16 tools[0m
+     [32m✓[0m  web_fetch reads a page with no browser at all
+     [32m✓[0m  and it drives a real browser found on this machine, with nothing downloaded
+     [32m✓[0m  the packaged built-in server starts, and every wallet tool is read-only[2m  list_addresses, get_balances[0m
+     [32m✓[0m  and the packaged daemon is gone once verify is done with it[2m  port 8796[0m
+
+  [1m14 passed[0m
+
+        Info Looking up installed tauri packages to check mismatched versions...
+     Running beforeBuildCommand `pnpm --filter @harness/ui build`
+
+> @harness/ui@0.11.14 build /Users/runner/work/lob-bot/lob-bot/packages/ui
+> vite build
+
+[36mvite v6.4.3 [32mbuilding for production...[36m[39m
+transforming...
+[32m✓[39m 2514 modules transformed.
+rendering chunks...
+[33m[plugin vite:reporter] 
+(!) /Users/runner/work/lob-bot/lob-bot/packages/ui/src/lib/preview/enhance.ts is dynamically imported by /Users/runner/work/lob-bot/lob-bot/packages/ui/src/lib/attachmentUrl.ts but also statically imported by /Users/runner/work/lob-bot/lob-bot/packages/ui/src/components/ArtifactViewer.tsx, /Users/runner/work/lob-bot/lob-bot/packages/ui/src/components/MessageRow.tsx, /Users/runner/work/lob-bot/lob-bot/packages/ui/src/components/preview/NotebookView.tsx, dynamic import will not move module into another chunk.
+[39m
+[33m[plugin vite:reporter] 
+(!) /Users/runner/work/lob-bot/lob-bot/packages/ui/src/lib/preview/svg.ts is dynamically imported by /Users/runner/work/lob-bot/lob-bot/packages/ui/src/components/canvas/Staged.tsx, /Users/runner/work/lob-bot/lob-bot/packages/ui/src/lib/preview/enhance.ts but also statically imported by /Users/runner/work/lob-bot/lob-bot/packages/ui/src/components/preview/SvgView.tsx, dynamic import will not move module into another chunk.
+[39m
+computing gzip size...
+[2mdist/[22m[32mindex.html                                       [39m[1m[2m    1.28 kB[22m[1m[22m[2m │ gzip:   0.70 kB[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Size4-Regular-Dl5lxZxV.woff2        [39m[1m[2m    4.93 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Size2-Regular-Dy4dx90m.woff2        [39m[1m[2m    5.21 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Size1-Regular-mCD8mA8B.woff2        [39m[1m[2m    5.47 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Caligraphic-Regular-Di6jR-x-.woff2  [39m[1m[2m    6.91 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Caligraphic-Bold-Dq_IR9rO.woff2     [39m[1m[2m    6.91 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Script-Regular-D3wIWfF6.woff2       [39m[1m[2m    9.64 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_SansSerif-Regular-DDBCnlJ7.woff2    [39m[1m[2m   10.34 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Fraktur-Regular-CTYiF6lA.woff2      [39m[1m[2m   11.32 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Fraktur-Bold-CL6g_b3V.woff2         [39m[1m[2m   11.35 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_SansSerif-Italic-C3H0VqGB.woff2     [39m[1m[2m   12.03 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_SansSerif-Bold-D1sUS0GD.woff2       [39m[1m[2m   12.22 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Typewriter-Regular-CO6r4hn1.woff2   [39m[1m[2m   13.57 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Math-BoldItalic-CZnvNsCZ.woff2      [39m[1m[2m   16.40 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Math-Italic-t53AETM-.woff2          [39m[1m[2m   16.44 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Main-BoldItalic-DxDJ3AOS.woff2      [39m[1m[2m   16.78 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Main-Italic-NWA7e6Wa.woff2          [39m[1m[2m   16.99 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Main-Bold-Cx986IdX.woff2            [39m[1m[2m   25.32 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Main-Regular-B22Nviop.woff2         [39m[1m[2m   26.27 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_AMS-Regular-BQhdFMY1.woff2          [39m[1m[2m   28.08 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mpdf.worker.min-BmVo14Nb.mjs               [39m[1m[2m1,317.03 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[35mkatexChunk-Bd69fli6.css                   [39m[1m[2m   26.71 kB[22m[1m[22m[2m │ gzip:   7.60 kB[22m
+[2mdist/[22m[2massets/[22m[35mindex-C4oJD-ds.css                        [39m[1m[2m  308.01 kB[22m[1m[22m[2m │ gzip:  50.10 kB[22m
+[2mdist/[22m[2massets/[22m[36mkatexChunk-BwjavTyY.js                    [39m[1m[2m    0.11 kB[22m[1m[22m[2m │ gzip:   0.12 kB[22m[2m │ map:     0.10 kB[22m
+[2mdist/[22m[2massets/[22m[36mpdf.worker.min-LAOCk-LR.js                [39m[1m[2m    0.12 kB[22m[1m[22m[2m │ gzip:   0.13 kB[22m[2m │ map:     0.28 kB[22m
+[2mdist/[22m[2massets/[22m[36mchannel-DtCWnlaZ.js                       [39m[1m[2m    0.16 kB[22m[1m[22m[2m │ gzip:   0.16 kB[22m[2m │ map:     0.54 kB[22m
+[2mdist/[22m[2massets/[22m[36m_commonjsHelpers-CqkleIqs.js              [39m[1m[2m    0.17 kB[22m[1m[22m[2m │ gzip:   0.17 kB[22m[2m │ map:     0.11 kB[22m
+[2mdist/[22m[2massets/[22m[36minit-Gi6I4Gst.js                          [39m[1m[2m    0.19 kB[22m[1m[22m[2m │ gzip:   0.17 kB[22m[2m │ map:     1.04 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-2Q5K7J3B-DmYhKyvo.js                [39m[1m[2m    0.25 kB[22m[1m[22m[2m │ gzip:   0.21 kB[22m[2m │ map:     0.84 kB[22m
+[2mdist/[22m[2massets/[22m[36mofficeNames-DxNHzvns.js                   [39m[1m[2m    0.27 kB[22m[1m[22m[2m │ gzip:   0.23 kB[22m[2m │ map:     1.18 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-JWPE2WC7-HmiFNVhP.js                [39m[1m[2m    0.28 kB[22m[1m[22m[2m │ gzip:   0.22 kB[22m[2m │ map:     0.86 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-XXDRQBXY-BZYX1_TS.js                [39m[1m[2m    0.28 kB[22m[1m[22m[2m │ gzip:   0.26 kB[22m[2m │ map:     1.08 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-5VM5RSS4-OLs4RaMx.js                [39m[1m[2m    0.42 kB[22m[1m[22m[2m │ gzip:   0.32 kB[22m[2m │ map:     0.83 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-POPQ4Y6H-DI7F9zws.js                [39m[1m[2m    0.56 kB[22m[1m[22m[2m │ gzip:   0.41 kB[22m[2m │ map:     2.35 kB[22m
+[2mdist/[22m[2massets/[22m[36mstateDiagram-v2-MP3YSRHH-B-I7N3_7.js      [39m[1m[2m    0.56 kB[22m[1m[22m[2m │ gzip:   0.39 kB[22m[2m │ map:     1.63 kB[22m
+[2mdist/[22m[2massets/[22m[36mclassDiagram-ZZMXUADV-B2QH-Nj3.js         [39m[1m[2m    0.60 kB[22m[1m[22m[2m │ gzip:   0.40 kB[22m[2m │ map:     1.64 kB[22m
+[2mdist/[22m[2massets/[22m[36mclassDiagram-v2-VYDZK3BY-B2QH-Nj3.js      [39m[1m[2m    0.60 kB[22m[1m[22m[2m │ gzip:   0.41 kB[22m[2m │ map:     1.65 kB[22m
+[2mdist/[22m[2massets/[22m[36mmath-BlbDM4dC.js                          [39m[1m[2m    0.67 kB[22m[1m[22m[2m │ gzip:   0.45 kB[22m[2m │ map:     1.42 kB[22m
+[2mdist/[22m[2massets/[22m[36mswimlanesDiagram-VR7AAH4N-yQfk5eeL.js     [39m[1m[2m    0.68 kB[22m[1m[22m[2m │ gzip:   0.45 kB[22m[2m │ map:     1.68 kB[22m
+[2mdist/[22m[2massets/[22m[36minfoDiagram-27XIBGKW-7q3Kj_A-.js          [39m[1m[2m    0.71 kB[22m[1m[22m[2m │ gzip:   0.49 kB[22m[2m │ map:     2.32 kB[22m
+[2mdist/[22m[2massets/[22m[36mpdf-Dd3Ut-4s.js                           [39m[1m[2m    0.92 kB[22m[1m[22m[2m │ gzip:   0.58 kB[22m[2m │ map:     3.99 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-DvamQKOy.js                         [39m[1m[2m    1.04 kB[22m[1m[22m[2m │ gzip:   0.36 kB[22m[2m │ map:     7.04 kB[22m
+[2mdist/[22m[2massets/[22m[36msizeCapture-INFHLROL-C_nNns3Z.js          [39m[1m[2m    1.07 kB[22m[1m[22m[2m │ gzip:   0.61 kB[22m[2m │ map:     3.33 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-CzZfWCmq.js                         [39m[1m[2m    1.09 kB[22m[1m[22m[2m │ gzip:   0.53 kB[22m[2m │ map:     4.68 kB[22m
+[2mdist/[22m[2massets/[22m[36mordinal-Cboi1Yqb.js                       [39m[1m[2m    1.23 kB[22m[1m[22m[2m │ gzip:   0.61 kB[22m[2m │ map:     5.09 kB[22m
+[2mdist/[22m[2massets/[22m[36mSheetView-Cd9eJPzc.js                     [39m[1m[2m    1.50 kB[22m[1m[22m[2m │ gzip:   0.73 kB[22m[2m │ map:     4.28 kB[22m
+[2mdist/[22m[2massets/[22m[36mcore-BDPGcIsz.js                          [39m[1m[2m    1.64 kB[22m[1m[22m[2m │ gzip:   0.74 kB[22m[2m │ map:    16.21 kB[22m
+[2mdist/[22m[2massets/[22m[36mrailroadDiagram-O6MQD6OU-BMQGZcPr.js      [39m[1m[2m    1.74 kB[22m[1m[22m[2m │ gzip:   0.84 kB[22m[2m │ map:     5.14 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-F27PBJKO-CgGnjCMQ.js                [39m[1m[2m    1.94 kB[22m[1m[22m[2m │ gzip:   0.88 kB[22m[2m │ map:     6.94 kB[22m
+[2mdist/[22m[2massets/[22m[36mabnfDiagram-VCTEODGH-A4NAcn9w.js          [39m[1m[2m    1.94 kB[22m[1m[22m[2m │ gzip:   0.98 kB[22m[2m │ map:     6.38 kB[22m
+[2mdist/[22m[2massets/[22m[36mpegDiagram-XKGWAZYB-DjPBi8o_.js           [39m[1m[2m    2.08 kB[22m[1m[22m[2m │ gzip:   1.01 kB[22m[2m │ map:     6.69 kB[22m
+[2mdist/[22m[2massets/[22m[36mmermaid-v9y8KXxM.js                       [39m[1m[2m    2.13 kB[22m[1m[22m[2m │ gzip:   1.02 kB[22m[2m │ map:     5.69 kB[22m
+[2mdist/[22m[2massets/[22m[36mebnfDiagram-PWID7BFC-BFHNuz0Y.js          [39m[1m[2m    2.13 kB[22m[1m[22m[2m │ gzip:   0.96 kB[22m[2m │ map:     6.82 kB[22m
+[2mdist/[22m[2massets/[22m[36mJsonView-slBij904.js                      [39m[1m[2m    2.16 kB[22m[1m[22m[2m │ gzip:   1.01 kB[22m[2m │ map:     6.69 kB[22m
+[2mdist/[22m[2massets/[22m[36mPdfView-BZzMhPXn.js                       [39m[1m[2m    2.50 kB[22m[1m[22m[2m │ gzip:   1.21 kB[22m[2m │ map:     6.92 kB[22m
+[2mdist/[22m[2massets/[22m[36mSlidesView-DKTNRRdR.js                    [39m[1m[2m    2.55 kB[22m[1m[22m[2m │ gzip:   1.12 kB[22m[2m │ map:     8.53 kB[22m
+[2mdist/[22m[2massets/[22m[36mNotebookView-ea1Mbh57.js                  [39m[1m[2m    2.65 kB[22m[1m[22m[2m │ gzip:   1.30 kB[22m[2m │ map:     9.15 kB[22m
+[2mdist/[22m[2massets/[22m[36mMiscViews-BFO3P0Q6.js                     [39m[1m[2m    3.23 kB[22m[1m[22m[2m │ gzip:   1.50 kB[22m[2m │ map:    10.22 kB[22m
+[2mdist/[22m[2massets/[22m[36marc-CVArBlAT.js                           [39m[1m[2m    3.47 kB[22m[1m[22m[2m │ gzip:   1.50 kB[22m[2m │ map:    16.96 kB[22m
+[2mdist/[22m[2massets/[22m[36mdiagram-Z3DM3KII-CrJlK7nP.js              [39m[1m[2m    4.34 kB[22m[1m[22m[2m │ gzip:   1.92 kB[22m[2m │ map:    13.66 kB[22m
+[2mdist/[22m[2massets/[22m[36mdefaultLocale-DX6XiGOO.js                 [39m[1m[2m    4.74 kB[22m[1m[22m[2m │ gzip:   2.22 kB[22m[2m │ map:    22.11 kB[22m
+[2mdist/[22m[2massets/[22m[36mlinear-mvdMfG8N.js                        [39m[1m[2m    5.71 kB[22m[1m[22m[2m │ gzip:   2.35 kB[22m[2m │ map:    27.34 kB[22m
+[2mdist/[22m[2massets/[22m[36mdiagram-UQ7AKVKN-CNYLRuKV.js              [39m[1m[2m    6.20 kB[22m[1m[22m[2m │ gzip:   2.71 kB[22m[2m │ map:    21.80 kB[22m
+[2mdist/[22m[2massets/[22m[36mpieDiagram-E7YTZNPT-kMZBnO1X.js           [39m[1m[2m    6.43 kB[22m[1m[22m[2m │ gzip:   2.71 kB[22m[2m │ map:    23.69 kB[22m
+[2mdist/[22m[2massets/[22m[36mdiagram-S7CK7UJ4-Btf44WST.js              [39m[1m[2m    8.34 kB[22m[1m[22m[2m │ gzip:   3.76 kB[22m[2m │ map:    29.54 kB[22m
+[2mdist/[22m[2massets/[22m[36mcynefinDiagram-5FMLGOSQ-BtXhepha.js       [39m[1m[2m   10.23 kB[22m[1m[22m[2m │ gzip:   3.72 kB[22m[2m │ map:    34.70 kB[22m
+[2mdist/[22m[2massets/[22m[36mstateDiagram-D77RDMKH-D6GkFgRf.js         [39m[1m[2m   10.50 kB[22m[1m[22m[2m │ gzip:   3.72 kB[22m[2m │ map:    36.01 kB[22m
+[2mdist/[22m[2massets/[22m[36mdagre-GXQ25YYZ-DGBlIfXp.js                [39m[1m[2m   10.83 kB[22m[1m[22m[2m │ gzip:   4.13 kB[22m[2m │ map:    41.69 kB[22m
+[2mdist/[22m[2massets/[22m[36mdiagram-VSXAHHWV-DQg5LrUr.js              [39m[1m[2m   10.86 kB[22m[1m[22m[2m │ gzip:   4.22 kB[22m[2m │ map:    38.73 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-SVP7TREG-B3Xfhb-O.js                [39m[1m[2m   15.79 kB[22m[1m[22m[2m │ gzip:   4.44 kB[22m[2m │ map:    52.43 kB[22m
+[2mdist/[22m[2massets/[22m[36mdiagram-VX7I27RA-C2MllS6P.js              [39m[1m[2m   16.08 kB[22m[1m[22m[2m │ gzip:   5.78 kB[22m[2m │ map:    61.61 kB[22m
+[2mdist/[22m[2massets/[22m[36mishikawaDiagram-5VMMS53U-CPi82HR9.js      [39m[1m[2m   17.60 kB[22m[1m[22m[2m │ gzip:   6.74 kB[22m[2m │ map:    63.29 kB[22m
+[2mdist/[22m[2massets/[22m[36mkanban-definition-UXKFOSKX-DjnbxEnt.js    [39m[1m[2m   20.43 kB[22m[1m[22m[2m │ gzip:   7.30 kB[22m[2m │ map:    68.39 kB[22m
+[2mdist/[22m[2massets/[22m[36mooxml-Cd5TIz3T.js                         [39m[1m[2m   20.51 kB[22m[1m[22m[2m │ gzip:   9.06 kB[22m[2m │ map:   165.24 kB[22m
+[2mdist/[22m[2massets/[22m[36mmindmap-definition-YA3MSWOX-DikP6elp.js   [39m[1m[2m   23.31 kB[22m[1m[22m[2m │ gzip:   7.91 kB[22m[2m │ map:    76.76 kB[22m
+[2mdist/[22m[2massets/[22m[36msankeyDiagram-P5KCCOFB-m_u4TpLQ.js        [39m[1m[2m   23.34 kB[22m[1m[22m[2m │ gzip:   8.63 kB[22m[2m │ map:    88.63 kB[22m
+[2mdist/[22m[2massets/[22m[36mjourneyDiagram-3NMN7TZE-_silmqS4.js       [39m[1m[2m   23.70 kB[22m[1m[22m[2m │ gzip:   8.44 kB[22m[2m │ map:    80.67 kB[22m
+[2mdist/[22m[2massets/[22m[36mwardleyDiagram-VM6X3IG4-Cw9w_LMY.js       [39m[1m[2m   25.63 kB[22m[1m[22m[2m │ gzip:   6.88 kB[22m[2m │ map:    81.64 kB[22m
+[2mdist/[22m[2massets/[22m[36mpurify.es-DBIK8olT.js                     [39m[1m[2m   29.45 kB[22m[1m[22m[2m │ gzip:  11.35 kB[22m[2m │ map:   132.62 kB[22m
+[2mdist/[22m[2massets/[22m[36mgitGraphDiagram-WWUBYQGX-BIkphsG_.js      [39m[1m[2m   29.55 kB[22m[1m[22m[2m │ gzip:   8.79 kB[22m[2m │ map:   119.35 kB[22m
+[2mdist/[22m[2massets/[22m[36merDiagram-RLTQ6QDP-ngwl-a3x.js            [39m[1m[2m   30.91 kB[22m[1m[22m[2m │ gzip:  10.68 kB[22m[2m │ map:   104.82 kB[22m
+[2mdist/[22m[2massets/[22m[36mtimeline-definition-24CTP7MA-C-mGYDZ4.js  [39m[1m[2m   30.97 kB[22m[1m[22m[2m │ gzip:  10.25 kB[22m[2m │ map:   108.05 kB[22m
+[2mdist/[22m[2massets/[22m[36mrequirementDiagram-BXWQKSXE-Cdfwldow.js   [39m[1m[2m   31.13 kB[22m[1m[22m[2m │ gzip:   9.83 kB[22m[2m │ map:    99.15 kB[22m
+[2mdist/[22m[2massets/[22m[36mquadrantDiagram-AXDQQJYC-BmERXPwH.js      [39m[1m[2m   34.14 kB[22m[1m[22m[2m │ gzip:  10.06 kB[22m[2m │ map:   111.22 kB[22m
+[2mdist/[22m[2massets/[22m[36mlayout-ZcMaWHci.js                        [39m[1m[2m   35.48 kB[22m[1m[22m[2m │ gzip:  12.78 kB[22m[2m │ map:   236.02 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-IMKFNOWR-DynPthja.js                [39m[1m[2m   38.17 kB[22m[1m[22m[2m │ gzip:  12.56 kB[22m[2m │ map:   126.79 kB[22m
+[2mdist/[22m[2massets/[22m[36mblockDiagram-I7D4REHJ-DLlGIcAf.js         [39m[1m[2m   41.91 kB[22m[1m[22m[2m │ gzip:  13.67 kB[22m[2m │ map:   137.30 kB[22m
+[2mdist/[22m[2massets/[22m[36mvennDiagram-4TSXK5OY-S4A2cUpQ.js          [39m[1m[2m   42.09 kB[22m[1m[22m[2m │ gzip:  15.79 kB[22m[2m │ map:   188.71 kB[22m
+[2mdist/[22m[2massets/[22m[36mxychartDiagram-S5SC5T6Z-mX56TD_0.js       [39m[1m[2m   44.61 kB[22m[1m[22m[2m │ gzip:  12.58 kB[22m[2m │ map:   147.67 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-TICWLB2K-mR2-6h19.js                [39m[1m[2m   49.26 kB[22m[1m[22m[2m │ gzip:  15.81 kB[22m[2m │ map:   152.96 kB[22m
+[2mdist/[22m[2massets/[22m[36mflowDiagram-HODETNUW-BPFz2BWs.js          [39m[1m[2m   61.93 kB[22m[1m[22m[2m │ gzip:  19.94 kB[22m[2m │ map:   194.88 kB[22m
+[2mdist/[22m[2massets/[22m[36mc4Diagram-7LVT6UL2-CYLSKw2J.js            [39m[1m[2m   65.60 kB[22m[1m[22m[2m │ gzip:  18.88 kB[22m[2m │ map:   192.56 kB[22m
+[2mdist/[22m[2massets/[22m[36mganttDiagram-EL5Y4UJY-DqnnTcik.js         [39m[1m[2m   69.83 kB[22m[1m[22m[2m │ gzip:  23.64 kB[22m[2m │ map:   248.99 kB[22m
+[2mdist/[22m[2massets/[22m[36mcose-bilkent-JH36ORCC-CXm6SZsQ.js         [39m[1m[2m   81.83 kB[22m[1m[22m[2m │ gzip:  22.56 kB[22m[2m │ map:   305.45 kB[22m
+[2mdist/[22m[2massets/[22m[36mswimlanes-42K2YHIH-J5VADaQh.js            [39m[1m[2m  115.92 kB[22m[1m[22m[2m │ gzip:  42.60 kB[22m[2m │ map:   546.53 kB[22m
+[2mdist/[22m[2massets/[22m[36msequenceDiagram-WJ2MYXX4-B3zbZvAR.js      [39m[1m[2m  117.10 kB[22m[1m[22m[2m │ gzip:  31.21 kB[22m[2m │ map:   351.66 kB[22m
+[2mdist/[22m[2massets/[22m[36marchitectureDiagram-5GKGNRK7-Cju81uMH.js  [39m[1m[2m  151.96 kB[22m[1m[22m[2m │ gzip:  43.21 kB[22m[2m │ map:   602.00 kB[22m
+[2mdist/[22m[2massets/[22m[36mhighlightLanguages-BqYNY45k.js            [39m[1m[2m  172.05 kB[22m[1m[22m[2m │ gzip:  57.09 kB[22m[2m │ map:   572.85 kB[22m
+[2mdist/[22m[2massets/[22m[36mkatex-HP8lGamR.js                         [39m[1m[2m  261.36 kB[22m[1m[22m[2m │ gzip:  77.61 kB[22m[2m │ map:   975.34 kB[22m
+[2mdist/[22m[2massets/[22m[36mcytoscape.esm-CtNdOvlO.js                 [39m[1m[2m  443.85 kB[22m[1m[22m[2m │ gzip: 142.45 kB[22m[2m │ map: 1,871.09 kB[22m
+[2mdist/[22m[2massets/[22m[36mpdf-PGGloC1r.js                           [39m[1m[2m  494.64 kB[22m[1m[22m[2m │ gzip: 151.08 kB[22m[2m │ map: 1,807.04 kB[22m
+[2mdist/[22m[2massets/[22m[36mmermaid.core-ChHZM3KA.js                  [39m[1m[33m  653.53 kB[39m[22m[2m │ gzip: 158.02 kB[22m[2m │ map: 2,202.58 kB[22m
+[2mdist/[22m[2massets/[22m[36mcynefin-OW5HDTMX-CxdP4G0a.js              [39m[1m[33m  688.07 kB[39m[22m[2m │ gzip: 152.11 kB[22m[2m │ map: 2,176.06 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-CYJPaj8d.js                         [39m[1m[33m1,758.92 kB[39m[22m[2m │ gzip: 535.61 kB[22m[2m │ map: 5,425.28 kB[22m
+[33m
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+[32m✓ built in 32.02s[39m
+[1m[92m    Updating[0m crates.io index
+[1m[92m Downloading[0m crates ...
+[1m[92m  Downloaded[0m dtoa-short v0.3.5
+[1m[92m  Downloaded[0m dirs-sys v0.5.0
+[1m[92m  Downloaded[0m block-buffer v0.10.4
+[1m[92m  Downloaded[0m equivalent v1.0.2
+[1m[92m  Downloaded[0m http-body v1.1.0
+[1m[92m  Downloaded[0m adler2 v2.0.1
+[1m[92m  Downloaded[0m block2 v0.6.2
+[1m[92m  Downloaded[0m bs58 v0.5.1
+[1m[92m  Downloaded[0m core-foundation-sys v0.8.7
+[1m[92m  Downloaded[0m deranged v0.5.8
+[1m[92m  Downloaded[0m digest v0.10.7
+[1m[92m  Downloaded[0m embed-resource v3.0.11
+[1m[92m  Downloaded[0m fastrand v2.5.0
+[1m[92m  Downloaded[0m find-msvc-tools v0.1.11
+[1m[92m  Downloaded[0m fnv v1.0.7
+[1m[92m  Downloaded[0m futures-macro v0.3.34
+[1m[92m  Downloaded[0m subtle v2.6.1
+[1m[92m  Downloaded[0m tauri-plugin-global-shortcut v2.4.0
+[1m[92m  Downloaded[0m anyhow v1.0.104
+[1m[92m  Downloaded[0m bit-set v0.8.0
+[1m[92m  Downloaded[0m camino v1.2.5
+[1m[92m  Downloaded[0m darling v0.23.0
+[1m[92m  Downloaded[0m defmt v1.1.1
+[1m[92m  Downloaded[0m cfb v0.14.0
+[1m[92m  Downloaded[0m cookie v0.18.2
+[1m[92m  Downloaded[0m core-graphics-types v0.2.0
+[1m[92m  Downloaded[0m cssparser-macros v0.7.1
+[1m[92m  Downloaded[0m darling_macro v0.23.0
+[1m[92m  Downloaded[0m dom_query v0.28.0
+[1m[92m  Downloaded[0m dunce v1.0.5
+[1m[92m  Downloaded[0m dyn-clone v1.0.20
+[1m[92m  Downloaded[0m errno v0.3.14
+[1m[92m  Downloaded[0m getrandom v0.3.4
+[1m[92m  Downloaded[0m global-hotkey v0.8.0
+[1m[92m  Downloaded[0m serde_repr v0.1.21
+[1m[92m  Downloaded[0m serialize-to-javascript-impl v0.1.2
+[1m[92m  Downloaded[0m tauri-plugin v2.7.1
+[1m[92m  Downloaded[0m tauri-plugin-single-instance v2.4.4
+[1m[92m  Downloaded[0m tauri-utils v2.10.1
+[1m[92m  Downloaded[0m thiserror v2.0.20
+[1m[92m  Downloaded[0m thiserror-impl v2.0.20
+[1m[92m  Downloaded[0m time-core v0.1.9
+[1m[92m  Downloaded[0m tower-layer v0.3.3
+[1m[92m  Downloaded[0m tracing-attributes v0.1.31
+[1m[92m  Downloaded[0m typeid v1.0.3
+[1m[92m  Downloaded[0m uuid v1.26.0
+[1m[92m  Downloaded[0m web-time v1.1.0
+[1m[92m  Downloaded[0m web_atoms v0.2.6
+[1m[92m  Downloaded[0m alloc-no-stdlib v3.0.0
+[1m[92m  Downloaded[0m alloc-stdlib v0.3.0
+[1m[92m  Downloaded[0m atomic-waker v1.1.2
+[1m[92m  Downloaded[0m autocfg v1.5.1
+[1m[92m  Downloaded[0m base64 v0.21.7
+[1m[92m  Downloaded[0m base64 v0.22.1
+[1m[92m  Downloaded[0m bitflags v1.3.2
+[1m[92m  Downloaded[0m byteorder v1.5.0
+[1m[92m  Downloaded[0m cargo-platform v0.1.9
+[1m[92m  Downloaded[0m cargo_toml v1.0.1
+[1m[92m  Downloaded[0m cfg-if v1.0.4
+[1m[92m  Downloaded[0m core-foundation v0.9.4
+[1m[92m  Downloaded[0m core-foundation v0.10.1
+[1m[92m  Downloaded[0m cpufeatures v0.2.17
+[1m[92m  Downloaded[0m crc32fast v1.5.1
+[1m[92m  Downloaded[0m crossbeam-channel v0.5.16
+[1m[92m  Downloaded[0m crypto-common v0.1.7
+[1m[92m  Downloaded[0m defmt-macros v1.1.1
+[1m[92m  Downloaded[0m defmt-parser v1.0.0
+[1m[92m  Downloaded[0m dirs v7.0.0
+[1m[92m  Downloaded[0m displaydoc v0.2.7
+[1m[92m  Downloaded[0m dpi v0.1.2
+[1m[92m  Downloaded[0m dtoa v1.0.11
+[1m[92m  Downloaded[0m embed_plist v1.2.2
+[1m[92m  Downloaded[0m erased-serde v0.4.10
+[1m[92m  Downloaded[0m fdeflate v0.3.7
+[1m[92m  Downloaded[0m foldhash v0.2.0
+[1m[92m  Downloaded[0m foreign-types v0.5.0
+[1m[92m  Downloaded[0m foreign-types-macros v0.2.4
+[1m[92m  Downloaded[0m form_urlencoded v1.2.2
+[1m[92m  Downloaded[0m futures-core v0.3.34
+[1m[92m  Downloaded[0m futures-io v0.3.34
+[1m[92m  Downloaded[0m futures-sink v0.3.34
+[1m[92m  Downloaded[0m futures-task v0.3.34
+[1m[92m  Downloaded[0m generic-array v0.14.7
+[1m[92m  Downloaded[0m heck v0.5.0
+[1m[92m  Downloaded[0m hex v0.4.3
+[1m[92m  Downloaded[0m security-framework-sys v2.17.0
+[1m[92m  Downloaded[0m selectors v0.38.0
+[1m[92m  Downloaded[0m semver v1.0.28
+[1m[92m  Downloaded[0m serde v1.0.229
+[1m[92m  Downloaded[0m serde-untagged v0.1.9
+[1m[92m  Downloaded[0m serde_core v1.0.229
+[1m[92m  Downloaded[0m serde_derive v1.0.229
+[1m[92m  Downloaded[0m serde_derive_internals v0.29.1
+[1m[92m  Downloaded[0m serde_json v1.0.151
+[1m[92m  Downloaded[0m servo_arc v0.4.3
+[1m[92m  Downloaded[0m shlex v2.0.1
+[1m[92m  Downloaded[0m signal-hook v0.4.4
+[1m[92m  Downloaded[0m signal-hook-registry v1.4.8
+[1m[92m  Downloaded[0m simd-adler32 v0.3.10
+[1m[92m  Downloaded[0m slab v0.4.12
+[1m[92m  Downloaded[0m smallvec v1.16.0
+[1m[92m  Downloaded[0m socket2 v0.6.5
+[1m[92m  Downloaded[0m stable_deref_trait v1.2.1
+[1m[92m  Downloaded[0m string_cache v0.9.0
+[1m[92m  Downloaded[0m swift-rs v1.0.8
+[1m[92m  Downloaded[0m tar v0.4.46
+[1m[92m  Downloaded[0m tauri-codegen v2.7.1
+[1m[92m  Downloaded[0m tauri-macros v2.7.1
+[1m[92m  Downloaded[0m tauri-plugin-opener v2.5.5
+[1m[92m  Downloaded[0m tauri-winres v0.3.6
+[1m[92m  Downloaded[0m tempfile v3.27.0
+[1m[92m  Downloaded[0m toml v1.1.5+spec-1.1.0
+[1m[92m  Downloaded[0m urlpattern v0.6.0
+[1m[92m  Downloaded[0m rustc-hash v2.1.3
+[1m[92m  Downloaded[0m objc2-io-surface v0.3.2
+[1m[92m  Downloaded[0m aho-corasick v1.1.5
+[1m[92m  Downloaded[0m base64 v0.23.1
+[1m[92m  Downloaded[0m bit-vec v0.8.0
+[1m[92m  Downloaded[0m bitflags v2.13.1
+[1m[92m  Downloaded[0m bytes v1.12.1
+[1m[92m  Downloaded[0m cargo_metadata v0.19.2
+[1m[92m  Downloaded[0m cc v1.4.4
+[1m[92m  Downloaded[0m cfb v0.7.3
+[1m[92m  Downloaded[0m core-graphics v0.25.0
+[1m[92m  Downloaded[0m crossbeam-utils v0.8.22
+[1m[92m  Downloaded[0m cssparser v0.37.0
+[1m[92m  Downloaded[0m ctor v1.0.13
+[1m[92m  Downloaded[0m darling_core v0.23.0
+[1m[92m  Downloaded[0m derive_more-impl v2.1.1
+[1m[92m  Downloaded[0m dispatch2 v0.3.1
+[1m[92m  Downloaded[0m filetime v0.2.29
+[1m[92m  Downloaded[0m flate2 v1.1.10
+[1m[92m  Downloaded[0m foreign-types-shared v0.3.1
+[1m[92m  Downloaded[0m futures-channel v0.3.34
+[1m[92m  Downloaded[0m getrandom v0.2.17
+[1m[92m  Downloaded[0m getrandom v0.4.3
+[1m[92m  Downloaded[0m glob v0.3.4
+[1m[92m  Downloaded[0m html5ever v0.39.0
+[1m[92m  Downloaded[0m sigchld v0.2.5
+[1m[92m  Downloaded[0m strsim v0.11.1
+[1m[92m  Downloaded[0m tauri-runtime v2.12.1
+[1m[92m  Downloaded[0m tauri-runtime-wry v2.12.1
+[1m[92m  Downloaded[0m tendril v0.5.1
+[1m[92m  Downloaded[0m time-macros v0.2.32
+[1m[92m  Downloaded[0m tinystr v0.8.4
+[1m[92m  Downloaded[0m tinyvec_macros v0.1.1
+[1m[92m  Downloaded[0m toml_datetime v1.1.1+spec-1.1.0
+[1m[92m  Downloaded[0m toml_parser v1.1.3+spec-1.1.0
+[1m[92m  Downloaded[0m tower v0.5.3
+[1m[92m  Downloaded[0m try-lock v0.2.5
+[1m[92m  Downloaded[0m typenum v1.20.1
+[1m[92m  Downloaded[0m version_check v0.9.5
+[1m[92m  Downloaded[0m rustls-platform-verifier v0.7.0
+[1m[92m  Downloaded[0m schemars v1.2.2
+[1m[92m  Downloaded[0m hyper-rustls v0.27.9
+[1m[92m  Downloaded[0m iana-time-zone v0.1.65
+[1m[92m  Downloaded[0m objc2-exception-helper v0.1.1
+[1m[92m  Downloaded[0m objc2-osa-kit v0.3.2
+[1m[92m  Downloaded[0m objc2-quartz-core v0.3.2
+[1m[92m  Downloaded[0m zmij v1.0.23
+[1m[92m  Downloaded[0m brotli-decompressor v6.0.1
+[1m[92m  Downloaded[0m derive_more v2.1.1
+[1m[92m  Downloaded[0m futures-util v0.3.34
+[1m[92m  Downloaded[0m hashbrown v0.12.3
+[1m[92m  Downloaded[0m hashbrown v0.17.1
+[1m[92m  Downloaded[0m http v1.5.0
+[1m[92m  Downloaded[0m serde_spanned v1.1.1
+[1m[92m  Downloaded[0m serde_with v3.22.0
+[1m[92m  Downloaded[0m sha2 v0.10.9
+[1m[92m  Downloaded[0m siphasher v1.0.3
+[1m[92m  Downloaded[0m sync_wrapper v1.0.2
+[1m[92m  Downloaded[0m system-configuration v0.7.0
+[1m[92m  Downloaded[0m system-configuration-sys v0.6.0
+[1m[92m  Downloaded[0m tauri-build v2.7.1
+[1m[92m  Downloaded[0m tauri-plugin-fs v2.5.2
+[1m[92m  Downloaded[0m tauri-plugin-shell v2.3.6
+[1m[92m  Downloaded[0m tokio-util v0.7.19
+[1m[92m  Downloaded[0m unicode-ident v1.0.24
+[1m[92m  Downloaded[0m utf8_iter v1.0.4
+[1m[92m  Downloaded[0m want v0.3.1
+[1m[92m  Downloaded[0m zerofrom v0.1.8
+[1m[92m  Downloaded[0m zerovec v0.11.8
+[1m[92m  Downloaded[0m hyper-util v0.1.20
+[1m[92m  Downloaded[0m ico v0.5.0
+[1m[92m  Downloaded[0m icu_collections v2.3.0
+[1m[92m  Downloaded[0m icu_locale_core v2.3.0
+[1m[92m  Downloaded[0m icu_normalizer_data v2.3.0
+[1m[92m  Downloaded[0m icu_properties v2.3.0
+[1m[92m  Downloaded[0m rustc_version v0.4.1
+[1m[92m  Downloaded[0m same-file v1.0.6
+[1m[92m  Downloaded[0m schemars_derive v0.8.22
+[1m[92m  Downloaded[0m scopeguard v1.2.0
+[1m[92m  Downloaded[0m chrono v0.4.45
+[1m[92m  Downloaded[0m serde_with_macros v3.22.0
+[1m[92m  Downloaded[0m serialize-to-javascript v0.1.2
+[1m[92m  Downloaded[0m shared_child v1.1.2
+[1m[92m  Downloaded[0m string_cache_codegen v0.6.1
+[1m[92m  Downloaded[0m tao v0.37.1
+[1m[92m  Downloaded[0m tinyvec v1.13.0
+[1m[92m  Downloaded[0m tokio-rustls v0.26.5
+[1m[92m  Downloaded[0m toml_writer v1.1.2+spec-1.1.0
+[1m[92m  Downloaded[0m tower-service v0.3.3
+[1m[92m  Downloaded[0m tracing-core v0.1.36
+[1m[92m  Downloaded[0m unicode-segmentation v1.13.3
+[1m[92m  Downloaded[0m untrusted v0.9.0
+[1m[92m  Downloaded[0m walkdir v2.5.0
+[1m[92m  Downloaded[0m wry v0.57.0
+[1m[92m  Downloaded[0m rustls-pki-types v1.15.1
+[1m[92m  Downloaded[0m rustls-webpki v0.103.15
+[1m[92m  Downloaded[0m schemars v0.8.22
+[1m[92m  Downloaded[0m schemars v0.9.0
+[1m[92m  Downloaded[0m xattr v1.6.1
+[1m[92m  Downloaded[0m yoke v0.8.3
+[1m[92m  Downloaded[0m zeroize v1.9.0
+[1m[92m  Downloaded[0m zeroize_derive v1.5.0
+[1m[92m  Downloaded[0m ident_case v1.0.1
+[1m[92m  Downloaded[0m lock_api v0.4.14
+[1m[92m  Downloaded[0m miniz_oxide v0.8.9
+[1m[92m  Downloaded[0m option-ext v0.2.0
+[1m[92m  Downloaded[0m parking_lot v0.12.5
+[1m[92m  Downloaded[0m phf v0.13.1
+[1m[92m  Downloaded[0m synstructure v0.13.2
+[1m[92m  Downloaded[0m tauri v2.12.1
+[1m[92m  Downloaded[0m tauri-plugin-dialog v2.7.3
+[1m[92m  Downloaded[0m tauri-plugin-updater v2.11.0
+[1m[92m  Downloaded[0m tray-icon v0.25.1
+[1m[92m  Downloaded[0m url v2.5.8
+[1m[92m  Downloaded[0m hyper v1.11.1
+[1m[92m  Downloaded[0m icu_properties_data v2.3.0
+[1m[92m  Downloaded[0m icu_provider v2.3.1
+[1m[92m  Downloaded[0m yoke-derive v0.8.2
+[1m[92m  Downloaded[0m zerofrom-derive v0.1.7
+[1m[92m  Downloaded[0m zerotrie v0.2.5
+[1m[92m  Downloaded[0m zerovec-derive v0.11.6
+[1m[92m  Downloaded[0m http-body-util v0.1.5
+[1m[92m  Downloaded[0m ipnet v2.12.1
+[1m[92m  Downloaded[0m keyboard-types v0.7.0
+[1m[92m  Downloaded[0m memchr v2.8.3
+[1m[92m  Downloaded[0m mime v0.3.17
+[1m[92m  Downloaded[0m new_debug_unreachable v1.0.6
+[1m[92m  Downloaded[0m num-conv v0.2.2
+[1m[92m  Downloaded[0m num-traits v0.2.19
+[1m[92m  Downloaded[0m open v5.4.3
+[1m[92m  Downloaded[0m potential_utf v0.1.6
+[1m[92m  Downloaded[0m tower-http v0.6.11
+[1m[92m  Downloaded[0m winnow v1.0.4
+[1m[92m  Downloaded[0m writeable v0.6.4
+[1m[92m  Downloaded[0m httparse v1.10.1
+[1m[92m  Downloaded[0m idna_adapter v1.2.2
+[1m[92m  Downloaded[0m infer v0.22.0
+[1m[92m  Downloaded[0m itoa v1.0.18
+[1m[92m  Downloaded[0m markup5ever v0.39.0
+[1m[92m  Downloaded[0m minisign-verify v0.2.5
+[1m[92m  Downloaded[0m objc2-encode v4.1.0
+[1m[92m  Downloaded[0m once_cell v1.21.4
+[1m[92m  Downloaded[0m phf_macros v0.13.1
+[1m[92m  Downloaded[0m syn v3.0.4
+[1m[92m  Downloaded[0m time v0.3.55
+[1m[92m  Downloaded[0m security-framework v3.7.0
+[1m[92m  Downloaded[0m infer v0.19.0
+[1m[92m  Downloaded[0m json-patch v4.2.0
+[1m[92m  Downloaded[0m litemap v0.8.3
+[1m[92m  Downloaded[0m png v0.18.1
+[1m[92m  Downloaded[0m precomputed-hash v0.1.1
+[1m[92m  Downloaded[0m ref-cast-impl v1.0.27
+[1m[92m  Downloaded[0m syn v2.0.119
+[1m[92m  Downloaded[0m idna v1.1.0
+[1m[92m  Downloaded[0m indexmap v1.9.3
+[1m[92m  Downloaded[0m jiff-core v0.1.0
+[1m[92m  Downloaded[0m jsonptr v0.7.1
+[1m[92m  Downloaded[0m keyring v3.6.3
+[1m[92m  Downloaded[0m log v0.4.34
+[1m[92m  Downloaded[0m miniz_oxide v0.9.1
+[1m[92m  Downloaded[0m os_pipe v1.2.3
+[1m[92m  Downloaded[0m percent-encoding v2.3.2
+[1m[92m  Downloaded[0m phf_generator v0.13.1
+[1m[92m  Downloaded[0m keyboard-types v0.8.3
+[1m[92m  Downloaded[0m muda v0.20.0
+[1m[92m  Downloaded[0m osakit v0.3.1
+[1m[92m  Downloaded[0m phf_codegen v0.13.1
+[1m[92m  Downloaded[0m powerfmt v0.2.0
+[1m[92m  Downloaded[0m quote v1.0.47
+[1m[92m  Downloaded[0m raw-window-handle v0.6.2
+[1m[92m  Downloaded[0m rfd v0.16.0
+[1m[92m  Downloaded[0m objc2-foundation v0.3.2
+[1m[92m  Downloaded[0m mio v1.2.3
+[1m[92m  Downloaded[0m objc2-core-graphics v0.3.2
+[1m[92m  Downloaded[0m objc2-web-kit v0.3.2
+[1m[92m  Downloaded[0m phf_shared v0.13.1
+[1m[92m  Downloaded[0m ref-cast v1.0.27
+[1m[92m  Downloaded[0m indexmap v2.14.1
+[1m[92m  Downloaded[0m png v0.17.16
+[1m[92m  Downloaded[0m quick-xml v0.41.0
+[1m[92m  Downloaded[0m regex v1.13.1
+[1m[92m  Downloaded[0m reqwest v0.13.4
+[1m[92m  Downloaded[0m tracing v0.1.44
+[1m[92m  Downloaded[0m zlib-rs v0.6.7
+[1m[92m  Downloaded[0m parking_lot_core v0.9.12
+[1m[92m  Downloaded[0m pin-project-lite v0.2.17
+[1m[92m  Downloaded[0m objc2 v0.6.4
+[1m[92m  Downloaded[0m objc2-core-foundation v0.3.2
+[1m[92m  Downloaded[0m rustix v1.1.4
+[1m[92m  Downloaded[0m rustls v0.23.45
+[1m[92m  Downloaded[0m plist v1.10.0
+[1m[92m  Downloaded[0m proc-macro2 v1.0.107
+[1m[92m  Downloaded[0m window-vibrancy v0.8.1
+[1m[92m  Downloaded[0m icu_normalizer v2.3.0
+[1m[92m  Downloaded[0m regex-syntax v0.8.11
+[1m[92m  Downloaded[0m brotli v9.0.0
+[1m[92m  Downloaded[0m regex-automata v0.4.18
+[1m[92m  Downloaded[0m tokio v1.53.1
+[1m[92m  Downloaded[0m objc2-app-kit v0.3.2
+[1m[92m  Downloaded[0m jiff v0.2.35
+[1m[92m  Downloaded[0m libc v0.2.189
+[1m[92m  Downloaded[0m encoding_rs v0.8.35
+[1m[92m  Downloaded[0m ring v0.17.14
+[1m[92m   Compiling[0m proc-macro2 v1.0.107
+[1m[92m   Compiling[0m unicode-ident v1.0.24
+[1m[92m   Compiling[0m quote v1.0.47
+[1m[92m   Compiling[0m libc v0.2.189
+[1m[92m   Compiling[0m serde_core v1.0.229
+[1m[92m   Compiling[0m syn v3.0.4
+[1m[92m   Compiling[0m syn v2.0.119
+[1m[92m   Compiling[0m synstructure v0.13.2
+[1m[92m   Compiling[0m serde_derive v1.0.229
+[1m[92m   Compiling[0m zerovec-derive v0.11.6
+[1m[92m   Compiling[0m zerofrom-derive v0.1.7
+[1m[92m   Compiling[0m yoke-derive v0.8.2
+[1m[92m   Compiling[0m displaydoc v0.2.7
+[1m[92m   Compiling[0m shlex v2.0.1
+[1m[92m   Compiling[0m find-msvc-tools v0.1.11
+[1m[92m   Compiling[0m icu_normalizer_data v2.3.0
+[1m[92m   Compiling[0m cc v1.4.4
+[1m[92m   Compiling[0m icu_properties_data v2.3.0
+[1m[92m   Compiling[0m zmij v1.0.23
+[1m[92m   Compiling[0m siphasher v1.0.3
+[1m[92m   Compiling[0m phf_shared v0.13.1
+[1m[92m   Compiling[0m fastrand v2.5.0
+[1m[92m   Compiling[0m stable_deref_trait v1.2.1
+[1m[92m   Compiling[0m phf_generator v0.13.1
+[1m[92m   Compiling[0m cfg-if v1.0.4
+[1m[92m   Compiling[0m memchr v2.8.3
+[1m[92m   Compiling[0m zerofrom v0.1.8
+[1m[92m   Compiling[0m smallvec v1.16.0
+[1m[92m   Compiling[0m thiserror v2.0.20
+[1m[92m   Compiling[0m serde v1.0.229
+[1m[92m   Compiling[0m yoke v0.8.3
+[1m[92m   Compiling[0m bitflags v2.13.1
+[1m[92m   Compiling[0m thiserror-impl v2.0.20
+[1m[92m   Compiling[0m zerovec v0.11.8
+[1m[92m   Compiling[0m itoa v1.0.18
+[1m[92m   Compiling[0m phf_macros v0.13.1
+[1m[92m   Compiling[0m typeid v1.0.3
+[1m[92m   Compiling[0m num-conv v0.2.2
+[1m[92m   Compiling[0m time-core v0.1.9
+[1m[92m   Compiling[0m tinystr v0.8.4
+[1m[92m   Compiling[0m phf_codegen v0.13.1
+[1m[92m   Compiling[0m strsim v0.11.1
+[1m[92m   Compiling[0m serde_json v1.0.151
+[1m[92m   Compiling[0m erased-serde v0.4.10
+[1m[92m   Compiling[0m writeable v0.6.4
+[1m[92m   Compiling[0m ident_case v1.0.1
+[1m[92m   Compiling[0m getrandom v0.4.3
+[1m[92m   Compiling[0m litemap v0.8.3
+[1m[92m   Compiling[0m darling_core v0.23.0
+[1m[92m   Compiling[0m icu_locale_core v2.3.0
+[1m[92m   Compiling[0m potential_utf v0.1.6
+[1m[92m   Compiling[0m zerotrie v0.2.5
+[1m[92m   Compiling[0m utf8_iter v1.0.4
+[1m[92m   Compiling[0m parking_lot_core v0.9.12
+[1m[92m   Compiling[0m icu_provider v2.3.1
+[1m[92m   Compiling[0m icu_collections v2.3.0
+[1m[92m   Compiling[0m scopeguard v1.2.0
+[1m[92m   Compiling[0m anyhow v1.0.104
+[1m[92m   Compiling[0m new_debug_unreachable v1.0.6
+[1m[92m   Compiling[0m lock_api v0.4.14
+[1m[92m   Compiling[0m darling_macro v0.23.0
+[1m[92m   Compiling[0m phf v0.13.1
+[1m[92m   Compiling[0m string_cache_codegen v0.6.1
+[1m[92m   Compiling[0m darling v0.23.0
+[1m[92m   Compiling[0m precomputed-hash v0.1.1
+[1m[92m   Compiling[0m serde_with_macros v3.22.0
+[1m[92m   Compiling[0m parking_lot v0.12.5
+[1m[92m   Compiling[0m web_atoms v0.2.6
+[1m[92m   Compiling[0m icu_properties v2.3.0
+[1m[92m   Compiling[0m icu_normalizer v2.3.0
+[1m[92m   Compiling[0m semver v1.0.28
+[1m[92m   Compiling[0m winnow v1.0.4
+[1m[92m   Compiling[0m toml_parser v1.1.3+spec-1.1.0
+[1m[92m   Compiling[0m idna_adapter v1.2.2
+[1m[92m   Compiling[0m string_cache v0.9.0
+[1m[92m   Compiling[0m toml_datetime v1.1.1+spec-1.1.0
+[1m[92m   Compiling[0m serde_spanned v1.1.1
+[1m[92m   Compiling[0m percent-encoding v2.3.2
+[1m[92m   Compiling[0m toml_writer v1.1.2+spec-1.1.0
+[1m[92m   Compiling[0m dtoa v1.0.11
+[1m[92m   Compiling[0m autocfg v1.5.1
+[1m[92m   Compiling[0m log v0.4.34
+[1m[92m   Compiling[0m dtoa-short v0.3.5
+[1m[92m   Compiling[0m toml v1.1.5+spec-1.1.0
+[1m[92m   Compiling[0m form_urlencoded v1.2.2
+[1m[92m   Compiling[0m indexmap v1.9.3
+[1m[92m   Compiling[0m idna v1.1.0
+[1m[92m   Compiling[0m uuid v1.26.0
+[1m[92m   Compiling[0m tendril v0.5.1
+[1m[92m   Compiling[0m selectors v0.38.0
+[1m[92m   Compiling[0m aho-corasick v1.1.5
+[1m[92m   Compiling[0m derive_more-impl v2.1.1
+[1m[92m   Compiling[0m cssparser-macros v0.7.1
+[1m[92m   Compiling[0m camino v1.2.5
+[1m[92m   Compiling[0m alloc-no-stdlib v3.0.0
+[1m[92m   Compiling[0m regex-syntax v0.8.11
+[1m[92m   Compiling[0m derive_more v2.1.1
+[1m[92m   Compiling[0m alloc-stdlib v0.3.0
+[1m[92m   Compiling[0m cssparser v0.37.0
+[1m[92m   Compiling[0m markup5ever v0.39.0
+[1m[92m   Compiling[0m url v2.5.8
+[1m[92m   Compiling[0m swift-rs v1.0.8
+[1m[92m   Compiling[0m objc2-exception-helper v0.1.1
+[1m[92m   Compiling[0m regex-automata v0.4.18
+[1m[92m   Compiling[0m servo_arc v0.4.3
+[1m[92m   Compiling[0m serde_derive_internals v0.29.1
+[1m[92m   Compiling[0m fnv v1.0.7
+[1m[92m   Compiling[0m powerfmt v0.2.0
+[1m[92m   Compiling[0m bit-vec v0.8.0
+[1m[92m   Compiling[0m rustc-hash v2.1.3
+[1m[92m   Compiling[0m schemars v0.8.22
+[1m[92m   Compiling[0m hashbrown v0.17.1
+[1m[92m   Compiling[0m deranged v0.5.8
+[1m[92m   Compiling[0m hashbrown v0.12.3
+[1m[92m   Compiling[0m equivalent v1.0.2
+[1m[92m   Compiling[0m web-time v1.1.0
+[1m[92m   Compiling[0m indexmap v2.14.1
+[1m[92m   Compiling[0m cfb v0.14.0
+[1m[92m   Compiling[0m time v0.3.55
+[1m[92m   Compiling[0m regex v1.13.1
+[1m[92m   Compiling[0m bit-set v0.8.0
+[1m[92m   Compiling[0m schemars_derive v0.8.22
+[1m[92m   Compiling[0m html5ever v0.39.0
+[1m[92m   Compiling[0m brotli-decompressor v6.0.1
+[1m[92m   Compiling[0m jsonptr v0.7.1
+[1m[92m   Compiling[0m cargo-platform v0.1.9
+[1m[92m   Compiling[0m quick-xml v0.41.0
+[1m[92m   Compiling[0m dyn-clone v1.0.20
+[1m[92m   Compiling[0m base64 v0.22.1
+[1m[92m   Compiling[0m foldhash v0.2.0
+[1m[92m   Compiling[0m same-file v1.0.6
+[1m[92m   Compiling[0m base64 v0.21.7
+[1m[92m   Compiling[0m bytes v1.12.1
+[1m[92m   Compiling[0m dunce v1.0.5
+[1m[92m   Compiling[0m walkdir v2.5.0
+[1m[92m   Compiling[0m dom_query v0.28.0
+[1m[92m   Compiling[0m http v1.5.0
+[1m[92m   Compiling[0m plist v1.10.0
+[1m[92m   Compiling[0m brotli v9.0.0
+[1m[92m   Compiling[0m cargo_metadata v0.19.2
+[1m[92m   Compiling[0m json-patch v4.2.0
+[1m[92m   Compiling[0m serde-untagged v0.1.9
+[1m[92m   Compiling[0m urlpattern v0.6.0
+[1m[92m   Compiling[0m infer v0.22.0
+[1m[92m   Compiling[0m serde_with v3.22.0
+[1m[92m   Compiling[0m glob v0.3.4
+[1m[92m   Compiling[0m ctor v1.0.13
+[1m[92m   Compiling[0m objc2 v0.6.4
+[1m[92m   Compiling[0m objc2-encode v4.1.0
+[1m[92m   Compiling[0m tauri-utils v2.10.1
+[1m[92m   Compiling[0m objc2-core-foundation v0.3.2
+[1m[92m   Compiling[0m block2 v0.6.2
+[1m[92m   Compiling[0m core-foundation-sys v0.8.7
+[1m[92m   Compiling[0m version_check v0.9.5
+[1m[92m   Compiling[0m objc2-foundation v0.3.2
+[1m[92m   Compiling[0m crc32fast v1.5.1
+[1m[92m   Compiling[0m once_cell v1.21.4
+[1m[92m   Compiling[0m rustc_version v0.4.1
+[1m[92m   Compiling[0m option-ext v0.2.0
+[1m[92m   Compiling[0m dirs-sys v0.5.0
+[1m[92m   Compiling[0m embed-resource v3.0.11
+[1m[92m   Compiling[0m pin-project-lite v0.2.17
+[1m[92m   Compiling[0m heck v0.5.0
+[1m[92m   Compiling[0m tauri-winres v0.3.6
+[1m[92m   Compiling[0m dirs v7.0.0
+[1m[92m   Compiling[0m tauri-plugin v2.7.1
+[1m[92m   Compiling[0m cargo_toml v1.0.1
+[1m[92m   Compiling[0m tauri-build v2.7.1
+[1m[92m   Compiling[0m mio v1.2.3
+[1m[92m   Compiling[0m socket2 v0.6.5
+[1m[92m   Compiling[0m simd-adler32 v0.3.10
+[1m[92m   Compiling[0m tauri v2.12.1
+[1m[92m   Compiling[0m tokio v1.53.1
+[1m[92m   Compiling[0m objc2-quartz-core v0.3.2
+[1m[92m   Compiling[0m objc2-app-kit v0.3.2
+[1m[92m   Compiling[0m generic-array v0.14.7
+[1m[92m   Compiling[0m core-foundation v0.10.1
+[1m[92m   Compiling[0m crossbeam-utils v0.8.22
+[1m[92m   Compiling[0m adler2 v2.0.1
+[1m[92m   Compiling[0m time-macros v0.2.32
+[1m[92m   Compiling[0m typenum v1.20.1
+[1m[92m   Compiling[0m miniz_oxide v0.9.1
+[1m[92m   Compiling[0m dpi v0.1.2
+[1m[92m   Compiling[0m raw-window-handle v0.6.2
+[1m[92m   Compiling[0m flate2 v1.1.10
+[1m[92m   Compiling[0m crossbeam-channel v0.5.16
+[1m[92m   Compiling[0m miniz_oxide v0.8.9
+[1m[92m   Compiling[0m fdeflate v0.3.7
+[1m[92m   Compiling[0m cookie v0.18.2
+[1m[92m   Compiling[0m block-buffer v0.10.4
+[1m[92m   Compiling[0m crypto-common v0.1.7
+[1m[92m   Compiling[0m foreign-types-macros v0.2.4
+[1m[92m   Compiling[0m futures-core v0.3.34
+[1m[92m   Compiling[0m foreign-types-shared v0.3.1
+[1m[92m   Compiling[0m bitflags v1.3.2
+[1m[92m   Compiling[0m png v0.17.16
+[1m[92m   Compiling[0m foreign-types v0.5.0
+[1m[92m   Compiling[0m digest v0.10.7
+[1m[92m   Compiling[0m wry v0.57.0
+[1m[92m   Compiling[0m core-graphics-types v0.2.0
+[1m[92m   Compiling[0m objc2-web-kit v0.3.2
+[1m[92m   Compiling[0m dispatch2 v0.3.1
+[1m[92m   Compiling[0m cpufeatures v0.2.17
+[1m[92m   Compiling[0m tauri-runtime v2.12.1
+[1m[92m   Compiling[0m muda v0.20.0
+[1m[92m   Compiling[0m byteorder v1.5.0
+[1m[92m   Compiling[0m ico v0.5.0
+[1m[92m   Compiling[0m sha2 v0.10.9
+[1m[92m   Compiling[0m core-graphics v0.25.0
+[1m[92m   Compiling[0m png v0.18.1
+[1m[92m   Compiling[0m keyboard-types v0.8.3
+[1m[92m   Compiling[0m ring v0.17.14
+[1m[92m   Compiling[0m errno v0.3.14
+[1m[92m   Compiling[0m getrandom v0.3.4
+[1m[92m   Compiling[0m tray-icon v0.25.1
+[1m[92m   Compiling[0m tauri-runtime-wry v2.12.1
+[1m[92m   Compiling[0m tauri-codegen v2.7.1
+[1m[92m   Compiling[0m tao v0.37.1
+[1m[92m   Compiling[0m objc2-core-graphics v0.3.2
+[1m[92m   Compiling[0m serialize-to-javascript-impl v0.1.2
+[1m[92m   Compiling[0m serialize-to-javascript v0.1.2
+[1m[92m   Compiling[0m tauri-macros v2.7.1
+[1m[92m   Compiling[0m window-vibrancy v0.8.1
+[1m[92m   Compiling[0m getrandom v0.2.17
+[1m[92m   Compiling[0m serde_repr v0.1.21
+[1m[92m   Compiling[0m zeroize v1.9.0
+[1m[92m   Compiling[0m mime v0.3.17
+[1m[92m   Compiling[0m embed_plist v1.2.2
+[1m[92m   Compiling[0m untrusted v0.9.0
+[1m[92m   Compiling[0m rustls-pki-types v1.15.1
+[1m[92m   Compiling[0m http-body v1.1.0
+[1m[92m   Compiling[0m futures-macro v0.3.34
+[1m[92m   Compiling[0m system-configuration-sys v0.6.0
+[1m[92m   Compiling[0m rustls v0.23.45
+[1m[92m   Compiling[0m futures-task v0.3.34
+[1m[92m   Compiling[0m httparse v1.10.1
+[1m[92m   Compiling[0m slab v0.4.12
+[1m[92m   Compiling[0m futures-util v0.3.34
+[1m[92m   Compiling[0m rustls-webpki v0.103.15
+[1m[92m   Compiling[0m tracing-core v0.1.36
+[1m[92m   Compiling[0m tracing-attributes v0.1.31
+[1m[92m   Compiling[0m subtle v2.6.1
+[1m[92m   Compiling[0m rustix v1.1.4
+[1m[92m   Compiling[0m tower-service v0.3.3
+[1m[92m   Compiling[0m try-lock v0.2.5
+[1m[92m   Compiling[0m want v0.3.1
+[1m[92m   Compiling[0m tracing v0.1.44
+[1m[92m   Compiling[0m futures-channel v0.3.34
+[1m[92m   Compiling[0m tauri-plugin-fs v2.5.2
+[1m[92m   Compiling[0m core-foundation v0.9.4
+[1m[92m   Compiling[0m security-framework-sys v2.17.0
+[1m[92m   Compiling[0m atomic-waker v1.1.2
+[1m[92m   Compiling[0m signal-hook v0.4.4
+[1m[92m   Compiling[0m hyper v1.11.1
+[1m[92m   Compiling[0m security-framework v3.7.0
+[1m[92m   Compiling[0m system-configuration v0.7.0
+[1m[92m   Compiling[0m signal-hook-registry v1.4.8
+[1m[92m   Compiling[0m sync_wrapper v1.0.2
+[1m[92m   Compiling[0m ipnet v2.12.1
+[1m[92m   Compiling[0m tower-layer v0.3.3
+[1m[92m   Compiling[0m tower v0.5.3
+[1m[92m   Compiling[0m hyper-util v0.1.20
+[1m[92m   Compiling[0m tokio-rustls v0.26.5
+[1m[92m   Compiling[0m tauri-plugin-dialog v2.7.3
+[1m[92m   Compiling[0m tauri-plugin-global-shortcut v2.4.0
+[1m[92m   Compiling[0m tauri-plugin-opener v2.5.5
+[1m[92m   Compiling[0m tauri-plugin-shell v2.3.6
+[1m[92m   Compiling[0m tauri-plugin-updater v2.11.0
+[1m[92m   Compiling[0m os_pipe v1.2.3
+[1m[92m   Compiling[0m unicode-segmentation v1.13.3
+[1m[92m   Compiling[0m rfd v0.16.0
+[1m[92m   Compiling[0m futures-sink v0.3.34
+[1m[92m   Compiling[0m cfb v0.7.3
+[1m[92m   Compiling[0m tokio-util v0.7.19
+[1m[92m   Compiling[0m keyboard-types v0.7.0
+[1m[92m   Compiling[0m sigchld v0.2.5
+[1m[92m   Compiling[0m hyper-rustls v0.27.9
+[1m[92m   Compiling[0m tower-http v0.6.11
+[1m[92m   Compiling[0m xattr v1.6.1
+[1m[92m   Compiling[0m rustls-platform-verifier v0.7.0
+[1m[92m   Compiling[0m http-body-util v0.1.5
+[1m[92m   Compiling[0m objc2-osa-kit v0.3.2
+[1m[92m   Compiling[0m filetime v0.2.29
+[1m[92m   Compiling[0m open v5.4.3
+[1m[92m   Compiling[0m tar v0.4.46
+[1m[92m   Compiling[0m osakit v0.3.1
+[1m[92m   Compiling[0m tempfile v3.27.0
+[1m[92m   Compiling[0m reqwest v0.13.4
+[1m[92m   Compiling[0m global-hotkey v0.8.0
+[1m[92m   Compiling[0m shared_child v1.1.2
+[1m[92m   Compiling[0m infer v0.19.0
+[1m[92m   Compiling[0m harness-desktop v0.11.14 (/Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri)
+[1m[92m   Compiling[0m encoding_rs v0.8.35
+[1m[92m   Compiling[0m minisign-verify v0.2.5
+[1m[92m   Compiling[0m keyring v3.6.3
+[1m[33mwarning[0m: harness-desktop@0.11.14: STATIC_VCRUNTIME is deprecated; use build.windows.staticVCRuntime in tauri.conf.json or tauri_build::WindowsAttributes::static_vc_runtime instead.
+[1m[92m   Compiling[0m tauri-plugin-single-instance v2.4.4
+[1m[92m   Compiling[0m base64 v0.23.1
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 8m 47s
+       Built application at: /Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri/target/release/harness-desktop
+    Bundling Lobstack.app (/Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app)
+     Signing with identity "Developer ID Application: Brandon Crenshaw (BYX96CXV7S)"
+Signing with identity "Developer ID Application: Brandon Crenshaw (BYX96CXV7S)"
+Signing /Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app/Contents/MacOS/harness-desktop
+/Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app/Contents/MacOS/harness-desktop: replacing existing signature
+Signing with identity "Developer ID Application: Brandon Crenshaw (BYX96CXV7S)"
+Signing /Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app
+/Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app: replacing existing signature
+Signing with identity "Developer ID Application: Brandon Crenshaw (BYX96CXV7S)"
+Signing /var/folders/36/tjdph2t965j8snz9_vkdnw0r0000gn/T/.tmpRSwQAS/Lobstack.zip
+Notarizing /Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app
+Notarizing Finished with status Accepted for id 29da58b0-e973-4a5b-9fec-7c19b36d36e5 (Processing complete)
+Stapling app...
+    Bundling Lobstack_0.11.14_aarch64.dmg (/Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri/target/release/bundle/dmg/Lobstack_0.11.14_aarch64.dmg)
+     Running bundle_dmg.sh
+     Signing with identity "Developer ID Application: Brandon Crenshaw (BYX96CXV7S)"
+Signing with identity "Developer ID Application: Brandon Crenshaw (BYX96CXV7S)"
+Signing /Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri/target/release/bundle/dmg/Lobstack_0.11.14_aarch64.dmg
+    Bundling /Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app.tar.gz (/Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app.tar.gz)
+    Finished 2 bundles at:
+        /Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app
+        /Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri/target/release/bundle/dmg/Lobstack_0.11.14_aarch64.dmg
+        /Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app.tar.gz (updater)
+
+    Finished 1 updater signature at:
+        /Users/runner/work/lob-bot/lob-bot/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app.tar.gz.sig
+
