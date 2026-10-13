@@ -13,7 +13,7 @@ Tracking issue: #156.
 ## What is here
 
 ```
-manifests/l/Lobstack/Lobstack/0.11.11/
+manifests/l/Lobstack/Lobstack/0.11.13/
   Lobstack.Lobstack.yaml                 version manifest
   Lobstack.Lobstack.installer.yaml       the installer, its hash, scope, switches
   Lobstack.Lobstack.locale.en-US.yaml    name, publisher, description, links
@@ -27,8 +27,8 @@ Facts the manifests depend on:
 
 | Field | Value | Where it comes from |
 |---|---|---|
-| Installer | `Lobstack_0.11.11_x64-setup.exe` (NSIS), 42,408,600 bytes | GitHub release v0.11.11 |
-| InstallerSha256 | `767370802DB8DD88C2001E06E5211560440D951BDCB28E8FB9D59B58693E7B76` | `sha256sum` of the release asset and of the lobstack.ai download (they match) |
+| Installer | `Lobstack_0.11.13_x64-setup.exe` (NSIS), 42,560,424 bytes | GitHub release v0.11.13 |
+| InstallerSha256 | `91F271666317ACD88AAC33C35961DC38D069D90ECEA70246DED335A138C1A6D2` | `sha256sum` of the GitHub release asset. Check the lobstack.ai download gives the same hash before submitting |
 | Scope | `user` | `bundle.windows.nsis.installMode: "currentUser"` in `apps/desktop/src-tauri/tauri.conf.json` |
 | ProductCode | `Lobstack` | Tauri's NSIS template writes the uninstall key `...\Uninstall\${PRODUCTNAME}`. `productName` is `Lobstack` |
 | Publisher | `Brandon Crenshaw` | The Authenticode signer (Azure Artifact Signing). Apps & Features shows `Lobstack` (`bundle.publisher`), so `AppsAndFeaturesEntries` records that |
@@ -41,7 +41,7 @@ without a token, and that includes winget. So `InstallerUrl` is the site's
 download route, pinned to the exact release and file:
 
 ```
-https://www.lobstack.ai/api/download/lob-bot?platform=windows&version=0.11.11&asset=Lobstack_0.11.11_x64-setup.exe&utm_source=winget
+https://www.lobstack.ai/api/download/lob-bot?platform=windows&version=0.11.13&asset=Lobstack_0.11.13_x64-setup.exe&utm_source=winget
 ```
 
 `version=` resolves that one published release (never a draft), so the URL keeps
@@ -57,14 +57,14 @@ The same is true of the other links. `LicenseUrl`, `ReleaseNotesUrl` and
 
 ```powershell
 winget settings --enable LocalManifestFiles     # once, from an admin prompt
-winget validate --manifest packaging\winget\manifests\l\Lobstack\Lobstack\0.11.11
+winget validate --manifest packaging\winget\manifests\l\Lobstack\Lobstack\0.11.13
 ```
 
 To test an actual install without touching your own machine, open **Windows
 Sandbox**, copy the folder in, and run:
 
 ```powershell
-winget install --manifest .\0.11.11
+winget install --manifest .\0.11.13
 ```
 
 Lobstack should install silently and appear in Apps & Features as "Lobstack".
@@ -79,7 +79,7 @@ option.
 
 ```powershell
 winget install Microsoft.WingetCreate
-wingetcreate submit --token <PAT> packaging\winget\manifests\l\Lobstack\Lobstack\0.11.11
+wingetcreate submit --token <PAT> packaging\winget\manifests\l\Lobstack\Lobstack\0.11.13
 ```
 
 It forks winget-pkgs under your account, pushes a branch and opens the PR.
@@ -87,8 +87,8 @@ It forks winget-pkgs under your account, pushes a branch and opens the PR.
 **Option 2: by hand**
 
 1. Fork [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs).
-2. Copy this repo's `packaging/winget/manifests/l/Lobstack/Lobstack/0.11.11/`
-   to `manifests/l/Lobstack/Lobstack/0.11.11/` in the fork.
+2. Copy this repo's `packaging/winget/manifests/l/Lobstack/Lobstack/0.11.13/`
+   to `manifests/l/Lobstack/Lobstack/0.11.13/` in the fork.
 3. Open a PR against `microsoft/winget-pkgs` `master`. Fill in the template.
 
 Either way, the winget-pkgs bots then download the installer, check the hash,
