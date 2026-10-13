@@ -12,6 +12,7 @@ import {
   lockReason,
   providerSetParams,
   storedKey,
+  vendorKeys,
   type ProviderDraft,
 } from './provider.js';
 
@@ -168,6 +169,50 @@ describe('storedKey', () => {
     expect(storedKey(view(), 'lobstack')).toEqual({ hasKey: true, keyHint: '••••a1b2' });
     expect(storedKey(view(), 'byok')).toEqual({ hasKey: false, keyHint: '' });
   });
+
+  it('answers for the vendor on screen, with a hint only for the one in use', () => {
+    const v = view({
+      byok: {
+        vendor: 'openai',
+        baseUrl: '',
+        hasKey: true,
+        keyHint: '••••0000',
+        stored: { openai: true, anthropic: true },
+      },
+    });
+    expect(storedKey(v, 'byok', 'openai')).toEqual({ hasKey: true, keyHint: '••••0000' });
+    expect(storedKey(v, 'byok', 'anthropic')).toEqual({ hasKey: true, keyHint: '' });
+    const none = view({
+      byok: { vendor: 'openai', baseUrl: '', hasKey: true, keyHint: '••••0000', stored: { openai: true, anthropic: false } },
+    });
+    expect(storedKey(none, 'byok', 'anthropic')).toEqual({ hasKey: false, keyHint: '' });
+  });
+});
+
+describe('vendorKeys', () => {
+  it('lists every vendor, which has a key, and which is in use', () => {
+    const v = view({
+      configured: 'byok',
+      byok: { vendor: 'anthropic', baseUrl: '', hasKey: true, keyHint: '••••1111', stored: { openai: true, anthropic: true } },
+    });
+    expect(vendorKeys(v)).toEqual([
+      { vendor: 'openai', label: 'OpenAI', hasKey: true, inUse: false },
+      { vendor: 'anthropic', label: 'Anthropic', hasKey: true, inUse: true },
+    ]);
+  });
+
+  it('calls nothing in use while the bots run on another engine', () => {
+    const v = view({
+      configured: 'lobstack',
+      byok: { vendor: 'openai', baseUrl: '', hasKey: true, keyHint: '••••0000', stored: { openai: true, anthropic: false } },
+    });
+    expect(vendorKeys(v).some((row) => row.inUse)).toBe(false);
+  });
+
+  it('reads an older daemon, which sends no per-vendor map, as one key for the chosen vendor', () => {
+    const v = view({ byok: { vendor: 'openai', baseUrl: '', hasKey: true, keyHint: '••••0000' } });
+    expect(vendorKeys(v).map((row) => row.hasKey)).toEqual([true, false]);
+  });
 });
 
 /**
@@ -232,6 +277,33 @@ describe('the key rule, against the fixture daemon', () => {
     expect(view.byok.hasKey).toBe(true);
     expect(view.byok.keyHint).toBe('••••9zzz');
     expect(JSON.stringify(view)).not.toContain('secret-value');
+  });
+
+  it('keeps a key per vendor: switching vendor and back needs no re-paste, and one can be removed alone', async () => {
+    const { store, actions } = await connected();
+    const openai = draftFrom(current(store));
+    openai.byok.vendor = 'openai';
+    openai.byok.key = { text: 'sk-test-openai-0000', edited: true };
+    await actions.setProvider(providerSetParams('byok', openai));
+
+    const anthropic = draftFrom(current(store));
+    anthropic.byok.vendor = 'anthropic';
+    anthropic.byok.key = { text: 'sk-test-anthropic-1111', edited: true };
+    await actions.setProvider(providerSetParams('byok', anthropic));
+    expect(current(store).byok.stored).toEqual({ openai: true, anthropic: true });
+
+    // Back to OpenAI with the key field untouched.
+    const back = draftFrom(current(store));
+    back.byok.vendor = 'openai';
+    await actions.setProvider(providerSetParams('byok', back));
+    expect(current(store).byok.hasKey).toBe(true);
+    expect(current(store).byok.keyHint).toBe('••••0000');
+
+    const removed = await actions.forgetVendorKey('anthropic');
+    expect(removed.ok).toBe(true);
+    expect(current(store).byok.stored).toEqual({ openai: true, anthropic: false });
+    expect(current(store).byok.vendor).toBe('openai');
+    expect(JSON.stringify(current(store))).not.toContain('sk-test');
   });
 });
 

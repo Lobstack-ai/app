@@ -118,6 +118,57 @@
   margin-top: var(--s-2);
 }
 
+/*
+ * Saved BYOK keys, one row per vendor. Rows, not cards, for the same reason
+ * the engine tiles are not boxed: background steps carry the structure.
+ */
+.prov-keys {
+  display: grid;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+
+.prov-keys__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.prov-keys__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  font-size: var(--t-ui);
+}
+
+.prov-keys__name {
+  min-width: 6em;
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.prov-keys__state {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--text-muted);
+}
+
+.prov-keys__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--text-muted);
+}
+
 /* A verb inside a sentence, not a button parked beside it. */
 .btn--inline {
   height: auto;

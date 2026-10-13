@@ -93,6 +93,18 @@ export function isByokVendor(v: unknown): v is ByokVendor {
 }
 
 export interface ProviderSettings {
+  /**
+   * WORKSPACE-GLOBAL, ON PURPOSE.
+   *
+   * There is one engine for the whole install, not one per bot. A per-bot
+   * engine override was considered (issue #62) and left out: the engine is
+   * also the billing and metering path, and keeping it single means every
+   * bot's spend lands on one ledger -- one Gateway org, one Copilot seat, or
+   * one vendor account -- instead of a workspace whose cost is split across
+   * whichever bots happened to be pointed where. What #62 did change is that
+   * BYOK keeps a key per vendor (`byokCredentialRef`), so moving the whole
+   * workspace between vendors costs a click, not a re-paste.
+   */
   engine: SelectableEngine;
   lobstack: {
     /**
@@ -111,6 +123,11 @@ export interface ProviderSettings {
     orgName: string;
   };
   byok: {
+    /**
+     * The vendor in use. Each vendor keeps its own key in the vault (see
+     * `byokCredentialRef`), so changing this switches keys rather than
+     * overwriting one.
+     */
     vendor: ByokVendor;
     /** Empty means "the vendor's own default host". Set it for a proxy. */
     baseUrl: string;
@@ -207,15 +224,33 @@ export function defaultProviderSettings(): ProviderSettings {
  * Namespaced with a prefix a connector cannot produce: connector refs are
  * `connector:<id>` (see ConnectorManager), so `provider:<engine>` cannot
  * collide with one however a connector is named.
+ *
+ * Only the Gateway's key still lives at `provider:<engine>`. BYOK keys are
+ * per vendor, at `byokCredentialRef`; `provider:byok` is the single slot every
+ * vendor used to share, read now only by `upgradeByokCredential`.
  */
 export function credentialRef(engine: SelectableEngine): string {
   return `provider:${engine}`;
 }
 
-/** The stored key for an engine, or `''` when there is none. */
-export function readCredential(vault: SecretVault, engine: SelectableEngine): string {
-  const secrets = vault.get(credentialRef(engine));
-  const key = (secrets.apiKey ?? '').trim();
+/** Where every BYOK key lived before #62: one slot, whatever the vendor. */
+export const LEGACY_BYOK_REF = credentialRef('byok');
+
+/**
+ * The vault reference a BYOK vendor's key lives under: `provider:byok:openai`.
+ *
+ * Still under `provider:`, so still impossible to confuse with a connector's
+ * `connector:<id>`. And it cannot collide with `provider:<engine>` either:
+ * engine names carry no colon, so `provider:byok:<vendor>` is never the ref of
+ * an engine. A vendor added later -- a native Gemini or Bedrock adapter --
+ * gets its own ref by joining `BYOK_VENDORS`, with nothing here to change.
+ */
+export function byokCredentialRef(vendor: ByokVendor): string {
+  return `${LEGACY_BYOK_REF}:${vendor}`;
+}
+
+function readRef(vault: SecretVault, ref: string): string {
+  const key = (vault.get(ref).apiKey ?? '').trim();
   // Anything we are about to hand to an HTTP client is also something that can
   // end up in a log line or an error body. The redactor is the only reason a
   // stack trace from the engine is safe to show a user verbatim.
@@ -223,20 +258,104 @@ export function readCredential(vault: SecretVault, engine: SelectableEngine): st
   return key;
 }
 
-/** Store a key, or clear it when `key` is empty. Returns whether one is now set. */
-export function writeCredential(vault: SecretVault, engine: SelectableEngine, key: string): boolean {
+function writeRef(vault: SecretVault, ref: string, key: string): boolean {
   const trimmed = key.trim();
   if (!trimmed) {
-    vault.remove(credentialRef(engine));
+    vault.remove(ref);
     return false;
   }
-  vault.put(credentialRef(engine), { apiKey: trimmed });
+  vault.put(ref, { apiKey: trimmed });
   rememberSecretForRedaction(trimmed);
   return true;
 }
 
-export function hasCredential(vault: SecretVault, engine: SelectableEngine): boolean {
+/**
+ * The stored Gateway key, or `''` when there is none.
+ *
+ * Typed to `'lobstack'` alone so nothing can reach the retired shared BYOK
+ * slot by accident; BYOK keys go through `readByokCredential`.
+ */
+export function readCredential(vault: SecretVault, engine: 'lobstack'): string {
+  return readRef(vault, credentialRef(engine));
+}
+
+/** Store the Gateway key, or clear it when `key` is empty. Returns whether one is now set. */
+export function writeCredential(vault: SecretVault, engine: 'lobstack', key: string): boolean {
+  return writeRef(vault, credentialRef(engine), key);
+}
+
+export function hasCredential(vault: SecretVault, engine: 'lobstack'): boolean {
   return readCredential(vault, engine).length > 0;
+}
+
+/** One vendor's stored BYOK key, or `''`. The other vendors' keys are not touched. */
+export function readByokCredential(vault: SecretVault, vendor: ByokVendor): string {
+  return readRef(vault, byokCredentialRef(vendor));
+}
+
+/** Store one vendor's key, or clear it when `key` is empty. Other vendors keep theirs. */
+export function writeByokCredential(vault: SecretVault, vendor: ByokVendor, key: string): boolean {
+  return writeRef(vault, byokCredentialRef(vendor), key);
+}
+
+/** Which vendors have a key stored. Booleans only -- this is what the UI gets. */
+export function storedByokVendors(vault: SecretVault): Record<ByokVendor, boolean> {
+  const out = {} as Record<ByokVendor, boolean>;
+  for (const vendor of BYOK_VENDORS) out[vendor] = readByokCredential(vault, vendor).length > 0;
+  return out;
+}
+
+export type ByokUpgrade =
+  /** Nothing in the old slot: a new install, or one already upgraded. */
+  | { status: 'none' }
+  /** The old slot's key now lives under `vendor`, and the old slot is gone. */
+  | { status: 'moved'; vendor: ByokVendor }
+  /** The old slot was left exactly as it was. `reason` is safe to log: it never holds the key. */
+  | { status: 'kept'; vendor: ByokVendor; reason: string };
+
+/**
+ * Move a key from the shared `provider:byok` slot to its vendor's own slot.
+ *
+ * Runs at daemon start (main.ts), before the engine is resolved, so someone
+ * upgrading keeps running on their key without opening Settings. It is a
+ * vault-to-vault move because the key never lived in the database: no SQLite
+ * migration is involved, and none could do this -- the database cannot read
+ * the vault.
+ *
+ * The vendor it lands under is the one `provider.json` names now. The old slot
+ * held whatever key was last saved, and the vendor was saved beside it, so the
+ * current vendor is the one that key was being sent to.
+ *
+ * One-way safe. The old entry is removed only after the new one reads back
+ * equal. Anything else -- an entry that will not decrypt, a different key
+ * already under the vendor -- leaves the old slot untouched and says why, so a
+ * failed upgrade costs a re-paste at worst and never a key. Idempotent: once
+ * the old slot is gone it returns `none`.
+ */
+export function upgradeByokCredential(vault: SecretVault, vendor: ByokVendor): ByokUpgrade {
+  if (!vault.has(LEGACY_BYOK_REF)) return { status: 'none' };
+
+  const legacy = readRef(vault, LEGACY_BYOK_REF);
+  if (!legacy) {
+    return {
+      status: 'kept',
+      vendor,
+      reason: 'the stored key could not be read (it may have been written under a different vault key)',
+    };
+  }
+
+  const current = readByokCredential(vault, vendor);
+  if (current && current !== legacy) {
+    return { status: 'kept', vendor, reason: `a different key is already stored for ${vendor}` };
+  }
+  if (!current) {
+    writeByokCredential(vault, vendor, legacy);
+    if (readByokCredential(vault, vendor) !== legacy) {
+      return { status: 'kept', vendor, reason: `the key did not read back from its new place under ${vendor}` };
+    }
+  }
+  vault.remove(LEGACY_BYOK_REF);
+  return { status: 'moved', vendor };
 }
 
 /**
@@ -439,8 +558,13 @@ export function resolveProvider(
 
   // `mock` and `copilot` take no credential of ours: Copilot authenticates
   // through its own CLI, and mock authenticates against nothing.
-  const credentialEngine = engine === 'lobstack' || engine === 'byok' ? engine : null;
-  const stored = credentialEngine ? readCredential(vault, credentialEngine) : '';
+  // BYOK reads the key of the vendor in use; the other vendors' keys wait.
+  const stored =
+    engine === 'lobstack'
+      ? readCredential(vault, 'lobstack')
+      : engine === 'byok'
+        ? readByokCredential(vault, settings.byok.vendor)
+        : '';
   // The legacy key flag is a LOBSTACK key; it must never become a BYOK one.
   const apiKey = ((engine === 'lobstack' ? keyOverride.trim() : '') || stored) ?? '';
   if (apiKey) rememberSecretForRedaction(apiKey);
@@ -485,7 +609,18 @@ export interface ProviderStatus {
     orgName: string;
     signIn: { claimId: string; url: string; code: string; expiresAt: string } | null;
   };
-  byok: { vendor: ByokVendor; baseUrl: string; hasKey: boolean; keyHint: string };
+  /**
+   * `hasKey` and `keyHint` describe the vendor in use. `stored` says, per
+   * vendor, whether a key is there -- a boolean and nothing more, so a key
+   * that is not in use is never even partly shown.
+   */
+  byok: {
+    vendor: ByokVendor;
+    baseUrl: string;
+    hasKey: boolean;
+    keyHint: string;
+    stored: Record<ByokVendor, boolean>;
+  };
 }
 
 export function describeProviders(
@@ -495,7 +630,7 @@ export function describeProviders(
   overridden: boolean,
 ): ProviderStatus {
   const lobKey = readCredential(vault, 'lobstack');
-  const byokKey = readCredential(vault, 'byok');
+  const byokKey = readByokCredential(vault, settings.byok.vendor);
   return {
     engine: active,
     configured: settings.engine,
@@ -514,6 +649,7 @@ export function describeProviders(
       baseUrl: settings.byok.baseUrl,
       hasKey: byokKey.length > 0,
       keyHint: describeCredential(byokKey),
+      stored: storedByokVendors(vault),
     },
   };
 }

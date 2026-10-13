@@ -10,6 +10,7 @@ import {
   lockReason,
   providerSetParams,
   storedKey,
+  vendorKeys,
   type Engine,
   type ProviderDraft,
   type Vendor,
@@ -106,7 +107,7 @@ export function ProviderPanel({
   const locked = lockReason(view);
   const frozen = locked !== null || busy !== 'idle';
   const dirty = isDirty(view, choice, draft);
-  const stored = storedKey(view, choice);
+  const stored = storedKey(view, choice, draft.byok.vendor);
   const side = choice === 'lobstack' ? draft.lobstack : draft.byok;
   const detail = state.auth?.detail?.trim();
   const signedIn = state.auth?.authenticated === true;
@@ -253,6 +254,7 @@ export function ProviderPanel({
           <p className="hint">
             {VENDORS.find((v) => v.value === draft.byok.vendor)?.hint}
           </p>
+          <SavedVendorKeys frozen={frozen} />
         </div>
       ) : null}
 
@@ -460,8 +462,8 @@ function KeyState({
   if (stored?.hasKey) {
     return (
       <p className="hint hint--strong prov__keystate">
-        A key is already stored — {stored.keyHint}. Leave this blank and it stays, including if you
-        switch away and come back.{' '}
+        {stored.keyHint ? `A key is already stored — ${stored.keyHint}.` : 'A key is already stored.'} Leave
+        this blank and it stays, including if you switch away and come back.{' '}
         <button
           type="button"
           className="btn btn--quiet btn--inline"
@@ -474,4 +476,89 @@ function KeyState({
     );
   }
   return <p className="hint prov__keystate">No key stored for this one yet.</p>;
+}
+
+/**
+ * Which vendors have a key saved on this computer, and a way to remove one.
+ *
+ * Each vendor keeps its own key, so this is a list and not a single line:
+ * someone with an OpenAI key and an Anthropic key can see both are there,
+ * which one the bots use, and remove either without touching the other. It
+ * says "saved" and nothing more -- not even the last four characters of a key
+ * that is not in use. Removing asks once, in the row, because it cannot be
+ * undone from here: the key would have to be pasted again.
+ */
+function SavedVendorKeys({ frozen }: { frozen: boolean }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const rows = vendorKeys(state.provider);
+  const [confirming, setConfirming] = useState<Vendor | null>(null);
+  const [removing, setRemoving] = useState<Vendor | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const remove = async (vendor: Vendor, label: string): Promise<void> => {
+    setRemoving(vendor);
+    setMessage(null);
+    const result = await actions.forgetVendorKey(vendor);
+    setRemoving(null);
+    setConfirming(null);
+    setMessage(result.ok ? `Removed the ${label} key.` : result.message);
+  };
+
+  return (
+    <div className="prov-keys" aria-label="Saved keys">
+      <span className="label">Saved keys</span>
+      <ul className="prov-keys__list">
+        {rows.map((row) => (
+          <li key={row.vendor} className="prov-keys__row">
+            <span className="prov-keys__name">{row.label}</span>
+            <span className="prov-keys__state">
+              {row.hasKey ? 'Key saved' : 'No key'}
+              {row.inUse ? <span className="chip">in use</span> : null}
+            </span>
+            {row.hasKey ? (
+              confirming === row.vendor ? (
+                <span className="prov-keys__confirm">
+                  {row.inUse ? 'Your bots stop until you add a key again. ' : null}
+                  <button
+                    type="button"
+                    className="btn btn--quiet btn--inline"
+                    disabled={frozen || removing !== null}
+                    onClick={() => void remove(row.vendor, row.label)}
+                  >
+                    {removing === row.vendor ? 'Removing…' : 'Remove it'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--quiet btn--inline"
+                    disabled={removing !== null}
+                    onClick={() => setConfirming(null)}
+                  >
+                    Keep it
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn--quiet btn--inline"
+                  disabled={frozen || removing !== null}
+                  onClick={() => {
+                    setMessage(null);
+                    setConfirming(row.vendor);
+                  }}
+                >
+                  Remove
+                </button>
+              )
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {message ? (
+        <p className="hint" role="status">
+          {message}
+        </p>
+      ) : null}
+    </div>
+  );
 }
