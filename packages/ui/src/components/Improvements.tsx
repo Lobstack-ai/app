@@ -19,6 +19,7 @@ import { Check, Spinner } from './Icon.js';
 import { ReplayReportView } from './ReplayReport.js';
 import './improvements.css';
 import './autonomy.css';
+import { CodeText } from './CodeText.js';
 
 /*
  * Bots that learn, step 2: what a bot suggests it learned, with the messages
@@ -233,7 +234,7 @@ function Proposal({ i, links, busy, onAct }: { i: Improvement; links: Record<str
             <ins className="imp__after">{i.afterText}</ins>
           </p>
         ) : earned ? (
-          <p className="imp__text">{autonomyOfferText(botName, i.evidence.length, i.afterText)}</p>
+          <p className="imp__text"><CodeText text={autonomyOfferText(botName, i.evidence.length, i.afterText)} /></p>
         ) : i.kind === 'memory_forget' ? (
           <p className="imp__text">
             Forget: <span className="imp__forget">{i.afterText}</span>

@@ -12,7 +12,7 @@ describe('"Does without asking" in a bot\'s Learning section', () => {
     const list = await new FixtureTransport().request('autonomy.list', { botId: 'bot_repo' });
     const html = renderToStaticMarkup(<AutonomyView list={list} who="Repo Watcher" />);
     expect(html).toContain('Does without asking');
-    expect(html).toContain('Run `pnpm test --filter core`');
+    expect(html).toContain('Run <code>pnpm test --filter core</code>');
     expect(html).toContain('used 14 times');
     expect(html).toContain('only while you’re here');
     expect(html).toContain('trial, ends');

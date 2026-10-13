@@ -4,6 +4,7 @@ import { useActions } from '../state/app.js';
 import { formatRelative } from '../lib/format.js';
 import { Confirm } from './Menu.js';
 import './autonomy.css';
+import { CodeText } from './CodeText.js';
 
 /**
  * "Does without asking" (bots that learn, step 4): the calls a bot earned
@@ -87,7 +88,7 @@ export function AutonomyView({
           {list.live.map((g) => (
             <li key={g.id} className="earned__item">
               <div className="earned__what">
-                <span className="earned__label">{g.label}</span>
+                <span className="earned__label"><CodeText text={g.label} /></span>
                 <span className="earned__meta">
                   Earned {formatRelative(g.grantedAt)} · used {g.uses} {g.uses === 1 ? 'time' : 'times'}
                   {g.expiresAt && isLiveGrant(g, now) ? ` · trial, ends ${formatRelative(g.expiresAt)}` : ''}
@@ -123,7 +124,7 @@ export function AutonomyView({
             {list.history.map((g) => (
               <li key={g.id} className="earned__item earned__item--past">
                 <div className="earned__what">
-                  <span className="earned__label">{g.label}</span>
+                  <span className="earned__label"><CodeText text={g.label} /></span>
                   <span className="earned__meta">
                     Asks again since {formatRelative(g.revokedAt ?? g.expiresAt ?? g.grantedAt)}
                     {g.revokedReason ? `, because ${REASON[g.revokedReason]}` : g.expiresAt ? `, because ${REASON.expired}` : ''}

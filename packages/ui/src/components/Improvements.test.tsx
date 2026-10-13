@@ -94,7 +94,7 @@ describe('earned autonomy on the Improvements list (step 4)', () => {
     const list = await new FixtureTransport().request('improvements.list', { botId: 'bot_ledger' });
     const earned = list.proposed.filter((i) => i.kind === 'autonomy_grant');
     const html = render({ ...list, proposed: earned });
-    expect(html).toContain('has asked 12 times to edit `reports/month-end.md`. You said yes every time, with no changes. Let it do this without asking?');
+    expect(html).toContain('has asked 12 times to edit <code>reports/month-end.md</code>. You said yes every time, with no changes. Let it do this without asking?');
     expect(html).toContain('12 clean yeses over 4 days');
     expect(html).toContain('Keep for 7 days');
     expect(html).toContain('Reject');
