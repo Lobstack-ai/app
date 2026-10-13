@@ -2,6 +2,7 @@ import { TastePanel } from './TastePanel.js';
 import { BotScorecard } from './Scorecard.js';
 import { BotImprovements } from './Improvements.js';
 import { BotAutonomy } from './Autonomy.js';
+import { LearningIntro } from './LearningIntro.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Bot,
@@ -369,29 +370,28 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         <MemoryPreview botId={bot.id} />
       </Section>
 
-      {/* Bots that learn (Labs, on by default): how the bot is doing, what it
-          suggests it learned (nothing changes until a person keeps it), and its
-          learning switch and daily budget, saved with this profile. */}
+      {/* Bots that learn (Labs, on by default), in the order a person acts on
+          it: what is waiting for a decision, what the bot may do without asking,
+          how it is doing, then its switches and budget (saved with this profile;
+          Keep, Reject and Revoke act at once). docs/specs/trust-ux.md. */}
       {state.workspace?.labsLearning !== false ? (
         <Section title="Learning" id="bot-learning">
-          <p className="drawer__prose">How {bot.name} has been doing over the last 30 days, from the runs it finished.</p>
-          <BotScorecard
-            botId={bot.id}
-            who={bot.name}
-            beforeRuns={
-              <>
-                <BotImprovements botId={bot.id} who={bot.name} />
-                <BotAutonomy botId={bot.id} who={bot.name} />
-              </>
-            }
-          />
+          <LearningIntro who={bot.name} />
+          <BotImprovements botId={bot.id} who={bot.name} />
+          <BotAutonomy botId={bot.id} who={bot.name} />
+
+          <h4 className="sub-title">How it’s doing</h4>
+          <p className="drawer__prose">The last 30 days, from the runs {bot.name} finished.</p>
+          <BotScorecard botId={bot.id} who={bot.name} />
+
+          <h4 className="sub-title">Settings</h4>
           <label className="check check--wide">
             <input
               type="checkbox"
               checked={draft.learningEnabled !== false}
               onChange={(e) => patch({ learningEnabled: e.target.checked })}
             />
-            <span className="check__label">Look back after work and suggest improvements</span>
+            <span className="check__label">Suggest what to remember after work</span>
           </label>
           {state.workspace?.labsLearningAutonomy !== false ? (
             <label className="check check--wide">
@@ -416,8 +416,8 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             />
           </label>
           <p className="hint">
-            Looking back and writing a short record of each finished job uses {bot.name}’s light model. It stops for the
-            day at this amount. 0 turns it off.
+            Suggestions and the short record of each finished job use {bot.name}’s light model. It stops for the day at
+            this amount. 0 turns it off. These three save with Save changes.
           </p>
         </Section>
       ) : null}
@@ -683,19 +683,20 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         </Section>
       ) : null}
 
-      <footer className="drawer__foot">
-        <button type="button" className="btn btn--primary btn--tall" disabled={!dirty} onClick={save}>
-          Save changes
-        </button>
-        <button
-          type="button"
-          className="btn btn--tall"
-          disabled={!dirty}
-          onClick={() => setDraft(bot)}
-        >
-          Revert
-        </button>
-      </footer>
+      {/* Only while there is something to save. Learning's Keep, Reject and
+          Revoke act at once; a greyed Save bar under them read as "press Save
+          too". */}
+      {dirty ? (
+        <footer className="drawer__foot">
+          <span className="drawer__foot-note">Unsaved changes</span>
+          <button type="button" className="btn btn--primary btn--tall" onClick={save}>
+            Save changes
+          </button>
+          <button type="button" className="btn btn--tall" onClick={() => setDraft(bot)}>
+            Revert
+          </button>
+        </footer>
+      ) : null}
     </>
   );
 }

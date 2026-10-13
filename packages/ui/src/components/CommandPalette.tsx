@@ -15,6 +15,7 @@ import { usePresence } from '../lib/presence.js';
 import './palette.css';
 import { terminalState } from '../lib/terminalState.js';
 import { canvasState } from '../lib/canvasState.js';
+import { SETTINGS_TABS } from '../views/Settings.js';
 import { codeContext, toggleCanvas } from '../lib/codeContext.js';
 
 export interface Entry {
@@ -117,6 +118,12 @@ export function paletteGroups(
     view('jobs', 'Jobs', 'Delegated work', <Timeline />, () => actions.setView({ kind: 'jobs' })),
     view('settings', 'Settings', 'Workspace and engine', <Gear />, () => actions.setView({ kind: 'settings' })),
   ];
+  /* Each settings tab by name, once you type: "Labs" or "Memory" found
+     nothing, though that is where a switch a page mentions lives. Not in the
+     list before you type, which is the short list of places. */
+  const settingsTabs: Entry[] = SETTINGS_TABS.map((t) =>
+    view(`settings-${t.id}`, `Settings › ${t.label}`, t.blurb, <Gear />, () => actions.setView({ kind: 'settings', tab: t.id })),
+  );
 
   const act = (
     id: string,
@@ -191,7 +198,7 @@ export function paletteGroups(
     ...(q ? [] : [{ heading: 'Recent', entries: recent }]),
     { heading: 'Bots', entries: bots.filter(match) },
     { heading: 'Channels', entries: channels.filter(match) },
-    { heading: 'Go to', entries: views.filter(match) },
+    { heading: 'Go to', entries: [...views, ...(q ? settingsTabs : [])].filter(match) },
     { heading: 'Actions', entries: doable.filter(match) },
   ];
   return groups.filter((g) => g.entries.length > 0);
