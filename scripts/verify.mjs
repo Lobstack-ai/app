@@ -1512,6 +1512,7 @@ async function packagedBrowserChecks(staged, nodeRel) {
   const url = `http://127.0.0.1:${site.address().port}/`;
   const profile = mkdtempSync(join(tmpdir(), 'harness-pkg-browser-'));
   const client = new Client({ name: 'verify', version: '0' });
+  let step = 'start and list tools';
   try {
     const started = Date.now();
     await client.connect(
@@ -1531,9 +1532,20 @@ async function packagedBrowserChecks(staged, nodeRel) {
       `${ms} ms to list ${tools.length} tools`,
     );
     const text = (r) => r.content.map((c) => c.text ?? '').join('\n');
+    step = 'web_fetch';
     const fetched = text(await client.callTool({ name: 'web_fetch', arguments: { url } }));
     record('web_fetch reads a page with no browser at all', /The packaged browser read this\./.test(fetched));
-    const nav = await client.callTool({ name: 'browser_navigate', arguments: { url } });
+    /*
+     * The first browser_navigate launches the machine's browser from a fresh
+     * profile. On a cold CI runner that alone has gone past the SDK's 60 s
+     * request default (#154: v0.11.7's tag run, -32001, passed on re-run).
+     * Give the launch the time a cold start takes, and only the launch; the
+     * calls after it keep the default, and a launch that never comes still
+     * fails, now naming the step.
+     */
+    step = 'browser_navigate (first browser launch)';
+    const nav = await client.callTool({ name: 'browser_navigate', arguments: { url } }, undefined, { timeout: 180_000 });
+    step = 'browser_read';
     const read = text(await client.callTool({ name: 'browser_read', arguments: {} }));
     record(
       'and it drives a real browser found on this machine, with nothing downloaded',
@@ -1541,7 +1553,7 @@ async function packagedBrowserChecks(staged, nodeRel) {
       nav.isError ? text(nav).slice(0, 160) : '',
     );
   } catch (err) {
-    record('the packaged browser server answers', false, err?.message ?? String(err));
+    record('the packaged browser server answers', false, `${step}: ${err?.message ?? String(err)}`);
   } finally {
     await client.close().catch(() => {});
     await new Promise((r) => site.close(r));
