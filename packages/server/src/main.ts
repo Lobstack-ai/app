@@ -52,7 +52,7 @@ import { createRenderer } from '@harness/browser/render';
  * `scripts/check-versions.mjs` now fails CI when it disagrees with the
  * workspace version.
  */
-const DAEMON_VERSION = '0.11.13';
+const DAEMON_VERSION = '0.11.14';
 
 /**
  * The daemon.
@@ -584,6 +584,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     },
     get review() {
       return workspaces.active().review;
+    },
+    get autonomy() {
+      return workspaces.active().autonomy;
     },
     liveBrowser,
     terminal,

@@ -31,7 +31,7 @@ const percent = (v: number): string => `${Math.round(v * 100)}%`;
 export function metricValue(m: ScoreMetric): string {
   if (m.value === null) return '—';
   if (m.key === 'cost_per_finished') return formatUsd(m.value);
-  if (m.key === 'corrections_per_run') return m.value.toFixed(m.value >= 10 ? 0 : 2);
+  if (m.key === 'corrections_per_run' || m.key === 'asks_per_run') return m.value.toFixed(m.value >= 10 ? 0 : 2);
   return percent(m.value);
 }
 
@@ -50,6 +50,8 @@ export function metricBasis(m: ScoreMetric): string {
       return `${m.num} of ${runs(m.den)}`;
     case 'cost_per_finished':
       return `${formatUsd(m.num)} over ${runs(m.den)}`;
+    case 'asks_per_run':
+      return `${m.num} ask${m.num === 1 ? '' : 's'} in ${runs(m.den)}`;
   }
 }
 

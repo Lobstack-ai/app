@@ -138,7 +138,8 @@ export const improvementHandlers: { [M in Methods]: Handler<M> } = {
     return { byBot, total: Object.values(byBot).reduce((a, n) => a + n, 0) };
   },
 
-  'improvements.keep': (p, deps) => plain(() => service(deps).keep(p.id, typeof p.text === 'string' ? p.text : undefined)),
+  'improvements.keep': (p, deps) =>
+    plain(() => service(deps).keep(p.id, typeof p.text === 'string' ? p.text : undefined, 'owner', { trial: p.trial === true })),
   'improvements.reject': (p, deps) => plain(() => service(deps).reject(p.id)),
   'improvements.keepAll': (p, deps) => {
     requireBot(deps, p.botId);

@@ -1,6 +1,7 @@
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
+import { fixtureGrants } from './fixtures/autonomy.js';
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
 import { AUTO_CHANNELS, AUTO_ROUTINES, bindFixtureJobs, bindFixtureRoutines } from './fixtures/canvas-auto.js';
 import type {
@@ -1282,6 +1283,7 @@ const approvals: Approval[] = [
       target: 'pnpm',
       readOnly: false,
       canRememberForSession: true,
+      towardAskingLess: { have: 8, need: 10 },
     }),
     state: 'pending',    initiator: 'person',
     decidedBy: null,
@@ -2801,6 +2803,18 @@ export class FixtureTransport implements Transport {
           for (const i of kept) Object.assign(i, { status: 'kept', decidedAt: Date.now(), decidedBy: 'owner', appliedRef: `mem_${i.id}` });
           this.#emit('improvements.updated', { botId: String(p['botId']) });
           return { kept };
+        }
+        case 'autonomy.list': {
+          const mine = fixtureGrants.filter((g) => g.botId === p['botId']);
+          const now = Date.now();
+          const live = (g: (typeof mine)[number]) => g.revokedAt === null && (g.expiresAt === null || Date.parse(g.expiresAt) > now);
+          return { live: mine.filter(live), history: mine.filter((g) => !live(g)) };
+        }
+        case 'autonomy.revoke': {
+          const g = fixtureGrants.find((x) => x.id === p['grantId'])!;
+          Object.assign(g, { revokedAt: new Date().toISOString(), revokedReason: 'revoked' });
+          this.#emit('autonomy.updated', { botId: g.botId });
+          return g;
         }
         case 'improvements.test': {
           const imp = fixtureImprovements.find((i) => i.id === p['id'])!;
@@ -4465,6 +4479,13 @@ const fixtureImprovements: Improvement[] = [
     afterText: 'Acme wants invoices itemised by project.', rationale: 'You said so when you sent back the Acme invoice.',
     evidence: [{ type: 'feedback', id: 'fbk_demo_5' }],
     confidence: 0.6, source: 'review', status: 'proposed', createdAt: now - 5 * HOUR, decidedAt: null, decidedBy: null, appliedRef: null, replay: null,
+  },
+  {
+    id: 'imp_demo_earned', botId: 'bot_ledger', scope: 'bot', scopeId: 'bot_ledger', kind: 'autonomy_grant',
+    targetId: 'write:builtin:reports/month-end.md', beforeText: null, afterText: 'Edit `reports/month-end.md`',
+    rationale: '12 clean yeses over 4 days',
+    evidence: Array.from({ length: 12 }, (_, n) => ({ type: 'approval' as const, id: `apr_demo_earned_${n}` })),
+    confidence: 1, source: 'detector', status: 'proposed', createdAt: now - 30 * 60_000, decidedAt: null, decidedBy: null, appliedRef: null, replay: null,
   },
   {
     id: 'imp_demo_skill', botId: 'bot_ledger', scope: 'bot', scopeId: 'bot_ledger', kind: 'skill_edit', targetId: 'skl_release_notes',

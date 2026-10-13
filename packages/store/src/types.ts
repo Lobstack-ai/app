@@ -7,6 +7,7 @@
  * without adding concurrency.
  */
 
+import type { ActionClass, AutonomyGrant, CallShape, RevokeReason, TrustRecord } from '@harness/core';
 import type {
   Effort,
   EvidenceRef,
@@ -94,7 +95,7 @@ import type {
 export interface WorkspaceRepo {
   get(): Workspace;
   update(
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning' | 'labsLearningImprovements'>>,
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning' | 'labsLearningImprovements' | 'labsLearningAutonomy'>>,
   ): Workspace;
 }
 
@@ -546,6 +547,55 @@ export interface SkillVersionMeta {
   /** A person's name, a bot id, or null. */
   createdBy?: string | null;
   improvementId?: Id | null;
+}
+
+/** A shape's track record, as stored (repos/trust.ts). */
+export interface StoredTrustRecord extends TrustRecord {
+  botId: Id;
+  fingerprint: string;
+  kind: Approval['kind'];
+  server: string | null;
+  target: string;
+  actionClass: ActionClass;
+  label: string;
+  updatedAt: string;
+}
+
+/** Earned autonomy's track records (core/src/autonomy.ts). A cache over approvals, feedback and runs. */
+export interface TrustRepo {
+  /** Work one shape's record out again from the source rows, and store it. */
+  rebuild(botId: Id, shape: CallShape): StoredTrustRecord;
+  get(botId: Id, fingerprint: string): StoredTrustRecord | undefined;
+  listByBot(botId: Id): StoredTrustRecord[];
+  /** Every shape decided in a run, with the grants that approved any of it. */
+  shapesInRun(runId: Id): Array<{ botId: Id; shape: CallShape; approvalIds: string[]; grantIds: string[] }>;
+  /** Every record, from scratch: the backfill. Returns how many. */
+  rebuildAll(): number;
+}
+
+/** Permissions a person kept (migration 45). Local to this machine; never synced. */
+export interface AutonomyGrantRepo {
+  create(input: {
+    botId: Id;
+    fingerprint: string;
+    actionClass: ActionClass;
+    label: string;
+    attendedOnly: boolean;
+    grantedAt?: string;
+    grantedBy?: string | null;
+    expiresAt?: string | null;
+    improvementId?: Id | null;
+  }): AutonomyGrant;
+  get(id: Id): AutonomyGrant | undefined;
+  /** The live grant for exactly this shape, if any. */
+  live(botId: Id, fingerprint: string, now?: number): AutonomyGrant | undefined;
+  /** Newest first, live and revoked. */
+  listByBot(botId: Id): AutonomyGrant[];
+  /** Undefined when it was already revoked. */
+  revoke(id: Id, reason: RevokeReason, at?: string): AutonomyGrant | undefined;
+  use(id: Id): AutonomyGrant | undefined;
+  /** Live grants whose time is up. */
+  due(now?: string): AutonomyGrant[];
 }
 
 /** What replays found (server/src/replay.ts). Written once, read back by id. */
@@ -1000,6 +1050,8 @@ export interface Store {
   readonly triggers: TriggerRepo;
   readonly skills: SkillRepo;
   readonly replayReports: ReplayReportRepo;
+  readonly trust: TrustRepo;
+  readonly grants: AutonomyGrantRepo;
   readonly routines: RoutineRepo;
   readonly routineMisses: RoutineMissRepo;
   /** Workflow runs (migration 38). See repos/workflowRuns.ts and core/src/canvas.ts. */

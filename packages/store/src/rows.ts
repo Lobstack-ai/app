@@ -231,6 +231,7 @@ export interface WorkspaceRow {
   labs_learning?: number | null;
   /** Migration 43. Absent reads as on, its default. */
   labs_learning_improvements?: number | null;
+  labs_learning_autonomy?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -256,6 +257,7 @@ export interface BotRow {
   /** Migration 43. */
   learning_enabled?: number | null;
   learning_budget_usd?: number | null;
+  autonomy_enabled?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -536,6 +538,7 @@ export function toWorkspace(r: WorkspaceRow): Workspace {
     labsPayments: r.labs_payments === 1,
     labsLearning: r.labs_learning !== 0,
     labsLearningImprovements: r.labs_learning_improvements !== 0,
+    labsLearningAutonomy: r.labs_learning_autonomy !== 0,
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
   };
@@ -576,6 +579,7 @@ export function toBot(r: BotRow): Bot {
     billTo: r.bill_to ? str(r.bill_to) : null,
     thinkingDefault: isEffort(r.thinking_default) ? r.thinking_default : null,
     learningEnabled: r.learning_enabled !== 0,
+    autonomyEnabled: r.autonomy_enabled !== 0,
     learningBudgetUsd: typeof r.learning_budget_usd === 'number' && r.learning_budget_usd >= 0 ? r.learning_budget_usd : DEFAULT_LEARNING_BUDGET_USD,
     archived: intToBool(r.archived),
     createdAt: str(r.created_at),
@@ -601,6 +605,7 @@ export function fromBot(b: Bot): BotRow {
     bill_to: b.billTo,
     thinking_default: b.thinkingDefault ?? null,
     learning_enabled: b.learningEnabled === false ? 0 : 1,
+    autonomy_enabled: b.autonomyEnabled === false ? 0 : 1,
     learning_budget_usd: typeof b.learningBudgetUsd === 'number' && b.learningBudgetUsd >= 0 ? b.learningBudgetUsd : DEFAULT_LEARNING_BUDGET_USD,
     archived: boolToInt(b.archived),
     created_at: b.createdAt,

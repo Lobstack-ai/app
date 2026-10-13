@@ -72,6 +72,13 @@ export interface Workspace {
    * reject. On by default. Migration 43.
    */
   labsLearningImprovements?: boolean;
+  /**
+   * Settings → Labs → "Bots that learn" → "Let bots earn autonomy": a bot that
+   * keeps getting a clean yes for the same call offers to stop asking
+   * (autonomy.ts). On by default. Off: no offers; kept permissions keep
+   * working until revoked. Migration 45.
+   */
+  labsLearningAutonomy?: boolean;
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }
@@ -180,6 +187,8 @@ export interface Bot {
   learningEnabled?: boolean;
   /** The most this bot may spend on learning a day, in USD. $0.05 by default. Migration 43. */
   learningBudgetUsd?: number;
+  /** Whether this bot may offer to stop asking for calls it has earned (step 4). On by default. Migration 45. */
+  autonomyEnabled?: boolean;
   archived: boolean;
   createdAt: IsoDate;
   updatedAt: IsoDate;

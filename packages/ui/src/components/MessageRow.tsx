@@ -19,6 +19,7 @@ import { RouteChip } from './RouteChip.js';
 import { InlinePreview, inlineKind, isInteractive } from './preview/InlinePreview.js';
 import { enhance, needsEnhance } from '../lib/preview/enhance.js';
 import { useHighlighterVersion } from '../lib/preview/highlight.js';
+import { CodeText } from './CodeText.js';
 
 /**
  * One turn in the thread.
@@ -98,7 +99,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
       <RefusedRow message={message} />
     ) : (
       <article className="msg msg--system">
-        <span className="msg--system__text">{message.bodyMd}</span>
+        <span className="msg--system__text"><CodeText text={message.bodyMd} /></span>
       </article>
     );
   }

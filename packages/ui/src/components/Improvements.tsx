@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BATCH_KEEPABLE,
   canUndo,
+  autonomyOfferText,
   confidenceWords,
   formatReplayUsd,
   IMPROVEMENT_KIND_LABEL,
@@ -17,6 +18,8 @@ import { formatRelative } from '../lib/format.js';
 import { Check, Spinner } from './Icon.js';
 import { ReplayReportView } from './ReplayReport.js';
 import './improvements.css';
+import './autonomy.css';
+import { CodeText } from './CodeText.js';
 
 /*
  * Bots that learn, step 2: what a bot suggests it learned, with the messages
@@ -30,7 +33,7 @@ import './improvements.css';
 type List = MethodResults['improvements.list'];
 
 /** Kinds in the order they are listed. Taste is last: it has its own section too. */
-const ORDER: ImprovementKind[] = ['lesson', 'memory_add', 'memory_edit', 'memory_forget', 'skill_edit', 'taste'];
+const ORDER: ImprovementKind[] = ['autonomy_grant', 'lesson', 'memory_add', 'memory_edit', 'memory_forget', 'skill_edit', 'taste'];
 
 const STATUS_WORD: Record<Improvement['status'], string> = {
   proposed: 'Waiting',
@@ -194,8 +197,12 @@ function Proposal({ i, links, busy, onAct }: { i: Improvement; links: Record<str
   const state = useAppState();
   const [editing, setEditing] = useState<string | null>(null);
   const where = scopeWord(i, state.repos);
-  const keep = (text?: string): void => onAct(() => actions.ask('improvements.keep', { id: i.id, ...(text !== undefined ? { text } : {}) }));
-  const canEdit = i.kind !== 'memory_forget';
+  const keep = (text?: string, trial?: boolean): void =>
+    onAct(() => actions.ask('improvements.keep', { id: i.id, ...(text !== undefined ? { text } : {}), ...(trial ? { trial } : {}) }));
+  // An earned permission is a yes or no, not words to reword.
+  const earned = i.kind === 'autonomy_grant';
+  const canEdit = i.kind !== 'memory_forget' && !earned;
+  const botName = state.bots.find((b) => b.id === i.botId)?.name ?? 'This bot';
   return (
     <li className="imp__card">
       <div className="imp__body">
@@ -226,6 +233,8 @@ function Proposal({ i, links, busy, onAct }: { i: Improvement; links: Record<str
             {i.beforeText ? <del className="imp__before">{i.beforeText}</del> : <span className="imp__skill">add </span>}
             <ins className="imp__after">{i.afterText}</ins>
           </p>
+        ) : earned ? (
+          <p className="imp__text"><CodeText text={autonomyOfferText(botName, i.evidence.length, i.afterText)} /></p>
         ) : i.kind === 'memory_forget' ? (
           <p className="imp__text">
             Forget: <span className="imp__forget">{i.afterText}</span>
@@ -233,13 +242,20 @@ function Proposal({ i, links, busy, onAct }: { i: Improvement; links: Record<str
         ) : (
           <p className="imp__text">{i.afterText}</p>
         )}
-        {i.rationale && i.kind !== 'taste' ? <p className="imp__why">{i.rationale}</p> : null}
+        {i.rationale && i.kind !== 'taste' && !earned ? <p className="imp__why">{i.rationale}</p> : null}
         <p className="imp__meta">
-          <span>{confidenceWords(i)}</span>
+          {/* "12 clean yeses over 4 days", for an earned permission; "Seen 3 times" otherwise. */}
+          <span>{earned ? i.rationale : confidenceWords(i)}</span>
           {where ? <span>{where}</span> : null}
           <EvidenceLinks i={i} links={links} />
         </p>
-        {i.kind !== 'memory_forget' && i.kind !== 'taste' ? <ReplayLine i={i} /> : null}
+        {i.kind !== 'memory_forget' && i.kind !== 'taste' && !earned ? <ReplayLine i={i} /> : null}
+        {earned ? (
+          <p className="hint imp__earned-hint">
+            One no, correction or failure on this and {botName} asks again. Never for money, deleting, settings or new
+            recipients.
+          </p>
+        ) : null}
       </div>
       <div className="imp__actions">
         {busy ? <Spinner /> : null}
@@ -260,6 +276,11 @@ function Proposal({ i, links, busy, onAct }: { i: Improvement; links: Record<str
             {canEdit ? (
               <button type="button" className="btn btn--sm" disabled={busy} onClick={() => setEditing(i.afterText)}>
                 Edit and keep
+              </button>
+            ) : null}
+            {earned ? (
+              <button type="button" className="btn btn--sm" disabled={busy} onClick={() => keep(undefined, true)}>
+                Keep for 7 days
               </button>
             ) : null}
             <button type="button" className="btn btn--sm btn--quiet" disabled={busy} onClick={() => onAct(() => actions.ask('improvements.reject', { id: i.id }))}>

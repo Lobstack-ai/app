@@ -18,9 +18,10 @@ describe('the scorecard in a bot profile', () => {
     expect(metricBasis(metric({ key: 'cost_per_finished', num: 0.3, den: 3 }))).toBe('$0.300 over 3 runs');
   });
 
-  it('draws the five numbers and the last runs, with outcome chips and no red', async () => {
+  it('draws the six numbers and the last runs, with outcome chips and no red', async () => {
     const card = await new FixtureTransport().request('bot.scorecard', { botId: 'bot_repo' });
-    expect(card.scorecard.metrics).toHaveLength(5);
+    expect(card.scorecard.metrics).toHaveLength(6);
+    expect(card.scorecard.metrics.at(-1)).toMatchObject({ key: 'asks_per_run', label: 'Asks per run', better: 'down' });
     const html = renderToStaticMarkup(<ScorecardView card={card} who="Repo" onOpenRun={() => undefined} />);
     for (const m of card.scorecard.metrics) expect(html).toContain(m.label);
     expect(html).toContain('Last runs');

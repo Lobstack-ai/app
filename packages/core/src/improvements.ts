@@ -15,19 +15,19 @@
 
 import type { MemoryScope } from './memory.js';
 
-export type ImprovementKind = 'memory_add' | 'memory_edit' | 'memory_forget' | 'lesson' | 'taste' | 'skill_edit';
+export type ImprovementKind = 'memory_add' | 'memory_edit' | 'memory_forget' | 'lesson' | 'taste' | 'skill_edit' | 'autonomy_grant';
 export type ImprovementSource = 'detector' | 'review';
 export type ImprovementStatus = 'proposed' | 'kept' | 'edited' | 'rejected' | 'expired' | 'undone';
 export interface Improvement {
   id: string; botId: string;
   scope: MemoryScope; scopeId: string | null;      // from memory.ts, extended below
   kind: ImprovementKind;
-  targetId: string | null;                          // memory item id, or skill id for skill_edit
+  targetId: string | null;                          // memory item id, skill id for skill_edit, shape key for autonomy_grant
   beforeText: string | null; afterText: string;
   rationale: string; evidence: EvidenceRef[]; confidence: number; // 0..1
   source: ImprovementSource; status: ImprovementStatus;
   createdAt: number; decidedAt: number | null; decidedBy: string | null;
-  appliedRef: string | null;                        // memory item id or skill_version id once applied
+  appliedRef: string | null;                        // memory item id, skill_version id or autonomy_grant id once applied
   replay: ReplaySummary | null;                     // filled by step 3; null until the join
 }
 export type EvidenceRef = { type: 'message' | 'run' | 'feedback' | 'approval'; id: string };
@@ -51,7 +51,9 @@ export interface EvidenceLink {
 /* Rules around the contract                                           */
 /* ------------------------------------------------------------------ */
 
-export const IMPROVEMENT_KINDS: readonly ImprovementKind[] = ['memory_add', 'memory_edit', 'memory_forget', 'lesson', 'taste', 'skill_edit'];
+export const IMPROVEMENT_KINDS: readonly ImprovementKind[] = ['memory_add', 'memory_edit', 'memory_forget', 'lesson', 'taste', 'skill_edit', 'autonomy_grant'];
+/** Kinds the app proposes on its own, from records, never from a model's answer (review.ts). */
+export const DETECTED_ONLY_KINDS: ReadonlySet<ImprovementKind> = new Set(['taste', 'autonomy_grant']);
 export const IMPROVEMENT_STATUSES: readonly ImprovementStatus[] = ['proposed', 'kept', 'edited', 'rejected', 'expired', 'undone'];
 export const EVIDENCE_TYPES: readonly EvidenceRef['type'][] = ['message', 'run', 'feedback', 'approval'];
 
@@ -105,4 +107,5 @@ export const IMPROVEMENT_KIND_LABEL: Record<ImprovementKind, string> = {
   lesson: 'Lessons',
   taste: 'Taste',
   skill_edit: 'Skill changes',
+  autonomy_grant: 'Asking less',
 };

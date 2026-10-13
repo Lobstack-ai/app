@@ -58,7 +58,10 @@ import {
   type RepoCapability,
   withReplayMemory,
   type ReplayOverride,
+  earnable,
+  towardAskingLess,
 } from '@harness/core';
+import { revokeGrant, shapeOfAsk } from './autonomy.js';
 import type { MemoryRepo, Store } from '@harness/store';
 import { recallForTurn, systemMemory } from './memory.js';
 import { ledgerFields } from './usageLedger.js';
@@ -271,6 +274,8 @@ interface ActiveRun {
   client: string | null;
   /** Reads real, acting calls described instead of made. See dryRun.ts. */
   dryRun: boolean;
+  /** Tool calls in flight that an earned permission approved, by runtime tool-call id (step 4). */
+  granted: Map<string, string>;
   /** See `StartRunInput.replay`. Null for every run that is not part of a replay. */
   replay: ReplayOverride | null;
   /**
@@ -703,6 +708,7 @@ export class Orchestrator {
       client,
       dryRun: input.dryRun ?? false,
       replay: input.replay ?? null,
+      granted: new Map(),
       simulatedResults: new Set(),
       media: captureMemory(),
       asked: new Set(),
@@ -2561,6 +2567,9 @@ export class Orchestrator {
               : `${toolCall.server}/${toolCall.tool} — failed`,
         });
         this.bus.emit('step.updated', { step, toolCall });
+        const grantId = active.granted.get(event.toolCallId);
+        active.granted.delete(event.toolCallId);
+        if (grantId && !ok && !simulated) revokeGrant({ store: this.store, bus: this.bus }, grantId, 'failed', active.threadId);
         if (simulated) return;
         if (open.server === BROWSER_SERVER && open.tool && BROWSER_ACTING_TOOLS.has(open.tool)) this.screenshotStep(active.botId, open.stepId);
         return;
@@ -2651,7 +2660,7 @@ export class Orchestrator {
      * So the row is written first, in all three branches, and `decidedBy`
      * says whether a person or the policy settled it.
      */
-    const record = (state: 'granted' | 'denied', reason: string): void => {
+    const record = (state: 'granted' | 'denied', reason: string, grantId?: string): void => {
       const row = this.store.approvals.create({
         runId: active.runId,
         threadId,
@@ -2661,16 +2670,33 @@ export class Orchestrator {
         intention: redact(ask.intention),
         target: redact(ask.target),
         detail: redact(ask.detail),
-        detailJson: JSON.stringify({ kind: ask.kind, server: ask.server ?? null, reason }),
+        // The fingerprint too: an earned permission's own uses are part of the
+        // shape's record (autonomy.ts), so the row must name the same shape.
+        detailJson: JSON.stringify({
+          kind: ask.kind,
+          server: ask.server ?? null,
+          reason,
+          fingerprint: ask.fingerprint ?? null,
+          ...(grantId ? { grantId } : {}),
+        }),
         initiator: active.initiator,
         startedBy: active.startedBy,
       });
-      const decided = this.store.approvals.decide(row.id, state, 'policy');
+      // An earned permission is the policy deciding, on a person's standing say-so:
+      // `grant:<id>` names which one, for the run, the receipt and the ledger.
+      const decided = this.store.approvals.decide(row.id, state, 'policy', null, grantId ? `grant:${grantId}` : null);
       this.bus.emit('approval.resolved', { approval: decided });
     };
 
     if (outcome.action === 'auto_approve') {
-      record('granted', outcome.reason);
+      record('granted', outcome.reason, outcome.grantId);
+      if (outcome.grantId) {
+        this.store.grants.use(outcome.grantId);
+        this.bus.emit('autonomy.updated', { botId: bot.id });
+        // Remembered against the call in flight, so a failure takes the permission back (tool_end).
+        const open = [...active.openToolSteps.entries()].reverse().find(([k, o]) => !active.granted.has(k) && (!ask.server || ask.server === 'builtin' || o.server === ask.server));
+        if (open) active.granted.set(open[0], outcome.grantId);
+      }
       live.session.decide(ask.requestId, { decision: 'approve_once' });
       return;
     }
@@ -2755,6 +2781,8 @@ export class Orchestrator {
         fingerprint: ask.fingerprint ?? null,
         args,
         novelty,
+        // "8 of 10 toward asking less" (bots that learn, step 4), as it stood when asked.
+        towardAskingLess: this.towardAskingLessFor(bot.id, ask, money),
       }),
     });
 
@@ -2787,7 +2815,42 @@ export class Orchestrator {
       // Money connectors (PayPal, Stripe, Coinbase): every change asks, every time.
       movesMoney: movesMoney(ask.server),
       computerGrant: ask.kind === 'computer' && (this.computerGrants.get(`${bot.id}\u0000${redact(ask.target)}`) ?? 0) > Date.now(),
+      earned: this.earnedFor(bot.id, ask),
     });
+  }
+
+  /**
+   * An earned permission for exactly this call (bots that learn, step 4), or
+   * null. The shape must match the grant's exactly -- the "Always allow" key,
+   * fingerprint and all -- and pass `NEVER_EARNABLE` again now, so a rule added
+   * after a grant was kept stops it at once. A call whose target had to be
+   * redacted never matches: the redacted text would stand for many calls.
+   */
+  /** How close this exact call is to an offer to stop asking, or null (the card then says nothing). */
+  private towardAskingLessFor(botId: Id, ask: PermissionAsk, money: boolean): { have: number; need: number } | null {
+    try {
+      const shape = shapeOfAsk(ask, money);
+      const record = this.store.trust.get(botId, shape.key);
+      if (!record || this.store.grants.live(botId, shape.key)) return null;
+      return towardAskingLess(shape, record);
+    } catch {
+      return null;
+    }
+  }
+
+  private earnedFor(botId: Id, ask: PermissionAsk): { id: string; attendedOnly: boolean } | null {
+    try {
+      if (redact(ask.target) !== ask.target) return null;
+      const shape = shapeOfAsk(ask, movesMoney(ask.server) || ask.kind === 'payment');
+      const grant = this.store.grants.live(botId, shape.key);
+      if (!grant) return null;
+      const record = this.store.trust.get(botId, shape.key);
+      if (!earnable(shape, record?.approved ?? 0).ok) return null;
+      return { id: grant.id, attendedOnly: grant.attendedOnly };
+    } catch (err) {
+      log().warn('orchestrator', 'could not check earned permissions; asking instead', { err });
+      return null;
+    }
   }
 
   /* ================================================================ */

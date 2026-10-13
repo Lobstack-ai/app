@@ -729,6 +729,7 @@ describe('patch updates round-trip every field the type admits', () => {
       // Not the defaults (on, $0.05): a dropped column reads those back.
       learningEnabled: false,
       learningBudgetUsd: 0.2,
+      autonomyEnabled: false,
       connectorIds: [connector.id],
       skillIds: [],
       approvalPolicy: 'ask_always',
@@ -841,6 +842,7 @@ describe('patch updates round-trip every field the type admits', () => {
       // Not true: true is the default.
       labsLearning: false,
       labsLearningImprovements: false,
+      labsLearningAutonomy: false,
     };
 
     const returned = store.workspace.update(patch);

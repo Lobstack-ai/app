@@ -165,7 +165,7 @@ export interface BotScoreDay {
   activeMinutes: number;
 }
 
-export type ScoreMetricKey = 'first_try' | 'kept_unedited' | 'corrections_per_run' | 'failure_rate' | 'cost_per_finished';
+export type ScoreMetricKey = 'first_try' | 'kept_unedited' | 'corrections_per_run' | 'failure_rate' | 'cost_per_finished' | 'asks_per_run';
 
 export interface ScorePoint {
   /** The first day of the week this point covers. */
@@ -237,10 +237,17 @@ const DEFS: ReadonlyArray<{ key: ScoreMetricKey; label: string; better: 'up' | '
   { key: 'failure_rate', label: 'Failure rate', better: 'down', of: (t) => [t.failed, t.runs] },
   /* Everything it spent, over the runs that got done -- the price of a result, not of an attempt. */
   { key: 'cost_per_finished', label: 'Cost per finished run', better: 'down', of: (t) => [t.costUsd, t.finished + t.finishedWithChanges] },
+  /*
+   * How often it stopped to ask a person (step 4). Counts approvals a person
+   * answered; ones an earned permission or the bot's setting decided are not
+   * asks. Falling, with corrections per run not rising, is the proof that
+   * autonomy was earned rather than given.
+   */
+  { key: 'asks_per_run', label: 'Asks per run', better: 'down', of: (t) => [t.approvals, t.runs] },
 ];
 
 /**
- * The five headline numbers for the last `windowDays` days, each with a
+ * The six headline numbers for the last `windowDays` days, each with a
  * weekly trend over the last `weeks` weeks. `today` is the last day counted.
  */
 export function buildScorecard(

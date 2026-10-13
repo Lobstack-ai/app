@@ -117,6 +117,8 @@ import { tasteHandlers } from './rpcTaste.js';
 import { learningHandlers } from './rpcLearning.js';
 import { improvementHandlers } from './rpcImprovements.js';
 import { replayHandlers } from './rpcReplay.js';
+import { autonomyHandlers } from './rpcAutonomy.js';
+import type { AutonomyService } from './autonomy.js';
 import { browserHandlers } from './rpcBrowser.js';
 import { designHandlers } from './rpcDesign.js';
 import { workflowHandlers } from './rpcWorkflows.js';
@@ -201,6 +203,8 @@ export interface RpcDeps {
   improvements?: ImprovementService;
   /** Bots that learn, step 2: when a bot looks back at its work. */
   review?: ReviewService;
+  /** Bots that learn, step 4: earned permissions. Absent on a daemon without them. */
+  autonomy?: AutonomyService;
   /**
    * The headless renderer, one per daemon: a person's edit of a design
    * re-renders its PNG and PDF (rpcDesign.ts). Absent: the edit is saved and
@@ -508,6 +512,7 @@ export const handlers: HandlerMap = {
   /* The integrated terminal, owner only. See rpcTerminal.ts. */
   ...terminalHandlers,
   ...replayHandlers,
+  ...autonomyHandlers,
 
   'system.auth': (_p, deps) => deps.runtime.auth(),
 
@@ -551,6 +556,7 @@ export const handlers: HandlerMap = {
     if (patch.thinkingDefault !== undefined && patch.thinkingDefault !== null && !isEffort(patch.thinkingDefault)) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Thinking is Quick, Deliberate or Deep.');
     }
+    if (patch.autonomyEnabled !== undefined) patch.autonomyEnabled = patch.autonomyEnabled === true;
     if (patch.learningBudgetUsd !== undefined) {
       const usd = Number(patch.learningBudgetUsd);
       if (!Number.isFinite(usd) || usd < 0 || usd > 5) {
@@ -2133,6 +2139,8 @@ export const handlers: HandlerMap = {
     if (patch.labsDesktop !== undefined) patch.labsDesktop = patch.labsDesktop === true;
     if (patch.labsPayments !== undefined) patch.labsPayments = patch.labsPayments === true;
     if (patch.labsLearning !== undefined) patch.labsLearning = patch.labsLearning === true;
+    if (patch.labsLearningImprovements !== undefined) patch.labsLearningImprovements = patch.labsLearningImprovements === true;
+    if (patch.labsLearningAutonomy !== undefined) patch.labsLearningAutonomy = patch.labsLearningAutonomy === true;
     if (patch.desktopApps !== undefined) {
       if (!Array.isArray(patch.desktopApps)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'The app list must be a list of names.');
       patch.desktopApps = [...new Set(patch.desktopApps.map((a) => String(a).replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80)).filter(Boolean))].slice(0, 50);

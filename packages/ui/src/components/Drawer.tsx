@@ -1,6 +1,7 @@
 import { TastePanel } from './TastePanel.js';
 import { BotScorecard } from './Scorecard.js';
 import { BotImprovements } from './Improvements.js';
+import { BotAutonomy } from './Autonomy.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Bot,
@@ -374,7 +375,16 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
       {state.workspace?.labsLearning !== false ? (
         <Section title="Learning" id="bot-learning">
           <p className="drawer__prose">How {bot.name} has been doing over the last 30 days, from the runs it finished.</p>
-          <BotScorecard botId={bot.id} who={bot.name} beforeRuns={<BotImprovements botId={bot.id} who={bot.name} />} />
+          <BotScorecard
+            botId={bot.id}
+            who={bot.name}
+            beforeRuns={
+              <>
+                <BotImprovements botId={bot.id} who={bot.name} />
+                <BotAutonomy botId={bot.id} who={bot.name} />
+              </>
+            }
+          />
           <label className="check check--wide">
             <input
               type="checkbox"
@@ -383,6 +393,16 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             />
             <span className="check__label">Look back after work and suggest improvements</span>
           </label>
+          {state.workspace?.labsLearningAutonomy !== false ? (
+            <label className="check check--wide">
+              <input
+                type="checkbox"
+                checked={draft.autonomyEnabled !== false}
+                onChange={(e) => patch({ autonomyEnabled: e.target.checked })}
+              />
+              <span className="check__label">Offer to stop asking for things it has done right many times</span>
+            </label>
+          ) : null}
           <label className="stack">
             <span className="label">Daily learning budget (USD)</span>
             <NumberField

@@ -27,6 +27,7 @@ import { makeRepoRepo } from './repos/gitRepos.js';
 import { makeTriggerRepo } from './repos/triggers.js';
 import { makeSkillRepo } from './repos/skills.js';
 import { makeReplayReportRepo } from './repos/replayReports.js';
+import { makeAutonomyGrantRepo, makeTrustRepo } from './repos/trust.js';
 import { makeAttachmentRepo } from './repos/attachments.js';
 import { makeMessageRepo } from './repos/messages.js';
 import { makeRoutineRepo } from './repos/routines.js';
@@ -160,9 +161,13 @@ export function openStore(opts: OpenStoreOptions): Store {
   const computerActions = makeComputerActionRepo(db);
   const usage = makeUsageRepo(db);
   const scores = makeScoreRepo(db);
+  const trust = makeTrustRepo(db);
+  const grants = makeAutonomyGrantRepo(db);
   keepMemoryInStep(bots, workspace, memory, workspaceId);
   /* Outcomes and scorecards for everything that happened before they existed (migration 42). */
   if (applied.includes(42)) scores.rebuild();
+  /* Earned autonomy's records, from every approval already decided (migration 45). */
+  if (applied.includes(45)) trust.rebuildAll();
 
   const latestRunStatus = db.prepare(
     'SELECT status FROM run WHERE bot_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1',
@@ -287,6 +292,8 @@ export function openStore(opts: OpenStoreOptions): Store {
     triggers,
     skills,
     replayReports,
+    trust,
+    grants,
     routines,
     routineMisses,
     workflowRuns,

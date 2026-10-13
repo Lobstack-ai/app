@@ -647,7 +647,8 @@ function renderContextLine(m: ContextMessage): string {
 /* ------------------------------------------------------------------ */
 
 export type PolicyOutcome =
-  | { action: 'auto_approve'; reason: string }
+  /** `grantId`: approved by an earned permission (autonomy.ts), not by a setting or a session rule. */
+  | { action: 'auto_approve'; reason: string; grantId?: string }
   | { action: 'ask' }
   | { action: 'auto_deny'; reason: string };
 
@@ -699,6 +700,12 @@ export function applyApprovalPolicy(
     movesMoney?: boolean;
     /** A person approved this bot on this app "for this session" less than ten minutes ago (E8.2). */
     computerGrant?: boolean;
+    /**
+     * A live earned permission for exactly this call's shape (`ruleFor`),
+     * already checked against `NEVER_EARNABLE` by the caller. See below for
+     * where it sits in the order, and why.
+     */
+    earned?: { id: string; attendedOnly: boolean } | null;
   },
 ): PolicyOutcome {
   /*
@@ -876,6 +883,21 @@ export function applyApprovalPolicy(
       action: 'auto_approve',
       reason: 'A file posted into the thread, from the bot\'s own working directory.',
     };
+  }
+
+  /*
+   * AN EARNED PERMISSION (bots that learn, step 4).
+   *
+   * Below every hard stop above -- triggers, the computer, setup, memory,
+   * money, a command or a browser click with nobody watching -- so no record
+   * of clean yeses can buy past any of them. Above the generic "nobody is
+   * here" refusal, because unlike a session rule it was earned over many
+   * runs and kept by a person on purpose, as standing permission for this
+   * one exact call. A shell grant is attended-only; it never reaches here
+   * unattended anyway (the hard stop above), and says so twice.
+   */
+  if (opts.earned && !(opts.earned.attendedOnly && opts.unattended)) {
+    return { action: 'auto_approve', reason: 'Approved by an earned permission.', grantId: opts.earned.id };
   }
 
   // The unattended check comes BEFORE the remembered-rules check, deliberately.
