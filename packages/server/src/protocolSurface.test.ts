@@ -11,9 +11,11 @@ import { handlers } from './rpc.js';
  * does: 0.11.12–0.11.14 added the learning methods without moving it, and a
  * newer window met an older daemon with "Unknown method" instead.
  *
- * If this fails because you added or removed a method: bump PROTOCOL_VERSION
- * in core/src/protocol.ts, then update protocolSurface.json with the new
- * number and list. Changing the list without the number is the bug this
+ * If this fails because you added or removed a method: if the number in
+ * core/src/protocol.ts has not moved since the last release, bump it; then
+ * update protocolSurface.json with the number and the list. Once per release
+ * is enough: methods added before the release goes out join the same number.
+ * Changing the list after a release without the number is the bug this
  * catches.
  */
 const pinned = JSON.parse(readFileSync(new URL('./protocolSurface.json', import.meta.url), 'utf8')) as {
