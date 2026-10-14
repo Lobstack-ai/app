@@ -28,7 +28,7 @@ brew install --cask lobstack-ai/tap/lobstack
 
 ## The download
 
-`lob-bot` is private, so the cask's `url` is lobstack.ai's download route pinned
+`Lobstack-ai/app` is private, so the cask's `url` is lobstack.ai's download route pinned
 with `version=` to one release. That URL keeps serving the same file, so the
 `sha256` stays valid after newer releases. Only an Apple Silicon (`aarch64`)
 build is published, so the cask says `depends_on arch: :arm64`.

@@ -8,8 +8,7 @@
 
 The Lobstack app is a desktop app where you message a bot like a colleague. It
 does the job in your repos and tools, and it stops for your approval before it
-changes anything. It was called Lob Bot until 0.8.0; this repository kept the
-old name.
+changes anything. It was called Lob Bot until 0.8.0.
 
 The rule the whole product is built on:
 
@@ -143,8 +142,8 @@ You need **Node 20.11+**, **pnpm 10**, and — for the desktop app only — the
 `libwebkit2gtk-4.1-dev`, `libappindicator3-dev`, `librsvg2-dev`, `patchelf`).
 
 ```bash
-git clone https://github.com/Lobstack-ai/lob-bot
-cd lob-bot
+git clone https://github.com/Lobstack-ai/app
+cd app
 pnpm install
 ```
 

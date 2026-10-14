@@ -84,7 +84,7 @@ describe('when git is missing', () => {
 
   it('a repository check says git is needed, not that the repository was not found', async () => {
     withoutGit();
-    const probe = await probeRemote('https://github.com/Lobstack-ai/lob-bot', null);
+    const probe = await probeRemote('https://github.com/Lobstack-ai/app', null);
     expect(probe).toMatchObject({ reachable: false, needsAuth: false, gitMissing: true });
     expect(probe.helpUrl).toMatch(/^https:\/\/git-scm\.com\/download\//);
     expect(probe.message).not.toMatch(/not found|ENOENT/i);

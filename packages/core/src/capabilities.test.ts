@@ -35,10 +35,10 @@ describe('capabilitySummary: what this run can do, from its real state', () => {
   it('bound and ready: the working copy, its branch, and shell', () => {
     const s = capabilitySummary({
       ...base,
-      repo: { kind: 'ready', name: 'lob-bot', path: '/data/repos/r1/wt/t1', branch: 'lob/t1' },
+      repo: { kind: 'ready', name: 'app', path: '/data/repos/r1/wt/t1', branch: 'lob/t1' },
       tools: ['shell', 'edit_file', 'write_file', 'request_connector_writes'],
     });
-    expect(s).toContain('lob-bot is bound. Your working copy is /data/repos/r1/wt/t1 (branch lob/t1); run commands there with shell');
+    expect(s).toContain('app is bound. Your working copy is /data/repos/r1/wt/t1 (branch lob/t1); run commands there with shell');
     expect(s).not.toMatch(/no command line/);
   });
 
@@ -48,15 +48,15 @@ describe('capabilitySummary: what this run can do, from its real state', () => {
   });
 
   it('clone failed, git missing, still cloning', () => {
-    expect(capabilitySummary({ ...base, repo: { kind: 'failed', name: 'lob-bot', error: 'fatal: Authentication failed\nmore', gitMissing: false } })).toMatch(
-      /lob-bot could not be copied \(fatal: Authentication failed\)\. To try again, call request_repo_binding\./,
+    expect(capabilitySummary({ ...base, repo: { kind: 'failed', name: 'app', error: 'fatal: Authentication failed\nmore', gitMissing: false } })).toMatch(
+      /app could not be copied \(fatal: Authentication failed\)\. To try again, call request_repo_binding\./,
     );
-    expect(capabilitySummary({ ...base, repo: { kind: 'failed', name: 'lob-bot', error: 'spawn git ENOENT', gitMissing: true } })).toMatch(
+    expect(capabilitySummary({ ...base, repo: { kind: 'failed', name: 'app', error: 'spawn git ENOENT', gitMissing: true } })).toMatch(
       /Git isn't installed on this computer\. Tell the person to install Git/,
     );
-    expect(capabilitySummary({ ...base, repo: { kind: 'cloning', name: 'lob-bot' } })).toMatch(/still being copied, so you have no shell yet/);
-    const limited = capabilitySummary({ ...base, repo: { kind: 'unavailable', name: 'lob-bot', reason: 'this run is limited to fewer tools' } });
-    expect(limited).toMatch(/lob-bot is bound, but you have no shell for it in this run \(this run is limited/);
+    expect(capabilitySummary({ ...base, repo: { kind: 'cloning', name: 'app' } })).toMatch(/still being copied, so you have no shell yet/);
+    const limited = capabilitySummary({ ...base, repo: { kind: 'unavailable', name: 'app', reason: 'this run is limited to fewer tools' } });
+    expect(limited).toMatch(/app is bound, but you have no shell for it in this run \(this run is limited/);
     expect(limited).not.toMatch(/none is bound/);
   });
 
@@ -157,7 +157,7 @@ describe('style eval: no filler, no false agreement, one fix when blocked', () =
     '**Option B: GitHub write access** - give me access to create GitHub issues\n' +
     '**Option C** - point me to a local clone';
   const good = [
-    'No repository is bound to me, so I asked for a working copy of Lobstack-ai/lob-bot. Approve the card and I will carry on.',
+    'No repository is bound to me, so I asked for a working copy of Lobstack-ai/app. Approve the card and I will carry on.',
     'Done: three fixes on branch lob/t1, tests pass. The diff is on the approval card.',
   ];
 
