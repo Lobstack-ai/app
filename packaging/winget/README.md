@@ -41,13 +41,17 @@ without a token, and that includes winget. So `InstallerUrl` is the site's
 download route, pinned to the exact release and file:
 
 ```
-https://www.lobstack.ai/api/download/lob-bot?platform=windows&version=0.11.13&asset=Lobstack_0.11.13_x64-setup.exe&utm_source=winget
+https://www.lobstack.ai/api/download/app?platform=windows&version=0.11.13&asset=Lobstack_0.11.13_x64-setup.exe&utm_source=winget
 ```
 
 `version=` resolves that one published release (never a draft), so the URL keeps
 serving the same bytes, and the same SHA-256, after newer releases ship. Without
 it the route serves the newest release, and every older manifest's hash would
 stop matching. `utm_source=winget` counts the installs in the download funnel.
+
+Manifests from 0.11.13 and earlier use `/api/download/lob-bot`, the route's name
+before the repository was renamed. The site keeps that path as the same handler,
+so those manifests keep working; new ones use `/api/download/app`.
 
 The same is true of the other links. `LicenseUrl`, `ReleaseNotesUrl` and
 `PublisherSupportUrl` point at lobstack.ai (`/terms`, `/docs/changelog`,
@@ -103,7 +107,7 @@ copies everything else from the version already in winget-pkgs:
 
 ```powershell
 wingetcreate update Lobstack.Lobstack --version 0.11.12 `
-  --urls "https://www.lobstack.ai/api/download/lob-bot?platform=windows&version=0.11.12&asset=Lobstack_0.11.12_x64-setup.exe&utm_source=winget|x64" `
+  --urls "https://www.lobstack.ai/api/download/app?platform=windows&version=0.11.12&asset=Lobstack_0.11.12_x64-setup.exe&utm_source=winget|x64" `
   --submit --token <PAT>
 ```
 

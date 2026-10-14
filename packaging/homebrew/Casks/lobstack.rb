@@ -4,7 +4,7 @@ cask "lobstack" do
 
   # Lobstack-ai/app is private, so the GitHub asset URL is a 404 for Homebrew.
   # `version=` pins lobstack.ai's download route to this one release.
-  url "https://www.lobstack.ai/api/download/lob-bot?platform=macos&version=#{version}&asset=Lobstack_#{version}_aarch64.dmg&utm_source=homebrew"
+  url "https://www.lobstack.ai/api/download/app?platform=macos&version=#{version}&asset=Lobstack_#{version}_aarch64.dmg&utm_source=homebrew"
   name "Lobstack"
   desc "Desktop home for your AI agents"
   homepage "https://www.lobstack.ai/"
