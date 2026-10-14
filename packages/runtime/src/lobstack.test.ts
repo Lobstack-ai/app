@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createLobstackRuntime, gatewayError } from './lobstack.js';
 import { NS } from './mcp.js';
-import { combineSavings, describeSaving, isOutOfCredit, outOfCreditMessage } from '@harness/core';
+import { FREE_CREDIT_USED, combineSavings, describeSaving, isFreeCreditUsed, isOutOfCredit, outOfCreditMessage } from '@harness/core';
 import type { LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec, UsageDelta } from '@harness/core';
 
 /**
@@ -1128,6 +1128,25 @@ describe('a Gateway refusal for an account out of money (0.11.9)', () => {
     );
     expect(said).toBe(`${outOfCreditMessage('2026-11-01T00:00:00.000Z')} (request req_9)`);
     expect(isOutOfCredit(said)).toBe(true);
+  });
+
+  it('gives a Free account whose credit is used its own sentence, not the Top up one (pricing v2)', async () => {
+    const said = await gatewayError(
+      refusal(
+        { 'x-lobstack-quota-meter': 'spend' },
+        {
+          message:
+            'Your free credit is used. Keep going free with your own provider key or GitHub Copilot in the Lobstack app, or pick a plan: https://www.lobstack.ai/pricing',
+          type: 'quota',
+          code: 402,
+          error_code: 'FREE_CREDIT_USED',
+          request_id: 'req_9',
+        },
+      ),
+    );
+    expect(said).toBe(`${FREE_CREDIT_USED} (request req_9)`);
+    expect(isFreeCreditUsed(said)).toBe(true);
+    expect(isOutOfCredit(said)).toBe(false);
   });
 
   it('leaves every other 402 in the Gateway’s own words', async () => {

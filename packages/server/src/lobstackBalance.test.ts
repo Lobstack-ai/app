@@ -25,6 +25,7 @@ describe('the Lobstack balance', () => {
     const b = await fetchLobstackBalance({ baseUrl: 'https://www.lobstack.ai/', apiKey: 'lsk_test' }, f);
     expect(asked).toEqual([{ url: 'https://www.lobstack.ai/api/v1/usage?range=1d', auth: 'Bearer lsk_test' }]);
     expect(b).toEqual({
+      welcome: null,
       weekly: null,
       included: { usd: 30, usedUsd: 30, resetsAt: '2026-11-01T00:00:00.000Z' },
       creditUsd: 12.5,

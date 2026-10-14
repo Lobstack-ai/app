@@ -31,7 +31,9 @@ import {
   resolveProvider,
   settleDefaultEngine,
   upgradeByokCredential,
+  webSearchAccess,
   writeByokCredential,
+  writeCredential,
   writeProviderSettings,
 } from './providers.js';
 import { DeviceSignIn } from './engineSignIn.js';
@@ -726,6 +728,32 @@ describe('the legacy Lobstack key flag', () => {
     expect(resolveProvider(settings, vault, null, 'lsk_from_flag').apiKey).toBe('sk-byok-own');
     settings.engine = 'lobstack';
     expect(resolveProvider(settings, vault, null, 'lsk_from_flag').apiKey).toBe('lsk_from_flag');
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('your own key and Copilot never reach the Gateway (pricing v2)', () => {
+  // Free's "keep going free" rests on this: a Free account whose credit is
+  // used gets a 402 from the Gateway, and these two engines must not be able
+  // to meet it. Signed in to Lobstack as well, so the key is there to leak.
+  it('builds neither with the Lobstack key or the Gateway URL', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'prov-bypass-'));
+    const vault = openFileVault(join(dir, 'vault.json'));
+    const settings = defaultProviderSettings();
+    writeByokCredential(vault, 'anthropic', 'sk-ant-own');
+    writeCredential(vault, 'lobstack', 'lsk_free_account');
+
+    settings.engine = 'byok';
+    const byok = resolveProvider(settings, vault, null, 'lsk_from_flag', 'https://www.lobstack.ai');
+    expect(byok.apiKey).toBe('sk-ant-own');
+    // '' is the vendor's own endpoint (byok.ts VENDOR_BASE_URL), never lobstack.ai.
+    expect(byok.baseUrl).toBe('');
+    expect(webSearchAccess(byok)).toBeNull();
+
+    settings.engine = 'copilot';
+    const copilot = resolveProvider(settings, vault, null, 'lsk_from_flag');
+    expect(copilot.apiKey).toBe('');
+    expect(webSearchAccess(copilot)).toBeNull();
     rmSync(dir, { recursive: true, force: true });
   });
 });
