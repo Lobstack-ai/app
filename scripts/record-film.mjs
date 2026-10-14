@@ -305,7 +305,7 @@ async function main() {
     .filter({ has: page.locator('.rail-section__title', { hasText: /^Bots$/ }) })
     .locator('.rail-row')
     .first();
-  await expect(firstBot, 'a bot in the rail — the seed created none, so there is nobody to ask');
+  await expect(firstBot, 'an agent in the rail — the seed created none, so there is nobody to ask');
   await firstBot.click();
   await settle(900);
 

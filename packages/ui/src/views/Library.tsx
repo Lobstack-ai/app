@@ -68,7 +68,7 @@ export function LibraryRows({
     <div className="lib" role="table" aria-label="Library">
       <div className="lib__row lib__row--head" role="row">
         <span role="columnheader" className="lib__h-name">Name</span>
-        <span role="columnheader" className="lib__bot">Bot</span>
+        <span role="columnheader" className="lib__bot">Agent</span>
         <span role="columnheader" className="lib__thread">Conversation</span>
         <span role="columnheader" className="lib__num lib__when">Updated</span>
         <span role="columnheader" className="lib__num lib__size">Size</span>
@@ -110,7 +110,7 @@ export function LibraryRows({
             ) : null}
             <span className="lib__bot" role="cell" style={botHueStyle(e.botId)} title={bot?.name}>
               <BotSigil id={e.botId} name={bot?.name} size={18} />
-              <span>{bot?.name ?? 'A bot'}</span>
+              <span>{bot?.name ?? 'An agent'}</span>
             </span>
             <span role="cell" className="lib__thread">
               <button
@@ -183,7 +183,7 @@ export function Library(): JSX.Element {
       <header className="page__head">
         <h1 className="page__title">Library</h1>
         <p className="page__sub">
-          Every document and file your bots have made, newest first. A report a bot rewrites keeps its earlier
+          Every document and file your agents have made, newest first. A report an agent rewrites keeps its earlier
           versions behind it.
         </p>
       </header>
@@ -217,10 +217,10 @@ export function Library(): JSX.Element {
           </label>
           <Select
             className="lib-tools__bot"
-            ariaLabel="Bot"
+            ariaLabel="Agent"
             value={botId}
             onChange={setBotId}
-            options={[{ value: '', label: 'All bots' }, ...bots.map((b) => ({ value: b.id, label: b.name }))]}
+            options={[{ value: '', label: 'All agents' }, ...bots.map((b) => ({ value: b.id, label: b.name }))]}
           />
           {conversations.length > 1 || threadId ? (
             <Select
@@ -245,8 +245,8 @@ export function Library(): JSX.Element {
               title={kind === 'files' ? 'No other files yet.' : kind === 'apps' ? 'No apps yet.' : 'No documents yet.'}
               note={
                 kind === 'apps'
-                  ? 'Ask a bot to build a small tool — a calculator, a checklist, a chart with controls — and it opens beside the conversation, running sandboxed with no network.'
-                  : 'Ask any bot for something “as a document” — a brief, a report, meeting notes — and it lands here as a page you can export to Word or PDF. Routines that write a report on a schedule keep every version.'
+                  ? 'Ask an agent to build a small tool — a calculator, a checklist, a chart with controls — and it opens beside the conversation, running sandboxed with no network.'
+                  : 'Ask any agent for something “as a document” — a brief, a report, meeting notes — and it lands here as a page you can export to Word or PDF. Routines that write a report on a schedule keep every version.'
               }
             />
           )

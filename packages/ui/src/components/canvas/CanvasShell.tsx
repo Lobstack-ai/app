@@ -44,7 +44,7 @@ function nameOf(item: CanvasItem, state: ReturnType<typeof useAppState>): string
     case 'file':
       return item.target.title || item.target.name;
     case 'browser':
-      return `${botById(state, item.botId)?.name ?? 'A bot'}’s browser`;
+      return `${botById(state, item.botId)?.name ?? 'An agent'}’s browser`;
     case 'routine':
       return state.routines.find((r) => r.id === item.routineId)?.name ?? 'Routine';
     case 'trigger':

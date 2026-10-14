@@ -342,7 +342,7 @@ export function ThreadView(): JSX.Element {
     if (state.threadLoading) return <SkeletonThread />;
     return (
       <div className="centre__empty">
-        <p>Pick a bot to start a conversation.</p>
+        <p>Pick an agent to start a conversation.</p>
       </div>
     );
   }
@@ -406,7 +406,7 @@ export function ThreadView(): JSX.Element {
             type="button"
             className="thread-head__chip thread-head__chip--bot"
             onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id })}
-            title="Open bot profile"
+            title="Open agent profile"
           >
             <BotSigil id={bot.id} name={bot.name} size={18} />
             <span className="thread-head__chip-name">{bot.name}</span>

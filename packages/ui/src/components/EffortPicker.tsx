@@ -14,7 +14,7 @@ import './effort.css';
 
 const WHAT: Record<Effort, string> = {
   quick: 'Fast and cheap, for lookups and one-liners',
-  deliberate: 'The usual: this bot’s main model',
+  deliberate: 'The usual: this agent’s main model',
   deep: 'Slower and dearer; more reasoning where the engine allows',
 };
 
@@ -52,7 +52,7 @@ export function EffortPicker({
         className={`effort__btn${value !== DEFAULT_EFFORT ? ' is-set' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="How hard the bot thinks about this message"
+        title="How hard the agent thinks about this message"
         onClick={() => setOpen((v) => !v)}
       >
         {EFFORT_LABEL[value]}

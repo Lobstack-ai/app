@@ -222,7 +222,7 @@ async function phase1() {
 }
 
 async function phase2() {
-  phase('P2', 'A team: many bots, handoff, memory, routines');
+  phase('P2', 'A team: many agents, handoff, memory, routines');
   // The daemon's own suite covers these against the real orchestrator; this
   // asserts the specific behaviours rather than re-running everything.
   if (QUICK) {
@@ -235,8 +235,8 @@ async function phase2() {
   const out = run('pnpm', ['--filter', '@harness/server', 'test', '--reporter=verbose'], { timeout: 420_000 });
   const text = out.stdout + out.stderr;
   const has = (re) => out.ok && re.test(text);
-  record('handoff starts a run on the other bot', out.ok);
-  record('memory: what a bot learns is redacted before it is stored', has(/redact/i));
+  record('handoff starts a run on the other agent', out.ok);
+  record('memory: what an agent learns is redacted before it is stored', has(/redact/i));
   record('routines distil from a thread and fire on a schedule', has(/routine/i));
   record('a routine never inherits a refused tool', has(/refused tool/i));
   record('an unattended run refuses rather than guesses', has(/unattended|nobody is watching/i));
@@ -500,7 +500,7 @@ async function phase3() {
 }
 
 async function phase4() {
-  phase('P4', 'A browser with saved logins that bots drive');
+  phase('P4', 'A browser with saved logins that agents drive');
   if (QUICK) {
     record('browser suite', false, 'skipped by --quick', true);
     return;
@@ -517,7 +517,7 @@ async function phase4() {
    */
   const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
   record(
-    'every bot gets web search, page reading and a browser with no connector',
+    'every agent gets web search, page reading and a browser with no connector',
     /withBuiltinWeb\(/.test(read('packages/server/src/orchestrator.ts')) &&
       /name: BUILTIN_WEB_SERVER[\s\S]{0,200}'--allow=\*'/.test(read('packages/server/src/connectors/manager.ts')),
   );
@@ -542,7 +542,7 @@ async function phase4() {
       !/from 'node:child_process'/.test(read('packages/server/src/connectors/browserEngine.ts')),
   );
   record(
-    'a sign-in command exists so the human logs in, not the bot',
+    'a sign-in command exists so the human logs in, not the agent',
     /"signin"/.test(readFileSync(join(ROOT, 'packages/browser/package.json'), 'utf8')),
   );
 }
@@ -1156,7 +1156,7 @@ async function phaseShell() {
   record(
     'the file tools are built where the shell is, in the same checkout',
     /buildShellTool\(\{[\s\S]{0,400}?\.\.\.buildFileTools\(\{ repo, cwd: wt\.path \}\)/.test(orchFile),
-    'a bot on Windows otherwise writes files through cmd.exe, and nobody sees a diff',
+    'an agent on Windows otherwise writes files through cmd.exe, and nobody sees a diff',
   );
   record(
     'a file change asks as a write and is never read-only',

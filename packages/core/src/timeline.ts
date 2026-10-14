@@ -142,7 +142,7 @@ export function approvalDecider(a: Approval): string | null {
   if (a.decidedBy === 'policy') {
     if (a.state === 'expired') return 'nobody, it expired';
     // `grant:<id>`: a permission a person kept after the bot earned it (autonomy.ts).
-    return (a.decidedByName ?? '').startsWith('grant:') ? 'an earned permission' : "the bot's approval setting";
+    return (a.decidedByName ?? '').startsWith('grant:') ? 'an earned permission' : "the agent's approval setting";
   }
   const who = a.decidedByName?.trim() || 'you';
   return a.decidedVia && a.decidedViaLabel ? `${who}, from ${a.decidedViaLabel}` : who;
@@ -206,10 +206,10 @@ export function buildRunTimeline(input: {
         kind: handoff ? 'handoff' : 'tool',
         title: handoff
           ? tool === 'split_work'
-            ? 'Split the work between bots'
+            ? 'Split the work between agents'
             : tool === 'ask_teammate'
               ? `Asked ${toBot ?? 'a teammate'}`
-              : `Handed off to ${toBot ?? 'another bot'}`
+              : `Handed off to ${toBot ?? 'another agent'}`
           : server
             ? `${server}/${tool}`
             : step.summary,

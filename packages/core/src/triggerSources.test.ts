@@ -212,7 +212,7 @@ describe('in words', () => {
     expect(Object.fromEntries(lines)).toEqual({
       When: 'A file matching *.pdf is added in /in',
       Filter: 'Only when size is more than “1000”',
-      Bot: 'Ledger',
+      Agent: 'Ledger',
       'Posts to': '#finance',
       Limits: 'At most 2 a minute and 30 a day',
     });

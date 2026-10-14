@@ -147,7 +147,7 @@ const workspace: Workspace = {
   knowledgeMd: [
     '# House facts',
     '',
-    'Anything every bot should know before it acts.',
+    'Anything every agent should know before it acts.',
     '',
     '- The production API is `api-gateway`, deployed from `main` on merge.',
     '- Staging is rebuilt nightly at 02:00 UTC; it is safe to break.',
@@ -603,7 +603,7 @@ const messages: Message[] = [
     authorKind: 'system',
     authorId: 'system',
     bodyMd:
-      'This exchange has already been through 4 bot replies without anyone joining in. ' +
+      'This exchange has already been through 4 agent replies without anyone joining in. ' +
       'Say something to carry it on.',
     handoffFromBotId: null,
     askedBotId: null,
@@ -1385,12 +1385,12 @@ const approvals: Approval[] = [
       'Name: New shop order',
       'When: A webhook sent to its own lobstack.ai address, signed by Stripe',
       'Filter: Only when json.type is “checkout.session.completed”',
-      'Bot: Triage',
+      'Agent: Triage',
       'Posts to: #ops, a new thread each time',
       'Limits: At most 6 a minute and 100 a day',
       'It runs with nobody watching: no commands, no clicks on websites, no payments.',
       '',
-      'What the bot will be told:',
+      'What the agent will be told:',
       'A new order came in. Say who ordered what, and flag anything unusual about the amount or the address.',
       '',
       'The order:',
@@ -1628,7 +1628,7 @@ const catalog: ConnectorCatalogEntry[] = [
         placeholder: 'postgres://user@host:5432/db',
         secret: true,
         required: true,
-        help: 'Use a role with SELECT only. The harness will not stop a bot from running DELETE.',
+        help: 'Use a role with SELECT only. The harness will not stop an agent from running DELETE.',
       },
       { key: 'schema', label: 'Default schema', placeholder: 'public', secret: false, required: false },
     ],
@@ -1746,7 +1746,7 @@ const catalog: ConnectorCatalogEntry[] = [
     label: 'x402 Bazaar',
     blurb:
       'Find pay-per-call APIs that accept x402 payments, in Coinbase’s x402 Bazaar. Open, with nothing to sign in ' +
-      'to. A bot can search and check endpoints but cannot pay for or call one: that takes a payment it cannot make.',
+      'to. An agent can search and check endpoints but cannot pay for or call one: that takes a payment it cannot make.',
     transport: 'http',
     url: 'https://api.cdp.coinbase.com/platform/v2/x402/discovery/mcp',
     fields: [],
@@ -1793,7 +1793,7 @@ const catalog: ConnectorCatalogEntry[] = [
     label: 'Mercury',
     blurb:
       'Your Mercury bank accounts, transactions, recipients and statements, through Mercury’s own server. ' +
-      'Read-only: Lobstack asks Mercury for read access only, so a bot cannot send money or change anything.',
+      'Read-only: Lobstack asks Mercury for read access only, so an agent cannot send money or change anything.',
     transport: 'http',
     url: 'https://mcp.mercury.com/mcp',
     fields: [],
@@ -2469,7 +2469,7 @@ export class FixtureTransport implements Transport {
         case 'trigger.connectorTools':
           return { tools: [{ name: 'search_threads', description: 'Search mail threads' }, { name: 'list_labels', description: 'List labels' }] };
         case 'trigger.test':
-          return { outcome: 'ran', runId: 'run_triage', threadId: 'th_triage_morning', message: 'It ran with a sample event. The bot is working in a new thread.' };
+          return { outcome: 'ran', runId: 'run_triage', threadId: 'th_triage_morning', message: 'It ran with a sample event. The agent is working in a new thread.' };
         case 'trigger.rotateUrl':
           return { url: 'https://www.lobstack.ai/api/hooks/inb_console.9Qm2vT7xKc4LwP8sR1yZ' };
         case 'trigger.update': {
@@ -2940,7 +2940,7 @@ export class FixtureTransport implements Transport {
         case 'wallet.setRules': {
           const botId = String(p['botId']);
           const wallet = fixtureWallets.get(botId);
-          if (!wallet) throw new RequestError('NOT_FOUND', 'This bot has no wallet yet.');
+          if (!wallet) throw new RequestError('NOT_FOUND', 'This agent has no wallet yet.');
           wallet.rules = cleanSpendingRules(p['rules']);
           return walletView(botId);
         }
@@ -3131,7 +3131,7 @@ export class FixtureTransport implements Transport {
             steps: steps.filter((st) => st.runId === run.id),
             toolCalls: toolCalls.filter((tc) => tc.runId === run.id),
             approvals: approvals.filter((a) => a.runId === run.id),
-            botName: (id) => bots.find((b) => b.id === id)?.name ?? 'A removed bot',
+            botName: (id) => bots.find((b) => b.id === id)?.name ?? 'A removed agent',
           });
         }
         case 'runs.ledger': {
@@ -3552,7 +3552,7 @@ export class FixtureTransport implements Transport {
         level: 'info',
         message:
           decision === 'deny'
-            ? 'Denied. The bot was told why and will adapt.'
+            ? 'Denied. The agent was told why and will adapt.'
             : 'Approved. The run has resumed.',
       });
     }
@@ -4604,7 +4604,7 @@ const fixtureTaste: TasteProposal[] = [
 /* Desktop control (E8.2): the kill switch's state, and a short record. */
 let fixtureHalted = false;
 const FIXTURE_AUDIT: ComputerAction[] = [
-  { id: 'cxa_3', runId: 'run_board_pack', botId: 'bot_ledger', tool: 'type', app: 'Numbers', detail: { kind: 'type', chars: 412 }, outcome: 'refused', error: 'The window in front ("Sign in to iCloud") looks like a sign-in or a payment. Bots never type passwords or payment details: ask the person to type it themselves.', approvalId: null, beforeSha: null, afterSha: null, createdAt: iso(3 * HOUR + 4 * MIN) },
+  { id: 'cxa_3', runId: 'run_board_pack', botId: 'bot_ledger', tool: 'type', app: 'Numbers', detail: { kind: 'type', chars: 412 }, outcome: 'refused', error: 'The window in front ("Sign in to iCloud") looks like a sign-in or a payment. Agents never type passwords or payment details: ask the person to type it themselves.', approvalId: null, beforeSha: null, afterSha: null, createdAt: iso(3 * HOUR + 4 * MIN) },
   { id: 'cxa_2', runId: 'run_board_pack', botId: 'bot_ledger', tool: 'click', app: 'Numbers', detail: { kind: 'click', x: 412, y: 220 }, outcome: 'done', error: null, approvalId: 'apr_x', beforeSha: null, afterSha: null, createdAt: iso(3 * HOUR + 5 * MIN) },
   { id: 'cxa_1', runId: 'run_board_pack', botId: 'bot_ledger', tool: 'open_app', app: 'Finder', detail: { kind: 'open_app', app: 'Numbers' }, outcome: 'done', error: null, approvalId: 'apr_x', beforeSha: null, afterSha: null, createdAt: iso(3 * HOUR + 6 * MIN) },
 ];
@@ -4692,7 +4692,7 @@ const fixturePayments: ChainPayment[] = [
     status: 'refused',
     plan: {
       simulated: { ok: true, transfers: [] },
-      verdict: { verdict: 'refuse', why: "$1.5 is over this bot's limit of $1 a payment." },
+      verdict: { verdict: 'refuse', why: "$1.5 is over this agent's limit of $1 a payment." },
     },
     txHash: null,
     verification: null,

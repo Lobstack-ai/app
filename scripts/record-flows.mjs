@@ -265,7 +265,7 @@ async function flowConversation() {
   await beginFlow(
     'conversation',
     'Conversation and approval',
-    'The core loop: ask a bot for something, watch it work, decide when it wants to change the world.',
+    'The core loop: ask an agent for something, watch it work, decide when it wants to change the world.',
   );
 
   await shot('empty-thread', 'A fresh thread. The composer is the only thing asking for attention.');
@@ -290,7 +290,7 @@ async function flowConversation() {
   await settle(2600);
   await page.getByRole('button', { name: /^Deny$/ }).first().click();
   await settle(500);
-  await shot('deny-reason', 'Denying asks for a reason, because the bot reads it.');
+  await shot('deny-reason', 'Denying asks for a reason, because the agent reads it.');
 
   const reason = page.locator('textarea, input[type=text]').last();
   await reason.fill('Not without a backup first.').catch(() => {});
@@ -307,7 +307,7 @@ async function flowApprovals() {
   );
 
   await nav('Approvals');
-  await shot('inbox', 'Pending decisions across every bot, grouped and newest first.');
+  await shot('inbox', 'Pending decisions across every agent, grouped and newest first.');
 
   const history = page.getByText(/Recently decided|decided/i).first();
   if (await history.count()) {
@@ -325,13 +325,13 @@ async function flowRoutines() {
   );
 
   await nav('Routines');
-  await shot('list', 'Routines, each with its bot, its schedule in plain English, and its next run.');
+  await shot('list', 'Routines, each with its agent, its schedule in plain English, and its next run.');
 
   const create = page.getByRole('button', { name: /New routine/i }).first();
   if (await create.count()) {
     await create.click();
     await settle(600);
-    await shot('editor-empty', 'The editor: name, bot, instruction, schedule, tools.');
+    await shot('editor-empty', 'The editor: name, agent, instruction, schedule, tools.');
 
     const nameField = page.locator('input[type=text]').first();
     await nameField.fill('Overnight log check').catch(() => {});
@@ -362,7 +362,7 @@ async function flowConnectors() {
   await beginFlow(
     'connectors',
     'Connectors',
-    'How a bot reaches the world. Every one is an MCP server; secrets never touch the database.',
+    'How an agent reaches the world. Every one is an MCP server; secrets never touch the database.',
   );
 
   await nav('Connectors');
@@ -378,7 +378,7 @@ async function flowConnectors() {
     const folder = page.locator('input[type=text]').last();
     await folder.fill(DATA_DIR).catch(() => {});
     await settle(300);
-    await shot('add-filled', 'A folder chosen. The bot can see nothing outside it.');
+    await shot('add-filled', 'A folder chosen. The agent can see nothing outside it.');
 
     const submit = page.getByRole('button', { name: /Add|Connect|Save/i }).last();
     if (await submit.count()) {
@@ -403,7 +403,7 @@ async function flowSpend() {
     'You are paying for the tokens, so the product tells you what it is costing.',
   );
   await nav('Spend');
-  await shot('spend', 'Month to date, by bot and by model, with per-bot budgets.');
+  await shot('spend', 'Month to date, by agent and by model, with per-agent budgets.');
 }
 
 async function flowSettings() {
@@ -415,9 +415,9 @@ async function flowSettings() {
     await settle(450);
   };
   await tab('AI Engine');
-  await shot('engine', 'The engine: who answers your bots, and the prices Spend is worked out from.');
+  await shot('engine', 'The engine: who answers your agents, and the prices Spend is worked out from.');
   await tab('Memory');
-  await shot('memory', 'What every bot is told on every turn, and the budget for it.');
+  await shot('memory', 'What every agent is told on every turn, and the budget for it.');
   await tab('Where It Runs');
   await shot('runs', 'This computer or a server, and where the data lives, in words.');
   await tab('About');
@@ -427,14 +427,14 @@ async function flowSettings() {
 async function flowBot() {
   await beginFlow(
     'bot',
-    'A bot, and whether it can work',
-    'A new conversation opens on who the bot is, what it can do, and what to ask. Its profile starts with what is stopping it.',
+    'An agent, and whether it can work',
+    'A new conversation opens on who the agent is, what it can do, and what to ask. Its profile starts with what is stopping it.',
   );
   await openRail();
   // Triage: no earlier flow has talked to it, so its DM opens on the intro.
   await page.getByText('Triage', { exact: true }).first().click();
   await settle(900);
-  await shot('intro', 'A new conversation: what this bot can do, from how it is actually set up, and things to ask it.');
+  await shot('intro', 'A new conversation: what this agent can do, from how it is actually set up, and things to ask it.');
   await page.getByRole('button', { name: /^Edit$/ }).first().click();
   await settle(700);
   await shot('profile', 'The profile opens on readiness: every gap, with the one button that fixes it.');
@@ -484,7 +484,7 @@ async function flowDocuments() {
   await beginFlow(
     'documents',
     'Documents',
-    'A bot delivers a report as a typeset page and a Word file; any page prints to PDF.',
+    'An agent delivers a report as a typeset page and a Word file; any page prints to PDF.',
   );
   await openRail();
   await page.getByText('Research', { exact: true }).first().click();
@@ -521,10 +521,10 @@ async function flowHome() {
   await shot('home', 'Home. Needs you first, then live runs, then the last day, with documents beside them.');
   const tryBrief = page.getByRole('button', { name: /Try: write a one-page brief/ }).first();
   if (await tryBrief.count()) {
-    await shot('getting-started', 'A new workspace: setup is not done until a bot has finished a real task.');
+    await shot('getting-started', 'A new workspace: setup is not done until an agent has finished a real task.');
     await tryBrief.click();
     await settle(900);
-    await shot('try-brief', 'The task opens in the bot’s conversation, written out and ready to send.');
+    await shot('try-brief', 'The task opens in the agent’s conversation, written out and ready to send.');
   }
 }
 
@@ -532,7 +532,7 @@ async function flowLibrary() {
   await beginFlow(
     'library',
     'Library',
-    'Every document any bot has written, searchable, with the versions a rewrite leaves behind.',
+    'Every document any agent has written, searchable, with the versions a rewrite leaves behind.',
   );
   // Two drafts of the same report, so the library has a history to show.
   await openRail();
@@ -550,7 +550,7 @@ async function flowLibrary() {
   }
   await nav('Library');
   await settle(900);
-  await shot('library', 'The library: documents newest first, each with the bot and conversation that made it.');
+  await shot('library', 'The library: documents newest first, each with the agent and conversation that made it.');
   await page.locator('.lib__name', { hasText: 'quarterly-plan.md' }).first().click();
   await settle(900);
   await page.locator('.artv__versions').first().click().catch(() => {});
@@ -560,7 +560,7 @@ async function flowLibrary() {
   await page.keyboard.press('Escape');
 }
 
-const DOC_SAMPLE = "# Competitive landscape: AI agent workspaces\n\nA one-page brief for the leadership offsite. **Bottom line:** Lobstack's advantage is that bots do real work on your own machine, with every action approved and priced.\n\n## Who we compete with\n\n| Product | Where it runs | Pricing | Strength |\n|:--|:--|--:|:--|\n| Lobstack | Your computer | $0 + model cost | Real tools, approvals |\n| Hosted agent A | Their cloud | $30 / seat | Polish |\n| Hosted agent B | Their cloud | $20 / seat | Integrations |\n\n## What we heard from customers\n\n1. **Trust is the purchase decision.** Every buyer asked who sees their data.\n   - Local-first answers this in one sentence.\n   - Approvals make the demo land.\n2. **Setup time kills trials.** Anything over ten minutes loses half.\n\n> \"I don't need another chat window. I need something that finishes the task.\" \u2014 design partner\n\n## Next steps\n\n- [x] Ship document export\n- [ ] Publish the comparison page\n- [ ] Book three reference calls\n\n```bash\npnpm verify && git tag v0.7.0\n```\n\n---\n\nPrepared by Research. Sources: [pricing pages](https://example.com), customer interviews.";
+const DOC_SAMPLE = "# Competitive landscape: AI agent workspaces\n\nA one-page brief for the leadership offsite. **Bottom line:** Lobstack's advantage is that agents do real work on your own machine, with every action approved and priced.\n\n## Who we compete with\n\n| Product | Where it runs | Pricing | Strength |\n|:--|:--|--:|:--|\n| Lobstack | Your computer | $0 + model cost | Real tools, approvals |\n| Hosted agent A | Their cloud | $30 / seat | Polish |\n| Hosted agent B | Their cloud | $20 / seat | Integrations |\n\n## What we heard from customers\n\n1. **Trust is the purchase decision.** Every buyer asked who sees their data.\n   - Local-first answers this in one sentence.\n   - Approvals make the demo land.\n2. **Setup time kills trials.** Anything over ten minutes loses half.\n\n> \"I don't need another chat window. I need something that finishes the task.\" \u2014 design partner\n\n## Next steps\n\n- [x] Ship document export\n- [ ] Publish the comparison page\n- [ ] Book three reference calls\n\n```bash\npnpm verify && git tag v0.7.0\n```\n\n---\n\nPrepared by Research. Sources: [pricing pages](https://example.com), customer interviews.";
 
 const FLOWS = {
   conversation: flowConversation,

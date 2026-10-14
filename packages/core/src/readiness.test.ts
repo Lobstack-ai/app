@@ -146,7 +146,7 @@ describe('botReadiness', () => {
     expect(waiting.fix).toBeNull();
     // Once it has arrived, a repository really missing from it is removed.
     const gone = byKey(botReadiness(input({ bot: bot({ repoId: 'repo_1' }), repos: [] })), 'repo')!;
-    expect(gone.detail).toBe('The repository this bot was given has been removed.');
+    expect(gone.detail).toBe('The repository this agent was given has been removed.');
   });
 
   it('gives each bound connector its own line, by its last check', () => {

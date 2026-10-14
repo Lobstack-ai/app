@@ -623,7 +623,7 @@ export function BlankTab(): JSX.Element {
           ) : null
         }
       >
-        Files your bots make, a bot’s browser, automations and a repository’s code open here, beside the conversation.
+        Files your agents make, an agent’s browser, automations and a repository’s code open here, beside the conversation.
       </PaneEmpty>
     </div>
   );

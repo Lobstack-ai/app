@@ -32,15 +32,15 @@ arrive after there is something to approve.
 |---|----|------|------|-----------|
 | 1 | 0.0 | 5.0 | — | The mark, animated as the site animates it |
 | 2 | 5.0 | 4.2 | A desktop workspace for AI teammates. | type only |
-| 3 | 9.2 | 5.0 | Bots with names. Channels you can read. | workspace, whole window |
+| 3 | 9.2 | 5.0 | Agents with names. Channels you can read. | workspace, whole window |
 | 4 | 14.2 | 5.2 | Give one a job. | a prompt, typed |
 | 5 | 19.4 | 5.0 | It works in a checkout of its own. | thread + repository chip |
 | 6 | 24.4 | 5.0 | Nothing runs unattended. | approvals inbox |
 | 7 | 29.4 | 5.0 | You see the exact command. | the shell approval |
 | 8 | 34.4 | 5.0 | And the exact change. | the diff approval |
-| 9 | 39.4 | 4.6 | Teach it once. Give it to any bot. | skills |
+| 9 | 39.4 | 4.6 | Teach it once. Give it to any agent. | skills |
 | 10 | 44.0 | 4.6 | Connect the tools it already uses. | connectors |
-| 11 | 48.6 | 4.6 | Every run costed. Every bot capped. | spend |
+| 11 | 48.6 | 4.6 | Every run costed. Every agent capped. | spend |
 | 12 | 53.2 | 6.8 | Lob Bot · Public beta · Win / macOS / Linux | mark + lobstack.ai/lob-bot |
 
 Five seconds a beat, not four. At four the eye has to choose between the line

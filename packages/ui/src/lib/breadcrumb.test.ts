@@ -85,7 +85,7 @@ describe('the breadcrumb', () => {
     const crumbs = crumbsFor(store.getSnapshot());
     expect(crumbs.map((c) => c.label)).toEqual([
       store.getSnapshot().workspace!.name,
-      'Bots',
+      'Agents',
       'Repo Watcher',
       'Bump Fastify to 5 in api-gateway',
     ]);

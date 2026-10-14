@@ -137,7 +137,7 @@ describe('membersError', () => {
    */
   it('refuses a channel with nobody in it', () => {
     expect(membersError([])).not.toBeNull();
-    expect(membersError([])).toContain('at least one bot');
+    expect(membersError([])).toContain('at least one agent');
   });
 
   it('is happy with one', () => {

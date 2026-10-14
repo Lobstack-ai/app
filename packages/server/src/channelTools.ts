@@ -103,7 +103,7 @@ export function buildChannelTools(ctx: ChannelToolContext): LocalToolSpec[] {
   }
 
   function author(m: Message): string {
-    if (m.authorKind === 'bot') return m.authorId === bot.id ? 'you' : (store.bots.get(m.authorId ?? '')?.name ?? 'a bot');
+    if (m.authorKind === 'bot') return m.authorId === bot.id ? 'you' : (store.bots.get(m.authorId ?? '')?.name ?? 'an agent');
     if (m.authorKind === 'human') return 'a person';
     return 'the app';
   }
@@ -134,7 +134,7 @@ export function buildChannelTools(ctx: ChannelToolContext): LocalToolSpec[] {
           const last = threads.map((t) => t.lastActiveAt).sort().pop() ?? null;
           return {
             name: shown(c),
-            bots: c.memberBotIds.filter((id) => id !== bot.id).map((id) => store.bots.get(id)?.name ?? 'a removed bot'),
+            bots: c.memberBotIds.filter((id) => id !== bot.id).map((id) => store.bots.get(id)?.name ?? 'a removed agent'),
             threads: threads.length,
             lastActive: last,
           };

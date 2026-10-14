@@ -14,7 +14,7 @@ node scripts/record-flows.mjs --mobile
 
 ## Conversation and approval
 
-The core loop: ask a bot for something, watch it work, decide when it wants to change the world.
+The core loop: ask an agent for something, watch it work, decide when it wants to change the world.
 
 **01. A fresh thread. The composer is the only thing asking for attention.**
 
@@ -36,9 +36,9 @@ The core loop: ask a bot for something, watch it work, decide when it wants to c
 
 ![Approved: the call is released and the run finishes.](./conversation/05-approved.png)
 
-**06. Denying asks for a reason, because the bot reads it.**
+**06. Denying asks for a reason, because the agent reads it.**
 
-![Denying asks for a reason, because the bot reads it.](./conversation/06-deny-reason.png)
+![Denying asks for a reason, because the agent reads it.](./conversation/06-deny-reason.png)
 
 **07. The run still finishes. A denial is an instruction, not a crash.**
 
@@ -48,9 +48,9 @@ The core loop: ask a bot for something, watch it work, decide when it wants to c
 
 The triage surface. This is the screen someone opens at 6am on a phone.
 
-**01. Pending decisions across every bot, grouped and newest first.**
+**01. Pending decisions across every agent, grouped and newest first.**
 
-![Pending decisions across every bot, grouped and newest first.](./approvals/01-inbox.png)
+![Pending decisions across every agent, grouped and newest first.](./approvals/01-inbox.png)
 
 **02. The audit trail: what was allowed, what was refused, and when.**
 
@@ -60,13 +60,13 @@ The triage surface. This is the screen someone opens at 6am on a phone.
 
 Turning something that worked once into something that runs on a schedule.
 
-**01. Routines, each with its bot, its schedule in plain English, and its next run.**
+**01. Routines, each with its agent, its schedule in plain English, and its next run.**
 
-![Routines, each with its bot, its schedule in plain English, and its next run.](./routines/01-list.png)
+![Routines, each with its agent, its schedule in plain English, and its next run.](./routines/01-list.png)
 
-**02. The editor: name, bot, instruction, schedule, tools.**
+**02. The editor: name, agent, instruction, schedule, tools.**
 
-![The editor: name, bot, instruction, schedule, tools.](./routines/02-editor-empty.png)
+![The editor: name, agent, instruction, schedule, tools.](./routines/02-editor-empty.png)
 
 **03. Filled in. The schedule builder writes the cron for you.**
 
@@ -82,7 +82,7 @@ Turning something that worked once into something that runs on a schedule.
 
 ## Connectors
 
-How a bot reaches the world. Every one is an MCP server; secrets never touch the database.
+How an agent reaches the world. Every one is an MCP server; secrets never touch the database.
 
 **01. What is installed, and everything available to add.**
 
@@ -92,9 +92,9 @@ How a bot reaches the world. Every one is an MCP server; secrets never touch the
 
 ![The form is generated from the connector definition.](./connectors/02-add-form.png)
 
-**03. A folder chosen. The bot can see nothing outside it.**
+**03. A folder chosen. The agent can see nothing outside it.**
 
-![A folder chosen. The bot can see nothing outside it.](./connectors/03-add-filled.png)
+![A folder chosen. The agent can see nothing outside it.](./connectors/03-add-filled.png)
 
 **04. Added, tested automatically, and the verdict shown inline.**
 
@@ -108,9 +108,9 @@ How a bot reaches the world. Every one is an MCP server; secrets never touch the
 
 You are paying for the tokens, so the product tells you what it is costing.
 
-**01. Month to date, by bot and by model, with per-bot budgets.**
+**01. Month to date, by agent and by model, with per-agent budgets.**
 
-![Month to date, by bot and by model, with per-bot budgets.](./spend/01-spend.png)
+![Month to date, by agent and by model, with per-agent budgets.](./spend/01-spend.png)
 
 ## Settings
 

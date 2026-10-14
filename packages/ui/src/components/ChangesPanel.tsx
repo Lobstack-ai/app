@@ -344,7 +344,7 @@ export function ChangesPanel({
                     ) : (
                       <>
                         <span className="chg-step__note">
-                          The bot worked beside your folder, on <code>{changes.branch}</code>. Merging puts the files
+                          The agent worked beside your folder, on <code>{changes.branch}</code>. Merging puts the files
                           in your folder, on {changes.baseBranch}.
                         </span>
                         <button
@@ -449,7 +449,7 @@ export function ChangesPanel({
           <section className="chg__diff" aria-label="Diff">
             {merged && changes.files.length === 0 ? (
               <p className="chg__empty">
-                Merged into {merged.into}. The files are in {merged.folder}, and the bot keeps working on{' '}
+                Merged into {merged.into}. The files are in {merged.folder}, and the agent keeps working on{' '}
                 {changes.branch} from there.
               </p>
             ) : changes.files.length === 0 ? (

@@ -317,7 +317,7 @@ export function buildSetupTools(ctx: SetupToolContext): LocalToolSpec[] {
       const why = str(a.why).trim();
       return (
         `Let ${ctx.botName} create and change things in ${c.label}?${why ? `\n\nWhy: ${why}` : ''}\n\n` +
-        `This turns on "Allow changes" for the ${c.label} connector, so every bot it is given can ask to make changes. ` +
+        `This turns on "Allow changes" for the ${c.label} connector, so every agent it is given can ask to make changes. ` +
         'Each change still asks you first. Turn it off again on the connector’s page.'
       );
     },
@@ -367,7 +367,7 @@ export function buildSetupTools(ctx: SetupToolContext): LocalToolSpec[] {
         const outside = apps.filter((x) => !allowed.some((y) => y.trim().toLowerCase() === x.trim().toLowerCase()));
         if (outside.length) {
           throw new SetupRefusal(
-            `${outside.join(', ')} ${outside.length === 1 ? 'is' : 'are'} not on the person's list of apps a bot may use (Settings → Labs). Ask them in words to add it, or do this another way.`,
+            `${outside.join(', ')} ${outside.length === 1 ? 'is' : 'are'} not on the person's list of apps an agent may use (Settings → Labs). Ask them in words to add it, or do this another way.`,
           );
         }
         once(ctx, 'computer');

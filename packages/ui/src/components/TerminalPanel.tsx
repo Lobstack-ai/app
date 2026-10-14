@@ -134,9 +134,9 @@ function Panel(): JSX.Element {
             aria-selected={t.active === BOTS_TAB}
             className={`term__tab${t.active === BOTS_TAB ? ' is-on' : ''}`}
             onClick={() => terminalState.setActive(BOTS_TAB)}
-            title="Every command a bot runs, live"
+            title="Every command an agent runs, live"
           >
-            <Bot size={13} /> Bots
+            <Bot size={13} /> Agents
           </button>
           {sessions.map((s) => (
             <div key={s.terminalId} className={`term__tab term__tab--shell${t.active === s.terminalId ? ' is-on' : ''}`}>
@@ -367,13 +367,13 @@ function BotsFeed({ visible }: { visible: boolean }): JSX.Element {
           if (e.done) ending(e.exitCode, e.timedOut);
           empty = false;
         }
-        if (empty) x.write(dim('Commands your bots run show here, live, as they run.') + '\r\n');
+        if (empty) x.write(dim('Commands your agents run show here, live, as they run.') + '\r\n');
       })
       .catch(() => undefined);
     const off = actions.listen('terminal.bot', (ev: BotShellEvent) => {
       if (ev.kind === 'start') return header(ev.entry);
       if (ev.id !== current) {
-        x.write(`\r\n${dim(`── ${names.get(ev.id) ?? 'A bot'}, continued ──`)}\r\n`);
+        x.write(`\r\n${dim(`── ${names.get(ev.id) ?? 'An agent'}, continued ──`)}\r\n`);
         current = ev.id;
       }
       if (ev.kind === 'data') x.write(crlf(ev.chunk));

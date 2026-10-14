@@ -187,7 +187,7 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
   const latest = versions[0];
   const older = Boolean(latest && id && latest.id !== id);
   const versionLabel = (v: Artifact): string => `Version ${v.version ?? 1}${v.id === latest?.id ? ' · latest' : ''}`;
-  const byLine = (v: Artifact | undefined): string => (v?.author === 'person' ? 'You' : (bot?.name ?? 'A bot'));
+  const byLine = (v: Artifact | undefined): string => (v?.author === 'person' ? 'You' : (bot?.name ?? 'An agent'));
 
   const toast = (level: 'info' | 'error', text: string): void => actions.store.toast(level, text);
   const run = async (what: string, fn: () => Promise<unknown>): Promise<void> => {
@@ -406,7 +406,7 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
         ...(scope ? { selection: scope } : {}),
       });
       if (!out) return;
-      const who = botById(state, out.botId)?.name ?? 'The bot';
+      const who = botById(state, out.botId)?.name ?? 'The agent';
       setAsking(false);
       setInstruction('');
       setSelection('');
@@ -568,17 +568,17 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
         <div className="canvas__why" role="note" aria-label="Why this style">
           {why.length === 0 ? (
             <p>
-              No kept taste shaped this. Suggestions from your edits and thumbs appear on {bot?.name ?? 'the bot'}’s profile under
+              No kept taste shaped this. Suggestions from your edits and thumbs appear on {bot?.name ?? 'the agent'}’s profile under
               Taste; one you keep applies to everything made after it.
             </p>
           ) : (
             <>
-              <p>The taste {bot?.name ?? 'the bot'} had when this was made:</p>
+              <p>The taste {bot?.name ?? 'the agent'} had when this was made:</p>
               <ul>
                 {why.map((m) => (
                   <li key={m.id}>
                     {plain(m.text)}
-                    <span className="canvas__why-scope">{m.scope === 'user' ? ' · yours, across bots' : ''}</span>
+                    <span className="canvas__why-scope">{m.scope === 'user' ? ' · yours, across agents' : ''}</span>
                   </li>
                 ))}
               </ul>
@@ -750,7 +750,7 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
             className="field canvas__instruction"
             rows={3}
             autoFocus
-            placeholder={`What should ${bot?.name ?? 'the bot'} change?`}
+            placeholder={`What should ${bot?.name ?? 'the agent'} change?`}
             aria-label="What should change"
             value={instruction}
             onChange={(e) => setInstruction(e.target.value)}
@@ -829,7 +829,7 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
             </button>
             <button type="button" className="btn btn--primary btn--sm" disabled={!instruction.trim() || busy === 'ask'} onClick={sendChange}>
               {busy === 'ask' ? <Spinner /> : null}
-              Send to {bot?.name ?? 'the bot'}
+              Send to {bot?.name ?? 'the agent'}
             </button>
           </>
         ) : null}

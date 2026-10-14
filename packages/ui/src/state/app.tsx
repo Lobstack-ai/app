@@ -1655,7 +1655,7 @@ export class Actions {
       this.store.setView({ kind: 'skills' });
       this.store.toast(
         'info',
-        `Saved "${skill.title}". Give it a description before it will fire for any bot.`,
+        `Saved "${skill.title}". Give it a description before it will fire for any agent.`,
       );
     } catch (err) {
       this.#fail(err);
@@ -2071,7 +2071,7 @@ export class Actions {
   ): Promise<{ ok: true } | { ok: false; message: string }> {
     try {
       await this.#adopt(await this.transport.request('workspace.create', { name }));
-      this.store.toast('info', `“${name}” is ready. It starts with its own bots.`);
+      this.store.toast('info', `“${name}” is ready. It starts with its own agents.`);
       return { ok: true };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };

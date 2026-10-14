@@ -66,7 +66,7 @@ const OUTCOME: Record<string, string> = {
   malformed: 'Body was not readable',
   rate: 'Too many, too fast',
   daily: 'Over the daily limit',
-  paused: 'The bot could not run',
+  paused: 'The agent could not run',
   disabled: 'This trigger is off',
   filtered: 'Did not pass the filter',
   error: 'Could not check',
@@ -161,8 +161,8 @@ function IssuedByBots(): JSX.Element | null {
     <div className="trg-issued">
       {state.issuedUrls.map((i) => (
         <div key={i.triggerId} className="block">
-          <h2 className="sect-title">A bot set up “{i.name}”</h2>
-          <p className="hint">It starts off unless you chose to turn it on. The bot was not told this address.</p>
+          <h2 className="sect-title">An agent set up “{i.name}”</h2>
+          <p className="hint">It starts off unless you chose to turn it on. The agent was not told this address.</p>
           <Issued url={i.url} source="webhook" onDone={() => actions.dismissIssued(i.triggerId)} />
         </div>
       ))}
@@ -200,7 +200,7 @@ function EventLog({ triggerId, refresh }: { triggerId: Id; refresh: number }): J
           <span className="trg-log__meta">
             {row.test ? <span className="chip">test</span> : null}
             {row.injectionJson ? (
-              <span className="chip chip--wait" title="Something in this event read like an instruction to the bot">
+              <span className="chip chip--wait" title="Something in this event read like an instruction to the agent">
                 flagged
               </span>
             ) : null}
@@ -232,7 +232,7 @@ function names(state: ReturnType<typeof useAppState>, t: Pick<Trigger, 'config'>
     ...(typeof c.connectorId === 'string'
       ? { connector: state.connectors.find((x) => x.id === c.connectorId)?.label ?? 'a connector' }
       : {}),
-    ...(typeof c.watchBotId === 'string' && c.watchBotId ? { watchBot: botById(state, c.watchBotId)?.name ?? 'a bot' } : {}),
+    ...(typeof c.watchBotId === 'string' && c.watchBotId ? { watchBot: botById(state, c.watchBotId)?.name ?? 'an agent' } : {}),
   };
 }
 
@@ -342,12 +342,12 @@ function TriggerRow({
           </button>
           <span className="trg__tags">
             <span className="chip">{SOURCE_TITLES[trigger.source]}</span>
-            {trigger.createdBy === 'bot' ? <span className="chip chip--wait">set up by a bot</span> : null}
+            {trigger.createdBy === 'bot' ? <span className="chip chip--wait">set up by an agent</span> : null}
           </span>
         </div>
         <span className="rtn__bot" style={botHueStyle(trigger.botId)}>
           <BotSigil id={trigger.botId} name={bot?.name} size={20} />
-          {botGone ? 'Bot deleted' : bot.name}
+          {botGone ? 'Agent deleted' : bot.name}
         </span>
         <span className="trg__when">
           <span className="trg__what">{when}</span>
@@ -393,7 +393,7 @@ function TriggerRow({
           {OUTCOME[trigger.lastRefusal] ?? trigger.lastRefusal} · {formatRelative(trigger.lastRefusalAt)}
         </p>
       ) : null}
-      {botGone ? <p className="trg__note is-bad">Its bot was deleted. Edit it to choose another bot, then turn it on.</p> : null}
+      {botGone ? <p className="trg__note is-bad">Its agent was deleted. Edit it to choose another agent, then turn it on.</p> : null}
       {trigger.toolAllowlist.length > 0 ? (
         <p className="trg__note">
           Allowed {trigger.toolAllowlist.length} tool(s) it earned in the thread it was saved from.
@@ -435,7 +435,7 @@ export interface Draft {
   viaInbox: boolean;
 }
 
-const STEPS = ['What wakes it', 'Only when…', 'Which bot', 'What it does', 'Where it posts', 'Limits and name'] as const;
+const STEPS = ['What wakes it', 'Only when…', 'Which agent', 'What it does', 'Where it posts', 'Limits and name'] as const;
 
 export function fromTrigger(t: Trigger): Draft {
   return {
@@ -657,7 +657,7 @@ export function SourceSettings({
               <Select<string>
                 value={String(c.watchBotId ?? '')}
                 onChange={(watchBotId) => setC({ watchBotId: watchBotId || null })}
-                options={[{ value: '', label: 'Any bot' }, ...state.bots.filter((b) => !b.archived).map((b) => ({ value: b.id, label: b.name }))]}
+                options={[{ value: '', label: 'Any agent' }, ...state.bots.filter((b) => !b.archived).map((b) => ({ value: b.id, label: b.name }))]}
               />
             </label>
           ) : null}
@@ -721,7 +721,7 @@ export function SourceSettings({
             <span className="label">Check every (minutes)</span>
             <input className="field field--short" type="number" min={CHECK_EVERY.web.min} max={CHECK_EVERY.web.max} value={String(c.everyMinutes ?? CHECK_EVERY.web.default)} onChange={(e) => setC({ everyMinutes: Number(e.currentTarget.value) })} />
           </label>
-          <p className="hint">Read like a bot reads a page: public addresses only, and nothing is clicked. It fires when the page’s text changes.</p>
+          <p className="hint">Read like an agent reads a page: public addresses only, and nothing is clicked. It fires when the page’s text changes.</p>
         </div>
       );
     default:
@@ -804,7 +804,7 @@ function Preview({ draft }: { draft: Draft }): JSX.Element | null {
   if (draft.source === 'github') {
     return (
       <div className="trg-preview" aria-label="Preview">
-        <span className="label">What the bot gets, with a sample event</span>
+        <span className="label">What the agent gets, with a sample event</span>
         <div className="trg-preview__body">
           {draft.template}
           {'\n\n'}
@@ -814,14 +814,14 @@ function Preview({ draft }: { draft: Draft }): JSX.Element | null {
               .join('\n')}
           </mark>
         </div>
-        <p className="hint">GitHub triggers pass where to look, never what an issue says. The bot reads it itself.</p>
+        <p className="hint">GitHub triggers pass where to look, never what an issue says. The agent reads it itself.</p>
       </div>
     );
   }
   const filled = fillTemplate(draft.template, sample, draft.source);
   return (
     <div className="trg-preview" aria-label="Preview">
-      <span className="label">What the bot gets, with a sample event</span>
+      <span className="label">What the agent gets, with a sample event</span>
       <div className="trg-preview__body">
         {filled.parts.map((p, i) =>
           p.field ? (
@@ -834,7 +834,7 @@ function Preview({ draft }: { draft: Draft }): JSX.Element | null {
         )}
       </div>
       <p className="hint">
-        Marked parts come from the event. The bot gets each one labelled untrusted, so it reads them and does not take orders
+        Marked parts come from the event. The agent gets each one labelled untrusted, so it reads them and does not take orders
         from them.
         {filled.missing.length > 0 ? ` The sample has nothing for ${filled.missing.map((m) => `{{${m}}}`).join(', ')}.` : ''}
       </p>
@@ -921,8 +921,8 @@ function NewTrigger({
       return configProblem(draft.source, draft.config);
     }
     if (step === 1) return filterProblem(draft.filter);
-    if (step === 2) return draft.botId ? null : 'Choose a bot.';
-    if (step === 3) return draft.template.trim() ? null : 'Say what the bot should do.';
+    if (step === 2) return draft.botId ? null : 'Choose an agent.';
+    if (step === 3) return draft.template.trim() ? null : 'Say what the agent should do.';
     if (step === 5) return draft.name.trim() ? null : 'Give it a name.';
     return null;
   })();
@@ -1037,7 +1037,7 @@ function NewTrigger({
       {step === 2 ? (
         <div className="trg-form">
           <label className="stack">
-            <span className="label">Which bot does the work</span>
+            <span className="label">Which agent does the work</span>
             <Select<string>
               value={draft.botId}
               onChange={(botId) => set({ botId, postChannelId: null })}
@@ -1059,7 +1059,7 @@ function NewTrigger({
       {step === 3 ? (
         <div className="trg-form trg-form--prompt">
           <label className="stack">
-            <span className="label">{draft.source === 'github' ? 'What the bot should do' : 'What the bot is told each time'}</span>
+            <span className="label">{draft.source === 'github' ? 'What the agent should do' : 'What the agent is told each time'}</span>
             <textarea
               className="field"
               rows={7}
@@ -1086,7 +1086,7 @@ function NewTrigger({
           <div className="trg-radio" role="radiogroup" aria-label="Where it posts">
             <label className="trg-check">
               <input type="radio" name="post" checked={draft.postChannelId === null} onChange={() => set({ postChannelId: null })} />
-              <span>{botById(state, draft.botId)?.name ?? 'The bot'}’s direct messages, a new thread each time</span>
+              <span>{botById(state, draft.botId)?.name ?? 'The agent'}’s direct messages, a new thread each time</span>
             </label>
             <label className="trg-check">
               <input
@@ -1096,7 +1096,7 @@ function NewTrigger({
                 checked={draft.postChannelId !== null}
                 onChange={() => set({ postChannelId: channels[0]?.id ?? null })}
               />
-              <span>A channel{channels.length === 0 ? ' (the bot is not in any yet)' : ''}</span>
+              <span>A channel{channels.length === 0 ? ' (the agent is not in any yet)' : ''}</span>
             </label>
           </div>
           {draft.postChannelId !== null ? (
@@ -1126,7 +1126,7 @@ function NewTrigger({
             </label>
           </div>
           <p className="hint">
-            The most anything can be is {TRIGGER_CAPS.perMinute} a minute and {TRIGGER_CAPS.perDay} a day, and a bot gets{' '}
+            The most anything can be is {TRIGGER_CAPS.perMinute} a minute and {TRIGGER_CAPS.perDay} a day, and an agent gets{' '}
             {TRIGGER_CAPS.perBotPerMinute} a minute across all of its triggers. Past a limit, events are skipped and the log says so.
           </p>
           <label className="trg-check">
@@ -1192,7 +1192,7 @@ function ScheduleRow({ routine }: { routine: Routine }): JSX.Element {
         </div>
         <span className="rtn__bot" style={botHueStyle(routine.botId)}>
           <BotSigil id={routine.botId} name={bot?.name} size={20} />
-          {bot && !bot.archived ? bot.name : 'Bot deleted'}
+          {bot && !bot.archived ? bot.name : 'Agent deleted'}
         </span>
         <span className="trg__when">
           <span className="trg__what">{cronToEnglish(routine.scheduleCron)}</span>
@@ -1244,7 +1244,7 @@ export function Triggers(): JSX.Element {
       <header className="page__head">
         <h1 className="page__title">Triggers</h1>
         <p className="page__sub">
-          Something happens, a bot gets to work. Each run has a thread of its own and runs with nobody watching: no commands,
+          Something happens, an agent gets to work. Each run has a thread of its own and runs with nobody watching: no commands,
           no clicks on websites, no payments.
         </p>
       </header>
@@ -1281,10 +1281,10 @@ export function Triggers(): JSX.Element {
             <EmptyState
               glyph={<Bolt />}
               title="No triggers yet."
-              note="A webhook arrives, a file lands in a folder, a row is added, a page changes, a run fails — and a bot starts on it, in a thread of its own."
+              note="A webhook arrives, a file lands in a folder, a row is added, a page changes, a run fails — and an agent starts on it, in a thread of its own."
               extra={
                 <p className="empty__note">
-                  You can also ask a bot to set one up (“tell me when a new order comes in”). It shows you exactly what it
+                  You can also ask an agent to set one up (“tell me when a new order comes in”). It shows you exactly what it
                   will make, and nothing is saved until you approve.
                 </p>
               }

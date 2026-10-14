@@ -32,7 +32,7 @@ at something hostile.
 
 ## What leaves your machine
 
-- **Your prompts, your bots' instructions, workspace knowledge, and the
+- **Your prompts, your agents' instructions, workspace knowledge, and the
   contents of anything a tool reads**, to the engine — the Lobstack Gateway by
   default (and through it to the model vendor that serves each call), GitHub
   Copilot, or your own vendor, whichever this install runs on. This is the big
@@ -76,14 +76,14 @@ message bodies, instructions, memory or tool arguments.
 
 | | What it is | If someone takes it |
 | --- | --- | --- |
-| `workspaces/<name>/harness.db` | One per workspace: threads, messages, runs, approvals, memory | Everything you and your bots have said, in that workspace |
+| `workspaces/<name>/harness.db` | One per workspace: threads, messages, runs, approvals, memory | Everything you and your agents have said, in that workspace |
 | `workspaces/index.json` | The list of workspaces and which was open last | Their names |
 | `vault.json` | Connector secrets, AES-256-GCM | Nothing, without the key |
 | `vault.key` | The key — **only when the credential store was unavailable** | Everything in the vault |
 | `sessions/` | Engine session state | Conversation content |
 | `browser/` | Chromium profiles | See below |
 | `logs/` | What happened, redacted | Little; no content, no secrets |
-| `token` | The daemon's auth token, owner-only | The ability to drive your bots |
+| `token` | The daemon's auth token, owner-only | The ability to drive your agents |
 | `people.json` | People with their own tokens: name, role, SHA-256 of the token | Who has access; not a working token |
 
 **Workspaces are separate files, and the vault is not.** Each workspace is its
@@ -124,7 +124,7 @@ line, that is drive-by remote code execution. So:
 - The token is `0600` in the data directory.
 
 If you bind this to a network interface, anyone who can reach that address and
-holds the token can read every thread and act as every bot. Settings says so on
+holds the token can read every thread and act as every agent. Settings says so on
 that screen, not just here.
 
 **A shared server.** Each person can have their own token
@@ -141,12 +141,12 @@ address is refused before its token is looked at.
 ## The permission model
 
 The point of the product. Every tool call is classified by the engine, not
-guessed from its name, and a bot's policy decides what waits for you.
+guessed from its name, and an agent's policy decides what waits for you.
 
 - **Ask about everything** — every call, including reads.
 - **Ask before it changes anything** — reads run; writes, shell commands and
   spending wait. The default.
-- **Never ask** — for a narrow bot you already trust on a schedule.
+- **Never ask** — for a narrow agent you already trust on a schedule.
 
 Four things that are easy to get wrong and are deliberately not:
 
@@ -196,10 +196,10 @@ The rules and both lists of test cases are in `packages/core/src/injection.ts`
 and `injection.test.ts`.
 
 **The approval card says what changed.** A pending call is compared with the
-calls of the same kind, on the same server, that this bot was *approved* for
+calls of the same kind, on the same server, that this agent was *approved* for
 before. A target it has never been approved for, or a destination domain that
 appears in none of them, is called out above the call: *Not like the calls you
-approved before.* A bot steered by something it read usually asks for its
+approved before.* An agent steered by something it read usually asks for its
 normal kind of action with one detail changed; this is the line that points at
 the detail.
 *Does not:* judge whether a new target is bad — most are just new work — or
@@ -216,7 +216,7 @@ Being explicit, because a threat model that claims everything is not one.
   vault key. The credential store defends a *copied* home directory, not a
   compromised account.
 - **A hostile MCP server you install.** It runs as you.
-- **Prompt injection reaching the tools a bot already has.** A web page or a
+- **Prompt injection reaching the tools an agent already has.** A web page or a
   document can carry text aimed at the model. The approval gate is what stands
   between that and your files — which is why "never ask" is a narrow setting and
   why the card shows the exact call. This is a real and unsolved class of
@@ -246,5 +246,5 @@ Tracked in `docs/PRODUCTION.md`:
 - One trust level. People on a shared server have their own tokens and only
   the starter of a run can approve it, but everyone with access can read every
   thread and use every connector.
-- A channel with an empty member list is addressable by any bot — fail-open,
+- A channel with an empty member list is addressable by any agent — fail-open,
   and the wrong direction.

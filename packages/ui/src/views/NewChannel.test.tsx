@@ -58,13 +58,13 @@ describe('the new-channel form', () => {
     expect(html).toContain('Who is in it');
     expect(html).toContain('Ada');
     expect(html).toContain('Iris');
-    expect(html).toContain('will offer these bots and no others');
+    expect(html).toContain('will offer these agents and no others');
   });
 
   /* A channel needs somebody in it, and with no bots there is nobody. */
   it('says so when there are no bots to put in it', () => {
     const html = render([]);
-    expect(html).toContain('No bots yet.');
+    expect(html).toContain('No agents yet.');
     expect(html).toContain('cannot be addressed');
   });
 });

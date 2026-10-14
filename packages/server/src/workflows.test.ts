@@ -155,7 +155,7 @@ describe('running the steps', () => {
     kit.store.bots.archive(other.id);
     const { wf } = await runToEnd(r);
     expect(wf.state.map((s) => s.status)).toEqual(['done', 'failed', 'cancelled']);
-    expect(wf.state[1]!.summary).toMatch(/The bot for step 2, “B”, was deleted/);
+    expect(wf.state[1]!.summary).toMatch(/The agent for step 2, “B”, was deleted/);
   });
 
   it('a step stopped by a person cancels the workflow', async () => {
@@ -368,7 +368,7 @@ describe('through the protocol', () => {
     expect(made.steps![0]!.id).toMatch(/^st_/);
     await expect(call('routine.create', { botId: ops().id, name: 'W', instructionMd: '' })).rejects.toThrow(/needs an instruction/);
     await expect(call('routine.create', { botId: ops().id, name: 'W', instructionMd: 'x', catchUp: 'maybe' })).rejects.toThrow(/not a catch-up choice/);
-    await expect(call('routine.update', { routineId: made.id, patch: { steps: [{ instructionMd: 'x', botId: 'bot_gone' }] } })).rejects.toThrow(/names a bot that does not exist/);
+    await expect(call('routine.update', { routineId: made.id, patch: { steps: [{ instructionMd: 'x', botId: 'bot_gone' }] } })).rejects.toThrow(/names an agent that does not exist/);
     const id = made.steps![0]!.id;
     const kept = await call<Routine>('routine.update', { routineId: made.id, patch: { steps: [{ ...made.steps![0], instructionMd: 'Do one, better.' }, { instructionMd: 'Then two.' }], catchUp: 'skip' } });
     expect(kept.steps!.map((s) => s.id)[0]).toBe(id);

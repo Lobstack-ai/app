@@ -33,7 +33,7 @@ export function ComputerBar(): JSX.Element | null {
   }, [actions]);
 
   if (!using) return null;
-  const who = botById(state, using.botId)?.name ?? 'A bot';
+  const who = botById(state, using.botId)?.name ?? 'An agent';
   return (
     <div className="computerbar" role="status">
       <span className="computerbar__dot" aria-hidden="true" />

@@ -94,7 +94,7 @@ const STEPS_SCHEMA = {
       id: { type: 'string', description: 'An existing step\'s id, from list_routines. Omit for a new step.' },
       title: { type: 'string', description: 'A few words: "Collect new issues".' },
       instruction: { type: 'string', description: 'What this step does, generalised so it works on any future run.' },
-      bot: { type: 'string', description: 'Leave out: you run it. You can keep a step a person gave to another bot.' },
+      bot: { type: 'string', description: 'Leave out: you run it. You can keep a step a person gave to another agent.' },
       tools: {
         type: 'array',
         items: { type: 'string' },
@@ -149,7 +149,7 @@ function stepsFromArgs(
     const ref = str(a.bot).trim();
     if (ref) {
       const found = botRef(store, ref);
-      if (!found) throw new RoutineToolError(`Step ${n}: there is no bot called "${ref}".`);
+      if (!found) throw new RoutineToolError(`Step ${n}: there is no agent called "${ref}".`);
       if (found.id !== self.id) {
         if (before?.botId !== found.id) {
           throw new RoutineToolError(
@@ -216,7 +216,7 @@ function stepsForBot(store: Store, steps: readonly WorkflowStep[]): Array<Record
     id: s.id,
     title: s.title,
     instruction: s.instructionMd,
-    ...(s.botId ? { bot: store.bots.get(s.botId)?.name ?? 'a deleted bot' } : {}),
+    ...(s.botId ? { bot: store.bots.get(s.botId)?.name ?? 'a deleted agent' } : {}),
     ...(s.toolAllowlist ? { tools: s.toolAllowlist } : {}),
     ...(s.approval ? { approval: s.approval } : {}),
     ...(s.onlyIf ? { only_if: s.onlyIf } : {}),
@@ -229,7 +229,7 @@ function stepsWords(store: Store, steps: readonly WorkflowStep[] | null | undefi
   return steps
     .map((s, i) => {
       const extra = [
-        s.botId ? `by ${store.bots.get(s.botId)?.name ?? 'a deleted bot'}` : null,
+        s.botId ? `by ${store.bots.get(s.botId)?.name ?? 'a deleted agent'}` : null,
         s.onlyIf ? `only if ${s.onlyIf}` : null,
         s.forEach ? `for each ${s.forEach}` : null,
         s.approval ? `approval: ${s.approval}` : null,

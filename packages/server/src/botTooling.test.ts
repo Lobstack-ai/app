@@ -215,7 +215,7 @@ describe('tables', () => {
     const { tools } = setup('read');
     for (const name of ['add_rows', 'upsert_rows', 'update_rows'] as const) {
       expect(() => tools.get(name)!.detailFor!({ table: 'Leads', key: 'Website', rows: [{ Company: 'X', Website: 'https://x.com' }], updates: [{ _id: 'r', set: {} }] }), name).toThrow(
-        /Tables → Leads → Bots \(set Prospecting to "Can read and change"\), or in Prospecting's profile → Tables/,
+        /Tables → Leads → Agents \(set Prospecting to "Can read and change"\), or in Prospecting's profile → Tables/,
       );
     }
   });
@@ -227,7 +227,7 @@ describe('tables', () => {
       tools.get('describe_table')!.handler({ table: name }).then(() => '', (err: Error) => err.message);
     const unshared = await refusal('Secret');
     const absent = await refusal('Nowhere');
-    expect(unshared).toContain(`Tables → Secret → Bots, or in ${bot.name}'s profile → Tables`);
+    expect(unshared).toContain(`Tables → Secret → Agents, or in ${bot.name}'s profile → Tables`);
     expect(unshared).toContain('create_table');
     expect(unshared.replace('Secret', 'Nowhere').replace('Secret', 'Nowhere')).toBe(absent);
   });
@@ -237,7 +237,7 @@ describe('tables', () => {
     store.tables.create({ name: 'Accounts', createdBy: 'person', columns: [] });
     const make = tools.get('create_table')!;
     expect(() => make.detailFor!({ name: 'accounts', columns: [] })).toThrow(
-      /already a table called "Accounts" in this workspace, not shared with you\. .*Tables → Accounts → Bots/,
+      /already a table called "Accounts" in this workspace, not shared with you\. .*Tables → Accounts → Agents/,
     );
     expect(() => make.detailFor!({ name: 'Leads', columns: [] })).toThrow(/it is shared with you: use it/);
     // A new name is offered as a card, not refused.
@@ -248,7 +248,7 @@ describe('tables', () => {
     const { store, bus } = world();
     const bot = store.bots.create({ name: 'Solo', role: '', systemPrompt: '' });
     const out = (await byName(buildTableTools({ store, bus, bot })).get('list_tables')!.handler({})) as { note: string };
-    expect(out.note).toContain("Tables → (the table) → Bots, or in Solo's profile → Tables");
+    expect(out.note).toContain("Tables → (the table) → Agents, or in Solo's profile → Tables");
     expect(out.note).toContain('create_table');
   });
 

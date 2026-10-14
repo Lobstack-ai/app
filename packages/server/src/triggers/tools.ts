@@ -60,7 +60,7 @@ function str(value: unknown): string {
 }
 
 function botName(store: Store, id: Id | null | undefined): string {
-  return (id && store.bots.get(id)?.name) || 'an unknown bot';
+  return (id && store.bots.get(id)?.name) || 'an unknown agent';
 }
 
 function postWords(store: Store, botId: Id, channelId: unknown): string {
@@ -111,7 +111,7 @@ function describeArgs(store: Store, callerBotId: Id, raw: unknown, current?: Tri
     ...lines.map(([k, v]) => `${k}: ${v}`),
     `It runs with nobody watching: no commands, no clicks on websites, no payments.`,
     '',
-    'What the bot will be told:',
+    'What the agent will be told:',
     prompt,
   ].join('\n');
 }
@@ -171,7 +171,7 @@ export function buildTriggerTools(ctx: TriggerToolContext): LocalToolSpec[] {
     {
       name: 'list_triggers',
       description:
-        'List this workspace’s triggers: what wakes each one, which bot it runs, whether it is on, and when it last fired. ' +
+        'List this workspace’s triggers: what wakes each one, which agent it runs, whether it is on, and when it last fired. ' +
         'No addresses or secrets are included.',
       readOnly: true,
       parameters: { type: 'object', properties: {} },
@@ -180,11 +180,11 @@ export function buildTriggerTools(ctx: TriggerToolContext): LocalToolSpec[] {
     {
       name: 'create_trigger',
       description:
-        'Set up a trigger: something that wakes a bot when an event happens, with a prompt template. Only do this when the ' +
+        'Set up a trigger: something that wakes an agent when an event happens, with a prompt template. Only do this when the ' +
         'person asks for it. The person approves it on a card and decides whether it starts on. ' +
         SOURCE_HELP +
         ' The prompt can use {{body}}, {{json.some.path}}, {{headers.name}} and source fields such as {{path}}, {{row.Status}}, ' +
-        '{{bot}}, {{error}}, {{changed}}. Values from the event reach the bot marked as untrusted. If you make a webhook, you ' +
+        '{{bot}}, {{error}}, {{changed}}. Values from the event reach the agent marked as untrusted. If you make a webhook, you ' +
         'will not be told its address; the person sees it in the app.',
       readOnly: false,
       kind: 'trigger',
@@ -194,14 +194,14 @@ export function buildTriggerTools(ctx: TriggerToolContext): LocalToolSpec[] {
           name: { type: 'string', description: 'Short name, e.g. "New order from the shop".' },
           source: { type: 'string', enum: SOURCE_LIST },
           config: { type: 'object', description: 'The source’s settings. See the description.' },
-          prompt: { type: 'string', description: 'What the bot is told each time, with {{fields}} from the event.' },
-          bot_id: { type: 'string', description: 'Which bot runs it. Defaults to you.' },
+          prompt: { type: 'string', description: 'What the agent is told each time, with {{fields}} from the event.' },
+          bot_id: { type: 'string', description: 'Which agent runs it. Defaults to you.' },
           filter: {
             type: 'object',
             description:
               'Optional. {match: "all"|"any", conditions: [{field, op, value}]}; op is equals, not_equals, contains, not_contains, exists, matches, gt or lt.',
           },
-          post_channel_id: { type: 'string', description: 'Optional channel id to post in; defaults to the bot’s direct messages.' },
+          post_channel_id: { type: 'string', description: 'Optional channel id to post in; defaults to the agent’s direct messages.' },
           max_per_minute: { type: 'number', description: `At most ${TRIGGER_CAPS.perMinute}.` },
           max_per_day: { type: 'number', description: `At most ${TRIGGER_CAPS.perDay}.` },
         },

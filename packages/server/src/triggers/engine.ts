@@ -257,7 +257,7 @@ export class TriggerEngine {
     if (!test && !trigger.enabled) return this.refuse(trigger, event, opts, 'disabled');
 
     const bot = store.bots.get(trigger.botId);
-    if (!bot || bot.archived) return this.refuse(trigger, event, opts, 'paused', 'The bot this trigger runs was deleted.');
+    if (!bot || bot.archived) return this.refuse(trigger, event, opts, 'paused', 'The agent this trigger runs was deleted.');
     const presence = store.presence().find((p) => p.botId === bot.id);
     if (presence?.budgetPaused) return this.refuse(trigger, event, opts, 'paused', `${bot.name} is over its monthly budget.`);
 
@@ -320,7 +320,7 @@ export class TriggerEngine {
           : test
             ? '_A test, with a sample event._'
             : '',
-        injection.flagged ? '_Something in this event reads like an instruction to the bot. It was marked as untrusted, as always._' : '',
+        injection.flagged ? '_Something in this event reads like an instruction to the agent. It was marked as untrusted, as always._' : '',
         fence(forPerson),
       ]
         .filter(Boolean)
@@ -406,7 +406,7 @@ export class TriggerEngine {
         reason === 'daily'
           ? `${trigger.name} has reached its limit of ${trigger.maxPerDay} runs today. Later events are being skipped.`
           : reason === 'paused'
-            ? `${trigger.name} had an event but its bot cannot run${detail ? `: ${detail}` : '.'}`
+            ? `${trigger.name} had an event but its agent cannot run${detail ? `: ${detail}` : '.'}`
             : `${trigger.name} is firing faster than its limit of ${trigger.maxPerMinute} a minute. Some events are being skipped.`,
       );
     }
@@ -782,7 +782,7 @@ export class TriggerEngine {
       await this.fire(
         trigger,
         {
-          summary: `A run by ${bot?.name ?? 'a bot'} failed`,
+          summary: `A run by ${bot?.name ?? 'an agent'} failed`,
           fields: {
             event: 'run_failed',
             bot: bot?.name ?? '',
@@ -813,7 +813,7 @@ export class TriggerEngine {
         void this.fire(
           trigger,
           {
-            summary: `${bot?.name ?? 'A bot'} has waited ${Math.floor(waited / 60_000)} minutes for approval`,
+            summary: `${bot?.name ?? 'An agent'} has waited ${Math.floor(waited / 60_000)} minutes for approval`,
             fields: {
               event: 'approval_waiting',
               bot: bot?.name ?? '',

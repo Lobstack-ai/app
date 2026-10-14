@@ -53,7 +53,7 @@ function SkillRow({ skill }: { skill: Skill }): JSX.Element {
               Remove <strong>{skill.title}</strong>?{' '}
               {users.length > 0 ? (
                 <>
-                  {users.length === 1 ? 'One bot uses it' : `${users.length} bots use it`} (
+                  {users.length === 1 ? 'One agent uses it' : `${users.length} agents use it`} (
                   {users.map((b) => b.name).join(', ')}) and will stop following it on its next run.{' '}
                 </>
               ) : null}
@@ -98,7 +98,7 @@ function SkillRow({ skill }: { skill: Skill }): JSX.Element {
                 : 'pasted'}
           {skill.version ? ` · v${skill.version}` : ''}
           {users.length > 0
-            ? ` · ${users.length === 1 ? '1 bot' : `${users.length} bots`}`
+            ? ` · ${users.length === 1 ? '1 agent' : `${users.length} agents`}`
             : ' · not used yet'}
         </span>
         <OverflowMenu
@@ -240,7 +240,7 @@ function SkillBody({ skill }: { skill: Skill }): JSX.Element {
         />
       </label>
       <p className="hint">
-        This is what a bot matches on to decide whether the skill applies. Without it the skill
+        This is what an agent matches on to decide whether the skill applies. Without it the skill
         is much less likely to fire.
       </p>
 
@@ -336,7 +336,7 @@ function TestEdit({ skill, body }: { skill: Skill; body: string }): JSX.Element 
           <h4 className="skill-history__title">Test this edit</h4>
           <p className="hint">
             {!bot
-              ? 'No bot uses this skill yet, so there are no past jobs to test against.'
+              ? 'No agent uses this skill yet, so there are no past jobs to test against.'
               : `Runs up to 3 of ${bot.name}'s past jobs again in Dry Run, with and without your edit. Nothing real happens, and nothing is saved.`}
             {bot && budget ? ` ${formatReplayUsd(budget.leftUsd)} left of today's ${formatReplayUsd(budget.budgetUsd)} learning budget.` : ''}
           </p>
@@ -527,7 +527,7 @@ function SkillLibrary(): JSX.Element {
     void actions.addSkillFromLibrary(entry.slug).then((skill) => {
       setAdding(null);
       if (skill) {
-        actions.store.toast('info', `${skill.title} added. Give it to a bot in that bot’s settings.`);
+        actions.store.toast('info', `${skill.title} added. Give it to an agent in that agent’s settings.`);
       }
     });
   };
@@ -553,7 +553,7 @@ export function SkillShelves({
   return (
     <>
       <p className="empty__note skills__lede">
-        {entries.length} procedures that ship with the app. Add one here, then give it to the bots
+        {entries.length} procedures that ship with the app. Add one here, then give it to the agents
         that do that kind of work.
       </p>
       <div className="shelfbar" role="radiogroup" aria-label="Show a shelf">
@@ -637,7 +637,7 @@ export function Skills(): JSX.Element {
         <h1 className="page__title">Skills</h1>
         <p className="page__sub">
           A skill is a folder with a SKILL.md in it — instructions for one kind of work. Add one
-          here, then give it to a bot in that bot&rsquo;s settings. A connector grants access to a
+          here, then give it to an agent in that agent&rsquo;s settings. A connector grants access to a
           service; a skill teaches a method.
         </p>
       </header>
@@ -681,7 +681,7 @@ export function Skills(): JSX.Element {
                   tight
                   glyph={<Page />}
                   title="No skills yet."
-                  note="Skills are how a bot learns a procedure you would otherwise explain every time. Paste one above, or add one that ships with the app."
+                  note="Skills are how an agent learns a procedure you would otherwise explain every time. Paste one above, or add one that ships with the app."
                   action={
                     <button type="button" className="btn btn--sm" onClick={() => setTab('library')}>
                       Browse the library

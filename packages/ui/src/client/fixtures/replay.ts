@@ -49,7 +49,7 @@ export function fixtureReplay(botId: string, change: ReplayChange, now = Date.no
     costUsd: 0.011,
   });
   const cases = [
-    mk('Draft the release notes for 0.11.12', '## What changed\n- Bots know what they can do\n- Faster repo cloning', 'better', 'B follows the correction the person gave twice.'),
+    mk('Draft the release notes for 0.11.12', '## What changed\n- Agents know what they can do\n- Faster repo cloning', 'better', 'B follows the correction the person gave twice.'),
     mk('Write up last week’s merged PRs for the team', '- #170 Scorecard\n- #176 Capabilities', 'better', 'B is ready to send without changes.'),
     mk('Summarise the hotfix', 'Fixed the updater on Windows.', 'tie', 'Both answer the request equally well.'),
   ];

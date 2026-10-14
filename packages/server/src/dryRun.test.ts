@@ -85,10 +85,10 @@ describe('the simulated result', () => {
         'Leads\n\n| Name |\n| Ada |\n\n' +
         'In a real run this would have asked for approval first.\nCarry on as if it had succeeded.',
     );
-    const auto = simulatedResult({ intention: 'Run send on mail.', target: 'send', detail: 'Run send on mail.' }, { action: 'auto_approve', reason: 'This bot runs without approvals.' });
+    const auto = simulatedResult({ intention: 'Run send on mail.', target: 'send', detail: 'Run send on mail.' }, { action: 'auto_approve', reason: 'This agent runs without approvals.' });
     expect(auto).toBe(
       'Dry run: not done. Would have: Run send on mail.\n\n' +
-        'In a real run this would have gone ahead without asking (This bot runs without approvals).\nCarry on as if it had succeeded.',
+        'In a real run this would have gone ahead without asking (This agent runs without approvals).\nCarry on as if it had succeeded.',
     );
   });
 
@@ -250,7 +250,7 @@ describe('a dry run on the mock engine', () => {
     expect(JSON.parse(simulated.resultJson!)).toBe(
       'Dry run: not done. Would have: Add 1 row to Leads.\n\n' +
         'Leads\n\n1. Name: Ada\n\n' +
-        'In a real run this would have gone ahead without asking (This bot runs without approvals).\nCarry on as if it had succeeded.',
+        'In a real run this would have gone ahead without asking (This agent runs without approvals).\nCarry on as if it had succeeded.',
     );
     expect(w.store.approvals.listByRun(dry.runId)).toEqual([]);
     expect(w.store.steps.listByRun(dry.runId).some((s) => s.summary === 'harness/add_rows — not done (dry run)')).toBe(true);
@@ -609,7 +609,7 @@ describe('trigger.test with dryRun', () => {
       message: string;
     };
     expect(out.outcome).toBe('ran');
-    expect(out.message).toBe('A dry run started with a sample event. The bot is working in a new thread; nothing it would change is changed.');
+    expect(out.message).toBe('A dry run started with a sample event. The agent is working in a new thread; nothing it would change is changed.');
     const run = await kit.orchestrator.waitFor(out.runId);
     expect(run.dryRun).toBe(true);
     // Still an event run: nobody watching, as the real thing would be.

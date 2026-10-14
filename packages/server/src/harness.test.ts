@@ -1353,7 +1353,7 @@ describe('protocol errors', () => {
   it('refuses a duplicate bot name', async () => {
     await expect(
       h.call('bot.create', { name: 'Research', role: '', systemPrompt: '' }),
-    ).rejects.toThrow(/already a bot/i);
+    ).rejects.toThrow(/already an agent/i);
   });
 
   it('gives a new bot a DM immediately', async () => {
@@ -3149,7 +3149,7 @@ describe('the loop brake', () => {
     expect(notice!.refusal).toEqual({ reason: 'depth', botId: research.id });
     expect(notice!.bodyMd).not.toMatch(/\*\*/);
     // The sentence a person reads still says what happened.
-    expect(notice!.bodyMd).toMatch(/bot replies/i);
+    expect(notice!.bodyMd).toMatch(/agent replies/i);
     // And it never becomes another hop something could chain off.
     expect(notice!.triggerDepth).toBe(MAX_TRIGGER_DEPTH);
 
@@ -3358,7 +3358,7 @@ describe('handoff_to_bot is rated, metered and scoped', () => {
       .listByRun(theirs!.id)
       .find((c) => c.tool === 'handoff_to_bot');
     expect(call?.ok, 'the inherited depth refused the hop').toBe(false);
-    expect(call?.resultJson).toMatch(/handed between bots/i);
+    expect(call?.resultJson).toMatch(/handed between agents/i);
 
     const opsDm = h.store.channels.dmFor(named('Ops').id, 'Ops');
     expect(h.store.threads.listByChannel(opsDm.id)).toHaveLength(0);
@@ -4764,6 +4764,6 @@ describe('bots files, over the protocol', () => {
 
   it('says plainly when a file is not a bots file', async () => {
     await expect(h.call('pack.preview', { text: '{"hello":1}' })).rejects.toThrow(/not exported from the Lobstack app/);
-    await expect(h.call('pack.import', { text: 'nope' })).rejects.toThrow(/not a bots file/);
+    await expect(h.call('pack.import', { text: 'nope' })).rejects.toThrow(/not an agents file/);
   });
 });

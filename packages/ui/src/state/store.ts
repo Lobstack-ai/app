@@ -869,7 +869,7 @@ export class Store {
         this.set({
           issuedUrls: [...this.#state.issuedUrls.filter((i) => i.triggerId !== issued.triggerId), issued],
         });
-        this.toast('info', `A bot set up “${issued.name}”. Its webhook address is on the Triggers page, shown once.`);
+        this.toast('info', `An agent set up “${issued.name}”. Its webhook address is on the Triggers page, shown once.`);
         break;
       }
       case 'routine.removed': {
@@ -1064,7 +1064,7 @@ export class Store {
     this.set(patch);
     if (requested && this.#state.thread?.id !== approval.threadId) {
       const bot = this.#state.bots.find((b) => b.id === approval.botId);
-      this.toast('warn', `${bot?.name ?? 'A bot'} needs a decision: ${approval.intention}`);
+      this.toast('warn', `${bot?.name ?? 'An agent'} needs a decision: ${approval.intention}`);
     }
   }
 }

@@ -37,7 +37,7 @@ function replayFor(deps: RpcDeps): ReplayService {
 
 function botOrRefuse(deps: RpcDeps, botId: string) {
   const bot = deps.store.bots.get(botId);
-  if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot is not here.');
+  if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent is not here.');
   return bot;
 }
 

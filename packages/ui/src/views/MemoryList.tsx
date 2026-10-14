@@ -74,7 +74,7 @@ export function MemoryList(): JSX.Element {
   useEffect(() => actions.listen('memory.changed', () => void load()), [actions, load]);
 
   const botName = useCallback(
-    (id: string) => state.bots.find((b) => b.id === id)?.name ?? 'A removed bot',
+    (id: string) => state.bots.find((b) => b.id === id)?.name ?? 'A removed agent',
     [state.bots],
   );
   const whose = useCallback(
@@ -155,7 +155,7 @@ export function MemoryList(): JSX.Element {
     actions.store.toast(
       'info',
       got.imported === 0
-        ? `Nothing new to import${got.skipped ? `: ${got.skipped} already here or for bots this workspace does not have` : ''}.`
+        ? `Nothing new to import${got.skipped ? `: ${got.skipped} already here or for agents this workspace does not have` : ''}.`
         : `Imported ${got.imported} ${got.imported === 1 ? 'memory' : 'memories'}${got.skipped ? `, skipped ${got.skipped}` : ''}.`,
     );
     await load();
@@ -189,7 +189,7 @@ export function MemoryList(): JSX.Element {
           </div>
         </div>
         <p className="hint">
-          Kept on this computer and read by every bot in every workspace. Never synced, never shared. A bot
+          Kept on this computer and read by every agent in every workspace. Never synced, never shared. An agent
           asks you before it adds anything here.
         </p>
         {userAvailable ? (
@@ -208,7 +208,7 @@ export function MemoryList(): JSX.Element {
       </section>
 
       <section className="sect">
-        <h3 className="sect__title">Everything bots remember</h3>
+        <h3 className="sect__title">Everything agents remember</h3>
         <div className="mem__filters">
           <input
             className="field mem__search"
@@ -228,7 +228,7 @@ export function MemoryList(): JSX.Element {
         <ul className="mem__list" aria-label="Memories">
           {shown.length === 0 ? (
             <li className="mem__empty">
-              {query || scope !== 'all' || kind !== 'all' ? 'Nothing matches.' : 'Nothing remembered yet. Bots add notes as you correct them.'}
+              {query || scope !== 'all' || kind !== 'all' ? 'Nothing matches.' : 'Nothing remembered yet. Agents add notes as you correct them.'}
             </li>
           ) : null}
           {shown.map((it) => (
@@ -358,7 +358,7 @@ function Row({ item, whose, by }: { item: MemoryItem; whose: string; by: string 
                   <span className="mem__trail-when">{day(e.at)}</span>{' '}
                   {e.action === 'use'
                     ? `Used in conversations ${trail.filter((x) => x.action === 'use').length} times, last on this day`
-                    : `${ACTION_LABEL[e.action]} by ${e.actor.kind === 'person' ? 'you' : e.actor.kind === 'bot' ? 'a bot' : 'Lobstack'}`}
+                    : `${ACTION_LABEL[e.action]} by ${e.actor.kind === 'person' ? 'you' : e.actor.kind === 'bot' ? 'an agent' : 'Lobstack'}`}
                   {e.action === 'edit' && e.before && e.after ? (
                     <span className="mem__trail-diff">
                       {' '}

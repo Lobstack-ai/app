@@ -80,7 +80,7 @@ export const tableHandlers: { [M in Methods]: Handler<M> } = {
       steps: deps.store.steps.listByRun(run.id),
       toolCalls: deps.store.toolCalls.listByRun(run.id),
       approvals: deps.store.approvals.listByRun(run.id),
-      botName: (id) => deps.store.bots.get(id)?.name ?? 'A removed bot',
+      botName: (id) => deps.store.bots.get(id)?.name ?? 'A removed agent',
     });
   },
 
@@ -214,7 +214,7 @@ export const tableHandlers: { [M in Methods]: Handler<M> } = {
 
   'table.setAccess': plain((p, deps) => {
     const bot = deps.store.bots.get(p.botId);
-    if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot no longer exists.');
+    if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent no longer exists.');
     const access = deps.store.tables.setAccess(p.tableId, p.botId, p.mode);
     changed(deps, p.tableId);
     return access;

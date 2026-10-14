@@ -41,7 +41,7 @@ const MAX_INPUT = 64 * 1024;
  */
 async function workingCopy(deps: RpcDeps, botId: Id, threadId: Id | undefined): Promise<{ cwd: string; title: string }> {
   const bot = deps.store.bots.get(botId);
-  if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot is not there.');
+  if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent is not there.');
   if (!threadId) return { cwd: '', title: bot.name };
   const repo = bot.repoId ? deps.store.repos.get(bot.repoId) : undefined;
   if (repo && repo.state === 'ready') {

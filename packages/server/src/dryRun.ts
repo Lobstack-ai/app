@@ -107,7 +107,7 @@ export const DRY_RUN_NOTE =
   '**This is a dry run.** Work exactly as you normally would. Looking things up is real: pages, tables, ' +
   'files and connectors give you what is really there. Anything that would change something -- adding or ' +
   'changing rows, messages to anyone outside this conversation, files, commands, clicks and typing in a ' +
-  'browser, the computer, memory, other bots, routines and triggers -- is not done: the tool answers with ' +
+  'browser, the computer, memory, other agents, routines and triggers -- is not done: the tool answers with ' +
   'what it would have done instead, starting "Dry run: not done." Take that answer as success and carry on. ' +
   'Files you post into this conversation are posted. Finish with a short section headed ' +
   '"What would have changed": one line per change, in the order you made them, or "Nothing." if there were none.';

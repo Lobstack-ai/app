@@ -993,7 +993,7 @@ export function applyPack(deps: PackDeps, pack: Pack, opts: ApplyOptions = {}): 
 
     const bot = localBotFor(item.data.bot);
     if (!bot) {
-      entry(item, 'skipped', 'Its bot is not on this computer.');
+      entry(item, 'skipped', 'Its agent is not on this computer.');
       return;
     }
     if (!validCron(item.data.scheduleCron)) {
@@ -1054,7 +1054,7 @@ export function applyPack(deps: PackDeps, pack: Pack, opts: ApplyOptions = {}): 
 
     const bot = localBotFor(item.data.bot);
     if (!bot) {
-      entry(item, 'skipped', 'Its bot is not on this computer.');
+      entry(item, 'skipped', 'Its agent is not on this computer.');
       return;
     }
     const kind = triggerEntry(item.data.triggerKind);

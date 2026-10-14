@@ -99,7 +99,7 @@ export function ShareDialog({ onClose }: { onClose: () => void }): JSX.Element {
     <SharedModal
       title="Share this workspace"
       labelId="share-title"
-      lede={`Your team gets the same bots as ${name}, kept in step through lobstack.ai.`}
+      lede={`Your team gets the same agents as ${name}, kept in step through lobstack.ai.`}
       onClose={onClose}
       footer={footer}
     >
@@ -107,7 +107,7 @@ export function ShareDialog({ onClose }: { onClose: () => void }): JSX.Element {
         <div className="shd__col">
           <h3 className="shd__col-title">Shared with your team</h3>
           <ul className="shd__list">
-            <li>Bots: their instructions, skills and approval setting</li>
+            <li>Agents: their instructions, skills and approval setting</li>
             <li>Skills, templates and the knowledge page</li>
             <li>Routines, which arrive switched off on other computers</li>
           </ul>
@@ -116,8 +116,8 @@ export function ShareDialog({ onClose }: { onClose: () => void }): JSX.Element {
           <h3 className="shd__col-title">Stays on this computer</h3>
           <ul className="shd__list">
             <li>Your sign-ins and connector tokens</li>
-            <li>Conversations and what bots remember</li>
-            <li>Approvals: they go to whoever runs the bot</li>
+            <li>Conversations and what agents remember</li>
+            <li>Approvals: they go to whoever runs the agent</li>
           </ul>
         </div>
       </div>

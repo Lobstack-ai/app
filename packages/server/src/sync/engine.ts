@@ -433,7 +433,7 @@ export class SharedSync {
       this.rt(id).failures += 1;
       ws.bus.emit('notice', {
         level: 'warn',
-        message: `Added ${w.name}, but its bots could not be fetched yet. ${err instanceof Error ? err.message : ''}`.trim(),
+        message: `Added ${w.name}, but its agents could not be fetched yet. ${err instanceof Error ? err.message : ''}`.trim(),
       });
     }
     // #general has the starters in it; the team's bots belong there instead.
@@ -1079,7 +1079,7 @@ export class SharedSync {
           throw new SharingError(rt.problem);
         }
         if (err.status === 503) {
-          rt.problem = 'Shared bots are not switched on on lobstack.ai yet. Everything here keeps working.';
+          rt.problem = 'Shared agents are not switched on on lobstack.ai yet. Everything here keeps working.';
           throw new SharingError(rt.problem);
         }
         if (err.status === 429) {

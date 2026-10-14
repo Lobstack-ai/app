@@ -194,7 +194,7 @@ export const TRIGGER_CATALOG: TriggerCatalogEntry[] = [
     source: 'github',
     eventName: 'check_run',
     title: 'A CI run failed',
-    blurb: 'Wakes the bot when a check finishes red, with the branch and the commit.',
+    blurb: 'Wakes the agent when a check finishes red, with the branch and the commit.',
     connectorKinds: ['github'],
     requires: { actorLogin: false, repoFilter: true },
     instructionMd: [
@@ -246,7 +246,7 @@ export const TRIGGER_CATALOG: TriggerCatalogEntry[] = [
     source: 'github',
     eventName: 'issues',
     title: 'An issue is assigned to someone',
-    blurb: 'Wakes the bot when an issue lands on a particular person’s plate.',
+    blurb: 'Wakes the agent when an issue lands on a particular person’s plate.',
     connectorKinds: ['github'],
     requires: { actorLogin: true, repoFilter: false },
     instructionMd: [
@@ -307,7 +307,7 @@ export const TRIGGER_CATALOG: TriggerCatalogEntry[] = [
     source: 'github',
     eventName: 'pull_request',
     title: 'A review is requested',
-    blurb: 'Wakes the bot when a pull request asks a particular person to review.',
+    blurb: 'Wakes the agent when a pull request asks a particular person to review.',
     connectorKinds: ['github'],
     requires: { actorLogin: true, repoFilter: false },
     instructionMd: [

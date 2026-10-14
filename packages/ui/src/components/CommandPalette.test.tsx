@@ -43,7 +43,7 @@ describe('the palette', () => {
     const groups = paletteGroups(store.getSnapshot(), actions, history, wide, '');
     const doable = groups.find((g) => g.heading === 'Actions')!.entries;
     expect(doable.map((e) => e.label)).toEqual([
-      'New bot',
+      'New agent',
       'New channel',
       'Add connector',
       'Browse skills',

@@ -46,7 +46,7 @@ export function NewWorkspace(): JSX.Element {
       <header className="page__head first__head">
         <h1 className="page__title first__title">New workspace</h1>
         <p className="first__lead">
-          A workspace is a separate world: its own bots, channels, connectors, skills, routines and
+          A workspace is a separate world: its own agents, channels, connectors, skills, routines and
           history, in its own database. Nothing in one can see anything in another.
         </p>
       </header>
@@ -80,7 +80,7 @@ export function NewWorkspace(): JSX.Element {
         <section className="block">
           <h2 className="sect-title block__title">What you get</h2>
           <p className="hint">
-            It starts the way this one did — a few starter bots and a <strong>#general</strong> —
+            It starts the way this one did — a few starter agents and a <strong>#general</strong> —
             so there is something to talk to immediately. Your connectors and skills do not come
             with it: they belong to the workspace they were added to.
           </p>

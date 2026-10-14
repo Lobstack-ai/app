@@ -72,9 +72,9 @@ export function accept(input: InboundAttachment): AcceptedAttachment {
      * honest third option.
      */
     throw new AttachmentRefused(
-      `${name} is ${input.mediaType || 'of an unknown type'}, which a bot cannot read. ` +
+      `${name} is ${input.mediaType || 'of an unknown type'}, which an agent cannot read. ` +
         `Images and text files work — a PDF or a Word document does not, and sending one ` +
-        `anyway would mean the bot answered as though it were empty.`,
+        `anyway would mean the agent answered as though it were empty.`,
     );
   }
 

@@ -38,7 +38,7 @@ export async function signin(argv = process.argv.slice(2)): Promise<number> {
   if (!url) {
     console.error(
       `Usage: pnpm --filter @harness/browser signin -- <url> [--profile=name]\n\n` +
-        `Opens a real browser window on the profile the bots use, so you can sign in\n` +
+        `Opens a real browser window on the profile the agents use, so you can sign in\n` +
         `yourself. Nothing you type is visible to any agent.`,
     );
     return 1;
@@ -52,10 +52,10 @@ export async function signin(argv = process.argv.slice(2)): Promise<number> {
   console.log(`Opening : ${target}`);
   console.log('');
   console.log('Sign in as you normally would, then close the browser window (or press');
-  console.log('Enter here) to save the session. Bots reusing this profile will be');
+  console.log('Enter here) to save the session. Agents reusing this profile will be');
   console.log('signed in from now on, until the site expires the session.');
   console.log('');
-  console.log('Anything you sign into here, every bot with this connector can reach.');
+  console.log('Anything you sign into here, every agent with this connector can reach.');
   console.log('Use a separate --profile for accounts you do not want to share that way.');
   console.log('');
   /*

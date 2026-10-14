@@ -119,7 +119,7 @@ describe('a trigger row', () => {
 
   it('marks a trigger a bot set up', () => {
     const html = render([trigger({ createdBy: 'bot', enabled: false, kind: 'custom', source: 'app', config: { event: 'run_failed' } })]);
-    expect(html).toContain('set up by a bot');
+    expect(html).toContain('set up by an agent');
     expect(html).toContain('aria-checked="false"');
   });
 
@@ -166,9 +166,9 @@ describe('a webhook address a bot made', () => {
     const html = render([], {
       issuedUrls: [{ triggerId: 'trg_9', name: 'New order', url: 'https://www.lobstack.ai/api/hooks/inb_1.tok' }],
     });
-    expect(html).toContain('A bot set up “New order”');
+    expect(html).toContain('An agent set up “New order”');
     expect(html).toContain('https://www.lobstack.ai/api/hooks/inb_1.tok');
-    expect(html).toContain('The bot was not told this address');
+    expect(html).toContain('The agent was not told this address');
     expect(html).toContain('Copy');
   });
 });

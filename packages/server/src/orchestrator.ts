@@ -643,7 +643,7 @@ export class Orchestrator {
       throw new ProtocolError(
         ErrorCodes.BUDGET_EXCEEDED,
         `${bot.name} has reached its monthly budget of $${bot.budgetUsd.toFixed(2)}. ` +
-          `Raise or clear the cap in the bot's settings to continue.`,
+          `Raise or clear the cap in the agent's settings to continue.`,
       );
     }
 
@@ -1224,7 +1224,7 @@ export class Orchestrator {
     if (live.botId !== bot.id) {
       throw new ProtocolError(
         ErrorCodes.INTERNAL,
-        'A session was found for the wrong bot. This is a bug; start a new thread.',
+        'A session was found for the wrong agent. This is a bug; start a new thread.',
       );
     }
 
@@ -1387,7 +1387,7 @@ export class Orchestrator {
         authorKind: 'system',
         authorId: 'system',
         bodyMd:
-          `This bot's engine cannot look at images, so ${names} ` +
+          `This agent's engine cannot look at images, so ${names} ` +
           `${images.length === 1 ? 'was' : 'were'} not sent with your message. ` +
           `Its answer is written without ${images.length === 1 ? 'it' : 'them'}.`,
         parentId: messageId,
@@ -2907,7 +2907,7 @@ export class Orchestrator {
       });
       throw new ProtocolError(
         ErrorCodes.CONFLICT,
-        `This task has already been handed between bots ${input.depth} times. ` +
+        `This task has already been handed between agents ${input.depth} times. ` +
           `Finish it yourself, or tell the person what is blocking you.`,
       );
     }

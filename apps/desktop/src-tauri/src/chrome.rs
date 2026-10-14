@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn reads_the_ui_model() {
         let json = r#"[{"id":"file","label":"File","items":[
-            {"kind":"item","id":"file.newBot","label":"New Bot…","accel":"Mod+Shift+N"},
+            {"kind":"item","id":"file.newBot","label":"New Agent…","accel":"Mod+Shift+N"},
             {"kind":"sep"},
             {"kind":"sub","label":"Switch Workspace","items":[
               {"kind":"item","id":"file.workspace.w1","label":"Acme","checked":true,"note":"ignored"}]},

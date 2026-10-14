@@ -3,10 +3,10 @@
 **An AI team that asks before it acts.**
 
 <p align="center">
-  <img src="docs/readme/hero.jpg" alt="Get Lobstack: free for Windows, Mac and Linux, with $5 of credit when you sign in. Beside it, the Lobstack app with a bot's plan waiting for Approve, Edit or Cancel." width="800" />
+  <img src="docs/readme/hero.jpg" alt="Get Lobstack: free for Windows, Mac and Linux, with $5 of credit when you sign in. Beside it, the Lobstack app with an agent's plan waiting for Approve, Edit or Cancel." width="800" />
 </p>
 
-The Lobstack app is a desktop app where you message a bot like a colleague. It
+The Lobstack app is a desktop app where you message an agent like a colleague. It
 does the job in your repos and tools, and it stops for your approval before it
 changes anything. It was called Lob Bot until 0.8.0.
 
@@ -15,7 +15,7 @@ The rule the whole product is built on:
 > **A step that only reads runs straight through. A step that changes something
 > stops and waits for you.**
 
-Reads run. Writes wait. That is what makes a bot something you can leave
+Reads run. Writes wait. That is what makes an agent something you can leave
 running instead of something you have to watch.
 
 It runs on your machine, against your files and your credentials. The model
@@ -48,8 +48,8 @@ Read this before anything else.
   signing is set up is in
   [docs/RELEASING.md](docs/RELEASING.md#code-signing).
 - **Your workspace stays on your computer.** Your Lobstack account pays for
-  model calls; it does not hold your bots or threads. Sharing is opt-in:
-  **Share this workspace…** puts bots, skills, the knowledge page and routines
+  model calls; it does not hold your agents or threads. Sharing is opt-in:
+  **Share this workspace…** puts agents, skills, the knowledge page and routines
   on lobstack.ai for your team, and keys, conversations and memory stay on each
   person's computer.
 
@@ -60,33 +60,33 @@ of this repository.
 
 ## What is in it
 
-- **Bots that work in your repos and tools.** A bot can read and change files
+- **Agents that work in your repos and tools.** An agent can read and change files
   in a repository and run commands. By default, each change and each command
   waits for your yes.
 - **Home.** What needs you, what is running now, and what happened while you
   were away.
-- **Files, in a canvas.** Bots hand work over as documents (Word, PDF or a web
+- **Files, in a canvas.** Agents hand work over as documents (Word, PDF or a web
   page), slide decks, spreadsheets, designs, diagrams and small apps. They open
   in tabs beside the conversation, with every version kept, and **Library**
-  keeps every file any bot has made.
-- **Delegate a whole job.** The bot writes a plan, nothing runs until you
+  keeps every file any agent has made.
+- **Delegate a whole job.** The agent writes a plan, nothing runs until you
   approve it, and a review card shows what it did and what it cost.
-- **Changes and pull requests.** When a bot has changed a repository, a
+- **Changes and pull requests.** When an agent has changed a repository, a
   **Changes** chip shows the diff with **Commit**, **Push** and **Open pull
   request**.
 - **Routines, workflows and triggers.** A finished thread becomes a job on a
   schedule, with steps if you want them. A trigger starts one from a webhook,
   a folder, a table or a page that changes. Both run while the app is running.
-- **Memory.** **Settings › Memory** lists everything your bots remember, and
+- **Memory.** **Settings › Memory** lists everything your agents remember, and
   what is about you stays on this computer.
 - **Approve from your phone.** Pair a phone once and waiting approvals reach
   it.
-- **Web access built in.** Every bot can search, read pages and use a browser.
+- **Web access built in.** Every agent can search, read pages and use a browser.
   See [Web access](#web-access).
 - **Connectors.** Thirty-six services and local tools, most with a **Sign in**
   button, plus any MCP server. See [Connectors](#connectors).
 - **A skills library.** Skills → **Library** has 64 procedures on nineteen shelves
-  that you can add to a workspace and give to a bot — weekly status reports,
+  that you can add to a workspace and give to an agent — weekly status reports,
   meeting notes to actions, research briefs, bug reproduction, security
   reviews, SEO audits, first-touch outreach, revenue snapshots, invoice
   follow-ups, x402 payments and more. A new workspace starts with six of them.
@@ -179,22 +179,22 @@ pnpm --filter @harness/desktop exec tauri build     # build installers
 
 ## First run
 
-You get three starter bots and a `#general` channel. In order:
+You get three starter agents and a `#general` channel. In order:
 
 | Say this to **Research** | What it shows you |
 | --- | --- |
 | `Look up when the next release ships` | Streaming, the run card, the step trace, what the turn cost |
 | `read the release notes` | A read-only call runs without asking |
-| `write the summary to notes.md` | The run suspends. An approval card appears with a diff, the bot's pip goes amber, the rail badges. Approve it and the run continues. |
+| `write the summary to notes.md` | The run suspends. An approval card appears with a diff, the agent's pip goes amber, the rail badges. Approve it and the run continues. |
 | `delete the stale records` | Deny it with a reason. The run still finishes — a denial is an instruction, not a crash. |
 
 Then save that thread as a routine, and open **Spend**.
 
-The three are a starting point, not the product's set of roles. **New bot** in
+The three are a starting point, not the product's set of roles. **New agent** in
 the rail opens on two equal choices: describe your own from nothing, or start
 from one of the written-up jobs — a repo watcher, a PR reviewer, a changelog
 keeper, a librarian over your own documents, a weekly report, a chaser. Either
-way you get the same editable fields, and a bot's **Training** panel keeps its
+way you get the same editable fields, and an agent's **Training** panel keeps its
 instructions, its skills and the notes it has written about working with you in
 one place afterwards.
 
@@ -202,22 +202,22 @@ one place afterwards.
 
 ## The approval model
 
-Each bot has one of three settings:
+Each agent has one of three settings:
 
 | In the app | Policy | What waits |
 | --- | --- | --- |
 | Ask about everything | `ask_always` | Every call, reads included. |
 | Ask before it changes anything | `ask_on_write` | Reads run. Anything that writes, executes or spends waits. **Default.** |
-| Never ask | `auto` | Nothing waits. For a narrow, well-scoped bot on a schedule. |
+| Never ask | `auto` | Nothing waits. For a narrow, well-scoped agent on a schedule. |
 
-An approval card says what the bot is asking to do, in its own words, and
+An approval card says what the agent is asking to do, in its own words, and
 shows exactly what will happen:
 
-- **A command** is shown as it will run, under the bot's reason for it ("Push
+- **A command** is shown as it will run, under the agent's reason for it ("Push
   the branch so you can open the pull request").
 - **A file change** is shown as a diff — added lines in green, removed in red.
   Nothing is written until you approve. If the file changes on disk after you
-  saw the card, nothing is written and the bot is told to look again. Windows
+  saw the card, nothing is written and the agent is told to look again. Windows
   line endings are kept, so the diff shows only the lines that really changed.
 - **A document** reads **Post "Competitor brief" as a document** and shows you
   the page.
@@ -225,10 +225,10 @@ shows exactly what will happen:
   sent.
 
 You can **Approve** once, **Always allow** calls of that shape for the rest of
-the session, or **Deny** with feedback the bot has to work around.
+the session, or **Deny** with feedback the agent has to work around.
 
 A routine running with nobody watching never runs a command, and cannot change
-files unless the bot is set to **Never ask**.
+files unless the agent is set to **Never ask**.
 
 ---
 
@@ -245,7 +245,7 @@ A new install opens on one button: **Sign in with Lobstack.** Your browser opens
 on lobstack.ai, you sign in or sign up, check that the code on the page matches
 the one in the app, and press Connect. The Lobstack window comes back to the
 front and says which account it is connected to. The app collects a key made
-for this computer, keeps it in its encrypted vault, and runs your bots on the
+for this computer, keeps it in its encrypted vault, and runs your agents on the
 Lobstack API (the endpoint is still `…/api/gateway/v1`) — there is nothing to
 install and no key to paste.
 
@@ -333,7 +333,7 @@ Settings → AI engine.
 key and press Test. The key field is write-only: once saved you see four
 characters of it and never the rest, because a field that renders a secret back
 is a secret on a screenshot. The same panel sits under "Other ways to run your
-bots" on the sign-in gate, so the first run and the tenth change it the same
+agents" on the sign-in gate, so the first run and the tenth change it the same
 way.
 
 A flag still wins, for a container or a scripted start:
@@ -375,7 +375,7 @@ you launch as a command**. (Counted from `offeredCatalog()` in
   addresses, read-only. No recovery phrase is ever asked for.
 
 Web search, page reading and a browser are not on the list because they are not
-connectors any more: every bot has them. See [Web access](#web-access).
+connectors any more: every agent has them. See [Web access](#web-access).
 
 Sixteen more are listed as waiting on their vendor and cannot be added yet:
 Gmail, Google Calendar, Google Drive, Canva, Figma's hosted server, Vercel,
@@ -396,25 +396,25 @@ accepting says "Sign in again" and is left out of runs until you do.
 `pnpm export-catalogs` prints the connector and skill catalogues as JSON; the
 website's library pages are generated from it.
 
-Every one of them is an MCP server. You choose the scope; a bot sees only what
-you gave it. A connector that fails to start does not fail the session — the bot
-is told in one line which ones are unavailable and why, because a bot silently
+Every one of them is an MCP server. You choose the scope; an agent sees only what
+you gave it. A connector that fails to start does not fail the session — the agent
+is told in one line which ones are unavailable and why, because an agent silently
 missing half its abilities is worse than one that says so.
 
 ### Web access
 
-Every bot can search the web, read pages and drive a browser, with nothing to
+Every agent can search the web, read pages and drive a browser, with nothing to
 add and nothing to download.
 
 - **`web_search`** returns titles, URLs and snippets. On the Lobstack engine it
   goes through the Lobstack API's search (metered and receipted like everything
-  else); on Copilot or your own key, or if the API has no search, the bot
+  else); on Copilot or your own key, or if the API has no search, the agent
   searches in its own browser.
 - **`web_fetch`** reads one URL as text — the main content of a page with its
   links kept, JSON pretty-printed — in a fraction of a browser's time. It sends
   no cookies, stops at 2 MB and 15 seconds, and refuses loopback, private and
   link-local addresses (checked in the connection's own DNS lookup, on every
-  redirect), so a page cannot talk a bot into reading your router.
+  redirect), so a page cannot talk an agent into reading your router.
 - **The browser** is the Microsoft Edge or Google Chrome already on the machine
   (Windows always has Edge), driven by `playwright-core`, which ships with the
   app at a few megabytes. Only a machine with no Chromium-family browser at all
@@ -426,18 +426,18 @@ Reading is free: `web_search`, `web_fetch`, `navigate`, `read`, `find`,
 `screenshot`, `tabs` and `current` never ask. Acting — `click`, `type`,
 `select`, `back`, `reload` and the tab operations — goes through the same
 approval card as everything else, and a scheduled run with nobody watching is
-refused them outright, even on a bot set to run without approvals. Every bot has
+refused them outright, even on an agent set to run without approvals. Every agent has
 its own browser profile, so its cookies are its own.
 
-**You sign in, not the bot.** Open a bot's profile and use **Sign in to a
-website** under Web: a real browser window opens on that bot's own profile, you
+**You sign in, not the agent.** Open an agent's profile and use **Sign in to a
+website** under Web: a real browser window opens on that agent's own profile, you
 sign in the way you always do, and close it. (`pnpm signin -- <url>
 --profile=default--<botId>` does the same from a terminal.)
 
-**When it needs you mid-run**, at a sign-in, a one-time code or a payment, a
-bot calls `request_help` and waits. Its browser opens beside the conversation
+**When it needs you mid-run**, at a sign-in, a one-time code or a payment, an
+agent calls `request_help` and waits. Its browser opens beside the conversation
 with the reason; you **Take Over**, do the step, and **Hand Back**, and it
-carries on. A scheduled run has nobody to ask, so it is refused at once. A bot
+carries on. A scheduled run has nobody to ask, so it is refused at once. An agent
 that meets a login wall it should not get past calls `browser_signin_required`
 and stops.
 
@@ -449,7 +449,7 @@ Know the limits before you trust it:
 
 - **The built-in browser may go anywhere.** What stands between a page and a
   signed-in browser is the approval card on every acting tool, not a domain
-  list. Sign bots in only to what they need.
+  list. Sign agents in only to what they need.
 - **Sub-resource requests are not filtered**, and a page can send what it likes
   once it is loaded.
 - **A browser profile is a credential store in plaintext on disk**, protected by
@@ -459,13 +459,13 @@ Know the limits before you trust it:
 
 ---
 
-## Bots talking to each other
+## Agents talking to each other
 
-A channel with several bots in it is the point, so the header does not pin one:
-until a thread has a message in it, no bot owns it, and `@name` reaches whoever
+A channel with several agents in it is the point, so the header does not pin one:
+until a thread has a message in it, no agent owns it, and `@name` reaches whoever
 you name — several at once if you name several.
 
-Bots reach each other through two tools, and the difference between them is who
+Agents reach each other through two tools, and the difference between them is who
 can see it:
 
 - **`ask_teammate`** speaks *here*. The question and the answer land in the
@@ -473,12 +473,12 @@ can see it:
 - **`handoff_to_bot`** sends the work *away*, into a thread of its own, and the
   channel sees the result rather than the working.
 
-Prose never dispatches. A bot writing "@Ana could you look at this" does
+Prose never dispatches. An agent writing "@Ana could you look at this" does
 nothing at all; it has to call the tool. That is deliberate — a model that can
 summon colleagues by mentioning them in a sentence is a model that summons them
 by accident.
 
-Five gates stop a loop before it starts: a bot cannot address itself, cannot
+Five gates stop a loop before it starts: an agent cannot address itself, cannot
 dispatch while nobody is watching, cannot nest beyond a depth, cannot fan out
 past a width, and cannot exceed a rate. Every refusal posts a visible system
 line naming which gate fired, because a cap that silently drops work is a bug
@@ -494,8 +494,8 @@ you — a transcription you did not check is a message you did not write.
 Transcription runs in the webview against a model served from the daemon's own
 origin, with remote models switched off, so audio does not leave the machine.
 
-**Attachments.** Hand a bot a screenshot, a PDF or a file from the composer. A
-bot that cannot accept one is told so in a sentence instead of receiving
+**Attachments.** Hand an agent a screenshot, a PDF or a file from the composer. An
+agent that cannot accept one is told so in a sentence instead of receiving
 something it will silently ignore.
 
 ---
@@ -504,7 +504,7 @@ something it will silently ignore.
 
 Turn a finished run into a job on a schedule. A routine carries only the tools
 that actually *succeeded* during that run, so a routine distilled from a thread
-where you denied something cannot hand that call back to a bot running
+where you denied something cannot hand that call back to an agent running
 unattended at 6am. The allowlist restricts the MCP servers too, not just the
 local tools.
 
@@ -529,7 +529,7 @@ database. A routine's **If missed** setting can instead run it once, run each
 missed time, or skip.
 
 A routine can also have steps. Each step has its own instruction, and can use
-another bot, fewer tools, a stricter approval, an **Only if** condition or a
+another agent, fewer tools, a stricter approval, an **Only if** condition or a
 **For each**. **Dry Run** does the real look-ups and changes nothing.
 
 ---
@@ -542,7 +542,7 @@ Every run records what it cost and how much that figure can be trusted:
 - **estimated** — computed from published per-token rates.
 - **unpriced** — tokens were spent and we cannot say what they cost.
 
-The Spend view rolls those up per bot and per run without flattening the
+The Spend view rolls those up per agent and per run without flattening the
 distinction, because a total that mixes a measured charge with a guess and
 prints one number is not a total.
 
@@ -566,7 +566,7 @@ key is an owner-only file beside the vault instead, which is weaker and is the
 honest local-first version.
 
 Model and tool output is redacted **on write**, not on display — including error
-strings, which routinely echo the failing request's headers, and anything a bot
+strings, which routinely echo the failing request's headers, and anything an agent
 writes into its own memory.
 
 Prompts and whatever a tool reads go to whichever engine you chose, because that
@@ -607,7 +607,7 @@ origin. Three things change once it is off loopback:
 - **Routines fire whether or not your laptop is open.**
 - **Notifications reach you** through a webhook — ntfy, Slack, Discord,
   Pushover, Home Assistant. Only `needs_you` is high priority, and it is
-  coalesced per bot, because five buzzes for one task teaches you to ignore the
+  coalesced per agent, because five buzzes for one task teaches you to ignore the
   sixth.
 
 The UI works on a phone. An approval card with its diff and its three buttons is
@@ -666,7 +666,7 @@ packages/store    SQLite spine (better-sqlite3)
 packages/runtime  Lobstack API, Copilot, your-own-key and mock adapters; the MCP client
 packages/core     Domain, protocol, AgentRuntime, pricing, prompt composition
 packages/cli      The approval-survives-a-crash proof (`pnpm spike`)
-packages/browser  Every bot's web tools: search, fetch, and the machine's Edge/Chrome
+packages/browser  Every agent's web tools: search, fetch, and the machine's Edge/Chrome
 ```
 
 Two decisions everything else follows from:
@@ -685,11 +685,11 @@ survivable.
 Things worth knowing before you change anything:
 
 - **Every path out of a run calls `finishRun` exactly once** — idle, error,
-  interrupt, a thrown exception, a dead session. A run stuck in `running` is a
-  bot that looks busy forever.
+  interrupt, a thrown exception, a dead session. A run stuck in `running` is an
+  agent that looks busy forever.
 - **Every suspended permission is resolved by somebody**: the daemon, the human,
   or expiry. Nothing is left holding a promise.
-- **Prompt order is stable on purpose.** Base, then identity, then the bot's
+- **Prompt order is stable on purpose.** Base, then identity, then the agent's
   memory, then workspace knowledge. Cached input is billed at a fraction of
   fresh, so reshuffling the prefix per turn quietly multiplies the bill.
 - **One run at a time per thread.** A second concurrent run shares the session,
@@ -761,7 +761,7 @@ Honestly, and in roughly the order you will hit it:
 - **Routines need the app open**, unless you run the daemon as a container.
   Times missed while it was closed are shown when you reopen it, and run only
   if the routine's **If missed** setting says so.
-- **No `browser_switch_tab`.** A bot can open and close tabs but cannot return
+- **No `browser_switch_tab`.** An agent can open and close tabs but cannot return
   to the first except by closing the second.
 - **Sessions are evicted on archive and shutdown, but not on idle.** A long-lived
   workspace with many active threads holds more MCP processes than it needs.
@@ -770,17 +770,17 @@ Honestly, and in roughly the order you will hit it:
   workspace and the app attaches to it — not two copies syncing.
 - **Tokens, not accounts, on a shared server.** Each person has their own
   token, as an admin or a member, and there are no finer permissions.
-- **Prompt injection reaching tools a bot already has is real and unsolved.** The
+- **Prompt injection reaching tools an agent already has is real and unsolved.** The
   approval gate reduces it. It does not eliminate it. Tool output reaches the
   model labelled as untrusted data, results that read like an instruction
-  override get a warning badge, and an approval that differs from what the bot
+  override get a warning badge, and an approval that differs from what the agent
   was approved for before says so — all of which help a person notice, and none
   of which stops a determined attacker; [the threat model](docs/THREAT-MODEL.md#prompt-injection-what-is-in-place)
   says what each catches and misses. And a custom MCP connector runs a command
   line you supply — no permission model helps if you pointed it at something
   hostile.
 
-Deliberately not here: a hosted runner. Desktop control (a bot using the apps
+Deliberately not here: a hosted runner. Desktop control (an agent using the apps
 you list, one approved action at a time) is in **Settings › Labs**, off by
 default, early, and macOS and Windows only.
 

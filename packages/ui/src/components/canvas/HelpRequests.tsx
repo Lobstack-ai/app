@@ -30,7 +30,7 @@ export function HelpRequests(): null {
         open: (botId) => canvasState.openBrowser(botId),
         narrow: () => canvasState.getSnapshot().band !== 'wide',
         toast: (message, action) => actions.store.toast('info', message, action),
-        nameOf: (botId) => actions.store.getSnapshot().bots.find((b) => b.id === botId)?.name ?? 'A bot',
+        nameOf: (botId) => actions.store.getSnapshot().bots.find((b) => b.id === botId)?.name ?? 'An agent',
       });
     void actions.transport.request('browser.helpRequests', {}).then(
       (waiting) => {

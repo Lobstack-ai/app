@@ -138,7 +138,7 @@ export class JobService {
       threadId,
       authorKind: 'bot',
       authorId: job.ownerBotId,
-      bodyMd: `Delegated to ${bot?.name ?? 'a bot'}: ${job.title}`,
+      bodyMd: `Delegated to ${bot?.name ?? 'an agent'}: ${job.title}`,
       jobId: job.id,
       handoffFromBotId: job.fromBotId,
     });
@@ -357,7 +357,7 @@ export function workflowFromJob(
   }
   const bot = store.bots.get(job.ownerBotId);
   if (!bot || bot.archived) {
-    throw new ProtocolError(ErrorCodes.CONFLICT, 'The bot that did this job was deleted, so there is nobody to run it.');
+    throw new ProtocolError(ErrorCodes.CONFLICT, 'The agent that did this job was deleted, so there is nobody to run it.');
   }
   const steps = stepsOrRefuse(
     store,

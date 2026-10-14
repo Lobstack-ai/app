@@ -109,7 +109,7 @@ function cleanName(raw: unknown): string {
 
 function cleanTemplate(raw: unknown, source: TriggerSource, config: Record<string, unknown>): string {
   const text = (typeof raw === 'string' ? raw : defaultTemplate(source, config)).trim();
-  if (!text) bad('Say what the bot should do when it fires.');
+  if (!text) bad('Say what the agent should do when it fires.');
   if (text.length > TEMPLATE_LIMITS.templateChars) bad(`Keep the prompt under ${TEMPLATE_LIMITS.templateChars} characters.`);
   return text;
 }
@@ -148,7 +148,7 @@ export function checkConfig(store: Store, source: TriggerSource, raw: unknown): 
     const c = config as unknown as AppConfig;
     if (c.watchBotId) {
       const bot = store.bots.get(c.watchBotId);
-      if (!bot || bot.archived) bad('The bot to watch does not exist.');
+      if (!bot || bot.archived) bad('The agent to watch does not exist.');
     }
   }
   if (source === 'folder') {
@@ -166,7 +166,7 @@ export function checkConfig(store: Store, source: TriggerSource, raw: unknown): 
 
 function checkBot(store: Store, botId: unknown): Id {
   const bot = typeof botId === 'string' ? store.bots.get(botId) : undefined;
-  if (!bot || bot.archived) bad('That bot does not exist.');
+  if (!bot || bot.archived) bad('That agent does not exist.');
   return bot!.id;
 }
 
@@ -374,7 +374,7 @@ export function updateTrigger(deps: TriggerServiceDeps, triggerId: Id, p: Trigge
     if (p.enabled) {
       const bot = store.bots.get(patch.botId ?? current.botId);
       if (!bot || bot.archived) {
-        throw new ProtocolError(ErrorCodes.CONFLICT, 'The bot this trigger ran was deleted. Choose another bot, then turn it on.');
+        throw new ProtocolError(ErrorCodes.CONFLICT, 'The agent this trigger ran was deleted. Choose another agent, then turn it on.');
       }
     }
     patch.enabled = p.enabled;

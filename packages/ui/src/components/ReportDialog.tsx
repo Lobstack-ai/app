@@ -276,7 +276,7 @@ export function ReportView({
                   rows={3}
                   value={note}
                   disabled={sending || sent}
-                  placeholder="For example: I asked the Billing bot for last month’s payouts."
+                  placeholder="For example: I asked the Billing agent for last month’s payouts."
                   onChange={(e) => onNote(e.target.value)}
                 />
               </label>

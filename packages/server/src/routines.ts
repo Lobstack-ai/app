@@ -656,7 +656,7 @@ export class Scheduler {
     this.bus.emit('routine.updated', { routine: updated });
     this.bus.emit('notice', {
       level: 'warn',
-      message: `Paused “${routine.name}”: the bot that ran it was deleted. Move it to another bot to turn it back on.`,
+      message: `Paused “${routine.name}”: the agent that ran it was deleted. Move it to another agent to turn it back on.`,
     });
   }
 
@@ -675,7 +675,7 @@ export class Scheduler {
     if (!bot || bot.archived) {
       throw new ProtocolError(
         ErrorCodes.CONFLICT,
-        `The bot that ran “${routine.name}” was deleted. Choose another bot for it first.`,
+        `The agent that ran “${routine.name}” was deleted. Choose another agent for it first.`,
       );
     }
     if (!opts.unattended && this.stillRunning(routine.id)) {

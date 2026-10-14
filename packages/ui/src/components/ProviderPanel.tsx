@@ -386,7 +386,7 @@ export function ProviderPanel({
       ) : null}
       <p className="hint">
         Switching ends every open engine session. Your threads survive — the transcript is ours —
-        but a bot that was midway through a long piece of work starts its next turn without the
+        but an agent that was midway through a long piece of work starts its next turn without the
         engine’s own memory of it.
       </p>
     </>
@@ -519,7 +519,7 @@ function SavedVendorKeys({ frozen }: { frozen: boolean }): JSX.Element {
             {row.hasKey ? (
               confirming === row.vendor ? (
                 <span className="prov-keys__confirm">
-                  {row.inUse ? 'Your bots stop until you add a key again. ' : null}
+                  {row.inUse ? 'Your agents stop until you add a key again. ' : null}
                   <button
                     type="button"
                     className="btn btn--quiet btn--inline"

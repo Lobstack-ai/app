@@ -29,7 +29,7 @@ const MAX_TITLE = 120;
 
 function who(store: Store, m: Message): string {
   if (m.authorKind === 'human') return 'You';
-  if (m.authorKind === 'bot') return store.bots.get(m.authorId)?.name ?? 'A removed bot';
+  if (m.authorKind === 'bot') return store.bots.get(m.authorId)?.name ?? 'A removed agent';
   return 'Lobstack';
 }
 
@@ -51,7 +51,7 @@ export function threadMarkdown(store: Store, thread: Thread, depth: 1 | 2 = 1): 
   const lines = [
     `${'#'.repeat(depth)} ${threadName(thread)}`,
     '',
-    `_With ${bot?.name ?? 'a removed bot'} · started ${thread.createdAt.slice(0, 10)}${depth === 1 ? ` · exported ${new Date().toISOString().slice(0, 10)}` : ''}${thread.clearedAt ? ' · cleared' : ''}_`,
+    `_With ${bot?.name ?? 'a removed agent'} · started ${thread.createdAt.slice(0, 10)}${depth === 1 ? ` · exported ${new Date().toISOString().slice(0, 10)}` : ''}${thread.clearedAt ? ' · cleared' : ''}_`,
     '',
   ];
   for (const m of store.messages.listByThread(thread.id)) {
@@ -155,7 +155,7 @@ export const historyHandlers: { [M in Methods]: Handler<M> } = {
     const base = `${fileSafe(p.botId ? deps.store.bots.get(p.botId)?.name ?? 'bot' : ws.name)}-conversations`;
     if (p.format === 'markdown') {
       const md = [
-        `# ${p.botId ? `Conversations with ${deps.store.bots.get(p.botId)?.name ?? 'a removed bot'}` : `${ws.name}: every conversation`}`,
+        `# ${p.botId ? `Conversations with ${deps.store.bots.get(p.botId)?.name ?? 'a removed agent'}` : `${ws.name}: every conversation`}`,
         '',
         `_${threads.length} conversation${threads.length === 1 ? '' : 's'} · exported ${new Date().toISOString().slice(0, 10)}_`,
         '',

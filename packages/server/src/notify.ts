@@ -160,7 +160,7 @@ export function attachNotifier(
       const bot: Bot | undefined = store.bots.get(job.ownerBotId);
       const where = job.originThreadId ?? job.threadId;
       void notifier.send({
-        title: `${bot?.name ?? 'A bot'} ${what}`,
+        title: `${bot?.name ?? 'An agent'} ${what}`,
         body: job.title,
         ...(threadUrl(where) ? { url: threadUrl(where)! } : {}),
         priority: job.status === 'failed' ? 'low' : 'high',
@@ -173,7 +173,7 @@ export function attachNotifier(
       if (!shouldSend(approval.botId)) return;
       const bot: Bot | undefined = store.bots.get(approval.botId);
       void notifier.send({
-        title: `${bot?.name ?? 'A bot'} needs a decision`,
+        title: `${bot?.name ?? 'An agent'} needs a decision`,
         body: approval.intention || `${approval.kind} — ${approval.target}`,
         ...(threadUrl(approval.threadId) ? { url: threadUrl(approval.threadId)! } : {}),
         priority: 'high',
@@ -222,7 +222,7 @@ export function attachNotifier(
       if (!shouldSend(`fail:${run.botId}`)) return;
       const bot = store.bots.get(run.botId);
       void notifier.send({
-        title: `${bot?.name ?? 'A bot'} could not finish`,
+        title: `${bot?.name ?? 'An agent'} could not finish`,
         body: run.error.slice(0, 160),
         ...(threadUrl(run.threadId) ? { url: threadUrl(run.threadId)! } : {}),
         priority: 'low',

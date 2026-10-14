@@ -26,7 +26,7 @@ export function SharedSection(): JSX.Element {
       <section className="sect">
         <h3 className="sect__title">Share with your team</h3>
         <p className="hint pack__lede">
-          Share this workspace with your Lobstack team and everyone gets the same bots, skills and routines, kept in
+          Share this workspace with your Lobstack team and everyone gets the same agents, skills and routines, kept in
           step. Each person connects their own accounts, and conversations stay on each computer. Sharing needs Sign in
           with Lobstack.
         </p>
@@ -40,8 +40,8 @@ export function SharedSection(): JSX.Element {
       <section className="sect">
         <h3 className="sect__title">Share with your team</h3>
         <p className="hint pack__lede">
-          Your team gets the same bots, skills, templates, knowledge page and routines, kept in step through
-          lobstack.ai. Sign-ins, conversations and what bots remember stay on this computer.
+          Your team gets the same agents, skills, templates, knowledge page and routines, kept in step through
+          lobstack.ai. Sign-ins, conversations and what agents remember stay on this computer.
         </p>
         <div className="pack__actions">
           <button type="button" className="btn btn--primary" onClick={() => actions.openShareDialog(true)}>
@@ -164,13 +164,13 @@ function SharedDetails(): JSX.Element {
           </button>
         </div>
         <p className="hint">
-          You {ROLE_MEANS[shared.role]}. A teammate’s change can never make a bot on this computer ask you less: it
+          You {ROLE_MEANS[shared.role]}. A teammate’s change can never make an agent on this computer ask you less: it
           arrives as a suggestion.
         </p>
 
         {view.needs.length > 0 ? (
           <div className="pack__group">
-            <h4 className="pack__group-title">Before these bots can work here</h4>
+            <h4 className="pack__group-title">Before these agents can work here</h4>
             <ul className="pack__needs">
               {view.needs.map((line) => (
                 <li key={line} className="pack__need">
@@ -258,7 +258,7 @@ function SharedDetails(): JSX.Element {
       <section className="sect">
         <h3 className="sect__title">{admin ? 'Leave or stop sharing' : 'Leave'}</h3>
         <p className="hint">
-          Either way, everyone keeps a copy of these bots on their own computer. Leave stops this computer receiving
+          Either way, everyone keeps a copy of these agents on their own computer. Leave stops this computer receiving
           changes.{admin ? ' Stop sharing ends it for everyone.' : ''}
         </p>
         {confirm ? (
@@ -341,7 +341,7 @@ function InviteForm({ onInvited }: { onInvited: () => void }): JSX.Element {
           ariaLabel="Role"
           onChange={(v) => setRole(v)}
           options={[
-            { value: 'member', label: 'Member', note: 'changes bots' },
+            { value: 'member', label: 'Member', note: 'changes agents' },
             { value: 'viewer', label: 'Viewer', note: 'receives only' },
             { value: 'admin', label: 'Admin', note: 'invites and deletes' },
           ]}

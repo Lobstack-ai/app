@@ -74,7 +74,7 @@ export async function routeFor(
       const recent = deps.store.messages
         .listByThread(input.thread.id)
         .slice(-4)
-        .map((m) => `${m.authorKind === 'human' ? 'Person' : 'Bot'}: ${m.bodyMd}`);
+        .map((m) => `${m.authorKind === 'human' ? 'Person' : 'Agent'}: ${m.bodyMd}`);
       model = await classifyWithModel(
         deps.runtime,
         { thread: input.thread, bot, text: input.text, attachments: input.attachments, recent },

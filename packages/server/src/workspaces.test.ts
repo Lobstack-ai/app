@@ -182,7 +182,7 @@ describe('a new workspace', () => {
     expect(h.manager.active().store.bots.findByName('Kestrel')?.id).toBe(twin.id);
     await expect(
       h.call('bot.create', { name: 'Kestrel', role: '', systemPrompt: '' }),
-    ).rejects.toThrow(/already a bot/i);
+    ).rejects.toThrow(/already an agent/i);
   });
 
   /*

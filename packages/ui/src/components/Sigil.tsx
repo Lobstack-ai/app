@@ -156,7 +156,7 @@ export function BotSigil({
         className={`sigil sigil--stock${classes}`}
         style={{ width: size, height: size, ...stockHueStyle(picture.id) }}
         role="img"
-        aria-label={name ?? 'Bot'}
+        aria-label={name ?? 'Agent'}
       >
         <StockFigure id={picture.id} size={size} />
       </span>
@@ -164,7 +164,7 @@ export function BotSigil({
   }
   if (picture.kind === 'image') {
     return (
-      <span className={`sigil sigil--image${classes}`} style={{ width: size, height: size }} role="img" aria-label={name ?? 'Bot'}>
+      <span className={`sigil sigil--image${classes}`} style={{ width: size, height: size }} role="img" aria-label={name ?? 'Agent'}>
         <img src={picture.src} alt="" width={size} height={size} draggable={false} />
       </span>
     );
@@ -178,7 +178,7 @@ export function BotSigil({
         className={`sigil sigil--blank${muted ? ' is-muted' : ''}${className ? ` ${className}` : ''}`}
         style={{ width: size, height: size }}
         role="img"
-        aria-label={name ?? 'Bot'}
+        aria-label={name ?? 'Agent'}
       >
         <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden="true" focusable="false">
           <g fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
@@ -197,7 +197,7 @@ export function BotSigil({
       className={`sigil${muted ? ' is-muted' : ''}${className ? ` ${className}` : ''}`}
       style={{ width: size, height: size, ...botHueStyle(id) }}
       role="img"
-      aria-label={name ?? 'Bot'}
+      aria-label={name ?? 'Agent'}
       data-hue={botHue(id)}
     >
       <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden="true" focusable="false">

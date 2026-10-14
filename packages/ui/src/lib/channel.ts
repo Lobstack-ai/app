@@ -89,5 +89,5 @@ export function checkChannelName(input: string, existing: string[]): NameCheck {
  */
 export function membersError(memberBotIds: readonly string[]): string | null {
   if (memberBotIds.length > 0) return null;
-  return 'Pick at least one bot. A channel with nobody in it cannot be addressed.';
+  return 'Pick at least one agent. A channel with nobody in it cannot be addressed.';
 }

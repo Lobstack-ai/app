@@ -109,7 +109,7 @@ export function Tables(): JSX.Element {
       <header className="page__head">
         <h1 className="page__title">Tables</h1>
         <p className="page__sub">
-          Small lists your bots can read and keep up to date between runs: leads, tickets, a client&rsquo;s
+          Small lists your agents can read and keep up to date between runs: leads, tickets, a client&rsquo;s
           deliverables.
         </p>
       </header>
@@ -121,7 +121,7 @@ export function Tables(): JSX.Element {
           <EmptyState
             glyph={<Grid />}
             title="No tables yet."
-            note="Make one here and share it with a bot, or ask a bot to make one. Each column has a type, so a date stays a date and a choice stays one of its choices."
+            note="Make one here and share it with an agent, or ask an agent to make one. Each column has a type, so a date stays a date and a choice stays one of its choices."
             action={
               <button type="button" className="btn btn--primary" onClick={() => setCreating(true)}>
                 <Plus />
@@ -167,7 +167,7 @@ export function Tables(): JSX.Element {
                       <span className="tables__item-name">{t.name}</span>
                       <span className="tables__item-meta">
                         {t.rowCount} row{t.rowCount === 1 ? '' : 's'}
-                        {t.access.length > 0 ? ` · ${t.access.length} bot${t.access.length === 1 ? '' : 's'}` : ''}
+                        {t.access.length > 0 ? ` · ${t.access.length} agent${t.access.length === 1 ? '' : 's'}` : ''}
                       </span>
                     </button>
                   </li>
@@ -387,7 +387,7 @@ function TableView({ detail, refresh }: { detail: Detail; refresh: () => Promise
           onClick={() => setPanel(panel === 'access' ? null : 'access')}
           aria-expanded={panel === 'access'}
         >
-          Bots · {detail.access.length}
+          Agents · {detail.access.length}
         </button>
         <input ref={fileInput} type="file" accept=".csv,text/csv" hidden onChange={(e) => void importFile(e.target.files?.[0])} />
       </div>
@@ -826,7 +826,7 @@ function AccessPanel({
   return (
     <div className="tbl__panel">
       {bots.length === 0 ? (
-        <p className="hint">No bots yet. The first one you make can be given this table.</p>
+        <p className="hint">No agents yet. The first one you make can be given this table.</p>
       ) : (
         <ul className="tbl__access">
           {bots.map((bot) => (
@@ -841,8 +841,8 @@ function AccessPanel({
         </ul>
       )}
       <p className="hint">
-        A bot can only see the tables shared with it here. Changes it makes ask first, the same as any other change,
-        unless the bot is set to run without approvals.
+        An agent can only see the tables shared with it here. Changes it makes ask first, the same as any other change,
+        unless the agent is set to run without approvals.
       </p>
     </div>
   );

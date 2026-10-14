@@ -52,7 +52,7 @@ describe('composeConversationContext', () => {
     ]);
 
     expect(out).toContain('Ana (you): four cents out');
-    expect(out).toContain('Ben (bot): I will fix the ledger');
+    expect(out).toContain('Ben (agent): I will fix the ledger');
     expect(out).toContain('Person: are the totals right?');
     expect(out).toContain('Workspace: Ana needs an answer');
 

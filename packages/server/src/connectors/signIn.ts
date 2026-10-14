@@ -306,7 +306,7 @@ export function openBrowserSignIn(
   url: string,
   onExit: (ok: boolean, detail: string) => void,
 ): void {
-  if (windows.has(profileKey)) throw new Error('A sign-in window is already open for this bot.');
+  if (windows.has(profileKey)) throw new Error('A sign-in window is already open for this agent.');
   const target = /^[a-z][a-z0-9+.-]*:/i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
   if (!/^https?:\/\//i.test(target)) throw new Error('Sign in needs a web address.');
   const child = spawn(spec.command, [...spec.args, `--signin=${target}`], {
@@ -327,7 +327,7 @@ export function openBrowserSignIn(
     if (code === 0) return onExit(true, '');
     const line = stderr.split('\n').reverse().find((l) => /error|cannot|failed|lock/i.test(l)) ?? stderr.trim().split('\n').pop() ?? '';
     onExit(false, /ProcessSingleton|SingletonLock|already in use/i.test(stderr)
-      ? 'The bot’s browser is open right now. Wait for its run to finish, then press Sign in again.'
+      ? 'The agent’s browser is open right now. Wait for its run to finish, then press Sign in again.'
       : /DISPLAY|headless|X server/i.test(stderr)
         ? 'This computer has no screen to open a browser window on.'
         : line.replace(/^\[harness-browser\]\s*/, '').slice(0, 300) || 'The sign-in window closed unexpectedly.');

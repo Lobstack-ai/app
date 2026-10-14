@@ -148,7 +148,7 @@ describe('Settings › Sharing', () => {
     expect(member).toContain('Shared with Lobstack');
     expect(member).toContain('you are a member');
     expect(member).toContain('3 bots need GitHub: connect yours');
-    expect(member).toContain('A teammate’s change can never make a bot on this computer ask you less');
+    expect(member).toContain('A teammate’s change can never make an agent on this computer ask you less');
     expect(member).toContain('>Leave</button>');
     expect(member).not.toContain('Stop sharing</button>');
     expect(member).toContain('everyone keeps a copy');
@@ -173,7 +173,7 @@ describe('share this workspace', () => {
     });
     expect(html).toContain('Share this workspace');
     expect(html).toContain('Your sign-ins and connector tokens');
-    expect(html).toContain('Conversations and what bots remember');
+    expect(html).toContain('Conversations and what agents remember');
     expect(html).toContain('Routines, which arrive switched off on other computers');
     expect(html).toContain('Sharing needs Sign in with Lobstack');
   });

@@ -107,11 +107,11 @@ describe('create_trigger, through a run', () => {
     for (const words of [
       'When: Spend today passes $5.00',
       'Filter: Only when spent is more than “6”',
-      'Bot: Ops',
+      'Agent: Ops',
       'Posts to: Ops’s direct messages',
       'Limits: At most 6 a minute and 20 a day',
       'no commands, no clicks on websites, no payments',
-      'What the bot will be told:',
+      'What the agent will be told:',
       'Spend passed {{limit}} today',
     ]) {
       expect(approval.detail).toContain(words);

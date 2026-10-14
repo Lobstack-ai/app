@@ -82,7 +82,7 @@ export function WhatIsNew({ novelty }: { novelty: CallNovelty | undefined }): JS
   if (novelty.priorCount === 0) {
     return (
       <p className="apr__new apr__new--first">
-        The first request like this from this bot, so there is nothing earlier to compare it with.
+        The first request like this from this agent, so there is nothing earlier to compare it with.
       </p>
     );
   }
@@ -123,20 +123,24 @@ function structuredDetail(approval: Approval): ApprovalDetail | null {
   return parseJsonObject(approval.detailJson) as ApprovalDetail | null;
 }
 
+/** The line the daemon puts before the prompt (older daemons say "bot"). */
+const PROMPT_MARK = /\nWhat the (?:bot|agent) will be told:\n/;
+
 /**
  * A trigger, in plain words: what fires it, the filter, the bot, where it
  * posts, its limits -- then the prompt it will be given. Laid out as a list
  * of facts because each line is a separate thing to agree to.
  */
 function TriggerDetail({ detail }: { detail: string }): JSX.Element {
-  const [head, ...rest] = detail.split('\nWhat the bot will be told:\n');
+  const mark = PROMPT_MARK.exec(detail);
+  const head = mark ? detail.slice(0, mark.index) : detail;
   const lines = (head ?? '').split('\n').filter((l) => l.trim());
   const facts = lines.filter((l) => /^[A-Z][A-Za-z ]{1,20}: /.test(l)).map((l) => {
     const i = l.indexOf(': ');
     return [l.slice(0, i), l.slice(i + 2)] as const;
   });
   const notes = lines.filter((l) => !/^[A-Z][A-Za-z ]{1,20}: /.test(l));
-  const prompt = rest.join('\nWhat the bot will be told:\n').trim();
+  const prompt = mark ? detail.slice(mark.index + mark[0].length).trim() : '';
   return (
     <div className="apr__trigger">
       <dl className="apr__facts">
@@ -154,7 +158,7 @@ function TriggerDetail({ detail }: { detail: string }): JSX.Element {
       ))}
       {prompt ? (
         <div className="apr__payload">
-          <span className="label">What the bot will be told</span>
+          <span className="label">What the agent will be told</span>
           <pre className="code">{prompt}</pre>
         </div>
       ) : null}
@@ -342,7 +346,7 @@ export function ApprovalCard({
         <span>{formatRelative(approval.createdAt)}</span>
         {structured?.readOnly ? <span className="chip chip--ok">read-only</span> : null}
         {towardLess ? (
-          <span className="chip apr__toward" title="Each clean yes to exactly this counts. At 10, over a few days, the bot offers to stop asking for it beyond this conversation. You keep or reject the offer.">
+          <span className="chip apr__toward" title="Each clean yes to exactly this counts. At 10, over a few days, the agent offers to stop asking for it beyond this conversation. You keep or reject the offer.">
             {towardLess.have} of {towardLess.need} toward asking less
           </span>
         ) : null}
@@ -370,7 +374,7 @@ export function ApprovalCard({
           <input
             id={`fb-${approval.id}`}
             className="field"
-            placeholder="Why not? The bot gets this and adapts."
+            placeholder="Why not? The agent gets this and adapts."
             value={feedback}
             autoFocus
             onChange={(e) => setFeedback(e.target.value)}
@@ -434,7 +438,7 @@ export function ApprovalCard({
               className="btn btn--tall"
               disabled={deciding || refusal !== null}
               onClick={() => decide('approve_for_session')}
-              title="Yes to this exact call for the rest of this conversation. It ends with the conversation. A bot stops asking for good only by earning it: enough clean yeses, then an offer you keep."
+              title="Yes to this exact call for the rest of this conversation. It ends with the conversation. An agent stops asking for good only by earning it: enough clean yeses, then an offer you keep."
             >
               Allow in this conversation
             </button>

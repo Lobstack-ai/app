@@ -52,7 +52,7 @@ export const VIEW_LABEL: Record<View['kind'], string> = {
   run: 'Run',
   tables: 'Tables',
   settings: 'Settings',
-  first_bot: 'New bot',
+  first_bot: 'New agent',
   new_channel: 'New channel',
   new_workspace: 'New workspace',
 };
@@ -97,7 +97,7 @@ export function crumbsFor(state: AppState): Crumb[] {
     if (!bot) return [ws, leaf];
     return [
       ws,
-      { id: 'bots', label: 'Bots' },
+      { id: 'bots', label: 'Agents' },
       {
         id: 'bot',
         label: bot.name,

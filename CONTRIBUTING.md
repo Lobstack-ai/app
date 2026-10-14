@@ -45,7 +45,7 @@ convenience hat.
 **Every run reaches a terminal state exactly once, and every suspended
 permission is answered by somebody.** Those two invariants are stated at the top
 of `orchestrator.ts` and most of the awkward code there exists to hold them. A
-run stuck in `running` is a bot that looks busy forever; an unanswered
+run stuck in `running` is an agent that looks busy forever; an unanswered
 permission wedges a session on a promise that never settles.
 
 **Secrets never reach the database.** Connector rows store a `credentialRef`;

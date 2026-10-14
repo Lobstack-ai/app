@@ -573,7 +573,7 @@ export class RepeatFailureGuard {
     this.seen.set(key, n);
     if (n < this.limit) return null;
     const said = error.replace(/\s+/g, ' ').trim().slice(0, 200);
-    return `Stopped: ${name} failed the same way ${n} times in a row ("${said}"), so the bot was stopped instead of trying again.`;
+    return `Stopped: ${name} failed the same way ${n} times in a row ("${said}"), so the agent was stopped instead of trying again.`;
   }
 }
 

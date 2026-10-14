@@ -59,7 +59,7 @@ export function NotSignedIn(): JSX.Element {
       <header className="page__head">
         <h1 className="page__title">Sign in to start</h1>
         <p className="page__sub">
-          Your bots need an AI engine to think with. Sign in with Lobstack and they run on the Lobstack Gateway, with
+          Your agents need an AI engine to think with. Sign in with Lobstack and they run on the Lobstack Gateway, with
           every turn metered on your account and itemised in the Console.
         </p>
       </header>
@@ -77,7 +77,7 @@ export function NotSignedIn(): JSX.Element {
         <Collapsible
           // Remounted open when asked for: the disclosure keeps its own state.
           key={showOther ? 'asked' : 'default'}
-          label="Other ways to run your bots"
+          label="Other ways to run your agents"
           summary="GitHub Copilot, your own key"
           defaultOpen={onOther || showOther}
         >

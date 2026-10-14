@@ -531,9 +531,9 @@ export const handlers: HandlerMap = {
 
   'bot.create': (p, deps) => {
     const name = p.name.trim();
-    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A bot needs a name.');
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'An agent needs a name.');
     if (deps.store.bots.findByName(name)) {
-      throw new ProtocolError(ErrorCodes.CONFLICT, `There is already a bot called ${name}.`);
+      throw new ProtocolError(ErrorCodes.CONFLICT, `There is already an agent called ${name}.`);
     }
     refuseBadAvatar(p.avatar);
     const bot = deps.store.bots.create({
@@ -610,8 +610,8 @@ export const handlers: HandlerMap = {
       deps.bus.emit('notice', {
         level: 'info',
         message: `Paused ${paused === 1 ? 'one routine or trigger' : `${paused} routines and triggers`} that ${
-          bot?.name ?? 'this bot'
-        } ran. Move them to another bot to turn them back on.`,
+          bot?.name ?? 'this agent'
+        } ran. Move them to another agent to turn them back on.`,
       });
     }
     deps.bus.emit('presence.updated', { presence: deps.store.presence() });
@@ -690,7 +690,7 @@ export const handlers: HandlerMap = {
     if (channel.kind === 'channel' && !channel.memberBotIds.includes(p.botId)) {
       throw new ProtocolError(
         ErrorCodes.BAD_REQUEST,
-        'That bot is not a member of this channel.',
+        'That agent is not a member of this channel.',
       );
     }
     const thread = deps.store.threads.create({
@@ -841,7 +841,7 @@ export const handlers: HandlerMap = {
     ) {
       throw new ProtocolError(
         ErrorCodes.BAD_REQUEST,
-        'That bot is not a member of this channel.',
+        'That agent is not a member of this channel.',
       );
     }
 
@@ -1163,7 +1163,7 @@ export const handlers: HandlerMap = {
       throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That browser connector has been removed.');
     }
     const bot = deps.store.bots.get(p.botId);
-    if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot no longer exists.');
+    if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent no longer exists.');
     const built = deps.connectors.buildSpec(connector, { botId: bot.id });
     if (!built.spec || built.spec.transport !== 'stdio' || !built.spec.command) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, built.error ?? 'This browser connector can’t start yet.');
@@ -1203,7 +1203,7 @@ export const handlers: HandlerMap = {
    */
   'bot.browserSignIn': async (p, deps) => {
     const bot = deps.store.bots.get(p.botId);
-    if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot no longer exists.');
+    if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent no longer exists.');
     if (!String(p.url ?? '').trim()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Sign in needs a web address.');
 
     const row = bot.connectorIds
@@ -1218,7 +1218,7 @@ export const handlers: HandlerMap = {
     }
     const spec = fromRow ?? builtinBrowserSpec(bot.id);
     if (spec.transport !== 'stdio' || !spec.command) {
-      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'This bot’s browser can’t start yet.');
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'This agent’s browser can’t start yet.');
     }
     try {
       openBrowserSignIn(
@@ -1946,8 +1946,8 @@ export const handlers: HandlerMap = {
         threadId: out.threadId,
         message:
           p.dryRun === true
-            ? 'A dry run started with a sample event. The bot is working in a new thread; nothing it would change is changed.'
-            : 'It ran with a sample event. The bot is working in a new thread.',
+            ? 'A dry run started with a sample event. The agent is working in a new thread; nothing it would change is changed.'
+            : 'It ran with a sample event. The agent is working in a new thread.',
       };
     }
     return {
@@ -2033,7 +2033,7 @@ export const handlers: HandlerMap = {
     }
     const bot = deps.store.bots.get(p.botId);
     if (!bot || bot.archived) {
-      throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot does not exist.');
+      throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent does not exist.');
     }
     if (p.scheduleCron) assertValidCron(p.scheduleCron);
     const timezone = assertTimeZone(p.timezone) ?? daemonTimeZone();
@@ -2381,7 +2381,7 @@ export const handlers: HandlerMap = {
       ...(p.knowledge !== undefined ? { knowledge: p.knowledge } : {}),
     });
     if (pack.items.length === 0) {
-      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'There is nothing to export yet. Make a bot first.');
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'There is nothing to export yet. Make an agent first.');
     }
     return { filename: packFileName(pack.name), text: serialisePack(pack), items: pack.items.length };
   },
@@ -2726,7 +2726,7 @@ export const handlers: HandlerMap = {
   },
 
   'wallet.create': async (p, deps) => {
-    requireAdmin(deps, 'Only an admin can give a bot a wallet.');
+    requireAdmin(deps, 'Only an admin can give an agent a wallet.');
     const payments = paymentsFor(deps);
     if (!payments.enabled()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Turn on Payments in Settings → Labs first.');
     try {
@@ -2738,9 +2738,9 @@ export const handlers: HandlerMap = {
   },
 
   'wallet.setRules': async (p, deps) => {
-    requireAdmin(deps, 'Only an admin can change what a bot may spend.');
+    requireAdmin(deps, 'Only an admin can change what an agent may spend.');
     const payments = paymentsFor(deps);
-    if (!payments.wallet(p.botId)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'This bot has no wallet yet.');
+    if (!payments.wallet(p.botId)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'This agent has no wallet yet.');
     payments.setRules(p.botId, cleanSpendingRules(p.rules));
     return payments.view(p.botId);
   },
@@ -2925,8 +2925,8 @@ function refuseWhileBusy(deps: RpcDeps): void {
     throw new ProtocolError(
       ErrorCodes.CONFLICT,
       busy === 1
-        ? 'A bot is working right now. Wait for it to finish, then switch.'
-        : `${busy} bots are working right now. Wait for them to finish, then switch.`,
+        ? 'An agent is working right now. Wait for it to finish, then switch.'
+        : `${busy} agents are working right now. Wait for them to finish, then switch.`,
     );
   }
 }
@@ -3087,8 +3087,8 @@ function addConnector(
   if (entry.builtIn) {
     throw new ProtocolError(
       ErrorCodes.BAD_REQUEST,
-      `Every bot can already search and browse the web, so there is no ${entry.label} connector to add. ` +
-        'To sign a bot in to a website, open its profile and press “Sign in to a website”.',
+      `Every agent can already search and browse the web, so there is no ${entry.label} connector to add. ` +
+        'To sign an agent in to a website, open its profile and press “Sign in to a website”.',
     );
   }
   if (entry.status === 'requested' && !opts.viaSignIn) {
@@ -3401,7 +3401,7 @@ function triggerService(deps: RpcDeps): TriggerServiceDeps {
 
 /** Why a Test did not run, in words. */
 const TEST_REFUSALS: Partial<Record<string, string>> = {
-  paused: 'The bot cannot run right now: it was deleted or is over its budget.',
+  paused: 'The agent cannot run right now: it was deleted or is over its budget.',
   rate: 'This trigger has reached its limit for this minute. Try again in a minute.',
   daily: 'This trigger has reached its limit for today.',
   filtered: 'The sample event did not pass this trigger’s filter, so nothing ran.',

@@ -134,7 +134,7 @@ export function seedIfEmpty(store: Store, bus: EventBus): boolean {
       knowledgeMd: [
         '# Workspace knowledge',
         '',
-        'Anything written here is read by every bot on every task. Use it for the facts',
+        'Anything written here is read by every agent on every task. Use it for the facts',
         'you would otherwise repeat in each conversation: what the company does, who the',
         'customers are, which systems matter, how you like work reported back.',
         '',
@@ -164,6 +164,6 @@ if (process.argv[1]?.endsWith('seed.ts')) {
   const config = loadConfig();
   const store = openStore({ file: config.dbFile, workspaceName: config.product.displayName });
   const created = seedIfEmpty(store, new EventBus());
-  console.log(created ? 'Seeded.' : 'Already has bots — nothing to do.');
+  console.log(created ? 'Seeded.' : 'Already has agents — nothing to do.');
   store.close();
 }

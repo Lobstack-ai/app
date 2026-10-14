@@ -102,7 +102,7 @@ export function SkeletonTable({ rows = 6, label = 'Loading' }: { rows?: number; 
     <Loading label={label} className="lib skel-table">
       <div className="lib__row lib__row--head" aria-hidden="true">
         <span className="lib__name">Name</span>
-        <span className="lib__bot">Bot</span>
+        <span className="lib__bot">Agent</span>
         <span className="lib__thread">Conversation</span>
         <span className="lib__num lib__when">Updated</span>
         <span className="lib__num lib__size">Size</span>

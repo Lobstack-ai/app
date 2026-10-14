@@ -67,7 +67,7 @@ export class PaymentService {
     this.store.bots.require(botId);
     const existing = this.wallet(botId);
     if (existing && this.vault.has(this.ref(botId))) return existing;
-    if (existing) throw new Error('This bot has a wallet address but its key is missing from this computer. It cannot pay.');
+    if (existing) throw new Error('This agent has a wallet address but its key is missing from this computer. It cannot pay.');
     const privateKey = generatePrivateKey();
     rememberSecretForRedaction(privateKey);
     const account = privateKeyToAccount(privateKey);
@@ -84,7 +84,7 @@ export class PaymentService {
   }
 
   setRules(botId: Id, rules: SpendingRules): BotWallet {
-    if (!this.wallet(botId)) throw new Error('This bot has no wallet yet.');
+    if (!this.wallet(botId)) throw new Error('This agent has no wallet yet.');
     return this.store.payments.setRules(botId, this.network.id, rules);
   }
 
@@ -98,7 +98,7 @@ export class PaymentService {
   /** The rules' answer for a payment, from stored rules and recorded payments only. */
   verdict(botId: Id, p: Pick<ChainPayment, 'amountUsd' | 'payTo' | 'host' | 'network' | 'unattended'> & { id?: Id }): SpendVerdict {
     const w = this.wallet(botId);
-    if (!w) return { verdict: 'refuse', why: 'This bot has no wallet. The person creates one in the bot’s settings, under Wallet.' };
+    if (!w) return { verdict: 'refuse', why: 'This agent has no wallet. The person creates one in the agent’s settings, under Wallet.' };
     return evaluateSpend(
       w.rules,
       { amountUsd: p.amountUsd, payTo: p.payTo, host: p.host, network: p.network, unattended: p.unattended },
@@ -109,7 +109,7 @@ export class PaymentService {
   /** A planned payment this bot may act on now, or the reason it may not. */
   actionable(botId: Id, planId: Id): { payment: ChainPayment } | { refused: string } {
     const p = this.store.payments.get(planId);
-    if (!p || p.botId !== botId) return { refused: `There is no plan ${planId} for this bot.` };
+    if (!p || p.botId !== botId) return { refused: `There is no plan ${planId} for this agent.` };
     if (p.status !== 'planned') return { refused: `Plan ${planId} is ${p.status}, so it cannot be acted on again. Make a new plan.` };
     if (Date.now() - Date.parse(p.createdAt) > PLAN_TTL_MS) {
       this.store.payments.setStatus(p.id, 'expired');

@@ -25,7 +25,7 @@ export function channelProblem(store: Store, botId: Id, postChannelId: Id | null
   if (!postChannelId) return null;
   const channel = store.channels.get(postChannelId);
   if (!channel || channel.archived) return 'That channel does not exist any more.';
-  if (channel.kind !== 'channel') return 'Choose a channel, or leave it empty for the bot’s direct messages.';
-  if (!channel.memberBotIds.includes(botId)) return `The bot is not in #${channel.name.replace(/^#/, '')}. Add it there first.`;
+  if (channel.kind !== 'channel') return 'Choose a channel, or leave it empty for the agent’s direct messages.';
+  if (!channel.memberBotIds.includes(botId)) return `The agent is not in #${channel.name.replace(/^#/, '')}. Add it there first.`;
   return null;
 }

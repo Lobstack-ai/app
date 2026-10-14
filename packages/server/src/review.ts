@@ -193,8 +193,8 @@ export class ReviewService {
   /** Null when this bot may spend on learning now; else why not. */
   private learningBlocked(bot: Bot, what: 'review' | 'episode'): string | null {
     const ws = this.store.workspace.get();
-    if (ws.labsLearning === false) return 'Bots that learn is off in Labs.';
-    if (what === 'review' && ws.labsLearningImprovements === false) return 'Bots that learn is off in Settings › Labs.';
+    if (ws.labsLearning === false) return 'Agents that learn is off in Labs.';
+    if (what === 'review' && ws.labsLearningImprovements === false) return 'Agents that learn is off in Settings › Labs.';
     if (bot.learningEnabled === false) return `Learning is off for ${bot.name}.`;
     if (bot.archived) return `${bot.name} is archived.`;
     if (!this.opts.runtime) return 'No engine is connected.';
@@ -223,7 +223,7 @@ export class ReviewService {
    */
   async review(botId: Id, opts: { byPerson?: boolean } = {}): Promise<ReviewOutcome> {
     const bot = this.store.bots.get(botId);
-    if (!bot) return { proposed: 0, skipped: 'That bot is not here.' };
+    if (!bot) return { proposed: 0, skipped: 'That agent is not here.' };
     const blocked = this.learningBlocked(bot, 'review');
     if (blocked) return { proposed: 0, skipped: blocked };
     const last = this.store.bots.lastReviewAt(botId);

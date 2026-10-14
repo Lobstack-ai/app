@@ -125,7 +125,7 @@ export const artifactHandlers: { [M in Methods]: Handler<M> } = {
     }
     const { botId, threadId } = where(deps, base);
     const bot = deps.store.bots.get(botId);
-    if (!bot || bot.archived) throw new ProtocolError(ErrorCodes.CONFLICT, 'The bot that made this is no longer available.');
+    if (!bot || bot.archived) throw new ProtocolError(ErrorCodes.CONFLICT, 'The agent that made this is no longer available.');
     const selection = typeof p.selection === 'string' ? p.selection.trim().slice(0, 4000) : '';
 
     /* What the person sees in the conversation: short, with the passage quoted. */

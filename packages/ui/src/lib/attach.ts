@@ -46,7 +46,7 @@ export async function readFile(file: File): Promise<PendingAttachment> {
   const kind = attachmentKindFor(file.type);
   if (kind === null) {
     throw new AttachRefused(
-      `${file.name || 'That file'} is ${file.type || 'of an unknown type'}, which a bot cannot ` +
+      `${file.name || 'That file'} is ${file.type || 'of an unknown type'}, which an agent cannot ` +
         `read. Images and text files work; a PDF or a Word document does not.`,
     );
   }

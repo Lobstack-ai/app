@@ -82,13 +82,13 @@ function scopeIdFor(deps: RpcDeps, scope: MemoryScope, given: string | undefined
   if (scope === 'user') return USER_SCOPE_ID;
   if (scope === 'workspace') return deps.store.workspace.get().id;
   const ask: Record<string, string> = {
-    bot: 'Say which bot this memory is for.',
+    bot: 'Say which agent this memory is for.',
     thread: 'Say which conversation this memory is for.',
     client: 'Say which client this memory is for.',
     repo: 'Say which repository this memory is for.',
   };
   if (!given) throw new ProtocolError(ErrorCodes.BAD_REQUEST, ask[scope] ?? 'Say where this memory is for.');
-  if (scope === 'bot' && !deps.store.bots.get(given)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot no longer exists.');
+  if (scope === 'bot' && !deps.store.bots.get(given)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent no longer exists.');
   if (scope === 'thread' && !deps.store.threads.get(given)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That conversation no longer exists.');
   if (scope === 'repo' && !deps.store.repos.get(given)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That repository has been removed.');
   // A client item's id is the client's tag, so a name typed here becomes the tag the Gateway uses.
@@ -222,7 +222,7 @@ export const memoryHandlers: { [M in Methods]: Handler<M> } = {
       `# Memory\n\nExported ${file.exportedAt.slice(0, 10)} from ${ws.name}.\n`,
       section('About you', items.filter((i) => i.scope === 'user')),
       section(`${ws.name} knowledge`, items.filter((i) => i.scope === 'workspace')),
-      ...[...byBot].map(([id, list]) => section(`${botName(id) ?? 'A removed bot'}’s notes`, list)),
+      ...[...byBot].map(([id, list]) => section(`${botName(id) ?? 'A removed agent'}’s notes`, list)),
       section('Notes for single conversations', items.filter((i) => i.scope === 'thread')),
       section('Notes for clients', items.filter((i) => i.scope === 'client')),
       section('Notes for repositories', items.filter((i) => i.scope === 'repo')),

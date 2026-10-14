@@ -116,7 +116,7 @@ export function buildSkillTools(ctx: SkillToolContext): LocalToolSpec[] {
     {
       name: 'list_skills',
       description:
-        'List the skills in this workspace -- SKILL.md procedures bots follow -- marking the ones you use, and the ' +
+        'List the skills in this workspace -- SKILL.md procedures agents follow -- marking the ones you use, and the ' +
         'library\'s skills not yet added here. read_skill shows one in full.',
       readOnly: true,
       parameters: { type: 'object', properties: {} },
@@ -150,7 +150,7 @@ export function buildSkillTools(ctx: SkillToolContext): LocalToolSpec[] {
     {
       name: 'save_skill',
       description:
-        'Write a skill: a reusable procedure, step by step, that a bot follows for one kind of job. With the name of an ' +
+        'Write a skill: a reusable procedure, step by step, that an agent follows for one kind of job. With the name of an ' +
         'existing skill, replaces its description and body (only what you give). Write it so it works on any future day, ' +
         'not just today. Only when the person asks for it. Always asks the person.',
       readOnly: false,
@@ -230,7 +230,7 @@ export function buildSkillTools(ctx: SkillToolContext): LocalToolSpec[] {
 
     {
       name: 'detach_skill',
-      description: 'Stop using a skill yourself. It stays in the workspace for other bots. Always asks the person.',
+      description: 'Stop using a skill yourself. It stays in the workspace for other agents. Always asks the person.',
       readOnly: false,
       kind: 'setup',
       parameters: { type: 'object', properties: { skill: { type: 'string' } }, required: ['skill'] },
@@ -251,7 +251,7 @@ export function buildSkillTools(ctx: SkillToolContext): LocalToolSpec[] {
     {
       name: 'delete_skill',
       description:
-        'Remove a skill from the workspace, and from every bot that uses it. It cannot be undone, though a library skill ' +
+        'Remove a skill from the workspace, and from every agent that uses it. It cannot be undone, though a library skill ' +
         'can be added again. Always asks the person; only when they asked for it.',
       readOnly: false,
       kind: 'setup',
@@ -261,7 +261,7 @@ export function buildSkillTools(ctx: SkillToolContext): LocalToolSpec[] {
       detailFor: (args) => {
         const s = need(obj(args).skill);
         const users = store.bots.list().filter((b) => b.skillIds.includes(s.id)).map((b) => b.name);
-        return redact(`${s.title}\n${s.description}\n\n${users.length ? `Used by: ${users.join(', ')}` : 'No bot uses it.'}`);
+        return redact(`${s.title}\n${s.description}\n\n${users.length ? `Used by: ${users.join(', ')}` : 'No agent uses it.'}`);
       },
       handler: async (args) => {
         const s = need(obj(args).skill);
