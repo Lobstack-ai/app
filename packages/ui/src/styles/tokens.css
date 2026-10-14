@@ -10,10 +10,14 @@
  * sloppiness rather than as a choice.
  *
  * The house rule that came with the palette: **accent is ink, not a hue.**
- * Emphasis is weight and contrast. Red is spent only on destructive actions and
- * real failures, amber only on "a person is needed", and that is the whole
- * budget. The app once shipped a mint-green primary button, which was the one colour
- * that appears nowhere on the website.
+ * Emphasis is weight and contrast. There is one hue, gold (`--yes`), and it is
+ * spent only where a person said yes: the Approve buttons and the Approved
+ * stamp. No red and no green: a failure is plain words in grey with a dashed
+ * edge, "a person is needed" is a white outline that breathes, and a diff is
+ * ink against struck-through ink. The app once shipped a mint-green primary
+ * button, which was the one colour that appears nowhere on the website.
+ * `styles/calm.test.ts` fails if a dark block brings a red or a green back, or
+ * if gold turns up anywhere but an approval.
  *
  * The rest of this file is unchanged in spirit: quiet chrome, generous space,
  * and a single sans face carrying almost everything. The product is a
@@ -98,48 +102,50 @@
   /* Edges for a selected or focused thing. NOT the accent: on the dark ground
      the accent is near-white, and a 30%-white hairline read as a white outline
      round cards, fields and buttons. Selection uses --border-strong, the
-     same hairline as everything else; a focus ring is a mid grey that still
-     clears 3:1 against the ground, so keyboard focus stays visible without a
-     white box. */
+     same hairline as everything else. Keyboard focus is white: it only shows
+     for the keyboard, and white is the one ring that can never be mistaken
+     for gold (a yes) or for a state. */
   --edge-on: var(--border-strong);
-  --edge-focus: #74747d;
+  --edge-focus: #f2f2f3;
 
-  /* --- bot identity -------------------------------------------------
-     Ten hues, assigned to a bot by hashing its id (see lib/botColor.ts).
-     They exist so four bots in a rail are four things rather than four
-     copies of the accent. Muted on purpose: identity is not decoration,
-     and the product accent stays the only colour that means "act".      */
-  --bot-1: #4fb3a0;
+  /* --- the cool hues -------------------------------------------------
+     Ten hues, named --bot-N for history: they used to give each agent a
+     colour of its own. Agents are monochrome now (a figure on a neutral
+     tile, see sigil.css), so these only feed a document's chart series
+     and code colouring. The dark set holds no red, green or amber -- the
+     slots that were coral, teal, green, orange and amber are cool or
+     neutral now -- so nothing drawn from it can reintroduce them.        */
+  --bot-1: #6aa8c4;
   --bot-2: #8390e6;
-  --bot-3: #d6a34a;
-  --bot-4: #e0857b;
+  --bot-3: #a3a6ad;
+  --bot-4: #c592d9;
   --bot-5: #b183e0;
   --bot-6: #59aecb;
-  --bot-7: #db83a9;
-  --bot-8: #9dbe63;
-  --bot-9: #db9257;
+  --bot-7: #d38bd0;
+  --bot-8: #8ea3e6;
+  --bot-9: #9aa7c4;
   --bot-10: #71a7e6;
 
   /* --- charts ------------------------------------------------------
-     A document's ```chart series, in order. Drawn from the bot hues so
+     A document's ```chart series, in order. Drawn from the cool hues so
      they follow the theme, picked for distance from each other: blue,
-     amber, teal, coral, violet, green. Six, because a seventh series is
-     a table's job.                                                      */
+     violet, cyan, pink, indigo, grey. No red, green or amber in either
+     theme. Six, because a seventh series is a table's job.              */
   --chart-1: var(--bot-10);
-  --chart-2: var(--bot-3);
-  --chart-3: var(--bot-1);
-  --chart-4: var(--bot-4);
-  --chart-5: var(--bot-5);
-  --chart-6: var(--bot-8);
+  --chart-2: var(--bot-5);
+  --chart-3: var(--bot-6);
+  --chart-4: var(--bot-7);
+  --chart-5: var(--bot-2);
+  --chart-6: var(--text-muted);
 
   /* The page a document is printed on, in both themes: a logo preview sits
      on it because that is where the logo will actually appear. */
   --paper: #ffffff;
 
   /* --- on a saturated fill ------------------------------------------
-     Text and edges that sit on a bot's hue or on the danger red. Same in
-     both themes: the fill underneath is what changes, and it is always
-     dark enough to carry white.                                         */
+     Text and edges that sit on a filled tile or on a dark overlay. Same
+     in both themes. (Text on a filled --danger is --on-danger, because
+     --danger is a light grey on the dark ground now.)                   */
   --on-fill: #ffffff;
   --on-fill-soft: rgba(255, 255, 255, 0.94);
   --tile-rim: rgba(255, 255, 255, 0.16);
@@ -160,23 +166,44 @@
     0 2px 10px -2px rgba(0, 0, 0, 0.5);
 
   /* --- semantic -----------------------------------------------------
-     Two more hues, and only for meaning. Amber says a person is needed;
-     red says something failed. Neither is decoration.                  */
-  --warn: #d9a441;
-  --warn-quiet: color-mix(in srgb, var(--warn) 13%, transparent);
-  --warn-line: color-mix(in srgb, var(--warn) 32%, transparent);
-  --danger: #ff6b6b;
-  --danger-quiet: color-mix(in srgb, var(--danger) 13%, transparent);
-  --danger-line: color-mix(in srgb, var(--danger) 32%, transparent);
+     One hue, and it means a person said yes. `--yes` fills the Approve
+     buttons (with `--yes-ink` on it) and `--yes-text` is the Approved
+     stamp. Nothing else may use it: calm.test.ts holds the list.        */
+  --yes: #d9b779;
+  --yes-hover: color-mix(in oklab, var(--yes) 88%, #ffffff);
+  --yes-ink: #0b0c0e;
+  --yes-text: var(--yes);
 
-  /* A diff's two hues are its own. Deriving the add tint from the accent made
-     it whatever the product's hue happens to be -- and in the light theme,
-     where the accent is mixed most of the way to black, that came out as a
-     colourless grey. Green and red, tuned to read at the same strength. */
-  --diff-add: rgba(127, 191, 142, 0.15);
-  --diff-add-ink: #7fbf8e;
-  --diff-del: rgba(232, 65, 66, 0.14);
-  --diff-del-ink: var(--danger);
+  /* "A person is needed" and "this broke" are no longer hues. Waiting is
+     white -- an outline that breathes (base.css, `breathe`) -- and a
+     failure is ink-2 with a dashed edge and plain words. The names stay
+     so every stylesheet that already says "warn" or "danger" follows.
+     `--on-danger` is text on a filled --danger (a confirm-delete button). */
+  --warn: #f2f2f3;
+  --warn-quiet: color-mix(in srgb, var(--warn) 9%, transparent);
+  --warn-line: color-mix(in srgb, var(--warn) 34%, transparent);
+  --danger: #a3a6ad;
+  --danger-quiet: color-mix(in srgb, var(--danger) 10%, transparent);
+  --danger-line: color-mix(in srgb, var(--danger) 55%, transparent);
+  --on-danger: #0b0c0e;
+
+  /* A diff without red or green: an added line is ink on a faint white
+     tint, a removed one is ink-3, struck through (diff.css), on a faint
+     dark tint. The gutter's + and − say which, as they always did. */
+  --diff-add: rgba(242, 242, 243, 0.07);
+  --diff-add-ink: #f2f2f3;
+  --diff-del: rgba(0, 0, 0, 0.3);
+  --diff-del-ink: #82868e;
+
+  /* --- an agent's mark ----------------------------------------------
+     A monochrome tile (panel ground, line rim, ink-2 figure) with a ring
+     for its state: solid while it works, breathing while it waits for
+     you, none when idle. Round is still a person; agents are square.   */
+  --agent-tile: #1a1d21;
+  --agent-rim: #25282d;
+  --agent-mark: #a3a6ad;
+  --agent-mark-2: #82868e;
+  --agent-ring: #f2f2f3;
 
   /* --- type ---------------------------------------------------------
      One sans carries the interface. Mono appears ONLY where the content
@@ -290,20 +317,21 @@
 
   /* --- syntax colouring ---------------------------------------------
      Code blocks, source files and the JSON tree. Every value names a token
-     above, so both themes follow without a second list: the bot hues are
-     re-tuned for light, and the diff pair and the warn amber already are.
+     above, so both themes follow without a second list: the cool hues are
+     re-tuned for light. Strings and numbers no longer borrow the diff and
+     warn colours, which are neutral now.
      Muted by design -- code sits inside prose, and a rainbow would outshout
      the sentence it illustrates. Keywords are ink, not a hue.            */
   --syn-keyword: var(--accent-key);
-  --syn-string: var(--diff-add-ink);
-  --syn-number: var(--warn);
+  --syn-string: var(--bot-6);
+  --syn-number: var(--bot-7);
   --syn-comment: var(--text-faint);
   --syn-title: var(--bot-10);
-  --syn-type: var(--bot-6);
+  --syn-type: var(--bot-1);
   --syn-attr: var(--bot-5);
   --syn-builtin: var(--bot-2);
-  --syn-variable: var(--bot-9);
-  --syn-regexp: var(--bot-7);
+  --syn-variable: var(--bot-8);
+  --syn-regexp: var(--bot-4);
   --syn-meta: var(--text-muted);
   --syn-punct: var(--text-muted);
   --syn-added: var(--diff-add-ink);
@@ -363,30 +391,44 @@
   --edge-on: var(--accent-line);
   --edge-focus: var(--accent-key);
 
-    /* Bot hues, re-tuned: the dark set is far too pale to read as text or
-       as a bar on a near-white ground. Same order, same meaning.        */
-    --bot-1: #17766a;
+    /* The cool hues, re-tuned: the dark set is far too pale to read as text
+       or as a bar on a near-white ground. Same order, same meaning, and no
+       red, green or amber here either.                                   */
+    --bot-1: #2a6a8a;
     --bot-2: #4a55b8;
-    --bot-3: #876216;
-    --bot-4: #b5544b;
+    --bot-3: #5c5c60;
+    --bot-4: #8a4fa3;
     --bot-5: #764fb0;
     --bot-6: #1f6f8a;
-    --bot-7: #a94571;
-    --bot-8: #547520;
-    --bot-9: #9e5a1d;
+    --bot-7: #a3449e;
+    --bot-8: #4a5fb0;
+    --bot-9: #4f5d7a;
     --bot-10: #2c6bb0;
 
-  --warn: #7a570f;
-    --warn-quiet: color-mix(in srgb, var(--warn) 11%, transparent);
-    --warn-line: color-mix(in srgb, var(--warn) 28%, transparent);
-    --danger: #c23a31;
-    --danger-quiet: color-mix(in srgb, var(--danger) 10%, transparent);
-    --danger-line: color-mix(in srgb, var(--danger) 28%, transparent);
+    /* The same rules as dark: gold only for yes (a deeper gold for the
+       Approved stamp, so it clears AA on white), ink for waiting, grey for
+       failed, and a diff without red or green. */
+    --yes: #d9b779;
+    --yes-ink: #0b0c0e;
+    --yes-text: #7a5a1c;
+    --warn: #0f0f10;
+    --warn-quiet: color-mix(in srgb, var(--warn) 7%, transparent);
+    --warn-line: color-mix(in srgb, var(--warn) 30%, transparent);
+    --danger: #5c5c60;
+    --danger-quiet: color-mix(in srgb, var(--danger) 9%, transparent);
+    --danger-line: color-mix(in srgb, var(--danger) 50%, transparent);
+    --on-danger: #ffffff;
 
-    --diff-add: rgba(46, 107, 68, 0.13);
-    --diff-add-ink: #2e6b44;
-    --diff-del: rgba(194, 58, 49, 0.12);
-    --diff-del-ink: var(--danger);
+    --diff-add: rgba(15, 15, 16, 0.06);
+    --diff-add-ink: #0f0f10;
+    --diff-del: rgba(15, 15, 16, 0.025);
+    --diff-del-ink: #71717a;
+
+    --agent-tile: #f4f4f5;
+    --agent-rim: #e4e4e7;
+    --agent-mark: #5c5c60;
+    --agent-mark-2: #8b8b92;
+    --agent-ring: #0f0f10;
 
     --overlay: rgba(24, 24, 32, 0.32);
 
@@ -436,30 +478,44 @@
   --edge-on: var(--accent-line);
   --edge-focus: var(--accent-key);
 
-  /* Bot hues, re-tuned: the dark set is far too pale to read as text or
-     as a bar on a near-white ground. Same order, same meaning.        */
-  --bot-1: #17766a;
+  /* The cool hues, re-tuned: the dark set is far too pale to read as text
+     or as a bar on a near-white ground. Same order, same meaning, and no
+     red, green or amber here either.                                   */
+  --bot-1: #2a6a8a;
   --bot-2: #4a55b8;
-  --bot-3: #876216;
-  --bot-4: #b5544b;
+  --bot-3: #5c5c60;
+  --bot-4: #8a4fa3;
   --bot-5: #764fb0;
   --bot-6: #1f6f8a;
-  --bot-7: #a94571;
-  --bot-8: #547520;
-  --bot-9: #9e5a1d;
+  --bot-7: #a3449e;
+  --bot-8: #4a5fb0;
+  --bot-9: #4f5d7a;
   --bot-10: #2c6bb0;
 
-  --warn: #7a570f;
-  --warn-quiet: color-mix(in srgb, var(--warn) 11%, transparent);
-  --warn-line: color-mix(in srgb, var(--warn) 28%, transparent);
-  --danger: #c23a31;
-  --danger-quiet: color-mix(in srgb, var(--danger) 10%, transparent);
-  --danger-line: color-mix(in srgb, var(--danger) 28%, transparent);
+  /* The same rules as dark: gold only for yes (a deeper gold for the
+     Approved stamp, so it clears AA on white), ink for waiting, grey for
+     failed, and a diff without red or green. */
+  --yes: #d9b779;
+  --yes-ink: #0b0c0e;
+  --yes-text: #7a5a1c;
+  --warn: #0f0f10;
+  --warn-quiet: color-mix(in srgb, var(--warn) 7%, transparent);
+  --warn-line: color-mix(in srgb, var(--warn) 30%, transparent);
+  --danger: #5c5c60;
+  --danger-quiet: color-mix(in srgb, var(--danger) 9%, transparent);
+  --danger-line: color-mix(in srgb, var(--danger) 50%, transparent);
+  --on-danger: #ffffff;
 
-  --diff-add: rgba(46, 107, 68, 0.13);
-  --diff-add-ink: #2e6b44;
-  --diff-del: rgba(194, 58, 49, 0.12);
-  --diff-del-ink: var(--danger);
+  --diff-add: rgba(15, 15, 16, 0.06);
+  --diff-add-ink: #0f0f10;
+  --diff-del: rgba(15, 15, 16, 0.025);
+  --diff-del-ink: #71717a;
+
+  --agent-tile: #f4f4f5;
+  --agent-rim: #e4e4e7;
+  --agent-mark: #5c5c60;
+  --agent-mark-2: #8b8b92;
+  --agent-ring: #0f0f10;
 
   --overlay: rgba(24, 24, 32, 0.32);
 
@@ -506,43 +562,52 @@
   /* Edges for a selected or focused thing. NOT the accent: on the dark ground
      the accent is near-white, and a 30%-white hairline read as a white outline
      round cards, fields and buttons. Selection uses --border-strong, the
-     same hairline as everything else; a focus ring is a mid grey that still
-     clears 3:1 against the ground, so keyboard focus stays visible without a
-     white box. */
+     same hairline as everything else. Keyboard focus is white: it only shows
+     for the keyboard, and white is the one ring that can never be mistaken
+     for gold (a yes) or for a state. */
   --edge-on: var(--border-strong);
-  --edge-focus: #74747d;
+  --edge-focus: #f2f2f3;
 
-  /* --- bot identity -------------------------------------------------
-     Ten hues, assigned to a bot by hashing its id (see lib/botColor.ts).
-     They exist so four bots in a rail are four things rather than four
-     copies of the accent. Muted on purpose: identity is not decoration,
-     and the product accent stays the only colour that means "act".      */
-  --bot-1: #4fb3a0;
+  /* --- the cool hues -------------------------------------------------
+     Ten hues, named --bot-N for history: they used to give each agent a
+     colour of its own. Agents are monochrome now (a figure on a neutral
+     tile, see sigil.css), so these only feed a document's chart series
+     and code colouring. The dark set holds no red, green or amber -- the
+     slots that were coral, teal, green, orange and amber are cool or
+     neutral now -- so nothing drawn from it can reintroduce them.        */
+  --bot-1: #6aa8c4;
   --bot-2: #8390e6;
-  --bot-3: #d6a34a;
-  --bot-4: #e0857b;
+  --bot-3: #a3a6ad;
+  --bot-4: #c592d9;
   --bot-5: #b183e0;
   --bot-6: #59aecb;
-  --bot-7: #db83a9;
-  --bot-8: #9dbe63;
-  --bot-9: #db9257;
+  --bot-7: #d38bd0;
+  --bot-8: #8ea3e6;
+  --bot-9: #9aa7c4;
   --bot-10: #71a7e6;
 
-  --warn: #d9a441;
-  --warn-quiet: color-mix(in srgb, var(--warn) 13%, transparent);
-  --warn-line: color-mix(in srgb, var(--warn) 32%, transparent);
-  --danger: #ff6b6b;
-  --danger-quiet: color-mix(in srgb, var(--danger) 13%, transparent);
-  --danger-line: color-mix(in srgb, var(--danger) 32%, transparent);
+  /* Gold for yes, white for waiting, ink-2 for failed: as in :root. */
+  --yes: #d9b779;
+  --yes-ink: #0b0c0e;
+  --yes-text: var(--yes);
+  --warn: #f2f2f3;
+  --warn-quiet: color-mix(in srgb, var(--warn) 9%, transparent);
+  --warn-line: color-mix(in srgb, var(--warn) 34%, transparent);
+  --danger: #a3a6ad;
+  --danger-quiet: color-mix(in srgb, var(--danger) 10%, transparent);
+  --danger-line: color-mix(in srgb, var(--danger) 55%, transparent);
+  --on-danger: #0b0c0e;
 
-  /* A diff's two hues are its own. Deriving the add tint from the accent made
-     it whatever the product's hue happens to be -- and in the light theme,
-     where the accent is mixed most of the way to black, that came out as a
-     colourless grey. Green and red, tuned to read at the same strength. */
-  --diff-add: rgba(127, 191, 142, 0.15);
-  --diff-add-ink: #7fbf8e;
-  --diff-del: rgba(232, 65, 66, 0.14);
-  --diff-del-ink: var(--danger);
+  --diff-add: rgba(242, 242, 243, 0.07);
+  --diff-add-ink: #f2f2f3;
+  --diff-del: rgba(0, 0, 0, 0.3);
+  --diff-del-ink: #82868e;
+
+  --agent-tile: #1a1d21;
+  --agent-rim: #25282d;
+  --agent-mark: #a3a6ad;
+  --agent-mark-2: #82868e;
+  --agent-ring: #f2f2f3;
 
   /* The ground behind a transient overlay -- the palette, the drawer, the
      phone rail. Dark enough to push the page back, never opaque.            */
@@ -583,10 +648,10 @@
     --surface: #ffffff;
     --surface-raised: #ffffff;
     --chart-1: #2c6bb0;
-    --chart-2: #876216;
-    --chart-3: #17766a;
-    --chart-4: #b5544b;
-    --chart-5: #764fb0;
-    --chart-6: #547520;
+    --chart-2: #764fb0;
+    --chart-3: #1f6f8a;
+    --chart-4: #a3449e;
+    --chart-5: #4a55b8;
+    --chart-6: #57606a;
   }
 }

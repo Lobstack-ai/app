@@ -131,7 +131,7 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
         {job.status === 'awaiting_plan' && !compact ? (
           editing ? (
             <>
-              <button type="button" className="btn btn--primary btn--sm" disabled={busy} onClick={() => void act(() => actions.ask('job.decidePlan', { jobId: job.id, action: 'approve', plan: editing })).then(() => setEditing(null))}>
+              <button type="button" className="btn btn--yes btn--sm" disabled={busy} onClick={() => void act(() => actions.ask('job.decidePlan', { jobId: job.id, action: 'approve', plan: editing })).then(() => setEditing(null))}>
                 Approve Edited Plan
               </button>
               <button type="button" className="btn btn--sm" onClick={() => setEditing(null)}>
@@ -140,7 +140,7 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
             </>
           ) : (
             <>
-              <button type="button" className="btn btn--primary btn--sm" disabled={busy} onClick={() => void act(() => actions.ask('job.decidePlan', { jobId: job.id, action: 'approve' }))}>
+              <button type="button" className="btn btn--yes btn--sm" disabled={busy} onClick={() => void act(() => actions.ask('job.decidePlan', { jobId: job.id, action: 'approve' }))}>
                 Approve
               </button>
               <button type="button" className="btn btn--sm" onClick={() => setEditing(job.plan)}>

@@ -144,8 +144,21 @@ pre,
   color: var(--warn);
 }
 
+/* Waiting is a hollow dot whose edge breathes, not a filled amber one. */
+.state--wait .state__dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--warn);
+  animation: breathe 2.8s ease-in-out infinite;
+}
+
+/* Failed is a hollow grey dot with a dashed edge. The word says what. */
 .state--bad {
   color: var(--danger);
+}
+
+.state--bad .state__dot {
+  background: transparent;
+  border: 1px dashed var(--danger);
 }
 
 .state--quiet {
@@ -159,6 +172,34 @@ pre,
   }
   50% {
     opacity: 0.4;
+  }
+}
+
+/*
+ * "Waiting for you": a white outline that slowly breathes, the website's
+ * waiting state. Opacity rather than size, so nothing around it moves. Used
+ * by every "needs you" pill and dot through `animation: breathe`. Reduced
+ * motion holds it still at full strength.
+ */
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* Reduced motion: the same name, holding still at full strength. Redefining
+   the keyframes rather than listing selectors means every "needs you" that
+   uses `breathe` -- now or later -- stops, with nothing to keep in step. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes breathe {
+    0%,
+    100% {
+      opacity: 1;
+    }
   }
 }
 
@@ -370,13 +411,18 @@ input[type='checkbox'].switch:focus-visible {
   color: var(--accent-key);
 }
 
+/* Needs you: a white outline on no fill, breathing. */
 .chip--wait {
-  background: var(--warn-quiet);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--warn-line);
   color: var(--warn);
+  animation: breathe 2.8s ease-in-out infinite;
 }
 
+/* Failed: grey words in a dashed outline. Never a fill, never red. */
 .chip--bad {
-  background: var(--danger-quiet);
+  background: transparent;
+  border: 1px dashed var(--danger-line);
   color: var(--danger);
 }
 
@@ -465,6 +511,59 @@ input[type='checkbox'].switch:focus-visible {
 .btn--danger:hover {
   border-color: transparent;
   background: var(--danger-quiet);
+  color: var(--text);
+}
+
+/* No. A ghost in ink-2: saying no is as ordinary as saying yes, so it gets
+   no colour of its own -- and never red. */
+.btn--deny {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.btn--deny:hover {
+  border-color: var(--border);
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/*
+ * Yes. Gold, with dark text on it, and only where a person is approving
+ * something: the approval card's Approve and Allow buttons, a plan's
+ * Approve. calm.test.ts fails if `btn--yes` or `--yes` turns up anywhere
+ * else, because gold that means "primary" would stop meaning "you said so".
+ */
+.btn--yes {
+  border-color: transparent;
+  background: var(--yes);
+  color: var(--yes-ink);
+  font-weight: var(--w-semi);
+}
+
+.btn--yes:hover {
+  border-color: transparent;
+  background: var(--yes-hover);
+}
+
+.btn--yes:disabled,
+.btn--yes:disabled:hover {
+  opacity: 1;
+  border-color: var(--border);
+  background: var(--surface-hover);
+  color: var(--text-faint);
+}
+
+/* The second way of saying yes: gold edge, no fill, so the filled button
+   stays the one your eye lands on. */
+.btn--yes-quiet {
+  border-color: color-mix(in srgb, var(--yes) 55%, transparent);
+  color: var(--text);
+}
+
+.btn--yes-quiet:hover {
+  border-color: var(--yes);
+  background: color-mix(in srgb, var(--yes) 10%, transparent);
 }
 
 .btn--quiet {

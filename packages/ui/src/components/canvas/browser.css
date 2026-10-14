@@ -605,11 +605,13 @@
   height: 18px;
   padding: 0 var(--s-2);
   border-radius: var(--r-full);
-  background: var(--accent-key);
-  color: var(--accent-ink);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+  color: var(--warn);
   font-size: var(--t-xs);
   font-weight: var(--w-semi);
   white-space: nowrap;
+  animation: breathe 2.8s ease-in-out infinite;
 }
 
 /* Touch: the address a thumb can hit, at a size iOS does not zoom into. */

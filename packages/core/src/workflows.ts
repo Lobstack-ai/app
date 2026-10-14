@@ -113,7 +113,7 @@ export function cleanSteps(
     seen.add(id);
 
     const instructionMd = typeof s.instructionMd === 'string' ? s.instructionMd.trim() : '';
-    if (!instructionMd) throw new WorkflowStepError(`Step ${n} needs an instruction: what should the bot do?`);
+    if (!instructionMd) throw new WorkflowStepError(`Step ${n} needs an instruction: what should the agent do?`);
     if (instructionMd.length > MAX_STEP_INSTRUCTION) {
       throw new WorkflowStepError(`Step ${n}'s instruction is too long (${instructionMd.length} characters; at most ${MAX_STEP_INSTRUCTION}).`);
     }

@@ -271,11 +271,5 @@ export function StockFigure({ id, size }: { id: string; size: number }): JSX.Ele
   );
 }
 
-/** The hue a stock character is designed on, as a `--hue` style. */
-export function stockHueStyle(id: string): React.CSSProperties {
-  const entry = STOCK_AVATARS.find((a) => a.id === id);
-  return { ['--hue' as string]: `var(--bot-${entry?.hue ?? 1})` };
-}
-
 /** For tests: every id in core's list has a drawing here, and nothing else does. */
 export const DRAWN_IDS = Object.keys(DRAW);

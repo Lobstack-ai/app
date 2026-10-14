@@ -92,6 +92,17 @@ function InstalledRow({ connector }: { connector: Connector }): JSX.Element {
       </span>
 
       <div className="conn__actions">
+        {/* A connector that is not working gets the way to fix it, in words,
+            right beside the words that say what is wrong. */}
+        {reading.tone === 'bad' ? (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => actions.setDrawer({ kind: 'connector', connectorId: connector.id })}
+          >
+            {connector.checkOutcome === 'auth_failed' ? 'Fix sign-in' : 'Open settings'}
+          </button>
+        ) : null}
         <button
           type="button"
           className="btn"

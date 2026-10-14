@@ -257,7 +257,10 @@
 }
 
 .pip--needs_you {
-  background: var(--warn);
+  opacity: 1;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--warn);
+  animation: breathe 2.8s ease-in-out infinite;
 }
 
 /* Stuck and not-ready are rings, not red: the brand has no red, and a ring
@@ -292,7 +295,8 @@
   height: 18px;
   padding: 0 5px;
   border-radius: var(--r-full);
-  background: var(--warn-quiet);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--warn-line);
   color: var(--warn);
   font-variant-numeric: tabular-nums;
   font-size: var(--t-sm);
@@ -400,8 +404,9 @@
   width: 7px;
   height: 7px;
   border-radius: var(--r-full);
-  background: var(--warn);
-  box-shadow: 0 0 0 2px var(--bg-rail);
+  background: var(--bg-rail);
+  box-shadow: inset 0 0 0 1.5px var(--warn), 0 0 0 2px var(--bg-rail);
+  animation: breathe 2.8s ease-in-out infinite;
 }
 
 .rail.is-collapsed .rail-foot {

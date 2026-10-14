@@ -385,7 +385,7 @@ export function ApprovalCard({
           />
           <button
             type="button"
-            className="btn btn--danger"
+            className="btn btn--deny"
             disabled={deciding}
             onClick={() => decide('deny', feedback)}
           >
@@ -404,7 +404,7 @@ export function ApprovalCard({
               {/* Off is the default strength of yes, so it is the primary button. */}
               <button
                 type="button"
-                className="btn btn--primary btn--tall"
+                className="btn btn--yes btn--tall"
                 disabled={deciding || refusal !== null}
                 onClick={() => decide('approve_once')}
                 title="Save it switched off. Turn it on from the Triggers page when you are ready."
@@ -414,7 +414,7 @@ export function ApprovalCard({
               </button>
               <button
                 type="button"
-                className="btn btn--tall"
+                className="btn btn--yes-quiet btn--tall"
                 disabled={deciding || refusal !== null}
                 onClick={() => decide('approve_once', undefined, 'turn_on')}
               >
@@ -424,7 +424,7 @@ export function ApprovalCard({
           ) : (
           <button
             type="button"
-            className="btn btn--primary btn--tall"
+            className="btn btn--yes btn--tall"
             disabled={deciding || refusal !== null}
             onClick={() => decide('approve_once')}
           >
@@ -435,7 +435,7 @@ export function ApprovalCard({
           {canRemember && approval.kind !== 'trigger' ? (
             <button
               type="button"
-              className="btn btn--tall"
+              className="btn btn--yes-quiet btn--tall"
               disabled={deciding || refusal !== null}
               onClick={() => decide('approve_for_session')}
               title="Yes to this exact call for the rest of this conversation. It ends with the conversation. An agent stops asking for good only by earning it: enough clean yeses, then an offer you keep."
@@ -448,7 +448,7 @@ export function ApprovalCard({
           <span className="apr__actions-gap" />
           <button
             type="button"
-            className="btn btn--danger btn--tall"
+            className="btn btn--deny btn--tall"
             disabled={deciding}
             onClick={() => setDenying(true)}
           >

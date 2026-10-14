@@ -338,8 +338,12 @@
   color: var(--text-muted);
 }
 
+.decided__verb--granted {
+  color: var(--yes-text);
+}
+
 .decided__verb--denied {
-  color: var(--danger);
+  color: var(--text-muted);
 }
 
 .decided__verb--expired {
@@ -747,8 +751,9 @@
   max-width: var(--measure);
 }
 
+/* Not red: the words carry it, and the Fix button sits beside them. */
 .conn__detail.is-bad {
-  color: var(--danger);
+  color: var(--text);
 }
 
 /* How old the verdict above is. Always shown: a green with no age is the one

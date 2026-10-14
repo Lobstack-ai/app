@@ -438,13 +438,13 @@
  */
 .composer__mic.is-listening {
   background: var(--danger);
-  color: var(--on-fill);
+  color: var(--on-danger);
   animation: mic-live 1.6s ease-in-out infinite;
 }
 
 .composer__mic.is-listening:hover {
   background: var(--danger);
-  color: var(--on-fill);
+  color: var(--on-danger);
 }
 
 /* Both stops derive from the token, so the halo can never drift away from the

@@ -34,15 +34,19 @@
   gap: var(--s-3);
 }
 
-/* Amber, and never alone: the sentence beside it says the same thing. */
+/* Waiting for you: a white ring that slowly breathes, never alone -- the
+   sentence beside it says the same thing. Not amber, and not gold: gold is
+   for after a person has said yes. */
 .apr__dot {
   width: 8px;
   height: 8px;
   margin-top: 1px;
   border-radius: var(--r-full);
-  background: var(--warn);
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--warn);
   flex: none;
   align-self: center;
+  animation: breathe 2.8s ease-in-out infinite;
 }
 
 .apr__intent {
@@ -64,9 +68,9 @@
   overflow-wrap: anywhere;
 }
 
-/* How this call differs from what the bot was approved for before. Aligned
+/* How this call differs from what the agent was approved for before. Aligned
    with the target it qualifies. The changed case is the one that has to be
-   seen, so it alone gets a colour. */
+   seen, so it alone gets an outline. */
 .apr__new {
   margin: var(--s-2) 0 0 calc(8px + var(--s-3));
   font-size: var(--t-sm);
@@ -77,8 +81,8 @@
 .apr__new--changed {
   padding: var(--s-2) var(--s-3);
   border-radius: var(--r-md);
-  background: var(--warn-quiet);
-  color: var(--warn);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+  color: var(--text);
 }
 
 .apr__new-title {
@@ -183,8 +187,14 @@
   color: var(--text-muted);
 }
 
+/* The Approved stamp is gold: the one mark that says a person said yes. A
+   denial is plain words, the same grey as an expiry. */
+.apr--granted .apr__verb {
+  color: var(--yes-text);
+}
+
 .apr--denied .apr__verb {
-  color: var(--danger);
+  color: var(--text-muted);
 }
 
 .apr__resolved-text {
