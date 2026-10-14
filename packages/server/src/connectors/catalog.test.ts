@@ -25,6 +25,7 @@ const NO_BRAND = new Set([
   'pen-dev',
   'zoominfo',
   'scrapio',
+  'climbx',
 ]);
 
 describe('the connector library', () => {
@@ -104,7 +105,7 @@ describe('the connector library', () => {
   it('keeps the replaced local packages for old rows, and offers only their hosted replacements', () => {
     // Built-in kinds are legacy too, but were replaced by nothing: see below.
     const legacy = CONNECTOR_CATALOG.filter((e) => e.legacy && !e.builtIn).map((e) => e.kind);
-    expect(legacy.sort()).toEqual(['airtable', 'linear', 'notion', 'sentry', 'stripe', 'supabase']);
+    expect(legacy.sort()).toEqual(['airtable', 'alchemy', 'gitlab', 'linear', 'notion', 'sentry', 'stripe', 'supabase']);
     const offered = offeredCatalog().map((e) => e.kind);
     for (const k of legacy) {
       expect(offered).not.toContain(k);
@@ -232,6 +233,7 @@ describe('connectors that can move money', () => {
     const money = CONNECTOR_CATALOG.filter((e) => e.money).map((e) => e.kind);
     expect(money.sort()).toEqual([
       'adyen',
+      'alchemy-hosted',
       'coinbase',
       'coinbase-cdp',
       'helius',
@@ -259,7 +261,7 @@ describe('connectors that can move money', () => {
       expect(scopes).not.toContain(forbidden);
     }
     // Nothing else narrows its scopes today; a new one should be a decision.
-    expect(CONNECTOR_CATALOG.filter((e) => e.scopes).map((e) => e.kind).sort()).toEqual(['apollo', 'coinbase', 'mercury', 'ramp']);
+    expect(CONNECTOR_CATALOG.filter((e) => e.scopes).map((e) => e.kind).sort()).toEqual(['apollo', 'climbx', 'coinbase', 'gitlab-hosted', 'mercury', 'ramp']);
   });
 
   it('asks Mercury for read and renewal only, and nothing that requests a transfer', () => {
@@ -380,8 +382,9 @@ describe('the second batch of recipes', () => {
 });
 
 describe('the third batch of recipes', () => {
-  it('sends a Hunter key as the bearer, and asks for the key rather than a sign-in', () => {
-    expect(validateConnectorConfig('hunter', {}, {})).toBe('An API key is required.');
+  it('lets Hunter sign in, or sends a pasted key as the bearer instead', () => {
+    expect(validateConnectorConfig('hunter', {}, {})).toBe('Not signed in to Hunter yet. Press Sign in.');
+    expect(validateConnectorConfig('hunter', {}, { token: 'hunter-key' })).toBeNull();
     const spec = connectorSpec('hunter', {}, { token: 'hunter-key' })!;
     expect(spec).toMatchObject({ transport: 'http', url: 'https://mcp.hunter.io/mcp', headers: { Authorization: 'Bearer hunter-key' } });
   });
@@ -460,5 +463,30 @@ describe('the third batch of recipes', () => {
     for (const kind of ['scrapio', 'zoominfo', 'hubspot', 'robinhood']) {
       expect(catalogEntry(kind), kind).toMatchObject({ status: 'requested', pendingNote: expect.stringMatching(/\w/) });
     }
+  });
+});
+
+describe('the fourth batch: ClimbX, and sign-in where a key used to be the only way', () => {
+  it('signs in to ClimbX with read, write and a renewable grant, or takes a pasted key', () => {
+    const e = catalogEntry('climbx')!;
+    expect(e).toMatchObject({ auth: 'signin', status: 'available', transport: 'http', url: 'https://climbx.so/mcp', category: 'social' });
+    expect(e.scopes).toEqual(['climbx:read', 'climbx:write', 'offline_access']);
+    expect(validateConnectorConfig('climbx', {}, {})).toBe('Not signed in to ClimbX yet. Press Sign in.');
+    expect(connectorSpec('climbx', {}, { token: 'climbx_sk_x' })?.headers).toEqual({ Authorization: 'Bearer climbx_sk_x' });
+  });
+
+  it('signs in to GitLab.com with only the mcp scope, replacing the token kind', () => {
+    const e = catalogEntry('gitlab-hosted')!;
+    expect(e).toMatchObject({ auth: 'signin', url: 'https://gitlab.com/api/v4/mcp', fields: [] });
+    expect(e.scopes).toEqual(['mcp']);
+    expect(validateConnectorConfig('gitlab-hosted', {}, {})).toBe('Not signed in to GitLab yet. Press Sign in.');
+    expect(catalogEntry('gitlab')?.legacy).toBe(true);
+  });
+
+  it('signs in to Alchemy’s hosted server, marked as one that can move money, replacing the key kind', () => {
+    expect(catalogEntry('alchemy-hosted')).toMatchObject({ auth: 'signin', url: 'https://mcp.alchemy.com/mcp', money: true });
+    expect(movesMoney('alchemy-hosted')).toBe(true);
+    expect(catalogEntry('alchemy')).toMatchObject({ auth: 'token', transport: 'stdio', legacy: true });
+    expect(movesMoney('alchemy')).toBe(false);
   });
 });

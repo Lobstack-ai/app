@@ -168,6 +168,14 @@ const MapPin = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/** An account climbing: a rising line and its arrow. ClimbX. */
+const Climb = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M2 12.6 6.2 8.4l2.6 2.4 5-5.2" />
+    <path d="M10.4 5.6h3.4V9" />
+  </Svg>
+);
+
 /** Scraping the web: a web. Apify. */
 const Web = (p: Props): JSX.Element => (
   <Svg {...p}>
@@ -195,7 +203,7 @@ const BY_KIND: Record<string, (p: Props) => JSX.Element> = {
   /*
    * A glyph for what the connector does, not a freehand copy of a trademark
    * (see above). Kinds with a mark in brandMarks.ts draw that instead; these
-   * stay as the fallback, and are all that pen.dev, ZoomInfo and Scrap.io have.
+   * stay as the fallback, and are all that pen.dev, ZoomInfo, Scrap.io and ClimbX have.
    */
   heygen: Film,
   higgsfield: Film,
@@ -212,6 +220,7 @@ const BY_KIND: Record<string, (p: Props) => JSX.Element> = {
   attio: ContactCard,
   scrapio: MapPin,
   apify: Web,
+  climbx: Climb,
 };
 
 export function ConnectorIcon({
@@ -323,6 +332,7 @@ const TINT: Record<string, number> = {
   attio: 7,
   scrapio: 9,
   apify: 6,
+  climbx: 4,
 };
 
 function tintFor(kind: string): number {

@@ -376,6 +376,10 @@ export const HANDSHAKE_CHECKED_KINDS = [
   'mercury',
   'ramp',
   'square',
+  // 2026-10-14: each answered an unauthenticated `initialize` with 401 + WWW-Authenticate (docs/connector-probe.md).
+  'climbx',
+  'gitlab-hosted',
+  'alchemy-hosted',
 ];
 
 async function checkService(

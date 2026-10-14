@@ -409,12 +409,41 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     category: 'code',
     auth: 'token',
     status: 'available',
+    legacy: true,
     package: '@zereight/mcp-gitlab',
     examples: [
       'List the merge requests waiting on my review',
       'Summarise the failing pipeline on main',
       'Open an issue for this bug',
     ],
+  },
+  /*
+   * GitLab's own server on gitlab.com, signed in to with standard MCP sign-in
+   * (probed 2026-10-14: DCR + PKCE, docs/connector-probe.md). GitLab accepts
+   * an OAuth token with the `mcp` scope here and refuses classic personal
+   * tokens, so this kind asks for exactly that scope and has no token field.
+   * A group's owners must allow the MCP server for the top-level group first.
+   *
+   * It replaces the token kind above, which stays (`legacy`) only so rows
+   * added before this still open and run. A self-managed GitLab (18.6+) serves
+   * the same server at its own /api/v4/mcp: "Any MCP server (URL)" signs in
+   * to it the same way.
+   */
+  {
+    kind: 'gitlab-hosted',
+    label: 'GitLab',
+    blurb:
+      'Issues, merge requests, pipelines and repository files on gitlab.com, through GitLab’s own server. ' +
+      'Sign in with GitLab; nothing to paste.',
+    transport: 'http',
+    url: 'https://gitlab.com/api/v4/mcp',
+    fields: [],
+    sampleTools: ['get_work_item', 'list_merge_requests', 'get_merge_request_diffs', 'list_pipelines', 'get_repository_file'],
+    category: 'code',
+    auth: 'signin',
+    status: 'available',
+    scopes: ['mcp'],
+    examples: ['Which merge requests are waiting on my review?', 'Why did the last pipeline on main fail?', 'Open an issue for this bug in the web project'],
   },
   {
     kind: 'mongodb',
@@ -1451,17 +1480,17 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     label: 'Hunter',
     blurb:
       'Find and verify professional email addresses, and enrich people and companies, through Hunter’s own server. ' +
-      'Searches and verifications use your Hunter plan’s credits.',
+      'Sign in, or paste an API key. Searches and verifications use your Hunter plan’s credits.',
     transport: 'http',
     url: 'https://mcp.hunter.io/mcp',
     fields: [
       {
         key: 'token',
-        label: 'API key',
+        label: 'API key (instead of signing in)',
         placeholder: 'Your Hunter API key',
         secret: true,
-        required: true,
-        help: 'From your Hunter account’s API page. Stored in your credential store, never in the workspace database.',
+        required: false,
+        help: 'Only if you would rather not sign in. When set it is used instead of the sign-in. Stored in your credential store, never in the workspace database.',
         link: { url: 'https://hunter.io/api-keys', label: 'Hunter API keys' },
       },
     ],
@@ -1469,14 +1498,55 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
      * Hunter does not publish the hosted server's tool list, and it lists none
      * without a key. These are the tools of Hunter's own earlier local server
      * (github.com/hunter-io/hunter-mcp, now deprecated in favour of this one),
-     * the closest names verified. Hunter's server also advertises standard
-     * sign-in and registered Lobstack in the probe; its docs offer the key only.
+     * the closest names verified.
+     *
+     * Sign-in since 2026-10-14: the server advertises standard MCP sign-in,
+     * registered Lobstack and led to Hunter's own sign-in page in the probe
+     * (docs/connector-probe.md). A key pasted before then still works, and is
+     * used instead of the sign-in whenever it is set.
      */
     sampleTools: ['domain_search', 'email_finder', 'email_verifier', 'enrich_company'],
     category: 'leads',
-    auth: 'token',
+    auth: 'signin',
     status: 'available',
     examples: ['Find the email address of Jane Doe at acme.com', 'Is sam@example.com a real, deliverable address?', 'Which people does Hunter know at stripe.com?'],
+  },
+  /*
+   * ClimbX, an assistant for growing an X account: drafts in your own voice,
+   * outlier posts to learn from, a posting calendar. Its own hosted server,
+   * signed in to with standard MCP sign-in (probed 2026-10-14: DCR + PKCE,
+   * consent at climbx.so/oauth/consent; climbx.so/developers/docs#mcp).
+   *
+   * Scopes: read and write, because drafting and scheduling are the point,
+   * and `offline_access`, because ClimbX's access tokens last an hour and only
+   * an offline grant can be renewed (for up to 30 days). Publishing to X is a
+   * write like any other here: it stops at the approval card.
+   */
+  {
+    kind: 'climbx',
+    label: 'ClimbX',
+    blurb:
+      'Grow an X account: drafts in your own voice, outlier posts to learn from, scheduling and analytics, through ' +
+      'ClimbX’s own server. Sign in with ClimbX, or paste an API key.',
+    transport: 'http',
+    url: 'https://climbx.so/mcp',
+    fields: [
+      {
+        key: 'token',
+        label: 'API key (instead of signing in)',
+        placeholder: 'climbx_sk_...',
+        secret: true,
+        required: false,
+        help: 'Only if you would rather not sign in. When set it is used instead of the sign-in. Stored in your credential store, never in the workspace database.',
+        link: { url: 'https://climbx.so/account/settings/api', label: 'ClimbX API keys' },
+      },
+    ],
+    sampleTools: ['get_ready_posts', 'schedule_post', 'get_analytics', 'get_following_outliers', 'suggest_reply'],
+    category: 'social',
+    auth: 'signin',
+    status: 'available',
+    scopes: ['climbx:read', 'climbx:write', 'offline_access'],
+    examples: ['What did my posts do this week?', 'Draft three posts in my voice about the launch', 'Schedule the best draft for tomorrow at 9am'],
   },
   {
     kind: 'lusha',
@@ -1869,7 +1939,37 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     category: 'crypto',
     auth: 'token',
     status: 'available',
+    legacy: true,
     examples: ['What is ETH trading at, and how did it move this week?', 'What tokens does this address hold on Base?', 'Show the last ten transfers from this wallet'],
+  },
+  /*
+   * Alchemy's own hosted server (probed 2026-10-14: DCR + PKCE, sign-in at
+   * login.alchemy.com). No key to paste, and every Alchemy API behind one
+   * sign-in, after `select_app` picks which of your apps' keys to use.
+   *
+   * `money` because its smart-wallet tools can submit calls that were already
+   * signed (`walletSendPreparedCalls`) and request swap quotes. Nothing here
+   * gives an agent a key to sign with, and every such call still stops at the
+   * approval card, marked as one that can move money.
+   *
+   * It replaces the key kind above, which stays (`legacy`) only so rows added
+   * before this still open and run.
+   */
+  {
+    kind: 'alchemy-hosted',
+    label: 'Alchemy',
+    blurb:
+      'Prices, balances, NFTs, transfers, traces and simulations on Ethereum, Base, Solana and 100+ chains, through ' +
+      'Alchemy’s own server. Sign in with Alchemy; calls use your Alchemy plan.',
+    transport: 'http',
+    url: 'https://mcp.alchemy.com/mcp',
+    fields: [],
+    sampleTools: ['select_app', 'getTokenBalances', 'getAssetTransfers', 'getTokenPricesBySymbol', 'simulateAssetChanges'],
+    category: 'crypto',
+    auth: 'signin',
+    status: 'available',
+    money: true,
+    examples: ['What tokens does this address hold on Base?', 'Show the last ten transfers from this wallet', 'Simulate this transaction and tell me what it changes'],
   },
   {
     kind: 'moralis',

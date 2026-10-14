@@ -242,3 +242,50 @@ without `proxy_tool_call`.
 sign-in), ZoomInfo (refuses registration), HubSpot (needs a HubSpot app), Robinhood (no read-only grant).
 
 Square, Mercury, Ramp, Adyen, Helius, Coinbase Developer Platform and Robinhood are `money`.
+
+## 2026-10-14: the fourth batch, and every connector that still took a key
+
+Probed **2026-10-14** (03:06 UTC) with `--register`: ClimbX (asked for), every connector that still
+needed a pasted key, and every one waiting on a vendor, to see what had changed.
+
+| Service | URL | Unauthenticated POST | Authorization server | DCR advertised | PKCE S256 | CIMD advertised | Registers (--register) | Authorization page | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| ClimbX | https://climbx.so/mcp | 401 + WWW-Authenticate | https://climbx.so | yes | yes | no | yes | 200 at climbx.so/oauth/consent "Connect to ClimbX" | DCR + PKCE |
+| GitLab | https://gitlab.com/api/v4/mcp | 401 + WWW-Authenticate | https://gitlab.com | yes | yes | no | yes | 403 at gitlab.com/users/sign_in (the probe's network, not the client) | DCR + PKCE |
+| Alchemy | https://mcp.alchemy.com/mcp | 401 + WWW-Authenticate | https://auth.alchemy.com | yes | yes | no | yes | 302 at login.alchemy.com/authorize | DCR + PKCE |
+| Hunter | https://mcp.hunter.io/mcp | 401 | https://hunter.io | yes | yes | no | yes | 200 at hunter.io/users/sign_in "Sign in • Hunter" | DCR + PKCE |
+| Slack | https://mcp.slack.com/mcp | 401 + WWW-Authenticate | https://mcp.slack.com | no | yes | no | — | — | OAuth, no DCR |
+| MongoDB | https://mcp.mongodb.com/mcp | 401 + WWW-Authenticate | https://authorize.mongodb.com | no | yes | yes | — | — | OAuth, no DCR (CIMD only) |
+| Vercel | https://mcp.vercel.com | 401 + WWW-Authenticate | https://vercel.com | yes | yes | no | yes | 200 at vercel.com/oauth/authorize "Authorize App" | DCR + PKCE |
+| Canva | https://mcp.canva.com/mcp | 401 + WWW-Authenticate | https://mcp.canva.com | yes | yes | yes | yes | 403 at www.canva.com/api/oauth/authorize | DCR + PKCE |
+| Dropbox | https://mcp.dropbox.com/mcp | 401 + WWW-Authenticate | https://www.dropbox.com | yes | yes | no | refused: only pre-registered MCP trusted partners | — | registration refused |
+| Figma | https://mcp.figma.com/mcp | 401 + WWW-Authenticate | https://api.figma.com | yes | yes | no | refused: HTTP 403 | — | registration refused |
+| Meta Ads, Instagram, WhatsApp | https://mcp.facebook.com/… | 401 + WWW-Authenticate | https://www.facebook.com/… | yes | yes | no | refused: not available for this client | — | registration refused |
+| ZoomInfo | https://mcp.zoominfo.com/mcp | 401 + WWW-Authenticate | https://mcp.zoominfo.com | yes | yes | no | refused: not an approved vendor | — | registration refused |
+| Zoom | https://mcp.zoom.us/mcp/zoom/streamable | 401 + WWW-Authenticate | https://zoom.us | no | yes | no | — | — | OAuth, no DCR |
+| X | https://api.x.com/mcp | 401 + WWW-Authenticate | https://api.x.com | no | yes | no | — | — | OAuth, no DCR |
+| HubSpot | https://mcp.hubspot.com | 401 + WWW-Authenticate | https://mcp.hubspot.com | no | yes | no | — | — | OAuth, no DCR |
+| Shopify | https://setup.shopify.com/mcp | 200 | https://setup.shopify.com/auth | no | yes | yes | — | — | OAuth, no DCR (CIMD only) |
+| Google Gmail | https://gmailmcp.googleapis.com/mcp/v1 | 200 | https://accounts.google.com/ | no | yes | no | — | — | OAuth, no DCR |
+| Moralis, Helius, Brave Search, Adyen | guessed `mcp.<vendor>` addresses | no answer | — | — | — | — | — | — | no hosted server |
+
+### What it decided (fourth batch)
+
+**New**: ClimbX, signed in to (`climbx:read climbx:write offline_access`: its tokens last an hour, and
+only an offline grant renews), or an API key pasted instead.
+
+**Sign-in where a key was the only way**: GitLab (`gitlab-hosted`, scope `mcp`; a self-managed GitLab
+serves the same server at its own `/api/v4/mcp`, reached with "Any MCP server (URL)"), Alchemy
+(`alchemy-hosted`, `money`: its smart-wallet tools can submit already-signed calls), and Hunter (the same
+kind, now `signin`; a pasted key still wins). The replaced `gitlab` and `alchemy` kinds are `legacy`: old
+rows still open and run, and only the hosted ones are offered.
+
+**Still a key, and nothing to change**: Postgres and MongoDB (a connection string; MongoDB's hosted
+server is Atlas-only and takes CIMD, not DCR), Brave Search, Moralis, Helius, Adyen and Coinbase
+Developer Platform (no hosted server), Telegram and Discord (a bot token is the credential).
+**Slack** signs in through the lobstack.ai relay once Lobstack's Slack app is configured there
+(`SLACK_OAUTH_CLIENT_ID`/`_SECRET`); its hosted server takes directory-published apps only.
+
+**Still waiting**, unchanged: Dropbox, Figma, Meta, ZoomInfo (refuse registration), Zoom, X, HubSpot
+(need a registered app), Canva (registers, then 403 at authorize), Vercel (registers; approval still
+pending from the last real sign-in), Google (developer preview), Shopify (CIMD only).

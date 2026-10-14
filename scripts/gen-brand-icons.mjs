@@ -141,6 +141,8 @@ const ALIASES = {
   'sentry-hosted': 'sentry',
   'stripe-hosted': 'stripe',
   'airtable-hosted': 'airtable',
+  'gitlab-hosted': 'gitlab',
+  'alchemy-hosted': 'alchemy',
   'figma-desktop': 'figma',
   // Coinbase Developer Platform is Coinbase's: the same mark, a different server.
   'coinbase-cdp': 'coinbase',

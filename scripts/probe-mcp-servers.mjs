@@ -144,6 +144,18 @@ export const CANDIDATES = [
   },
   // Open: no sign-in at all. Recorded so the table says so.
   { name: 'x402 Bazaar', urls: ['https://api.cdp.coinbase.com/platform/v2/x402/discovery/mcp'] },
+  // 2026-10-14: ClimbX, and the connectors that still take a pasted key.
+  { name: 'ClimbX', urls: ['https://climbx.so/mcp'] },
+  { name: 'GitLab', urls: ['https://gitlab.com/api/v4/mcp'] },
+  { name: 'Slack', urls: ['https://mcp.slack.com/mcp'] },
+  { name: 'Alchemy', urls: ['https://mcp.alchemy.com/mcp'] },
+  { name: 'Moralis', urls: ['https://mcp.moralis.io/mcp'] },
+  { name: 'Helius', urls: ['https://mcp.helius.dev/mcp'] },
+  { name: 'Brave Search', urls: ['https://mcp.search.brave.com/mcp'] },
+  { name: 'Adyen', urls: ['https://mcp.adyen.com/mcp'] },
+  { name: 'MongoDB', urls: ['https://mcp.mongodb.com/mcp'] },
+  { name: 'Coinbase CDP', urls: ['https://api.cdp.coinbase.com/mcp'] },
+  { name: 'Google Gmail', urls: ['https://gmailmcp.googleapis.com/mcp/v1'] },
 ];
 
 const TIMEOUT = 15_000;
