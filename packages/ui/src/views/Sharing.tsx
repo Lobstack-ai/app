@@ -54,17 +54,17 @@ function ExportSection(): JSX.Element {
 
   return (
     <section className="sect">
-      <h3 className="sect__title">Export bots to a file</h3>
+      <h3 className="sect__title">Export agents to a file</h3>
       <p className="hint pack__lede">
-        The file holds each bot’s instructions, skills, routines and approval setting, so a teammate or
-        another computer can have the same bots. It never holds your sign-ins, your conversations, or the
-        notes a bot keeps about you.
+        The file holds each agent’s instructions, skills, routines and approval setting, so a teammate or
+        another computer can have the same agents. It never holds your sign-ins, your conversations, or the
+        notes an agent keeps about you.
       </p>
 
       {bots.length === 0 ? (
-        <p className="hint">There are no bots in this workspace yet.</p>
+        <p className="hint">There are no agents in this workspace yet.</p>
       ) : (
-        <ul className="pack__picks" aria-label="Bots to export">
+        <ul className="pack__picks" aria-label="Agents to export">
           {bots.map((b) => (
             <li key={b.id}>
               <label className="pack__pick">
@@ -100,7 +100,7 @@ function ExportSection(): JSX.Element {
           onClick={() => void run()}
         >
           {busy ? <Spinner size={14} /> : null}
-          Export bots to a file…
+          Export agents to a file…
         </button>
         {done ? (
           <span className="saved" role="status">
@@ -157,7 +157,7 @@ function ImportSection(): JSX.Element {
     <section className="sect">
       <h3 className="sect__title">Import from a file</h3>
       <p className="hint pack__lede">
-        Adds the bots in a file to this workspace. You see what changes first. Anything that would make a bot
+        Adds the agents in a file to this workspace. You see what changes first. Anything that would make an agent
         ask you less, or switch a routine on, stays as it is unless you choose otherwise.
       </p>
 
@@ -213,7 +213,7 @@ function ImportSection(): JSX.Element {
 /* ------------------------------------------------------------------ */
 
 const KIND_WORD: Record<PackItemKind, [string, string]> = {
-  bot: ['bot', 'bots'],
+  bot: ['agent', 'agents'],
   skill: ['skill', 'skills'],
   template: ['template', 'templates'],
   knowledge: ['knowledge page', 'knowledge pages'],
@@ -223,7 +223,7 @@ const KIND_WORD: Record<PackItemKind, [string, string]> = {
 };
 
 const KIND_TAG: Record<PackItemKind, string> = {
-  bot: 'Bot',
+  bot: 'Agent',
   skill: 'Skill',
   template: 'Template',
   knowledge: 'Knowledge',

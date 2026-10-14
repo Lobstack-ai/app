@@ -37,9 +37,9 @@ describe('Labs and computer use in the app', () => {
 
   it('Bots that learn is one switch, on, that says nothing changes until you keep it', async () => {
     const html = await wrap(<LabsTab />);
-    expect(html).toMatch(/<input type="checkbox" checked=""[^>]*\/><span class="check__label">Bots that learn<\/span>/);
+    expect(html).toMatch(/<input type="checkbox" checked=""[^>]*\/><span class="check__label">Agents that learn<\/span>/);
     expect(html).not.toContain('Suggest improvements');
-    expect(html).not.toContain('Let bots earn autonomy');
+    expect(html).not.toContain('Let agents earn autonomy');
     expect(html).toContain('Nothing changes until you press Keep');
     expect(html).toContain('undone for 7 days');
   });

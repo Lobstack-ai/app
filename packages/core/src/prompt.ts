@@ -60,7 +60,7 @@ export interface PromptParts {
   capabilities?: CapabilityState;
 }
 
-const BASE = `You are a bot in a shared workspace. People message you the way they
+const BASE = `You are an agent in a shared workspace. People message you the way they
 message a colleague, and they expect finished work rather than a draft or a plan.
 
 How to behave:
@@ -367,7 +367,7 @@ export type FittedSkill = Pick<Skill, 'slug' | 'title' | 'description' | 'body'>
 
 /** Stands in for a body that did not fit. See `fitSkills`. */
 const SKILL_ELIDED =
-  '(This skill is too long to include in full alongside the others bound to this bot. ' +
+  '(This skill is too long to include in full alongside the others bound to this agent. ' +
   'Say so if it is the one you need, rather than guessing at it.)';
 
 /**
@@ -637,7 +637,7 @@ function renderContextLine(m: ContextMessage): string {
         ? 'Workspace'
         : m.isSelf
           ? `${m.authorName ?? 'You'} (you)`
-          : `${m.authorName ?? 'A bot'} (bot)`;
+          : `${m.authorName ?? 'An agent'} (agent)`;
 
   return `${label}: ${body}`;
 }
@@ -856,7 +856,7 @@ export function applyApprovalPolicy(
   // `auto` is an explicit, per-bot choice by the user, so it survives an
   // unattended run. Nothing below it does -- except shell and the browser, above.
   if (policy === 'auto') {
-    return { action: 'auto_approve', reason: 'This bot runs without approvals.' };
+    return { action: 'auto_approve', reason: 'This agent runs without approvals.' };
   }
 
   /*
@@ -881,7 +881,7 @@ export function applyApprovalPolicy(
   if (opts.unattended && ask.kind === 'artifact') {
     return {
       action: 'auto_approve',
-      reason: 'A file posted into the thread, from the bot\'s own working directory.',
+      reason: 'A file posted into the thread, from the agent\'s own working directory.',
     };
   }
 
@@ -1018,7 +1018,7 @@ export function classifyStop(ctx: StopContext, reason?: string | null): StopVerd
     return { status: 'blocked', reason: 'Waiting on a decision you have not made yet.' };
   }
   if (ctx.waitingOnBotId) {
-    return { status: 'blocked', reason: 'Handed to another bot and waiting for it to come back.' };
+    return { status: 'blocked', reason: 'Handed to another agent and waiting for it to come back.' };
   }
   const why = (reason ?? '').trim();
   return {

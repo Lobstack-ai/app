@@ -570,7 +570,7 @@ export class PhoneRelay {
         approvalId: approval.id,
         requestId: approval.requestId,
         runId: approval.runId,
-        botName: bot?.name ?? 'A bot',
+        botName: bot?.name ?? 'An agent',
         kind: approval.kind,
         heading: approval.intention,
         target: approval.target,
@@ -755,7 +755,7 @@ function parseJson(raw: string | null): Record<string, unknown> {
 function whatsNew(novelty: unknown): string[] {
   if (!novelty || typeof novelty !== 'object') return [];
   const n = novelty as { priorCount?: number; newTarget?: boolean; newDomains?: unknown; recentTargets?: unknown };
-  if (n.priorCount === 0) return ['The first request like this from this bot'];
+  if (n.priorCount === 0) return ['The first request like this from this agent'];
   const lines: string[] = [];
   if (n.newTarget) {
     const recent = Array.isArray(n.recentTargets) ? n.recentTargets.filter((x): x is string => typeof x === 'string') : [];

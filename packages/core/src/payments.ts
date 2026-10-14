@@ -224,22 +224,22 @@ export function evaluateSpend(rules: SpendingRules, req: SpendRequest, spent: Sp
   }
   if (!(amount > 0)) return { verdict: 'refuse', why: 'The amount is not a positive number.' };
   if (amount > rules.perPaymentUsd) {
-    return { verdict: 'refuse', why: `${usd(amount)} is over this bot's limit of ${usd(rules.perPaymentUsd)} a payment.` };
+    return { verdict: 'refuse', why: `${usd(amount)} is over this agent's limit of ${usd(rules.perPaymentUsd)} a payment.` };
   }
   if (spent.todayUsd + amount > rules.dailyUsd) {
     return {
       verdict: 'refuse',
-      why: `That would make ${usd(spent.todayUsd + amount)} today, over this bot's daily limit of ${usd(rules.dailyUsd)}.`,
+      why: `That would make ${usd(spent.todayUsd + amount)} today, over this agent's daily limit of ${usd(rules.dailyUsd)}.`,
     };
   }
   if (rules.allowedPayees.length > 0) {
     const to = req.payTo.toLowerCase();
     const host = req.host?.toLowerCase() ?? null;
     const ok = rules.allowedPayees.some((p) => p === to || (host !== null && (host === p || host.endsWith(`.${p}`))));
-    if (!ok) return { verdict: 'refuse', why: `${host ?? to} is not on this bot's list of payees.` };
+    if (!ok) return { verdict: 'refuse', why: `${host ?? to} is not on this agent's list of payees.` };
   }
   if (req.unattended) {
-    if (rules.unattendedDailyUsd <= 0) return { verdict: 'refuse', why: 'Scheduled runs of this bot may not pay. The person can allow it in the bot’s Wallet settings.' };
+    if (rules.unattendedDailyUsd <= 0) return { verdict: 'refuse', why: 'Scheduled runs of this agent may not pay. The person can allow it in the agent’s Wallet settings.' };
     if (amount > rules.autoApproveUsd) {
       return { verdict: 'refuse', why: `${usd(amount)} needs a person to approve it, and nobody is watching this run.` };
     }

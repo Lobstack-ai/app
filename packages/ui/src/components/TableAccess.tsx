@@ -64,7 +64,7 @@ export function BotTables({ botId, onBrowse }: { botId: Id; onBrowse: () => void
   if (tables.length === 0) {
     return (
       <>
-        <p className="hint hint--strong">No tables yet. Make one in Tables, or ask this bot to make one.</p>
+        <p className="hint hint--strong">No tables yet. Make one in Tables, or ask this agent to make one.</p>
         <div className="row-gap">
           <button type="button" className="btn" onClick={onBrowse}>
             Open Tables
@@ -89,7 +89,7 @@ export function BotTables({ botId, onBrowse }: { botId: Id; onBrowse: () => void
         ))}
       </ul>
       <p className="hint">
-        Applies at once. A change the bot makes to a table asks first, the same as any other change, unless it runs
+        Applies at once. A change the agent makes to a table asks first, the same as any other change, unless it runs
         without approvals.
       </p>
     </>

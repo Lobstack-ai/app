@@ -93,7 +93,7 @@ export function readConnector(connector: Connector, now = Date.now(), auth?: Con
   if (connector.kind === 'browser') {
     return {
       headline: 'Built in now',
-      detail: 'Every bot can search, read and browse the web without this connector.',
+      detail: 'Every agent can search, read and browse the web without this connector.',
       tone: 'quiet',
       fix: 'Built in now — you can remove this.',
       log: '',

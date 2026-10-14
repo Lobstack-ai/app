@@ -120,9 +120,9 @@ export function FirstBot(): JSX.Element {
   return (
     <div className="page page--calm">
       <header className="page__head first__head">
-        <h1 className="page__title first__title">{first ? 'Start with one bot' : 'New bot'}</h1>
+        <h1 className="page__title first__title">{first ? 'Start with one agent' : 'New agent'}</h1>
         <p className="first__lead">
-          A bot is a name, a job, and how much rope you give it. Nothing here is a type it is stuck
+          An agent is a name, a job, and how much rope you give it. Nothing here is a type it is stuck
           with — every field can be rewritten now, and again at any point afterwards.
         </p>
       </header>
@@ -195,7 +195,7 @@ function Paths({
       </div>
 
       <p className="first__note">
-        Nothing is created until you press the button at the end, and everything about a bot can be
+        Nothing is created until you press the button at the end, and everything about an agent can be
         changed afterwards — what it is told, what it has learned, and what it is allowed to touch.
       </p>
     </>
@@ -331,7 +331,7 @@ export function Form({
           />
         </label>
         {taken ? (
-          <span className="err">There is already a bot called {named}. Pick another name.</span>
+          <span className="err">There is already an agent called {named}. Pick another name.</span>
         ) : null}
         <label className="stack">
           <span className="label">Role</span>
@@ -343,7 +343,7 @@ export function Form({
           />
         </label>
         <p className="hint">
-          One line, in your words. It is shown beside the bot everywhere, and the bot is told it
+          One line, in your words. It is shown beside the agent everywhere, and the agent is told it
           too — so it is a job description rather than a label.
         </p>
       </section>
@@ -360,14 +360,14 @@ export function Form({
           rows={10}
           value={draft.systemPrompt}
           placeholder={
-            'What this bot does, what it should not do, and when it should come back to you ' +
+            'What this agent does, what it should not do, and when it should come back to you ' +
             'rather than decide on its own.'
           }
           onChange={(e) => onPatch({ systemPrompt: e.target.value })}
         />
         <p className="hint">
           Read at the start of every conversation. You can keep working on it afterwards, and add
-          skills and notes to it, from the bot’s own profile.
+          skills and notes to it, from the agent’s own profile.
         </p>
       </section>
 
@@ -396,7 +396,7 @@ export function Form({
           </div>
           <p className="hint">
             A skill is a written procedure for one kind of work. Each carries its own “when to use
-            this”, so the bot follows the matching one and ignores the rest.
+            this”, so the agent follows the matching one and ignores the rest.
           </p>
         </section>
       ) : null}
@@ -452,8 +452,8 @@ export function LabsNeed({ need, on }: { need: 'payments'; on: boolean }): JSX.E
       <h2 className="sect-title block__title">Before it can pay</h2>
       <p className="hint hint--strong">
         {need === 'payments' && on
-          ? 'Agent Payments is on. Once the bot exists, open its profile, go to Wallet and create its wallet, then fund it from the testnet faucets shown there and set its spending rules. Test money only, on Monad testnet.'
-          : 'This job pays for things, which needs Agent Payments: turn it on in Settings → Labs. Then open the bot’s profile, go to Wallet and create its wallet, fund it from the testnet faucets shown there and set its spending rules. Test money only, on Monad testnet.'}
+          ? 'Agent Payments is on. Once the agent exists, open its profile, go to Wallet and create its wallet, then fund it from the testnet faucets shown there and set its spending rules. Test money only, on Monad testnet.'
+          : 'This job pays for things, which needs Agent Payments: turn it on in Settings → Labs. Then open the agent’s profile, go to Wallet and create its wallet, fund it from the testnet faucets shown there and set its spending rules. Test money only, on Monad testnet.'}
       </p>
     </section>
   );
@@ -496,10 +496,10 @@ function Reach({ template }: { template: BotTemplate }): JSX.Element | null {
       <p className="hint hint--strong">
         {missing.length === entries.length
           ? `This job is usually pointed at ${names(entries)}, and none of those is connected yet. ` +
-            'The bot will be able to think and write, but it will not be able to reach anything.'
+            'The agent will be able to think and write, but it will not be able to reach anything.'
           : missing.length === 0
             ? `You have ${names(entries)} connected. Tick the ones it should reach in its profile ` +
-              'once it exists — a bot is offered nothing until you do.'
+              'once it exists — an agent is offered nothing until you do.'
             : `Usually pointed at ${names(entries)}. ${names(missing)} ${
                 missing.length === 1 ? 'is' : 'are'
               } not connected yet.`}

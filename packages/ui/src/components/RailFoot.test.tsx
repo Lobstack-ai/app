@@ -34,7 +34,7 @@ describe('the rail', () => {
     expect(pos(html, 'Approvals')).toBeGreaterThan(pos(html, 'Home'));
     expect(pos(html, 'Library')).toBeGreaterThan(pos(html, 'Approvals'));
     // Above the lists, not at the foot of the rail.
-    expect(pos(html, 'Approvals')).toBeLessThan(html.indexOf('Bots'));
+    expect(pos(html, 'Approvals')).toBeLessThan(html.indexOf('Agents'));
   });
 
   it('ends in three rooms and Settings, with nothing folded', () => {

@@ -46,7 +46,7 @@ export function Broken({ error, componentStack }: { error: Error; componentStack
         <p className="boot__text">Something on this screen stopped working.</p>
         <pre className="boot__output">{error.message || error.name}</pre>
         <p className="boot__detail">
-          Reloading the window usually fixes it. Your bots and threads are kept by the workspace, not by this
+          Reloading the window usually fixes it. Your agents and threads are kept by the workspace, not by this
           window, so they are not affected.
         </p>
         <div className="boot__actions">

@@ -70,7 +70,7 @@ describe('the import preview', () => {
 
 describe('the words', () => {
   it('counts by kind', () => {
-    expect(countWords(summary.entries)).toBe('2 bots, 1 skill and 1 routine');
+    expect(countWords(summary.entries)).toBe('2 agents, 1 skill and 1 routine');
     expect(countWords([])).toBe('nothing');
   });
 

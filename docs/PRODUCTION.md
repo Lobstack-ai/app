@@ -68,7 +68,7 @@ fallback.
 
 Two things worth knowing:
 
-- **The browser driver ships; a browser does not.** Every bot has web access
+- **The browser driver ships; a browser does not.** Every agent has web access
   built in, driving the Edge or Chrome already on the machine through
   `playwright-core` (about 8 MB, copied into `node_modules` beside
   `browser-server.mjs`). Only a machine with no Chromium-family browser
@@ -140,7 +140,7 @@ can walk:
   the gate leads with one button, **Sign in with Lobstack** — a device sign-in
   in the person's own browser, with a code on both screens to compare, that
   stores a key made for this computer and switches engines. Copilot and your own
-  key sit under "Other ways to run your bots", where the panel quotes what the
+  key sit under "Other ways to run your agents", where the panel quotes what the
   engine actually said (the difference between "not signed in", "token expired"
   and "host unreachable" is the whole value of that line). An install from
   before 0.7 with no stored choice is kept on Copilot, written down on its first
@@ -331,7 +331,7 @@ the data directory and what somebody gets from taking it; who can open a socket
 and why WebSockets needed their own answer; the four things about the
 permission model that are easy to get wrong and are deliberately not; and a
 section on what we do **not** defend against, including prompt injection
-reaching tools a bot already has. A threat model that claims everything is not
+reaching tools an agent already has. A threat model that claims everything is not
 one.
 
 ---
@@ -349,7 +349,7 @@ closed their laptop lid got nothing, with no indication that is how it worked.
 The window now closes to a tray icon instead. The shell intercepts
 `CloseRequested` and hides the window, refuses `ExitRequested` while the tray is
 alive, and only `Quit` in the tray menu actually ends the process. The daemon
-outlives the window, so routines and bots keep running with nothing on screen —
+outlives the window, so routines and agents keep running with nothing on screen —
 and the tray icon is the visible statement that they are, which is what
 separates this from a background process people find in Activity Monitor a week
 later. The daemon is also stopped with SIGTERM rather than SIGKILL now, so its
@@ -374,16 +374,16 @@ regardless of whether anyone is logged in.
 Closed: a handoff now stops after four hops rather than looping until the
 budget cap trips, and a channel with no members admits nobody rather than
 anybody — that one was fail-open in the single place whose entire purpose is
-keeping a bot out.
+keeping an agent out.
 
 Still open, all from the README:
 
 - Sessions are evicted on archive and shutdown but not on idle, so a
   long-running workspace holds more MCP processes than it needs.
-- `@mentioning` a second bot in an existing channel thread fails — a thread's
-  engine session belongs to one bot. Key sessions on `(thread, bot)`, or
+- `@mentioning` a second agent in an existing channel thread fails — a thread's
+  engine session belongs to one agent. Key sessions on `(thread, bot)`, or
   refuse the mention up front and say why.
-- No `browser_switch_tab` — a bot can open and close tabs but cannot go back
+- No `browser_switch_tab` — an agent can open and close tabs but cannot go back
   to the first one.
 
 ### 13. Leaving cleanly

@@ -128,7 +128,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
     >
       <header className="msg__head">
         {human ? null : <BotSigil id={bot?.id} name={bot?.name} size={24} />}
-        <span className="msg__author">{human ? 'You' : (bot?.name ?? 'Bot')}</span>
+        <span className="msg__author">{human ? 'You' : (bot?.name ?? 'Agent')}</span>
         {handoff ? <span className="chip">via {handoff.name}</span> : null}
         {/*
           One bot speaking to another, said once where a reader looks rather than
@@ -158,7 +158,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
             title={
               message.decidedAt
                 ? 'Unmark as a decision'
-                : 'Mark as a decision: it comes first when anyone, or any bot, searches past conversations'
+                : 'Mark as a decision: it comes first when anyone, or any agent, searches past conversations'
             }
             onClick={() => void actions.ask('message.markDecision', { messageId: message.id, decided: !message.decidedAt })}
           >
@@ -228,7 +228,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
  * knows what "too many at once" means.
  */
 const REFUSAL_LABEL: Record<DispatchRefusal, string> = {
-  depth: 'too many bot replies',
+  depth: 'too many agent replies',
   cooldown: 'too fast',
   fanout: 'too many at once',
   self: 'addressed itself',
@@ -261,7 +261,7 @@ function RefusedRow({ message }: { message: Message }): JSX.Element | null {
     <article className="msg msg--refused">
       <header className="msg__head">
         <BotSigil id={bot?.id} name={bot?.name} size={20} />
-        <span className="msg__author">{bot?.name ?? 'That bot'} was not called in</span>
+        <span className="msg__author">{bot?.name ?? 'That agent'} was not called in</span>
         <span className="chip chip--wait">{REFUSAL_LABEL[refusal.reason]}</span>
       </header>
       <p className="msg--refused__why">{message.bodyMd}</p>

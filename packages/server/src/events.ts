@@ -327,7 +327,7 @@ export class EventIngress {
             reason === 'daily'
               ? `${trigger.name} has hit its limit of ${trigger.maxPerDay} events today. Later deliveries are being dropped.`
               : reason === 'paused'
-                ? `${trigger.name} received an event but its bot cannot run.`
+                ? `${trigger.name} received an event but its agent cannot run.`
                 : `${trigger.name} is receiving events faster than it can run them. Some are being dropped.`,
         });
       }

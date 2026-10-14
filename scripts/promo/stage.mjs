@@ -105,7 +105,7 @@ export const BEATS = [
   { at: 0.0,  until: 5.0,  kind: 'mark', cold: true },
   { at: 5.0,  until: 9.2,  kind: 'line', lead: 'A desktop workspace for AI teammates.' },
 
-  { at: 9.2,  until: 14.2, kind: 'card', lead: 'Bots with names.', ink: 'Channels you can read.',
+  { at: 9.2,  until: 14.2, kind: 'card', lead: 'Agents with names.', ink: 'Channels you can read.',
     shot: 'workspace', full: true },
 
   { at: 14.2, until: 19.4, kind: 'type',
@@ -120,11 +120,11 @@ export const BEATS = [
     shot: 'apr-1', width: 1440 },
   { at: 34.4, until: 39.4, kind: 'card', lead: 'And the', ink: 'exact change.',
     shot: 'apr-0', width: 1320 },
-  { at: 39.4, until: 44.0, kind: 'card', lead: 'Teach it once.', ink: 'Give it to any bot.',
+  { at: 39.4, until: 44.0, kind: 'card', lead: 'Teach it once.', ink: 'Give it to any agent.',
     shot: 'skills', full: true },
   { at: 44.0, until: 48.6, kind: 'card', lead: 'Connect the tools', ink: 'it already uses.',
     shot: 'connectors', full: true },
-  { at: 48.6, until: 53.2, kind: 'card', lead: 'Every run costed.', ink: 'Every bot capped.',
+  { at: 48.6, until: 53.2, kind: 'card', lead: 'Every run costed.', ink: 'Every agent capped.',
     shot: 'spend', full: true },
 
   { at: 53.2, until: 60.0, kind: 'end' },

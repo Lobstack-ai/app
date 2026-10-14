@@ -249,7 +249,7 @@ export class Dispatcher implements TeammateDispatcher {
     // 1. Self-dispatch. Prevents: a bot answering its own message, forever,
     //    which is a loop with one participant and no second opinion in it.
     if (toBotId === fromBotId) {
-      return this.refuse(message, toBotId, 'self', 'A bot cannot address itself.');
+      return this.refuse(message, toBotId, 'self', 'An agent cannot address itself.');
     }
 
     // 2. Nobody is watching. The orchestrator does not even offer the tool in an
@@ -264,7 +264,7 @@ export class Dispatcher implements TeammateDispatcher {
         toBotId,
         'unattended',
         'Nobody is watching this conversation, so there is no one to read a ' +
-          'discussion between bots. Do the work or report what is blocking you.',
+          'discussion between agents. Do the work or report what is blocking you.',
       );
     }
 
@@ -277,7 +277,7 @@ export class Dispatcher implements TeammateDispatcher {
         message,
         toBotId,
         'depth',
-        `This exchange has already been through ${message.triggerDepth} bot replies ` +
+        `This exchange has already been through ${message.triggerDepth} agent replies ` +
           `without anyone joining in. Say something to carry it on.`,
       );
     }
@@ -290,7 +290,7 @@ export class Dispatcher implements TeammateDispatcher {
         message,
         toBotId,
         'fanout',
-        'You have already brought as many bots into this turn as the workspace ' +
+        'You have already brought as many agents into this turn as the workspace ' +
           'allows. Finish what you have rather than asking another one.',
       );
     }
@@ -308,7 +308,7 @@ export class Dispatcher implements TeammateDispatcher {
         message,
         toBotId,
         'cooldown',
-        `The bots in this conversation have taken ${this.maxBotTurns} turns between ` +
+        `The agents in this conversation have taken ${this.maxBotTurns} turns between ` +
           `themselves in the last minute, so this one was stopped. Say something to ` +
           `carry it on.`,
       );
@@ -395,7 +395,7 @@ export class Dispatcher implements TeammateDispatcher {
     if (input.messageDepth >= MAX_TRIGGER_DEPTH) {
       return refuse(
         'depth',
-        `This work has already passed through ${input.messageDepth} bots without ` +
+        `This work has already passed through ${input.messageDepth} agents without ` +
           `anyone looking at it. Finish it yourself, or say what is blocking you.`,
       );
     }
@@ -403,7 +403,7 @@ export class Dispatcher implements TeammateDispatcher {
     if (!input.takeRunSlot()) {
       return refuse(
         'fanout',
-        'You have already set as many other bots going in this turn as the ' +
+        'You have already set as many other agents going in this turn as the ' +
           'workspace allows. Finish what you have rather than handing over more.',
       );
     }
@@ -414,7 +414,7 @@ export class Dispatcher implements TeammateDispatcher {
     if (!this.takeTurn(input.fromThreadId)) {
       return refuse(
         'cooldown',
-        `This conversation has already set ${this.maxBotTurns} bots going in the ` +
+        `This conversation has already set ${this.maxBotTurns} agents going in the ` +
           `last minute. Wait, or finish this yourself.`,
       );
     }
@@ -519,7 +519,7 @@ export class Dispatcher implements TeammateDispatcher {
   }
 
   private nameOf(botId: Id): string {
-    return this.store.bots.get(botId)?.name ?? 'That bot';
+    return this.store.bots.get(botId)?.name ?? 'That agent';
   }
 }
 
@@ -595,5 +595,5 @@ export function resolveMentions(store: Store, body: string, memberBotIds: Id[]):
 function errorText(err: unknown): string {
   if (err instanceof ProtocolError) return err.message;
   if (err instanceof Error) return err.message;
-  return 'That bot could not be started.';
+  return 'That agent could not be started.';
 }

@@ -33,7 +33,7 @@ export function BotLine({ bot, note }: { bot: Bot | undefined; note?: string | n
     <div className="flow__bot">
       <BotSigil id={bot?.id} name={bot?.name} size={28} />
       <span className="flow__bot-id">
-        <span className="flow__headline">{bot && !bot.archived ? bot.name : 'A deleted bot'}</span>
+        <span className="flow__headline">{bot && !bot.archived ? bot.name : 'A deleted agent'}</span>
         <span className="flow__detail">{note ?? bot?.role ?? ''}</span>
       </span>
     </div>
@@ -96,7 +96,7 @@ export function RoutineRecipe({
         <FlowItem label="Who">
           {d ? (
             <Select<string>
-              ariaLabel="Which bot runs it"
+              ariaLabel="Which agent runs it"
               value={d.botId}
               onChange={(v) => setDraft({ botId: v })}
               options={bots.map((b) => ({ value: b.id, label: b.name, glyph: <BotSigil id={b.id} name={b.name} size={16} />, ...(b.role ? { note: b.role } : {}) }))}
@@ -104,7 +104,7 @@ export function RoutineRecipe({
           ) : (
             <BotLine
               bot={bot}
-              note={others.length ? `With ${others.map((id) => botById(state, id)?.name ?? 'another bot').join(' and ')} on ${others.length === 1 ? 'a step' : 'some steps'}, marked below` : null}
+              note={others.length ? `With ${others.map((id) => botById(state, id)?.name ?? 'another agent').join(' and ')} on ${others.length === 1 ? 'a step' : 'some steps'}, marked below` : null}
             />
           )}
         </FlowItem>
@@ -132,7 +132,7 @@ export function RoutineRecipe({
                     <Steps size={13} />
                     Split Into Steps
                   </button>
-                  <span className="flow__detail">Step one is this instruction. Each step can have its own bot, tools and approval.</span>
+                  <span className="flow__detail">Step one is this instruction. Each step can have its own agent, tools and approval.</span>
                 </div>
               </>
             ) : (
@@ -156,10 +156,10 @@ export function RoutineRecipe({
                   ))}
                 </ul>
               ) : null}
-              {edit && !steps ? <p className="flow__detail">Change it on the bot, or split this into steps and set it per step.</p> : null}
+              {edit && !steps ? <p className="flow__detail">Change it on the agent, or split this into steps and set it per step.</p> : null}
             </FlowWords>
           ) : (
-            <FlowWords words={{ headline: 'Its bot was deleted', detail: 'Choose another bot to run it.' }} />
+            <FlowWords words={{ headline: 'Its agent was deleted', detail: 'Choose another agent to run it.' }} />
           )}
         </FlowItem>
 
@@ -170,12 +170,12 @@ export function RoutineRecipe({
               value={d.postChannelId ?? ''}
               onChange={(v) => setDraft({ postChannelId: v || null })}
               options={[
-                { value: '', label: `${bot?.name ?? 'The bot'}’s direct messages` },
+                { value: '', label: `${bot?.name ?? 'The agent'}’s direct messages` },
                 ...postChannels(state.channels, d.botId, d.postChannelId).map((c) => ({ value: c.id, label: `#${c.name.replace(/^#/, '')}` })),
               ]}
             />
           ) : (
-            <FlowWords words={postsTo(channelById(state, channelId)?.name ?? null, bot?.name ?? 'The bot')} />
+            <FlowWords words={postsTo(channelById(state, channelId)?.name ?? null, bot?.name ?? 'The agent')} />
           )}
         </FlowItem>
 

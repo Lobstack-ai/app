@@ -297,7 +297,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
       'conversations. Use this when the person corrects you, states a preference, decides something, or ' +
       'tells you how they want work done. One line each. Do not record secrets, credentials, or anything ' +
       'that will be stale next week. scope: "bot" (default) is your own notes; "workspace" is shared ' +
-      'knowledge every bot here reads; "thread" matters only in this conversation. For something about ' +
+      'knowledge every agent here reads; "thread" matters only in this conversation. For something about ' +
       'the person themselves, use remember_about_person instead.',
     readOnly: false,
     parameters: {
@@ -332,7 +332,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
       kind: 'memory',
       description:
         "Write something about the person you work for into THEIR memory: who they are, how they like to " +
-        'work, what they care about. Every bot in every workspace on this computer reads it, so the person ' +
+        'work, what they care about. Every agent in every workspace on this computer reads it, so the person ' +
         'is asked first. One line. Only what they told you, never a guess about them, and never anything ' +
         'sensitive (health, money, beliefs) unless they asked you to keep it.',
       readOnly: false,
@@ -469,7 +469,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
   tools.push({
     name: 'search_history',
     description:
-      'Search past conversations in this workspace -- yours and other bots\' -- for what was said or ' +
+      'Search past conversations in this workspace -- yours and other agents\' -- for what was said or ' +
       'decided. Use it when someone refers to earlier work ("what we decided last week", "the pricing we ' +
       'agreed", "like last time") instead of guessing. Messages marked as decisions come first. Cite what ' +
       'you use with the link each result gives, so the person can open it.',
@@ -509,7 +509,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
           conversation: h.threadTitle || 'Untitled conversation',
           date: h.at.slice(0, 10),
           decision: h.decided,
-          from: h.authorKind === 'human' ? 'the person' : h.authorKind === 'bot' ? (ctx.store.bots.get(h.authorId ?? '')?.name ?? 'a bot') : null,
+          from: h.authorKind === 'human' ? 'the person' : h.authorKind === 'bot' ? (ctx.store.bots.get(h.authorId ?? '')?.name ?? 'an agent') : null,
           excerpt: snippetMarkdown(h.snippet),
           link: historyLink(h.threadId, h.messageId),
         })),
@@ -803,7 +803,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
     tools.push({
       name: 'ask_teammate',
       description:
-        'Say something to another bot IN THIS CONVERSATION and get them to answer here. ' +
+        'Say something to another agent IN THIS CONVERSATION and get them to answer here. ' +
         'Your message is posted in this thread where the person and everyone else can read ' +
         'it, and their reply lands here too -- they can see everything that has been said. ' +
         'Use this to ask a colleague a question, get a second opinion, or have them check ' +
@@ -811,7 +811,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         'This is NOT handoff_to_bot: that takes a job away into a private thread nobody ' +
         'here can see and nothing comes back. Ask here; hand off only to delegate. ' +
         'Say it once and stop -- they will answer on their own, and repeating yourself ' +
-        'starts a second run. Available bots: ' +
+        'starts a second run. Available agents: ' +
         teammates.map((b) => `${b.name} (${b.role || 'no stated role'})`).join('; '),
       readOnly: false,
       parameters: {
@@ -819,7 +819,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         properties: {
           bot: {
             type: 'string',
-            description: 'The name of the bot to speak to.',
+            description: 'The name of the agent to speak to.',
             enum: teammates.map((b) => b.name),
           },
           message: {
@@ -840,7 +840,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         if (!target || !teammates.some((b) => b.id === target.id)) {
           return {
             ok: false,
-            error: `No bot called "${name}" is in this conversation. Here: ${teammates
+            error: `No agent called "${name}" is in this conversation. Here: ${teammates
               .map((b) => b.name)
               .join(', ')}.`,
           };
@@ -876,7 +876,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
             runId: null,
             messageId: null,
             reason: 'unavailable' as const,
-            detail: err instanceof Error ? err.message : 'That bot could not be started.',
+            detail: err instanceof Error ? err.message : 'That agent could not be started.',
           }),
         );
 
@@ -912,14 +912,14 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
     tools.push({
       name: 'handoff_to_bot',
       description:
-        'Hand a whole piece of work AWAY to another bot, to be done privately and ' +
+        'Hand a whole piece of work AWAY to another agent, to be done privately and ' +
         'separately. They get their own thread, which nobody in this conversation can see; ' +
         'they start from nothing but what you write here, and nothing they find comes back ' +
         'to you. Use this to delegate a job -- they have the connector, the context or the ' +
         'job description for it -- not to ask a question. ' +
         'To speak to a colleague about what is being discussed here, where the person can ' +
         'see it and the answer arrives in this thread, use ask_teammate instead. ' +
-        'Available bots: ' +
+        'Available agents: ' +
         teammates.map((b) => `${b.name} (${b.role || 'no stated role'})`).join('; '),
       readOnly: false,
       parameters: {
@@ -927,7 +927,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         properties: {
           bot: {
             type: 'string',
-            description: 'The name of the bot to hand off to.',
+            description: 'The name of the agent to hand off to.',
             enum: teammates.map((b) => b.name),
           },
           task: {
@@ -1035,14 +1035,14 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
     tools.push({
       name: 'split_work',
       description:
-        'Split independent work across several bots AT ONCE and wait for all of them. ' +
+        'Split independent work across several agents AT ONCE and wait for all of them. ' +
         'Each gets its own private thread and its own instruction, they run in parallel, ' +
         'and you get every result back before your next turn. ' +
         'Use this when the pieces do not depend on each other -- three repositories to ' +
         'check, four documents to read. Do not use it for one job (use handoff_to_bot) or ' +
         'to ask about what is being discussed here (use ask_teammate). ' +
         'Tasks that depend on each other must not be split: they cannot see one another. ' +
-        'Available bots: ' +
+        'Available agents: ' +
         teammates.map((b) => `${b.name} (${b.role || 'no stated role'})`).join('; '),
       readOnly: false,
       parameters: {
@@ -1060,7 +1060,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
               properties: {
                 bot: {
                   type: 'string',
-                  description: 'The name of the bot to give this piece to.',
+                  description: 'The name of the agent to give this piece to.',
                   enum: teammates.map((b) => b.name),
                 },
                 task: {
@@ -1163,7 +1163,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
             refused.push({
               bot: target.name,
               task,
-              error: err instanceof Error ? err.message : 'That bot could not be started.',
+              error: err instanceof Error ? err.message : 'That agent could not be started.',
             });
           }
         }
@@ -1216,7 +1216,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
           results,
           ...(refused.length > 0 ? { refused } : {}),
           note:
-            `${started.length} bot(s) were given work. ` +
+            `${started.length} agent(s) were given work. ` +
             (failed > 0 ? `${failed} failed. ` : '') +
             (unfinished > 0 ? `${unfinished} had not finished in time and is still going. ` : '') +
             (refused.length > 0 ? `${refused.length} could not be started. ` : '') +

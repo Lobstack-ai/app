@@ -25,7 +25,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         placeholder: '/Users/you/Documents/work',
         secret: false,
         required: true,
-        help: 'The bot can only see files inside this folder.',
+        help: 'The agent can only see files inside this folder.',
       },
     ],
     sampleTools: ['read_file', 'write_file', 'list_directory', 'search_files', 'move_file'],
@@ -53,7 +53,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         secret: true,
         required: true,
         help:
-          'Needs the repo scope (add read:org if the bot should see organisation repositories). ' +
+          'Needs the repo scope (add read:org if the agent should see organisation repositories). ' +
           'Stored in your credential store, never in the workspace database.',
         link: { url: 'https://github.com/settings/tokens', label: 'Create a token on GitHub' },
       },
@@ -71,8 +71,8 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         secret: false,
         required: false,
         help:
-          'Off, a bot can read issues, pull requests and code but not open, comment on, push or ' +
-          'merge anything. A bot with a repository can still push its own branch without this.',
+          'Off, an agent can read issues, pull requests and code but not open, comment on, push or ' +
+          'merge anything. An agent with a repository can still push its own branch without this.',
       },
     ],
     sampleTools: ['search_issues', 'issue_read', 'list_pull_requests', 'get_file_contents', 'search_code'],
@@ -238,7 +238,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         secret: true,
         required: true,
         help:
-          'Use a restricted key and give it read permissions only. A bot rarely needs write ' +
+          'Use a restricted key and give it read permissions only. An agent rarely needs write ' +
           'access to payments.',
         link: { url: 'https://dashboard.stripe.com/apikeys', label: 'Stripe API keys' },
       },
@@ -289,7 +289,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         required: true,
         help:
           'The twenty-character id in your project URL. Required here even though the server ' +
-          'will run without it: unscoped, one bot reaches every database you own.',
+          'will run without it: unscoped, one agent reaches every database you own.',
       },
       {
         key: 'writes',
@@ -297,7 +297,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         input: 'toggle',
         secret: false,
         required: false,
-        help: 'Off, a bot can only read. On, it can insert, update and run migrations.',
+        help: 'Off, an agent can only read. On, it can insert, update and run migrations.',
       },
     ],
     sampleTools: ['list_tables', 'execute_sql', 'get_logs', 'list_projects'],
@@ -393,7 +393,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         secret: false,
         required: false,
         help:
-          'Comma separated ids or paths. Left empty the bot reaches every project the token ' +
+          'Comma separated ids or paths. Left empty the agent reaches every project the token ' +
           'can, which for a personal token is usually all of them.',
       },
       {
@@ -402,7 +402,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         input: 'toggle',
         secret: false,
         required: false,
-        help: 'Off, a bot can read but not merge, push or create projects (65 tools instead of 118).',
+        help: 'Off, an agent can read but not merge, push or create projects (65 tools instead of 118).',
       },
     ],
     sampleTools: ['search_repositories', 'get_merge_request', 'list_issues', 'get_file_contents'],
@@ -429,7 +429,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         secret: true,
         required: true,
         help:
-          'Give it a database user with only the roles a bot needs — the connection string is ' +
+          'Give it a database user with only the roles an agent needs — the connection string is ' +
           'the whole of the permission, and this app cannot narrow it for you.',
         link: {
           url: 'https://www.mongodb.com/docs/manual/reference/connection-string/',
@@ -470,7 +470,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         required: true,
         help:
           'Create a token with schema.bases:read and data.records:read, and grant it only the ' +
-          'bases a bot should reach. Add the write scopes only if you want one changing records.',
+          'bases an agent should reach. Add the write scopes only if you want one changing records.',
         link: { url: 'https://airtable.com/create/tokens/new', label: 'Create an Airtable token' },
       },
     ],
@@ -637,7 +637,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         secret: false,
         required: true,
         help:
-          'The twenty-character id in your project URL. Required: without it, one bot reaches every ' +
+          'The twenty-character id in your project URL. Required: without it, one agent reaches every ' +
           'project your account can see.',
       },
       {
@@ -646,7 +646,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         input: 'toggle',
         secret: false,
         required: false,
-        help: 'Off, a bot can only read. On, it can insert, update and run migrations.',
+        help: 'Off, an agent can only read. On, it can insert, update and run migrations.',
       },
     ],
     sampleTools: ['list_tables', 'execute_sql', 'apply_migration', 'get_logs', 'get_advisors'],
@@ -669,7 +669,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         secret: true,
         required: false,
         help:
-          'Only if you would rather not sign in. Grant it only the bases a bot should reach; when set it ' +
+          'Only if you would rather not sign in. Grant it only the bases an agent should reach; when set it ' +
           'is used instead of the sign-in.',
         link: { url: 'https://airtable.com/create/tokens/new', label: 'Create an Airtable token' },
       },
@@ -721,7 +721,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         required: false,
         help:
           'Only if you would rather not sign in. A restricted key with read permissions is the safest way ' +
-          'to let a bot near payments; when set it is used instead of the sign-in.',
+          'to let an agent near payments; when set it is used instead of the sign-in.',
         link: { url: 'https://dashboard.stripe.com/apikeys', label: 'Stripe API keys' },
       },
     ],
@@ -881,7 +881,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     label: 'Coinbase',
     blurb:
       'Your Coinbase balances, portfolios, prices and order history, read-only. Lobstack asks Coinbase for read access ' +
-      'only, so a bot cannot trade, send or move anything.',
+      'only, so an agent cannot trade, send or move anything.',
     transport: 'http',
     url: 'https://agents.coinbase.com/mcp',
     fields: [],
@@ -1625,7 +1625,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
      * sign-in that reads a portfolio can call `place_equity_order`.
      */
     pendingNote:
-      'Robinhood’s server has one all-or-nothing permission and no read-only one, so any sign-in would let a bot ' +
+      'Robinhood’s server has one all-or-nothing permission and no read-only one, so any sign-in would let an agent ' +
       'place trades. It also works only for US customers, through a separate Robinhood Agentic account opened ' +
       'first. Listed until Robinhood offers read-only access.',
     money: true,
@@ -1636,7 +1636,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     label: 'Mercury',
     blurb:
       'Your Mercury bank accounts, transactions, recipients and statements, through Mercury’s own server. ' +
-      'Read-only: Lobstack asks Mercury for read access only, so a bot cannot send money or change anything.',
+      'Read-only: Lobstack asks Mercury for read access only, so an agent cannot send money or change anything.',
     transport: 'http',
     url: 'https://mcp.mercury.com/mcp',
     fields: [],
@@ -1659,7 +1659,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     label: 'Ramp',
     blurb:
       'Spend, cards, bills, reimbursements and vendors in Ramp, through Ramp’s own server. Lobstack asks Ramp for ' +
-      'read access only, so a bot cannot move funds, issue cards or approve anything.',
+      'read access only, so an agent cannot move funds, issue cards or approve anything.',
     transport: 'http',
     url: 'https://mcp.ramp.com/mcp',
     fields: [],
@@ -1790,7 +1790,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     label: 'x402 Bazaar',
     blurb:
       'Find pay-per-call APIs that accept x402 payments, in Coinbase’s x402 Bazaar. Open, with nothing to sign in ' +
-      'to. A bot can search and check endpoints but cannot pay for or call one: that takes a payment it cannot make.',
+      'to. An agent can search and check endpoints but cannot pay for or call one: that takes a payment it cannot make.',
     transport: 'http',
     url: 'https://api.cdp.coinbase.com/platform/v2/x402/discovery/mcp',
     fields: [],
@@ -1948,8 +1948,8 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     kind: 'browser',
     label: 'Browser',
     blurb:
-      'Built into every bot now: bots search, read and browse the web without a connector. ' +
-      'To sign a bot in to a website, open its profile and press “Sign in to a website”.',
+      'Built into every agent now: agents search, read and browse the web without a connector. ' +
+      'To sign an agent in to a website, open its profile and press “Sign in to a website”.',
     legacy: true,
     builtIn: true,
     transport: 'stdio',
@@ -1972,8 +1972,8 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         secret: false,
         required: false,
         help:
-          'Separate names keep separate logins. Each bot also gets its own browser under this ' +
-          'name, so signing one bot in never signs in another. When a bot meets a login page it ' +
+          'Separate names keep separate logins. Each agent also gets its own browser under this ' +
+          'name, so signing one agent in never signs in another. When an agent meets a login page it ' +
           'stops and tells you how to sign it in.',
       },
     ],

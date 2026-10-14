@@ -54,7 +54,7 @@ describe('cleanSteps', () => {
     expect(refuse([step({ id: 'x' }), step({ id: 'x' })])).toThrow(/share the id "x"/);
     expect(refuse([step({ id: 'has space' })])).toThrow(/id that cannot be used/);
     expect(refuse([step({ instructionMd: '   ' })])).toThrow(/Step 1 needs an instruction/);
-    expect(refuse([step(), step({ botId: 'bot_gone' })])).toThrow(/Step 2 names a bot that does not exist/);
+    expect(refuse([step(), step({ botId: 'bot_gone' })])).toThrow(/Step 2 names an agent that does not exist/);
     expect(refuse([step({ approval: 'never' })])).toThrow(/not an approval setting/);
     expect(refuse([step({ toolAllowlist: 'github/list_issues' })])).toThrow(/tools must be a list/);
     expect(refuse([step({ toolAllowlist: ['list_issues'] })])).toThrow(/"list_issues" is not a tool name/);

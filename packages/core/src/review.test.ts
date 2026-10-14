@@ -187,7 +187,7 @@ describe('buildReviewInput', () => {
     for (const id of ['run_1', 'msg_1', 'msg_2', 'apr_1', 'fbk_1', 'mem_1']) expect(prompt).toContain(id);
     expect(prompt).toContain('browser/web_fetch ok [read outside content]');
     expect(prompt).toContain('Skills used: weekly-report');
-    expect(prompt).toContain('"client" (any bot doing work for acme)');
+    expect(prompt).toContain('"client" (any agent doing work for acme)');
     expect(prompt).not.toContain('"repo"');
   });
 

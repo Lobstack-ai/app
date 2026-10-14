@@ -59,7 +59,7 @@ export function BotWallet({ botId }: { botId: Id }): JSX.Element {
           </p>
         ) : failed ? (
           <div className="bw__line">
-            <p className="hint bw__flat">Could not read this bot’s wallet.</p>
+            <p className="hint bw__flat">Could not read this agent’s wallet.</p>
             <button type="button" className="btn btn--sm" onClick={() => void load()}>
               <Refresh size={12} /> Try Again
             </button>
@@ -151,8 +151,8 @@ export function WalletPanel({
     return (
       <div className="bw">
         <p className="hint bw__flat">
-          No wallet yet. A wallet gives this bot its own address on {network.name}; the key stays in this computer’s
-          credential store and is never shown to the bot.
+          No wallet yet. A wallet gives this agent its own address on {network.name}; the key stays in this computer’s
+          credential store and is never shown to the agent.
         </p>
         {view.enabled ? null : (
           <p className="hint">Agent payments are off. Turn them on in Settings → Labs to create one.</p>
@@ -244,7 +244,7 @@ export function WalletPanel({
         {view.spent.unattendedTodayUsd > 0 ? `, ${usd(view.spent.unattendedTodayUsd)} of it by scheduled runs` : ''}.
       </p>
       {view.payments.length === 0 ? (
-        <p className="hint">None yet. Every payment this bot plans shows here, including the ones its rules refuse.</p>
+        <p className="hint">None yet. Every payment this agent plans shows here, including the ones its rules refuse.</p>
       ) : (
         <ul className="bw__pays" aria-label="Recent payments">
           {view.payments.slice(0, 8).map((p) => (
@@ -374,7 +374,7 @@ function RulesForm({ rules, onSave }: { rules: SpendingRules; onSave: (rules: Sp
           {saving ? 'Saving…' : 'Save Rules'}
         </button>
         <span className="hint hint--inline">
-          {saved && !dirty ? 'Saved. They apply to the next payment.' : dirty ? 'Saved on their own, not with Save changes.' : 'Only you can change these; no bot can.'}
+          {saved && !dirty ? 'Saved. They apply to the next payment.' : dirty ? 'Saved on their own, not with Save changes.' : 'Only you can change these; no agent can.'}
         </span>
       </div>
     </form>

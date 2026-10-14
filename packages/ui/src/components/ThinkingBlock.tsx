@@ -41,7 +41,7 @@ export function ThinkingBlock({ steps, effort, live }: { steps: readonly Step[];
         <span>{label}</span>
         {effort && effort !== 'deliberate' ? <span className="think__effort">{EFFORT_LABEL[effort]}</span> : null}
       </button>
-      <div id={id} className="think__body" hidden={!open} role="region" aria-label="The bot's reasoning">
+      <div id={id} className="think__body" hidden={!open} role="region" aria-label="The agent's reasoning">
         <p className="think__text">{text}</p>
         <label className="think__keep">
           <input

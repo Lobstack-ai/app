@@ -36,7 +36,7 @@ await page.waitForTimeout(1500);
 
 // 1. connected and bootstrapped
 const railBots = await page.locator('text=Research').count();
-check('rail shows the seeded bots', railBots > 0);
+check('rail shows the seeded agents', railBots > 0);
 
 // 2. open Research and send a normal message
 await page.getByText('Research', { exact: true }).first().click();

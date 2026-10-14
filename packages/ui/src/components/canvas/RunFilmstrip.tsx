@@ -77,7 +77,7 @@ export function RunFilmstrip({ runId }: { runId: Id }): JSX.Element {
   const { urls, failed } = usePictures(shots.map((s) => s.sha));
   const count = shots.length;
   const shot = shots[Math.min(at, count - 1)] ?? null;
-  const name = run ? (botById(state, run.botId)?.name ?? 'The bot') : '';
+  const name = run ? (botById(state, run.botId)?.name ?? 'The agent') : '';
 
   /* Playing: one picture every PLAY_MS, stopping on the last. */
   useEffect(() => {

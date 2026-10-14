@@ -154,7 +154,7 @@ describe('the run timeline', () => {
       approvals: [{ ...APPROVAL, state: 'denied', decidedBy: 'policy', decidedByName: null }],
     }).entries.find((e) => e.kind === 'approval')!;
     // Denied is an answer, not a failure: the run carries on.
-    expect(byPolicy).toMatchObject({ decision: 'denied', failed: false, decidedBy: "the bot's approval setting" });
+    expect(byPolicy).toMatchObject({ decision: 'denied', failed: false, decidedBy: "the agent's approval setting" });
   });
 
   it('counts a still-open approval as waiting until now', () => {

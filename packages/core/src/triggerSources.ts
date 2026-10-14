@@ -695,7 +695,7 @@ export function describeTrigger(input: TriggerWordsInput): Array<[string, string
   return [
     ['When', describeSource(input.source, input.config, input.names)],
     ['Filter', describeFilter(input.filter)],
-    ['Bot', input.botName],
+    ['Agent', input.botName],
     ['Posts to', input.postTo],
     ['Limits', `At most ${input.maxPerMinute} a minute and ${input.maxPerDay} a day`],
   ];

@@ -49,7 +49,7 @@ function Row({ routine }: { routine: Routine }): JSX.Element {
         actions.store.toast(
           'info',
           `“${routine.name}” started. It runs in a thread of its own; ${
-            bot?.name ?? 'the bot'
+            bot?.name ?? 'the agent'
           } will ask if it needs you.`,
         );
       }
@@ -90,7 +90,7 @@ function Row({ routine }: { routine: Routine }): JSX.Element {
 
       <span className="rtn__bot" style={botHueStyle(routine.botId)}>
         <BotSigil id={routine.botId} name={bot?.name} size={20} />
-        {bot && !bot.archived ? bot.name : 'Bot deleted'}
+        {bot && !bot.archived ? bot.name : 'Agent deleted'}
       </span>
 
       <span className="rtn__when">
@@ -180,7 +180,7 @@ export function Routines(): JSX.Element {
           <button type="button" className="btn btn--inline" onClick={() => actions.setView({ kind: 'triggers' })}>
             Triggers
           </button>
-          , with everything else that wakes a bot.
+          , with everything else that wakes an agent.
         </p>
       </header>
 
@@ -189,11 +189,11 @@ export function Routines(): JSX.Element {
           <EmptyState
             glyph={<Clock />}
             title="No routines yet."
-            note="A bot doing one job on a schedule — a morning inbox sweep, a Friday report, a nightly check. It asks for approval the same way it does when you’re talking to it."
+            note="An agent doing one job on a schedule — a morning inbox sweep, a Friday report, a nightly check. It asks for approval the same way it does when you’re talking to it."
             extra={
               <ol className="ways">
                 <li>
-                  <strong>Write one:</strong> press <em>New routine</em>, pick a bot, say what and when.
+                  <strong>Write one:</strong> press <em>New routine</em>, pick an agent, say what and when.
                 </li>
                 <li>
                   <strong>Or save a conversation that worked:</strong> <em>Save as routine</em> in its

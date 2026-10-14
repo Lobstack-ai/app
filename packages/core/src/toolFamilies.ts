@@ -107,7 +107,7 @@ export const TOOL_FAMILIES: readonly ToolFamily[] = [
     title: 'Skills',
     tools: ['list_skills', 'read_skill', 'save_skill', 'attach_skill', 'detach_skill', 'delete_skill'],
     purpose:
-      'Written procedures a bot follows for one kind of job. When a job keeps coming back, look for a skill that fits ' +
+      'Written procedures an agent follows for one kind of job. When a job keeps coming back, look for a skill that fits ' +
       'and offer to start using it (attach_skill); the person approves.',
   },
   {
@@ -275,8 +275,8 @@ export function allowedUnder(allowlist: readonly string[], tool: string): boolea
 export const PERSON_ONLY =
   'No tool of yours changes who can use what (your access or anyone\'s), decides an approval or changes approval ' +
   'settings, reads keys or secrets, shares the workspace or invites people, changes a budget, billing or AI provider ' +
-  "keys, or deletes the workspace or a bot. Those are the person's: say where -- a bot's profile (Connectors, Tables, " +
-  'Approvals, Budget), the table\'s Bots button in Tables, Settings → Sharing, Settings → AI engine.';
+  "keys, or deletes the workspace or an agent. Those are the person's: say where -- an agent's profile (Connectors, Tables, " +
+  'Approvals, Budget), the table\'s Agents button in Tables, Settings → Sharing, Settings → AI engine.';
 
 /**
  * "## Your tools": each family this session has, with its tools and what it is

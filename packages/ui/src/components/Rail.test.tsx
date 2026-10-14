@@ -126,7 +126,7 @@ describe('the rail, bots', () => {
   it('leaves an archived bot out of the rail', () => {
     const html = render([], [bot({ archived: true })]);
     expect(html).not.toContain('Repo Watcher');
-    expect(html).toContain('No bots yet');
+    expect(html).toContain('No agents yet');
   });
 
   it('lists an active bot', () => {

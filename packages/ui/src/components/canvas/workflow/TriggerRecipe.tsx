@@ -66,7 +66,7 @@ export function TriggerRecipe({
   const names = {
     ...(typeof c.tableId === 'string' ? { table: tables.find((x) => x.id === c.tableId)?.name ?? 'a table' } : {}),
     ...(typeof c.connectorId === 'string' ? { connector: state.connectors.find((x) => x.id === c.connectorId)?.label ?? 'a connector' } : {}),
-    ...(typeof c.watchBotId === 'string' && c.watchBotId ? { watchBot: botById(state, c.watchBotId)?.name ?? 'a bot' } : {}),
+    ...(typeof c.watchBotId === 'string' && c.watchBotId ? { watchBot: botById(state, c.watchBotId)?.name ?? 'an agent' } : {}),
   };
   const channelId = d ? d.postChannelId : trigger.postChannelId;
   const limits = d ?? trigger;
@@ -89,7 +89,7 @@ export function TriggerRecipe({
         <FlowItem label="Who">
           {d ? (
             <Select<string>
-              ariaLabel="Which bot does the work"
+              ariaLabel="Which agent does the work"
               value={d.botId}
               onChange={(botId) => set({ botId, postChannelId: null })}
               options={bots.map((b) => ({ value: b.id, label: b.name, glyph: <BotSigil id={b.id} name={b.name} size={16} />, ...(b.role ? { note: b.role } : {}) }))}
@@ -101,7 +101,7 @@ export function TriggerRecipe({
 
         <FlowItem label="Does">
           {d ? (
-            <AutoGrow value={d.template} onChange={(template) => set({ template, templateTouched: true })} aria-label="What the bot is told each time" minRows={4} />
+            <AutoGrow value={d.template} onChange={(template) => set({ template, templateTouched: true })} aria-label="What the agent is told each time" minRows={4} />
           ) : (
             <Template text={trigger.instructionMd} />
           )}
@@ -144,12 +144,12 @@ export function TriggerRecipe({
               value={d.postChannelId ?? ''}
               onChange={(v) => set({ postChannelId: v || null })}
               options={[
-                { value: '', label: `${bot?.name ?? 'The bot'}’s direct messages, a new thread each time` },
+                { value: '', label: `${bot?.name ?? 'The agent'}’s direct messages, a new thread each time` },
                 ...postChannels(state.channels, d.botId, d.postChannelId).map((ch) => ({ value: ch.id, label: `#${ch.name.replace(/^#/, '')}` })),
               ]}
             />
           ) : (
-            <FlowWords words={postsTo(channelById(state, channelId)?.name ?? null, bot?.name ?? 'The bot')} />
+            <FlowWords words={postsTo(channelById(state, channelId)?.name ?? null, bot?.name ?? 'The agent')} />
           )}
         </FlowItem>
       </Flow>

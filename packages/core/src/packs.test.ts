@@ -238,7 +238,7 @@ describe('the pack schema', () => {
   });
 
   it('says plainly what is wrong with a file that is not a pack', () => {
-    expect(parsePack('not json')).toEqual({ ok: false, problem: expect.stringMatching(/not a bots file/) });
+    expect(parsePack('not json')).toEqual({ ok: false, problem: expect.stringMatching(/not an agents file/) });
     expect(parsePack('{"hello":1}')).toEqual({ ok: false, problem: expect.stringMatching(/not exported from the Lobstack app/) });
     expect(parsePack(text({ ...pack([]), lobstackPack: 2 }))).toEqual({
       ok: false,
@@ -253,7 +253,7 @@ describe('the pack schema', () => {
 
   it('names the file after the workspace', () => {
     expect(packFileName('Lobstack Eng')).toBe('lobstack-eng.lobstack.json');
-    expect(packFileName('   ')).toBe('bots.lobstack.json');
+    expect(packFileName('   ')).toBe('agents.lobstack.json');
   });
 });
 
@@ -555,7 +555,7 @@ describe('packNeeds', () => {
       bot({ name: 'Gone', connectorKinds: ['slack'] }, { id: 'shr_b4', deleted: true }),
     ];
     const needs = packNeeds(items, new Set(['notion']), (k) => ({ github: 'GitHub', linear: 'Linear' })[k] ?? k);
-    expect(needs.map((n) => n.line)).toEqual(['3 bots need GitHub: connect yours', 'Reviewer needs Linear: connect yours']);
+    expect(needs.map((n) => n.line)).toEqual(['3 agents need GitHub: connect yours', 'Reviewer needs Linear: connect yours']);
   });
 });
 

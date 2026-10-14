@@ -215,14 +215,14 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
     if (!table || !access) {
       throw new TableError(
         `No table called "${key}" is shared with you. If the person has one by that name, they can share it with you ` +
-          `in Tables → ${key} → Bots, or in ${bot.name}'s profile → Tables. If they want a new one, offer to make it ` +
+          `in Tables → ${key} → Agents, or in ${bot.name}'s profile → Tables. If they want a new one, offer to make it ` +
           'with create_table. list_tables shows the ones you can use now.',
       );
     }
     if (need === 'write' && access.mode !== 'write') {
       throw new TableError(
         `You can read "${table.name}" but not change it. The person can let you change it in Tables → ${table.name} → ` +
-          `Bots (set ${bot.name} to "Can read and change"), or in ${bot.name}'s profile → Tables. Tell them that, with the ` +
+          `Agents (set ${bot.name} to "Can read and change"), or in ${bot.name}'s profile → Tables. Tell them that, with the ` +
           'rows you would have written, so nothing is lost.',
       );
     }
@@ -285,7 +285,7 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
           return {
             tables: [],
             note:
-              'No tables are shared with you yet. The person can share one in Tables → (the table) → Bots, or in ' +
+              'No tables are shared with you yet. The person can share one in Tables → (the table) → Agents, or in ' +
               `${bot.name}'s profile → Tables. If they want a new list, offer to make it with create_table.`,
           };
         }
@@ -298,7 +298,7 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
       name: 'describe_table',
       description:
         "One table's columns, their types and choices, how many rows it has, its first few rows, what you may do with " +
-        'it and which bots it is shared with.',
+        'it and which agents it is shared with.',
       readOnly: true,
       parameters: { type: 'object', properties: { table: tableArg }, required: ['table'] },
       handler: async (args) => {
@@ -311,7 +311,7 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
           description: t.description,
           youCan: mine?.mode === 'write' ? 'read and change' : 'read',
           sharedWith: shared.map((a) => ({
-            bot: store.bots.get(a.botId)?.name ?? 'a removed bot',
+            bot: store.bots.get(a.botId)?.name ?? 'a removed agent',
             can: a.mode === 'write' ? 'read and change' : 'read',
           })),
           columns: t.columns.map((c) => ({
@@ -649,7 +649,7 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
             shared
               ? `There is already a table called "${same.name}", and it is shared with you: use it, or choose another name.`
               : `There is already a table called "${same.name}" in this workspace, not shared with you. If it is the one ` +
-                  `the person means, they can share it with you in Tables → ${same.name} → Bots; otherwise choose another name.`,
+                  `the person means, they can share it with you in Tables → ${same.name} → Agents; otherwise choose another name.`,
           );
         }
         const cols = Array.isArray(a.columns) ? a.columns.map(obj) : [];

@@ -383,15 +383,15 @@ export function Composer(): JSX.Element {
   const mentionOpen = mention !== null && candidates.length > 0;
 
   const placeholder = delegating
-    ? `Describe the task. ${bot?.name ?? 'The bot'} plans it first; you approve.`
+    ? `Describe the task. ${bot?.name ?? 'The agent'} plans it first; you approve.`
     : isChannel
-      ? `Message ${channel ? displayChannelName(channel.name) : 'the channel'} — @ to pick a bot`
-      : `Message ${bot?.name ?? 'this bot'}`;
+      ? `Message ${channel ? displayChannelName(channel.name) : 'the channel'} — @ to pick an agent`
+      : `Message ${bot?.name ?? 'this agent'}`;
 
   return (
     <div className="composer">
       {mention && candidates.length > 0 ? (
-        <ul className="mentions" id={mentionsId} role="listbox" aria-label="Bots in this channel">
+        <ul className="mentions" id={mentionsId} role="listbox" aria-label="Agents in this channel">
           {candidates.map((candidate, i) => (
             <li key={candidate.id} role="presentation">
               <button

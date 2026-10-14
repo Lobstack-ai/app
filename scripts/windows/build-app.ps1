@@ -14,7 +14,7 @@
   app start on a machine that has never seen this folder and has no Node
   installed. You can move or delete this workspace afterwards.
 
-  Web access is built into every bot: the build ships the browser driver
+  Web access is built into every agent: the build ships the browser driver
   (playwright-core, a few MB) and drives the Microsoft Edge that every Windows
   machine has. No browser is bundled or downloaded.
 

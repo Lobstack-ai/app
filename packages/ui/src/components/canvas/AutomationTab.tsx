@@ -329,7 +329,7 @@ function TriggerTab({ triggerId }: { triggerId: Id }): JSX.Element {
   }
 
   const bot = state.bots.find((b) => b.id === trigger.botId);
-  const problem = edit && !edit.draft.template.trim() ? 'Say what the bot should do.' : edit && !edit.draft.name.trim() ? 'Give it a name.' : null;
+  const problem = edit && !edit.draft.template.trim() ? 'Say what the agent should do.' : edit && !edit.draft.name.trim() ? 'Give it a name.' : null;
 
   const save = async (): Promise<void> => {
     if (!dirty) {
@@ -404,7 +404,7 @@ function TriggerTab({ triggerId }: { triggerId: Id }): JSX.Element {
           onRun={(dry) => void start(dry)}
           runLabel="Test"
           disabled={!bot || bot.archived}
-          note={!bot || bot.archived ? 'Its bot was deleted. Edit it to choose another.' : 'Test fires it once with a sample event.'}
+          note={!bot || bot.archived ? 'Its agent was deleted. Edit it to choose another.' : 'Test fires it once with a sample event.'}
         />
       )}
     </>

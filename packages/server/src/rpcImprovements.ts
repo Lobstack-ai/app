@@ -52,7 +52,7 @@ function plain<T>(fn: () => T): T {
 }
 
 function requireBot(deps: RpcDeps, botId: string): void {
-  if (!deps.store.bots.get(botId)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot is not here.');
+  if (!deps.store.bots.get(botId)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent is not here.');
 }
 
 const FEEDBACK_LABEL: Record<FeedbackKind, string> = {

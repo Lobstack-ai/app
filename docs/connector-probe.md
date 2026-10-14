@@ -131,7 +131,7 @@ registration at all: each needs an app registered with the vendor.
 
 **Standard MCP sign-in**: AWS, Cal.com, Perplexity (or a pasted API key), HeyGen, Higgsfield, PayPal,
 Coinbase with read-only scopes, and Calendly through the https hand-back (below). PayPal, Stripe and Coinbase are marked as able to move money:
-their tools that change anything ask a person every time, even on a bot set to "Never ask", and are
+their tools that change anything ask a person every time, even on an agent set to "Never ask", and are
 refused in a scheduled run.
 
 **Local**: Azure, through Microsoft's `@azure/mcp` (`npx -y @azure/mcp@latest server start`), which

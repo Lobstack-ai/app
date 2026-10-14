@@ -60,7 +60,7 @@ export const RELAY_CLOCK_SKEW_MS = 2 * 60_000;
 export const RELAY_MAX_WINDOW_MS = 24 * 60 * 60_000;
 
 /** What the phone shows when it cannot open a card in time. */
-export const LOCK_SCREEN_FALLBACK = 'A bot needs a decision';
+export const LOCK_SCREEN_FALLBACK = 'An agent needs a decision';
 export const LOCK_SCREEN_MAX_CHARS = 80;
 
 /** How long a card waits for the phone. Default '1h'. */
@@ -1008,7 +1008,7 @@ function clip(s: string, max: number): string {
  * command) and the heading -- never the detail or diff.
  */
 export function lockScreenLine(card: Pick<RelayCard, 'botName' | 'kind' | 'heading' | 'target'>): string {
-  const bot = clip(oneLine(card.botName ?? ''), 24) || 'A bot';
+  const bot = clip(oneLine(card.botName ?? ''), 24) || 'An agent';
   let action: string;
   const target = oneLine(card.target ?? '');
   const heading = oneLine(card.heading ?? '');

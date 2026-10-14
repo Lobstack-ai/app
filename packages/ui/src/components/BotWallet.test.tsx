@@ -47,7 +47,7 @@ describe('a bot’s wallet', () => {
     expect(html).toContain(explorerTx(MONAD_TESTNET, verified.txHash!));
     expect(html).toMatch(/chip chip--bad">Refused/);
     expect(html).toContain('1.5 USDC');
-    expect(html).toContain('is over this bot&#x27;s limit of $1 a payment.');
+    expect(html).toContain('is over this agent&#x27;s limit of $1 a payment.');
   });
 
   it('the fixture daemon keeps the rules it is given, cleaned', async () => {

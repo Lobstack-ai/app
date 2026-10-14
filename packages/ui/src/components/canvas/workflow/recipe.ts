@@ -83,7 +83,7 @@ export function approvalSentence(policy: ApprovalPolicy): string {
  * so a step and a bot's profile describe the same policy the same way.
  */
 export const STEP_APPROVALS: Array<{ value: ApprovalPolicy | null; label: string; chip: string }> = [
-  { value: null, label: 'The bot’s own setting', chip: 'Bot’s own' },
+  { value: null, label: 'The agent’s own setting', chip: 'Agent’s own' },
   { value: 'ask_on_write', label: APPROVAL_POLICY_LABELS.ask_on_write, chip: 'Asks before changes' },
   { value: 'ask_always', label: APPROVAL_POLICY_LABELS.ask_always, chip: 'Asks always' },
   { value: 'auto', label: APPROVAL_POLICY_LABELS.auto, chip: 'Never asks' },

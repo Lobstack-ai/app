@@ -99,9 +99,9 @@ describe('when a review runs', () => {
     const w = learningWorkspace(correctionsReader);
     threeCorrections(w);
     w.store.workspace.update({ labsLearningImprovements: false });
-    expect((await w.review.review(w.botId)).skipped).toMatch(/Bots that learn is off/);
+    expect((await w.review.review(w.botId)).skipped).toMatch(/Agents that learn is off/);
     w.store.workspace.update({ labsLearningImprovements: true, labsLearning: false });
-    expect((await w.review.review(w.botId)).skipped).toMatch(/Bots that learn is off/);
+    expect((await w.review.review(w.botId)).skipped).toMatch(/Agents that learn is off/);
     w.store.workspace.update({ labsLearning: true });
     w.store.bots.update(w.botId, { learningEnabled: false });
     expect((await w.review.review(w.botId)).skipped).toMatch(/Learning is off for Reports/);

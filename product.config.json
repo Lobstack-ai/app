@@ -3,7 +3,7 @@
   "id": "agent-harness",
   "displayName": "Lobstack",
   "shortName": "Lobstack",
-  "tagline": "Bots you can give real work to.",
+  "tagline": "Agents you can give real work to.",
   "windowTitle": "Lobstack",
   "bundleIdentifier": "ai.lobstack.lobbot",
   "_accent": "Unset on purpose. Lobstack's accent is ink on the light ground and paper on the dark one, which tokens.css defines per theme; a product that wants its own may add accentColor (and accentColorDark) here and it wins.",

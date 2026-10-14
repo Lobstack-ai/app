@@ -54,7 +54,7 @@ function Threads({ channel }: { channel: Channel }): JSX.Element {
         title="Nothing has been said here yet."
         note={
           <>
-            Start a thread and address a bot in it with an <strong>@</strong> — or let the one it
+            Start a thread and address an agent in it with an <strong>@</strong> — or let the one it
             opens with answer.
           </>
         }
@@ -121,7 +121,7 @@ export function ChannelPage({ channelId }: { channelId: Id }): JSX.Element {
           type="button"
           className="btn btn--sm btn--primary"
           disabled={!first}
-          title={first ? undefined : 'Add a bot to this channel first.'}
+          title={first ? undefined : 'Add an agent to this channel first.'}
           onClick={() => {
             if (first) void actions.startThread(channel.id, first.id);
           }}
@@ -141,9 +141,9 @@ export function ChannelPage({ channelId }: { channelId: Id }): JSX.Element {
           */}
         <p className="page__sub">
           {members.length === 0
-            ? 'Nobody is in this channel, so nothing said here can reach a bot. Add one.'
+            ? 'Nobody is in this channel, so nothing said here can reach an agent. Add one.'
             : `${members.map((b) => b.name).join(', ')} can be reached here with an ` +
-              '@mention. No other bot can.'}
+              '@mention. No other agent can.'}
         </p>
       </header>
 

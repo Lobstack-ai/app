@@ -80,9 +80,9 @@ export function SkillPicker({ selected, onChange }: { selected: Id[]; onChange: 
   return (
     <div className="skp">
       {attached.length === 0 ? (
-        <p className="skp__empty">No skills on this bot yet. A skill is a procedure for one kind of work; the bot follows the one that matches.</p>
+        <p className="skp__empty">No skills on this agent yet. A skill is a procedure for one kind of work; the agent follows the one that matches.</p>
       ) : (
-        <ul className="skp__list" aria-label="Skills on this bot">
+        <ul className="skp__list" aria-label="Skills on this agent">
           {attached.map((s) => (
             <li key={s.id} className="skp__row">
               <div className="skp__text">
@@ -90,7 +90,7 @@ export function SkillPicker({ selected, onChange }: { selected: Id[]; onChange: 
                 {s.description ? <span className="skp__desc">{s.description}</span> : null}
               </div>
               {s.category ? <span className="chip skp__shelf">{shelfLabel(s.category)}</span> : null}
-              <button type="button" className="skp__icon" aria-label={`Remove ${s.title}`} title="Remove from this bot" onClick={() => remove(s.id)}>
+              <button type="button" className="skp__icon" aria-label={`Remove ${s.title}`} title="Remove from this agent" onClick={() => remove(s.id)}>
                 <Cross size={12} />
               </button>
             </li>
@@ -171,7 +171,7 @@ export function SkillPicker({ selected, onChange }: { selected: Id[]; onChange: 
                         className="btn btn--sm skp__go"
                         disabled={installing !== null}
                         onClick={() => void installAndAdd(e)}
-                        title="Install it in this workspace and give it to this bot"
+                        title="Install it in this workspace and give it to this agent"
                       >
                         {installing === e.slug ? <Spinner /> : null}
                         Install and Add
@@ -185,13 +185,13 @@ export function SkillPicker({ selected, onChange }: { selected: Id[]; onChange: 
             {library === null ? (
               <p className="skp__empty">Loading the library…</p>
             ) : workspaceOthers.length === 0 && libraryNew.length === 0 ? (
-              <p className="skp__empty">{q ? `Nothing matches “${query.trim()}”.` : 'This bot already has every skill there is.'}</p>
+              <p className="skp__empty">{q ? `Nothing matches “${query.trim()}”.` : 'This agent already has every skill there is.'}</p>
             ) : null}
             {error ? <p className="err">{error}</p> : null}
           </div>
 
           <div className="skp__foot">
-            <span className="hint">Saved with the bot when you press Save.</span>
+            <span className="hint">Saved with the agent when you press Save.</span>
             <button type="button" className="btn btn--sm btn--quiet" onClick={() => setAdding(false)}>
               Done
             </button>

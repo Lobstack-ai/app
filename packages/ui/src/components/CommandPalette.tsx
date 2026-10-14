@@ -87,7 +87,7 @@ export function paletteGroups(
     .map((channel) => ({
       id: channel.id,
       label: displayChannelName(channel.name),
-      hint: `${channel.memberBotIds.length} bots`,
+      hint: `${channel.memberBotIds.length} agents`,
       glyph: glyph(<Hash />),
       run: () => void actions.openChannel(channel.id),
     }));
@@ -103,16 +103,16 @@ export function paletteGroups(
 
   const views: Entry[] = [
     view('home', 'Home', 'What is running and what needs you', <HomeIcon />, () => actions.setView({ kind: 'home' }), 'home'),
-    view('library', 'Library', 'Every document your bots have written', <LibraryIcon />, () => actions.setView({ kind: 'library' }), 'library'),
+    view('library', 'Library', 'Every document your agents have written', <LibraryIcon />, () => actions.setView({ kind: 'library' }), 'library'),
     view('approvals', 'Approvals', 'Everything waiting on you', <Inbox />, () => actions.setView({ kind: 'approvals' }), 'approvals'),
     view('routines', 'Routines', 'Scheduled work', <Clock />, () => actions.setView({ kind: 'routines' })),
     /* Triggers was reachable only through the rail's fold. This list is the
        keyboard route to anything behind that fold, so a destination missing
        from it is a destination with no keyboard route at all. */
     view('triggers', 'Triggers', 'Work started by something happening elsewhere', <Bolt />, () => actions.setView({ kind: 'triggers' })),
-    view('connectors', 'Connectors', 'Tools your bots can reach', <Plug />, () => actions.setView({ kind: 'connectors' })),
-    view('tables', 'Tables', 'Lists your bots read and keep up to date', <Grid />, () => actions.setView({ kind: 'tables' })),
-    view('skills', 'Skills', 'What your bots have been taught', <Page />, () => actions.setView({ kind: 'skills' })),
+    view('connectors', 'Connectors', 'Tools your agents can reach', <Plug />, () => actions.setView({ kind: 'connectors' })),
+    view('tables', 'Tables', 'Lists your agents read and keep up to date', <Grid />, () => actions.setView({ kind: 'tables' })),
+    view('skills', 'Skills', 'What your agents have been taught', <Page />, () => actions.setView({ kind: 'skills' })),
     view('runs', 'Runs', 'Every run, its cost and who it was for', <Timeline />, () => actions.setView({ kind: 'runs' })),
     view('spend', 'Spend', 'Month to date', <Coins />, () => actions.setView({ kind: 'spend' })),
     view('jobs', 'Jobs', 'Delegated work', <Timeline />, () => actions.setView({ kind: 'jobs' })),
@@ -135,14 +135,14 @@ export function paletteGroups(
   ): Entry => ({ id: `action-${id}`, label, hint, glyph: glyph(icon), run, ...(kbd ? { kbd } : {}) });
 
   const doable: Entry[] = [
-    act('new-bot', 'New bot', 'Set one up from a starter or from scratch', <Plus />, () => actions.setView({ kind: 'first_bot' })),
-    act('new-channel', 'New channel', 'A room for several bots', <Plus />, () => actions.setView({ kind: 'new_channel' })),
+    act('new-bot', 'New agent', 'Set one up from a starter or from scratch', <Plus />, () => actions.setView({ kind: 'first_bot' })),
+    act('new-channel', 'New channel', 'A room for several agents', <Plus />, () => actions.setView({ kind: 'new_channel' })),
     act('add-connector', 'Add connector', 'GitHub, Slack, a database, a folder', <Plug />, () => actions.setView({ kind: 'connectors' })),
     act('browse-skills', 'Browse skills', 'The skills library', <Page />, () => actions.setView({ kind: 'skills', tab: 'library' })),
     act('settings', 'Open settings', 'Workspace and engine', <Gear />, () => actions.setView({ kind: 'settings' })),
-    act('terminal', 'Toggle terminal', 'Shells in a bot’s working copy, and bots’ commands live (Ctrl+`)', <TerminalIcon />, () => terminalState.toggle()),
-    act('new-terminal', 'New terminal', 'A shell where the bot on screen works', <TerminalIcon />, () => terminalState.requestNew()),
-    act('canvas', 'Toggle canvas', 'Files, a bot’s browser, automations and code, beside the conversation', <CanvasIcon />, () => toggleCanvas(state), 'canvas'),
+    act('terminal', 'Toggle terminal', 'Shells in an agent’s working copy, and agents’ commands live (Ctrl+`)', <TerminalIcon />, () => terminalState.toggle()),
+    act('new-terminal', 'New terminal', 'A shell where the agent on screen works', <TerminalIcon />, () => terminalState.requestNew()),
+    act('canvas', 'Toggle canvas', 'Files, an agent’s browser, automations and code, beside the conversation', <CanvasIcon />, () => toggleCanvas(state), 'canvas'),
   ];
   /*
    * The code of a repository, in the canvas: this conversation's, when it has
@@ -196,7 +196,7 @@ export function paletteGroups(
 
   const groups: Group[] = [
     ...(q ? [] : [{ heading: 'Recent', entries: recent }]),
-    { heading: 'Bots', entries: bots.filter(match) },
+    { heading: 'Agents', entries: bots.filter(match) },
     { heading: 'Channels', entries: channels.filter(match) },
     { heading: 'Go to', entries: [...views, ...(q ? settingsTabs : [])].filter(match) },
     { heading: 'Actions', entries: doable.filter(match) },
@@ -300,7 +300,7 @@ export function CommandPalette(): JSX.Element | null {
           <input
             autoFocus
             className="palette__input"
-            placeholder="Go to a bot, a channel, a view, search past messages, or do something…"
+            placeholder="Go to an agent, a channel, a view, search past messages, or do something…"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);

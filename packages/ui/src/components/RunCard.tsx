@@ -115,8 +115,8 @@ function InjectionNote({ matches }: { matches: NonNullable<ToolCall['injection']
   return (
     <div className="step__injection" role="note">
       <p>
-        <strong>{INJECTION_WARNING}</strong> It was passed to the bot marked as untrusted data, and
-        nothing was blocked. If the bot&rsquo;s next request looks unrelated to what you asked, deny
+        <strong>{INJECTION_WARNING}</strong> It was passed to the agent marked as untrusted data, and
+        nothing was blocked. If the agent&rsquo;s next request looks unrelated to what you asked, deny
         it.
       </p>
       <ul>

@@ -45,7 +45,7 @@ export function PhoneTab(): JSX.Element {
     <>
       <section className="sect">
         <p className="hint phone__lede">
-          When a bot stops to ask and you’re away, answer from your phone. Each card is locked to your phone before it
+          When an agent stops to ask and you’re away, answer from your phone. Each card is locked to your phone before it
           leaves this computer, so lobstack.ai carries it and can’t read it.
         </p>
         <ul className="phone__rules">

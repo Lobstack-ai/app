@@ -112,7 +112,7 @@ function RepoRow({
               Remove <strong>{repo.name}</strong>?{' '}
               {users.length > 0 ? (
                 <>
-                  {users.length === 1 ? 'One bot works' : `${users.length} bots work`} in it (
+                  {users.length === 1 ? 'One agent works' : `${users.length} agents work`} in it (
                   {users.map((b) => b.name).join(', ')}) and will lose the ability to run commands.{' '}
                 </>
               ) : null}
@@ -477,7 +477,7 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
             <strong>{offer.name}</strong> isn’t a git repository yet.
             {offer.fileCount > 0
               ? ` Lobstack can set it up, keeping the ${offer.fileCount} ${offer.fileCount === 1 ? 'file' : 'files'} in it.`
-              : ' Lobstack can set it up so a bot has somewhere to build.'}
+              : ' Lobstack can set it up so an agent has somewhere to build.'}
           </p>
           <p className="repo-offer__how">
             This runs <code>git init</code> and makes one commit there. Each conversation then works on
@@ -529,7 +529,7 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
           ) : null}
           {clone?.branch && probeResult?.defaultBranch && clone.branch !== probeResult.defaultBranch ? (
             <p className="found__note">
-              The link names <code>{clone.branch}</code>; bots branch from the default,{' '}
+              The link names <code>{clone.branch}</code>; agents branch from the default,{' '}
               <code>{probeResult.defaultBranch}</code>.
             </p>
           ) : null}
@@ -621,7 +621,7 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
 }
 
 const TOKEN_NOTE =
-  'Kept in this computer’s credential store, never on the repository record. It clones and pushes, so give it the access you want a bot to have.';
+  'Kept in this computer’s credential store, never on the repository record. It clones and pushes, so give it the access you want an agent to have.';
 
 type ProbeState =
   | { kind: 'idle' }
@@ -789,7 +789,7 @@ export function RepoPanel({ botId, onClose }: { botId?: Id; onClose?: () => void
 
       {!loading && state.repos.length === 0 ? (
         <p className="repo-panel__lede">
-          No repositories yet. Add one below and this bot can run commands in it.
+          No repositories yet. Add one below and this agent can run commands in it.
         </p>
       ) : null}
 

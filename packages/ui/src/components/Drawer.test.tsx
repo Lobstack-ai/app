@@ -60,7 +60,7 @@ describe('the channel drawer', () => {
   it('offers every bot, ticked according to membership', () => {
     const html = render(['bot_a', 'bot_b']);
     expect(html).toContain('#incidents');
-    expect(html).toContain('2 bots in it');
+    expect(html).toContain('2 agents in it');
     expect(html).toContain('Ada');
     expect(html).toContain('Iris');
     expect((html.match(/type="checkbox" checked=""/g) ?? []).length).toBe(2);
@@ -196,7 +196,7 @@ describe('training a bot from its profile', () => {
 
   it('says when a bot has no skills, and still offers to add one', () => {
     const html = renderBot({ skillIds: [] }, [skill('sk_1', 'Closing the books')]);
-    expect(html).toContain('No skills on this bot yet');
+    expect(html).toContain('No skills on this agent yet');
     expect(html).toContain('Add Skills');
   });
 });

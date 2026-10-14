@@ -269,7 +269,7 @@ export const packSchema = z
       if ((item.kind === 'routine' || item.kind === 'trigger') && !bots.has(item.data.bot)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: `“${item.data.name}” belongs to a bot that is not in this file.`,
+          message: `“${item.data.name}” belongs to an agent that is not in this file.`,
         });
       }
       if (item.kind === 'bot') {
@@ -310,17 +310,17 @@ export function parsePack(text: string): PackParse {
   if (text.length > PACK_MAX_BYTES) {
     return {
       ok: false,
-      problem: `That file is ${Math.round(text.length / 1024 / 1024)} MB. The most a bots file can be is ${PACK_MAX_BYTES / 1024 / 1024} MB.`,
+      problem: `That file is ${Math.round(text.length / 1024 / 1024)} MB. The most an agents file can be is ${PACK_MAX_BYTES / 1024 / 1024} MB.`,
     };
   }
   let raw: unknown;
   try {
     raw = JSON.parse(text.replace(/^﻿/, ''));
   } catch {
-    return { ok: false, problem: 'That is not a bots file. It could not be read as one.' };
+    return { ok: false, problem: 'That is not an agents file. It could not be read as one.' };
   }
   if (!raw || typeof raw !== 'object' || !('lobstackPack' in raw)) {
-    return { ok: false, problem: 'That is not a bots file. It was not exported from the Lobstack app.' };
+    return { ok: false, problem: 'That is not an agents file. It was not exported from the Lobstack app.' };
   }
   const format = (raw as { lobstackPack: unknown }).lobstackPack;
   if (typeof format === 'number' && format > PACK_FORMAT) {
@@ -351,7 +351,7 @@ export function packFileName(workspaceName: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
-  return `${base || 'bots'}${PACK_FILE_SUFFIX}`;
+  return `${base || 'agents'}${PACK_FILE_SUFFIX}`;
 }
 
 /** What a person would call this item. */
@@ -968,7 +968,7 @@ export function packNeeds(
     .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
     .map(([kind, bots]) => {
       const label = labelFor(kind);
-      const who = bots.length === 1 ? `${bots[0]} needs` : `${bots.length} bots need`;
+      const who = bots.length === 1 ? `${bots[0]} needs` : `${bots.length} agents need`;
       return { key: kind, label, bots, line: `${who} ${label}: connect yours` };
     });
 }

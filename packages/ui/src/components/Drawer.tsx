@@ -116,7 +116,7 @@ function Notes({
         />
       ) : notes.length === 0 ? (
         <p className="hint">
-          Nothing yet. The bot writes a line here whenever it uses its <code>remember</code> tool —
+          Nothing yet. The agent writes a line here whenever it uses its <code>remember</code> tool —
           when you correct it, or tell it how you want something done.
         </p>
       ) : (
@@ -158,7 +158,7 @@ function Notes({
       <p className="hint">
         {notes.length === 0
           ? 'You can write here too. Anything on this list is treated as a standing instruction.'
-          : `${notes.length} ${notes.length === 1 ? 'line' : 'lines'}, read as standing instructions on every turn. Removing one takes effect when you save, and the bot is not told that it forgot.`}
+          : `${notes.length} ${notes.length === 1 ? 'line' : 'lines'}, read as standing instructions on every turn. Removing one takes effect when you save, and the agent is not told that it forgot.`}
       </p>
     </>
   );
@@ -345,7 +345,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
       <Section title="Training">
         <p className="drawer__prose">
           Everything here is read at the start of every conversation, in this order: your
-          instructions, its skills, then what it has learned. It shapes how this bot works — it
+          instructions, its skills, then what it has learned. It shapes how this agent works — it
           does not train a model. Nothing here changes what the model knows in general, and none
           of it leaves your machine except as part of a request.
         </p>
@@ -358,7 +358,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
           onChange={(e) => patch({ systemPrompt: e.target.value })}
         />
         <p className="hint">
-          The brief. What this bot does, what it does not do, and when it should come back to you
+          The brief. What this agent does, what it does not do, and when it should come back to you
           rather than decide alone.
         </p>
 
@@ -527,7 +527,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         {state.repos.length === 0 ? (
           <>
             <p className="hint hint--strong">
-              No repository yet. A bot bound to one gets a checkout of its own in every
+              No repository yet. An agent bound to one gets a checkout of its own in every
               conversation and can build, test and commit in it.
             </p>
             {/*
@@ -559,7 +559,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
               {draft.repoId
                 ? 'Every command waits for you to approve it, and shows you the exact command ' +
                   'first. None run on a schedule with nobody watching.'
-                : 'Without a repository this bot is never offered a way to run commands.'}
+                : 'Without a repository this agent is never offered a way to run commands.'}
             </p>
           </>
         )}
@@ -579,7 +579,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         {state.connectors.length === 0 ? (
           <>
             <p className="hint hint--strong">
-              Nothing connected yet. This bot can search and read the web, but cannot touch your tools.
+              Nothing connected yet. This agent can search and read the web, but cannot touch your tools.
             </p>
             <div className="row-gap">
               <button
@@ -623,7 +623,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
               })}
             </div>
             <p className="hint">
-              What this bot can reach. Only the ones ticked here are offered to it; everything else
+              What this agent can reach. Only the ones ticked here are offered to it; everything else
               on the Connectors screen stays out of its hands, whatever its instructions say.
             </p>
           </>
@@ -654,7 +654,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
           <BillToSuggestions id={`clients-${bot.id}`} />
         </label>
         <p className="hint">
-          The client this bot&rsquo;s runs are for, like &ldquo;Acme&rdquo;. Empty uses the workspace&rsquo;s. Every run
+          The client this agent&rsquo;s runs are for, like &ldquo;Acme&rdquo;. Empty uses the workspace&rsquo;s. Every run
           records it, and on the Lobstack Gateway each call is tagged with it.
         </p>
         <label className="stack">
@@ -671,7 +671,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         </label>
         <p className="hint">
           Spent {formatUsd(presence.spendMtdUsd)} this month. 0 means no cap. When the cap is hit
-          the bot pauses instead of spending more.
+          the agent pauses instead of spending more.
         </p>
       </Section>
 
@@ -756,7 +756,7 @@ function ToolsBlock({
           ))}
         </ul>
         <p className="hint">
-          What it reported the last time it started. A bot you give it to can do these, asking
+          What it reported the last time it started. An agent you give it to can do these, asking
           first where its approval setting says to.
         </p>
       </>
@@ -822,7 +822,7 @@ function GiveToBots({ connectorId }: { connectorId: Id }): JSX.Element {
   };
 
   if (state.bots.length === 0) {
-    return <p className="hint hint--strong">No bots yet. The first one you make can have it.</p>;
+    return <p className="hint hint--strong">No agents yet. The first one you make can have it.</p>;
   }
 
   return (
@@ -1080,7 +1080,7 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
         ) : null}
       </Section>
 
-      <Section title="What it gives a bot">
+      <Section title="What it gives an agent">
         <ToolsBlock tools={tools} samples={entry?.sampleTools ?? []} checked={checked} />
       </Section>
 
@@ -1088,16 +1088,16 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
         <GiveToBots connectorId={connector.id} />
         <p className="hint">
           {users.length === 0
-            ? 'No bot has it yet. Tick one and it can use it from its next message.'
-            : 'A bot picks up a change from its next message.'}
+            ? 'No agent has it yet. Tick one and it can use it from its next message.'
+            : 'An agent picks up a change from its next message.'}
         </p>
       </Section>
 
       {entry?.builtIn ? (
         <Section title="Built in now">
           <p className="hint hint--strong">
-            Every bot can search, read and browse the web without this connector. You can remove it. To sign a bot
-            in to a website, open that bot’s profile and use “Sign in to a website” under Web.
+            Every agent can search, read and browse the web without this connector. You can remove it. To sign an agent
+            in to a website, open that agent’s profile and use “Sign in to a website” under Web.
           </p>
         </Section>
       ) : null}
@@ -1154,7 +1154,7 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
                 Remove <strong>{connector.label}</strong>?{' '}
                 {users.length > 0 ? (
                   <>
-                    {users.length === 1 ? 'One bot uses it' : `${users.length} bots use it`} (
+                    {users.length === 1 ? 'One agent uses it' : `${users.length} agents use it`} (
                     {users.map((b) => b.name).join(', ')}) and will lose it on its next message.{' '}
                   </>
                 ) : null}
@@ -1317,13 +1317,13 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
           )}
         </Section>
 
-        <Section title="What it gives a bot">
+        <Section title="What it gives an agent">
           <ToolsBlock tools={tools} samples={entry.sampleTools} checked={checked} />
         </Section>
 
-        <Section title="Give it to a bot">
+        <Section title="Give it to an agent">
           <GiveToBots connectorId={saved.id} />
-          <p className="hint">Nothing can use it until a bot has it.</p>
+          <p className="hint">Nothing can use it until an agent has it.</p>
         </Section>
 
         <footer className="drawer__foot">
@@ -1353,7 +1353,7 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
           <ConnectorTile kind={entry.kind} size={34} />
           <p className="drawer__prose drawer__prose--tight">{entry.blurb}</p>
         </div>
-        <p className="label">What it gives a bot</p>
+        <p className="label">What it gives an agent</p>
         <ToolsBlock tools={null} samples={entry.sampleTools} checked={false} />
       </Section>
 
@@ -1495,8 +1495,8 @@ function RoutineForm({
           />
         </label>
         <p className="hint">
-          It runs in a thread of its own, as this bot, under this bot&rsquo;s approval policy. You
-          can move it to another bot at any time.
+          It runs in a thread of its own, as this agent, under this agent&rsquo;s approval policy. You
+          can move it to another agent at any time.
         </p>
       </Section>
 
@@ -1522,7 +1522,7 @@ function RoutineForm({
           </p>
         ) : (
           <p className="hint">
-            Written as an instruction, not a question: the bot reads this with no one on the other
+            Written as an instruction, not a question: the agent reads this with no one on the other
             end to ask.
           </p>
         )}
@@ -1552,8 +1552,8 @@ function RoutineForm({
       <Section title="Allowed tools">
         {allowlist.length === 0 ? (
           <p className="hint hint--strong">
-            No extra restriction. This routine can reach whatever its bot can reach, and asks for
-            approval on the same things it asks about in a conversation — the bot&rsquo;s
+            No extra restriction. This routine can reach whatever its agent can reach, and asks for
+            approval on the same things it asks about in a conversation — the agent&rsquo;s
             connectors and its approval policy are what bound it.
           </p>
         ) : (
@@ -1645,7 +1645,7 @@ function RoutineEditor({ routine }: { routine: Routine }): JSX.Element {
             <tr>
               <th scope="row">runs as</th>
               <td className="args__plain">
-                {bot && !bot.archived ? bot.name : 'a deleted bot — choose another above, then turn it on'}
+                {bot && !bot.archived ? bot.name : 'a deleted agent — choose another above, then turn it on'}
               </td>
             </tr>
             {routine.timezone ? (
@@ -1849,7 +1849,7 @@ function ChannelEditor({ channel }: { channel: Channel }): JSX.Element {
   if (state.bots.length === 0) {
     return (
       <p className="hint hint--strong">
-        No bots yet. The first one you make can join this channel.
+        No agents yet. The first one you make can join this channel.
       </p>
     );
   }
@@ -1885,7 +1885,7 @@ function ChannelEditor({ channel }: { channel: Channel }): JSX.Element {
           })}
         </div>
         <p className="hint">
-          A bot in this channel can be addressed with an <strong>@mention</strong> and can hand work
+          An agent in this channel can be addressed with an <strong>@mention</strong> and can hand work
           to the others in it. One that is not in it cannot be reached from here at all — a message
           naming it is answered by nobody.
         </p>
@@ -2003,7 +2003,7 @@ function WorkspaceEditor({ workspaceId }: { workspaceId: string }): JSX.Element 
 
       <Section title="What is in it">
         <p className="hint">
-          {workspace.bots === 1 ? '1 bot' : `${workspace.bots} bots`}
+          {workspace.bots === 1 ? '1 agent' : `${workspace.bots} agents`}
           {workspace.pendingApprovals > 0
             ? `, ${workspace.pendingApprovals} waiting on you`
             : ''}
@@ -2015,7 +2015,7 @@ function WorkspaceEditor({ workspaceId }: { workspaceId: string }): JSX.Element 
         {!isActive ? (
           <p className="hint">
             This is not the workspace you are in. It is running anyway — its routines fire and its
-            bots finish their work whether or not it is on screen.
+            agents finish their work whether or not it is on screen.
           </p>
         ) : null}
       </Section>
@@ -2043,7 +2043,7 @@ function WorkspaceEditor({ workspaceId }: { workspaceId: string }): JSX.Element 
                 Delete this workspace
               </button>
               <p className="hint">
-                Permanent. Its database is removed from disk with every bot, channel, thread,
+                Permanent. Its database is removed from disk with every agent, channel, thread,
                 message, run, connector, skill and routine in it. There is no undo and no archive.
               </p>
             </>
@@ -2130,7 +2130,7 @@ export function Drawer(): JSX.Element | null {
     if (!channel) return null;
     title = displayChannelName(channel.name);
     const count = channel.memberBotIds.length;
-    subtitle = count === 1 ? '1 bot in it' : `${count} bots in it`;
+    subtitle = count === 1 ? '1 agent in it' : `${count} agents in it`;
     body = <ChannelEditor channel={channel} />;
   } else if (drawer.kind === 'connector') {
     const connector = state.connectors.find((c) => c.id === drawer.connectorId);
@@ -2143,7 +2143,7 @@ export function Drawer(): JSX.Element | null {
     const entry = state.catalog.find((c) => c.kind === drawer.connectorKind);
     if (!entry) return null;
     title = `Add ${entry.label}`;
-    subtitle = entry.custom ? 'Anything that speaks MCP' : 'Connect it once; give it to the bots that need it';
+    subtitle = entry.custom ? 'Anything that speaks MCP' : 'Connect it once; give it to the agents that need it';
     body = <ConnectorAdd entry={entry} />;
   } else if (drawer.kind === 'workspace') {
     const workspace = state.workspaces.find((w) => w.id === drawer.workspaceId);

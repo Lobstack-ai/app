@@ -70,7 +70,7 @@ export function botReadiness(input: ReadinessInput): ReadinessItem[] {
         'engine',
         'block',
         'AI engine',
-        auth.detail.trim() || 'No engine is signed in, so no bot can answer.',
+        auth.detail.trim() || 'No engine is signed in, so no agent can answer.',
         { kind: 'engine' },
         'Set up engine',
       ),
@@ -112,7 +112,7 @@ export function botReadiness(input: ReadinessInput): ReadinessItem[] {
           'repo',
           'block',
           'Repository',
-          'The repository this bot was given has been removed.',
+          'The repository this agent was given has been removed.',
           { kind: 'bot', field: 'repo' },
           'Choose a repository',
         ),
@@ -161,7 +161,7 @@ function connectorItem(c: Connector): ReadinessItem {
   const key = `connector:${c.id}`;
   const fix: ReadinessFix = { kind: 'connector', connectorId: c.id };
   if (c.status === 'unconfigured') {
-    return item(key, 'block', c.label, 'Needs setting up before the bot can use it.', fix, 'Set up');
+    return item(key, 'block', c.label, 'Needs setting up before the agent can use it.', fix, 'Set up');
   }
   switch (c.checkOutcome) {
     case 'reachable':

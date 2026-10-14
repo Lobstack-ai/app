@@ -66,7 +66,7 @@ export function NewChannel(): JSX.Element {
       <header className="page__head first__head">
         <h1 className="page__title first__title">New channel</h1>
         <p className="first__lead">
-          A channel is a room several bots share. The ones you put in it are the ones you can
+          A channel is a room several agents share. The ones you put in it are the ones you can
           address there by name; the rest cannot be reached from it at all.
         </p>
       </header>
@@ -104,7 +104,7 @@ export function NewChannel(): JSX.Element {
           <h2 className="sect-title block__title">Who is in it</h2>
           {state.bots.length === 0 ? (
             <p className="hint hint--strong">
-              No bots yet. Make one first — a channel with nobody in it cannot be addressed.
+              No agents yet. Make one first — a channel with nobody in it cannot be addressed.
             </p>
           ) : (
             <>
@@ -128,7 +128,7 @@ export function NewChannel(): JSX.Element {
                   daemon refuses a mention of any other bot, so this list is
                   the whole answer to "who can I talk to here". */}
               <p className="hint">
-                Typing <strong>@</strong> in this channel will offer these bots and no others. You
+                Typing <strong>@</strong> in this channel will offer these agents and no others. You
                 can change the list afterwards.
               </p>
             </>

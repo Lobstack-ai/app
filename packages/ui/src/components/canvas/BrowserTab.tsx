@@ -104,7 +104,7 @@ interface Mark {
 export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
   const actions = useActions();
   const state = useAppState();
-  const name = botById(state, botId)?.name ?? 'The bot';
+  const name = botById(state, botId)?.name ?? 'The agent';
   const help = useHelpRequest(botId);
 
   const [src, setSrc] = useState<string | null>(null);

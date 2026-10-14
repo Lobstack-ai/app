@@ -26,9 +26,9 @@ down. `Ctrl`+`C` stops it.
 | Say this | What you should see |
 | --- | --- |
 | `Look up when the next release ships` | The reply streams in. Under it, one quiet line: `Done · 2 steps · … · $0.0015`. Click it for the step trace. |
-| `write the summary to notes.md` | The run stops. An approval card appears with the exact diff, the bot's dot goes amber, the rail badges. Approve it and the run continues. |
+| `write the summary to notes.md` | The run stops. An approval card appears with the exact diff, the agent's dot goes amber, the rail badges. Approve it and the run continues. |
 | `delete the stale records` | Deny it, with a reason. The run still finishes — a denial is an instruction, not a crash. |
-| `read the release notes` | Runs without asking. It is read-only, and the bot is on *ask on write*. |
+| `read the release notes` | Runs without asking. It is read-only, and the agent is on *ask on write*. |
 
 Then look at **Approvals** (`j`/`k` to move, `a` to approve, `d` to deny),
 **Routines** (make one, give it a weekday schedule), **Connectors** (add
@@ -75,7 +75,7 @@ module — inside the app, so it starts on a machine that has never seen this
 repository and does not have Node installed. That adds about 140 MB to the
 build and a minute to the packaging step.
 
-Web access is built into every bot. The build ships the browser driver
+Web access is built into every agent. The build ships the browser driver
 (`playwright-core`, a few MB) and drives the Microsoft Edge every Windows
 machine already has, so nothing is bundled or downloaded for it.
 

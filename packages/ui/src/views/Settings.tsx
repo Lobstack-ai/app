@@ -669,11 +669,11 @@ function UpdateSection(): JSX.Element | null {
  */
 export const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; blurb: string }> = [
   { id: 'general', label: 'General', blurb: 'The workspace’s name and how the app looks.' },
-  { id: 'engine', label: 'AI Engine', blurb: 'Which service answers your bots, and what each model costs.' },
-  { id: 'memory', label: 'Memory', blurb: 'What your bots remember, where each note came from, and what you want forgotten.' },
+  { id: 'engine', label: 'AI Engine', blurb: 'Which service answers your agents, and what each model costs.' },
+  { id: 'memory', label: 'Memory', blurb: 'What your agents remember, where each note came from, and what you want forgotten.' },
   { id: 'runs', label: 'Where It Runs', blurb: 'This computer or a server, and where the data lives.' },
-  { id: 'phone', label: 'Phone Approvals', blurb: 'Answer your bots from your phone when you’re away from here.' },
-  { id: 'sharing', label: 'Sharing', blurb: 'The same bots on another computer, or for a teammate.' },
+  { id: 'phone', label: 'Phone Approvals', blurb: 'Answer your agents from your phone when you’re away from here.' },
+  { id: 'sharing', label: 'Sharing', blurb: 'The same agents on another computer, or for a teammate.' },
   { id: 'labs', label: 'Labs', blurb: 'Early features, off until you turn them on.' },
   { id: 'about', label: 'About & Updates', blurb: 'Which version this is, and getting the next one.' },
 ];
@@ -689,7 +689,7 @@ export function Settings(): JSX.Element {
     <div className="page page--settings">
       <header className="page__head">
         <h1 className="page__title">Settings</h1>
-        <p className="page__sub">For the whole workspace. A bot’s own instructions, model and budget are on the bot.</p>
+        <p className="page__sub">For the whole workspace. An agent’s own instructions, model and budget are on the agent.</p>
       </header>
 
       <div className="page__body">
@@ -809,7 +809,7 @@ function GeneralTab(): JSX.Element {
         </label>
         <p className="hint">
           The client this workspace&rsquo;s runs are for, like &ldquo;Acme&rdquo;. Every run records it, so Runs can
-          total and export the month per client; on the Lobstack Gateway each call is also tagged with it. A bot can
+          total and export the month per client; on the Lobstack Gateway each call is also tagged with it. An agent can
           name its own in its profile.
         </p>
       </section>
@@ -902,7 +902,7 @@ function LogoField(): JSX.Element {
         <p className="err">{error}</p>
       ) : (
         <p className="hint">
-          Put at the top of every document your bots export, in Word and in PDF. A wide logo on a transparent
+          Put at the top of every document your agents export, in Word and in PDF. A wide logo on a transparent
           background looks best.
         </p>
       )}
@@ -993,10 +993,10 @@ function MemoryTab(): JSX.Element {
       <section className="sect">
         <h3 className="sect__title">Your taste</h3>
         <p className="hint">
-          Preferences that show across your bots — noticed from your edits, corrections and thumbs, kept in your own
-          memory on this computer, and read by every bot. Each bot’s own taste is on its profile.
+          Preferences that show across your agents — noticed from your edits, corrections and thumbs, kept in your own
+          memory on this computer, and read by every agent. Each agent’s own taste is on its profile.
         </p>
-        <TastePanel botId={null} who="your bots" />
+        <TastePanel botId={null} who="your agents" />
       </section>
 
       <section className="sect">
@@ -1015,7 +1015,7 @@ function MemoryTab(): JSX.Element {
           />
         </label>
         <p className="hint">
-          Read by every bot on every turn, so it is paid for on every turn. Facts only — what the
+          Read by every agent on every turn, so it is paid for on every turn. Facts only — what the
           company does, who the customers are, how you like work reported. Markdown. Saves when you
           click away.
         </p>
@@ -1047,9 +1047,9 @@ function MemoryTab(): JSX.Element {
           />
         </label>
         <p className="hint">
-          The most of a bot’s notes plus the knowledge above sent on one turn (about four characters
+          The most of an agent’s notes plus the knowledge above sent on one turn (about four characters
           a token). Past it the oldest lines are left out first; pinned notes are always kept. Each
-          bot’s profile shows exactly what would be sent.
+          agent’s profile shows exactly what would be sent.
         </p>
       </section>
     </>
@@ -1150,7 +1150,7 @@ function RoutingSection(): JSX.Element {
         <span className="check__label">Let the light model help: route messages the rules are unsure of, and suggest taste</span>
       </label>
       <p className="hint">
-        A short call to the bot’s light model for each such message, and one when taste looks for patterns; neither is
+        A short call to the agent’s light model for each such message, and one when taste looks for patterns; neither is
         counted in Spend. Anything it is unsure of is answered in the conversation, and nothing it suggests is kept
         until you keep it.
       </p>
@@ -1186,7 +1186,7 @@ function DataSection(): JSX.Element {
         </p>
       ))}
       {storage?.remote ? (
-        <p className="hint err">Anyone who can reach that address with the token can act as every bot.</p>
+        <p className="hint err">Anyone who can reach that address with the token can act as every agent.</p>
       ) : null}
       <p className="hint">Something wrong? Send the log file. It records what happened, never what was said.</p>
     </section>

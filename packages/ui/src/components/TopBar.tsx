@@ -152,7 +152,7 @@ export function TopBar(): JSX.Element {
                   <button
                     type="button"
                     className="crumbs__link"
-                    title={c.botId ? 'Open bot profile' : undefined}
+                    title={c.botId ? 'Open agent profile' : undefined}
                     onClick={() => followCrumb(actions, c.to!)}
                   >
                     {body}
@@ -201,7 +201,7 @@ export function TopBar(): JSX.Element {
         </button>
       </Tooltip>
 
-      <Tooltip tip="Go to a bot, a channel or a view" side="bottom">
+      <Tooltip tip="Go to an agent, a channel or a view" side="bottom">
         <button
           type="button"
           className="topbar__search"

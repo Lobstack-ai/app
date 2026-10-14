@@ -232,7 +232,7 @@ export function StepEditor({
   const botOptions = [
     {
       value: '',
-      label: `The workflow’s bot${workflowBot ? ` (${workflowBot.name})` : ''}`,
+      label: `The workflow’s agent${workflowBot ? ` (${workflowBot.name})` : ''}`,
       glyph: <BotSigil id={workflowBot?.id} name={workflowBot?.name} size={16} />,
     },
     ...bots.map((b) => ({ value: b.id, label: b.name, glyph: <BotSigil id={b.id} name={b.name} size={16} />, ...(b.role ? { note: b.role } : {}) })),
@@ -319,16 +319,16 @@ export function StepEditor({
               ) : null}
               <div className="wfs__chips">
                 <ChipPopover
-                  name="Bot"
+                  name="Agent"
                   set={Boolean(step.botId)}
                   glyph={<BotSigil id={bot?.id ?? workflowBot?.id} name={bot?.name ?? workflowBot?.name} size={14} />}
                   value={(bot ?? workflowBot)?.name ?? 'Deleted'}
                 >
                   {() => (
                     <>
-                      <p className="wf-pop__title">Which bot does this step</p>
+                      <p className="wf-pop__title">Which agent does this step</p>
                       <Select<string>
-                        ariaLabel="Bot for this step"
+                        ariaLabel="Agent for this step"
                         value={step.botId ?? ''}
                         onChange={(v) => set(step.id, { botId: v || null })}
                         options={botOptions}
@@ -337,7 +337,7 @@ export function StepEditor({
                     </>
                   )}
                 </ChipPopover>
-                <ToolsChip step={step} suggestions={toolSuggestions} botName={bot?.name ?? workflowBot?.name ?? 'the bot'} onChange={(toolAllowlist) => set(step.id, { toolAllowlist })} />
+                <ToolsChip step={step} suggestions={toolSuggestions} botName={bot?.name ?? workflowBot?.name ?? 'the agent'} onChange={(toolAllowlist) => set(step.id, { toolAllowlist })} />
                 <ChipPopover name="Approval" set={step.approval !== null} value={approval.chip}>
                   {(close) => (
                     <>
@@ -366,7 +366,7 @@ export function StepEditor({
                   empty="Always"
                   value={step.onlyIf}
                   placeholder="the research found at least one new company"
-                  hint="Its bot reads this before it starts and skips the step when it does not hold."
+                  hint="Its agent reads this before it starts and skips the step when it does not hold."
                   onChange={(onlyIf) => set(step.id, { onlyIf })}
                 />
                 <ProseChip

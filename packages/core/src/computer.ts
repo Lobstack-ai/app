@@ -81,7 +81,7 @@ export function isLobstackItself(app: string): boolean {
   const k = appKey(app);
   return k === 'lobstack' || k === 'lob bot' || k === 'harness-desktop';
 }
-const OWN_APP = 'That is Lobstack itself. Bots never control Lobstack’s own window, and its Terminal panel belongs to the person.';
+const OWN_APP = 'That is Lobstack itself. Agents never control Lobstack’s own window, and its Terminal panel belongs to the person.';
 
 /** Thirteen to nineteen digits (spaces and dashes allowed) that pass the Luhn check. */
 export function isCardNumber(text: string): boolean {
@@ -128,13 +128,13 @@ export function refuseDesktopAction(
   if (action.kind === 'open_app') {
     if (isLobstackItself(action.app)) return OWN_APP;
     if (!appAllowed(action.app, ctx.allowlist)) {
-      return `"${action.app}" is not on the person's list of apps a bot may use. Ask them to add it in Settings → Labs, or do this another way.`;
+      return `"${action.app}" is not on the person's list of apps an agent may use. Ask them to add it in Settings → Labs, or do this another way.`;
     }
     return notGranted(action.app) ? `"${action.app}" is not one of the apps the person said yes to for this run.` : null;
   }
   if (action.kind !== 'screenshot' && isLobstackItself(ctx.frontApp)) return OWN_APP;
   if (action.kind !== 'screenshot' && !appAllowed(ctx.frontApp, ctx.allowlist)) {
-    return `The app in front is "${ctx.frontApp || 'unknown'}", which is not on the person's list of apps a bot may use. Open one that is (open_app), or ask them.`;
+    return `The app in front is "${ctx.frontApp || 'unknown'}", which is not on the person's list of apps an agent may use. Open one that is (open_app), or ask them.`;
   }
   if (action.kind !== 'screenshot' && notGranted(ctx.frontApp)) {
     return `The app in front is "${ctx.frontApp}", which is not one of the apps the person said yes to for this run. Open one that is (open_app).`;
@@ -154,10 +154,10 @@ export function refuseDesktopAction(
   if (action.kind === 'type') {
     if (action.text.length > COMPUTER_TYPE_MAX) return `That is more than ${COMPUTER_TYPE_MAX} characters to type at once. Send it in parts.`;
     if (containsCardNumber(action.text)) {
-      return 'That is a card number. Bots never type payment details: ask the person to type it themselves.';
+      return 'That is a card number. Agents never type payment details: ask the person to type it themselves.';
     }
     if (SENSITIVE_WINDOW.test(ctx.windowTitle)) {
-      return `The window in front ("${ctx.windowTitle}") looks like a sign-in or a payment. Bots never type passwords or payment details: ask the person to type it themselves.`;
+      return `The window in front ("${ctx.windowTitle}") looks like a sign-in or a payment. Agents never type passwords or payment details: ask the person to type it themselves.`;
     }
   }
   return null;

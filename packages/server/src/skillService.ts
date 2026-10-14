@@ -45,7 +45,7 @@ export function addSkill(
       ErrorCodes.BAD_REQUEST,
       `That skill is ${Math.round(text.length / 1000)}k characters. The limit is ` +
         `${MAX_SKILL_CHARS / 1000}k, because a skill goes into the prompt on every ` +
-        `turn of every bot that uses it.`,
+        `turn of every agent that uses it.`,
     );
   }
   const parsed = parseSkillFile(text, input.slugHint ?? undefined);
@@ -231,7 +231,7 @@ export function removeSkill(deps: SkillServiceDeps, skillId: Id): void {
 export function bindSkill(deps: SkillServiceDeps, botId: Id, skillId: Id, on: boolean): Bot {
   deps.store.skills.require(skillId);
   const bot = deps.store.bots.get(botId);
-  if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot does not exist.');
+  if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent does not exist.');
   const has = bot.skillIds.includes(skillId);
   if (has === on) return bot;
   const updated = deps.store.bots.update(bot.id, {

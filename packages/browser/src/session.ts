@@ -788,7 +788,7 @@ export class BrowserSession {
       if (resolved.described.paymentField || containsCardNumber(text)) {
         return {
           text:
-            `Refused: [${ref}] is a payment field (or that is a card number), and bots in this system do not ` +
+            `Refused: [${ref}] is a payment field (or that is a card number), and agents in this system do not ` +
             `type payment details. Ask the person to type it themselves (with request_help, if you have it), then carry on.`,
           isError: true,
         };
@@ -796,7 +796,7 @@ export class BrowserSession {
       if (resolved.described.role === 'password' || resolved.described.valueWithheld) {
         return {
           text:
-            `Refused: [${ref}] is a password or credential field, and bots in this system do ` +
+            `Refused: [${ref}] is a password or credential field, and agents in this system do ` +
             `not type credentials. Call browser_signin_required with this page's URL and stop.`,
           isError: true,
         };

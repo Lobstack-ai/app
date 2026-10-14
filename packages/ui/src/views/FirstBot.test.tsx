@@ -148,7 +148,7 @@ describe('the form that actually makes the bot', () => {
    */
   it('says a name is taken instead of letting the daemon refuse it', () => {
     const html = form(draftOf('triage'), true);
-    expect(html).toContain('There is already a bot called Triage');
+    expect(html).toContain('There is already an agent called Triage');
     expect(html).toContain('disabled=""');
   });
 

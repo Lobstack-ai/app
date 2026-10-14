@@ -60,7 +60,7 @@ describe('the create_trigger approval card', () => {
     for (const words of ['When', 'signed by Stripe', 'Filter', 'checkout.session.completed', 'Bot', 'Triage', 'Posts to', '#ops', 'Limits', 'At most 6 a minute']) {
       expect(html).toContain(words);
     }
-    expect(html).toContain('What the bot will be told');
+    expect(html).toContain('What the agent will be told');
     expect(html).toContain('{{json.data}}');
     expect(html).toContain('no payments');
   });

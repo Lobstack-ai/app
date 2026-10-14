@@ -42,7 +42,7 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
   const deps = ctx.deps ?? {};
 
   const noWallet = (): string =>
-    'This bot has no wallet yet. Tell the person: in this bot’s settings, open Wallet and press Create wallet, then fund it from the testnet faucets shown there.';
+    'This agent has no wallet yet. Tell the person: in this agent’s settings, open Wallet and press Create wallet, then fund it from the testnet faucets shown there.';
 
   return [
     {

@@ -32,7 +32,7 @@ const RECENT_RUNS = 20;
 export const learningHandlers: { [M in Methods]: Handler<M> } = {
   'bot.scorecard': (p, deps) => {
     const bot = deps.store.bots.get(p.botId);
-    if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot is not here.');
+    if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent is not here.');
     const today = localDay(nowIso());
     /* Enough days for the window and for every week of the trend. */
     const from = addDays(today, -Math.max(SCORE_WINDOW_DAYS, SCORE_TREND_WEEKS * 7));

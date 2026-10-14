@@ -170,7 +170,7 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
         <div>
           <h2 className="gs__heading">Get your first real piece of work done</h2>
           <p className="gs__sub">
-            {done} of 3 done. Setup ends when a bot has finished a task with its tools — not when it has said hello.
+            {done} of 3 done. Setup ends when an agent has finished a task with its tools — not when it has said hello.
           </p>
         </div>
         <button type="button" className="btn btn--quiet btn--sm" onClick={onHide}>
@@ -181,7 +181,7 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
         <Step
           done={engine}
           title="Sign in to an AI engine"
-          detail={engine ? 'Your bots have a model to think with.' : 'Nothing can run until an engine answers.'}
+          detail={engine ? 'Your agents have a model to think with.' : 'Nothing can run until an engine answers.'}
         >
           {/* On the Gateway, setting up is signing in -- the same button as
               the gate's, right here. Anything else goes to its settings. */}
@@ -205,11 +205,11 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
         <Step
           done={tooled}
           optional
-          title="Give a bot something to work with"
+          title="Give an agent something to work with"
           detail={
             tooled
-              ? 'At least one bot has a repository or a connector.'
-              : 'A repository, a folder or a connector like GitHub. A bot with nothing can still write.'
+              ? 'At least one agent has a repository or a connector.'
+              : 'A repository, a folder or a connector like GitHub. An agent with nothing can still write.'
           }
         >
           {bots[0] ? (
@@ -227,11 +227,11 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
         </Step>
         <Step
           done={worked}
-          title="Have a bot finish a real task"
+          title="Have an agent finish a real task"
           detail={
             worked
               ? `${first.realTasks} task${first.realTasks === 1 ? '' : 's'} done with tools.`
-              : 'Pick one. It opens in the bot’s conversation, ready to send — you see exactly what it will be asked.'
+              : 'Pick one. It opens in the agent’s conversation, ready to send — you see exactly what it will be asked.'
           }
         >
           {ready ? (
@@ -248,7 +248,7 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
               className="btn btn--primary btn--sm"
               onClick={() => actions.setView({ kind: 'first_bot' })}
             >
-              Make your first bot
+              Make your first agent
             </button>
           ) : null}
           {withRepo ? (
@@ -343,7 +343,7 @@ function NeedsYou(): JSX.Element {
       </h2>
       {total === 0 ? (
         <p className="hsect__empty">
-          {improvementTotal > 0 ? 'Nothing urgent.' : 'Nothing. Your bots are either working or waiting for you to ask.'}
+          {improvementTotal > 0 ? 'Nothing urgent.' : 'Nothing. Your agents are either working or waiting for you to ask.'}
         </p>
       ) : (
         <ul className="hlist">
@@ -358,7 +358,7 @@ function NeedsYou(): JSX.Element {
                   </span>
                   <span className="hrow__meta">
                     <span style={botHueStyle(a.botId)} className="hrow__bot">
-                      {bot?.name ?? 'A bot'}
+                      {bot?.name ?? 'An agent'}
                     </span>{' '}
                     is waiting for your answer · {formatRelative(a.createdAt)}
                   </span>
@@ -479,9 +479,9 @@ function RunRow({ summary, live }: { summary: RunSummary; live?: boolean }): JSX
         </span>
         <span className="hrow__meta">
           <span style={botHueStyle(run.botId)} className="hrow__bot">
-            {bot?.name ?? 'A bot'}
+            {bot?.name ?? 'An agent'}
           </span>
-          {run.routineId ? ' · on a schedule' : run.initiator === 'person' ? '' : ' · started by a bot'} · {when}
+          {run.routineId ? ' · on a schedule' : run.initiator === 'person' ? '' : ' · started by an agent'} · {when}
           {!live && run.costUsd > 0 ? ` · ${formatUsd(run.costUsd)}` : ''}
         </span>
       </span>
@@ -546,7 +546,7 @@ function Documents({ docs, onOpen }: { docs: LibraryEntry[] | undefined; onOpen:
       {docs === undefined ? (
         <SkeletonRows rows={3} lead="doc" label="Loading recent documents" />
       ) : docs.length === 0 ? (
-        <p className="hsect__empty">Nothing yet. Ask any bot for something “as a document” and it lands here.</p>
+        <p className="hsect__empty">Nothing yet. Ask any agent for something “as a document” and it lands here.</p>
       ) : (
         <ul className="hdocs">
           {docs.map((d) => {
@@ -565,7 +565,7 @@ function Documents({ docs, onOpen }: { docs: LibraryEntry[] | undefined; onOpen:
                   <span className="hdoc__main">
                     <span className="hdoc__name">{a.title || a.name}</span>
                     <span className="hdoc__meta">
-                      {bot?.name ?? 'A bot'} · {formatRelative(a.createdAt)}
+                      {bot?.name ?? 'An agent'} · {formatRelative(a.createdAt)}
                       {d.versions.length > 0 ? ` · ${d.versions.length + 1} versions` : ''}
                     </span>
                   </span>
@@ -625,7 +625,7 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
   const working = data?.working.length ?? 0;
   const waiting = state.pendingApprovals.length;
   const parts: string[] = [];
-  parts.push(working === 0 ? 'No bot is working' : `${working} bot${working === 1 ? ' is' : 's are'} working`);
+  parts.push(working === 0 ? 'No agent is working' : `${working} agent${working === 1 ? ' is' : 's are'} working`);
   if (waiting > 0) parts.push(`${waiting} waiting on you`);
   if (data) parts.push(`${formatUsd(data.spendTodayUsd)} spent today`);
 
@@ -650,7 +650,7 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
         <div className="home">
           <div className="home__main">
             <NeedsYou />
-            <RunList title="Working now" runs={data?.working} live empty="No bot is working right now." />
+            <RunList title="Working now" runs={data?.working} live empty="No agent is working right now." />
             <RunList
               title="Since you were away"
               runs={data?.recent}

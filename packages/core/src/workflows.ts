@@ -122,7 +122,7 @@ export function cleanSteps(
     let botId: Id | null = null;
     if (s.botId !== null && s.botId !== undefined && s.botId !== '') {
       if (typeof s.botId !== 'string' || !opts.botUsable(s.botId)) {
-        throw new WorkflowStepError(`Step ${n} names a bot that does not exist.`);
+        throw new WorkflowStepError(`Step ${n} names an agent that does not exist.`);
       }
       botId = s.botId;
     }
@@ -130,7 +130,7 @@ export function cleanSteps(
     let approval: ApprovalPolicy | null = null;
     if (s.approval !== null && s.approval !== undefined) {
       if (!APPROVALS.includes(s.approval as ApprovalPolicy)) {
-        throw new WorkflowStepError(`Step ${n}: "${String(s.approval)}" is not an approval setting. Use ask_always, ask_on_write, auto, or leave it to the bot.`);
+        throw new WorkflowStepError(`Step ${n}: "${String(s.approval)}" is not an approval setting. Use ask_always, ask_on_write, auto, or leave it to the agent.`);
       }
       approval = s.approval as ApprovalPolicy;
     }
@@ -255,7 +255,7 @@ export const TRIGGER_OUTCOME_WORDS: Readonly<Record<string, string>> = {
   malformed: 'Body was not readable',
   rate: 'Too many, too fast',
   daily: 'Over the daily limit',
-  paused: 'The bot could not run',
+  paused: 'The agent could not run',
   disabled: 'This trigger is off',
   filtered: 'Did not pass the filter',
   error: 'Could not check',

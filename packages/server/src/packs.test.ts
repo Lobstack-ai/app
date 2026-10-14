@@ -191,7 +191,7 @@ describe('applyPack', () => {
     // GitHub maps to Maaz's own connector; Linear is missing and said so.
     const github = maaz.store.connectors.list().find((c) => c.kind === 'github')!;
     expect(coder.connectorIds).toEqual([github.id]);
-    expect(result.needs.map((n) => n.line)).toEqual(['2 bots need Linear: connect yours']);
+    expect(result.needs.map((n) => n.line)).toEqual(['2 agents need Linear: connect yours']);
     // Skills by slug, created here.
     expect(maaz.store.skills.list().map((s) => s.slug).sort()).toEqual(['code-review', 'house-style']);
     expect(coder.skillIds).toHaveLength(2);

@@ -57,7 +57,7 @@ const INITIATOR_LABEL: Record<Approval['initiator'], string> = {
   person: 'you',
   routine: 'on a schedule',
   handoff: 'handed over',
-  dispatch: 'a bot asked',
+  dispatch: 'an agent asked',
   event: 'something arrived',
 };
 
@@ -67,14 +67,14 @@ const isEarned = (a: Approval): boolean => a.decidedBy === 'policy' && (a.decide
 /** The long version, for the title attribute. Says which half of it applied. */
 function whyAlone(a: Approval): string {
   if (a.decidedBy === 'policy') {
-    if (isEarned(a)) return 'Approved by a permission this bot earned and you kept. It asks again if it ever gets this wrong.';
+    if (isEarned(a)) return 'Approved by a permission this agent earned and you kept. It asks again if it ever gets this wrong.';
     return a.initiator === 'routine'
       ? 'A schedule fired and the policy answered. Nobody saw this.'
       : 'The policy answered this without asking anyone.';
   }
   if (a.initiator === 'routine') return 'Started by a schedule, not by a person.';
-  if (a.initiator === 'handoff') return 'A bot handed this work into a thread nobody has open.';
-  return 'A bot asked for this, not a person.';
+  if (a.initiator === 'handoff') return 'An agent handed this work into a thread nobody has open.';
+  return 'An agent asked for this, not a person.';
 }
 
 /**
@@ -139,7 +139,7 @@ function Resolved({ decided }: { decided: Approval[] }): JSX.Element | null {
                     {a.intention}
                   </span>
                   <span className="decided__bot" style={botHueStyle(a.botId)}>
-                    {bot?.name ?? 'a bot'}
+                    {bot?.name ?? 'an agent'}
                   </span>
                   <span className="decided__when">
                     {formatRelative(a.decidedAt ?? a.createdAt)}
@@ -345,7 +345,7 @@ export function ApprovalInbox(): JSX.Element {
         <h1 className="page__title">Approvals</h1>
         <p className="page__sub">
           {empty
-            ? 'Everything your bots wanted to do, they have done.'
+            ? 'Everything your agents wanted to do, they have done.'
             : `${pending.length} decision${pending.length === 1 ? '' : 's'} waiting, newest first.`}
         </p>
       </header>
@@ -356,14 +356,14 @@ export function ApprovalInbox(): JSX.Element {
           <EmptyState
             glyph={<Inbox />}
             title="Nothing needs you."
-            note="A bot pauses here when it wants to change a file, run a command, or spend money — and it waits rather than guessing. When one does, the request appears at the top with the exact diff or command, so you can answer it in a second and get on with your day."
+            note="An agent pauses here when it wants to change a file, run a command, or spend money — and it waits rather than guessing. When one does, the request appears at the top with the exact diff or command, so you can answer it in a second and get on with your day."
           />
         ) : (
           groups.map((g) => (
             <section key={`${g.botId}-${g.items[0]?.id ?? ''}`} className="inbox-group">
               <header className="inbox-group__head" style={botHueStyle(g.botId)}>
                 <BotSigil id={g.botId} name={g.bot?.name} size={20} />
-                <span className="inbox-group__name">{g.bot?.name ?? 'Unknown bot'}</span>
+                <span className="inbox-group__name">{g.bot?.name ?? 'Unknown agent'}</span>
                 <span className="inbox-group__count">
                   {g.items.length} waiting
                 </span>

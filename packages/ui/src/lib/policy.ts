@@ -31,6 +31,6 @@ export const APPROVAL_POLICIES: Array<{
   {
     value: 'auto',
     label: APPROVAL_POLICY_LABELS.auto,
-    blurb: 'Nothing waits. Only for a narrow bot you already trust on a schedule.',
+    blurb: 'Nothing waits. Only for a narrow agent you already trust on a schedule.',
   },
 ];

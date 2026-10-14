@@ -17,7 +17,7 @@ function hub(deps: RpcDeps): LiveBrowserHub {
 
 function bot(deps: RpcDeps, botId: unknown): string {
   const b = typeof botId === 'string' ? deps.store.bots.get(botId) : undefined;
-  if (!b) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot is not there.');
+  if (!b) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent is not there.');
   return b.id;
 }
 

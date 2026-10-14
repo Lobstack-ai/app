@@ -361,7 +361,7 @@ export class WorkflowRunner implements WorkflowHooks {
     const botId = step.botId ?? routine.botId;
     const bot = this.store.bots.get(botId);
     if (!bot || bot.archived) {
-      throw new ProtocolError(ErrorCodes.CONFLICT, `The bot for step ${index + 1}, “${step.title}”, was deleted. Choose another bot for it.`);
+      throw new ProtocolError(ErrorCodes.CONFLICT, `The agent for step ${index + 1}, “${step.title}”, was deleted. Choose another agent for it.`);
     }
 
     /*

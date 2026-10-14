@@ -69,7 +69,7 @@ describe('a channel page', () => {
     const html = render(['bot_a', 'bot_b']);
     expect(html).toContain('Ada, Iris');
     expect(html).toContain('@mention');
-    expect(html).toContain('No other bot can.');
+    expect(html).toContain('No other agent can.');
   });
 
   /*
@@ -81,6 +81,6 @@ describe('a channel page', () => {
     const html = render([]);
     expect(html).toContain('Nobody is in this channel');
     expect(html).toContain('disabled=""');
-    expect(html).toContain('Add a bot to this channel first.');
+    expect(html).toContain('Add an agent to this channel first.');
   });
 });

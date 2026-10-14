@@ -259,7 +259,7 @@ export function BotBrowserSignIn({ bot }: { bot: Pick<Bot, 'id' | 'name'> }): JS
       </div>
       <p className="hint">
         For sites that need a login. Opens a real browser window as {bot.name}; sign in the way you always do, then
-        close it. {bot.name} stays signed in from its next run. Nothing you type is seen by any bot.
+        close it. {bot.name} stays signed in from its next run. Nothing you type is seen by any agent.
       </p>
     </div>
   );

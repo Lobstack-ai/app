@@ -113,7 +113,7 @@ export class ReplayService {
   async run(input: ReplayRunInput): Promise<ReplayReport> {
     const { store } = this.deps;
     const bot = store.bots.get(input.botId);
-    if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot is not here.');
+    if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent is not here.');
     this.validate(input.change);
     if (this.#busy.has(bot.id)) {
       throw new ProtocolError(ErrorCodes.CONFLICT, `A test is already running for ${bot.name}. Wait for it to finish.`);

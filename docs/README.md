@@ -12,8 +12,8 @@ while the daemon and a UI preview are running.
 | `ui-thread-dark.png` | A thread with a run expanded into its step trace: mono ordinal gutter, kind glyph, model, latency and cost aligned in tabular figures, and the latency meter in the run bar |
 | `ui-approval-dark.png` | A pending write approval with its diff, the run bar reading `WAITING`, and the amber pip and rail badge |
 | `ui-thread-light.png` | The same thread in light mode — a separately tuned palette, not an inversion |
-| `ui-inbox.png` | The cross-bot approval inbox |
-| `ui-spend.png` | Month-to-date spend by bot and by model |
+| `ui-inbox.png` | The cross-agent approval inbox |
+| `ui-spend.png` | Month-to-date spend by agent and by model |
 | `ui-mobile.png` | The phone layout: collapsed rail, full-width thread, approval card usable one-handed |
 | `p3-thread-dark.png` | The same app served by the containerised daemon at a single URL, reached with a token |
 | `p3-approval-dark.png` | An approval in that deployment |

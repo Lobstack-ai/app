@@ -36,10 +36,10 @@ export interface TransferRequest {
 export async function planTransfer(payments: PaymentService, store: Store, req: TransferRequest, deps: ChainDeps = {}): Promise<ChainPayment | { error: string }> {
   const net = payments.network;
   const wallet = payments.wallet(req.botId);
-  if (!wallet) return { error: 'This bot has no wallet. The person creates one in the bot’s settings, under Wallet.' };
+  if (!wallet) return { error: 'This agent has no wallet. The person creates one in the agent’s settings, under Wallet.' };
   const to = normalisePayee(req.to);
   if (!to || !to.startsWith('0x')) return { error: `"${req.to}" is not an address. A transfer needs a 0x… address.` };
-  if (to === wallet.address.toLowerCase()) return { error: 'That is this bot’s own address.' };
+  if (to === wallet.address.toLowerCase()) return { error: 'That is this agent’s own address.' };
   const amount = toAtomic(req.amountUsdc, net.usdc.decimals);
   if (amount === null || amount <= 0n) return { error: `"${req.amountUsdc}" is not an amount of USDC, like 0.25.` };
 
@@ -107,7 +107,7 @@ export function describePlan(payments: PaymentService, p: ChainPayment): string 
   const net = payments.network;
   const amount = `${fromAtomic(BigInt(p.amount), net.usdc.decimals)} USDC`;
   const lines = [
-    `Plan ${p.id}: pay ${amount} to ${p.payTo}${p.host ? ` (${p.host})` : ''} on ${net.name}, from this bot's wallet ${p.from}.`,
+    `Plan ${p.id}: pay ${amount} to ${p.payTo}${p.host ? ` (${p.host})` : ''} on ${net.name}, from this agent's wallet ${p.from}.`,
   ];
   if (p.plan.resource) lines.push(`For: ${p.plan.resource.url}${p.plan.resource.description ? ` -- ${p.plan.resource.description}` : ''}`);
   if (p.plan.simulated.ok) {
@@ -117,7 +117,7 @@ export function describePlan(payments: PaymentService, p: ChainPayment): string 
     lines.push(`Simulated on ${net.name}: FAILS -- ${p.plan.simulated.error}.`);
   }
   if (p.plan.gasLimit) lines.push(`Gas limit ${p.plan.gasLimit} (estimate + 15%; Monad charges the limit).`);
-  if (p.kind === 'x402') lines.push('Gas: paid by the facilitator. The bot signs a USDC authorization for exactly this amount and payee.');
+  if (p.kind === 'x402') lines.push('Gas: paid by the facilitator. The agent signs a USDC authorization for exactly this amount and payee.');
   lines.push(`Rules: ${p.plan.verdict.why}`);
   return lines.join('\n');
 }
@@ -139,7 +139,7 @@ export async function sendTransfer(payments: PaymentService, store: Store, botId
     throw new Error(v.why);
   }
   const account = payments.account(botId);
-  if (!account || account.address.toLowerCase() !== p.from.toLowerCase()) throw new Error('This bot’s key is not on this computer, so it cannot sign.');
+  if (!account || account.address.toLowerCase() !== p.from.toLowerCase()) throw new Error('This agent’s key is not on this computer, so it cannot sign.');
 
   const client = createWalletClient({ account, chain: chainFor(net), transport: transportFor(net, deps) });
   let hash: Hex;

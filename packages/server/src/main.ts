@@ -841,7 +841,7 @@ function printBanner(
     `  data        ${config.dataDir}`,
     `  notify      ${notifierKind}`,
     `  workspaces  ${workspaceCount}${workspaceCount > 1 ? ' (all running)' : ''}`,
-    `  bots        ${botCount}`,
+    `  agents      ${botCount}`,
   ];
 
   if (config.uiDir) lines.push(`  client      ${config.uiDir}`);
@@ -855,7 +855,7 @@ function printBanner(
       ``,
       `      ${config.publicUrl ?? `http://${config.host}:${config.port}`}/?token=${config.token}`,
       ``,
-      `  Treat that URL like a password. Anyone holding it can act as your bots.`,
+      `  Treat that URL like a password. Anyone holding it can act as your agents.`,
       ``,
       `  To let someone else in with their own token, run:`,
       ``,

@@ -86,7 +86,7 @@ export function useImprovementCounts(): Record<Id, number> {
 function scopeWord(i: Improvement, repos: ReadonlyArray<{ id: string; name: string }>): string | null {
   if (i.scope === 'client') return `For client ${i.scopeId}`;
   if (i.scope === 'repo') return `For ${repos.find((r) => r.id === i.scopeId)?.name ?? 'a repository'}`;
-  if (i.scope === 'workspace') return 'For every bot here';
+  if (i.scope === 'workspace') return 'For every agent here';
   if (i.scope === 'user') return 'About you';
   return null;
 }
@@ -202,7 +202,7 @@ function Proposal({ i, links, busy, onAct }: { i: Improvement; links: Record<str
   // An earned permission is a yes or no, not words to reword.
   const earned = i.kind === 'autonomy_grant';
   const canEdit = i.kind !== 'memory_forget' && !earned;
-  const botName = state.bots.find((b) => b.id === i.botId)?.name ?? 'This bot';
+  const botName = state.bots.find((b) => b.id === i.botId)?.name ?? 'This agent';
   return (
     <li className="imp__card">
       <div className="imp__body">
@@ -382,7 +382,7 @@ export function ImprovementsView({
         <p className="hint">
           {suggestOn
             ? `No suggestions right now. After work, ${who} looks back and suggests what to remember, with the messages it learned from. Nothing changes until you keep it.`
-            : 'Bots that learn is off in Settings › Labs.'}
+            : 'Agents that learn is off in Settings › Labs.'}
         </p>
       ) : (
         groups.map((g) => (

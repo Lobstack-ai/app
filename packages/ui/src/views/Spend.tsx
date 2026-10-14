@@ -168,7 +168,7 @@ function Tokens({ spend }: { spend: SpendSummary }): JSX.Element | null {
   );
 }
 
-const SOURCE_LABEL = { turn: 'bots working', router: 'routing messages', taste: 'learning taste', review: 'looking back at work', replay: 'testing skill changes' } as const;
+const SOURCE_LABEL = { turn: 'agents working', router: 'routing messages', taste: 'learning taste', review: 'looking back at work', replay: 'testing skill changes' } as const;
 
 /**
  * What the figures are, decided by how each request was priced, not by which
@@ -213,7 +213,7 @@ function Budgets(): JSX.Element {
   const actions = useActions();
   const bots = state.bots.filter((b) => !b.archived);
 
-  if (bots.length === 0) return <p className="empty__note">No bots yet.</p>;
+  if (bots.length === 0) return <p className="empty__note">No agents yet.</p>;
 
   return (
     <ul className="budgets">
@@ -302,14 +302,14 @@ export function Spend(): JSX.Element {
               tight
               glyph={<Coins />}
               title="Nothing spent yet."
-              note="Every run is priced from the published per-token rates as it happens, and totals appear here broken down by bot and by model. Until a bot has actually done something, there is nothing to add up."
+              note="Every run is priced from the published per-token rates as it happens, and totals appear here broken down by agent and by model. Until an agent has actually done something, there is nothing to add up."
             />
             <Savings rows={spend.savings} />
 
             <section className="block">
               <h2 className="sect-title block__title">Budgets</h2>
               <p className="empty__note budgets__lead">
-                A cap is worth setting before the first run rather than after a surprise. A bot that
+                A cap is worth setting before the first run rather than after a surprise. An agent that
                 reaches its cap pauses instead of spending more.
               </p>
               <Budgets />
@@ -327,7 +327,7 @@ export function Spend(): JSX.Element {
             </section>
 
             <section className="block">
-              <h2 className="sect-title block__title">By bot</h2>
+              <h2 className="sect-title block__title">By agent</h2>
               <Bars
                 total={spend.totalUsd}
                 rows={spend.byBot.map((b) => ({
@@ -343,7 +343,7 @@ export function Spend(): JSX.Element {
               />
               {side.length > 0 ? (
                 <p className="hint spend__side">
-                  Includes the app's own model calls for these bots:{' '}
+                  Includes the app's own model calls for these agents:{' '}
                   {side
                     .map((s) => `${SOURCE_LABEL[s.source]}, ${s.requests} request${s.requests === 1 ? '' : 's'} (${formatUsd(s.usd)})`)
                     .join('; ')}
@@ -380,7 +380,7 @@ export function Spend(): JSX.Element {
             <section className="block">
               <h2 className="sect-title block__title">Budgets</h2>
               <p className="empty__note budgets__lead">
-                A bot that reaches its cap pauses instead of spending more. Open one to change it.
+                An agent that reaches its cap pauses instead of spending more. Open one to change it.
               </p>
               <Budgets />
             </section>

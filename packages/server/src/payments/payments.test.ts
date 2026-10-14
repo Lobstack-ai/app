@@ -246,7 +246,7 @@ describe('Plan → Act → Verify: a transfer', () => {
     expect((await call('send_payment', { plan_id: plan.plan_id })).policy).toBe('ask');
     const big = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '1.5', why: 'test' })) as { planned: boolean; plan: string };
     expect(big.planned).toBe(false);
-    expect(big.plan).toMatch(/over this bot's limit of \$1 a payment/);
+    expect(big.plan).toMatch(/over this agent's limit of \$1 a payment/);
     expect(chain.sent).toHaveLength(0);
   });
 
@@ -268,7 +268,7 @@ describe('Plan → Act → Verify: a transfer', () => {
     unattended = true;
     const plan = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.05', why: 'test' })) as { planned: boolean; plan: string };
     expect(plan.planned).toBe(false);
-    expect(plan.plan).toMatch(/Scheduled runs of this bot may not pay/);
+    expect(plan.plan).toMatch(/Scheduled runs of this agent may not pay/);
     store.payments.setRules(botId, MONAD_TESTNET.id, { perPaymentUsd: 1, dailyUsd: 5, autoApproveUsd: 0.1, unattendedDailyUsd: 0.2, allowedPayees: [] });
     const ok = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.05', why: 'test' })) as { plan_id: string };
     const out = await call('send_payment', { plan_id: ok.plan_id });
@@ -312,7 +312,7 @@ describe('Plan → Act → Verify: x402', () => {
   it('only pays hosts on the payee list when there is one', async () => {
     store.payments.setRules(botId, MONAD_TESTNET.id, { perPaymentUsd: 1, dailyUsd: 5, autoApproveUsd: 0.5, unattendedDailyUsd: 0, allowedPayees: ['api.example.com'] });
     const out = await call('paid_fetch', { url: `${sellerUrl}/gas`, max_usdc: 0.1, why: 'test' });
-    expect(out.error).toMatch(/127.0.0.1 is not on this bot's list of payees/);
+    expect(out.error).toMatch(/127.0.0.1 is not on this agent's list of payees/);
     expect(paidSignatures).toBe(0);
   });
 

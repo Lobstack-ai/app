@@ -71,7 +71,7 @@ export function revokeGrant(
       threadId,
       authorKind: 'system',
       authorId: 'system',
-      bodyMd: revokeLine(bot?.name ?? 'This bot', grant.label, reason),
+      bodyMd: revokeLine(bot?.name ?? 'This agent', grant.label, reason),
     });
     deps.bus.emit('message.created', { message });
   }

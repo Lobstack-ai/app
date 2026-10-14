@@ -476,7 +476,7 @@ async function main() {
     });
     driver = `playwright-core@${JSON.parse(readFileSync(join(to, 'package.json'), 'utf8')).version}`;
     ok(driver, bytes(dirSize(to)));
-    note('No browser is bundled: bots drive the Edge or Chrome on the machine.');
+    note('No browser is bundled: agents drive the Edge or Chrome on the machine.');
   } catch (err) {
     console.log(`  ${c.red('✗')} could not copy playwright-core — ${err.message}`);
     process.exitCode = 1;

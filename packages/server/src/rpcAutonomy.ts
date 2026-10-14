@@ -21,7 +21,7 @@ type Methods = 'autonomy.list' | 'autonomy.revoke';
 
 export const autonomyHandlers: { [M in Methods]: Handler<M> } = {
   'autonomy.list': (p, deps) => {
-    if (!deps.store.bots.get(p.botId)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot is not here.');
+    if (!deps.store.bots.get(p.botId)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent is not here.');
     const now = Date.now();
     const all = deps.store.grants.listByBot(p.botId);
     return {

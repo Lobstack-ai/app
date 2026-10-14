@@ -46,7 +46,7 @@ function InstalledRow({ connector }: { connector: Connector }): JSX.Element {
               Remove <strong>{connector.label}</strong>?{' '}
               {users.length > 0 ? (
                 <>
-                  {users.length === 1 ? 'One bot uses it' : `${users.length} bots use it`} (
+                  {users.length === 1 ? 'One agent uses it' : `${users.length} agents use it`} (
                   {users.map((b) => b.name).join(', ')}) and will lose these tools on its next run.{' '}
                 </>
               ) : null}
@@ -127,7 +127,7 @@ function InstalledRow({ connector }: { connector: Connector }): JSX.Element {
 
       <p className="conn__bots">
         {users.length === 0 ? (
-          <>No bot has it yet.</>
+          <>No agent has it yet.</>
         ) : (
           <>Used by {users.map((b) => b.name).join(', ')}.</>
         )}
@@ -256,8 +256,8 @@ export function Connectors(): JSX.Element {
       <header className="page__head">
         <h1 className="page__title">Connectors</h1>
         <p className="page__sub">
-          The apps and services your bots can use — GitHub, Slack, a database, a folder. Add one
-          here, then give it to the bots that need it.
+          The apps and services your agents can use — GitHub, Slack, a database, a folder. Add one
+          here, then give it to the agents that need it.
         </p>
       </header>
 
@@ -267,7 +267,7 @@ export function Connectors(): JSX.Element {
             tight
             glyph={<Plug />}
             title="Nothing connected yet."
-            note="Until you add one, your bots can search and read the web but can’t touch your tools. You can remove any of these again."
+            note="Until you add one, your agents can search and read the web but can’t touch your tools. You can remove any of these again."
           />
         ) : (
           <section className="block">

@@ -33,7 +33,7 @@ export const jobHandlers: { [M in Methods]: Handler<M> } = {
   'job.create': (p, deps) =>
     plain(() => {
       const bot = deps.store.bots.get(p.botId);
-      if (!bot || bot.archived) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot is not available.');
+      if (!bot || bot.archived) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent is not available.');
       if (p.threadId && !deps.store.threads.get(p.threadId)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That conversation no longer exists.');
       return service(deps).delegate({ originThreadId: p.threadId ?? null, botId: p.botId, brief: String(p.brief ?? '') });
     }),

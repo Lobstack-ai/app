@@ -62,7 +62,7 @@ export function updateRoutine(deps: RoutineServiceDeps, routineId: Id, input: Ro
   if (input.botId !== undefined) {
     const target = deps.store.bots.get(input.botId);
     if (!target || target.archived) {
-      throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That bot does not exist.');
+      throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent does not exist.');
     }
   }
   const patch = { ...input };
@@ -95,7 +95,7 @@ export function updateRoutine(deps: RoutineServiceDeps, routineId: Id, input: Ro
     if (!bot || bot.archived) {
       throw new ProtocolError(
         ErrorCodes.CONFLICT,
-        'The bot that ran this routine was deleted. Choose another bot, then turn it on.',
+        'The agent that ran this routine was deleted. Choose another agent, then turn it on.',
       );
     }
   }

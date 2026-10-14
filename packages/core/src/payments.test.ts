@@ -52,7 +52,7 @@ describe('evaluateSpend', () => {
   });
 
   it('refuses over the per-payment and daily limits, with a sentence', () => {
-    expect(evaluateSpend(rules, req(1.5), none)).toEqual({ verdict: 'refuse', why: "$1.5 is over this bot's limit of $1 a payment." });
+    expect(evaluateSpend(rules, req(1.5), none)).toEqual({ verdict: 'refuse', why: "$1.5 is over this agent's limit of $1 a payment." });
     const r = evaluateSpend(rules, req(0.5), { todayUsd: 1.8, unattendedTodayUsd: 0 });
     expect(r.verdict).toBe('refuse');
     expect(r.why).toMatch(/daily limit of \$2/);

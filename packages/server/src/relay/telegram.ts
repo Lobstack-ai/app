@@ -327,7 +327,7 @@ export class TelegramApprovals {
     const expiresAt = this.opts.expiry ? this.opts.expiry(this.now()) : relayExpiry(this.opts.window(), this.now());
     const to: PressTarget = { chatId: paired.chatId, userId: paired.userId };
     const text = messageText({
-      bot: bot?.name ?? 'A bot',
+      bot: bot?.name ?? 'An agent',
       intention: approval.intention,
       target: approval.target,
       detail: approval.detail,
@@ -514,7 +514,7 @@ export class TelegramApprovals {
         chat_id: paired.chatId,
         text:
           m.chat.type === 'private'
-            ? 'Paired with Lobstack. When a bot needs your approval, it will ask here.'
+            ? 'Paired with Lobstack. When an agent needs your approval, it will ask here.'
             : `Paired with Lobstack. Approval requests will come to this chat, and only ${paired.person} can answer them.`,
       });
     } catch (err) {

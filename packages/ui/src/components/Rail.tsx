@@ -311,8 +311,8 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
 
         <section className="rail-section">
           <SectionHead
-            title="Bots"
-            addLabel="New bot"
+            title="Agents"
+            addLabel="New agent"
             onAdd={go(() => actions.setView({ kind: 'first_bot' }))}
             collapsed={collapsed}
           />
@@ -322,7 +322,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               className="rail-empty rail-empty--btn"
               onClick={go(() => actions.setView({ kind: 'first_bot' }))}
             >
-              No bots yet — add one.
+              No agents yet — add one.
             </button>
           ) : (
             bots.map((bot) => {
@@ -505,7 +505,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               ),
             },
             {
-              label: menu.target.kind === 'bot' ? 'Delete bot' : 'Delete channel',
+              label: menu.target.kind === 'bot' ? 'Delete agent' : 'Delete channel',
               danger: true,
               glyph: <Trash />,
               onSelect: () => setConfirm({ x: menu.x, y: menu.y, target: menu.target }),
@@ -517,7 +517,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
       {confirm ? (
         <Confirm
           place={{ x: confirm.x, y: confirm.y }}
-          confirmLabel={confirm.target.kind === 'bot' ? 'Delete bot' : 'Delete channel'}
+          confirmLabel={confirm.target.kind === 'bot' ? 'Delete agent' : 'Delete channel'}
           working={busy}
           onCancel={() => setConfirm(null)}
           onConfirm={() => void runDelete(confirm.target)}

@@ -30,7 +30,7 @@ describe('the sign-in gate', () => {
   it('leads with Sign in with Lobstack, before any other way', () => {
     const html = render('lobstack');
     const signIn = html.indexOf('Sign in with Lobstack');
-    const other = html.indexOf('Other ways to run your bots');
+    const other = html.indexOf('Other ways to run your agents');
     expect(signIn).toBeGreaterThan(-1);
     expect(other).toBeGreaterThan(signIn);
     expect(html).toContain('Free to start — new accounts get $5 of AI credit');

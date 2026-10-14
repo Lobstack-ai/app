@@ -78,7 +78,7 @@ describe('save_routine with steps', () => {
     // Asking less than it usually does is not.
     expect((await refused([{ instruction: 'x', approval: 'auto' }])).error).toMatch(/more than Prospecting usually does, never less/);
     expect((await refused([{ instruction: '' }])).error).toMatch(/needs an instruction/);
-    expect((await refused([{ instruction: 'x', bot: 'Nobody' }])).error).toMatch(/no bot called "Nobody"/);
+    expect((await refused([{ instruction: 'x', bot: 'Nobody' }])).error).toMatch(/no agent called "Nobody"/);
     expect((await refused([{ instruction: 'x' }], { catch_up: 'often' })).error).toMatch(/catch_up is one of/);
     expect(own(store, me.id)).toHaveLength(1);
   });

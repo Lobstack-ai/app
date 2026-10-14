@@ -112,7 +112,7 @@ export function Runs(): JSX.Element {
 
   const bots = state.bots;
   const botOptions: Array<SelectOption<string>> = [
-    { value: ALL, label: 'All bots' },
+    { value: ALL, label: 'All agents' },
     ...bots.map((b) => ({ value: b.id, label: b.name })),
   ];
   const clientOptions: Array<SelectOption<string>> = [
@@ -141,7 +141,7 @@ export function Runs(): JSX.Element {
       <div className="page__body">
         <div className="runs__bar">
           <Select value={period} options={PERIODS} onChange={setPeriod} ariaLabel="Period" className="runs__filter" />
-          <Select value={botId} options={botOptions} onChange={setBotId} ariaLabel="Bot" className="runs__filter" />
+          <Select value={botId} options={botOptions} onChange={setBotId} ariaLabel="Agent" className="runs__filter" />
           <Select value={client} options={clientOptions} onChange={setClient} ariaLabel="Client" className="runs__filter" />
           <Select value={status} options={statusOptions} onChange={setStatus} ariaLabel="Status" className="runs__filter" />
           <span className="runs__spacer" />
@@ -162,7 +162,7 @@ export function Runs(): JSX.Element {
             tight
             glyph={<Timeline />}
             title="No runs match."
-            note="Change the period or the filters. A run appears here the moment a bot starts working, with its cost and the client it was billed to."
+            note="Change the period or the filters. A run appears here the moment an agent starts working, with its cost and the client it was billed to."
           />
         ) : (
           <>
@@ -209,7 +209,7 @@ export function Runs(): JSX.Element {
               <div className="runs__table" role="table" aria-label="Runs">
                 <div className="runs__row runs__row--head" role="row">
                   <span role="columnheader">When</span>
-                  <span role="columnheader">Bot</span>
+                  <span role="columnheader">Agent</span>
                   <span role="columnheader">Client</span>
                   <span role="columnheader">What was asked</span>
                   <span role="columnheader">Status</span>
@@ -231,7 +231,7 @@ export function Runs(): JSX.Element {
           {state.engine === 'lobstack'
             ? 'Runs on the Lobstack Gateway are metered and tagged with their client, so the same split is in your Console. A cost marked estimated was worked out from published rates.'
             : 'These costs are estimated from published per-token rates, not a bill. The client is recorded here; only the Lobstack Gateway also tags it on its own ledger.'}{' '}
-          Set who a workspace&rsquo;s runs are billed to in Settings, or per bot in its profile.
+          Set who a workspace&rsquo;s runs are billed to in Settings, or per agent in its profile.
         </p>
       </div>
     </div>

@@ -134,7 +134,7 @@ export async function planX402(payments: PaymentService, store: Store, req: Paid
   const url = checkUrl(req.url, net.testnet);
   if (typeof url === 'string') return { kind: 'error', error: url };
   const wallet = payments.wallet(req.botId);
-  if (!wallet) return { kind: 'error', error: 'This bot has no wallet. The person creates one in the bot’s settings, under Wallet.' };
+  if (!wallet) return { kind: 'error', error: 'This agent has no wallet. The person creates one in the agent’s settings, under Wallet.' };
 
   let first: Awaited<ReturnType<typeof request>>;
   try {
@@ -145,7 +145,7 @@ export async function planX402(payments: PaymentService, store: Store, req: Paid
   if (first.res.status !== 402) return { kind: 'free', status: first.res.status, text: first.text.slice(0, MAX_TEXT_CHARS) };
 
   const http = clientFor(payments, req.botId);
-  if (!http) return { kind: 'error', error: 'This bot’s key is not on this computer, so it cannot sign.' };
+  if (!http) return { kind: 'error', error: 'This agent’s key is not on this computer, so it cannot sign.' };
   let required: PaymentRequired;
   try {
     let body: unknown = undefined;
@@ -269,7 +269,7 @@ export async function payX402(payments: PaymentService, store: Store, botId: Id,
     throw new Error(v.why);
   }
   const http = clientFor(payments, botId);
-  if (!http) throw new Error('This bot’s key is not on this computer, so it cannot sign.');
+  if (!http) throw new Error('This agent’s key is not on this computer, so it cannot sign.');
 
   held.delete(p.id); // one use, whatever happens next
   store.payments.setStatus(p.id, 'sent');

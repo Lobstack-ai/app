@@ -58,6 +58,6 @@ describe('Home', () => {
     const html = await render({ realTasks: 3, documents: 4 }, (o) => {
       o.working = [];
     });
-    expect(html).toContain('No bot is working right now.');
+    expect(html).toContain('No agent is working right now.');
   });
 });
