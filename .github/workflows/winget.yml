@@ -29,6 +29,6 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           $version = $env:TAG.TrimStart('v')
-          $url = "https://www.lobstack.ai/api/download/lob-bot?platform=windows&version=${version}&asset=Lobstack_${version}_x64-setup.exe&utm_source=winget"
+          $url = "https://www.lobstack.ai/api/download/app?platform=windows&version=${version}&asset=Lobstack_${version}_x64-setup.exe&utm_source=winget"
           Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
           .\wingetcreate.exe update Lobstack.Lobstack --version $version --urls "$url|x64" --submit --token $env:WINGET_TOKEN
