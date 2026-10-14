@@ -2,7 +2,7 @@ import { canvasState } from '../lib/canvasState.js';
 import { loadAttachmentUrl } from '../lib/attachmentUrl.js';
 import { openInCanvas } from './Canvas.js';
 import { useEffect, useState } from 'react';
-import { combineSavings, describeSaving, formatUsd, isOutOfCredit } from '@harness/core';
+import { combineSavings, describeSaving, formatUsd, isFreeCreditUsed, isOutOfCredit } from '@harness/core';
 import type { Run, RunStatus, Step, ToolCall } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { formatDuration, formatTokens, prettyJson } from '../lib/format.js';
@@ -10,7 +10,7 @@ import { ChevronDown, ChevronRight, Refresh } from './Icon.js';
 import './runcard.css';
 import { CommandOutput, shellResultOf } from './CommandOutput.js';
 import { Tooltip } from './Tooltip.js';
-import { openTopUp } from './TopUp.js';
+import { openPricing, openTopUp } from './TopUp.js';
 
 /**
  * What a run is called, in words a person would use.
@@ -364,7 +364,24 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
               {' '}
               {/* Out of money (0.11.9): what fixes it is a top-up, not the bot's
                   settings. lobstack.ai Billing, in the person's own browser. */}
-              {isOutOfCredit(run.error) ? (
+              {isFreeCreditUsed(run.error) ? (
+                /* Free's credit is used (pricing v2). Free cannot top up: the
+                   way on is its own key or Copilot (Settings › AI Engine,
+                   neither touches the Gateway), or a plan. */
+                <>
+                  <button
+                    type="button"
+                    className="linkish"
+                    onClick={() => actions.setView({ kind: 'settings', tab: 'engine' })}
+                  >
+                    Add your own key or Copilot
+                  </button>
+                  {' · '}
+                  <button type="button" className="linkish" onClick={openPricing}>
+                    See plans
+                  </button>
+                </>
+              ) : isOutOfCredit(run.error) ? (
                 <button type="button" className="linkish" onClick={openTopUp}>
                   Top up
                 </button>

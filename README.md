@@ -250,11 +250,13 @@ Lobstack API (the endpoint is still `…/api/gateway/v1`) — there is nothing t
 install and no key to paste.
 
 **Credit.** The first time your account signs in from the app, it gets $5 of
-credit for 30 days. No card. The Free plan's $1 a week of model spend is used
-first, then the credit. After that, the app runs on the Free plan's $1 a week
-or on a paid plan — see [lobstack.ai/pricing](https://www.lobstack.ai/pricing).
-(There is a daily limit on how many credits are given out; past it, sign-in
-still works, without the credit.)
+credit for 30 days, charged at provider price. No card. When it is used or
+expires, the Free plan keeps going free with your own provider key or GitHub
+Copilot (neither goes through Lobstack), or you pick a plan — see
+[lobstack.ai/pricing](https://www.lobstack.ai/pricing). A paid plan's included
+usage is at provider price; past it, and for credit you buy, models are at
+provider price + 15%. (There is a daily limit on how many credits are given
+out; past it, sign-in still works, without the credit.)
 
 **Once signed in**, Settings › AI engine shows which Lobstack account the app
 is using and the end of its key, with **Switch account** and **Sign out**.

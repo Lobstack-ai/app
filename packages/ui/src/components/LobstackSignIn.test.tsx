@@ -50,8 +50,9 @@ describe('the Sign in with Lobstack button', () => {
     const html = view(IDLE);
     expect(html).toContain('Sign in with Lobstack');
     expect(html).toContain(WELCOME_LINE);
-    // Phrased as what new accounts get: the credit can be withheld past a cap.
-    expect(WELCOME_LINE).toMatch(/^Free to start — new accounts get/);
+    // Pricing v2: one $5, then free on your own key or Copilot. No weekly credit.
+    expect(WELCOME_LINE).toBe('$5 to start. Then free forever with your own key or GitHub Copilot.');
+    expect(WELCOME_LINE).not.toMatch(/a week/);
   });
 
   it('waits with the code large, a way back to the page, and a way out', () => {
@@ -346,6 +347,7 @@ describe('one sign-in for the whole window', () => {
 describe('the balance on the signed-in card (0.11.9)', () => {
   const SIGNED_IN = { kind: 'signed-in' as const, orgName: 'Northwind', keyHint: '••••f80a', detail: '' };
   const PAID = {
+    welcome: null,
     weekly: null,
     included: { usd: 10, usedUsd: 3.2, resetsAt: '2026-11-01T00:00:00.000Z' },
     creditUsd: 25,
@@ -367,15 +369,30 @@ describe('the balance on the signed-in card (0.11.9)', () => {
     ]);
   });
 
-  it('keeps Free on its weekly credit', () => {
+  it('shows Free its welcome credit and when it ends (pricing v2)', () => {
     expect(
       balanceLines({
-        weekly: { amountUsd: 1, remainingUsd: 0.4, resetsAt: '2026-10-12T00:00:00.000Z' },
+        welcome: { remainingUsd: 4.12, expiresAt: '2026-11-12T00:00:00.000Z' },
+        weekly: null,
         included: null,
-        creditUsd: null,
+        creditUsd: 0,
         topUps: false,
       }),
-    ).toEqual(['Free credit: $0.40 of $1 left this week · tops up Oct 12']);
+    ).toEqual(['Free credit: $4.12 of $5 left · until Nov 12']);
+    // Used up: no line, rather than "$0 of $5".
+    expect(balanceLines({ welcome: null, weekly: null, included: null, creditUsd: 0, topUps: false })).toEqual([]);
+  });
+
+  it('shows a weekly credit granted before v2 until it ends, never as topping up', () => {
+    const lines = balanceLines({
+      welcome: null,
+      weekly: { amountUsd: 1, remainingUsd: 0.4, resetsAt: '2026-10-19T00:00:00.000Z' },
+      included: null,
+      creditUsd: null,
+      topUps: false,
+    });
+    expect(lines).toEqual(['Weekly credit: $0.40 of $1 left · ends Oct 19']);
+    expect(lines.join(' ')).not.toMatch(/tops up|this week/);
   });
 
   it('shows the lines and a Top up button on a plan that can top up', () => {

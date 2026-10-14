@@ -1,4 +1,4 @@
-import { LOBSTACK_TOP_UP_URL } from '@harness/core';
+import { LOBSTACK_PRICING_URL, LOBSTACK_TOP_UP_URL } from '@harness/core';
 import { openUrl } from '../lib/openUrl.js';
 import { ArrowOut } from './Icon.js';
 
@@ -11,6 +11,15 @@ import { ArrowOut } from './Icon.js';
  */
 export function openTopUp(): void {
   void openUrl(LOBSTACK_TOP_UP_URL).catch(() => undefined);
+}
+
+/**
+ * The plans (pricing v2), for a Free account whose credit is used: Free cannot
+ * top up, so the way on is a plan -- or its own key or Copilot, which the
+ * thread offers beside this. The person's own browser, as for Top up.
+ */
+export function openPricing(): void {
+  void openUrl(LOBSTACK_PRICING_URL).catch(() => undefined);
 }
 
 export function TopUpButton({ onClick = openTopUp }: { onClick?: () => void }): JSX.Element {
