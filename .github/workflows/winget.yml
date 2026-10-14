@@ -3,7 +3,7 @@
 # Manual only. Do not run it until the first submission (packaging/winget)
 # has been merged into winget-pkgs; see packaging/winget/README.md.
 #
-# The installer URL is lobstack.ai, not GitHub: lob-bot is private, so a
+# The installer URL is lobstack.ai, not GitHub: Lobstack-ai/app is private, so a
 # release asset URL is a 404 for winget. `version=` pins the route to that one
 # release, so the URL and its SHA-256 stay valid after newer releases ship.
 name: winget

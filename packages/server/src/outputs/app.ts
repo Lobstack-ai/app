@@ -86,7 +86,7 @@ export function appDocument(input: {
     '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n' +
     `<meta http-equiv="Content-Security-Policy" content="${APP_CSP}">\n` +
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
-    `<meta name="generator" content="lob-bot post_app">\n<title>${escapeHtml(input.title)}</title>\n` +
+    `<meta name="generator" content="Lobstack post_app">\n<title>${escapeHtml(input.title)}</title>\n` +
     `<style>${BASE_CSS}${css}</style>\n</head>\n<body>\n${html}\n` +
     (js.trim() ? `<script>\n${js}\n</script>\n` : '') +
     '</body>\n</html>\n';

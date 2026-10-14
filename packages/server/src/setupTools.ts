@@ -46,8 +46,8 @@ export interface RepoRef {
 }
 
 /**
- * "Lobstack-ai/lob-bot", "github.com/Lobstack-ai/lob-bot",
- * "https://github.com/Lobstack-ai/lob-bot.git" -> one https URL. GitHub only for
+ * "Lobstack-ai/app", "github.com/Lobstack-ai/app",
+ * "https://github.com/Lobstack-ai/app.git" -> one https URL. GitHub only for
  * the short form; any https host for a full URL. Throws a plain sentence.
  */
 export function parseRepoRef(input: string): RepoRef {

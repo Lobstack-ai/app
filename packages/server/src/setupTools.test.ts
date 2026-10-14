@@ -45,11 +45,11 @@ describe('the clone token never stays on disk', () => {
 
 describe('parseRepoRef', () => {
   it('reads owner/name, github.com/owner/name and https addresses', () => {
-    expect(parseRepoRef('Lobstack-ai/lob-bot')).toEqual({ url: 'https://github.com/Lobstack-ai/lob-bot', owner: 'Lobstack-ai', name: 'lob-bot' });
-    expect(parseRepoRef('github.com/Lobstack-ai/lob-bot.git').url).toBe('https://github.com/Lobstack-ai/lob-bot');
-    expect(parseRepoRef('https://github.com/Lobstack-ai/lob-bot/').url).toBe('https://github.com/Lobstack-ai/lob-bot');
+    expect(parseRepoRef('Lobstack-ai/app')).toEqual({ url: 'https://github.com/Lobstack-ai/app', owner: 'Lobstack-ai', name: 'app' });
+    expect(parseRepoRef('github.com/Lobstack-ai/app.git').url).toBe('https://github.com/Lobstack-ai/app');
+    expect(parseRepoRef('https://github.com/Lobstack-ai/app/').url).toBe('https://github.com/Lobstack-ai/app');
     expect(parseRepoRef('https://gitlab.com/acme/site.git')).toMatchObject({ owner: 'acme', name: 'site' });
-    expect(parseRepoRef('github.com/Lobstack-ai/lob-bot/tree/main').url).toBe('https://github.com/Lobstack-ai/lob-bot');
+    expect(parseRepoRef('github.com/Lobstack-ai/app/tree/main').url).toBe('https://github.com/Lobstack-ai/app');
     expect(parseRepoRef('https://gitlab.com/group/sub/repo')).toEqual({ url: 'https://gitlab.com/group/sub/repo', owner: 'group/sub', name: 'repo' });
   });
   it('refuses ssh, credentials in the address, and nonsense', () => {
@@ -144,11 +144,11 @@ describe('the setup tools', () => {
   it('request_repo_binding: one card per repository per run, with a plain card', async () => {
     const t = tools();
     const tool = t.byName.get('request_repo_binding')!;
-    const card = await tool.detailFor!({ repo: 'Lobstack-ai/lob-bot' });
-    expect(card).toMatch(/Product Engineer wants a working copy of Lobstack-ai\/lob-bot/);
-    expect(tool.intentionFor!({ repo: 'Lobstack-ai/lob-bot' })).toBe('Get a working copy of Lobstack-ai/lob-bot');
-    await expect(Promise.resolve().then(() => tool.detailFor!({ repo: 'Lobstack-ai/lob-bot' }))).rejects.toThrow(/already asked/);
-    const out = (await tool.handler({ repo: 'Lobstack-ai/lob-bot' })) as { ok: boolean; text: string };
+    const card = await tool.detailFor!({ repo: 'Lobstack-ai/app' });
+    expect(card).toMatch(/Product Engineer wants a working copy of Lobstack-ai\/app/);
+    expect(tool.intentionFor!({ repo: 'Lobstack-ai/app' })).toBe('Get a working copy of Lobstack-ai/app');
+    await expect(Promise.resolve().then(() => tool.detailFor!({ repo: 'Lobstack-ai/app' }))).rejects.toThrow(/already asked/);
+    const out = (await tool.handler({ repo: 'Lobstack-ai/app' })) as { ok: boolean; text: string };
     expect(out.ok).toBe(true);
     expect(out.text).toMatch(/arrive in the next turn/);
     expect(t.changed()).toBe(1);
@@ -212,23 +212,23 @@ describe('selfCheckFor: a reply that is wrong about its own access, either way',
   });
 
   it('catches "Terminal access (currently blocked)" when shell is right there', () => {
-    const cap = { ...none, repo: { kind: 'ready' as const, name: 'lob-bot', path: '/wt/t1', branch: 'lob/t1' }, tools: ['shell'] };
+    const cap = { ...none, repo: { kind: 'ready' as const, name: 'app', path: '/wt/t1', branch: 'lob/t1' }, tools: ['shell'] };
     const out = selfCheckFor('Option A: Git/CLI Tools - Terminal access (currently blocked)', ['shell'], cap);
     expect(out?.kind).toBe('claimed-blocked');
-    expect(out?.text).toMatch(/this run has shell in your working copy of lob-bot \(\/wt\/t1\)/);
+    expect(out?.text).toMatch(/this run has shell in your working copy of app \(\/wt\/t1\)/);
     expect(selfCheckFor('I would need terminal access to run the tests.', ['shell'], cap)?.kind).toBe('claimed-blocked');
   });
 
   it('does not "correct" a bot about its own browser, or an honest account of a refusal', () => {
     expect(selfCheckFor('Let me click the Sign in button and take a screenshot of the page.', ['web_fetch'], none)).toBeNull();
-    const cap = { ...none, repo: { kind: 'ready' as const, name: 'lob-bot', path: '/wt', branch: 'b' }, tools: ['shell'] };
+    const cap = { ...none, repo: { kind: 'ready' as const, name: 'app', path: '/wt', branch: 'b' }, tools: ['shell'] };
     expect(selfCheckFor('git push was denied, so the branch is only local.', ['shell'], cap)).toBeNull();
     expect(selfCheckFor('Terminal access is blocked.', ['shell'], cap, { shellRefused: true })).toBeNull();
     expect(selfCheckFor('I can clone it once you approve.', ['request_repo_binding'], none, { askedForRepo: true })).toBeNull();
   });
 
   it('leaves a true account alone', () => {
-    expect(selfCheckFor('No repository is bound to me, so I asked for a working copy of Lobstack-ai/lob-bot.', ['request_repo_binding'], none)).toBeNull();
+    expect(selfCheckFor('No repository is bound to me, so I asked for a working copy of Lobstack-ai/app.', ['request_repo_binding'], none)).toBeNull();
     expect(selfCheckFor('Ran the tests in my working copy: 212 passed.', ['shell'], none)).toBeNull();
     expect(selfCheckFor('', [], none)).toBeNull();
   });

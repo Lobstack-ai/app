@@ -129,7 +129,7 @@ interchangeable: point the app at one and serve the other and the update simply
 never happens.
 
 It is served from the website repository, not from here, and it has to be:
-`Lobstack-ai/lob-bot` is private, the updater carries no credential, and a URL
+`Lobstack-ai/app` is private, the updater carries no credential, and a URL
 pointing at a private release asset is a 404 on every machine in the world. So
 the manifest's `url` points back at `lobstack.ai`, which holds a GitHub token
 server-side and streams the payload through. The handler is

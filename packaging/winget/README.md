@@ -36,7 +36,7 @@ Facts the manifests depend on:
 
 ### Why the installer URL is lobstack.ai, not GitHub
 
-`Lobstack-ai/lob-bot` is private. A release asset URL returns 404 to anyone
+`Lobstack-ai/app` is private. A release asset URL returns 404 to anyone
 without a token, and that includes winget. So `InstallerUrl` is the site's
 download route, pinned to the exact release and file:
 
