@@ -186,7 +186,7 @@
 .btn--danger-solid {
   border-color: transparent;
   background: var(--danger);
-  color: var(--on-fill);
+  color: var(--on-danger);
   font-weight: var(--w-semi);
 }
 

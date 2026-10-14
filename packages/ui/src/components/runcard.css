@@ -160,7 +160,8 @@
 }
 
 .step__kind--error {
-  background: var(--danger);
+  background: transparent;
+  border: 1px dashed var(--danger);
   opacity: 1;
 }
 

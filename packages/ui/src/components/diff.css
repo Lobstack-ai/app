@@ -34,14 +34,23 @@
 
 .diff__add {
   background: var(--diff-add);
+  color: var(--diff-add-ink);
 }
 
 .diff__add .diff__gutter {
   color: var(--diff-add-ink);
 }
 
+/* Removed: ink-3 and struck through, on a faint dark tint. With no red,
+   the strike and the gutter's minus are what say "gone". */
 .diff__del {
   background: var(--diff-del);
+  color: var(--diff-del-ink);
+}
+
+.diff__del code {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--diff-del-ink) 70%, transparent);
 }
 
 .diff__del .diff__gutter {

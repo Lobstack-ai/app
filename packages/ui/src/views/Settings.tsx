@@ -275,7 +275,7 @@ function RunsOnSection(): JSX.Element | null {
               <input
                 className="field"
                 value={url}
-                placeholder="wss://bots.example.com"
+                placeholder="wss://agents.example.com"
                 spellCheck={false}
                 autoComplete="off"
                 onChange={(e) => setUrl(e.currentTarget.value)}

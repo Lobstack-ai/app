@@ -1,5 +1,5 @@
 /**
- * Per-bot identity colour.
+ * Per-agent identity colour -- retired for display; see botHueStyle.
  *
  * Every avatar being the same accent made the rail monochrome: with four bots
  * on screen you read the name to know who is who, which is exactly the work an
@@ -57,5 +57,14 @@ export function botHue(id: string | null | undefined): number {
  * `var(--hue, var(--accent-key))`.
  */
 export function botHueStyle(id: string | null | undefined): CSSProperties {
-  return { ['--hue' as string]: `var(--bot-${botHue(id)})` } as CSSProperties;
+  /*
+   * Agents are monochrome now (2026-10-14): a coloured name or bar per agent
+   * put red, green and amber on screen as identity, and those colours mean
+   * something else. Returning no `--hue` lets every `var(--hue, fallback)`
+   * take its neutral fallback, so the call sites stay as they are and an
+   * agent's colour can come back in one place if it is ever wanted.
+   * `botHue` still exists for the figure on the mark (sigil.ts).
+   */
+  void id;
+  return {};
 }

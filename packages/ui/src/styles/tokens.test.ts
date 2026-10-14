@@ -60,20 +60,15 @@ const LOBSTACK = {
     '--text': '#f4f4f5',
     '--text-muted': '#a1a1aa',
     /*
-     * NOT the brand red, and deliberately so.
-     *
-     * Lobstack's red is #e84142 and the light theme below still uses its dark
-     * variant. On the dark theme's approval card (#1b1b1f) #e84142 measures
-     * 4.31:1 — under AA for the colour of Deny and of the deletion side of a
-     * diff, which are the two places on screen where being certain what you are
-     * looking at matters most. #ff6b6b is 6.19:1 there.
-     *
-     * This test is the brand guard, so the exception is recorded here rather
-     * than the guard being loosened: an accidental drift in either theme still
-     * fails, and the one intentional departure says why it exists.
+     * No red and no amber (2026-10-14, the same rule as the website): failed
+     * is ink-2 with a dashed edge, waiting is ink in a breathing outline, and
+     * the one hue is gold for a person's yes. The names stay so every
+     * stylesheet that says "danger" or "warn" follows. calm.test.ts holds the
+     * rest of the rule (no red or green anywhere in a dark block).
      */
-    '--danger': '#ff6b6b',
-    '--warn': '#d9a441',
+    '--danger': '#a3a6ad',
+    '--warn': '#f2f2f3',
+    '--yes': '#d9b779',
   },
   light: {
     '--bg': '#ffffff',
@@ -83,8 +78,9 @@ const LOBSTACK = {
     '--border-strong': '#c8c8cc',
     '--text': '#0f0f10',
     '--text-muted': '#5c5c60',
-    '--danger': '#c23a31',
-    '--warn': '#7a570f',
+    '--danger': '#5c5c60',
+    '--warn': '#0f0f10',
+    '--yes': '#d9b779',
   },
 } as const;
 

@@ -320,11 +320,13 @@ button.runs__row:hover {
 }
 
 .tl__dot--approval {
-  background: var(--warn);
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--warn);
 }
 
 .tl__dot--error {
-  background: var(--danger);
+  background: transparent;
+  border: 1px dashed var(--danger);
 }
 
 .tl__kind {

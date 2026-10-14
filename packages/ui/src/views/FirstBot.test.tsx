@@ -238,9 +238,11 @@ describe('a template’s skills, resolved against this workspace', () => {
       <Catalogue onPick={() => undefined} onBack={() => undefined} />,
     );
     expect(html).not.toContain('sigil--blank');
-    /* Distinct hues actually reaching the DOM, not just an id being passed. */
-    const hues = new Set(html.match(/--bot-\d+/g) ?? []);
-    expect(hues.size).toBeGreaterThan(3);
+    /* Monochrome since 2026-10-14: each card is told apart by its monogram,
+       and no per-agent hue reaches the DOM. */
+    expect(html).not.toMatch(/--bot-\d+/);
+    const letters = new Set([...html.matchAll(/sigil--monogram[^>]*><span aria-hidden="true">(.)</g)].map((m) => m[1]));
+    expect(letters.size).toBeGreaterThan(3);
   });
 });
 

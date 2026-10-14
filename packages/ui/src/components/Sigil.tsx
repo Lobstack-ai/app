@@ -1,8 +1,7 @@
-import { botHue, botHueStyle } from '../lib/botColor.js';
 import { sigilShape } from '../lib/sigil.js';
-import { readAvatar } from '@harness/core';
+import { readAvatar, type PresenceState } from '@harness/core';
 import { useOptionalAppState } from '../state/app.js';
-import { StockFigure, stockHueStyle } from './avatars.js';
+import { StockFigure } from './avatars.js';
 import './sigil.css';
 
 /**
@@ -31,8 +30,31 @@ import './sigil.css';
  *     the figure is the part that still works in greyscale.
  *
  * The tile is a rounded square rather than a circle on purpose: in a product
- * where people and bots both appear, round is a person.
+ * where people and agents both appear, round is a person.
+ *
+ * 2026-10-14: monochrome. The tile is the panel ground with ink-2 on it -- the
+ * agent's initial when its name is known, its figure when not -- and colour no
+ * longer says who is who. What the tile says instead is what the agent is
+ * doing: a ring round it, solid while it works and breathing while it waits
+ * for you, none when idle (`data-state`, sigil.css). The hue palette was
+ * spending red, green and amber on identity, which are the three colours that
+ * mean something else.
  */
+
+/** What the ring shows. `stuck` reads as waiting: it will not move without you. */
+type Ring = 'running' | 'waiting' | 'idle';
+
+function ringFor(state: PresenceState | undefined, pending: number): Ring {
+  if (state === 'needs_you' || state === 'stuck' || pending > 0) return 'waiting';
+  if (state === 'working') return 'running';
+  return 'idle';
+}
+
+/** One letter, the first that is a letter or a digit. */
+export function monogram(name: string | undefined): string | null {
+  const m = name ? /[\p{L}\p{N}]/u.exec(name) : null;
+  return m ? m[0].toLocaleUpperCase() : null;
+}
 
 /**
  * The figures, on a 32x32 grid.
@@ -149,14 +171,17 @@ export function BotSigil({
   const chosen = avatar !== undefined ? avatar : id ? state?.bots.find((b) => b.id === id)?.avatar ?? null : null;
   const picture = readAvatar(chosen);
   const classes = `${muted ? ' is-muted' : ''}${className ? ` ${className}` : ''}`;
+  const presence = id ? state?.presence[id] : undefined;
+  const ring = ringFor(presence?.state, presence?.pendingApprovals ?? 0);
 
   if (picture.kind === 'stock') {
     return (
       <span
         className={`sigil sigil--stock${classes}`}
-        style={{ width: size, height: size, ...stockHueStyle(picture.id) }}
+        style={{ width: size, height: size }}
         role="img"
         aria-label={name ?? 'Agent'}
+        data-state={ring}
       >
         <StockFigure id={picture.id} size={size} />
       </span>
@@ -164,7 +189,7 @@ export function BotSigil({
   }
   if (picture.kind === 'image') {
     return (
-      <span className={`sigil sigil--image${classes}`} style={{ width: size, height: size }} role="img" aria-label={name ?? 'Agent'}>
+      <span className={`sigil sigil--image${classes}`} style={{ width: size, height: size }} role="img" aria-label={name ?? 'Agent'} data-state={ring}>
         <img src={picture.src} alt="" width={size} height={size} draggable={false} />
       </span>
     );
@@ -190,19 +215,24 @@ export function BotSigil({
     );
   }
 
+  const letter = monogram(name);
   const { motif: figure, turn } = sigilShape(id);
 
   return (
     <span
-      className={`sigil${muted ? ' is-muted' : ''}${className ? ` ${className}` : ''}`}
-      style={{ width: size, height: size, ...botHueStyle(id) }}
+      className={`sigil${letter ? ' sigil--monogram' : ''}${classes}`}
+      style={{ width: size, height: size, ...(letter ? { fontSize: Math.round(size * 0.48) } : {}) }}
       role="img"
       aria-label={name ?? 'Agent'}
-      data-hue={botHue(id)}
+      data-state={ring}
     >
-      <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden="true" focusable="false">
-        <g transform={turn ? `rotate(${turn} 16 16)` : undefined}>{motif(figure)}</g>
-      </svg>
+      {letter ? (
+        <span aria-hidden="true">{letter}</span>
+      ) : (
+        <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden="true" focusable="false">
+          <g transform={turn ? `rotate(${turn} 16 16)` : undefined}>{motif(figure)}</g>
+        </svg>
+      )}
     </span>
   );
 }
