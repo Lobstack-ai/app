@@ -103,6 +103,8 @@ import {
   type RuntimeSession,
   type StartSessionSpec,
   splitToolImages,
+  FREE_CREDIT_USED,
+  isFreeCreditUsedRefusal,
   isOutOfCreditRefusal,
   outOfCreditMessage,
 } from '@harness/core';
@@ -1156,6 +1158,11 @@ function streamErrorMessage(err: { message?: string; request_id?: string }): str
  * model spend)") and quotes ledger dollars, which are not the figures the app
  * shows. The app's sentence says what ran out, when it resets and that a Top
  * up fixes it, and the thread puts the button beside it.
+ *
+ * A Free account whose credit is used (pricing v2, `error_code:
+ * FREE_CREDIT_USED`) gets its own sentence: the Gateway's names a URL and
+ * "the Lobstack app", and here the thread puts the two ways on beside it --
+ * your own key or Copilot, or a plan. Free cannot top up.
  */
 export async function gatewayError(res: Response): Promise<string> {
   const requestId = res.headers.get('x-lobstack-request-id');
@@ -1168,7 +1175,9 @@ export async function gatewayError(res: Response): Promise<string> {
   } catch {
     detail = await res.text().catch(() => '');
   }
-  if (isOutOfCreditRefusal(res.status, res.headers, errorCode)) {
+  if (isFreeCreditUsedRefusal(res.status, errorCode)) {
+    detail = FREE_CREDIT_USED;
+  } else if (isOutOfCreditRefusal(res.status, res.headers, errorCode)) {
     detail = outOfCreditMessage(res.headers.get('x-lobstack-quota-resets'));
   }
   const base = detail || `HTTP ${res.status}`;

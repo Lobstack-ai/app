@@ -2990,7 +2990,7 @@ export class FixtureTransport implements Transport {
           const resetsAt = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 1)).toISOString();
           return {
             balance: providerState.lobstack.key
-              ? { weekly: null, included: { usd: 10, usedUsd: 3.2, resetsAt }, creditUsd: 25, topUps: true }
+              ? { welcome: null, weekly: null, included: { usd: 10, usedUsd: 3.2, resetsAt }, creditUsd: 25, topUps: true }
               : null,
           };
         }

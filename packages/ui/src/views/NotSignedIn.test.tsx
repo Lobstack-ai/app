@@ -33,7 +33,7 @@ describe('the sign-in gate', () => {
     const other = html.indexOf('Other ways to run your agents');
     expect(signIn).toBeGreaterThan(-1);
     expect(other).toBeGreaterThan(signIn);
-    expect(html).toContain('Free to start — new accounts get $5 of AI credit');
+    expect(html).toContain('$5 to start. Then free forever with your own key or GitHub Copilot.');
   });
 
   it('keeps Copilot and your own key behind a quiet disclosure on a new install', () => {

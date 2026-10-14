@@ -1,4 +1,4 @@
-import { resetDay, type AuthStatus, type EventPayloads, type LobstackBalance, type MethodResults, type ProviderView } from '@harness/core';
+import { WELCOME_CREDIT_USD, resetDay, type AuthStatus, type EventPayloads, type LobstackBalance, type MethodResults, type ProviderView } from '@harness/core';
 
 /*
  * "Sign in with Lobstack", without React.
@@ -27,12 +27,12 @@ export type SignInPhase =
 export const IDLE: SignInPhase = { kind: 'idle' };
 
 /**
- * The one line under the button. Only what the contract guarantees: a new
- * account's credit can be withheld past a daily cap, so this is phrased as
- * what new accounts get, not as a promise to this one.
+ * The one line under the button (pricing v2). Only what the contract
+ * guarantees: a new account's credit can be withheld past a daily cap, so this
+ * is the plan's rule, not a promise to this account. "Free forever" is the
+ * person's own key or Copilot, which never touch the Gateway.
  */
-export const WELCOME_LINE =
-  'Free to start — new accounts get $5 of AI credit for 30 days, then $1 a week on the free plan.';
+export const WELCOME_LINE = '$5 to start. Then free forever with your own key or GitHub Copilot.';
 
 export function waitingFor(started: SignInStarted): SignInPhase {
   return { kind: 'waiting', claimId: started.claimId, url: started.url, code: started.code, expiresAt: started.expiresAt };
@@ -141,7 +141,11 @@ function money(usd: number): string {
  *
  *   Included usage: $3.20 of $10 used · resets Nov 1
  *   Credit: $25 left · does not expire
- *   Free credit: $0.40 of $1 left this week · tops up Oct 12   (Free)
+ *   Free credit: $4.12 of $5 left · until Nov 12                (Free)
+ *   Weekly credit: $0.40 of $1 left · ends Oct 19               (Free, granted before v2)
+ *
+ * Free's weekly credit is no longer given; one granted before pricing v2 is
+ * shown until it ends, and never as topping up.
  */
 export function balanceLines(b: LobstackBalance | null): string[] {
   if (!b) return [];
@@ -152,11 +156,19 @@ export function balanceLines(b: LobstackBalance | null): string[] {
       `Included usage: ${money(b.included.usedUsd)} of ${money(b.included.usd)} used${day ? ` · resets ${day}` : ''}`,
     );
     if (b.creditUsd !== null) lines.push(`Credit: ${money(b.creditUsd)} left · does not expire`);
-  } else if (b.weekly) {
-    const day = resetDay(b.weekly.resetsAt);
-    lines.push(
-      `Free credit: ${money(b.weekly.remainingUsd)} of ${money(b.weekly.amountUsd)} left this week${day ? ` · tops up ${day}` : ''}`,
-    );
+  } else {
+    if (b.welcome) {
+      const day = resetDay(b.welcome.expiresAt);
+      lines.push(
+        `Free credit: ${money(b.welcome.remainingUsd)} of ${money(WELCOME_CREDIT_USD)} left${day ? ` · until ${day}` : ''}`,
+      );
+    }
+    if (b.weekly) {
+      const day = resetDay(b.weekly.resetsAt);
+      lines.push(
+        `Weekly credit: ${money(b.weekly.remainingUsd)} of ${money(b.weekly.amountUsd)} left${day ? ` · ends ${day}` : ''}`,
+      );
+    }
   }
   return lines;
 }

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FREE_CREDIT_USED,
   OUT_OF_CREDIT,
+  isFreeCreditUsed,
+  isFreeCreditUsedRefusal,
   isOutOfCredit,
   isOutOfCreditRefusal,
   outOfCreditMessage,
@@ -23,6 +26,7 @@ describe('reading the credit block of /api/v1/usage', () => {
         },
       }),
     ).toEqual({
+      welcome: null,
       weekly: null,
       included: { usd: 10, usedUsd: 3.2, resetsAt: '2026-11-01T00:00:00.000Z' },
       creditUsd: 25,
@@ -30,10 +34,33 @@ describe('reading the credit block of /api/v1/usage', () => {
     });
   });
 
-  it('reads Free, and a Gateway that sends only the weekly credit, with the rest null not zero', () => {
+  it('reads Free on pricing v2: the welcome credit, no weekly credit, the rest null not zero', () => {
+    expect(
+      parseUsageCredit({
+        credit: {
+          weekly: null,
+          welcome: { remaining_usd: 4.12, expires_at: '2026-11-12T00:00:00Z' },
+          included: null,
+          purchased: { remaining_usd: 0 },
+          top_ups: false,
+        },
+      }),
+    ).toEqual({
+      welcome: { remainingUsd: 4.12, expiresAt: '2026-11-12T00:00:00Z' },
+      weekly: null,
+      included: null,
+      creditUsd: 0,
+      topUps: false,
+    });
+    // Spent: the Gateway sends null, and a zero is read the same way.
+    expect(parseUsageCredit({ credit: { welcome: { remaining_usd: 0, expires_at: null } } })?.welcome).toBeNull();
+  });
+
+  it('still reads a weekly credit granted before v2, until it ends', () => {
     expect(
       parseUsageCredit({ credit: { weekly: { amount_usd: 1, remaining_usd: 0.4, resets_at: '2026-10-12T00:00:00Z' }, welcome: null } }),
     ).toEqual({
+      welcome: null,
       weekly: { amountUsd: 1, remainingUsd: 0.4, resetsAt: '2026-10-12T00:00:00Z' },
       included: null,
       creditUsd: null,
@@ -46,7 +73,7 @@ describe('reading the credit block of /api/v1/usage', () => {
     expect(parseUsageCredit({ credit: null })).toBeNull();
     expect(parseUsageCredit(null)).toBeNull();
     const odd = parseUsageCredit({ credit: { included: { provider_usd: '10', used_provider_usd: 1 }, purchased: { remaining_usd: 'x' } } });
-    expect(odd).toEqual({ weekly: null, included: null, creditUsd: null, topUps: false });
+    expect(odd).toEqual({ welcome: null, weekly: null, included: null, creditUsd: null, topUps: false });
   });
 });
 
@@ -76,10 +103,35 @@ describe('out of credit', () => {
     expect(isOutOfCreditRefusal(402, spend, 'CLIENT_BUDGET_EXHAUSTED')).toBe(false);
     // The Gateway could not read the meter: a fault, not a balance.
     expect(isOutOfCreditRefusal(402, headers({ 'x-lobstack-quota-meter': 'spend', 'x-lobstack-quota-meter-state': 'unreadable' }), null)).toBe(false);
-    // Free: no top-ups; the Gateway's own sentence (Monday, or upgrade) stands.
+    // A Gateway from before v2 on Free: no top-ups, so not this refusal.
     expect(isOutOfCreditRefusal(402, headers({ 'x-lobstack-quota-meter': 'spend', 'x-lobstack-quota-weekly-credit-usd': '0.000000' }), null)).toBe(false);
     // A request-count plan, and anything that is not a 402.
     expect(isOutOfCreditRefusal(402, headers({ 'x-lobstack-quota-meter': 'requests' }), null)).toBe(false);
     expect(isOutOfCreditRefusal(429, spend, null)).toBe(false);
+  });
+});
+
+describe('a Free account whose credit is used (pricing v2)', () => {
+  const body402 = headers({ 'x-lobstack-quota-meter': 'spend' });
+
+  it('is a 402 with error_code FREE_CREDIT_USED, read from the code and not the prose', () => {
+    expect(isFreeCreditUsedRefusal(402, 'FREE_CREDIT_USED')).toBe(true);
+    expect(isFreeCreditUsedRefusal(402, null)).toBe(false);
+    expect(isFreeCreditUsedRefusal(402, 'CLIENT_BUDGET_EXHAUSTED')).toBe(false);
+    expect(isFreeCreditUsedRefusal(429, 'FREE_CREDIT_USED')).toBe(false);
+  });
+
+  it('is never the paid out-of-credit refusal, which a top-up would lift', () => {
+    expect(isOutOfCreditRefusal(402, body402, 'FREE_CREDIT_USED')).toBe(false);
+  });
+
+  it('says the way on is free, with your own key or Copilot, or a plan, and never Top up', () => {
+    expect(FREE_CREDIT_USED).toContain('own provider key or GitHub Copilot');
+    expect(FREE_CREDIT_USED).toContain('pick a plan');
+    expect(FREE_CREDIT_USED).not.toMatch(/top up/i);
+    expect(isFreeCreditUsed(`${FREE_CREDIT_USED} (request req_1)`)).toBe(true);
+    expect(isFreeCreditUsed(OUT_OF_CREDIT)).toBe(false);
+    expect(isOutOfCredit(FREE_CREDIT_USED)).toBe(false);
+    expect(isFreeCreditUsed(null)).toBe(false);
   });
 });
