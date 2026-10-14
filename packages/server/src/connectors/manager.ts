@@ -918,6 +918,8 @@ const RECIPES: Record<string, Recipe> = {
     }).toSpec,
   },
   'airtable-hosted': hostedRecipe('airtable-hosted', { tokenKey: 'token' }),
+  'gitlab-hosted': hostedRecipe('gitlab-hosted'),
+  'alchemy-hosted': hostedRecipe('alchemy-hosted'),
   'sentry-hosted': hostedRecipe('sentry-hosted'),
   cloudflare: hostedRecipe('cloudflare'),
   'stripe-hosted': hostedRecipe('stripe-hosted', { tokenKey: 'token' }),
@@ -941,10 +943,9 @@ const RECIPES: Record<string, Recipe> = {
    * A key, not a sign-in: Hunter's docs offer only the key, sent as a bearer
    * (or X-API-KEY). `hostedRecipe` alone would ask a keyless row to "sign in".
    */
-  hunter: {
-    validate: (_c, s) => ((s.token ?? '').trim() ? null : 'An API key is required.'),
-    toSpec: hostedRecipe('hunter', { tokenKey: 'token' }).toSpec,
-  },
+  // Sign in, or a pasted key (used instead of the sign-in whenever it is set).
+  hunter: hostedRecipe('hunter', { tokenKey: 'token' }),
+  climbx: hostedRecipe('climbx', { tokenKey: 'token' }),
   lusha: hostedRecipe('lusha'),
   zoominfo: hostedRecipe('zoominfo'),
   apify: hostedRecipe('apify', { tokenKey: 'token' }),

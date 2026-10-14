@@ -551,6 +551,8 @@ const ALIASES: Record<string, string> = {
   'sentry-hosted': 'sentry',
   'stripe-hosted': 'stripe',
   'airtable-hosted': 'airtable',
+  'gitlab-hosted': 'gitlab',
+  'alchemy-hosted': 'alchemy',
   'figma-desktop': 'figma',
   'coinbase-cdp': 'coinbase'
 };
