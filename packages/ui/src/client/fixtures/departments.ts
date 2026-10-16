@@ -8,8 +8,8 @@
  * through Zapier, since Gmail direct is not out yet). The companies and
  * people are made up, like the rest of the Northwind workspace.
  *
- * Engineering is not here: Repo Watcher's Fastify thread already is that
- * scene. Finance adds a thread to Ledger rather than a second finance agent.
+ * Engineering and Finance add a thread to Repo Watcher and Ledger rather than
+ * a second agent each.
  */
 import type { Approval, Bot, Channel, Message, Run, Step, Thread, ToolCall } from '@harness/core';
 
@@ -311,6 +311,45 @@ const SCENES: Scene[] = [
     },
     costUsd: 0.0274,
     agoMs: 3 * MIN + 30_000,
+  },
+  {
+    /* Repo Watcher's own thread, older than its Fastify one so it does not
+       become the thread the agent opens on (other captures rely on that). */
+    key: 'engineering',
+    agent: 'bot_repo',
+    title: 'Retry 429s in the billing client',
+    ask: 'The billing client gives up on the first 429 from Stripe. Make it back off and retry, and add a test.',
+    reply: [
+      '`billingClient.request` throws on a **429** straight away, which is why last night’s payout sync failed twice.',
+      '',
+      'The change retries a 429 up to **3** times, waiting as long as `Retry-After` says, and adds a test that fakes two 429s and then a 200. It touches **2** files.',
+    ].join('\n'),
+    calls: [
+      { server: 'github', tool: 'search_code', args: { q: 'billingClient.request repo:northwind/api-gateway' }, result: { total_count: 3 }, latencyMs: 540, readOnly: true },
+      { server: 'github', tool: 'get_file_contents', args: { path: 'services/billing/src/client.ts' }, result: { lines: 88 }, latencyMs: 380, readOnly: true },
+    ],
+    approval: {
+      kind: 'write',
+      server: null,
+      target: '2 files in services/billing',
+      intention: 'Retry 429s from Stripe with backoff, and test it',
+      detail: [
+        '--- a/services/billing/src/client.ts',
+        '+++ b/services/billing/src/client.ts',
+        '@@ -41,7 +41,12 @@',
+        '   const res = await fetch(url, init);',
+        '-  if (!res.ok) throw new BillingError(res);',
+        '+  if (res.status === 429 && attempt < 3) {',
+        '+    const wait = Number(res.headers.get(\'retry-after\') ?? 1);',
+        '+    await sleep(wait * 1000);',
+        '+    return request(url, init, attempt + 1);',
+        '+  }',
+        '+  if (!res.ok) throw new BillingError(res);',
+        '   return res.json();',
+      ].join('\n'),
+    },
+    costUsd: 0.0212,
+    agoMs: 12 * MIN,
   },
 ];
 
