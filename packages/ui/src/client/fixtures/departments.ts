@@ -56,6 +56,12 @@ interface Scene {
   costUsd: number;
   /** When the person asked. The run's steps follow it a few seconds apart. */
   agoMs: number;
+  /**
+   * How long ago the thread counts as last active, when that must differ from
+   * the ask: an agent opens on its most recent thread, and Ledger has to keep
+   * opening on its board pack for the /download captures.
+   */
+  threadAgoMs?: number;
 }
 
 const args = (o: unknown) => JSON.stringify(o, null, 2);
@@ -193,6 +199,7 @@ const SCENES: Scene[] = [
     },
     costUsd: 0.0168,
     agoMs: 6 * MIN,
+    threadAgoMs: 4 * 60 * MIN + 30 * MIN,
   },
   {
     key: 'ops',
@@ -406,8 +413,8 @@ export function seedDepartments(into: Into): void {
       runtimeSessionId: `sess_dept_${s.key}`,
       botId,
       status: 'open',
-      createdAt: iso(asked),
-      lastActiveAt: iso(answered),
+      createdAt: iso(Math.max(asked, s.threadAgoMs ?? 0)),
+      lastActiveAt: iso(s.threadAgoMs ?? answered),
       skillHintDismissedAt: null,
     });
     const base = { threadId, handoffFromBotId: null, askedBotId: null, refusal: null, parentId: null, triggerDepth: 0 };
