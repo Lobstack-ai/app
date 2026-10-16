@@ -69,8 +69,22 @@ const KIND_ASK: Record<ApprovalKind, string> = {
   other: 'Wants your go-ahead',
 };
 
-/** Facts the card already prints above the detail; not worth a table row. */
-const HEADER_KEYS = new Set(['kind', 'server', 'target', 'intention', 'novelty', 'towardAskingLess']);
+/**
+ * Facts the card already prints above the detail, or already acts on, so not
+ * worth a table row. `readOnly` and `canRememberForSession` are the daemon's
+ * flags (the second decides whether "for this session" is offered); as rows
+ * they only read "readOnly false" to someone deciding about an email.
+ */
+const HEADER_KEYS = new Set([
+  'kind',
+  'server',
+  'target',
+  'intention',
+  'novelty',
+  'towardAskingLess',
+  'readOnly',
+  'canRememberForSession',
+]);
 
 /**
  * What is different about this call, compared with what this bot was approved
