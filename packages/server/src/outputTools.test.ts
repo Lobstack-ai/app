@@ -14,7 +14,7 @@ import { cleanDesignHtml, countPages, designDocument, renderablePage, resolveSiz
 import { diagramProblem, mermaidScript } from './outputs/diagram.js';
 import { DRAFT_LIMITS, DraftStore } from './outputs/drafts.js';
 import { buildSpreadsheet } from './outputs/xlsx.js';
-import { deckPptx, deckTheme, layoutDeck } from './outputs/slides.js';
+import { deckHtml, deckPptx, deckTheme, layoutDeck } from './outputs/slides.js';
 import { PALETTES, SIZES } from './outputs/toolkit.js';
 
 /*
@@ -358,6 +358,14 @@ describe('slides', () => {
     expect(text['ppt/slides/slide4.xml']).toContain('<a:tbl>');
     expect(text['ppt/notesSlides/notesSlide1.xml']).toContain('Open with the story.');
     expect(text['ppt/presentation.xml']!.match(/<p:sldId /g)).toHaveLength(6);
+
+    // The PDF HTML and editable deck must resolve the same fallback faces.
+    expect(text['ppt/theme/theme1.xml']).toContain('<a:majorFont><a:latin typeface="Arial"');
+    expect(text['ppt/theme/theme1.xml']).toContain('<a:minorFont><a:latin typeface="Arial"');
+    expect(text['ppt/theme/theme1.xml']).not.toContain('Aptos');
+    const html = deckHtml('Northwind', theme, laid.slides);
+    expect(html).toContain('--font-sans:"Arial",sans-serif');
+    expect(html).toContain('--font-mono:"Consolas",monospace');
   });
 
   it.skipIf(!SOFFICE)('opens in LibreOffice (converted to PDF as a smoke test)', () => {
