@@ -6,7 +6,7 @@ later redesign -- only D8's entry format touches wallets, and a test proves
 they still decrypt.
 
 - [x] **D1** daemon socket: per-launch 256-bit token from the shell, required on every connection
-- [ ] **D2** vault key off the environment; clean env for the Playwright installer; `--disable-sigusr1`
+- [x] **D2** vault key off the environment; clean env for the Playwright installer; `--disable-sigusr1`
 - [ ] **D3** re-key the vault under a keychain-only key, delete `vault.key`, show the key source
 - [ ] **D5** `provider.set`: admin only, https (or loopback http), key bound to its host
 - [ ] **D6** "Open in its own app": extension allowlist, mark-of-the-web / quarantine

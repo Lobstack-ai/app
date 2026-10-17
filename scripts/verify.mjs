@@ -513,8 +513,15 @@ async function phase3() {
       /fn new_socket_token/.test(spawnBody + shell) &&
         /HARNESS_SECRETS", "stdin"/.test(spawnBody) &&
         /\.stdin\(Stdio::piped\(\)\)/.test(spawnBody) &&
+        !/c\.env\("HARNESS_VAULT_KEY"/.test(shell) &&
         !/token=\{token\}/.test(shell),
       'an allowed Origin used to be the only thing between any local program and the owner',
+    );
+    record(
+      'the packaged daemon runs with --disable-sigusr1, and the packager checks the runtime takes it',
+      /c\.arg\("--disable-sigusr1"\)/.test(shell) &&
+        /--disable-sigusr1/.test(readFileSync(join(ROOT, 'scripts/package-daemon.mjs'), 'utf8')),
+      'SIGUSR1 opens the inspector on a process that holds the vault key',
     );
     const ws = readFileSync(join(ROOT, 'packages/server/src/wsServer.ts'), 'utf8');
     record(
@@ -1489,14 +1496,14 @@ async function phasePackaged() {
   const port = PORT + 3;
 
   /*
-   * Started the way the shell starts it: the token and a vault key as one
-   * line of JSON on stdin, with the pipe left open --
+   * Started the way the shell starts it: `--disable-sigusr1`, and the token
+   * and a vault key as one line of JSON on stdin, with the pipe left open --
    * the daemon stops when it closes, which is how it dies with the app.
    */
   const shellToken = randomBytes(32).toString('base64url');
   const daemon = spawnDaemon(
     join(staged, nodeRel),
-    [join(staged, 'daemon.mjs'), `--data-dir=${data}`, '--engine=mock', `--port=${port}`],
+    ['--disable-sigusr1', join(staged, 'daemon.mjs'), `--data-dir=${data}`, '--engine=mock', `--port=${port}`],
     {
       cwd: tmpdir(),
       stdio: ['pipe', 'ignore', 'ignore'],

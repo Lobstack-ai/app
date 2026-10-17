@@ -67,10 +67,18 @@ fn new_socket_token() -> Option<String> {
     Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw))
 }
 
+/// A vault key for the daemon, and where it came from. See `vault_keys`.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+struct VaultKeyLine {
+    key: String,
+    from: &'static str,
+}
+
 /// The one line the daemon reads from its stdin at startup. See
 /// `packages/server/src/launchSecrets.ts`, which parses it.
-fn launch_line(token: &str) -> String {
-    let mut line = serde_json::json!({ "v": 1, "token": token }).to_string();
+fn launch_line(token: &str, vault_keys: &[VaultKeyLine]) -> String {
+    let mut line =
+        serde_json::json!({ "v": 1, "token": token, "vaultKeys": vault_keys }).to_string();
     line.push('\n');
     line
 }
@@ -731,7 +739,19 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         return None;
     }
 
-    let mut command = match packaged_daemon(app) {
+    let packaged = packaged_daemon(app);
+    /*
+     * Only the packaged daemon is given a key from the credential store. One
+     * run from source (`tauri dev`) keeps its key file, as it always has: a
+     * development build should not write to the keychain entry that the
+     * installed app's secrets depend on.
+     */
+    let vault_keys = if packaged.is_some() {
+        vault_keys(app)
+    } else {
+        Vec::new()
+    };
+    let mut command = match packaged {
         Some(cmd) => cmd,
         None => {
             /*
@@ -820,7 +840,7 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
             let sent = child.stdin.as_mut().map(|stdin| {
                 use std::io::Write as _;
                 stdin
-                    .write_all(launch_line(&token).as_bytes())
+                    .write_all(launch_line(&token, &vault_keys).as_bytes())
                     .and_then(|_| stdin.flush())
             });
             if !matches!(sent, Some(Ok(()))) {
@@ -891,11 +911,15 @@ fn packaged_daemon(app: &tauri::AppHandle) -> Option<Command> {
     let mut c = Command::new(&node);
     hide_console(&mut c);
     c.current_dir(&resources);
+    /*
+     * `--disable-sigusr1`: on POSIX, SIGUSR1 opens Node's inspector, and an
+     * inspector attached to this process can read the vault key out of its
+     * memory. Any process of the same user can send the signal. The packager
+     * refuses a Node too old to know the flag (scripts/package-daemon.mjs).
+     */
+    c.arg("--disable-sigusr1");
     c.arg("daemon.mjs");
     c.env("HARNESS_RESOURCES", &resources);
-    if let Some(key) = vault_key(app) {
-        c.env("HARNESS_VAULT_KEY", key);
-    }
     // The bundle decides whether to start itself by comparing `import.meta.url`
     // with argv[1]. That comparison is correct here, but it is a string match
     // across two path spellings and this costs nothing to be sure of.
@@ -1048,11 +1072,10 @@ fn hide_console(c: &mut Command) {
 ///      file is read first and imported; it is not overwritten and not deleted,
 ///      because a user who downgrades needs it to still be there.
 ///
-/// The key reaches the daemon as an environment variable. On Linux and macOS
-/// another user cannot read that; the same user can, which is the same
-/// exposure as the file it replaces and is not the attacker this defends
-/// against. What it defends against is a copied home directory, a backup, or a
-/// synced folder.
+/// The key reaches the daemon on its stdin, with the socket token -- never its
+/// environment, which every child inherits and /proc shows for the life of the
+/// process. What the credential store defends against is a copied home
+/// directory, a backup, or a synced folder.
 fn vault_key(app: &tauri::AppHandle) -> Option<String> {
     use base64::Engine as _;
 
@@ -1102,6 +1125,18 @@ fn vault_key(app: &tauri::AppHandle) -> Option<String> {
         return None;
     }
     Some(key)
+}
+
+/// The vault keys to hand the daemon, preferred first.
+fn vault_keys(app: &tauri::AppHandle) -> Vec<VaultKeyLine> {
+    vault_key(app)
+        .map(|key| {
+            vec![VaultKeyLine {
+                key,
+                from: "keychain",
+            }]
+        })
+        .unwrap_or_default()
 }
 
 /// The pre-keychain key file, if this machine has one.
@@ -1762,11 +1797,17 @@ mod tests {
 
     #[test]
     fn launch_line_is_one_line_of_json() {
-        let line = launch_line("tok");
+        let keys = [VaultKeyLine {
+            key: "a2V5".into(),
+            from: "keychain",
+        }];
+        let line = launch_line("tok", &keys);
         assert!(line.ends_with('\n'));
         assert_eq!(line.matches('\n').count(), 1);
         let parsed: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
         assert_eq!(parsed["v"], 1);
         assert_eq!(parsed["token"], "tok");
+        assert_eq!(parsed["vaultKeys"][0]["key"], "a2V5");
+        assert_eq!(parsed["vaultKeys"][0]["from"], "keychain");
     }
 }

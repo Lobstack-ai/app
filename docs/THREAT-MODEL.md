@@ -97,7 +97,8 @@ the directory goes.
 
 **The vault key.** The desktop app keeps it in your operating system's
 credential store — Credential Manager, Keychain, or the Secret Service — and
-hands it to the daemon at launch. A copied home directory, a backup or a synced
+hands it to the daemon at launch, on the daemon's standard input rather than in
+its environment. A copied home directory, a backup or a synced
 folder then carries the encrypted vault and nothing that opens it. If the
 credential store is unavailable (a Linux box with no secret service, a locked
 keychain, the container deployment), the daemon falls back to a `0600` key file
@@ -227,9 +228,12 @@ nothing to compare with, and says so.
 Being explicit, because a threat model that claims everything is not one.
 
 - **Anything running as you on your machine.** It can read the database, the
-  token, the browser profiles, and the daemon's environment — including the
-  vault key. The credential store defends a *copied* home directory, not a
-  compromised account.
+  browser profiles, and — with a debugger or by asking the credential store —
+  the vault key. The key is no longer in the daemon's environment (it arrives
+  on a pipe and is never inherited by anything the daemon starts), and the
+  packaged daemon runs with `--disable-sigusr1` so a signal cannot open its
+  inspector; that narrows the easy paths, not the hard ones. The credential
+  store defends a *copied* home directory, not a compromised account.
 - **A hostile MCP server you install.** It runs as you.
 - **Prompt injection reaching the tools an agent already has.** A web page or a
   document can carry text aimed at the model. The approval gate is what stands

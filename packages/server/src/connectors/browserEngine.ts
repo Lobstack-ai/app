@@ -37,6 +37,7 @@ import { downloadedChromiums, findSystemBrowser, isFile, playwrightCacheDir } fr
 
 import { engineDir, resourceDir } from '../config.js';
 import { spawnCommand } from '../spawnCommand.js';
+import { cleanEnv } from '../git.js';
 
 /** Where a downloaded browser goes. */
 export function browsersPath(): string {
@@ -177,8 +178,11 @@ export function failureLine(
 /** How much of a failing command's output is kept to explain it. */
 const TAIL_BYTES = 4000;
 
-/** Run one command to completion, keeping only enough output to explain a failure. */
-function run(
+/**
+ * Run one command to completion, keeping only enough output to explain a failure.
+ * Exported for the test that holds it to a clean environment.
+ */
+export function run(
   command: string,
   args: string[],
   opts: { cwd: string; env?: NodeJS.ProcessEnv; timeoutMs: number },
@@ -186,9 +190,16 @@ function run(
   return new Promise((resolve) => {
     // Through spawnCommand: a `.cmd` on Windows is run by cmd.exe with its
     // arguments quoted, rather than refused with EINVAL.
+    /*
+     * `cleanEnv()`, never `process.env`. This was the one spawn site that
+     * handed a child the daemon's whole environment -- which, until the
+     * secrets moved to stdin, included the vault key. Playwright needs PATH,
+     * HOME and the proxy settings, all of which `cleanEnv` keeps; the browsers
+     * directory comes in through `opts.env`.
+     */
     const child = spawnCommand(command, args, {
       cwd: opts.cwd,
-      env: { ...process.env, ...opts.env },
+      env: { ...cleanEnv(), ...opts.env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let tail = '';

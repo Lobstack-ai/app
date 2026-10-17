@@ -41,10 +41,12 @@ const ALGO = 'aes-256-gcm';
  *
  * Three sources, in order of how well the key is protected:
  *
- *   1. `HARNESS_VAULT_KEY`, handed to us by the desktop shell, which got it
- *      from the operating system's credential store. This is the one that
- *      makes a copied home directory, a backup or a synced folder useless to
- *      an attacker -- the encrypted vault travels, the key does not.
+ *   1. A key handed to us by the desktop shell on stdin (see
+ *      launchSecrets.ts), which got it from the operating system's
+ *      credential store -- or `HARNESS_VAULT_KEY`, still honoured and deleted
+ *      from the environment at startup. This is the one that makes a copied
+ *      home directory, a backup or a synced folder useless to an attacker --
+ *      the encrypted vault travels, the key does not.
  *   2. The key file beside the vault, which is where the key lived before and
  *      still lives in the container and under `pnpm dev`. Same directory,
  *      owner-only, and therefore readable by anything that can read the vault.
