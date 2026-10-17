@@ -54,7 +54,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         required: true,
         help:
           'Needs the repo scope (add read:org if the agent should see organisation repositories). ' +
-          'Stored in your credential store, never in the workspace database.',
+          'Encrypted on this computer, never in the workspace database.',
         link: { url: 'https://github.com/settings/tokens', label: 'Create a token on GitHub' },
       },
       {
@@ -1490,7 +1490,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         placeholder: 'Your Hunter API key',
         secret: true,
         required: false,
-        help: 'Only if you would rather not sign in. When set it is used instead of the sign-in. Stored in your credential store, never in the workspace database.',
+        help: 'Only if you would rather not sign in. When set it is used instead of the sign-in. Encrypted on this computer, never in the workspace database.',
         link: { url: 'https://hunter.io/api-keys', label: 'Hunter API keys' },
       },
     ],
@@ -1537,7 +1537,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         placeholder: 'climbx_sk_...',
         secret: true,
         required: false,
-        help: 'Only if you would rather not sign in. When set it is used instead of the sign-in. Stored in your credential store, never in the workspace database.',
+        help: 'Only if you would rather not sign in. When set it is used instead of the sign-in. Encrypted on this computer, never in the workspace database.',
         link: { url: 'https://climbx.so/account/settings/api', label: 'ClimbX API keys' },
       },
     ],
@@ -1892,7 +1892,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         placeholder: 'organizations/.../apiKeys/...',
         secret: true,
         required: true,
-        help: 'From the CDP Portal’s API keys page. Stored in your credential store, never in the workspace database.',
+        help: 'From the CDP Portal’s API keys page. Encrypted on this computer, never in the workspace database.',
         link: { url: 'https://portal.cdp.coinbase.com/projects/api-keys', label: 'CDP API keys' },
       },
       {
@@ -1931,7 +1931,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         placeholder: 'Your Alchemy API key',
         secret: true,
         required: true,
-        help: 'From an app in your Alchemy dashboard. Stored in your credential store, never in the workspace database.',
+        help: 'From an app in your Alchemy dashboard. Encrypted on this computer, never in the workspace database.',
         link: { url: 'https://dashboard.alchemy.com', label: 'Alchemy dashboard' },
       },
     ],
@@ -1986,7 +1986,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         placeholder: 'Your Moralis API key',
         secret: true,
         required: true,
-        help: 'Stored in your credential store, never in the workspace database.',
+        help: 'Encrypted on this computer, never in the workspace database.',
         link: { url: 'https://admin.moralis.com/api-keys', label: 'Moralis API keys' },
       },
     ],
@@ -2011,7 +2011,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
         placeholder: 'Your Helius API key',
         secret: true,
         required: true,
-        help: 'Stored in your credential store, never in the workspace database.',
+        help: 'Encrypted on this computer, never in the workspace database.',
         link: { url: 'https://dashboard.helius.dev', label: 'Helius dashboard' },
       },
       {

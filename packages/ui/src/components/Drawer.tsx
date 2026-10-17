@@ -940,8 +940,8 @@ function ConnectorFields({
       })}
       {entry.fields.some((f) => f.secret) ? (
         <p className="hint">
-          Tokens and keys go to this computer&rsquo;s credential store, never into the workspace
-          database.
+          Tokens and keys are encrypted on this computer, never put in the workspace database.
+          Settings &rsaquo; Data says where the key that unlocks them is kept.
         </p>
       ) : null}
     </>
@@ -1192,7 +1192,7 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
  * Adding a connector, from the catalogue entry's own field list.
  *
  * Two things this form insists on. Secrets say, in the open, where the value
- * is going -- the OS credential store, never the workspace database -- because
+ * is going -- the encrypted vault, never the workspace database -- because
  * that is the promise being made and a promise nobody reads is not one. And
  * the daemon tests the connector as part of adding it, so the verdict is shown
  * right here, success or the exact error, rather than a row appearing in a

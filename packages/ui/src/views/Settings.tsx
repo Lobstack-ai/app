@@ -1158,6 +1158,19 @@ function RoutingSection(): JSX.Element {
   );
 }
 
+/**
+ * Where the key that unlocks saved secrets lives, said as it is.
+ *
+ * The connector forms used to promise "your credential store" whatever the
+ * truth; on a machine where the keychain was unavailable the key was a file
+ * beside the vault, and nothing said so. Exported for its test.
+ */
+export function vaultKeyCopy(source: 'keychain' | 'file' | 'environment'): string {
+  if (source === 'keychain') return 'Encrypted on this computer; the key is kept in your system keychain.';
+  if (source === 'environment') return 'Encrypted on this computer, with a key given to the daemon when it started.';
+  return 'Encrypted on this computer; the key is kept in a protected file next to them, so a copy of this folder includes both.';
+}
+
 /** Where the daemon keeps things, in words rather than keys. */
 function DataSection(): JSX.Element {
   const state = useAppState();
@@ -1176,6 +1189,12 @@ function DataSection(): JSX.Element {
         <dd className={storage?.logFile ? 'mono' : undefined}>{storage?.logFile ?? 'Not writing to disk'}</dd>
         <dt>Who can reach it</dt>
         <dd>{storage?.remote ? 'Anyone on the network with the token' : 'This computer only'}</dd>
+        {storage?.vaultKeySource ? (
+          <>
+            <dt>Saved keys and tokens</dt>
+            <dd>{vaultKeyCopy(storage.vaultKeySource)}</dd>
+          </>
+        ) : null}
         <dt>Connection</dt>
         <dd>{actions.transport.status() === 'open' ? 'Connected' : actions.transport.status()}</dd>
       </dl>

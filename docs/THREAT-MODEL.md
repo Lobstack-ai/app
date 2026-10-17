@@ -78,8 +78,8 @@ message bodies, instructions, memory or tool arguments.
 | --- | --- | --- |
 | `workspaces/<name>/harness.db` | One per workspace: threads, messages, runs, approvals, memory | Everything you and your agents have said, in that workspace |
 | `workspaces/index.json` | The list of workspaces and which was open last | Their names |
-| `vault.json` | Connector secrets, AES-256-GCM | Nothing, without the key |
-| `vault.key` | The key — **only when the credential store was unavailable** | Everything in the vault |
+| `vault.json` | Connector secrets, AES-256-GCM, each entry bound to its name | Nothing, without the key |
+| `vault.key` | The key — **only when the credential store was unavailable** (or in the container / `pnpm dev`). The desktop app deletes it once the vault is re-encrypted under a key held only in the credential store | Everything in the vault |
 | `sessions/` | Engine session state | Conversation content |
 | `browser/` | Chromium profiles | See below |
 | `logs/` | What happened, redacted | Little; no content, no secrets |
@@ -103,7 +103,21 @@ folder then carries the encrypted vault and nothing that opens it. If the
 credential store is unavailable (a Linux box with no secret service, a locked
 keychain, the container deployment), the daemon falls back to a `0600` key file
 beside the vault — at which point anything that can read your home directory
-has both halves. Settings tells you which of those two you are in.
+has both halves. Settings › Data says which of those two you are in.
+
+Builds before 2026-10-17 kept that key file even after copying the key into the
+credential store, so on any machine that had ever had one, the keychain
+protected nothing. Now the app mints a new key that lives only in the credential
+store, re-encrypts every entry under it, and overwrites and deletes `vault.key`.
+Two honest caveats: on an SSD or a copy-on-write filesystem the old file's
+blocks can outlive the delete, and a backup taken before the upgrade still holds
+the old key and the old vault. And an older version of the app installed after
+this one cannot read the re-encrypted entries — keys have to be entered again.
+
+Each entry is also bound to its name (AES-GCM associated data), so an entry
+copied under another name — one agent's wallet key moved to another agent — no
+longer decrypts; the daemon logs that as a security event, by name, never the
+value.
 
 **Browser profiles.** A profile directory is a signed-in browser. Chromium binds
 its cookie encryption to your OS account on Windows and macOS, so a copied

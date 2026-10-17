@@ -568,11 +568,11 @@ refuse the write. Delete the folder and nothing else is touched.
 
 **Secrets never enter the database.** A connector row holds a reference; the
 secret lives in a vault encrypted with AES-256-GCM. In the packaged desktop app
-the key comes from your operating system's own credential store — Credential
+the key lives only in your operating system's own credential store — Credential
 Manager, Keychain, or Secret Service — so a copied home directory, a backup or a
-synced folder is useless without it. Under `pnpm dev` and in the container the
-key is an owner-only file beside the vault instead, which is weaker and is the
-honest local-first version.
+synced folder is useless without it. Under `pnpm dev`, in the container, or on a
+machine whose credential store is unavailable, the key is an owner-only file
+beside the vault instead, which is weaker; Settings › Data says which you have.
 
 Model and tool output is redacted **on write**, not on display — including error
 strings, which routinely echo the failing request's headers, and anything an agent

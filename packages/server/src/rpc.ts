@@ -473,6 +473,7 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
         : config.dbFile,
       logFile: log().file,
       remote: config.remote,
+      ...(deps.vault.keySource ? { vaultKeySource: deps.vault.keySource } : {}),
       problems: (workspaces?.problems ?? []).map((p) => p.message),
     },
     ...(deps.caller

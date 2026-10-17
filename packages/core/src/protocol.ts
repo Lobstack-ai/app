@@ -281,6 +281,16 @@ export interface Bootstrap {
     /** True when the daemon is reachable over a network, not just loopback. */
     remote: boolean;
     /**
+     * Where the key that encrypts saved secrets lives, so Settings can say so
+     * honestly rather than promising a credential store it may not have:
+     * `keychain` (the OS credential store, via the desktop app), `file` (a
+     * protected file beside the vault -- the container, `pnpm dev`, or a
+     * desktop app whose credential store was unavailable) or `environment`
+     * (`HARNESS_VAULT_KEY`). Optional on the wire, so a window talking to an
+     * older daemon shows nothing rather than failing.
+     */
+    vaultKeySource?: 'keychain' | 'file' | 'environment';
+    /**
      * What went wrong with this install's storage that the daemon survived.
      *
      * Empty on every healthy install. It is here because the alternative was

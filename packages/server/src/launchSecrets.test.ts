@@ -40,13 +40,17 @@ describe('what the shell hands the daemon', () => {
     expect(() => parseLaunchLine(JSON.stringify({ v: 1, token: 'short' }))).toThrow(/too short/);
     let message = '';
     try {
-      parseLaunchLine(JSON.stringify({ v: 1, vaultKeys: [{ key: 'c2VjcmV0LXZhbHVl' }] }));
+      parseLaunchLine(JSON.stringify({ v: 1, vaultKeys: [{ key: 'c2VjcmV0LXZhbHVl', from: 'keychain' }] }));
     } catch (err) {
       message = (err as Error).message;
     }
     expect(message).toMatch(/expected 32/);
     expect(message).not.toContain('c2VjcmV0LXZhbHVl');
     expect(() => parseLaunchLine('{"v":2}')).toThrow(/Reinstall/);
+    // A key that does not say where it came from is never taken for the
+    // keychain's: that label is what lets the daemon delete the key file.
+    expect(() => parseLaunchLine(JSON.stringify({ v: 1, vaultKeys: [{ key: KEY }] }))).toThrow(/where it came from/);
+    expect(parseLaunchLine(JSON.stringify({ v: 1, vaultKeys: [{ key: KEY, from: 'file' }] })).vaultKeys[0]?.source).toBe('file');
   });
 
   it('takeEnv deletes even what it does not return', () => {

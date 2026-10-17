@@ -33,9 +33,11 @@ export interface VaultKeyCandidate {
    * `keychain` is the current key, kept only in the OS credential store.
    * `keychain-legacy` is the one older builds kept there, which was also
    * written to `vault.key`; it is offered so a vault still under it can be
-   * re-encrypted. `env` is `HARNESS_VAULT_KEY`, still honoured, never written.
+   * re-encrypted. `file` is a key file the shell found somewhere the daemon
+   * would not look (a data directory under a previous name). `env` is
+   * `HARNESS_VAULT_KEY`, still honoured, never written.
    */
-  source: 'keychain' | 'keychain-legacy' | 'env';
+  source: 'keychain' | 'keychain-legacy' | 'file' | 'env';
 }
 
 export interface LaunchSecrets {
@@ -101,8 +103,12 @@ export function parseLaunchLine(line: string): Omit<LaunchSecrets, 'fromShell'> 
   if (Array.isArray(r.vaultKeys)) {
     r.vaultKeys.forEach((entry, i) => {
       const e = (entry ?? {}) as { key?: unknown; from?: unknown };
-      const source = e.from === 'keychain-legacy' ? 'keychain-legacy' : 'keychain';
-      vaultKeys.push({ key: decodeKey(e.key, `Vault key ${i + 1} from the desktop app`), source });
+      // Named exactly, or refused: an unknown source must never be taken for
+      // the keychain, because "keychain" is what lets the key file be deleted.
+      if (e.from !== 'keychain' && e.from !== 'keychain-legacy' && e.from !== 'file') {
+        throw new Error(`Vault key ${i + 1} from the desktop app does not say where it came from.`);
+      }
+      vaultKeys.push({ key: decodeKey(e.key, `Vault key ${i + 1} from the desktop app`), source: e.from });
     });
   }
   return { token, vaultKeys };

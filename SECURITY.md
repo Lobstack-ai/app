@@ -30,10 +30,13 @@ on the machine can. Only `pnpm dev` (development mode, loopback only) lets a
 page on the Vite origins in without the token.
 
 **Credentials are in a vault, not the database.** Connector rows store a
-pointer; the secret is encrypted at rest (AES-256-GCM). In the desktop app the
-key comes from the operating system's credential store, so a copied home
-directory or backup is useless without it; under `pnpm dev` and in the
-container the key is a separate `0600` file. One key covers the whole vault.
+pointer; the secret is encrypted at rest (AES-256-GCM, each entry bound to its
+name). In the desktop app the key lives only in the operating system's
+credential store — the old `vault.key` file is deleted once the vault is
+re-encrypted — so a copied home directory or backup is useless without it.
+Under `pnpm dev`, in the container, or when the credential store is unavailable
+the key is a separate `0600` file, and Settings says so. One key covers the
+whole vault.
 
 **Browser profiles are the largest practical exposure.** A profile holds live
 session cookies for whatever you signed into, in plaintext on disk, protected

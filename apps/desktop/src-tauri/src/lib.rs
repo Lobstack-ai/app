@@ -1050,109 +1050,208 @@ fn hide_console(c: &mut Command) {
     }
 }
 
-/// The key that encrypts the connector vault, from the OS credential store.
-///
-/// Until now that key sat in a 0600 file next to the data it protects, which
-/// means anything able to read the user's home directory had both halves. The
-/// vault file is still AES-GCM on disk and still encrypted the same way; what
-/// changes is where the key lives.
-///
-/// Three things this has to get right, and the third is the one that would ruin
-/// somebody's afternoon:
-///
-///   1. Create the key on first run, and only then. A key that is regenerated
-///      makes every stored credential undecryptable.
-///   2. Fail soft. On a Linux box with no secret service, or a locked keychain,
-///      returning None lets the daemon fall back to the key file rather than
-///      refusing to start. A workspace that will not open is worse than one
-///      whose key is less well protected.
-///   3. Adopt the existing key rather than replacing it. An installed app that
-///      has been running with a key file must keep using that exact key, or
-///      every connector the user has already configured stops working. So the
-///      file is read first and imported; it is not overwritten and not deleted,
-///      because a user who downgrades needs it to still be there.
-///
-/// The key reaches the daemon on its stdin, with the socket token -- never its
-/// environment, which every child inherits and /proc shows for the life of the
-/// process. What the credential store defends against is a copied home
-/// directory, a backup, or a synced folder.
-fn vault_key(app: &tauri::AppHandle) -> Option<String> {
-    use base64::Engine as _;
+/*
+ * THE VAULT KEY (2026-10-17).
+ *
+ * Until this version the key lived in the credential store AND in
+ * `<data>/vault.key`: the shell adopted the file into the keychain and
+ * deliberately left it there "for a downgrade". So a copied home directory, a
+ * backup or a synced folder carried both the vault and its key, and the
+ * keychain protected nothing on any machine that had ever had the file.
+ *
+ * Now there is a second keychain account, `vault-key-v2`, holding a key that
+ * is minted here and never written anywhere else. The daemon re-encrypts every
+ * entry under it and, once that write has landed, overwrites and deletes
+ * `vault.key` (packages/server/src/vault.ts). This side's whole job is to hand
+ * over the right keys in the right order:
+ *
+ *   1. `vault-key-v2`, labelled `keychain` -- the one to encrypt under. Minted
+ *      on first launch of this version, and used only if it READS BACK equal
+ *      to what was written: a store that accepts a write and returns something
+ *      else would otherwise have the daemon delete the only working key file.
+ *   2. The old `vault-key`, labelled `keychain-legacy`, so a vault still under
+ *      it can be read and re-encrypted. Kept in the keychain, where it weakens
+ *      nothing.
+ *   3. A key file under the pre-branding data directory, labelled `file`, on
+ *      the machine where that differs from the current one.
+ *
+ * The daemon reads its own `vault.key` itself, so it is not in this list.
+ *
+ * FAIL SOFT, STILL. No secret service, a locked keychain, a denied prompt: the
+ * list comes back without a `keychain` key, the daemon runs on its key file,
+ * and Settings says that is where the key is. A workspace that will not open is
+ * worse than one whose key is less well protected -- but the person is told.
+ *
+ * DOWNGRADE. An older build cannot read entries written by this one (v2, under
+ * a key it does not know). People who downgrade re-enter their keys. That is
+ * the price of the key file no longer being there, and it is in the release
+ * notes.
+ */
 
-    let name = data_dir_name(app);
-    let entry = keyring::Entry::new(&name, "vault-key").ok()?;
+/// The keychain account holding the current vault key. See above.
+const VAULT_KEY_ACCOUNT: &str = "vault-key-v2";
+/// The account older builds used, whose key was also written to `vault.key`.
+const LEGACY_VAULT_KEY_ACCOUNT: &str = "vault-key";
 
-    match entry.get_password() {
-        Ok(existing) if !existing.trim().is_empty() => return Some(existing),
-        Err(keyring::Error::NoEntry) => {
-            // Nothing under the current name. A machine set up before a rename
-            // has it under the old one, and adopting it is the difference
-            // between keeping every configured connector and silently losing
-            // all of them.
-            if name != LEGACY_DATA_DIR_NAME {
-                if let Ok(legacy) = keyring::Entry::new(LEGACY_DATA_DIR_NAME, "vault-key") {
-                    if let Ok(found) = legacy.get_password() {
-                        if !found.trim().is_empty() {
-                            let _ = entry.set_password(&found);
-                            return Some(found);
-                        }
-                    }
-                }
-            }
+/// The credential store, as far as the vault key needs one. A trait so the
+/// decisions in `plan_vault_keys` can be tested without a keychain.
+trait KeyStore {
+    /// `Ok(None)` is "no such entry"; `Err` is "the store did not answer".
+    fn get(&self, service: &str, account: &str) -> Result<Option<String>, String>;
+    fn set(&self, service: &str, account: &str, value: &str) -> Result<(), String>;
+}
+
+struct OsKeyStore;
+
+impl KeyStore for OsKeyStore {
+    fn get(&self, service: &str, account: &str) -> Result<Option<String>, String> {
+        let entry = keyring::Entry::new(service, account).map_err(|e| e.to_string())?;
+        match entry.get_password() {
+            Ok(value) => Ok(Some(value)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(err) => Err(err.to_string()),
         }
-        Err(err) => {
-            // No secret service, a locked keychain, a denied prompt.
-            eprintln!("[shell] credential store unavailable ({err}); the daemon will use its key file");
-            return None;
-        }
-        Ok(_) => {}
     }
+    fn set(&self, service: &str, account: &str, value: &str) -> Result<(), String> {
+        keyring::Entry::new(service, account)
+            .and_then(|entry| entry.set_password(value))
+            .map_err(|e| e.to_string())
+    }
+}
 
-    // Nothing stored yet. Adopt the daemon's existing key if there is one, so
-    // credentials configured before this change keep working.
-    let adopted = existing_key_file(app).and_then(|p| std::fs::read_to_string(p).ok());
-    let key = match adopted {
-        Some(text) if !text.trim().is_empty() => text.trim().to_string(),
-        _ => {
-            let mut raw = [0u8; 32];
-            getrandom::fill(&mut raw).ok()?;
-            base64::engine::general_purpose::STANDARD.encode(raw)
+/// A key the daemon will accept: standard base64 of exactly 32 bytes.
+///
+/// Checked here because the daemon refuses to start on a malformed key, and a
+/// damaged keychain entry must cost the person that entry, not the app.
+fn usable_key(text: &str) -> Option<String> {
+    use base64::Engine as _;
+    let trimmed = text.trim();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(trimmed)
+        .ok()?;
+    (bytes.len() == 32).then(|| trimmed.to_string())
+}
+
+fn mint_vault_key() -> Option<String> {
+    use base64::Engine as _;
+    let mut raw = [0u8; 32];
+    getrandom::fill(&mut raw).ok()?;
+    Some(base64::engine::general_purpose::STANDARD.encode(raw))
+}
+
+/// The keys to hand the daemon, preferred first. See the note above.
+fn plan_vault_keys(
+    store: &dyn KeyStore,
+    name: &str,
+    legacy_dir_key: Option<String>,
+    mint: &mut dyn FnMut() -> Option<String>,
+) -> Vec<VaultKeyLine> {
+    let read = |service: &str, account: &str| -> Option<String> {
+        match store.get(service, account) {
+            Ok(Some(value)) => {
+                let usable = usable_key(&value);
+                if usable.is_none() {
+                    eprintln!("[shell] the keychain entry {service}/{account} is not a vault key; ignoring it");
+                }
+                usable
+            }
+            Ok(None) => None,
+            Err(err) => {
+                eprintln!("[shell] credential store unavailable reading {account} ({err})");
+                None
+            }
         }
     };
 
-    if let Err(err) = entry.set_password(&key) {
-        eprintln!("[shell] could not store the vault key ({err}); falling back to the key file");
+    // The old key, under the current name or the pre-branding one.
+    let old = read(name, LEGACY_VAULT_KEY_ACCOUNT).or_else(|| {
+        (name != LEGACY_DATA_DIR_NAME)
+            .then(|| read(LEGACY_DATA_DIR_NAME, LEGACY_VAULT_KEY_ACCOUNT))
+            .flatten()
+    });
+
+    let current = match store.get(name, VAULT_KEY_ACCOUNT) {
+        Ok(Some(value)) => {
+            // Present but damaged: not used, and NOT overwritten -- replacing
+            // it would make anything it ever encrypted unrecoverable.
+            let usable = usable_key(&value);
+            if usable.is_none() {
+                eprintln!("[shell] the stored vault key is damaged; leaving it and falling back");
+            }
+            usable
+        }
+        Ok(None) => mint().and_then(|fresh| {
+            if let Err(err) = store.set(name, VAULT_KEY_ACCOUNT, &fresh) {
+                eprintln!("[shell] could not store the vault key ({err}); the daemon will use its key file");
+                return None;
+            }
+            match store.get(name, VAULT_KEY_ACCOUNT) {
+                Ok(Some(back)) if back.trim() == fresh => Some(fresh),
+                _ => {
+                    eprintln!("[shell] the vault key did not read back from the credential store; not using it");
+                    None
+                }
+            }
+        }),
+        Err(err) => {
+            eprintln!("[shell] credential store unavailable ({err}); the daemon will use its key file");
+            None
+        }
+    };
+
+    let mut keys = Vec::new();
+    match (current, old) {
+        (Some(current), old) => {
+            keys.push(VaultKeyLine {
+                key: current.clone(),
+                from: "keychain",
+            });
+            if let Some(old) = old.filter(|o| *o != current) {
+                keys.push(VaultKeyLine {
+                    key: old,
+                    from: "keychain-legacy",
+                });
+            }
+        }
+        // No new key could be kept, but the old one is in the keychain and
+        // readable: it is still a keychain key, and better than the file.
+        (None, Some(old)) => keys.push(VaultKeyLine {
+            key: old,
+            from: "keychain",
+        }),
+        (None, None) => {}
+    }
+    if let Some(file_key) = legacy_dir_key.as_deref().and_then(usable_key) {
+        if !keys.iter().any(|k| k.key == file_key) {
+            keys.push(VaultKeyLine {
+                key: file_key,
+                from: "file",
+            });
+        }
+    }
+    keys
+}
+
+/// The vault keys to hand the packaged daemon, preferred first.
+fn vault_keys(app: &tauri::AppHandle) -> Vec<VaultKeyLine> {
+    let name = data_dir_name(app);
+    let legacy_dir_key = legacy_dir_key_file(&name).and_then(|p| std::fs::read_to_string(p).ok());
+    plan_vault_keys(&OsKeyStore, &name, legacy_dir_key, &mut mint_vault_key)
+}
+
+/// A key file left under the pre-branding data directory, on a machine where
+/// that is not the current one.
+///
+/// The daemon reads `vault.key` in its own data directory itself. This is for
+/// the one it would never look in: after a rename of `dataDirName`, the file
+/// that protects a machine's secrets must be found wherever a previous version
+/// of this app left it.
+fn legacy_dir_key_file(name: &str) -> Option<PathBuf> {
+    if name == LEGACY_DATA_DIR_NAME {
         return None;
     }
-    Some(key)
-}
-
-/// The vault keys to hand the daemon, preferred first.
-fn vault_keys(app: &tauri::AppHandle) -> Vec<VaultKeyLine> {
-    vault_key(app)
-        .map(|key| {
-            vec![VaultKeyLine {
-                key,
-                from: "keychain",
-            }]
-        })
-        .unwrap_or_default()
-}
-
-/// The pre-keychain key file, if this machine has one.
-///
-/// Checks the current data directory first and the pre-branding one second, for
-/// the same reason vault_key does: the file that protects a machine's secrets
-/// must be found wherever a previous version of this app left it.
-fn existing_key_file(app: &tauri::AppHandle) -> Option<PathBuf> {
-    let base = data_root()?;
-    let name = data_dir_name(app);
-    let current = base.join(&name).join("vault.key");
-    if current.exists() {
-        return Some(current);
-    }
-    let legacy = base.join(LEGACY_DATA_DIR_NAME).join("vault.key");
-    (name != LEGACY_DATA_DIR_NAME && legacy.exists()).then_some(legacy)
+    let legacy = data_root()?.join(LEGACY_DATA_DIR_NAME).join("vault.key");
+    legacy.exists().then_some(legacy)
 }
 
 fn node_relative_path() -> PathBuf {
@@ -1783,6 +1882,162 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    /// A keychain in memory, with the failures a real one has.
+    #[derive(Default)]
+    struct MemStore {
+        entries: RefCell<HashMap<(String, String), String>>,
+        unavailable: bool,
+        refuse_writes: bool,
+        /// Answers reads of this account with something else after a write.
+        garble_reads_of: Option<&'static str>,
+    }
+
+    impl KeyStore for MemStore {
+        fn get(&self, service: &str, account: &str) -> Result<Option<String>, String> {
+            if self.unavailable {
+                return Err("no secret service".into());
+            }
+            let key = (service.to_string(), account.to_string());
+            // Only once something was written: a store that accepts a write
+            // and then returns something else.
+            if self.garble_reads_of == Some(account) && self.entries.borrow().contains_key(&key) {
+                return Ok(Some(KEY_C.into()));
+            }
+            Ok(self
+                .entries
+                .borrow()
+                .get(&(service.to_string(), account.to_string()))
+                .cloned())
+        }
+        fn set(&self, service: &str, account: &str, value: &str) -> Result<(), String> {
+            if self.unavailable || self.refuse_writes {
+                return Err("denied".into());
+            }
+            self.entries
+                .borrow_mut()
+                .insert((service.to_string(), account.to_string()), value.to_string());
+            Ok(())
+        }
+    }
+
+    const KEY_A: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    const KEY_B: &str = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA=";
+    const KEY_C: &str = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA=";
+    const NAME: &str = "agent-harness";
+
+    fn with_old(old: &str) -> MemStore {
+        let store = MemStore::default();
+        store.entries.borrow_mut().insert(
+            (NAME.into(), LEGACY_VAULT_KEY_ACCOUNT.into()),
+            old.into(),
+        );
+        store
+    }
+
+    fn plan(store: &MemStore, minted: &mut u32) -> Vec<VaultKeyLine> {
+        plan_vault_keys(store, NAME, None, &mut || {
+            *minted += 1;
+            Some(KEY_B.to_string())
+        })
+    }
+
+    #[test]
+    fn upgrade_mints_a_keychain_only_key_and_offers_the_old_one_to_rekey_from() {
+        let store = with_old(KEY_A);
+        let mut minted = 0;
+        let keys = plan(&store, &mut minted);
+        assert_eq!(minted, 1);
+        assert_eq!(
+            keys,
+            vec![
+                VaultKeyLine { key: KEY_B.into(), from: "keychain" },
+                VaultKeyLine { key: KEY_A.into(), from: "keychain-legacy" },
+            ]
+        );
+        // The new key is in the keychain and nowhere else this function knows of.
+        assert_eq!(
+            store.get(NAME, VAULT_KEY_ACCOUNT).unwrap().as_deref(),
+            Some(KEY_B)
+        );
+        // And the next launch uses it rather than minting another.
+        let again = plan(&store, &mut minted);
+        assert_eq!(minted, 1, "a key that is regenerated strands every secret");
+        assert_eq!(again[0].key, KEY_B);
+    }
+
+    #[test]
+    fn a_fresh_install_gets_one_keychain_key() {
+        let store = MemStore::default();
+        let mut minted = 0;
+        assert_eq!(
+            plan(&store, &mut minted),
+            vec![VaultKeyLine { key: KEY_B.into(), from: "keychain" }]
+        );
+    }
+
+    #[test]
+    fn no_credential_store_means_the_daemon_keeps_its_file() {
+        let store = MemStore {
+            unavailable: true,
+            ..Default::default()
+        };
+        let mut minted = 0;
+        assert!(plan(&store, &mut minted).is_empty());
+    }
+
+    #[test]
+    fn a_key_that_does_not_read_back_is_not_used() {
+        // The daemon deletes vault.key once everything is under the keychain
+        // key; handing it one the keychain will not give back would lose it all.
+        let mut store = with_old(KEY_A);
+        store.garble_reads_of = Some(VAULT_KEY_ACCOUNT);
+        let mut minted = 0;
+        let keys = plan(&store, &mut minted);
+        // KEY_C is what reads back, not KEY_B that was written: the new key is
+        // refused, and the old one carries on as the keychain key.
+        assert_eq!(minted, 1);
+        assert_eq!(keys, vec![VaultKeyLine { key: KEY_A.into(), from: "keychain" }]);
+
+        let refusing = MemStore {
+            refuse_writes: true,
+            ..with_old(KEY_A)
+        };
+        let mut minted = 0;
+        assert_eq!(
+            plan(&refusing, &mut minted),
+            vec![VaultKeyLine { key: KEY_A.into(), from: "keychain" }]
+        );
+    }
+
+    #[test]
+    fn a_damaged_entry_is_neither_used_nor_overwritten() {
+        let store = with_old(KEY_A);
+        store.entries.borrow_mut().insert(
+            (NAME.into(), VAULT_KEY_ACCOUNT.into()),
+            "not-a-key".into(),
+        );
+        let mut minted = 0;
+        let keys = plan(&store, &mut minted);
+        assert_eq!(minted, 0);
+        assert_eq!(keys, vec![VaultKeyLine { key: KEY_A.into(), from: "keychain" }]);
+        assert_eq!(
+            store.get(NAME, VAULT_KEY_ACCOUNT).unwrap().as_deref(),
+            Some("not-a-key")
+        );
+    }
+
+    #[test]
+    fn a_key_file_under_a_previous_name_is_offered_too() {
+        let store = MemStore::default();
+        let keys = plan_vault_keys(&store, "renamed", Some(format!("{KEY_C}\n")), &mut || {
+            Some(KEY_B.to_string())
+        });
+        assert_eq!(keys[1], VaultKeyLine { key: KEY_C.into(), from: "file" });
+    }
 
     #[test]
     fn socket_token_is_256_bits_and_header_safe() {

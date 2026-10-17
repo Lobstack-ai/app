@@ -7,11 +7,11 @@ they still decrypt.
 
 - [x] **D1** daemon socket: per-launch 256-bit token from the shell, required on every connection
 - [x] **D2** vault key off the environment; clean env for the Playwright installer; `--disable-sigusr1`
-- [ ] **D3** re-key the vault under a keychain-only key, delete `vault.key`, show the key source
+- [x] **D3** re-key the vault under a keychain-only key, delete `vault.key`, show the key source
 - [ ] **D5** `provider.set`: admin only, https (or loopback http), key bound to its host
 - [ ] **D6** "Open in its own app": extension allowlist, mark-of-the-web / quarantine
 - [ ] **D7** data dir 0700; Chromium on the OS keychain for new profiles
-- [ ] **D8** vault entries v2: version, AAD `v2|ref`, logged auth failures, atomic writes
+- [x] **D8** vault entries v2: version, AAD `v2|ref`, logged auth failures, atomic writes
 - [ ] Verify: `pnpm -r run typecheck`, `pnpm -r run test`, `node scripts/verify.mjs`, `cargo check` + `cargo test`
 
 ## Plan

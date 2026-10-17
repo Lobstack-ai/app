@@ -523,6 +523,15 @@ async function phase3() {
         /--disable-sigusr1/.test(readFileSync(join(ROOT, 'scripts/package-daemon.mjs'), 'utf8')),
       'SIGUSR1 opens the inspector on a process that holds the vault key',
     );
+    const vaultSrc = readFileSync(join(ROOT, 'packages/server/src/vault.ts'), 'utf8');
+    record(
+      'the vault key lives only in the keychain: a new account, read back before use, and the file goes',
+      /VAULT_KEY_ACCOUNT: &str = "vault-key-v2"/.test(shell) &&
+        /back\.trim\(\) == fresh/.test(shell) &&
+        /keySource === 'keychain' && fileKey && migrated/.test(vaultSrc) &&
+        /setAAD\(aad\(ref\)\)/.test(vaultSrc),
+      'the old shell kept vault.key beside the vault "for a downgrade", so the keychain protected nothing',
+    );
     const ws = readFileSync(join(ROOT, 'packages/server/src/wsServer.ts'), 'utf8');
     record(
       'and the daemon refuses a connection without it, loopback included',

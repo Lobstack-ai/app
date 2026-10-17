@@ -210,7 +210,7 @@ export function ConnectorSignIn({
       ) : again ? null : (
         <p className="hint">
           {showRelay
-            ? `Opens ${name} in your browser to approve access. The token is saved on this computer, in its credential store.`
+            ? `Opens ${name} in your browser to approve access. The token is saved on this computer, encrypted.`
             : 'Takes the token the GitHub CLI (gh) is signed in with on this computer.'}
         </p>
       )}

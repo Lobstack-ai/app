@@ -153,7 +153,13 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * and a first start would then look like an old install. See providers.ts.
    */
   const existingInstall = isExistingInstall(config);
-  const vault = openFileVault(config.vaultFile, { key: launch.vaultKeys[0]?.key });
+  /*
+   * Opening it also brings every entry up to the v2 format under the
+   * preferred key and, when that key is the credential store's, deletes the
+   * old `vault.key`. See vault.ts.
+   */
+  const vault = openFileVault(config.vaultFile, { keys: launch.vaultKeys });
+  log().info('daemon', 'vault open', { keySource: vault.keySource, unreadable: vault.unreadable });
 
   /*
    * The engine comes from three places in a fixed order — an explicit flag or
