@@ -289,7 +289,7 @@ async function makeInbox(deps: TriggerServiceDeps, name: string): Promise<{ id: 
   if (!client) {
     throw new ProtocolError(
       ErrorCodes.CONFLICT,
-      'Webhooks arrive through lobstack.ai, so Sign in with Lobstack first (Settings), then make the webhook.',
+      'Webhooks arrive through lobstack.ai, so Log In with Lobstack first (Settings), then make the webhook.',
     );
   }
   try {
@@ -412,7 +412,7 @@ export async function rotateUrl(deps: TriggerServiceDeps, triggerId: Id): Promis
   if (!trigger) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such trigger.');
   if (!trigger.inboxId) bad('This trigger does not receive webhooks through lobstack.ai.');
   const client = deps.inbox();
-  if (!client) throw new ProtocolError(ErrorCodes.CONFLICT, 'Sign in with Lobstack first (Settings).');
+  if (!client) throw new ProtocolError(ErrorCodes.CONFLICT, 'Log In with Lobstack first (Settings).');
   try {
     return await client.rotate(trigger.inboxId!);
   } catch (err) {

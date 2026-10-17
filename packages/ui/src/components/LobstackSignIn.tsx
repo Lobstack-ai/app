@@ -19,6 +19,7 @@ import {
 import { ArrowOut, Check, Refresh, Spinner } from './Icon.js';
 import { Confirm } from './Menu.js';
 import { TopUpButton } from './TopUp.js';
+import { Orb } from './Orb.js';
 import './signin.css';
 
 /*
@@ -197,7 +198,16 @@ export function LobstackSignInView({
   balance?: LobstackBalance | null;
 } & SignInHandlers): JSX.Element {
   if (phase.kind === 'waiting') {
-    return <Waiting phase={phase} desktop={desktop} switching={account.kind !== 'none'} copied={copied} {...h} />;
+    return (
+      <Waiting
+        phase={phase}
+        desktop={desktop}
+        switching={account.kind !== 'none'}
+        copied={copied}
+        mark={variant !== 'hero'}
+        {...h}
+      />
+    );
   }
 
   if (account.kind !== 'none') {
@@ -238,7 +248,7 @@ export function LobstackSignInView({
           onClick={h.onStart}
         >
           {starting ? <Spinner /> : null}
-          {failed ? 'Try again' : 'Sign in with Lobstack'}
+          {failed ? 'Try again' : 'Log In with Lobstack'}
         </button>
         {failed && h.onUseKey ? (
           <button type="button" className="btn btn--quiet" onClick={h.onUseKey}>
@@ -267,6 +277,7 @@ function Waiting({
   desktop,
   switching,
   copied,
+  mark,
   onOpen,
   onCopy,
   onCancel,
@@ -275,10 +286,15 @@ function Waiting({
   desktop: boolean;
   switching: boolean;
   copied: boolean;
+  /**
+   * The working orb beside the wait. Not on the gate, whose own orb over the
+   * heading is already working: one mark per screen.
+   */
+  mark: boolean;
 } & SignInHandlers): JSX.Element {
   return (
     <div className="signin signin--waiting lsi lsi--waiting" role="status">
-      <Spinner />
+      {mark ? <Orb size={24} state="working" className="lsi__orb" /> : null}
       <div className="signin__wait">
         <p className="signin__lead">
           {desktop
@@ -292,7 +308,7 @@ function Waiting({
         <p className="lsi__code" aria-label={`Code ${phase.code}`}>
           {phase.code}
         </p>
-        <p className="signin__note">If the page shows a different code, close it: that sign-in isn’t yours.</p>
+        <p className="signin__note">If the page shows a different code, close it: that request isn’t yours.</p>
         {phase.openFailed ? (
           <div className="lsi__link">
             <p className="hint err">Your browser didn’t open. Open this link to finish:</p>
@@ -361,7 +377,7 @@ function Account({
     return (
       <p className="lsi-line">
         <Check size={12} />
-        Signed in to Lobstack as <strong>{who}</strong>
+        Logged in to Lobstack as <strong>{who}</strong>
         <span className="lsi-line__key">{account.keyHint}</span>
       </p>
     );
@@ -372,9 +388,9 @@ function Account({
   const lead = justConnected
     ? `Connected to ${phase.orgName.trim() || 'Lobstack'}`
     : account.kind === 'signed-in'
-      ? 'Signed in to Lobstack'
+      ? 'Logged in to Lobstack'
       : account.kind === 'unverified'
-        ? 'Signed in, but Lobstack didn’t answer'
+        ? 'Logged in, but Lobstack didn’t answer'
         : 'Lobstack key saved';
 
   return (
@@ -417,10 +433,10 @@ function Account({
         <Confirm
           text={
             <>
-              Sign out on this computer? The key is forgotten here and stays listed in the Console until you revoke it.
+              Log out on this computer? The key is forgotten here and stays listed in the Console until you revoke it.
             </>
           }
-          confirmLabel="Sign out"
+          confirmLabel="Log Out"
           working={signingOut}
           onCancel={onSignOutCancel}
           onConfirm={onSignOutConfirm}
@@ -446,10 +462,10 @@ function Account({
             onClick={onStart}
           >
             {phase.kind === 'starting' ? <Spinner /> : null}
-            {account.kind === 'unverified' ? 'Sign in again' : 'Switch account'}
+            {account.kind === 'unverified' ? 'Log In again' : 'Switch account'}
           </button>
           <button type="button" className="btn btn--sm btn--quiet" onClick={onSignOut}>
-            Sign out
+            Log Out
           </button>
         </div>
       )}

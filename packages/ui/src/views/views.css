@@ -207,6 +207,10 @@
   color: var(--text-faint);
 }
 
+.empty__orb {
+  margin-bottom: var(--s-4);
+}
+
 .empty__glyph svg {
   width: 18px;
   height: 18px;
@@ -2554,4 +2558,10 @@
 }
 .cat-shelf__title {
   margin: 0 0 8px;
+}
+
+/* The sign-in gate's mark: the orb over the heading, the one thing on the
+   screen besides the button. */
+.gate__orb {
+  margin-bottom: var(--s-5);
 }

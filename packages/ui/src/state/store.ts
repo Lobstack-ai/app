@@ -112,6 +112,11 @@ export interface Toast {
   level: 'info' | 'warn' | 'error';
   message: string;
   action?: ToastAction;
+  /**
+   * The approved orb (Orb.tsx) beside the words: this toast says a person just
+   * said yes. The one toast allowed the gold.
+   */
+  mark?: 'approved';
 }
 
 export interface AppState {
@@ -201,7 +206,7 @@ export interface AppState {
    */
   provider: ProviderView | null;
   /**
-   * "Sign in with Lobstack", once for the whole window.
+   * "Log In with Lobstack", once for the whole window.
    *
    * It used to be each button's own state, so the Home card, Settings and the
    * gate could each show a fresh button while another was waiting on the
@@ -754,10 +759,32 @@ export class Store {
     this.set({ routines });
   }
 
-  toast(level: Toast['level'], message: string, action?: ToastAction): void {
+  toast(level: Toast['level'], message: string, action?: ToastAction, mark?: Toast['mark']): void {
+    /*
+     * The same words twice is one toast, shown longer. Approving five cards
+     * in a row stacked five identical "Approved…" notices over the next card's
+     * Deny button; now the one already showing stays up for another six
+     * seconds. A toast with a button is never merged: its action is its own.
+     */
+    const same = action
+      ? undefined
+      : this.#state.toasts.find((t) => !t.action && t.level === level && t.message === message);
+    if (same) {
+      const timer = this.#toastTimers.get(same.id);
+      if (timer) {
+        clearTimeout(timer);
+        this.#toastTimers.set(
+          same.id,
+          setTimeout(() => this.dismissToast(same.id), TOAST_MS),
+        );
+      }
+      return;
+    }
     this.#toastSeq += 1;
     const id = `t${this.#toastSeq}`;
-    this.set({ toasts: [...this.#state.toasts, { id, level, message, ...(action ? { action } : {}) }] });
+    this.set({
+      toasts: [...this.#state.toasts, { id, level, message, ...(action ? { action } : {}), ...(mark ? { mark } : {}) }],
+    });
     // Errors stay until the user dismisses them; they are the ones worth reading.
     if (level !== 'error') {
       this.#toastTimers.set(

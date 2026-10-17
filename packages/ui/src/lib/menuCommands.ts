@@ -82,8 +82,8 @@ export async function runMenuCommand(id: string, { actions, onTheme }: MenuDeps)
     case 'app.signOut':
       // Signing out removes the key the bots run on, so it asks first -- in a
       // toast, because a menu has nowhere to hold a confirmation.
-      actions.store.toast('warn', 'Sign out of Lobstack? Agents stop until you sign in again.', {
-        label: 'Sign Out',
+      actions.store.toast('warn', 'Log out of Lobstack? Agents stop until you log in again.', {
+        label: 'Log Out',
         run: () =>
           void actions.engineSignOut().then((r) => {
             if (!r.ok) actions.store.toast('error', r.message);

@@ -614,7 +614,7 @@ describe('the Lobstack Gateway adapter', () => {
     try {
       const status = await createLobstackRuntime({ apiKey: '' }).auth();
       expect(status.authenticated).toBe(false);
-      expect(status.detail).toMatch(/Sign in with Lobstack/);
+      expect(status.detail).toMatch(/Log In with Lobstack/);
       expect(status.detail).not.toMatch(/LOBSTACK_API_KEY/);
     } finally {
       if (saved !== undefined) process.env.LOBSTACK_API_KEY = saved;

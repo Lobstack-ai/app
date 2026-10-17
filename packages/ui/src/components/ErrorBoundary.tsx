@@ -1,6 +1,7 @@
 import { Component, useState, type ErrorInfo, type ReactNode } from 'react';
 import type { ReportContext } from '@harness/core';
 import { ReportDialog } from './ReportDialog.js';
+import { Orb } from './Orb.js';
 
 /**
  * The window's last line of defence.
@@ -42,7 +43,7 @@ export function Broken({ error, componentStack }: { error: Error; componentStack
   return (
     <div className="app app--booting">
       <div className="boot">
-        <span className="boot__mark" />
+        <Orb size={64} />
         <p className="boot__text">Something on this screen stopped working.</p>
         <pre className="boot__output">{error.message || error.name}</pre>
         <p className="boot__detail">

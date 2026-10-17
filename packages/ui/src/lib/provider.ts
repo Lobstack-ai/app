@@ -187,7 +187,7 @@ export interface EngineChoice {
  * Three choices, each saying what it actually costs.
  *
  * Every one of these bills somebody. The Gateway is ours and is the default --
- * first, because "Sign in with Lobstack" is the whole of setting it up. Copilot
+ * first, because "Log In with Lobstack" is the whole of setting it up. Copilot
  * spends an allowance the user is already paying GitHub for, and BYOK spends
  * their own vendor account; both remain real choices, which is exactly why this
  * list says who bills you rather than letting the default look free.
@@ -197,7 +197,7 @@ export const ENGINES: EngineChoice[] = [
     engine: 'lobstack',
     name: 'Lobstack Gateway',
     cost: 'Billed by us. Every turn is an ordinary Gateway call, metered on your org and itemised in the Console. New accounts start with free credit.',
-    needs: 'Sign in with Lobstack — one click in your browser. Or paste a key from the Console, starting lsk_live_.',
+    needs: 'Log In with Lobstack — one click in your browser. Or paste a key from the Console, starting lsk_live_.',
   },
   {
     engine: 'copilot',

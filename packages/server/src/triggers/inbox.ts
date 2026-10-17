@@ -3,7 +3,7 @@
  *
  * lobstack.ai holds a public URL per inbox; whatever is POSTed there waits in
  * `trigger_events` on the site until this app collects it. Every call goes OUT
- * from this computer with the device key "Sign in with Lobstack" stored --
+ * from this computer with the device key "Log In with Lobstack" stored --
  * the same outbound-only pattern as phone approvals. The wire contract is
  * docs/specs/trigger-inbox.md; `InboxClient` is a typed wrapper over those six
  * routes and nothing more, and `InboxPoller` decides when to call them.
@@ -293,7 +293,7 @@ export class InboxPoller {
 export function describeInboxError(err: unknown): string {
   if (err instanceof InboxHttpError) {
     if (err.status === 503) return 'lobstack.ai is not taking webhooks for your account yet. The app will check again in a few minutes.';
-    if (err.status === 401 || err.status === 403) return 'lobstack.ai did not accept this app’s sign-in. Sign in with Lobstack again in Settings.';
+    if (err.status === 401 || err.status === 403) return 'lobstack.ai did not accept this app’s sign-in. Log In with Lobstack again in Settings.';
     if (err.status === 429) return 'lobstack.ai asked the app to slow down. It will try again shortly.';
     return `lobstack.ai answered ${err.status}: ${err.message}`;
   }

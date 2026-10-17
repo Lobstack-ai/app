@@ -1363,7 +1363,7 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
         return {
           authenticated: false,
           method: 'none',
-          detail: 'Not signed in to Lobstack yet. Use Sign in with Lobstack, or paste an API key from the Console.',
+          detail: 'Not signed in to Lobstack yet. Use Log In with Lobstack, or paste an API key from the Console.',
         };
       }
       try {

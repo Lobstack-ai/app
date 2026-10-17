@@ -84,7 +84,7 @@ describe('making a webhook trigger', () => {
   it('refuses plainly when nobody is signed in', async () => {
     await setup();
     signedIn = false;
-    await expect(webhook()).rejects.toThrow(/Sign in with Lobstack/);
+    await expect(webhook()).rejects.toThrow(/Log In with Lobstack/);
   });
 
   it('a new address switches the old one off; removing the trigger revokes the inbox', async () => {

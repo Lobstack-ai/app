@@ -58,9 +58,19 @@
 /* Boot                                                              */
 /* ---------------------------------------------------------------- */
 
+/*
+ * Before the shell exists there is no .shell to give .app its height, so the
+ * boot screen sized to its content and sat at the top of the window with the
+ * mark half off it. It takes the window itself, and scrolls when a long error
+ * would not fit.
+ */
 .app--booting {
   display: grid;
   place-items: center;
+  height: 100%;
+  min-height: 100dvh;
+  padding: var(--s-6) var(--s-4);
+  overflow: auto;
   background: var(--bg);
 }
 
@@ -68,30 +78,14 @@
   display: grid;
   justify-items: center;
   gap: var(--s-5);
-}
-
-.boot__mark {
-  width: 10px;
-  height: 10px;
-  border-radius: var(--r-full);
-  background: var(--accent-key);
-  animation: boot-breathe 1.6s ease-in-out infinite;
-}
-
-@keyframes boot-breathe {
-  0%,
-  100% {
-    opacity: 0.25;
-  }
-  50% {
-    opacity: 1;
-  }
+  max-width: 100%;
 }
 
 .boot__text {
   margin: 0;
   font-size: var(--t-body);
   color: var(--text-muted);
+  text-align: center;
 }
 
 /* ---------------------------------------------------------------- */

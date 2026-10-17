@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Orb } from './Orb.js';
 
 /**
  * One empty state for every screen that can have nothing on it.
@@ -9,9 +10,14 @@ import type { ReactNode } from 'react';
  * a sentence that says what is missing, what it is for, and the one thing to do
  * about it. The classes are the old `.empty` ones, so the spacing a screen
  * already had is the spacing it keeps.
+ *
+ * `orb` puts the brand mark, resting, where the glyph would be. It is for the
+ * screens where "nothing" is the news -- nothing needs you, that page is not
+ * here -- not for every first-run list, whose glyph says which screen it is.
  */
 export function EmptyState({
   glyph,
+  orb = false,
   title,
   note,
   extra,
@@ -20,6 +26,8 @@ export function EmptyState({
 }: {
   /** An icon from Icon.tsx, drawn in a quiet tile. */
   glyph?: ReactNode;
+  /** The idle orb instead of a glyph. */
+  orb?: boolean;
   title: ReactNode;
   /** The line under the title. Wrapped in a paragraph. */
   note?: ReactNode;
@@ -32,7 +40,9 @@ export function EmptyState({
 }): JSX.Element {
   return (
     <div className={`empty${tight ? ' empty--tight' : ''}`}>
-      {glyph ? (
+      {orb ? (
+        <Orb size={40} className="empty__orb" />
+      ) : glyph ? (
         <span className="empty__glyph" aria-hidden="true">
           {glyph}
         </span>

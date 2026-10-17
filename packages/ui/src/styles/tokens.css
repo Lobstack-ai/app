@@ -625,6 +625,20 @@
   --mark-front-b: #b0b0ab;
 }
 
+/*
+ * The Orb (components/Orb.tsx). It is drawn by a shader, so the only colours it
+ * needs from here are the still sphere a window without WebGL gets instead --
+ * the website's fallback, value for value. Dark glass in both themes, the way
+ * the mark is dark glass on lobstack.ai's white, so they are set once.
+ */
+:root {
+  --orb-glint: rgba(255, 255, 255, 0.55);
+  --orb-glint-fade: rgba(255, 255, 255, 0);
+  --orb-glass-core: #3a3331;
+  --orb-glass-body: #15110f;
+  --orb-glass-rim: #0b0908;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --dur: 0ms;

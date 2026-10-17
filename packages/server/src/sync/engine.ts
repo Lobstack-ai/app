@@ -282,7 +282,7 @@ export class SharedSync {
         role: st.role,
         lastSyncAt: st.lastSyncAt,
         syncing: rt.syncing,
-        problem: rt.problem ?? (signedIn ? null : `Sign in with Lobstack to keep ${st.name} in step.`),
+        problem: rt.problem ?? (signedIn ? null : `Log In with Lobstack to keep ${st.name} in step.`),
         waiting: canEditShared(st.role) ? waitingIds.size : 0,
       },
       suggestions: st.suggestions,
@@ -1056,9 +1056,9 @@ export class SharedSync {
 
   private client(): SharedClient {
     const site = this.opts.site();
-    if (!site) throw new SharingError('Sharing needs Sign in with Lobstack. Sign in, then try again.');
+    if (!site) throw new SharingError('Sharing needs Log In with Lobstack. Log In, then try again.');
     if (this.refusedKey === site.apiKey) {
-      throw new SharingError('Sign in with Lobstack again to keep shared workspaces in step.');
+      throw new SharingError('Log In with Lobstack again to keep shared workspaces in step.');
     }
     return new SharedClient(site, this.opts.fetch ?? fetch);
   }
@@ -1075,7 +1075,7 @@ export class SharedSync {
         if (err.status === 401) {
           this.refusedKey = this.opts.site()?.apiKey ?? null;
           const name = this.state(id)?.name ?? 'shared workspaces';
-          rt.problem = `Sign in with Lobstack again to keep ${name} in step.`;
+          rt.problem = `Log In with Lobstack again to keep ${name} in step.`;
           throw new SharingError(rt.problem);
         }
         if (err.status === 503) {

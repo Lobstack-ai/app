@@ -120,7 +120,7 @@ describe('ProviderPanel', () => {
     expect(html).toContain('aria-expanded="false"');
     /* Closed, it still answers both questions it exists to answer. */
     expect(html).toContain('Lobstack Gateway');
-    expect(html).toContain('signed in');
+    expect(html).toContain('logged in');
     /* ...and the form behind it is genuinely not rendered. */
     expect(html).not.toContain('type="password"');
     expect(html).not.toContain('role="radio"');
@@ -141,13 +141,13 @@ describe('ProviderPanel', () => {
     expect(names).toEqual(['Lobstack Gateway', 'GitHub Copilot', 'Your own key']);
   });
 
-  it('offers Sign in with Lobstack above the key field for the Gateway', () => {
+  it('offers Log In with Lobstack above the key field for the Gateway', () => {
     const html = render(view({ lobstack: { baseUrl: '', hasKey: false, keyHint: '', orgName: '', signIn: null } }), {
       authenticated: false,
       method: 'none',
       detail: 'Not signed in to Lobstack yet.',
     });
-    const button = html.indexOf('Sign in with Lobstack</button>');
+    const button = html.indexOf('Log In with Lobstack</button>');
     expect(button).toBeGreaterThan(-1);
     // Pasting is the fallback, folded under the button until asked for.
     expect(html.indexOf('Use an API key instead')).toBeGreaterThan(button);
@@ -160,10 +160,10 @@ describe('ProviderPanel', () => {
       view({ lobstack: { baseUrl: '', hasKey: true, keyHint: '••••f80a', orgName: 'Northwind', signIn: null } }),
       signedIn,
     );
-    expect(html).toContain('Signed in to Lobstack');
+    expect(html).toContain('Logged in to Lobstack');
     expect(html).toContain('Northwind');
     expect(html).toContain('••••f80a');
-    expect(html).not.toContain('Sign in with Lobstack</button>');
+    expect(html).not.toContain('Log In with Lobstack</button>');
     // The paste field is still reachable, folded, in this state too.
     expect(html).toContain('Use an API key instead');
     expect(html).not.toContain('type="password"');
@@ -171,13 +171,13 @@ describe('ProviderPanel', () => {
 
   it('leaves the sign-in to the gate’s own button when asked to', () => {
     const html = render(view(), signedIn, { signIn: false });
-    expect(html).not.toContain('Sign in with Lobstack</button>');
+    expect(html).not.toContain('Log In with Lobstack</button>');
     expect(html).toContain('Lobstack API key');
   });
 
   it('offers no sign-in for an engine that is not the Gateway', () => {
     const html = render(view({ configured: 'byok', engine: 'byok' }), signedIn);
-    expect(html).not.toContain('Sign in with Lobstack</button>');
+    expect(html).not.toContain('Log In with Lobstack</button>');
   });
 
   it('leaves the picker pressable when nothing is pinning the engine', () => {
@@ -224,7 +224,7 @@ describe('ProviderPanel', () => {
     const html = render(view(), { authenticated: false, method: 'none', detail });
     expect(html).toContain(detail);
     expect(html).toContain('The engine says');
-    expect(html).toContain('not signed in');
+    expect(html).toContain('not logged in');
   });
 
   it('lists the saved key for each vendor, which is in use, and a remove for each one saved', () => {

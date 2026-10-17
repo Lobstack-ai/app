@@ -131,7 +131,7 @@ describe('the editor line', () => {
 });
 
 describe('Settings › Sharing', () => {
-  it('explains that sharing needs Sign in with Lobstack', () => {
+  it('explains that sharing needs Log In with Lobstack', () => {
     const html = render(<SharedSection />, EMPTY_SHARING);
     expect(html).toContain('Sharing needs Sign in');
     expect(html).toContain('conversations stay on each computer');
@@ -175,7 +175,7 @@ describe('share this workspace', () => {
     expect(html).toContain('Your sign-ins and connector tokens');
     expect(html).toContain('Conversations and what agents remember');
     expect(html).toContain('Routines, which arrive switched off on other computers');
-    expect(html).toContain('Sharing needs Sign in with Lobstack');
+    expect(html).toContain('Sharing needs Log In with Lobstack');
   });
 });
 

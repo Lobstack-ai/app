@@ -63,7 +63,7 @@ export function ProviderPanel({
   title?: string;
   collapsible?: boolean;
   /**
-   * Offer "Sign in with Lobstack" above the Gateway's key field. The sign-in
+   * Offer "Log In with Lobstack" above the Gateway's key field. The sign-in
    * gate turns it off: its own, larger button already leads that page.
    */
   signIn?: boolean;
@@ -185,7 +185,7 @@ export function ProviderPanel({
       <p className="prov__now">
         Running on <strong>{engineLabel(state.engine)}</strong>
         <span className={`chip ${signedIn ? 'chip--ok' : 'chip--bad'}`}>
-          {signedIn ? 'signed in' : 'not signed in'}
+          {signedIn ? 'logged in' : 'not logged in'}
         </span>
       </p>
 
@@ -403,7 +403,7 @@ export function ProviderPanel({
       <Collapsible
         label={title}
         className="prov"
-        summary={`${engineLabel(state.engine)} · ${signedIn ? 'signed in' : 'not signed in'}`}
+        summary={`${engineLabel(state.engine)} · ${signedIn ? 'logged in' : 'not logged in'}`}
       >
         {body}
       </Collapsible>
