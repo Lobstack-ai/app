@@ -83,3 +83,19 @@ describe('the create_trigger approval card', () => {
     expect(html).toContain('>Approve<');
   });
 });
+
+describe('a tool approval card', () => {
+  it('shows the arguments, not the daemon flags it already acts on', () => {
+    const html = render({
+      ...base,
+      kind: 'mcp',
+      intention: 'Send the follow-up',
+      target: 'zapier/gmail_send_email',
+      detail: JSON.stringify({ to: 'dana@brightline.co' }, null, 2),
+      detailJson: JSON.stringify({ kind: 'mcp', server: 'zapier', target: 'zapier/gmail_send_email', readOnly: false, canRememberForSession: false }),
+    });
+    expect(html).toContain('dana@brightline.co');
+    expect(html).not.toContain('readOnly');
+    expect(html).not.toContain('canRememberForSession');
+  });
+});

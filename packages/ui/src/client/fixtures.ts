@@ -2,6 +2,7 @@ import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtur
 import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
 import { fixtureGrants } from './fixtures/autonomy.js';
+import { seedDepartments } from './fixtures/departments.js';
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
 import { AUTO_CHANNELS, AUTO_ROUTINES, bindFixtureJobs, bindFixtureRoutines } from './fixtures/canvas-auto.js';
 import type {
@@ -4911,6 +4912,9 @@ const STUDIO_ARTIFACTS: Artifact[] = [
   },
 ];
 DEMO_ARTIFACTS.push(...STUDIO_ARTIFACTS);
+
+/* One agent per part of the business, each waiting on one approval (fixtures/departments.ts). */
+seedDepartments({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
 
 /** `media.preview` for the fixtures: the reference link is refused, as a CDN that forbids hotlinking would. */
 function fixtureMediaPreview(url: string): MethodResults['media.preview'] {
