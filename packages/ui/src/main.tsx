@@ -21,8 +21,9 @@ if (isDesktopShell()) installExternalLinks();
 // so a packaged app on a busy machine (or, later, a remote runner) does not
 // have to assume localhost:8787. In a browser this resolves to null instantly
 // and the ordinary resolution order applies.
-const shellUrl = await daemonUrlFromShell();
-const runtime = createRuntime(shellUrl ? { url: shellUrl } : undefined);
+// The shell also hands over the socket's token, which it made for this launch.
+const fromShell = await daemonUrlFromShell();
+const runtime = createRuntime(fromShell ? { url: fromShell.url, token: fromShell.token } : undefined);
 const host = document.getElementById('root');
 if (!host) throw new Error('#root is missing from index.html');
 

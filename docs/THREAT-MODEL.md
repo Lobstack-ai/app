@@ -83,7 +83,7 @@ message bodies, instructions, memory or tool arguments.
 | `sessions/` | Engine session state | Conversation content |
 | `browser/` | Chromium profiles | See below |
 | `logs/` | What happened, redacted | Little; no content, no secrets |
-| `token` | The daemon's auth token, owner-only | The ability to drive your agents |
+| `token` | The daemon's auth token, owner-only — container and `pnpm` runs only; the desktop app's token is never on disk | The ability to drive your agents |
 | `people.json` | People with their own tokens: name, role, SHA-256 of the token | Who has access; not a working token |
 
 **Workspaces are separate files, and the vault is not.** Each workspace is its
@@ -118,10 +118,25 @@ WebSocket connections are **not** subject to CORS, so without a check any web
 page you visit could drive it — and since a custom stdio connector is a command
 line, that is drive-by remote code execution. So:
 
-- On loopback, a connection must present a known `Origin` (the app's own, or the
-  address the daemon is serving the client from) **or** the token.
-- Off loopback, the token is mandatory on every connection, whatever the origin.
-- The token is `0600` in the data directory.
+- Every connection must present the token, loopback included, compared in
+  constant time. The desktop app makes a fresh 256-bit token at every launch,
+  hands it to the daemon on its standard input and to the window through the
+  app's IPC; it is never written to disk. A daemon started any other way (the
+  container, `pnpm --filter @harness/server start`) uses `HARNESS_TOKEN` or the
+  `0600` `token` file in the data directory.
+- A browser at an `Origin` the daemon does not know is refused even with the
+  token. An origin it does know proves nothing on its own: any program can send
+  `Origin: tauri://localhost`, so until 2026-10-17 any local process — or another
+  user on the machine — could connect as you.
+- The window sends the token in the `Sec-WebSocket-Protocol` header
+  (`auth.<token>` beside `lobstack.v1`); the daemon echoes back only
+  `lobstack.v1`. `?token=` still works for the server's printed link and older
+  clients.
+- Development mode (`pnpm dev`, `--dev` / `HARNESS_DEV=1`, loopback only) lets
+  the Vite origins in without the token. Nothing packaged runs in it.
+- The daemon the app starts stops when the app does: it reads end-of-file on
+  the pipe the app holds open, which the operating system closes however the
+  app ends.
 
 If you bind this to a network interface, anyone who can reach that address and
 holds the token can read every thread and act as every agent. Settings says so on

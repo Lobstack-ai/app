@@ -15,6 +15,8 @@
  * changes, because the client only ever speaks the protocol.
  */
 
+import { socketAuth } from '../client/connection.js';
+
 /** Tauri v2 injects this on the window inside the shell. Absent in a browser. */
 interface TauriInternals {
   invoke?: (cmd: string, args?: unknown) => Promise<unknown>;
@@ -79,12 +81,19 @@ export async function waitForBridge(): Promise<TauriInternals | null> {
  * (query param, build-time env, local default), so a broken or future shell
  * degrades to "assume localhost" rather than to a blank window.
  */
-export async function daemonUrlFromShell(): Promise<string | null> {
-  return (await shellDaemonInfo())?.url ?? null;
+export async function daemonUrlFromShell(): Promise<{ url: string; token: string | null } | null> {
+  const info = await shellDaemonInfo();
+  return info ? { url: info.url, token: info.token } : null;
 }
 
 export interface ShellDaemonInfo {
   url: string;
+  /**
+   * The socket's token: the one the shell made for the daemon it started
+   * this launch, or the stored remote token. Null when it attached to a daemon
+   * somebody else started (`pnpm dev`), which runs in development mode.
+   */
+  token: string | null;
   /** Where the daemon writes its log. Null outside the desktop shell. */
   logDir: string | null;
   /** The tail of what the daemon printed, when it printed anything. */
@@ -105,12 +114,13 @@ export async function shellDaemonInfo(): Promise<ShellDaemonInfo | null> {
   if (typeof invoke !== 'function') return null;
   try {
     const info = (await invoke('daemon_info')) as
-      | { url?: unknown; log_dir?: unknown; last_output?: unknown }
+      | { url?: unknown; token?: unknown; log_dir?: unknown; last_output?: unknown }
       | null;
     const url = info && typeof info.url === 'string' ? info.url : null;
     if (!url || !/^wss?:\/\//.test(url)) return null;
     return {
       url,
+      token: info && typeof info.token === 'string' && info.token ? info.token : null,
       logDir: info && typeof info.log_dir === 'string' ? info.log_dir : null,
       lastOutput: info && typeof info.last_output === 'string' ? info.last_output : null,
     };
@@ -251,10 +261,26 @@ export async function probeDaemon(
     };
   }
 
-  /* Step two: will it let us in? */
-  const sep = trimmed.includes('?') ? '&' : '?';
-  const socketUrl = `${trimmed}${sep}token=${encodeURIComponent(token.trim())}`;
-  const admitted = await new Promise<boolean>((resolve) => {
+  /*
+   * Step two: will it let us in? The token goes in the subprotocol header,
+   * and a daemon older than that (which reads only `?token=`) gets a second
+   * try with it in the URL -- the same fallback `Connection` makes.
+   */
+  let admitted = await openWith(socketAuth(trimmed, token.trim()));
+  if (!admitted) admitted = await openWith(socketAuth(trimmed, token.trim(), true));
+
+  if (!admitted) {
+    return {
+      ok: false,
+      error: `${httpBase} is running, but it refused this token. Check the token the daemon printed on startup.`,
+    };
+  }
+  return { ok: true, version };
+}
+
+/** Does a socket with these credentials open? Settles once, on the first answer. */
+function openWith(auth: { url: string; protocols: string[] }): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
     let settled = false;
     const finish = (value: boolean): void => {
       if (settled) return;
@@ -263,7 +289,7 @@ export async function probeDaemon(
     };
     let socket: WebSocket;
     try {
-      socket = new WebSocket(socketUrl);
+      socket = new WebSocket(auth.url, auth.protocols);
     } catch {
       finish(false);
       return;
@@ -292,14 +318,6 @@ export async function probeDaemon(
       finish(false);
     };
   });
-
-  if (!admitted) {
-    return {
-      ok: false,
-      error: `${httpBase} is running, but it refused this token. Check the token the daemon printed on startup.`,
-    };
-  }
-  return { ok: true, version };
 }
 
 /**

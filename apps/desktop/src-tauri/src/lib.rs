@@ -45,11 +45,43 @@ pub(crate) static QUITTING: AtomicBool = AtomicBool::new(false);
 /// The daemon we spawned, so it can be stopped when the app quits.
 ///
 /// Quits, not closes. Closing the window hides it; see `close_to_tray`.
+///
+/// The `Child` also holds the write end of the daemon's stdin, and holding it
+/// is deliberate: the daemon stops when that pipe closes, so the kernel ends
+/// it whenever this process ends, however it ends. See `spawn_daemon`.
 struct DaemonProcess(Mutex<Option<Child>>);
+
+/// The socket token made for the daemon this launch started, if it started one.
+///
+/// Never written to disk: it lives in this process and the daemon's, and goes
+/// to the window through `daemon_info`. A new launch makes a new one.
+struct DaemonToken(Mutex<Option<String>>);
+
+/// 256 random bits, URL-safe base64 without padding: 43 characters, every one
+/// of them legal in a `Sec-WebSocket-Protocol` header, which is where the
+/// window puts it.
+fn new_socket_token() -> Option<String> {
+    use base64::Engine as _;
+    let mut raw = [0u8; 32];
+    getrandom::fill(&mut raw).ok()?;
+    Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw))
+}
+
+/// The one line the daemon reads from its stdin at startup. See
+/// `packages/server/src/launchSecrets.ts`, which parses it.
+fn launch_line(token: &str) -> String {
+    let mut line = serde_json::json!({ "v": 1, "token": token }).to_string();
+    line.push('\n');
+    line
+}
 
 #[derive(serde::Serialize)]
 struct DaemonInfo {
     url: String,
+    /// The socket's token: the one made for the daemon this launch started,
+    /// or the stored remote token. `None` when we attached to a daemon somebody
+    /// else started (`pnpm dev`), which runs in development mode.
+    token: Option<String>,
     /// False when we attached to a daemon someone else started (`pnpm daemon`).
     spawned: bool,
     /// Where the daemon writes its log, so a window that never connects can
@@ -139,29 +171,29 @@ fn remote_token(app: &tauri::AppHandle) -> Option<String> {
 }
 
 /// The UI asks for this on boot instead of hardcoding a URL.
+///
+/// The token travels beside the URL, not in it. The window sends it in the
+/// `Sec-WebSocket-Protocol` header (`auth.<token>`), which a browser
+/// WebSocket CAN set; a `?token=` in a URL ends up in logs.
 #[tauri::command]
-fn daemon_info(app: tauri::AppHandle, state: tauri::State<'_, DaemonProcess>) -> DaemonInfo {
-    /*
-     * The token rides on the URL as `?token=`, which is the only place a
-     * browser WebSocket can carry one -- `new WebSocket()` cannot set a header,
-     * which is why `wsServer.verifyClient` accepts the query param at all and
-     * why `printBanner` prints a URL with one in it for exactly this case.
-     *
-     * `resolveDaemonHttpUrl` in the client strips it before deriving the HTTP
-     * base, so it never reaches an `<img src>`. That is existing behaviour this
-     * relies on rather than new behaviour: see the comment on it.
-     */
-    let remote = remote_url(&app).map(|url| match remote_token(&app) {
-        Some(token) => {
-            let sep = if url.contains('?') { '&' } else { '?' };
-            format!("{url}{sep}token={token}")
-        }
-        None => url,
-    });
+fn daemon_info(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, DaemonProcess>,
+    token: tauri::State<'_, DaemonToken>,
+) -> DaemonInfo {
+    let spawned = state.0.lock().map(|g| g.is_some()).unwrap_or(false);
+    let (url, token) = match remote_url(&app) {
+        Some(url) => (url, remote_token(&app)),
+        None => (
+            format!("ws://{DAEMON_HOST}:{DAEMON_PORT}"),
+            token.0.lock().ok().and_then(|t| t.clone()),
+        ),
+    };
 
     DaemonInfo {
-        url: remote.unwrap_or_else(|| format!("ws://{DAEMON_HOST}:{DAEMON_PORT}")),
-        spawned: state.0.lock().map(|g| g.is_some()).unwrap_or(false),
+        url,
+        token,
+        spawned,
         log_dir: log_dir(&app).map(|p| p.display().to_string()),
         last_output: last_daemon_output(&app),
     }
@@ -750,9 +782,57 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         None => (Stdio::inherit(), Stdio::inherit()),
     };
 
-    match command.stdout(out).stderr(err).spawn() {
-        Ok(child) => {
+    /*
+     * The socket token, made fresh for this launch.
+     *
+     * Every connection to the daemon has to present it, loopback included:
+     * an allowed `Origin` used to be enough, and any program on the machine
+     * can send any Origin it likes. It goes down the daemon's stdin rather
+     * than its environment, because an environment is inherited by every
+     * child and readable in /proc for the life of the process.
+     */
+    let Some(token) = new_socket_token() else {
+        eprintln!("[shell] no randomness for the socket token; not starting the daemon");
+        return None;
+    };
+    // `HARNESS_SECRETS` is not a secret: it tells the daemon a line is coming.
+    command.env("HARNESS_SECRETS", "stdin");
+    // A debug build serves the window from Vite (http://localhost:5173), an
+    // origin a packaged daemon refuses. Development mode allows it.
+    if cfg!(debug_assertions) {
+        command.env("HARNESS_DEV", "1");
+    }
+
+    match command
+        .stdin(Stdio::piped())
+        .stdout(out)
+        .stderr(err)
+        .spawn()
+    {
+        Ok(mut child) => {
             tie_to_this_process(&child);
+            /*
+             * Write the line and KEEP the pipe open. It stays in the `Child`,
+             * which `DaemonProcess` holds for the life of the app; the daemon
+             * shuts itself down when it reads end-of-file, which the kernel
+             * delivers however this process ends.
+             */
+            let sent = child.stdin.as_mut().map(|stdin| {
+                use std::io::Write as _;
+                stdin
+                    .write_all(launch_line(&token).as_bytes())
+                    .and_then(|_| stdin.flush())
+            });
+            if !matches!(sent, Some(Ok(()))) {
+                eprintln!("[shell] could not hand the daemon its token; stopping it");
+                stop_daemon(child);
+                return None;
+            }
+            if let Some(state) = app.try_state::<DaemonToken>() {
+                if let Ok(mut guard) = state.0.lock() {
+                    *guard = Some(token);
+                }
+            }
             if !wait_for_daemon(Duration::from_secs(20)) {
                 eprintln!("[shell] the daemon did not start listening within 20s");
             }
@@ -1535,6 +1615,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(kill_switch())
         .manage(DaemonProcess(Mutex::new(None)))
+        .manage(DaemonToken(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             daemon_info,
             remote_daemon,
@@ -1662,4 +1743,30 @@ pub fn run() {
 
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn socket_token_is_256_bits_and_header_safe() {
+        let a = new_socket_token().expect("randomness");
+        let b = new_socket_token().expect("randomness");
+        assert_eq!(a.len(), 43, "32 bytes of URL-safe base64 without padding");
+        assert_ne!(a, b, "a new token every launch");
+        assert!(a
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+    }
+
+    #[test]
+    fn launch_line_is_one_line_of_json() {
+        let line = launch_line("tok");
+        assert!(line.ends_with('\n'));
+        assert_eq!(line.matches('\n').count(), 1);
+        let parsed: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+        assert_eq!(parsed["v"], 1);
+        assert_eq!(parsed["token"], "tok");
+    }
 }

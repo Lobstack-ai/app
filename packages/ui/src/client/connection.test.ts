@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ClientFrame } from '@harness/core';
-import { Connection, resolveDaemonUrl, resolveDaemonHttpUrl } from './connection.js';
+import { Connection, resolveDaemonToken, resolveDaemonUrl, resolveDaemonHttpUrl, socketAuth } from './connection.js';
 import type { ConnectionStatus } from './transport.js';
 
 /** A WebSocket that does nothing until the test tells it to. */
@@ -13,7 +13,10 @@ class FakeSocket {
   onerror: (() => void) | null = null;
   onmessage: ((ev: { data: unknown }) => void) | null = null;
 
-  constructor(readonly url: string) {
+  constructor(
+    readonly url: string,
+    readonly protocols: string[] = [],
+  ) {
     FakeSocket.instances.push(this);
   }
 
@@ -47,13 +50,14 @@ interface Harness {
   statuses: ConnectionStatus[];
 }
 
-function harness(): Harness {
+function harness(opts: { url?: string; token?: string | null } = {}): Harness {
   FakeSocket.instances = [];
   const timers: Array<{ fn: () => void; ms: number }> = [];
   const statuses: ConnectionStatus[] = [];
   const conn = new Connection({
-    url: 'ws://127.0.0.1:8787',
-    socketFactory: (u) => new FakeSocket(u) as unknown as WebSocket,
+    url: opts.url ?? 'ws://127.0.0.1:8787',
+    token: opts.token ?? null,
+    socketFactory: (u, p) => new FakeSocket(u, p) as unknown as WebSocket,
     setTimer: (fn, ms) => {
       timers.push({ fn, ms });
       return timers.length - 1;
@@ -73,6 +77,39 @@ describe('resolveDaemonUrl', () => {
   it('prefers the query parameter, then falls back to the local daemon', () => {
     expect(resolveDaemonUrl('?daemon=ws://elsewhere:9000')).toBe('ws://elsewhere:9000');
     expect(resolveDaemonUrl('')).toBe('ws://127.0.0.1:8787');
+  });
+});
+
+describe('the token', () => {
+  it('rides in the subprotocol header, not the URL', () => {
+    const h = harness({ token: 'tok_123-abc' });
+    expect(last().url).toBe('ws://127.0.0.1:8787');
+    expect(last().protocols).toEqual(['lobstack.v1', 'auth.tok_123-abc']);
+    h.conn.close();
+  });
+
+  it('is read from the page URL a daemon printed, and never copied into the socket URL', () => {
+    expect(resolveDaemonToken('?token=abc')).toBe('abc');
+    expect(resolveDaemonToken('')).toBeNull();
+    expect(resolveDaemonUrl('?token=abc', 'http://192.168.1.40:8787')).toBe('ws://192.168.1.40:8787');
+    expect(socketAuth('ws://h:1', 'abc')).toEqual({ url: 'ws://h:1', protocols: ['lobstack.v1', 'auth.abc'] });
+  });
+
+  /* A remote image older than the subprotocol reads only `?token=`. */
+  it('adds the URL form for a remote daemon that refused the header before ever opening', () => {
+    const h = harness({ url: 'wss://bots.example.com', token: 'tok' });
+    last().drop();
+    h.timers.at(-1)?.fn();
+    expect(last().url).toBe('wss://bots.example.com/?token=tok');
+    h.conn.close();
+  });
+
+  it('never for this machine, whose daemon is always the same build', () => {
+    const h = harness({ token: 'tok' });
+    last().drop();
+    h.timers.at(-1)?.fn();
+    expect(last().url).toBe('ws://127.0.0.1:8787');
+    h.conn.close();
   });
 });
 

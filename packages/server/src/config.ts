@@ -201,6 +201,16 @@ export interface ServerConfig {
   /** Extra browser origins allowed to connect. */
   allowedOrigins: string[];
   /**
+   * Development mode: `--dev` or `HARNESS_DEV=1`. `pnpm dev` and `pnpm daemon`
+   * pass it, as does a debug build of the desktop shell; nothing packaged does.
+   *
+   * It lets the Vite UI on :5173/:4173 connect on loopback without the token,
+   * which is how every build behaved before 2026-10-17 and is still the only
+   * way a page served by Vite can connect -- it cannot read a token. Ignored
+   * off loopback. See `wsServer.verifyClient`.
+   */
+  dev: boolean;
+  /**
    * How much to write to the log file. `off` writes nothing to disk.
    *
    * The default is `info`, on, because the whole point is that a user who hits
@@ -299,7 +309,13 @@ export function resolveOwnerName(argv: string[] = []): string {
   return raw.trim().slice(0, 32) || 'Owner';
 }
 
-export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
+/** What the desktop shell handed over at launch, which outranks env and files. */
+export interface LaunchOverrides {
+  /** The socket token for this run. See launchSecrets.ts. */
+  token?: string | null;
+}
+
+export function loadConfig(argv = process.argv.slice(2), launch: LaunchOverrides = {}): ServerConfig {
   const product = loadProduct();
   const flags = parseFlags(argv);
 
@@ -396,7 +412,9 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
     lobstackApiKey,
     lobstackBaseUrl,
     workDir,
-    token: process.env.HARNESS_TOKEN ?? loadToken(dataDir),
+    // The shell's per-launch token is never written down; the file is for a
+    // daemon started any other way, which has nobody to hand it one.
+    token: launch.token ?? process.env.HARNESS_TOKEN ?? loadToken(dataDir),
     uiDir: uiDirRaw ? resolve(uiDirRaw) : null,
     publicUrl: publicUrl || null,
     notifyWebhook: notifyWebhook || null,
@@ -407,6 +425,7 @@ export function loadConfig(argv = process.argv.slice(2)): ServerConfig {
     trustProxy: pick('trust-proxy', 'HARNESS_TRUST_PROXY', '') === 'true',
     logLevel: parseLogLevel(pick('log-level', 'HARNESS_LOG_LEVEL', 'info')),
     logDir: join(dataDir, 'logs'),
+    dev: flags.get('dev') === 'true' || process.env.HARNESS_DEV === '1',
     allowedOrigins: (process.env.HARNESS_ALLOWED_ORIGINS ?? '')
       .split(',')
       .map((o) => o.trim())

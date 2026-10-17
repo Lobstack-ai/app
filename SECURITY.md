@@ -20,11 +20,14 @@ can approve it. There is still one trust level: anyone with a token can read
 every thread and use every connector. Treat the URL the banner prints exactly
 like a password.
 
-**Off loopback, the token is mandatory.** On loopback, an `Origin` check is
-enough because only pages already on your machine can reach the socket.
-WebSocket connections are not subject to CORS, so without that check any page
-you visited could drive the daemon — and since a custom MCP connector is a
-command line, that would be remote code execution as you.
+**The token is mandatory on every connection, loopback included.** The
+desktop app makes a new one at every launch, hands it to the daemon down a
+pipe and to the window over the app's own IPC, and never writes it to disk.
+An `Origin` check still runs as a second gate — WebSocket connections are not
+subject to CORS, so without it any page you visited could try — but an origin
+alone is not a way in: a browser cannot forge `Origin`, and every other program
+on the machine can. Only `pnpm dev` (development mode, loopback only) lets a
+page on the Vite origins in without the token.
 
 **Credentials are in a vault, not the database.** Connector rows store a
 pointer; the secret is encrypted at rest (AES-256-GCM). In the desktop app the

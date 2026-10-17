@@ -54,7 +54,8 @@ const ALGO = 'aes-256-gcm';
  * the credential store does not strand credentials somebody has already
  * configured. This function does not need to know that happened.
  */
-function loadKey(keyFile: string): Buffer {
+function loadKey(keyFile: string, given?: Buffer): Buffer {
+  if (given) return given;
   const supplied = process.env.HARNESS_VAULT_KEY?.trim();
   if (supplied) {
     const key = Buffer.from(supplied, 'base64');
@@ -100,9 +101,9 @@ function loadFile(path: string): VaultFile {
   return { version: 1, entries: {} };
 }
 
-export function openFileVault(vaultFile: string): SecretVault {
+export function openFileVault(vaultFile: string, opts: { key?: Buffer } = {}): SecretVault {
   const keyFile = join(dirname(vaultFile), 'vault.key');
-  const key = loadKey(keyFile);
+  const key = loadKey(keyFile, opts.key);
   let file = loadFile(vaultFile);
 
   const persist = (): void => {

@@ -9,7 +9,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "dev": "tsx watch src/main.ts",
+    "dev": "tsx watch src/main.ts --dev",
     "start": "tsx src/main.ts",
     "seed": "tsx src/seed.ts",
     "server-cli": "tsx src/serverCli.ts",

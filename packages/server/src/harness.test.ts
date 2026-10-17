@@ -2016,25 +2016,105 @@ describe('the socket is not reachable from a web page', () => {
 
     try {
       expect(await connect({ Origin: 'https://evil.example.com' })).toBe(403);
-      expect(await connect({ Origin: 'http://localhost:5173' })).toBe('open');
+      // A known origin with the wrong token is still a wrong token.
+      expect(await connect({ Origin: 'https://evil.example.com' }, '?token=test-token-value')).toBe(403);
+      /*
+       * 2026-10-17: a whitelisted Origin is NOT a way in, on loopback or
+       * anywhere. A browser cannot forge Origin; every other program can --
+       * this test is one -- so this used to hand any local process the owner.
+       */
+      expect(await connect({ Origin: 'tauri://localhost' })).toBe(401);
+      expect(await connect({ Origin: 'http://tauri.localhost' })).toBe(401);
+      expect(await connect({ Origin: 'tauri://localhost' }, '?token=test-token-value')).toBe('open');
       // A non-browser caller sends no Origin and must present the token.
       expect(await connect({})).toBe(401);
       expect(await connect({}, '?token=test-token-value')).toBe('open');
       expect(await connect({ Authorization: 'Bearer test-token-value' })).toBe('open');
+      // Dev origins are not even an allowed origin outside development mode.
+      expect(await connect({ Origin: 'http://localhost:5173' }, '?token=test-token-value')).toBe(403);
     } finally {
       await server.close();
+    }
+  });
+
+  it('takes the token in the subprotocol, and answers with the protocol name only', async () => {
+    const { startWsServer, PROTOCOL, AUTH_PREFIX } = await import('./wsServer.js');
+    const { WebSocket } = await import('ws');
+    const server = await startWsServer({ host: '127.0.0.1', port: 0, deps: h.deps, bus: h.bus, token: 'sub-token-value' });
+
+    const connect = (protocols: string[], origin = 'tauri://localhost'): Promise<{ status: 'open' | number; protocol?: string }> =>
+      new Promise((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${server.port}`, protocols, { headers: { Origin: origin } });
+        ws.on('open', () => {
+          const protocol = ws.protocol;
+          ws.close();
+          resolve({ status: 'open', protocol });
+        });
+        ws.on('unexpected-response', (_req, res) => resolve({ status: res.statusCode ?? 0 }));
+        ws.on('error', () => resolve({ status: 0 }));
+      });
+
+    try {
+      const ok = await connect([PROTOCOL, `${AUTH_PREFIX}sub-token-value`]);
+      expect(ok.status).toBe('open');
+      // The secret half is never echoed back where page script could read it.
+      expect(ok.protocol).toBe(PROTOCOL);
+      // Offered first, it is still not echoed.
+      expect((await connect([`${AUTH_PREFIX}sub-token-value`, PROTOCOL])).protocol).toBe(PROTOCOL);
+      expect((await connect([PROTOCOL, `${AUTH_PREFIX}wrong-token`])).status).toBe(401);
+      expect((await connect([PROTOCOL])).status).toBe(401);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('lets a dev origin in without the token only in development mode, and only on loopback', async () => {
+    const { startWsServer } = await import('./wsServer.js');
+    const { WebSocket } = await import('ws');
+    const status = (port: number, headers: Record<string, string>, query = ''): Promise<'open' | number> =>
+      new Promise((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}${query}`, { headers });
+        ws.on('open', () => {
+          ws.close();
+          resolve('open');
+        });
+        ws.on('unexpected-response', (_req, res) => resolve(res.statusCode ?? 0));
+        ws.on('error', () => resolve(0));
+      });
+
+    const dev = await startWsServer({ host: '127.0.0.1', port: 0, deps: h.deps, bus: h.bus, token: 'dev-token-value', dev: true });
+    try {
+      // `pnpm dev`: the Vite page has no way to read a token.
+      expect(await status(dev.port, { Origin: 'http://localhost:5173' })).toBe('open');
+      expect(await status(dev.port, { Origin: 'http://127.0.0.1:4173' })).toBe('open');
+      // Still not anything else.
+      expect(await status(dev.port, { Origin: 'https://evil.example.com' })).toBe(403);
+      expect(await status(dev.port, {})).toBe(401);
+    } finally {
+      await dev.close();
+    }
+
+    // Off loopback, dev mode relaxes nothing.
+    const remote = await startWsServer({
+      host: '127.0.0.1', port: 0, deps: h.deps, bus: h.bus, token: 'dev-token-value', dev: true, requireToken: true,
+    });
+    try {
+      expect(await status(remote.port, { Origin: 'http://localhost:5173' })).toBe(401);
+      expect(await status(remote.port, { Origin: 'http://localhost:5173' }, '?token=dev-token-value')).toBe('open');
+    } finally {
+      await remote.close();
     }
   });
 
   it('answers a malformed frame instead of leaving the caller hanging', async () => {
     const { startWsServer } = await import('./wsServer.js');
     const { WebSocket } = await import('ws');
-    const server = await startWsServer({ host: '127.0.0.1', port: 0, deps: h.deps, bus: h.bus });
+    const server = await startWsServer({ host: '127.0.0.1', port: 0, deps: h.deps, bus: h.bus, token: 'frame-token-value' });
 
     try {
       const reply = await new Promise<string>((resolve, reject) => {
-        const ws = new WebSocket(`ws://127.0.0.1:${server.port}`, {
-          headers: { Origin: 'http://localhost:5173' },
+        const ws = new WebSocket(`ws://127.0.0.1:${server.port}`, ['lobstack.v1', 'auth.frame-token-value'], {
+          headers: { Origin: 'tauri://localhost' },
         });
         ws.on('open', () => ws.send('null'));
         ws.on('message', (data) => {

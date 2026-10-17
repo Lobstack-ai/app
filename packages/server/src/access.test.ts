@@ -39,6 +39,8 @@ interface World {
   runtime: ReturnType<typeof createMockRuntime>;
   people: PeopleStore;
   server: RunningServer;
+  /** A second server in development mode, when a test starts one. */
+  devServer?: RunningServer;
   port: number;
   deps: RpcDeps;
 }
@@ -93,6 +95,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await w.server.close();
+  await w.devServer?.close();
   w.scheduler.stop();
   await w.orchestrator.shutdown();
   await w.runtime.stop();
@@ -187,20 +190,25 @@ async function pendingApproval(timeoutMs = 5000): Promise<Approval> {
 /* ------------------------------------------------------------------ */
 
 describe('who is on the other end of a socket', () => {
-  it('knows the owner, each person, and a loopback window with no token', async () => {
+  it('knows the owner, each person, and (in development) a loopback window with no token', async () => {
     const maaz = w.people.add('Maaz');
     const ana = w.people.add('Ana', 'admin');
 
     const asMaaz = await connect(w.port, maaz.token);
     const asAna = await connect(w.port, ana.token);
     const asOwner = await connect(w.port, OWNER_TOKEN);
-    const asLocalWindow = await connect(w.port, null, { Origin: 'http://localhost:5173' });
+    // Refused outside development mode: an Origin header is not a credential.
+    await expect(connect(w.port, null, { Origin: 'http://localhost:5173' })).rejects.toThrow(/HTTP 40[13]/);
+    w.devServer = await startWsServer({
+      host: '127.0.0.1', port: 0, deps: w.deps, bus: new EventBus(), token: OWNER_TOKEN, people: w.people, ownerName: 'Brandon', dev: true,
+    });
+    const asLocalWindow = await connect(w.devServer.port, null, { Origin: 'http://localhost:5173' });
     try {
       const boot = async (c: Client) => (await c.call<Bootstrap>('system.bootstrap')).access;
       expect(await boot(asMaaz)).toEqual({ you: { name: 'Maaz', role: 'member' }, shared: true });
       expect(await boot(asAna)).toEqual({ you: { name: 'Ana', role: 'admin' }, shared: true });
       expect(await boot(asOwner)).toEqual({ you: { name: 'Brandon', role: 'admin' }, shared: true });
-      // The dev UI on loopback is let in by origin, and is the owner, as before.
+      // The dev UI on loopback, in development mode, is let in by origin and is the owner.
       expect(await boot(asLocalWindow)).toEqual({ you: { name: 'Brandon', role: 'admin' }, shared: true });
     } finally {
       for (const c of [asMaaz, asAna, asOwner, asLocalWindow]) c.close();

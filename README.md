@@ -157,6 +157,13 @@ Daemon on `:8787`, UI on `:5173`. This starts on the **real** engine, so a
 machine with no credential lands on **Sign in with Lobstack** — which is the
 truth.
 
+`pnpm dev` and `pnpm daemon` run the daemon in **development mode** (`--dev`, or
+`HARNESS_DEV=1`): a page on the Vite origins (`:5173`, `:4173`) connects on
+loopback without the token, because a page served by Vite has no way to read
+one. Nothing packaged runs that way. Outside development mode every connection
+needs the token, loopback included — open a daemon-served client with the
+`?token=` URL it prints.
+
 To see the whole product working without a credential and without charges:
 
 ```bash
@@ -603,9 +610,9 @@ pnpm --filter @harness/server start \
 One container, one URL, no CORS surface — the client and the daemon share an
 origin. Three things change once it is off loopback:
 
-- **The token is mandatory on every connection.** On loopback an `Origin` check
-  is enough, because only pages already on your machine can reach the socket. On
-  a network interface, "a browser at the right origin" is anybody.
+- **The token is mandatory on every connection** — as it is on loopback too,
+  outside development mode. On a network interface even `--dev` cannot relax it:
+  "a browser at the right origin" is anybody.
 - **Routines fire whether or not your laptop is open.**
 - **Notifications reach you** through a webhook — ntfy, Slack, Discord,
   Pushover, Home Assistant. Only `needs_you` is high priority, and it is

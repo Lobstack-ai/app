@@ -26,34 +26,84 @@ const MAX_ATTEMPTS = 12;
  *
  * Query param wins so a developer can point a built UI at another daemon
  * without a rebuild; then the build-time env var; then the local default.
+ *
+ * The token is NOT carried into this URL any more: see `resolveDaemonToken`
+ * and `SOCKET_PROTOCOL`.
  */
 export function resolveDaemonUrl(
   search = globalThis.location?.search ?? '',
   origin = globalThis.location?.origin ?? '',
 ): string {
   const params = new URLSearchParams(search);
+  const fromQuery = params.get('daemon');
+  if (fromQuery) return fromQuery;
+  const fromEnv = import.meta.env?.VITE_DAEMON_URL;
+  if (typeof fromEnv === 'string' && fromEnv) return fromEnv;
 
-  const base = (() => {
-    const fromQuery = params.get('daemon');
-    if (fromQuery) return fromQuery;
-    const fromEnv = import.meta.env?.VITE_DAEMON_URL;
-    if (typeof fromEnv === 'string' && fromEnv) return fromEnv;
+  // Served by the daemon itself (the containerised deployment): the socket
+  // is on this same origin, so derive it rather than assuming localhost.
+  // A page opened from a file, a dev server, or a desktop shell keeps the
+  // local default.
+  if (servedByDaemon(origin)) return origin.replace(/^http/, 'ws');
+  return DEFAULT_URL;
+}
 
-    // Served by the daemon itself (the containerised deployment): the socket
-    // is on this same origin, so derive it rather than assuming localhost.
-    // A page opened from a file, a dev server, or a desktop shell keeps the
-    // local default.
-    if (servedByDaemon(origin)) return origin.replace(/^http/, 'ws');
-    return DEFAULT_URL;
-  })();
+/**
+ * The token for the socket, when the page was opened with one.
+ *
+ * Every connection needs one. The desktop shell hands it over through
+ * `daemon_info`; a browser tab gets it from the URL the daemon printed
+ * (`http://host:8787/?token=…`), which is the only thing a person can paste.
+ */
+export function resolveDaemonToken(search = globalThis.location?.search ?? ''): string | null {
+  const token = new URLSearchParams(search).get('token')?.trim();
+  return token ? token : null;
+}
 
-  // A remote daemon requires a token on every connection, and the only place
-  // the client can get one is the URL the user opened. Carry it across.
-  const token = params.get('token');
-  if (!token) return base;
-  const url = new URL(base);
-  url.searchParams.set('token', token);
-  return url.toString();
+/**
+ * The subprotocol the daemon speaks, and where the token rides.
+ *
+ * `new WebSocket(url, protocols)` can set exactly one header,
+ * `Sec-WebSocket-Protocol`, and that is where the token goes: offered as
+ * `auth.<token>` beside `lobstack.v1`, and never echoed back by the daemon.
+ * A query string would put it in proxy logs and history instead.
+ * Mirrors `PROTOCOL` / `AUTH_PREFIX` in packages/server/src/wsServer.ts.
+ */
+export const SOCKET_PROTOCOL = 'lobstack.v1';
+const AUTH_PREFIX = 'auth.';
+
+/** RFC 7230 `token` characters: what a subprotocol name may contain. */
+const HEADER_SAFE = /^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/;
+
+/**
+ * How to open a socket with this token: the protocols to offer, and the URL.
+ *
+ * `legacy` adds `?token=` as well, for a remote daemon from before the
+ * subprotocol (it cannot read the header). A token that cannot be a header
+ * value -- a hand-set `HARNESS_TOKEN` with a space in it -- only has the URL.
+ */
+export function socketAuth(
+  url: string,
+  token: string | null | undefined,
+  legacy = false,
+): { url: string; protocols: string[] } {
+  if (!token) return { url, protocols: [SOCKET_PROTOCOL] };
+  const headerSafe = HEADER_SAFE.test(token);
+  const protocols = headerSafe ? [SOCKET_PROTOCOL, `${AUTH_PREFIX}${token}`] : [SOCKET_PROTOCOL];
+  if (!legacy && headerSafe) return { url, protocols };
+  const u = new URL(url);
+  u.searchParams.set('token', token);
+  return { url: u.toString(), protocols };
+}
+
+/** True for a daemon on this machine, which is always the same build as the window. */
+export function isLoopbackDaemon(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1';
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -78,8 +128,8 @@ export function resolveDaemonHttpUrl(
   const ws = resolveDaemonUrl(search, origin);
   const url = new URL(ws);
   url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
-  // The token belongs on the socket, not on an <img> src, where it would land
-  // in any log that records URLs. Attachment routes take it as a header.
+  // The token belongs on the socket, never on an <img> src, where it would
+  // land in any log that records URLs. A `?daemon=` URL could still carry one.
   url.searchParams.delete('token');
   return url.toString().replace(/\/$/, '');
 }
@@ -125,8 +175,13 @@ interface Pending {
 
 export interface ConnectionOptions {
   url?: string;
+  /**
+   * The daemon's token. Defaults to `?token=` on the page's own URL. Sent in
+   * `Sec-WebSocket-Protocol`; see `socketAuth`.
+   */
+  token?: string | null;
   /** Injectable for tests; defaults to the platform WebSocket. */
-  socketFactory?: (url: string) => WebSocket;
+  socketFactory?: (url: string, protocols: string[]) => WebSocket;
   /** Injectable for tests, so backoff does not make the suite slow. */
   setTimer?: (fn: () => void, ms: number) => number;
   clearTimer?: (handle: number) => void;
@@ -145,6 +200,15 @@ type AnyHandler = (data: never) => void;
  */
 export class Connection implements Transport {
   readonly url: string;
+  readonly #token: string | null;
+  /**
+   * Also put the token in the URL. Turned on, for good, after a handshake to
+   * a remote daemon fails without ever opening: an image older than the
+   * subprotocol only reads `?token=`. Never for loopback, whose daemon is
+   * always the one this build shipped with.
+   */
+  #legacyAuth = false;
+  #everOpened = false;
 
   #socket: WebSocket | null = null;
   #status: ConnectionStatus = 'connecting';
@@ -159,13 +223,14 @@ export class Connection implements Transport {
   readonly #statusHandlers = new Set<(s: ConnectionStatus) => void>();
   readonly #openHandlers = new Set<() => void>();
 
-  readonly #makeSocket: (url: string) => WebSocket;
+  readonly #makeSocket: (url: string, protocols: string[]) => WebSocket;
   readonly #setTimer: (fn: () => void, ms: number) => number;
   readonly #clearTimer: (handle: number) => void;
 
   constructor(options: ConnectionOptions = {}) {
     this.url = options.url ?? resolveDaemonUrl();
-    this.#makeSocket = options.socketFactory ?? ((u) => new WebSocket(u));
+    this.#token = options.token === undefined ? resolveDaemonToken() : options.token;
+    this.#makeSocket = options.socketFactory ?? ((u, p) => new WebSocket(u, p));
     this.#setTimer =
       options.setTimer ?? ((fn, ms) => globalThis.setTimeout(fn, ms) as unknown as number);
     this.#clearTimer = options.clearTimer ?? ((h) => globalThis.clearTimeout(h));
@@ -272,8 +337,10 @@ export class Connection implements Transport {
     this.#setStatus(this.#attempts === 0 ? 'connecting' : 'reconnecting');
 
     let socket: WebSocket;
+    let opened = false;
     try {
-      socket = this.#makeSocket(this.url);
+      const auth = socketAuth(this.url, this.#token, this.#legacyAuth);
+      socket = this.#makeSocket(auth.url, auth.protocols);
     } catch {
       this.#scheduleReconnect();
       return;
@@ -281,6 +348,8 @@ export class Connection implements Transport {
     this.#socket = socket;
 
     socket.onopen = (): void => {
+      opened = true;
+      this.#everOpened = true;
       this.#attempts = 0;
       this.#setStatus('open');
       this.#flush();
@@ -299,6 +368,7 @@ export class Connection implements Transport {
     socket.onclose = (): void => {
       if (this.#socket === socket) this.#socket = null;
       if (this.#closed) return;
+      if (!opened && !this.#everOpened && this.#token && !isLoopbackDaemon(this.url)) this.#legacyAuth = true;
       this.#scheduleReconnect();
     };
   }

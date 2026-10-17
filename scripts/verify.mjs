@@ -16,6 +16,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createConnection } from 'node:net';
+import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -89,8 +90,9 @@ function ask(port, method, params = {}, token, origin) {
     } catch {
       WebSocketImpl = globalThis.WebSocket;
     }
-    const url = token ? `ws://127.0.0.1:${port}/?token=${token}` : `ws://127.0.0.1:${port}`;
-    const ws = new WebSocketImpl(url, {
+    // The token in the subprotocol header, the way the app sends it.
+    const protocols = token ? ['lobstack.v1', `auth.${token}`] : ['lobstack.v1'];
+    const ws = new WebSocketImpl(`ws://127.0.0.1:${port}`, protocols, {
       headers: { Origin: origin ?? `http://127.0.0.1:${port}` },
     });
     const timer = setTimeout(() => {
@@ -404,8 +406,16 @@ async function phase3() {
 
     // The bug this catches: serving the client from an origin the socket then
     // refuses, which makes the very first `docker run` a page that never connects.
-    const boot = await ask(PORT, 'system.bootstrap').catch(() => null);
+    const token = readFileSync(join(DATA, 'token'), 'utf8').trim();
+    const boot = await ask(PORT, 'system.bootstrap', {}, token).catch(() => null);
     record('and the socket accepts that origin', Boolean(boot?.bots?.length));
+    // And the origin alone is not a way in: any program can send one.
+    const noToken = await ask(PORT, 'system.bootstrap').then(() => 'open', () => 'refused');
+    record(
+      'but not without the token, whatever the origin',
+      noToken === 'refused',
+      'an allowed Origin used to be enough on loopback, and any local program can send one',
+    );
     record('bootstrap names where the data lives', Boolean(boot?.storage?.dbFile));
 
     const traversal = await fetch(`http://127.0.0.1:${PORT}/%2e%2e%2f%2e%2e%2fetc%2fpasswd`).catch(() => null);
@@ -492,6 +502,25 @@ async function phase3() {
       'the remote token lives in the credential store, not in the config file',
       /"remote-token"/.test(shell) && /Put the token in its own field, not in the URL/.test(shell),
       'remote.json is documented as holding no credential',
+    );
+    /*
+     * The local daemon's token (2026-10-17). Made per launch, handed down a
+     * pipe -- never the environment, which every child inherits -- and to the
+     * window beside the URL, not in it.
+     */
+    record(
+      'the shell makes a socket token per launch and hands it over stdin',
+      /fn new_socket_token/.test(spawnBody + shell) &&
+        /HARNESS_SECRETS", "stdin"/.test(spawnBody) &&
+        /\.stdin\(Stdio::piped\(\)\)/.test(spawnBody) &&
+        !/token=\{token\}/.test(shell),
+      'an allowed Origin used to be the only thing between any local program and the owner',
+    );
+    const ws = readFileSync(join(ROOT, 'packages/server/src/wsServer.ts'), 'utf8');
+    record(
+      'and the daemon refuses a connection without it, loopback included',
+      /if \(opts\.dev && originAllowed\)/.test(ws) && !/if \(originAllowed \|\| tokenAllowed\)/.test(ws),
+      'only development mode may admit a browser by origin alone',
     );
   } finally {
     await stopAndWait(daemon);
@@ -1459,14 +1488,23 @@ async function phasePackaged() {
   const data = join(away, 'data');
   const port = PORT + 3;
 
+  /*
+   * Started the way the shell starts it: the token and a vault key as one
+   * line of JSON on stdin, with the pipe left open --
+   * the daemon stops when it closes, which is how it dies with the app.
+   */
+  const shellToken = randomBytes(32).toString('base64url');
   const daemon = spawnDaemon(
     join(staged, nodeRel),
     [join(staged, 'daemon.mjs'), `--data-dir=${data}`, '--engine=mock', `--port=${port}`],
     {
       cwd: tmpdir(),
-      stdio: 'ignore',
-      env: { ...process.env, HARNESS_RESOURCES: staged, HARNESS_AUTOSTART: '1' },
+      stdio: ['pipe', 'ignore', 'ignore'],
+      env: { ...process.env, HARNESS_RESOURCES: staged, HARNESS_AUTOSTART: '1', HARNESS_SECRETS: 'stdin' },
     },
+  );
+  daemon.stdin.write(
+    `${JSON.stringify({ v: 1, token: shellToken, vaultKeys: [{ key: randomBytes(32).toString('base64'), from: 'keychain' }] })}\n`,
   );
 
   try {
@@ -1475,8 +1513,19 @@ async function phasePackaged() {
 
     // Proves the native module loaded and the schema ran, which is the part a
     // bundler is most likely to have broken.
-    const boot = await ask(port, 'system.bootstrap', {}, undefined, 'http://tauri.localhost').catch(
+    const boot = await ask(port, 'system.bootstrap', {}, shellToken, 'http://tauri.localhost').catch(
       () => null,
+    );
+    record(
+      'the shell\'s origin alone does not get in; its token does',
+      (await ask(port, 'system.bootstrap', {}, undefined, 'http://tauri.localhost').then(() => false, () => true)) &&
+        Boolean(boot),
+      'any local program can send Origin: tauri://localhost',
+    );
+    record(
+      'the vault key never reached disk',
+      !existsSync(join(data, 'vault.key')),
+      'a key from the shell is kept in the keychain, not beside the vault',
     );
     record('the database opens and the workspace seeds', (boot?.bots?.length ?? 0) > 0);
     record('it finds its own product.config.json', Boolean(boot?.product?.displayName));

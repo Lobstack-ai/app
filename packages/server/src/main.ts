@@ -19,6 +19,7 @@ import { readRuntimeFile } from './voice/runtime.js';
 import type { RpcDeps } from './rpc.js';
 import { startWsServer } from './wsServer.js';
 import { openFileVault } from './vault.js';
+import { readLaunchSecrets, watchForShellExit } from './launchSecrets.js';
 import { MCP_CALLBACK_PATH, McpSignIn, callbackHtml } from './connectors/mcpAuth.js';
 import { relayOrigin } from './connectors/signIn.js';
 import {
@@ -67,7 +68,17 @@ const DAEMON_VERSION = '0.11.15';
  * Same entry point, same code. That was the point of the interface.
  */
 export async function main(argv = process.argv.slice(2)): Promise<void> {
-  const config = loadConfig(argv);
+  /*
+   * Secrets first, before the config and long before anything is spawned.
+   *
+   * The shell hands the socket token and the vault key down our stdin, and
+   * `HARNESS_VAULT_KEY` / `HARNESS_TOKEN` (still honoured, for containers and
+   * older shells) are read and DELETED from the environment here -- so no
+   * child process this daemon starts can inherit them, whether or not the
+   * spawn site remembered `cleanEnv()`. See launchSecrets.ts.
+   */
+  const launch = await readLaunchSecrets();
+  const config = loadConfig(argv, { token: launch.token });
 
   /*
    * The logger comes first, before anything that could fail.
@@ -142,7 +153,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * and a first start would then look like an old install. See providers.ts.
    */
   const existingInstall = isExistingInstall(config);
-  const vault = openFileVault(config.vaultFile);
+  const vault = openFileVault(config.vaultFile, { key: launch.vaultKeys[0]?.key });
 
   /*
    * The engine comes from three places in a fixed order — an explicit flag or
@@ -695,8 +706,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     token: config.token,
     allowedOrigins: originsFor(config),
     httpServer: http,
-    // Off loopback, an origin is no longer evidence of anything.
+    // Off loopback, an origin is no longer evidence of anything, and dev
+    // mode cannot relax the token.
     requireToken: config.remote,
+    dev: config.dev && !config.remote,
     people,
     ownerName: config.ownerName,
     trustProxy: config.trustProxy,
@@ -756,6 +769,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     await runtime.stop().catch(() => undefined);
     process.exit(code);
   };
+
+  // Started by the desktop shell: when it goes, however it goes, so do we.
+  if (launch.fromShell) watchForShellExit(process.stdin, () => void shutdown('the desktop app closed'));
 
   process.on('SIGINT', () => void shutdown('SIGINT'));
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
@@ -861,8 +877,21 @@ function printBanner(
       ``,
       `      lobstack-server token add <name>`,
     );
+  } else if (config.dev) {
+    lines.push(`  dev         a browser at an allowed origin connects without the token (loopback only)`);
+  } else if (config.uiDir) {
+    // Serving the client on loopback: the token is required here too, so the
+    // address to open has to carry it. Same warning as the remote case.
+    lines.push(
+      ``,
+      `  Every connection needs the token. Open the client with:`,
+      ``,
+      `      http://${config.host.includes(':') ? `[${config.host}]` : config.host}:${config.port}/?token=${config.token}`,
+      ``,
+      `  Treat that URL like a password.`,
+    );
   } else {
-    lines.push(`  token       ${config.dataDir}/token (owner-only)`);
+    lines.push(`  token       required on every connection`);
   }
 
   lines.push(``);
