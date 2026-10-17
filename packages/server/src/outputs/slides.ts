@@ -26,10 +26,10 @@ import { PALETTES, toolkitHead, SIZES, type Palette } from './toolkit.js';
  * and hierarchy. That is what keeps a deck of twelve slides consistent -- the
  * thing a model placing boxes by hand gets wrong by slide four.
  *
- * Fonts: the PDF is set in Geist (embedded). The .pptx names Aptos, the
- * current Office face, because a font the viewer does not have is replaced by
- * whatever the app picks, and a deck that changes face on another machine is
- * worse than one that uses the face every machine has.
+ * Fonts: both outputs use the same widely available fallback. The PDF still
+ * carries the shared toolkit's embedded fonts for other output types, but a
+ * deck explicitly overrides those tokens to Arial/Consolas so its appearance
+ * matches the editable .pptx on machines where Geist is not installed.
  */
 
 export const SLIDE_LAYOUTS = [
@@ -98,6 +98,13 @@ interface LaidSlide {
 const W = 1920;
 const H = 1080;
 const PAD = 120;
+
+// Keep the browser/PDF writer and the Office writer on the same deterministic
+// fallback. Embedding a font in OOXML requires Office's obfuscated font
+// embedding format; using common installed faces avoids a second rendering
+// path that can silently substitute a different typeface.
+const DECK_SANS = 'Arial';
+const DECK_MONO = 'Consolas';
 
 type Theme = Palette & { dark: boolean };
 
@@ -464,6 +471,7 @@ export function deckHtml(title: string, t: Theme, slides: LaidSlide[]): string {
   return (
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>` +
     toolkitHead({ palette: t, size: SIZES.slide! }) +
+    `<style>:root{--font-sans:"${DECK_SANS}",sans-serif;--font-mono:"${DECK_MONO}",monospace}</style>` +
     `<style>${css}</style></head><body>${body}</body></html>`
   );
 }
@@ -498,7 +506,7 @@ function runs(p: Para): string {
   const sz = Math.round(pt * 100);
   const bold = (p.weight ?? 400) >= 600;
   const spc = p.tracking ? ` spc="${Math.round(p.tracking * pt * 100)}"` : '';
-  const face = p.mono ? '<a:latin typeface="Consolas"/><a:cs typeface="Consolas"/>' : '';
+  const face = p.mono ? `<a:latin typeface="${DECK_MONO}"/><a:cs typeface="${DECK_MONO}"/>` : '';
   const cap = p.upper ? ' cap="all"' : '';
   const spans = parseInline(p.text);
   if (spans.length === 0) spans.push({ text: '' });
@@ -606,7 +614,7 @@ function slideXml(s: LaidSlide, t: Theme, counters: { media: number; chart: numb
             ink: onCard ? '1F2328' : hex(t.ink),
             text: onCard ? '57606A' : hex(t.muted),
             grid: onCard ? 'D0D7DE' : hex(t.line),
-            font: 'Aptos',
+            font: DECK_SANS,
           };
           charts.push({ n, spec: b.spec, palette });
           const card = b.card
@@ -671,8 +679,8 @@ function themeXml(t: Theme): string {
     `<a:clrScheme name="Deck">${clr('dk1', dk1)}${clr('lt1', lt1)}${clr('dk2', t.dark ? t.surface : t.ink)}${clr('lt2', t.dark ? t.muted : t.surface)}` +
     `${clr('accent1', t.accent)}${clr('accent2', t.accent2)}${clr('accent3', t.muted)}${clr('accent4', t.line)}${clr('accent5', t.ink)}${clr('accent6', t.surface)}` +
     `${clr('hlink', t.accent)}${clr('folHlink', t.accent2)}</a:clrScheme>` +
-    `<a:fontScheme name="Deck"><a:majorFont><a:latin typeface="Aptos Display"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>` +
-    `<a:minorFont><a:latin typeface="Aptos"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme>` +
+    `<a:fontScheme name="Deck"><a:majorFont><a:latin typeface="${DECK_SANS}"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>` +
+    `<a:minorFont><a:latin typeface="${DECK_SANS}"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme>` +
     `<a:fmtScheme name="Deck"><a:fillStyleLst>${solid('phClr')}${solid('phClr')}${solid('phClr')}</a:fillStyleLst>` +
     `<a:lnStyleLst><a:ln w="6350">${solid('phClr')}</a:ln><a:ln w="12700">${solid('phClr')}</a:ln><a:ln w="19050">${solid('phClr')}</a:ln></a:lnStyleLst>` +
     `<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>` +
