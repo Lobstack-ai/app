@@ -1843,6 +1843,34 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 46,
+    name: 'trigger_inbox',
+    /*
+     * The inbox is the durable hand-off between lobstack.ai and the local
+     * trigger poller.  It originally shipped alongside the trigger columns in
+     * v28; keep this explicit migration for databases created during the
+     * interim rollout where those columns were present but the inbox table was
+     * not.  IF NOT EXISTS makes it safe for databases that already received
+     * the v28 table.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS trigger_inbox_event (
+          id            TEXT PRIMARY KEY,
+          inbox_id      TEXT NOT NULL,
+          received_at   TEXT NOT NULL,
+          content_type  TEXT NOT NULL DEFAULT '',
+          headers_json  TEXT NOT NULL DEFAULT '{}',
+          body          TEXT,
+          stored_at     TEXT NOT NULL,
+          handled_at    TEXT
+        );
+        CREATE INDEX IF NOT EXISTS trigger_inbox_event_open_idx
+          ON trigger_inbox_event(handled_at, stored_at);
+      `);
+    },
+  },
 ];
 
 /**
