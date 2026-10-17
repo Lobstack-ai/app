@@ -1,7 +1,7 @@
 import { WELCOME_CREDIT_USD, resetDay, type AuthStatus, type EventPayloads, type LobstackBalance, type MethodResults, type ProviderView } from '@harness/core';
 
 /*
- * "Sign in with Lobstack", without React.
+ * "Log In with Lobstack", without React.
  *
  * The button's whole life is five states, and the transitions are the part
  * worth testing: a result for somebody else's claim must not move this button,
@@ -54,7 +54,7 @@ export function afterStarted(phase: SignInPhase, started: SignInStarted): SignIn
 /**
  * Which Lobstack account this computer is on, as far as it can tell.
  *
- *   none        no key stored: offer "Sign in with Lobstack"
+ *   none        no key stored: offer "Log In with Lobstack"
  *   signed-in   a key, the Gateway is the engine, and it said yes
  *   unverified  a key and the Gateway, but the check failed or has not
  *               answered -- the network, or a revoked key. NOT a reason to

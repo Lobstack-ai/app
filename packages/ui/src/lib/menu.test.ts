@@ -79,8 +79,8 @@ describe('the menu bar', () => {
       // The user's own words stay theirs.
       expect(all).toContain('brandon’s workspace');
     }
-    expect(labels(buildMenus(base)[0]!.items)).toContain('Sign Out');
-    expect(labels(buildMenus({ ...base, signedIn: false })[0]!.items)).toContain('Sign In With Lobstack…');
+    expect(labels(buildMenus(base)[0]!.items)).toContain('Log Out');
+    expect(labels(buildMenus({ ...base, signedIn: false })[0]!.items)).toContain('Log In With Lobstack…');
   });
 
   it('shows the same keys the shortcut table dispatches', () => {

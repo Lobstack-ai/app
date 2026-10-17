@@ -504,7 +504,7 @@ export function SourceSettings({
         <div className="trg-form">
           {!signedIn ? (
             <p className="hint err">
-              Webhooks arrive through lobstack.ai, so this needs Sign in with Lobstack (Settings) first.
+              Webhooks arrive through lobstack.ai, so this needs Log In with Lobstack (Settings) first.
             </p>
           ) : (
             <p className="hint">
@@ -917,7 +917,7 @@ function NewTrigger({
     if (step === 0) {
       if (!draft.source) return 'Choose what wakes it.';
       if (draft.source === 'github' && !draft.kind) return 'Choose which GitHub event.';
-      if (draft.source === 'webhook' && !signedIn) return 'Sign in with Lobstack first.';
+      if (draft.source === 'webhook' && !signedIn) return 'Log In with Lobstack first.';
       return configProblem(draft.source, draft.config);
     }
     if (step === 1) return filterProblem(draft.filter);
@@ -1265,7 +1265,7 @@ export function Triggers(): JSX.Element {
         {inbox && inbox.webhookTriggers > 0 ? (
           <p className={`trg-inbox${inbox.problem ? ' is-bad' : ''}`}>
             {!inbox.signedIn
-              ? 'Webhooks are waiting on lobstack.ai, but this app is not signed in. Sign in with Lobstack in Settings to collect them.'
+              ? 'Webhooks are waiting on lobstack.ai, but this app is not logged in. Log In with Lobstack in Settings to collect them.'
               : inbox.problem
                 ? inbox.problem
                 : `Collecting webhooks from lobstack.ai for ${inbox.webhookTriggers === 1 ? 'one trigger' : `${inbox.webhookTriggers} triggers`}.`}

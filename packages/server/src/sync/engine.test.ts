@@ -504,7 +504,7 @@ describe('offline, stopped, never shared', () => {
     maaz.sync.touch(maazWs);
     await maaz.runTimers();
     expect(fake.requests.length).toBe(before);
-    expect(maaz.sync.view(maazWs).shared?.problem).toBe('Sign in with Lobstack to keep Engineering in step.');
+    expect(maaz.sync.view(maazWs).shared?.problem).toBe('Log In with Lobstack to keep Engineering in step.');
   });
 
   it('a viewer receives changes and never pushes', async () => {

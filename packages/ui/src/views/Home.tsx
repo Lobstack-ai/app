@@ -180,7 +180,7 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
       <ol className="gs__steps">
         <Step
           done={engine}
-          title="Sign in to an AI engine"
+          title="Log In to an AI engine"
           detail={engine ? 'Your agents have a model to think with.' : 'Nothing can run until an engine answers.'}
         >
           {/* On the Gateway, setting up is signing in -- the same button as

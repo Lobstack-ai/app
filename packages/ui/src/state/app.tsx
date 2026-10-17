@@ -717,7 +717,7 @@ export class Actions {
   }
 
   /*
-   * "Sign in with Lobstack". The daemon holds the claim, stores the key and
+   * "Log In with Lobstack". The daemon holds the claim, stores the key and
    * switches engines itself; the window opens the page, shows the code and
    * hears how it ended. See server/engineSignIn.ts.
    *
@@ -2161,7 +2161,7 @@ export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
   });
 
   /*
-   * A finished "Sign in with Lobstack", announced here rather than by the
+   * A finished "Log In with Lobstack", announced here rather than by the
    * button that started it -- because success takes that button away. The
    * daemon switches engines before it reports, so the sign-in gate has usually
    * gone by the time this arrives, and the only place left to say "Connected

@@ -124,7 +124,7 @@ export function ShareDialog({ onClose }: { onClose: () => void }): JSX.Element {
 
       {!signedIn ? (
         <div className="shd__signin">
-          <p className="hint">Sharing needs Sign in with Lobstack, so lobstack.ai knows which team you are in.</p>
+          <p className="hint">Sharing needs Log In with Lobstack, so lobstack.ai knows which team you are in.</p>
           <LobstackSignIn variant="compact" />
         </div>
       ) : teams.step === 'loading' ? (

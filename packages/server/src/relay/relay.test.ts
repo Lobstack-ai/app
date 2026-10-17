@@ -487,8 +487,8 @@ describe('pairing', () => {
 
   it('is not offered until the computer is signed in with Lobstack', async () => {
     signedIn = false;
-    expect(phones.view()).toMatchObject({ available: false, reason: expect.stringMatching(/Sign in with Lobstack/) });
-    await expect(phones.startPairing()).rejects.toThrow(/Sign in with Lobstack/);
+    expect(phones.view()).toMatchObject({ available: false, reason: expect.stringMatching(/Log In with Lobstack/) });
+    await expect(phones.startPairing()).rejects.toThrow(/Log In with Lobstack/);
     expect(relay.requests).toEqual([]);
   });
 });

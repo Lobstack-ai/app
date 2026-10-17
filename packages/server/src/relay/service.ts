@@ -232,9 +232,9 @@ export class PhoneRelay {
   private phoneView(): PhoneRelayView {
     const signedIn = this.opts.client() !== null;
     const reason = !signedIn
-      ? 'Sign in with Lobstack first, in Settings › AI Engine.'
+      ? 'Log In with Lobstack first, in Settings › AI Engine.'
       : this.scopeMissing
-        ? 'Sign in with Lobstack again to use phone approvals.'
+        ? 'Log In with Lobstack again to use phone approvals.'
         : null;
     const p = this.pairing;
     return {
@@ -334,7 +334,7 @@ export class PhoneRelay {
 
   private requireClient(): RelayClient {
     const client = this.opts.client();
-    if (!client) throw new ProtocolError(ErrorCodes.CONFLICT, 'Sign in with Lobstack first, in Settings › AI Engine.');
+    if (!client) throw new ProtocolError(ErrorCodes.CONFLICT, 'Log In with Lobstack first, in Settings › AI Engine.');
     return client;
   }
 
@@ -343,7 +343,7 @@ export class PhoneRelay {
     if (err instanceof RelayHttpError) {
       if (err.code === 'missing_scope') {
         this.scopeMissing = true;
-        return 'Sign in with Lobstack again to use phone approvals.';
+        return 'Log In with Lobstack again to use phone approvals.';
       }
       if (err.code === 'unavailable') return 'Phone approvals aren’t switched on at lobstack.ai yet.';
       if (err.code === 'too_many_phones') return 'This computer already has five phones. Remove one first.';
