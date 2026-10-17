@@ -34,19 +34,10 @@
   gap: var(--s-3);
 }
 
-/* Waiting for you: a white ring that slowly breathes, never alone -- the
-   sentence beside it says the same thing. Not amber, and not gold: gold is
-   for after a person has said yes. */
-.apr__dot {
-  width: 8px;
-  height: 8px;
-  margin-top: 1px;
-  border-radius: var(--r-full);
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--warn);
-  flex: none;
+/* Waiting for you: the orb, small, breathing (Orb.tsx). Not amber, and not
+   gold: gold is for after a person has said yes. */
+.apr__orb {
   align-self: center;
-  animation: breathe 2.8s ease-in-out infinite;
 }
 
 .apr__intent {
@@ -428,4 +419,9 @@
 .apr__trigger .code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* A yes that just folded into the line: the approved orb, for its moment. */
+.aprtrail__orb {
+  margin-left: var(--s-1);
 }

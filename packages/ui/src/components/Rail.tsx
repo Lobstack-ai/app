@@ -23,6 +23,7 @@ import {
   Home as HomeIcon,
   Library as LibraryIcon,
 } from './Icon.js';
+import { Orb } from './Orb.js';
 import { BotSigil } from './Sigil.js';
 import { botReadiness, readinessLevel } from '@harness/core';
 import { ContextMenu, Confirm, type MenuItem } from './Menu.js';
@@ -286,8 +287,11 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               ) : undefined
             }
           >
+            {/* While something waits for a yes, the inbox becomes the orb,
+                breathing: the app's tray. It stands in for the collapsed
+                rail's dot too, so there is one signal, not two. */}
             <span className="rail-row__glyph">
-              <Inbox />
+              {pending > 0 ? <Orb size={16} state="waiting" /> : <Inbox />}
             </span>
             <span className="rail-row__name">Approvals</span>
             {pending > 0 ? (
@@ -295,7 +299,6 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                 {pending}
               </span>
             ) : null}
-            {pending > 0 ? <span className="rail-dot" aria-hidden="true" /> : null}
           </RailRow>
           <RailRow
             active={state.view.kind === 'library'}

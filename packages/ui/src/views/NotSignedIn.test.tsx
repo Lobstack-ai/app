@@ -27,9 +27,9 @@ function render(engine: string): string {
 }
 
 describe('the sign-in gate', () => {
-  it('leads with Sign in with Lobstack, before any other way', () => {
+  it('leads with Log In with Lobstack, before any other way', () => {
     const html = render('lobstack');
-    const signIn = html.indexOf('Sign in with Lobstack');
+    const signIn = html.indexOf('Log In with Lobstack');
     const other = html.indexOf('Other ways to run your agents');
     expect(signIn).toBeGreaterThan(-1);
     expect(other).toBeGreaterThan(signIn);
@@ -53,7 +53,7 @@ describe('the sign-in gate', () => {
     expect(html).toContain('role="radiogroup"');
     expect(html).toContain(SIGNED_OUT.detail);
     // The panel's own sign-in button is off here: one button leads, not two.
-    expect(html.match(/Sign in with Lobstack<\/button>/g) ?? []).toHaveLength(1);
+    expect(html.match(/Log In with Lobstack<\/button>/g) ?? []).toHaveLength(1);
   });
 });
 

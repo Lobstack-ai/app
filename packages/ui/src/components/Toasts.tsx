@@ -2,6 +2,7 @@ import { useActions, useAppState } from '../state/app.js';
 import type { Toast } from '../state/store.js';
 import { usePresenceList } from '../lib/presence.js';
 import { Alert, Cross } from './Icon.js';
+import { Orb } from './Orb.js';
 import './toasts.css';
 
 const toastKey = (t: Toast): string => t.id;
@@ -32,7 +33,9 @@ export function Toasts(): JSX.Element | null {
             if (presence === 'closed' && e.target === e.currentTarget) gone(toast.id);
           }}
         >
-          {toast.level !== 'info' ? (
+          {toast.mark === 'approved' ? (
+            <Orb size={20} state="approved" className="toast__orb" />
+          ) : toast.level !== 'info' ? (
             <span className="toast__icon">
               <Alert />
             </span>

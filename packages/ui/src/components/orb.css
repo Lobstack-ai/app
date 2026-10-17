@@ -1,0 +1,26 @@
+/* The Lobstack Orb. See Orb.tsx; the colours of the still fallback are tokens. */
+
+.orb {
+  display: inline-block;
+  position: relative;
+  flex: none;
+  vertical-align: middle;
+}
+
+.orb canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Without WebGL: a still sphere, the website's fallback. */
+.orb.no-gl {
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 35% 28%, var(--orb-glint) 0, var(--orb-glint-fade) 14%),
+    radial-gradient(circle at 50% 50%, var(--orb-glass-core) 0, var(--orb-glass-body) 55%, var(--orb-glass-rim) 72%, transparent 73%);
+}
+
+.orb.no-gl canvas {
+  display: none;
+}

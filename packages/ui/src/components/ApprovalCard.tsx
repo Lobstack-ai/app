@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { approveRefusal, type Approval, type ApprovalKind, type CallNovelty } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
 import { ArrowOut, Check, Spinner } from './Icon.js';
+import { Orb, orbSeed } from './Orb.js';
 import { DiffView } from './DiffView.js';
 import './approval.css';
 import './autonomy.css';
@@ -251,6 +252,25 @@ function accessLabel(approval: Approval): string | null {
   return null;
 }
 
+/** How long a fresh yes shows the approved orb. Brief: it is a moment. */
+export const APPROVED_MS = 6000;
+
+/**
+ * True while `at` is less than `ms` old, and false once it is not -- one
+ * timer, set for the moment it stops being true. A decision loaded from
+ * history is already old and never shows it.
+ */
+export function useJustNow(at: string | null | undefined, ms: number): boolean {
+  const left = at ? Date.parse(at) + ms - Date.now() : 0;
+  const [, expire] = useState(0);
+  useEffect(() => {
+    if (!(left > 0)) return undefined;
+    const t = globalThis.setTimeout(() => expire((n) => n + 1), left + 20);
+    return () => globalThis.clearTimeout(t);
+  }, [at, left > 0]);
+  return left > 0;
+}
+
 /**
  * One request, and the two or three ways to answer it.
  *
@@ -288,6 +308,7 @@ export function ApprovalCard({
   // go dead the moment one is in flight rather than earning a `conflict` toast.
   const [decidingSelf, setDecidingSelf] = useState(false);
   const deciding = decidingSelf || busy;
+  const justApproved = useJustNow(approval.state === 'granted' ? approval.decidedAt : null, APPROVED_MS);
   const bot = botById(state, approval.botId);
   const structured = structuredDetail(approval);
   const towardLess = structured?.towardAskingLess && typeof structured.towardAskingLess.have === 'number' ? structured.towardAskingLess : null;
@@ -309,7 +330,18 @@ export function ApprovalCard({
   ): void => {
     if (deciding) return;
     setDecidingSelf(true);
-    void actions.decide(approval.id, decision, why, choice).finally(() => setDecidingSelf(false));
+    void actions
+      .decide(approval.id, decision, why, choice)
+      .then((ok) => {
+        // In the inbox the card leaves the list the moment it is answered, so
+        // the yes is acknowledged where it can still be seen -- the same toast
+        // the keyboard's `a` gives. In a thread the card stays, as a line
+        // that says Approved, so nothing more is needed there.
+        if (ok && showContext && decision !== 'deny') {
+          actions.store.toast('info', `Approved: ${approval.intention}`, undefined, 'approved');
+        }
+      })
+      .finally(() => setDecidingSelf(false));
   };
   /* Setting up a new trigger: "yes" comes in two strengths, and off is the default one. */
   const creatingTrigger = approval.kind === 'trigger' && approval.target.startsWith('trigger:new:');
@@ -319,6 +351,9 @@ export function ApprovalCard({
       approval.state === 'granted' ? 'Approved' : approval.state === 'denied' ? 'Denied' : 'Expired';
     return (
       <p className={`apr--resolved apr--${approval.state}`}>
+        {/* The moment of a yes: the orb warms to gold for a few seconds, then
+            the line is just the stamp, like every older one above it. */}
+        {justApproved ? <Orb size={16} state="approved" seed={orbSeed(approval.id)} className="apr__orb" /> : null}
         <span className="apr__verb">
           {verb}
           {earnedGrant(approval) ? ' by an earned permission' : shared && approval.decidedByName ? ` by ${approval.decidedByName}` : ''}
@@ -343,9 +378,9 @@ export function ApprovalCard({
       aria-current={selected ? 'true' : undefined}
     >
       <header className="apr__head">
-        {/* The dot never carries the meaning on its own: it sits beside the
-            sentence that does. */}
-        <span className="apr__dot" aria-hidden="true" />
+        {/* Waiting for you: the orb breathes. It never carries the meaning
+            on its own -- it sits beside the sentence that does. */}
+        <Orb size={16} state="waiting" seed={orbSeed(approval.id)} className="apr__orb" />
         <h3 className="apr__intent">{approval.intention}</h3>
       </header>
 

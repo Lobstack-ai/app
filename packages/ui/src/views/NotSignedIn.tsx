@@ -5,6 +5,7 @@ import { Refresh, Spinner } from '../components/Icon.js';
 import { Collapsible } from '../components/Collapsible.js';
 import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { ProviderPanel } from '../components/ProviderPanel.js';
+import { Orb } from '../components/Orb.js';
 import { engineLabel } from '../lib/provider.js';
 import './views.css';
 
@@ -29,7 +30,7 @@ export function needsSignIn(auth: AuthStatus | null | undefined): boolean {
  *
  * ONE BUTTON FIRST
  *
- * The Lobstack Gateway is the default engine, and "Sign in with Lobstack" is
+ * The Lobstack Gateway is the default engine, and "Log In with Lobstack" is
  * the whole of setting it up: the browser opens, the person signs in or signs
  * up, compares a code, and presses Connect. Nothing to install, no key to
  * mint. So that button leads, alone, with the one line about what it costs.
@@ -53,13 +54,17 @@ export function NotSignedIn(): JSX.Element {
   const [showOther, setShowOther] = useState(false);
   const engine = state.engine;
   const onOther = engine === 'copilot' || engine === 'byok';
+  // The mark rests until the browser is open, then works while the account
+  // does -- the same orb the website shows on /login.
+  const opening = state.engineSignIn.kind === 'starting' || state.engineSignIn.kind === 'waiting';
 
   return (
     <div className="page page--narrow">
       <header className="page__head">
-        <h1 className="page__title">Sign in to start</h1>
+        <Orb size={64} state={opening ? 'working' : 'idle'} className="gate__orb" />
+        <h1 className="page__title">Log In to start</h1>
         <p className="page__sub">
-          Your agents need an AI engine to think with. Sign in with Lobstack and they run on the Lobstack Gateway, with
+          Your agents need an AI engine to think with. Log In with Lobstack and they run on the Lobstack Gateway, with
           every turn metered on your account and itemised in the Console.
         </p>
       </header>

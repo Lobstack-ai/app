@@ -2298,7 +2298,7 @@ export class FixtureTransport implements Transport {
   #signIns = 0;
 
   /**
-   * "Sign in with Lobstack", finished by an imaginary browser two seconds in.
+   * "Log In with Lobstack", finished by an imaginary browser two seconds in.
    *
    * Long enough for a screenshot or a film to catch the waiting state with its
    * code, short enough that a demo does not stall. Completes the way the daemon
@@ -3549,13 +3549,12 @@ export class FixtureTransport implements Transport {
         p.state = p.pendingApprovals > 0 ? 'needs_you' : 'working';
         this.#emit('presence.updated', { presence });
       }
-      this.#emit('notice', {
-        level: 'info',
-        message:
-          decision === 'deny'
-            ? 'Denied. The agent was told why and will adapt.'
-            : 'Approved. The run has resumed.',
-      });
+      // A yes is acknowledged by the window itself (the approved toast, or
+      // the card's own Approved line), as against the real daemon, which
+      // sends no notice for it.
+      if (decision === 'deny') {
+        this.#emit('notice', { level: 'info', message: 'Denied. The agent was told why and will adapt.' });
+      }
     }
     return { ok: true };
   }
@@ -4024,6 +4023,17 @@ const providerState = {
   },
 };
 
+/*
+ * `?gate=1` is a fresh install on the Gateway with no key yet, so the sign-in
+ * gate (NotSignedIn.tsx) can be photographed; `&signin=hold` keeps its sign-in
+ * waiting on the imaginary browser.
+ */
+if (new URLSearchParams(globalThis.location?.search ?? '').get('gate') === '1') {
+  providerState.configured = 'lobstack';
+  providerState.lobstack.key = '';
+  auth = providerAuth();
+}
+
 /** The BYOK key of the vendor in use. */
 const byokKey = (): string => providerState.byok.keys[providerState.byok.vendor];
 
@@ -4070,7 +4080,7 @@ function providerAuth(): Bootstrap['auth'] {
       method: 'none',
       detail:
         providerState.configured === 'lobstack'
-          ? 'Not signed in to Lobstack yet. Use Sign in with Lobstack, or paste an API key from the Console.'
+          ? 'Not signed in to Lobstack yet. Use Log In with Lobstack, or paste an API key from the Console.'
           : 'No vendor API key on this machine.',
     };
   }

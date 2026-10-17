@@ -6,7 +6,6 @@ import { botHueStyle } from '../lib/botColor.js';
 import { formatDuration, formatTokens } from '../lib/format.js';
 import { STATUS } from '../components/RunCard.js';
 import { EmptyState } from '../components/EmptyState.js';
-import { Timeline } from '../components/Icon.js';
 import './views.css';
 import './runs.css';
 
@@ -151,7 +150,7 @@ export function RunView({ runId }: { runId: Id }): JSX.Element {
     return (
       <div className="page">
         <div className="page__body">
-          <EmptyState glyph={<Timeline />} title="That run is not here." note="It may have been in another workspace." />
+          <EmptyState orb title="That run is not here." note="It may have been in another workspace." />
         </div>
       </div>
     );

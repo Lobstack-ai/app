@@ -35,6 +35,7 @@ import { NewWorkspace } from './views/NewWorkspace.js';
 import { ChannelPage } from './views/ChannelPage.js';
 import { NotSignedIn, needsSignIn } from './views/NotSignedIn.js';
 import { DaemonWhy, useInShell } from './components/DaemonWhy.js';
+import { Orb } from './components/Orb.js';
 import { ReportDialog, ReportHost } from './components/ReportDialog.js';
 import type { ReportContext } from '@harness/core';
 import { displayChannelName } from './lib/channel.js';
@@ -99,7 +100,7 @@ function Booting({
     return (
       <div className="app app--booting">
         <div className="boot">
-          <span className="boot__mark" />
+          <Orb size={64} />
           <p className="boot__text">The daemon is running, but it could not open your workspace.</p>
           <pre className="boot__output">{bootError}</pre>
           <p className="boot__detail">
@@ -131,7 +132,9 @@ function Booting({
   return (
     <div className="app app--booting">
       <div className="boot">
-        <span className="boot__mark" />
+        {/* The orb works while the window looks for the workspace, and rests
+            once it has stopped looking: an error is not a spinner. */}
+        <Orb size={64} state={failed ? 'idle' : 'working'} />
         {failed ? (
           <>
             <p className="boot__text">

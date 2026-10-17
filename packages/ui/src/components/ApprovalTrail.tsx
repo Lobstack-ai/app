@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { Approval } from '@harness/core';
 
-import { ApprovalCard } from './ApprovalCard.js';
+import { APPROVED_MS, ApprovalCard, useJustNow } from './ApprovalCard.js';
+import { Orb } from './Orb.js';
 import { ChevronDown, ChevronRight } from './Icon.js';
 
 /**
@@ -40,10 +41,17 @@ import { ChevronDown, ChevronRight } from './Icon.js';
  */
 export function ApprovalTrail({ approvals }: { approvals: Approval[] }): JSX.Element | null {
   const [open, setOpen] = useState(false);
-  if (approvals.length === 0) return null;
-
   const pending = approvals.filter((a) => a.state === 'pending');
   const decided = approvals.filter((a) => a.state !== 'pending');
+  /* A yes that just folded into the line below keeps its moment there: the
+     approved orb, for as long as the open card would have shown it. */
+  const latestYes = decided
+    .filter((a) => a.state === 'granted' && a.decidedAt)
+    .map((a) => a.decidedAt!)
+    .sort()
+    .at(-1);
+  const justApproved = useJustNow(latestYes, APPROVED_MS);
+  if (approvals.length === 0) return null;
 
   return (
     <>
@@ -65,6 +73,7 @@ export function ApprovalTrail({ approvals }: { approvals: Approval[] }): JSX.Ele
               {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
             </span>
             <span className="aprtrail__summary">{summarise(decided)}</span>
+            {justApproved && !open ? <Orb size={16} state="approved" className="aprtrail__orb" /> : null}
           </button>
           {open ? (
             <div className="aprtrail__body">

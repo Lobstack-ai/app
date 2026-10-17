@@ -7,7 +7,7 @@ import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
 import { ApprovalCard } from '../components/ApprovalCard.js';
 import { BotSigil } from '../components/Sigil.js';
-import { ArrowOut, Inbox } from '../components/Icon.js';
+import { ArrowOut } from '../components/Icon.js';
 import { Collapsible } from '../components/Collapsible.js';
 import { EmptyState } from '../components/EmptyState.js';
 import './views.css';
@@ -201,7 +201,7 @@ function Resolved({ decided }: { decided: Approval[] }): JSX.Element | null {
  * Delegated jobs that need the person: a plan to approve or a result to
  * review (E4). Above the tool approvals, because a plan unblocks a whole job.
  */
-function DelegatedWaiting(): JSX.Element | null {
+function useDelegatedWaiting(): string[] {
   const actions = useActions();
   const [ids, setIds] = useState<string[]>([]);
   useEffect(() => {
@@ -210,6 +210,14 @@ function DelegatedWaiting(): JSX.Element | null {
     load();
     return actions.listen('job.updated', load);
   }, [actions]);
+  return ids;
+}
+
+/*
+ * The ids are the inbox's, not this section's own: a plan waiting here is
+ * something that needs you, so "Nothing needs you." cannot be said under it.
+ */
+function DelegatedWaiting({ ids }: { ids: string[] }): JSX.Element | null {
   if (ids.length === 0) return null;
   return (
     <section className="inbox-group" aria-label="Delegated work">
@@ -279,7 +287,7 @@ export function ApprovalInbox(): JSX.Element {
       setBusy(true);
       const ok = await actions.decide(approval.id, 'approve_once');
       setBusy(false);
-      if (ok) actions.store.toast('info', `Approved: ${approval.intention}`);
+      if (ok) actions.store.toast('info', `Approved: ${approval.intention}`, undefined, 'approved');
     },
     [actions, busy, state.access],
   );
@@ -337,24 +345,29 @@ export function ApprovalInbox(): JSX.Element {
     return () => globalThis.removeEventListener('keydown', onKey);
   }, [pending, cursor, approve, actions, state.drawer, state.paletteOpen]);
 
+  const delegated = useDelegatedWaiting();
   const empty = pending.length === 0;
+  // Nothing at all waiting: no tool request and no delegated plan or result.
+  const clear = empty && delegated.length === 0;
 
   return (
     <div className="page page--narrow">
       <header className="page__head">
         <h1 className="page__title">Approvals</h1>
         <p className="page__sub">
-          {empty
+          {clear
             ? 'Everything your agents wanted to do, they have done.'
-            : `${pending.length} decision${pending.length === 1 ? '' : 's'} waiting, newest first.`}
+            : empty
+              ? 'Delegated work is waiting for you.'
+              : `${pending.length} decision${pending.length === 1 ? '' : 's'} waiting, newest first.`}
         </p>
       </header>
 
       <div className="page__body page__body--inbox">
-        <DelegatedWaiting />
-        {empty ? (
+        <DelegatedWaiting ids={delegated} />
+        {clear ? (
           <EmptyState
-            glyph={<Inbox />}
+            orb
             title="Nothing needs you."
             note="An agent pauses here when it wants to change a file, run a command, or spend money — and it waits rather than guessing. When one does, the request appears at the top with the exact diff or command, so you can answer it in a second and get on with your day."
           />

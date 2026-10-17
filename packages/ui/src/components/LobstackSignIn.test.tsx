@@ -45,10 +45,10 @@ const WAITING = waitingFor({
   expiresAt: '2026-09-28T12:10:00.000Z',
 });
 
-describe('the Sign in with Lobstack button', () => {
+describe('the Log In with Lobstack button', () => {
   it('leads with one button and the line about what it costs', () => {
     const html = view(IDLE);
-    expect(html).toContain('Sign in with Lobstack');
+    expect(html).toContain('Log In with Lobstack');
     expect(html).toContain(WELCOME_LINE);
     // Pricing v2: one $5, then free on your own key or Copilot. No weekly credit.
     expect(WELCOME_LINE).toBe('$5 to start. Then free forever with your own key or GitHub Copilot.');
@@ -65,7 +65,7 @@ describe('the Sign in with Lobstack button', () => {
     expect(html).toContain('Copy link');
     expect(html).toContain('Open the page again');
     expect(html).toContain('Cancel');
-    expect(html).not.toContain('Sign in with Lobstack');
+    expect(html).not.toContain('Log In with Lobstack');
   });
 
   it('says who it connected to, and the credit when there is some', () => {
@@ -111,7 +111,7 @@ describe('the Sign in with Lobstack button', () => {
         <LobstackSignIn />
       </RuntimeProvider>,
     );
-    expect(html).toContain('Sign in with Lobstack');
+    expect(html).toContain('Log In with Lobstack');
     transport.close();
   });
 });
@@ -199,12 +199,12 @@ describe('the signed-in card', () => {
       s.set({ engine: 'lobstack', auth: YES });
     });
     transport.close();
-    expect(html).toContain('Signed in to Lobstack');
+    expect(html).toContain('Logged in to Lobstack');
     expect(html).toContain('Northwind');
     expect(html).toContain('••••f80a');
     expect(html).toContain('Switch account');
-    expect(html).toContain('Sign out');
-    expect(html).not.toContain('Sign in with Lobstack');
+    expect(html).toContain('Log Out');
+    expect(html).not.toContain('Log In with Lobstack');
     expect(html).not.toContain('btn--primary');
   });
 
@@ -223,8 +223,8 @@ describe('the signed-in card', () => {
       s.set({ engine: 'lobstack', auth: NO });
     });
     transport.close();
-    expect(html).toContain('Sign in with Lobstack');
-    expect(html).not.toContain('Signed in to Lobstack');
+    expect(html).toContain('Log In with Lobstack');
+    expect(html).not.toContain('Logged in to Lobstack');
   });
 
   it('does not claim "signed in" when the check failed -- and offers Retry, not a new key', () => {
@@ -233,11 +233,11 @@ describe('the signed-in card', () => {
       s.set({ engine: 'lobstack', auth: NO });
     });
     transport.close();
-    expect(html).not.toContain('Signed in to Lobstack');
+    expect(html).not.toContain('Logged in to Lobstack');
     expect(html).toContain('Lobstack didn’t answer');
     expect(html).toContain('ENOTFOUND');
     expect(html).toContain('Retry');
-    expect(html).not.toContain('Sign in with Lobstack');
+    expect(html).not.toContain('Log In with Lobstack');
   });
 
   it('says the saved key is idle while another engine runs', () => {
@@ -248,7 +248,7 @@ describe('the signed-in card', () => {
     transport.close();
     expect(html).toContain('Lobstack key saved');
     expect(html).toContain('Use the Lobstack Gateway');
-    expect(html).not.toContain('Sign in with Lobstack');
+    expect(html).not.toContain('Log In with Lobstack');
   });
 
   it('announces a fresh connection with its credit', () => {
@@ -265,8 +265,8 @@ describe('the signed-in card', () => {
     const html = view(IDLE, 'compact', {
       account: { kind: 'signed-in', orgName: 'Northwind', keyHint: '••••f80a', detail: '' },
     });
-    expect(html).toContain('Signed in to Lobstack as');
-    expect(html).not.toContain('Sign out');
+    expect(html).toContain('Logged in to Lobstack as');
+    expect(html).not.toContain('Log Out');
   });
 
   it('shows the pending code, with where the old key lives, while switching account', () => {
@@ -275,7 +275,7 @@ describe('the signed-in card', () => {
     });
     expect(html).toContain('K7F-2QD');
     expect(html).toContain('Your current key stays listed in the');
-    expect(html).not.toContain('Signed in to Lobstack');
+    expect(html).not.toContain('Logged in to Lobstack');
   });
 });
 
@@ -294,7 +294,7 @@ describe('one sign-in for the whole window', () => {
     );
     transport.close();
     expect(html.match(/K7F-2QD<\/p>/g) ?? []).toHaveLength(2);
-    expect(html).not.toContain('Sign in with Lobstack');
+    expect(html).not.toContain('Log In with Lobstack');
   });
 
   it('starts one sign-in however fast the button is pressed', async () => {

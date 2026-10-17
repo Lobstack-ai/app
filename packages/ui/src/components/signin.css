@@ -189,3 +189,8 @@
 .lsi-line svg {
   color: var(--accent-key);
 }
+
+/* The working orb beside a sign-in that is waiting on the browser. */
+.lsi__orb {
+  margin-top: 1px;
+}
