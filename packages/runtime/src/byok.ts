@@ -134,7 +134,8 @@ export interface ByokRuntimeOptions {
   fetchImpl?: typeof fetch;
 }
 
-const VENDOR_BASE_URL: Record<ByokVendor, string> = {
+/** Where each vendor's key goes when no base URL is set. Exported for the key-to-host binding in providers.ts. */
+export const VENDOR_BASE_URL: Record<ByokVendor, string> = {
   openai: 'https://api.openai.com',
   anthropic: 'https://api.anthropic.com',
 };

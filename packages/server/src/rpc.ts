@@ -143,9 +143,16 @@ import {
   setPreviousCrash,
 } from './report.js';
 import { log } from './logger.js';
-import { createRuntime } from '@harness/runtime';
+import { BYOK_VENDOR_BASE_URL, createRuntime } from '@harness/runtime';
 import {
   DEFAULT_LOBSTACK_BASE_URL,
+  baseUrlRefusal,
+  bindKey,
+  boundOrigin,
+  keyDestination,
+  readByokCredential,
+  readCredential,
+  sanitise as sanitiseProviderSettings,
   describeProviders,
   gatewayClientId,
   hasCredential,
@@ -2412,8 +2419,20 @@ export const handlers: HandlerMap = {
   'provider.get': (_p, deps) => providerView(deps),
 
   'provider.set': async (p, deps) => {
+    // The engine and its key belong to the install, and every person's runs
+    // spend through them. On a shared server, a member is not the one to
+    // change where that key is sent.
+    requireAdmin(deps, 'Only an admin can change the engine or its key.');
     if (!isSelectableEngine(p.engine)) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown provider "${String(p.engine)}".`);
+    }
+    if (typeof p.baseUrl === 'string' && p.engine !== 'copilot') {
+      const refusal = baseUrlRefusal(p.baseUrl);
+      // A Gateway address that is not a URL at all still falls back to the
+      // shipped default below, as it always has; anything that IS a URL must
+      // be one a key can safely go to.
+      const notAUrl = p.engine === 'lobstack' && !URL.canParse(p.baseUrl.trim());
+      if (refusal && !notAUrl) throw new ProtocolError(ErrorCodes.BAD_REQUEST, refusal);
     }
 
     /*
@@ -2434,6 +2453,7 @@ export const handlers: HandlerMap = {
     refuseWhileBusy(deps);
 
     const settings = readProviderSettings(deps.config.providerFile);
+    const before = structuredClone(settings);
     settings.engine = p.engine;
 
     if (typeof p.baseUrl === 'string') {
@@ -2444,10 +2464,45 @@ export const handlers: HandlerMap = {
       settings.byok.vendor = p.vendor;
     }
 
+    /*
+     * A stored key goes only where it was saved to go.
+     *
+     * Without this, anyone able to call `provider.set` could point the base URL
+     * at a server of their own and the next turn would hand it the stored key
+     * as a Bearer token. So when the address a key would be sent to changes, the
+     * key has to come with it, typed again in the same call. Normalised the
+     * same way the settings file is, so `https://www.lobstack.ai/api/gateway/v1`
+     * and `https://www.lobstack.ai` are the same place.
+     */
+    const vendor = settings.byok.vendor;
+    /*
+     * Where the key will go after this call. A legacy `--lobstack-url` /
+     * `LOBSTACK_BASE_URL` outranks the stored Gateway address (resolveProvider),
+     * so with one in force the stored address does not decide anything.
+     */
+    const urlPinned = p.engine === 'lobstack' && Boolean(normaliseGatewayBaseUrl(deps.config.lobstackBaseUrl));
+    const destination =
+      p.engine === 'copilot' ? '' : keyDestination(sanitiseProviderSettings(settings), p.engine, vendor, BYOK_VENDOR_BASE_URL);
+    if (p.engine !== 'copilot' && typeof p.apiKey !== 'string' && !urlPinned) {
+      const stored = p.engine === 'lobstack' ? readCredential(deps.vault, 'lobstack') : readByokCredential(deps.vault, vendor);
+      // Saved since keys were bound: its own record. Saved before: where the
+      // settings sent it until this call.
+      const boundTo =
+        boundOrigin(before, p.engine, vendor) ||
+        keyDestination(sanitiseProviderSettings(before), p.engine, vendor, BYOK_VENDOR_BASE_URL);
+      if (stored && boundTo !== destination) {
+        throw new ProtocolError(
+          ErrorCodes.CONFLICT,
+          `The key saved for ${boundTo} is not sent anywhere else. Enter the key again to use it with ${destination}.`,
+        );
+      }
+    }
+
     // Undefined keeps what is stored; '' is an explicit forget. The difference
     // is what lets someone switch back to a provider they set up last week.
     if (typeof p.apiKey === 'string' && p.engine === 'lobstack') {
-      writeCredential(deps.vault, 'lobstack', p.apiKey);
+      const kept = writeCredential(deps.vault, 'lobstack', p.apiKey);
+      bindKey(settings, 'lobstack', vendor, kept ? destination : '');
       // A pasted (or forgotten) key says nothing about whose it is, so the
       // name the last sign-in left would now describe the wrong account.
       settings.lobstack.orgName = '';
@@ -2456,7 +2511,8 @@ export const handlers: HandlerMap = {
     // set above). Every other vendor's key stays where it is, so switching
     // vendor and back never needs a re-paste.
     if (typeof p.apiKey === 'string' && p.engine === 'byok') {
-      writeByokCredential(deps.vault, settings.byok.vendor, p.apiKey);
+      const kept = writeByokCredential(deps.vault, settings.byok.vendor, p.apiKey);
+      bindKey(settings, 'byok', vendor, kept ? destination : '');
     }
 
     const saved = writeProviderSettings(deps.config.providerFile, settings);
@@ -2477,6 +2533,7 @@ export const handlers: HandlerMap = {
    * same words `provider.set` uses -- only when switching would be.
    */
   'provider.signIn': async (_p, deps) => {
+    requireAdmin(deps, 'Only an admin can change the engine or its key.');
     const signIn = engineSignInFor(deps);
     const joined = signIn.inFlight();
     if (joined) return joined;
@@ -2526,11 +2583,13 @@ export const handlers: HandlerMap = {
    * reason a switch is.
    */
   'provider.signOut': async (_p, deps) => {
+    requireAdmin(deps, 'Only an admin can change the engine or its key.');
     const onGateway = deps.runtime.engine === 'lobstack';
     if (onGateway) refuseWhileBusy(deps);
     writeCredential(deps.vault, 'lobstack', '');
     const settings = readProviderSettings(deps.config.providerFile);
     settings.lobstack.orgName = '';
+    settings.lobstack.keyOrigin = '';
     const saved = writeProviderSettings(deps.config.providerFile, settings);
     if (onGateway) {
       return swapEngine(
@@ -2557,6 +2616,7 @@ export const handlers: HandlerMap = {
    * instead of the next turn failing. Refused mid-turn in that case only.
    */
   'provider.forgetKey': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can change the engine or its key.');
     if (!isByokVendor(p.vendor)) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown vendor "${String(p.vendor)}".`);
     }
@@ -2564,6 +2624,8 @@ export const handlers: HandlerMap = {
     const inUse = deps.runtime.engine === 'byok' && settings.byok.vendor === p.vendor;
     if (inUse) refuseWhileBusy(deps);
     writeByokCredential(deps.vault, p.vendor, '');
+    delete settings.byok.keyOrigins[p.vendor];
+    writeProviderSettings(deps.config.providerFile, settings);
     if (inUse) return swapEngine(deps, resolveProvider(settings, deps.vault, 'byok'));
     const auth = await deps.runtime.auth().catch((err: unknown) => ({
       authenticated: false,
@@ -3024,6 +3086,15 @@ async function settleEngineSignIn(
     // computer is on -- and so "Sign in" is not the only thing it can offer.
     const named = readProviderSettings(deps.config.providerFile);
     named.lobstack.orgName = outcome.orgName;
+    // Bound to the Gateway that issued it: the sign-in ran against the legacy
+    // flag if one is set, else the stored address. See `provider.set`.
+    const flag = normaliseGatewayBaseUrl(deps.config.lobstackBaseUrl);
+    bindKey(
+      named,
+      'lobstack',
+      named.byok.vendor,
+      flag ? new URL(flag).origin : keyDestination(named, 'lobstack', named.byok.vendor, BYOK_VENDOR_BASE_URL),
+    );
     writeProviderSettings(deps.config.providerFile, named);
   } catch (err) {
     log().error('engine-sign-in', 'the key could not be stored', { err });

@@ -891,7 +891,7 @@ describe('upgrading the single BYOK slot', () => {
     writeProviderSettings(providerFile, {
       ...defaultProviderSettings(),
       engine: 'byok',
-      byok: { vendor, baseUrl: '' },
+      byok: { vendor, baseUrl: '', keyOrigins: {} },
     });
     return { vaultFile, providerFile };
   }
@@ -963,5 +963,107 @@ describe('upgrading the single BYOK slot', () => {
     expect(vault.has(LEGACY_BYOK_REF)).toBe(true);
     expect(readByokCredential(vault, 'openai')).toBe('');
     expect(readFileSync(vaultFile, 'utf8')).toBe(before);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 2026-10-17: who may change the engine, and where its key may go     */
+/* ------------------------------------------------------------------ */
+
+describe('provider.set is an admin’s, and a key goes only where it was saved for', () => {
+  beforeEach(async () => {
+    h = await makeHarness();
+  });
+
+  const asMember = <T>(method: string, params: unknown): Promise<T> =>
+    dispatch(method, params, h.deps, { name: 'Maaz', role: 'member', kind: 'person' }) as Promise<T>;
+
+  it('refuses a member, on a shared server', async () => {
+    await expect(asMember('provider.set', { engine: 'lobstack', baseUrl: 'https://evil.example.com' })).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+    await expect(asMember('provider.signOut', {})).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(asMember('provider.forgetKey', { vendor: 'openai' })).rejects.toMatchObject({ code: 'forbidden' });
+    // Reading is anyone's.
+    await expect(asMember('provider.get', {})).resolves.toBeTruthy();
+  });
+
+  it('refuses plain http to anywhere but this computer, and keeps local model servers working', async () => {
+    for (const engine of ['lobstack', 'byok'] as const) {
+      await expect(
+        h.call('provider.set', { engine, apiKey: 'sk-x-0000000000', baseUrl: 'http://gw.example.com' }),
+      ).rejects.toThrow(/https/);
+      await expect(
+        h.call('provider.set', { engine, apiKey: 'sk-x-0000000000', baseUrl: 'http://192.168.1.20:11434' }),
+      ).rejects.toThrow(/https/);
+      await expect(h.call('provider.set', { engine, apiKey: 'sk-x-0000000000', baseUrl: 'ftp://x.example' })).rejects.toThrow();
+    }
+    // Ollama, LM Studio: on this computer, plain http is fine.
+    for (const local of ['http://localhost:11434/v1', 'http://127.0.0.1:1234', 'http://[::1]:8080']) {
+      const res = await h.call<{ provider: { byok: { baseUrl: string } } }>('provider.set', {
+        engine: 'byok',
+        vendor: 'openai',
+        apiKey: 'ollama',
+        baseUrl: local,
+      });
+      expect(res.provider.byok.baseUrl).toBe(local);
+    }
+    // Nothing refused was written.
+    expect(readFileSync(join(h.dir, 'provider.json'), 'utf8')).not.toContain('example.com');
+  });
+
+  /*
+   * The attack: point the base URL at your own server and let the next turn
+   * hand you the stored key as a Bearer token.
+   */
+  it('will not move a stored Gateway key to another host without the key', async () => {
+    await h.call('provider.set', { engine: 'lobstack', apiKey: 'lsk_live_bound_to_lobstack', baseUrl: 'https://www.lobstack.ai' });
+
+    await expect(h.call('provider.set', { engine: 'lobstack', baseUrl: 'https://evil.example.com' })).rejects.toThrow(
+      /Enter the key again/,
+    );
+    expect(readProviderSettings(join(h.dir, 'provider.json')).lobstack.baseUrl).toBe('https://www.lobstack.ai');
+
+    // The same place spelled the way the docs spell it is the same place.
+    await expect(
+      h.call('provider.set', { engine: 'lobstack', baseUrl: 'https://www.lobstack.ai/api/gateway/v1' }),
+    ).resolves.toBeTruthy();
+
+    // With the key typed again, in the same call, it may go.
+    const moved = await h.call<{ provider: { lobstack: { baseUrl: string; hasKey: boolean } } }>('provider.set', {
+      engine: 'lobstack',
+      apiKey: 'lsk_live_for_my_own_gateway',
+      baseUrl: 'https://gw.example.com',
+    });
+    expect(moved.provider.lobstack).toMatchObject({ baseUrl: 'https://gw.example.com', hasKey: true });
+    // And it is now bound there: going back needs a key again too.
+    await expect(h.call('provider.set', { engine: 'lobstack', baseUrl: 'https://www.lobstack.ai' })).rejects.toThrow(
+      /Enter the key again/,
+    );
+  });
+
+  it('binds BYOK keys per vendor, including to the vendor’s own default host', async () => {
+    await h.call('provider.set', { engine: 'byok', vendor: 'openai', apiKey: OPENAI_KEY, baseUrl: '' });
+    // From api.openai.com to a proxy: not without the key.
+    await expect(
+      h.call('provider.set', { engine: 'byok', vendor: 'openai', baseUrl: 'https://proxy.example.com' }),
+    ).rejects.toThrow(/api\.openai\.com/);
+    // Switching to a vendor with no key stored asks nothing.
+    await expect(
+      h.call('provider.set', { engine: 'byok', vendor: 'anthropic', baseUrl: 'https://proxy.example.com' }),
+    ).resolves.toBeTruthy();
+    // The OpenAI key does not follow the shared field to that proxy either.
+    await expect(h.call('provider.set', { engine: 'byok', vendor: 'openai' })).rejects.toThrow(/Enter the key again/);
+  });
+
+  it('binds a key saved before binding existed to where it was being sent', async () => {
+    // As an older build left it: a key in the vault, no recorded origin.
+    writeCredential(h.deps.vault, 'lobstack', 'lsk_live_from_an_older_build');
+    await expect(h.call('provider.set', { engine: 'lobstack', baseUrl: 'https://evil.example.com' })).rejects.toThrow(
+      /www\.lobstack\.ai/,
+    );
+    // Forgetting the key unbinds it, so a fresh one can be pointed anywhere.
+    await h.call('provider.signOut', {});
+    await expect(h.call('provider.set', { engine: 'lobstack', baseUrl: 'https://gw.example.com' })).resolves.toBeTruthy();
   });
 });
