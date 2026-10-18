@@ -532,6 +532,14 @@ async function phase3() {
         /setAAD\(aad\(ref\)\)/.test(vaultSrc),
       'the old shell kept vault.key beside the vault "for a downgrade", so the keychain protected nothing',
     );
+    record(
+      'Open in its own app opens documents and media only, marked as downloaded',
+      /const OPENABLE: &\[&str\]/.test(shell) &&
+        /openable_extension\(&file_name\)\.is_none\(\)/.test(shell) &&
+        /Zone\.Identifier/.test(shell) &&
+        /com\.apple\.quarantine/.test(shell),
+      'a model-chosen .bat or .command used to be one click from running',
+    );
     const ws = readFileSync(join(ROOT, 'packages/server/src/wsServer.ts'), 'utf8');
     record(
       'and the daemon refuses a connection without it, loopback included',

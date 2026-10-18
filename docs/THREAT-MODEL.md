@@ -168,6 +168,18 @@ it. Wrong tokens are counted per address: five in a minute locks that address
 out for 30 seconds, doubling each time up to 15 minutes, and a locked-out
 address is refused before its token is looked at.
 
+## Files a bot made
+
+"Open in its own app" hands a file to whatever program your system uses for
+it, so it only does that for documents, images, audio, video and plain text
+(pdf, png, jpg, gif, webp, mp3, mp4, csv, txt, md, json, docx, xlsx, pptx and
+a few more). Anything else -- a script, an installer, a shortcut, `.html` and
+`.svg` (pages that run script in a browser) and Office macro formats -- is
+refused with a sentence; Save As still works for all of them. The copy it
+opens is marked as downloaded from the internet (Windows' mark of the web,
+macOS quarantine), so Office opens it in Protected View and the system warns
+the way it would for a browser download. Linux has no such mark.
+
 ## The permission model
 
 The point of the product. Every tool call is classified by the engine, not

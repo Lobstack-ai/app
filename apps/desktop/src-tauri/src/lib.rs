@@ -453,25 +453,169 @@ fn update_channel(app: tauri::AppHandle) -> bool {
  * button saves a file".
  */
 
-/// Where a file goes on its way to being opened. Per-run, and cleaned by the OS.
-fn scratch_for(name: &str) -> Result<PathBuf, String> {
-    /*
-     * The name is used as a FILENAME and never as a path. It arrives from a
-     * database row a model wrote, so it is reduced to its last segment and
-     * stripped of separators before it is joined to anything -- the same rule
-     * the daemon applies when it stores the file under its content hash.
-     */
-    let base = name
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or("file")
-        .trim_matches(|c: char| c.is_control() || c == '"' || c == '\'')
-        .trim_start_matches('.');
-    let safe = if base.is_empty() { "file" } else { base };
+/// The filename a model-chosen name becomes: its last segment, with nothing
+/// in it that a filesystem treats as more than a name.
+///
+/// The name arrives from a database row a model wrote, so it is used as a
+/// FILENAME and never as a path. Beyond separators: `:` is stripped because on
+/// NTFS `report.pdf:payload.exe` is an alternate data stream, and the other
+/// characters Windows reserves go with it; trailing dots and spaces go because
+/// Windows drops them, which would turn `x.exe.` into `x.exe` AFTER the
+/// extension check had seen `x.exe.`.
+fn safe_file_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("file");
+    let cleaned: String = base
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '"' | '\'' | ':' | '<' | '>' | '|' | '?' | '*'))
+        .collect();
+    let trimmed = cleaned
+        .trim_start_matches(['.', ' '])
+        .trim_end_matches(['.', ' '])
+        .to_string();
+    if trimmed.is_empty() {
+        "file".into()
+    } else {
+        trimmed
+    }
+}
 
-    let dir = std::env::temp_dir().join("lob-bot-files");
+/// Where a file goes on its way to being saved: only the suggested name.
+fn scratch_for(name: &str) -> Result<PathBuf, String> {
+    Ok(PathBuf::from(safe_file_name(name)))
+}
+
+/*
+ * WHAT "OPEN IN ITS OWN APP" WILL OPEN.
+ *
+ * The bytes and the name both come from a model, and the operating system
+ * picks the program from the extension. Without a list, a bot that wrote
+ * `notes.command`, `setup.bat`, `run.desktop` or `x.jar` had a button that ran
+ * it. So: documents, images, audio, video and text, and nothing else.
+ *
+ * Left out on purpose, with Save As still offered for every one of them:
+ *   html, htm, svg  open in a browser, where they are pages with script, from a
+ *                   file: origin that can read other local files in some
+ *                   browsers. The app already shows both, sandboxed.
+ *   docm, xlsm, pptm and every other macro format.
+ *   everything executable or launchable, by not being on the list.
+ *
+ * csv stays: it is the most common thing a bot hands over. Spreadsheet
+ * formulas in a CSV are a known risk; the mark of the web below is what puts
+ * Excel into Protected View for it.
+ */
+const OPENABLE: &[&str] = &[
+    "pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp", "mp3", "m4a", "wav", "ogg", "mp4", "mov",
+    "webm", "csv", "txt", "md", "json", "docx", "xlsx", "pptx",
+];
+
+/// The lower-case extension, if the name has one this button may open.
+fn openable_extension(file_name: &str) -> Option<String> {
+    let (_, ext) = file_name.rsplit_once('.')?;
+    let ext = ext.to_ascii_lowercase();
+    OPENABLE.contains(&ext.as_str()).then_some(ext)
+}
+
+/// A directory only this user can write to, for files on their way to the OS.
+///
+/// It used to be a fixed name in the shared temp directory, which on Linux is
+/// `/tmp` -- where another user could create the directory first, or leave a
+/// symlink at the file's name for our write to follow.
+fn open_dir() -> Result<PathBuf, String> {
+    let dir = std::env::temp_dir().join(scratch_dir_name());
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir.join(safe))
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let meta = std::fs::symlink_metadata(&dir).map_err(|e| e.to_string())?;
+        // SAFETY: getuid cannot fail.
+        let me = unsafe { libc::getuid() };
+        if !meta.is_dir() || meta.uid() != me {
+            return Err("the temporary folder for opening files is not this user's; use Save As".into());
+        }
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(dir)
+}
+
+#[cfg(unix)]
+fn scratch_dir_name() -> String {
+    // SAFETY: getuid cannot fail.
+    format!("lob-bot-files-{}", unsafe { libc::getuid() })
+}
+
+#[cfg(not(unix))]
+fn scratch_dir_name() -> String {
+    // %TEMP% on Windows is already per user.
+    "lob-bot-files".into()
+}
+
+/// Write `data` as a new file at `path`, never through whatever was there.
+fn write_fresh(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    file.write_all(data)?;
+    file.sync_all()
+}
+
+/// Say where the file came from, so the OS treats it as from the internet.
+///
+/// Windows: the `Zone.Identifier` stream with ZoneId=3 (Internet) -- what a
+/// browser download carries, and what puts Office in Protected View and has
+/// SmartScreen look at it. macOS: the `com.apple.quarantine` attribute, which
+/// Gatekeeper and Preview's own warnings read. Linux has no equivalent.
+/// Best-effort: a filesystem that cannot carry the mark (FAT, a network share)
+/// still gets the file, and the extension list above is the real control.
+fn mark_from_internet(path: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        let mut stream = path.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        if let Err(err) = std::fs::write(&stream, "[ZoneTransfer]\r\nZoneId=3\r\n") {
+            eprintln!("[shell] could not mark {} as downloaded: {err}", path.display());
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        // flags;timestamp;agent;uuid -- 0081 is "downloaded, not yet opened".
+        let value = format!("0081;{secs:x};Lobstack;");
+        let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+            return;
+        };
+        let name = c"com.apple.quarantine";
+        // SAFETY: both strings are NUL-terminated and outlive the call; the
+        // value pointer and length describe one live buffer.
+        let rc = unsafe {
+            libc::setxattr(
+                c_path.as_ptr(),
+                name.as_ptr(),
+                value.as_ptr() as *const libc::c_void,
+                value.len(),
+                0,
+                0,
+            )
+        };
+        if rc != 0 {
+            eprintln!("[shell] could not quarantine {}", path.display());
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = path;
+    }
 }
 
 /// Write the bytes somewhere temporary and hand the file to the OS.
@@ -498,8 +642,16 @@ async fn open_artifact(app: tauri::AppHandle, name: String, data: Vec<u8>) -> Re
        points here. Same effect, still driven from Rust so the webview gains no
        new permission. */
     use tauri_plugin_opener::OpenerExt;
-    let path = scratch_for(&name)?;
-    std::fs::write(&path, &data).map_err(|e| format!("could not write the file: {e}"))?;
+    let file_name = safe_file_name(&name);
+    if openable_extension(&file_name).is_none() {
+        return Err(format!(
+            "{file_name} is not a kind of file this app opens for you. Use Save As to keep a copy, \
+             and open it yourself if you trust it."
+        ));
+    }
+    let path = open_dir()?.join(&file_name);
+    write_fresh(&path, &data).map_err(|e| format!("could not write the file: {e}"))?;
+    mark_from_internet(&path);
     app.opener()
         .open_path(path.to_string_lossy().to_string(), None::<&str>)
         .map_err(|e| format!("could not open it: {e}"))
@@ -2037,6 +2189,58 @@ mod tests {
             Some(KEY_B.to_string())
         });
         assert_eq!(keys[1], VaultKeyLine { key: KEY_C.into(), from: "file" });
+    }
+
+    #[test]
+    fn opens_documents_and_media_only() {
+        for ok in ["report.pdf", "Chart.PNG", "a.b.csv", "song.mp3", "deck.pptx", "notes.md"] {
+            assert!(openable_extension(&safe_file_name(ok)).is_some(), "{ok}");
+        }
+        for refused in [
+            "setup.exe", "run.bat", "x.cmd", "a.ps1", "notes.command", "app.desktop", "x.jar",
+            "page.html", "page.htm", "logo.svg", "budget.xlsm", "letter.docm", "deck.pptm",
+            "x.app", "lib.dll", "script.sh", "shortcut.lnk", "README", "x.scr",
+        ] {
+            assert!(openable_extension(&safe_file_name(refused)).is_none(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_name_cannot_smuggle_another_extension_or_a_path() {
+        // Windows drops trailing dots and spaces after we have checked.
+        assert!(openable_extension(&safe_file_name("x.exe.")).is_none());
+        assert!(openable_extension(&safe_file_name("x.exe . ")).is_none());
+        // An NTFS stream: report.pdf:evil.exe is not report.pdf.
+        assert_eq!(safe_file_name("report.pdf:evil.exe"), "report.pdfevil.exe");
+        assert!(openable_extension(&safe_file_name("report.pdf:evil.exe")).is_none());
+        assert_eq!(safe_file_name("../../etc/passwd.txt"), "passwd.txt");
+        assert_eq!(safe_file_name("..\\..\\x.pdf"), "x.pdf");
+        assert_eq!(safe_file_name(".hidden.pdf"), "hidden.pdf");
+        assert_eq!(safe_file_name("..."), "file");
+    }
+
+    #[test]
+    fn writes_fresh_rather_than_through_a_link() {
+        let dir = std::env::temp_dir().join(format!("lob-open-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("victim.txt");
+        std::fs::write(&target, b"keep").unwrap();
+        let path = dir.join("out.pdf");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        write_fresh(&path, b"new").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep");
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_open_folder_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = open_dir().unwrap();
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
     }
 
     #[test]
