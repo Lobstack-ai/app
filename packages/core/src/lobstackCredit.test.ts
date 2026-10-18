@@ -109,6 +109,14 @@ describe('out of credit', () => {
     expect(isOutOfCreditRefusal(402, headers({ 'x-lobstack-quota-meter': 'requests' }), null)).toBe(false);
     expect(isOutOfCreditRefusal(429, spend, null)).toBe(false);
   });
+
+  /* The Gateway now names it; any code used to mean "not this", and lost the button. */
+  it('is a 402 named INSUFFICIENT_ALLOWANCE, whatever the headers', () => {
+    const spend = headers({ 'x-lobstack-quota-meter': 'spend' });
+    expect(isOutOfCreditRefusal(402, headers({}), 'INSUFFICIENT_ALLOWANCE')).toBe(true);
+    expect(isOutOfCreditRefusal(402, spend, 'INSUFFICIENT_ALLOWANCE')).toBe(true);
+    expect(isOutOfCreditRefusal(403, spend, 'INSUFFICIENT_ALLOWANCE')).toBe(false);
+  });
 });
 
 describe('a Free account whose credit is used (pricing v2)', () => {
