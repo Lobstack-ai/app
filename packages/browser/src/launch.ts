@@ -36,7 +36,7 @@
  * lands in step 4 on the next launch.
  */
 
-import { readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { BrowserContext, BrowserType } from 'playwright-core';
@@ -250,6 +250,81 @@ export function isProfileLocked(message: string): boolean {
 
 export type PersistentOptions = NonNullable<Parameters<BrowserType['launchPersistentContext']>[1]>;
 
+/*
+ * WHERE CHROMIUM KEEPS THE KEY TO A PROFILE'S COOKIES (2026-10-17).
+ *
+ * Playwright launches every Chromium with `--use-mock-keychain` (macOS) and
+ * `--password-store=basic` (Linux) -- playwright-core 1.62.1, chromiumSwitches
+ * in lib/coreBundle.js. Both make Chromium encrypt saved cookies and passwords
+ * with a fixed, publicly known key instead of one from the OS keychain. So a
+ * bot's signed-in profile, copied off the disk, opened anywhere. (Windows
+ * ignores both switches and always uses DPAPI, bound to the user.)
+ *
+ * Dropping them lets Chromium use the Keychain / Secret Service, and is done:
+ *
+ *   - for NEW profiles only. A profile written under the fixed key cannot be
+ *     read under the keychain's on macOS, so switching an existing one would
+ *     sign the person out of everything a bot was signed into. A marker file
+ *     records which profiles started on the keychain, so the choice is made
+ *     once and every later launch -- the bot's session and the sign-in window
+ *     alike, both of which come through here -- makes the same one.
+ *   - on macOS, and on Linux only with a session bus (`DBUS_SESSION_BUS_ADDRESS`)
+ *     and outside a container. A server or Docker image has no keyring;
+ *     Chromium would fall back to basic anyway, and asking it to try is how a
+ *     launch ends up waiting on a keyring that is never coming.
+ *   - never when `HARNESS_BROWSER_BASIC_PASSWORD_STORE=1`, the escape hatch for
+ *     a machine where the keychain prompts (a locked login keychain).
+ *
+ * Known edge: on macOS each browser has its own keychain item ("Chrome Safe
+ * Storage", "Microsoft Edge Safe Storage"), so a keychain profile is readable
+ * only by the browser family that made it. The launch order puts the same
+ * browser first every time, so in practice this is the browser that made it.
+ */
+export const KEYCHAIN_MARKER = '.lobstack-os-keychain';
+const FIXED_KEY_SWITCHES = ['--use-mock-keychain', '--password-store=basic'];
+
+export interface KeychainProbe {
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  exists?: (path: string) => boolean;
+  /** Is the profile directory new: missing, or empty? */
+  isNew?: (dir: string) => boolean;
+  mark?: (dir: string) => void;
+}
+
+function isEmptyOrMissing(dir: string): boolean {
+  try {
+    return readdirSync(dir).length === 0;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Whether this profile keeps its cookie key in the OS keychain. Marks a new
+ * eligible profile as it decides, so the answer never changes for it.
+ */
+export function usesOsKeychain(userDataDir: string, probe: KeychainProbe = {}): boolean {
+  const platform = probe.platform ?? process.platform;
+  const env = probe.env ?? process.env;
+  const exists = probe.exists ?? existsSync;
+  if (platform === 'win32') return false; // DPAPI already; the switches do nothing there.
+  if (exists(join(userDataDir, KEYCHAIN_MARKER))) return true;
+  if (env.HARNESS_BROWSER_BASIC_PASSWORD_STORE === '1') return false;
+  const eligible =
+    platform === 'darwin' ||
+    (platform === 'linux' && Boolean(env.DBUS_SESSION_BUS_ADDRESS?.trim()) && !exists('/.dockerenv'));
+  if (!eligible || !(probe.isNew ?? isEmptyOrMissing)(userDataDir)) return false;
+  try {
+    (probe.mark ?? ((dir) => writeFileSync(join(dir, KEYCHAIN_MARKER), 'Chromium keeps this profile\'s key in the OS keychain.\n', { mode: 0o600 })))(userDataDir);
+  } catch {
+    // Unmarked, the next launch would decide again and pick basic, which this
+    // profile -- by then written under the keychain -- could not read.
+    return false;
+  }
+  return true;
+}
+
 /**
  * Launch the first candidate that starts, on a persistent profile.
  *
@@ -263,10 +338,12 @@ export async function launchPersistent(
 ): Promise<{ context: BrowserContext; target: LaunchTarget }> {
   const tried: string[] = [];
   let lastError: Error | null = null;
+  const keychain = usesOsKeychain(userDataDir);
   for (const target of targets) {
     try {
       const context = await chromium.launchPersistentContext(userDataDir, {
         ...options,
+        ...(keychain ? { ignoreDefaultArgs: [...(Array.isArray(options.ignoreDefaultArgs) ? options.ignoreDefaultArgs : []), ...FIXED_KEY_SWITCHES] } : {}),
         ...(target.kind === 'executable' ? { executablePath: target.executablePath } : {}),
         ...(target.kind === 'channel' ? { channel: target.channel } : {}),
       });

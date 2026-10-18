@@ -119,9 +119,18 @@ copied under another name — one agent's wallet key moved to another agent — 
 longer decrypts; the daemon logs that as a security event, by name, never the
 value.
 
-**Browser profiles.** A profile directory is a signed-in browser. Chromium binds
-its cookie encryption to your OS account on Windows and macOS, so a copied
-profile does not open on another machine there; on Linux it is portable. On any
+**The folder itself is owner-only** (`0700` on macOS and Linux, set on every
+start), so other accounts on the machine cannot read anything in it, whatever
+mode a file inside was created with.
+
+**Browser profiles.** A profile directory is a signed-in browser. On Windows
+Chromium binds its cookie encryption to your account (DPAPI). On macOS, and on a
+Linux desktop with a keyring, profiles created since 2026-10-17 keep that key
+in the Keychain or Secret Service, so a copied profile does not open elsewhere.
+Profiles created before that — and any profile in the container or on a Linux
+box with no keyring — use the fixed key automation tools default to, which
+means a copied profile opens anywhere; they are not converted, because
+converting would sign you out of every site a bot was signed into. On any
 platform, anything running as you on this machine can use it. Use a separate
 profile per account.
 

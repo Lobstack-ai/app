@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -269,6 +269,32 @@ function parseHeaders(raw: string): Record<string, string> {
   return out;
 }
 
+/**
+ * The data directory, owner-only.
+ *
+ * Everything sensitive the daemon keeps is under it: the workspace databases,
+ * the vault, the logs, the browser profiles. `mkdir` alone leaves it at the
+ * umask -- 0755 on most systems -- so on a shared machine every other account
+ * could read every conversation. One 0700 directory closes that for every file
+ * beneath it, whatever mode each file was created with, and it is chmod-ed on
+ * every start so an install from before this is fixed too.
+ *
+ * Deliberately NOT `process.umask(0o077)`: the umask is inherited by every
+ * command a bot runs, and `npm install` or a build in somebody's repository
+ * producing owner-only files is a surprise nobody would trace back here.
+ *
+ * Windows has no POSIX modes; %APPDATA% is already the user's own by ACL.
+ */
+export function ensurePrivateDir(dir: string): void {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (process.platform === 'win32') return;
+  try {
+    chmodSync(dir, 0o700);
+  } catch {
+    // Not ours to change (a mounted volume, say). The daemon still runs.
+  }
+}
+
 /** Read the daemon token, creating one on first run. */
 function loadToken(dataDir: string): string {
   const file = join(dataDir, 'token');
@@ -388,7 +414,7 @@ export function loadConfig(argv = process.argv.slice(2), launch: LaunchOverrides
   const lobstackApiKey = pick('lobstack-key', 'LOBSTACK_API_KEY', '');
   const lobstackBaseUrl = pick('lobstack-url', 'LOBSTACK_BASE_URL', '');
 
-  mkdirSync(dataDir, { recursive: true });
+  ensurePrivateDir(dataDir);
   const sessionDir = join(dataDir, 'sessions');
   mkdirSync(sessionDir, { recursive: true });
   const workDir = pick('work-dir', 'HARNESS_WORK_DIR', join(dataDir, 'work'));

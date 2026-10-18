@@ -39,8 +39,10 @@ the key is a separate `0600` file, and Settings says so. One key covers the
 whole vault.
 
 **Browser profiles are the largest practical exposure.** A profile holds live
-session cookies for whatever you signed into, in plaintext on disk, protected
-by file permissions only. That is a bigger deal than anything the vault guards.
+session cookies for whatever you signed into. On Windows, and for profiles
+created since 2026-10-17 on macOS and Linux desktops, they are encrypted under a
+key from your OS account; older profiles, and any in the container, are
+protected by file permissions only (the data folder is owner-only). That is a bigger deal than anything the vault guards.
 Use one profile per account.
 
 **The browser allowlist is a real control, and it has a real limit.** Top-level

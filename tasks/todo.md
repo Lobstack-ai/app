@@ -10,7 +10,7 @@ they still decrypt.
 - [x] **D3** re-key the vault under a keychain-only key, delete `vault.key`, show the key source
 - [x] **D5** `provider.set`: admin only, https (or loopback http), key bound to its host
 - [x] **D6** "Open in its own app": extension allowlist, mark-of-the-web / quarantine
-- [ ] **D7** data dir 0700; Chromium on the OS keychain for new profiles
+- [x] **D7** data dir 0700; Chromium on the OS keychain for new profiles
 - [x] **D8** vault entries v2: version, AAD `v2|ref`, logged auth failures, atomic writes
 - [ ] Verify: `pnpm -r run typecheck`, `pnpm -r run test`, `node scripts/verify.mjs`, `cargo check` + `cargo test`
 
