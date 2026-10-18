@@ -12,7 +12,7 @@ they still decrypt.
 - [x] **D6** "Open in its own app": extension allowlist, mark-of-the-web / quarantine
 - [x] **D7** data dir 0700; Chromium on the OS keychain for new profiles
 - [x] **D8** vault entries v2: version, AAD `v2|ref`, logged auth failures, atomic writes
-- [ ] Verify: `pnpm -r run typecheck`, `pnpm -r run test`, `node scripts/verify.mjs`, `cargo check` + `cargo test`
+- [x] Verify: `pnpm -r run typecheck`, `pnpm -r run test`, `node scripts/verify.mjs`, `cargo check` + `cargo test`
 
 ## Plan
 
@@ -104,7 +104,29 @@ format so nobody is signed out.
 
 ## Review
 
-(filled in as items land)
+All seven items landed, one commit each (D3 and D8 share one: they are one
+vault rewrite), plus two Gateway items from the review. Proved by:
+`pnpm -r run typecheck`; package suites (server 92 files, ui 103, core 51,
+runtime 11, browser 11 -- all green); `cargo test --lib` (15 Rust tests) and
+`cargo check --tests` on Linux with webkit2gtk installed; the
+mark-of-the-web code compiled for windows-msvc and apple-darwin in isolation;
+`node scripts/verify.mjs`: 149 passed, 18 failed -- all 18 are P2 lines gated on
+`pnpm --filter @harness/server test --reporter=verbose`, which pnpm 10.28 rejects
+(`--reporter` is pnpm's own flag); broken before this branch too. The same suite
+run as `vitest run --reporter=verbose` passes (93 files, 1537 tests) with every
+marker P2 greps for. Every new D1-D8 verify check passes.
+
+Deviations from the brief, and why:
+- **No global `umask(0o077)`** (D7): bots' commands inherit it; a 0700 data
+  dir protects every file under it without that side effect.
+- **Daemon dies with the shell via stdin EOF** (D1): a daemon outliving the
+  shell would hold 8787 with a token no new window knows.
+- **Keychain for Chromium only on new profiles** (D7): converting an existing
+  profile signs the person out of every site.
+- **Key bound to host is stored in provider.json** (D5), not the vault: it is
+  not secret, and a vault entry's shape is read by older code.
+- Not verified here: Windows/macOS runtime behaviour of the shell (keychain,
+  Zone.Identifier, quarantine, stdin EOF on Windows job objects).
 
 ---
 
