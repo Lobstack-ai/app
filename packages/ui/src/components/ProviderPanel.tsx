@@ -302,9 +302,7 @@ export function ProviderPanel({
                   placeholder={
                     choice === 'lobstack'
                       ? 'lsk_live_…'
-                      : draft.byok.vendor === 'anthropic'
-                        ? 'sk-ant-…'
-                        : 'sk-…'
+                      : (VENDORS.find((v) => v.value === draft.byok.vendor)?.keyPlaceholder ?? 'sk-…')
                   }
                   value={side.key.text}
                   onChange={(e) => setKey(e.target.value)}
@@ -334,9 +332,7 @@ export function ProviderPanel({
                          here before — which does not resolve, and suggested a
                          shape for this field that is not the shape it wants. */
                       ? 'https://www.lobstack.ai'
-                      : draft.byok.vendor === 'anthropic'
-                        ? 'https://api.anthropic.com'
-                        : 'https://api.openai.com/v1'
+                      : (VENDORS.find((v) => v.value === draft.byok.vendor)?.baseUrlPlaceholder ?? '')
                   }
                   value={side.baseUrl}
                   onChange={(e) => setBaseUrl(e.target.value)}

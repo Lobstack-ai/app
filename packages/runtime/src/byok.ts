@@ -27,6 +27,9 @@
  * specific to OpenAI the company, which is why it is spelled "OpenAI-compatible"
  * throughout.
  *
+ * `vendor: 'xai'` and `vendor: 'gemini'` are named presets on that same wire:
+ * their own host, API root, key variable and key page, nothing else.
+ *
  * `vendor: 'anthropic'` is the Messages API, natively. There is a
  * compatibility shim on the vendor's side that would have let this file pretend
  * everything is Chat Completions, and it was not used: that shim is a lossy
@@ -113,10 +116,11 @@ import {
 /* ------------------------------------------------------------------ */
 
 /**
- * Which wire format to speak. This is not "which company" — `openai` plus a
- * `baseUrl` is how every OpenAI-compatible endpoint is reached.
+ * Which vendor's defaults to use. Only `anthropic` changes the wire format;
+ * the rest speak Chat Completions, and `openai` plus a `baseUrl` is how every
+ * other OpenAI-compatible endpoint is reached.
  */
-export type ByokVendor = 'openai' | 'anthropic';
+export type ByokVendor = 'openai' | 'anthropic' | 'xai' | 'gemini';
 
 export interface ByokRuntimeOptions {
   /** The user's own key. Falls back to BYOK_API_KEY, then the vendor's own variable. */
@@ -134,10 +138,50 @@ export interface ByokRuntimeOptions {
   fetchImpl?: typeof fetch;
 }
 
-const VENDOR_BASE_URL: Record<ByokVendor, string> = {
-  openai: 'https://api.openai.com',
-  anthropic: 'https://api.anthropic.com',
+interface VendorProfile {
+  label: string;
+  baseUrl: string;
+  /** Appended to the base URL unless the pasted URL already ends with it. */
+  apiPath: string;
+  envKey: string;
+  keysAt: string;
+}
+
+const VENDORS: Record<ByokVendor, VendorProfile> = {
+  openai: {
+    label: 'OpenAI',
+    baseUrl: 'https://api.openai.com',
+    apiPath: '/v1',
+    envKey: 'OPENAI_API_KEY',
+    keysAt: 'your provider\'s dashboard',
+  },
+  anthropic: {
+    label: 'Anthropic',
+    baseUrl: 'https://api.anthropic.com',
+    apiPath: '/v1',
+    envKey: 'ANTHROPIC_API_KEY',
+    keysAt: 'console.anthropic.com',
+  },
+  xai: {
+    label: 'xAI',
+    baseUrl: 'https://api.x.ai',
+    apiPath: '/v1',
+    envKey: 'XAI_API_KEY',
+    keysAt: 'console.x.ai',
+  },
+  gemini: {
+    label: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com',
+    // Gemini's OpenAI-compatible surface is not under /v1.
+    apiPath: '/v1beta/openai',
+    envKey: 'GEMINI_API_KEY',
+    keysAt: 'aistudio.google.com/apikey',
+  },
 };
+
+function isVendor(v: unknown): v is ByokVendor {
+  return typeof v === 'string' && Object.hasOwn(VENDORS, v);
+}
 
 const DEFAULT_CLIENT_NAME = 'lobstack-app';
 
@@ -460,6 +504,8 @@ function priceTurn(m: Meter): { costUsd: number; basis: CostBasis } {
 interface Endpoint {
   vendor: ByokVendor;
   baseUrl: string;
+  /** `baseUrl` plus the vendor's API path, e.g. `https://api.openai.com/v1`. */
+  apiRoot: string;
   apiKey: string;
   clientName: string;
 }
@@ -484,12 +530,21 @@ function headersFor(e: Endpoint, body: boolean): Record<string, string> {
 }
 
 function completionsUrl(e: Endpoint): string {
-  return e.vendor === 'anthropic' ? `${e.baseUrl}/v1/messages` : `${e.baseUrl}/v1/chat/completions`;
+  return e.vendor === 'anthropic' ? `${e.apiRoot}/messages` : `${e.apiRoot}/chat/completions`;
 }
 
-/** Both vendors list models at the same path, and both require the key to do it. */
+/** Every vendor lists models under its API root, and every one requires the key to do it. */
 function modelsUrl(e: Endpoint): string {
-  return `${e.baseUrl}/v1/models`;
+  return `${e.apiRoot}/models`;
+}
+
+/**
+ * Hosts document their base URL with the API path on (`http://localhost:11434/v1`,
+ * `https://openrouter.ai/api/v1`), and appending it again is a 404.
+ */
+function apiRootFor(baseUrl: string, vendor: ByokVendor): string {
+  const path = VENDORS[vendor].apiPath;
+  return baseUrl.toLowerCase().endsWith(path) ? baseUrl : `${baseUrl}${path}`;
 }
 
 /**
@@ -1379,6 +1434,13 @@ const NON_CHAT_PREFIXES = [
   'gpt-image',
   'babbage-',
   'davinci-',
+  'embedding-',
+  'gemini-embedding',
+  'imagen-',
+  'veo-',
+  'aqa',
+  'grok-2-image',
+  'grok-imagine',
 ];
 
 function isChatModel(id: string): boolean {
@@ -1403,7 +1465,10 @@ interface VendorModel {
  */
 function toDescriptors(models: VendorModel[]): ModelDescriptor[] {
   return models
-    .filter((m) => typeof m.id === 'string' && isChatModel(m.id))
+    .filter((m) => typeof m.id === 'string')
+    // Gemini lists `models/gemini-…`; the bare id is what a bot should store.
+    .map((m) => ({ ...m, id: m.id.replace(/^models\//, '') }))
+    .filter((m) => isChatModel(m.id))
     .map((m) => {
       const known = findModel(m.id);
       return {
@@ -1423,22 +1488,24 @@ function toDescriptors(models: VendorModel[]): ModelDescriptor[] {
 
 function resolveVendor(opts: ByokRuntimeOptions): ByokVendor {
   if (opts.vendor) return opts.vendor;
-  return process.env.BYOK_VENDOR === 'anthropic' ? 'anthropic' : 'openai';
+  const fromEnv = process.env.BYOK_VENDOR;
+  return isVendor(fromEnv) ? fromEnv : 'openai';
 }
 
 function resolveKey(opts: ByokRuntimeOptions, vendor: ByokVendor): string {
   if (opts.apiKey) return opts.apiKey;
-  const vendorVar = vendor === 'anthropic' ? process.env.ANTHROPIC_API_KEY : process.env.OPENAI_API_KEY;
-  return process.env.BYOK_API_KEY ?? vendorVar ?? '';
+  return process.env.BYOK_API_KEY ?? process.env[VENDORS[vendor].envKey] ?? '';
 }
 
 export function createByokRuntime(opts: ByokRuntimeOptions = {}): AgentRuntime {
   const vendor = resolveVendor(opts);
+  // `||`, not `??`: an empty string in a config file means "the default", not
+  // "http:///v1/messages".
+  const baseUrl = (opts.baseUrl || process.env.BYOK_BASE_URL || VENDORS[vendor].baseUrl).replace(/\/+$/, '');
   const endpoint: Endpoint = {
     vendor,
-    // `||`, not `??`: an empty string in a config file means "the default", not
-    // "http:///v1/messages".
-    baseUrl: (opts.baseUrl || process.env.BYOK_BASE_URL || VENDOR_BASE_URL[vendor]).replace(/\/+$/, ''),
+    baseUrl,
+    apiRoot: apiRootFor(baseUrl, vendor),
     apiKey: resolveKey(opts, vendor),
     clientName: opts.clientName ?? DEFAULT_CLIENT_NAME,
   };
@@ -1516,10 +1583,7 @@ export function createByokRuntime(opts: ByokRuntimeOptions = {}): AgentRuntime {
      */
     async auth(): Promise<AuthStatus> {
       if (!endpoint.apiKey) {
-        const where =
-          vendor === 'anthropic'
-            ? 'console.anthropic.com, then set ANTHROPIC_API_KEY'
-            : 'your provider\'s dashboard, then set OPENAI_API_KEY';
+        const where = `${VENDORS[vendor].keysAt}, then set ${VENDORS[vendor].envKey}`;
         return {
           authenticated: false,
           method: 'none',
@@ -1532,7 +1596,7 @@ export function createByokRuntime(opts: ByokRuntimeOptions = {}): AgentRuntime {
           return {
             authenticated: true,
             method: 'byok',
-            detail: `Using your own ${vendor} key at ${endpoint.baseUrl}. Usage is billed to you by the vendor, not metered here.`,
+            detail: `Using your own ${VENDORS[vendor].label} key at ${endpoint.baseUrl}. Usage is billed to you by the vendor, not metered here.`,
           };
         }
         if (res.status === 401 || res.status === 403) {

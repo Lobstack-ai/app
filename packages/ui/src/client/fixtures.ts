@@ -13,6 +13,7 @@ import type {
   Bootstrap,
   Bot,
   BotPresence,
+  ByokVendorId,
   Channel,
   Connector,
   ConnectorCatalogEntry,
@@ -84,6 +85,7 @@ import {
   type RunOutcome,
 } from '@harness/core';
 import { attachmentBytes, primeAttachmentBytes } from '../lib/attachmentUrl.js';
+import { VENDORS } from '../lib/provider.js';
 import {
   DEFAULT_SHELL_NETWORK_ALLOW,
   MODEL_CATALOG,
@@ -4017,9 +4019,9 @@ const providerState = {
   },
   /** One key per vendor, as the daemon keeps them since #62. */
   byok: {
-    vendor: 'openai' as 'openai' | 'anthropic',
+    vendor: 'openai' as ByokVendorId,
     baseUrl: '',
-    keys: { openai: '', anthropic: '' } as Record<'openai' | 'anthropic', string>,
+    keys: { openai: '', anthropic: '', xai: '', gemini: '' } as Record<ByokVendorId, string>,
   },
 };
 
@@ -4059,6 +4061,8 @@ function providerView(): ProviderView {
       stored: {
         openai: providerState.byok.keys.openai.length > 0,
         anthropic: providerState.byok.keys.anthropic.length > 0,
+        xai: providerState.byok.keys.xai.length > 0,
+        gemini: providerState.byok.keys.gemini.length > 0,
       },
     },
   };
@@ -4090,7 +4094,7 @@ function providerAuth(): Bootstrap['auth'] {
     detail:
       providerState.configured === 'lobstack'
         ? `Lobstack Gateway, key ${hint(key)}, org Northwind`
-        : `${providerState.byok.vendor === 'anthropic' ? 'Anthropic' : 'OpenAI'}, key ${hint(key)}`,
+        : `${VENDORS.find((v) => v.value === providerState.byok.vendor)?.label ?? 'OpenAI'}, key ${hint(key)}`,
   };
 }
 

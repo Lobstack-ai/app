@@ -68,7 +68,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import type { RuntimeEngine } from '@harness/core';
+import type { ByokVendorId, RuntimeEngine } from '@harness/core';
 
 import { rememberSecretForRedaction, type SecretVault } from './vault.js';
 
@@ -85,7 +85,7 @@ export function isSelectableEngine(v: unknown): v is SelectableEngine {
 }
 
 /** Which vendor a BYOK key belongs to. Decides the wire format, not just the host. */
-export const BYOK_VENDORS = ['openai', 'anthropic'] as const;
+export const BYOK_VENDORS = ['openai', 'anthropic', 'xai', 'gemini'] as const satisfies readonly ByokVendorId[];
 export type ByokVendor = (typeof BYOK_VENDORS)[number];
 
 export function isByokVendor(v: unknown): v is ByokVendor {

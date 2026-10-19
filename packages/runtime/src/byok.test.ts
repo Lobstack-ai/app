@@ -567,6 +567,61 @@ describe('the BYOK adapter, OpenAI-compatible wire', () => {
     expect(url).toBe('http://127.0.0.1:11434/v1/chat/completions');
   });
 
+  it('does not double an API path the pasted base URL already carries', async () => {
+    let url = '';
+    const rt = createByokRuntime({
+      apiKey: 'sk-local',
+      vendor: 'openai',
+      baseUrl: 'https://openrouter.ai/api/v1/',
+      fetchImpl: async (u) => {
+        url = String(u);
+        return okStream(openAiStream([textFrame('ok'), OPENAI_USAGE]));
+      },
+    });
+    const s = await rt.startSession(SPEC([], 'gpt-5.4'));
+    await s.send('hi');
+    expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
+  });
+
+  it.each([
+    ['xai', 'https://api.x.ai/v1'],
+    ['gemini', 'https://generativelanguage.googleapis.com/v1beta/openai'],
+  ] as const)('reaches %s at its own API root, with a bearer key', async (vendor, root) => {
+    const urls: string[] = [];
+    let auth = '';
+    const rt = createByokRuntime({
+      apiKey: 'k-test',
+      vendor,
+      fetchImpl: async (u, init) => {
+        urls.push(String(u));
+        auth = (init?.headers as Record<string, string>).Authorization ?? '';
+        if (String(u).endsWith('/models')) return new Response(JSON.stringify({ data: [] }), { status: 200 });
+        return okStream(openAiStream([textFrame('ok'), OPENAI_USAGE]));
+      },
+    });
+    expect((await rt.auth()).authenticated).toBe(true);
+    const s = await rt.startSession(SPEC([], 'some-model'));
+    await s.send('hi');
+    expect(urls).toEqual([`${root}/models`, `${root}/chat/completions`]);
+    expect(auth).toBe('Bearer k-test');
+  });
+
+  it('accepts a Gemini base URL pasted with its API path', async () => {
+    let url = '';
+    const rt = createByokRuntime({
+      apiKey: 'k-test',
+      vendor: 'gemini',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+      fetchImpl: async (u) => {
+        url = String(u);
+        return okStream(openAiStream([textFrame('ok'), OPENAI_USAGE]));
+      },
+    });
+    const s = await rt.startSession(SPEC([], 'gemini-3.7-flash'));
+    await s.send('hi');
+    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+  });
+
   it('reassembles frames split across chunk boundaries', async () => {
     const rt = createByokRuntime({
       apiKey: 'sk-test',
@@ -798,6 +853,34 @@ describe('BYOK credentials and models', () => {
       },
     });
     expect((await offline.models()).length).toBeGreaterThan(0);
+  });
+
+  it('offers Gemini models by their bare id, without its image and embedding models', async () => {
+    const rt = createByokRuntime({
+      apiKey: 'k-test',
+      vendor: 'gemini',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            data: [
+              { id: 'models/gemini-3.7-flash' },
+              { id: 'models/gemini-embedding-001' },
+              { id: 'models/imagen-4.0-generate-001' },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    });
+    const models = await rt.models();
+    expect(models.map((m) => m.id)).toEqual(['gemini-3.7-flash']);
+    expect(models[0]?.inputUsdPerMTok).toBe(0.75);
+  });
+
+  it('names the key variable for xAI and Gemini when no key is set', async () => {
+    const xai = createByokRuntime({ apiKey: '', vendor: 'xai', fetchImpl: async () => new Response(null) });
+    const gemini = createByokRuntime({ apiKey: '', vendor: 'gemini', fetchImpl: async () => new Response(null) });
+    expect((await xai.auth()).detail).toContain('XAI_API_KEY');
+    expect((await gemini.auth()).detail).toContain('GEMINI_API_KEY');
   });
 });
 

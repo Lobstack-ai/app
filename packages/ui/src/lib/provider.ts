@@ -1,4 +1,4 @@
-import type { MethodParams, ProviderView } from '@harness/core';
+import type { ByokVendorId, MethodParams, ProviderView } from '@harness/core';
 
 /**
  * The provider form, without React.
@@ -12,7 +12,7 @@ import type { MethodParams, ProviderView } from '@harness/core';
  */
 
 export type Engine = 'copilot' | 'lobstack' | 'byok';
-export type Vendor = 'openai' | 'anthropic';
+export type Vendor = ByokVendorId;
 
 /** An engine that keeps a credential of its own. Copilot does not. */
 export type KeyedEngine = 'lobstack' | 'byok';
@@ -209,19 +209,37 @@ export const ENGINES: EngineChoice[] = [
     engine: 'byok',
     name: 'Your own key',
     cost: 'Billed by the vendor, direct. Nothing is metered by us, and nothing about these turns reaches the Console.',
-    needs: 'A key from OpenAI or Anthropic. Any OpenAI-compatible host — Azure, OpenRouter, Together, Ollama, LM Studio — is the OpenAI choice with its own base URL.',
+    needs: 'A key from OpenAI, Anthropic, xAI or Google Gemini. Any other OpenAI-compatible host — Azure, OpenRouter, Together, Ollama, LM Studio — is the OpenAI choice with its own base URL.',
   },
 ];
 
-export const VENDORS: Array<{ value: Vendor; label: string; hint: string }> = [
+export const VENDORS: Array<{ value: Vendor; label: string; hint: string; keyPlaceholder: string; baseUrlPlaceholder: string }> = [
   {
     value: 'openai',
     label: 'OpenAI',
-    hint: 'The OpenAI Responses API, or anything that speaks it. Leave the base URL empty for OpenAI itself.',
+    hint: 'OpenAI Chat Completions, or anything that speaks it. Leave the base URL empty for OpenAI itself.',
+    keyPlaceholder: 'sk-…',
+    baseUrlPlaceholder: 'https://api.openai.com/v1',
   },
   {
     value: 'anthropic',
     label: 'Anthropic',
     hint: 'The Anthropic Messages API. Leave the base URL empty for api.anthropic.com.',
+    keyPlaceholder: 'sk-ant-…',
+    baseUrlPlaceholder: 'https://api.anthropic.com',
+  },
+  {
+    value: 'xai',
+    label: 'xAI',
+    hint: 'Grok models, with a key from console.x.ai. Leave the base URL empty for api.x.ai.',
+    keyPlaceholder: 'xai-…',
+    baseUrlPlaceholder: 'https://api.x.ai/v1',
+  },
+  {
+    value: 'gemini',
+    label: 'Gemini',
+    hint: 'Google Gemini, with a key from aistudio.google.com. Leave the base URL empty for Google’s own endpoint.',
+    keyPlaceholder: 'AIza…',
+    baseUrlPlaceholder: 'https://generativelanguage.googleapis.com/v1beta/openai',
   },
 ];

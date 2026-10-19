@@ -817,7 +817,7 @@ type ByokView = {
       vendor: string;
       hasKey: boolean;
       keyHint: string;
-      stored: { openai: boolean; anthropic: boolean };
+      stored: Record<'openai' | 'anthropic' | 'xai' | 'gemini', boolean>;
     };
   };
 };
@@ -838,7 +838,7 @@ describe('BYOK keys, one per vendor', () => {
 
     expect(readByokCredential(h.deps.vault, 'openai')).toBe(OPENAI_KEY);
     expect(readByokCredential(h.deps.vault, 'anthropic')).toBe(ANTHROPIC_KEY);
-    expect(res.provider.byok.stored).toEqual({ openai: true, anthropic: true });
+    expect(res.provider.byok.stored).toEqual({ openai: true, anthropic: true, xai: false, gemini: false });
     expect(res.provider.byok.vendor).toBe('anthropic');
     // The key not in use does not come back, in whole or in part.
     const wire = JSON.stringify(res);
@@ -877,7 +877,7 @@ describe('BYOK keys, one per vendor', () => {
       apiKey: '',
       baseUrl: REFUSED,
     });
-    expect(res.provider.byok.stored).toEqual({ openai: true, anthropic: false });
+    expect(res.provider.byok.stored).toEqual({ openai: true, anthropic: false, xai: false, gemini: false });
     expect(readByokCredential(h.deps.vault, 'openai')).toBe(OPENAI_KEY);
   });
 
@@ -887,7 +887,7 @@ describe('BYOK keys, one per vendor', () => {
 
     // Not the vendor in use: nothing about the running engine changes.
     const res = await h.call<ByokView>('provider.forgetKey', { vendor: 'openai' });
-    expect(res.provider.byok.stored).toEqual({ openai: false, anthropic: true });
+    expect(res.provider.byok.stored).toEqual({ openai: false, anthropic: true, xai: false, gemini: false });
     expect(res.provider.byok.vendor).toBe('anthropic');
     expect(res.provider.byok.hasKey).toBe(true);
     expect(readByokCredential(h.deps.vault, 'anthropic')).toBe(ANTHROPIC_KEY);
@@ -895,13 +895,13 @@ describe('BYOK keys, one per vendor', () => {
 
     // The vendor in use: its key goes, the choice stays.
     const gone = await h.call<ByokView>('provider.forgetKey', { vendor: 'anthropic' });
-    expect(gone.provider.byok.stored).toEqual({ openai: false, anthropic: false });
+    expect(gone.provider.byok.stored).toEqual({ openai: false, anthropic: false, xai: false, gemini: false });
     expect(gone.provider.byok.vendor).toBe('anthropic');
     expect(gone.provider.byok.hasKey).toBe(false);
   });
 
   it('provider.forgetKey refuses a vendor it does not know', async () => {
-    await expect(h.call('provider.forgetKey', { vendor: 'gemini' })).rejects.toThrow(/Unknown vendor/);
+    await expect(h.call('provider.forgetKey', { vendor: 'bedrock' })).rejects.toThrow(/Unknown vendor/);
   });
 
   it('the vendor refs cannot collide with an engine ref or a connector ref', () => {

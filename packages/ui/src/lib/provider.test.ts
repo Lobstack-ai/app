@@ -198,6 +198,8 @@ describe('vendorKeys', () => {
     expect(vendorKeys(v)).toEqual([
       { vendor: 'openai', label: 'OpenAI', hasKey: true, inUse: false },
       { vendor: 'anthropic', label: 'Anthropic', hasKey: true, inUse: true },
+      { vendor: 'xai', label: 'xAI', hasKey: false, inUse: false },
+      { vendor: 'gemini', label: 'Gemini', hasKey: false, inUse: false },
     ]);
   });
 
@@ -211,7 +213,7 @@ describe('vendorKeys', () => {
 
   it('reads an older daemon, which sends no per-vendor map, as one key for the chosen vendor', () => {
     const v = view({ byok: { vendor: 'openai', baseUrl: '', hasKey: true, keyHint: '••••0000' } });
-    expect(vendorKeys(v).map((row) => row.hasKey)).toEqual([true, false]);
+    expect(vendorKeys(v).map((row) => row.hasKey)).toEqual([true, false, false, false]);
   });
 });
 
@@ -290,7 +292,7 @@ describe('the key rule, against the fixture daemon', () => {
     anthropic.byok.vendor = 'anthropic';
     anthropic.byok.key = { text: 'sk-test-anthropic-1111', edited: true };
     await actions.setProvider(providerSetParams('byok', anthropic));
-    expect(current(store).byok.stored).toEqual({ openai: true, anthropic: true });
+    expect(current(store).byok.stored).toEqual({ openai: true, anthropic: true, xai: false, gemini: false });
 
     // Back to OpenAI with the key field untouched.
     const back = draftFrom(current(store));
@@ -301,7 +303,7 @@ describe('the key rule, against the fixture daemon', () => {
 
     const removed = await actions.forgetVendorKey('anthropic');
     expect(removed.ok).toBe(true);
-    expect(current(store).byok.stored).toEqual({ openai: true, anthropic: false });
+    expect(current(store).byok.stored).toEqual({ openai: true, anthropic: false, xai: false, gemini: false });
     expect(current(store).byok.vendor).toBe('openai');
     expect(JSON.stringify(current(store))).not.toContain('sk-test');
   });
