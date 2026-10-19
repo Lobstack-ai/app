@@ -34,6 +34,7 @@ export interface ActResult {
 export class DesktopService {
   /** The kill switch. Set by `stop()`; cleared only by the person (`resume()`). */
   private halted = false;
+  private stopGeneration = 0;
   private readonly lastFront = new Map<Id, string>();
   /** Bots that used the computer in this run, for the kill switch to stop. */
   private readonly activeRuns = new Set<Id>();
@@ -83,10 +84,14 @@ export class DesktopService {
   /** The kill switch: refuse everything, and stop every run that has used the computer. */
   async stop(): Promise<{ stopped: number }> {
     this.halted = true;
+    this.stopGeneration += 1;
+    this.opts.driver?.cancel?.();
     const runs = [...this.activeRuns];
     this.activeRuns.clear();
-    for (const id of runs) await this.opts.interrupt?.(id).catch(() => undefined);
     this.bus.emit('computer.state', { halted: true, active: false });
+    await Promise.all(runs.map(async (id) => {
+      try { await this.opts.interrupt?.(id); } catch {}
+    }));
     return { stopped: runs.length };
   }
 
@@ -124,6 +129,8 @@ export class DesktopService {
     ctx: { runId: Id; botId: Id; approvalId?: Id | null; /** Offered because the person's own message asked: the workspace list alone. */ askedInMessage?: boolean },
   ): Promise<ActResult> {
     const driver = this.opts.driver;
+    const generation = this.stopGeneration;
+    const stopped = (): boolean => this.halted || generation !== this.stopGeneration;
     const ws = this.store.workspace.get();
     const refuse = (text: string, app = ''): ActResult => {
       this.store.computerActions.record({ runId: ctx.runId, botId: ctx.botId, tool: action.kind, app, detail: auditDetail(action), outcome: 'refused', error: text, approvalId: ctx.approvalId ?? null });
@@ -144,6 +151,7 @@ export class DesktopService {
     } catch (err) {
       return refuse(`the app in front could not be read (${err instanceof Error ? err.message : String(err)}). On a Mac, the person allows this app under Privacy & Security → Accessibility.`);
     }
+    if (stopped()) return refuse('the person stopped computer use with the kill switch. Do not try again in this run.');
     this.lastFront.set(ctx.botId, front.app);
     const why = refuseDesktopAction(action, {
       frontApp: front.app,
@@ -164,6 +172,23 @@ export class DesktopService {
     let shown: { width: number; height: number } | null = null;
     try {
       if (action.kind !== 'screenshot') before = this.keep((await driver.screenshot().catch(() => null))?.jpeg ?? null);
+      const currentFront = await driver.front();
+      if (stopped()) return refuse('the person stopped computer use with the kill switch. Do not try again in this run.', front.app);
+      const currentWorkspace = this.store.workspace.get();
+      const currentGrant = this.grants.get(ctx.runId) ?? null;
+      if (!currentWorkspace.labsDesktop) return refuse('desktop control was turned off in Settings → Labs.', currentFront.app);
+      if (!currentGrant && !ctx.askedInMessage) return refuse('the desktop grant for this run has ended.', currentFront.app);
+      if (currentFront.app !== front.app || currentFront.title !== front.title) {
+        return refuse('the foreground window changed while preparing the action. Take a screenshot and request approval again.', currentFront.app);
+      }
+      const currentRefusal = refuseDesktopAction(action, {
+        frontApp: currentFront.app,
+        windowTitle: currentFront.title,
+        allowlist: currentWorkspace.desktopApps ?? [],
+        ...(currentFront.bounds === undefined ? {} : { bounds: currentFront.bounds }),
+        granted: currentGrant,
+      });
+      if (currentRefusal) return refuse(currentRefusal, currentFront.app);
       switch (action.kind) {
         case 'screenshot':
           break;
@@ -185,7 +210,11 @@ export class DesktopService {
           break;
         default:
       }
-      const screen = await driver.screenshot().catch(() => null);
+      const screen = action.kind === 'screenshot' ? await driver.screenshot() : await driver.screenshot().catch(() => null);
+      if (action.kind === 'screenshot' && (!screen?.jpeg.length || !Number.isFinite(screen.width) || !Number.isFinite(screen.height) || screen.width <= 0 || screen.height <= 0)) {
+        throw new Error('The screen capture was empty or its dimensions could not be read. Check screen recording permissions.');
+      }
+      if (stopped()) return refuse('the person stopped computer use with the kill switch. Do not try again in this run.', front.app);
       after = screen?.jpeg ?? null;
       shown = screen ? { width: screen.width, height: screen.height } : null;
     } catch (err) {

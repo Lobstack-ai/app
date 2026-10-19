@@ -182,7 +182,7 @@ export const browserHandlers: { [M in Methods]: Handler<M> } = {
   },
 
   /* Desktop control (E8.2): the kill switch, and the audit. See desktop/service.ts. */
-  'computer.stop': async (_p, deps) => (deps.desktop ? deps.desktop.stop() : { stopped: 0 }),
+  'computer.stop': async (_p, deps) => (deps.workspaces ? deps.workspaces.stopComputer() : deps.desktop ? deps.desktop.stop() : { stopped: 0 }),
   'computer.resume': (_p, deps) => {
     deps.desktop?.resume();
     return { ok: true };

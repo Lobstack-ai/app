@@ -126,12 +126,14 @@ export class BrowserSession {
    * fight over one mouse. Reading is still allowed -- it changes nothing.
    */
   private driver: 'bot' | 'person' = 'bot';
+  private controlGeneration = 0;
 
   get control(): 'bot' | 'person' {
     return this.driver;
   }
 
   setControl(who: 'bot' | 'person'): void {
+    if (who !== this.driver) this.controlGeneration += 1;
     this.driver = who;
     /*
      * Whatever the person's own browsing tripped is not the bot's to answer
@@ -187,8 +189,8 @@ export class BrowserSession {
   }
 
   /** The refusal every acting tool gives while the person has the browser. */
-  private personHasIt(): ToolOutcome | null {
-    if (this.driver !== 'person') return null;
+  private personHasIt(generation = this.controlGeneration): ToolOutcome | null {
+    if (this.driver !== 'person' && generation === this.controlGeneration) return null;
     return {
       text:
         'The person has taken over this browser in the app. Do not act on it now: say what you were about to do, ' +
@@ -521,6 +523,7 @@ export class BrowserSession {
   /* ---------------------------------------------------------------- */
 
   async navigate(rawUrl: string): Promise<ToolOutcome> {
+    const generation = this.controlGeneration;
     const held = this.personHasIt();
     if (held) return held;
     const url = normaliseUrl(rawUrl);
@@ -529,6 +532,8 @@ export class BrowserSession {
 
     return this.guarded(`navigating to ${url}`, async () => {
       const page = await this.currentPage();
+      const changed = this.personHasIt(generation);
+      if (changed) return changed;
       this.lastBlocked = null;
       await page.goto(url, {
         waitUntil: 'domcontentloaded',
@@ -758,6 +763,7 @@ export class BrowserSession {
   /* ---------------------------------------------------------------- */
 
   async click(ref: number): Promise<ToolOutcome> {
+    const generation = this.controlGeneration;
     return this.guarded(`clicking [${ref}]`, async () => {
       const held = this.personHasIt();
       if (held) return held;
@@ -767,6 +773,8 @@ export class BrowserSession {
       this.lastBlocked = null;
       await resolved.handle.scrollIntoViewIfNeeded({ timeout: this.options.actionTimeoutMs });
       const seen = await this.measure(resolved.page, resolved.handle);
+      const changed = this.personHasIt(generation);
+      if (changed) return changed;
       await resolved.handle.click({ timeout: this.options.actionTimeoutMs });
       if (seen) this.report('browser_click', clickedLabel(seen.name, resolved.described.role, resolved.described.tag), resolved.page, seen.box);
       return this.afterInteraction(resolved.page, `Clicked ${formatRef(resolved.described)}.`);
@@ -774,6 +782,7 @@ export class BrowserSession {
   }
 
   async type(ref: number, text: string, submit = false): Promise<ToolOutcome> {
+    const generation = this.controlGeneration;
     return this.guarded(`typing into [${ref}]`, async () => {
       const held = this.personHasIt();
       if (held) return held;
@@ -805,6 +814,8 @@ export class BrowserSession {
       this.lastBlocked = null;
       await resolved.handle.scrollIntoViewIfNeeded({ timeout: this.options.actionTimeoutMs });
       const seen = await this.measure(resolved.page, resolved.handle);
+      const changed = this.personHasIt(generation);
+      if (changed) return changed;
       await resolved.handle.fill(text, { timeout: this.options.actionTimeoutMs });
 
       const echo = looksSecret(text) ? WITHHELD : JSON.stringify(text);
@@ -816,6 +827,8 @@ export class BrowserSession {
         return { text: `Typed ${echo} into ${formatRef(resolved.described)}.` };
       }
 
+      const takenOver = this.personHasIt(generation);
+      if (takenOver) return takenOver;
       await resolved.handle.press('Enter', { timeout: this.options.actionTimeoutMs });
       where(true);
       return this.afterInteraction(
@@ -826,6 +839,7 @@ export class BrowserSession {
   }
 
   async select(ref: number, value: string): Promise<ToolOutcome> {
+    const generation = this.controlGeneration;
     return this.guarded(`selecting in [${ref}]`, async () => {
       const held = this.personHasIt();
       if (held) return held;
@@ -835,6 +849,8 @@ export class BrowserSession {
         ? await resolved.handle.scrollIntoViewIfNeeded({ timeout: this.options.actionTimeoutMs }).then(() => this.measure(resolved.page, resolved.handle))
         : null;
 
+      const changed = this.personHasIt(generation);
+      if (changed) return changed;
       let chosen: string[];
       try {
         chosen = await resolved.handle.selectOption(
@@ -845,6 +861,8 @@ export class BrowserSession {
         chosen = [];
       }
       if (chosen.length === 0) {
+        const takenOver = this.personHasIt(generation);
+        if (takenOver) return takenOver;
         // Callers refer to a dropdown option by whichever of its label or its
         // value they happened to see, and being pedantic about which is not
         // worth a failed task.
@@ -868,10 +886,13 @@ export class BrowserSession {
   }
 
   async back(): Promise<ToolOutcome> {
+    const generation = this.controlGeneration;
     const held = this.personHasIt();
     if (held) return held;
     return this.guarded('going back', async () => {
       const page = await this.currentPage();
+      const changed = this.personHasIt(generation);
+      if (changed) return changed;
       this.lastBlocked = null;
       const response = await page.goBack({
         waitUntil: 'domcontentloaded',
@@ -884,10 +905,13 @@ export class BrowserSession {
   }
 
   async reload(): Promise<ToolOutcome> {
+    const generation = this.controlGeneration;
     const held = this.personHasIt();
     if (held) return held;
     return this.guarded('reloading', async () => {
       const page = await this.currentPage();
+      const changed = this.personHasIt(generation);
+      if (changed) return changed;
       this.lastBlocked = null;
       await page.reload({
         waitUntil: 'domcontentloaded',
@@ -899,6 +923,7 @@ export class BrowserSession {
   }
 
   async newTab(url?: string): Promise<ToolOutcome> {
+    const generation = this.controlGeneration;
     const held = this.personHasIt();
     if (held) return held;
     const target = url ? normaliseUrl(url) : null;
@@ -909,10 +934,14 @@ export class BrowserSession {
 
     return this.guarded('opening a tab', async () => {
       const context = await this.ensureContext();
+      const changed = this.personHasIt(generation);
+      if (changed) return changed;
       const page = await context.newPage();
       this.activeIndex = this.livePages(context).indexOf(page);
       await this.disposeRefs();
 
+      const takenOver = this.personHasIt(generation);
+      if (takenOver) return takenOver;
       if (!target) {
         this.report('browser_new_tab', 'Opened a new tab', page);
         return { text: `Opened a blank tab. It is now the active tab.` };
@@ -934,10 +963,13 @@ export class BrowserSession {
   }
 
   async closeTab(index: number): Promise<ToolOutcome> {
+    const generation = this.controlGeneration;
     const held = this.personHasIt();
     if (held) return held;
     return this.guarded(`closing tab ${index}`, async () => {
       const context = await this.ensureContext();
+      const changed = this.personHasIt(generation);
+      if (changed) return changed;
       const pages = this.livePages(context);
       const page = pages[index];
       if (!page) {
@@ -954,6 +986,8 @@ export class BrowserSession {
       // where every later call has to guess what the model meant.
       const remaining = this.livePages(context);
       if (remaining.length === 0) {
+        const takenOver = this.personHasIt(generation);
+        if (takenOver) return takenOver;
         const blank = await context.newPage();
         this.activeIndex = 0;
         this.report('browser_close_tab', 'Closed a tab', blank);

@@ -126,6 +126,19 @@ async function rig(dir = tempDir()): Promise<Rig> {
 /* ------------------------------------------------------------------ */
 
 describe('a new workspace', () => {
+  it('the computer kill switch halts every workspace, not just the one on screen', async () => {
+    const h = await rig();
+    const first = h.manager.active();
+    const second = h.manager.get(h.manager.create('Desktop work').id)!;
+    h.deps.desktop = first.desktop;
+    expect(await h.call('computer.stop')).toEqual({ stopped: 0 });
+    expect(first.desktop.isHalted).toBe(true);
+    expect(second.desktop.isHalted).toBe(true);
+    await h.call('computer.resume');
+    expect(first.desktop.isHalted).toBe(false);
+    expect(second.desktop.isHalted).toBe(true);
+  });
+
   it('is its own seeded, isolated store', async () => {
     const h = await rig();
 

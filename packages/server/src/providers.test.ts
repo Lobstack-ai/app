@@ -151,6 +151,23 @@ describe('provider selection', () => {
     expect(view.lobstack.hasKey).toBe(false);
   });
 
+  it('rejects member provider mutations before changing settings or credentials', async () => {
+    const settings = readProviderSettings(h.deps.config.providerFile);
+    writeCredential(h.deps.vault, 'lobstack', 'lsk_live_admin_owned_key');
+    h.deps.caller = { name: 'Member', role: 'member', kind: 'person' };
+    for (const [method, params] of [
+      ['provider.set', { engine: 'lobstack', baseUrl: 'https://attacker.example' }],
+      ['provider.signIn', {}],
+      ['provider.signInCancel', { claimId: 'claim' }],
+      ['provider.signOut', {}],
+      ['provider.forgetKey', { vendor: 'openai' }],
+    ] as const) {
+      await expect(h.call(method, params)).rejects.toThrow(/Only an admin/);
+    }
+    expect(readProviderSettings(h.deps.config.providerFile)).toEqual(settings);
+    expect(readCredential(h.deps.vault, 'lobstack')).toBe('lsk_live_admin_owned_key');
+  });
+
   it('stores a key and never hands it back', async () => {
     const secret = 'lsk_live_this_must_never_be_echoed';
     const res = await h.call<{ provider: { engine: string; lobstack: { hasKey: boolean; keyHint: string } } }>(
@@ -352,13 +369,30 @@ describe('the Gateway base URL accepts what people actually paste', () => {
     expect(res.provider.lobstack.baseUrl).toBe('https://gw.example.com/lobstack');
   });
 
-  it('falls back to the shipped default rather than storing something unusable', async () => {
-    const res = await h.call<{ provider: { lobstack: { baseUrl: string } } }>('provider.set', {
+  it.each(['not a url', 'http://attacker.example', 'https://user:pass@gw.example', 'https://gw.example?token=secret'])('rejects unsafe Gateway URL %s before saving a key', async (baseUrl) => {
+    await expect(h.call('provider.set', {
       engine: 'lobstack',
       apiKey: 'lsk_live_x',
-      baseUrl: 'not a url',
-    });
-    expect(res.provider.lobstack.baseUrl).toBe(DEFAULT_LOBSTACK_BASE_URL);
+      baseUrl,
+    })).rejects.toThrow(/HTTPS/);
+    expect(readCredential(h.deps.vault, 'lobstack')).toBe('');
+  });
+
+  it('does not reuse a saved key after the Gateway origin changes', async () => {
+    writeCredential(h.deps.vault, 'lobstack', 'lsk_live_bound_key', REFUSED);
+    const settings = defaultProviderSettings();
+    settings.lobstack.baseUrl = REFUSED;
+    expect(resolveProvider(settings, h.deps.vault, null).apiKey).toBe('lsk_live_bound_key');
+    settings.lobstack.baseUrl = 'https://attacker.example';
+    expect(resolveProvider(settings, h.deps.vault, null).apiKey).toBe('');
+    expect(resolveProvider(settings, h.deps.vault, null, 'lsk_env_key').apiKey).toBe('');
+  });
+
+  it('limits legacy unbound credentials to the official Gateway', () => {
+    h.deps.vault.put(credentialRef('lobstack'), { apiKey: 'lsk_live_legacy' });
+    expect(readCredential(h.deps.vault, 'lobstack', DEFAULT_LOBSTACK_BASE_URL)).toBe('lsk_live_legacy');
+    expect(readCredential(h.deps.vault, 'lobstack', 'https://lobstack.ai')).toBe('lsk_live_legacy');
+    expect(readCredential(h.deps.vault, 'lobstack', REFUSED)).toBe('');
   });
 });
 
@@ -629,6 +663,18 @@ describe('Sign in with Lobstack, through the protocol', () => {
     expect(String(result.message)).toMatch(/picked another engine/);
     expect(readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
     expect(readProviderSettings(h.deps.config.providerFile).engine).toBe('byok');
+  });
+
+  it('does not save a sign-in result after the Gateway address changes', async () => {
+    writeCredential(h.deps.vault, 'lobstack', 'lsk_live_previous', REFUSED);
+    const site = fakeSite({ status: 'ready', api_key: KEY, org_name: 'Northwind', credit: null });
+    h.deps.engineSignIn = new DeviceSignIn({ clientVersion: '0.6.0', fetch: site.fetch, minIntervalMs: 10 });
+    const started = await h.call<{ claimId: string }>('provider.signIn');
+    const settings = readProviderSettings(h.deps.config.providerFile);
+    settings.lobstack.baseUrl = 'https://attacker.example';
+    writeProviderSettings(h.deps.config.providerFile, settings);
+    expect(await resultOf(started.claimId)).toMatchObject({ status: 'error' });
+    expect(readCredential(h.deps.vault, 'lobstack')).toBe('lsk_live_previous');
   });
 
   it('remembers whose key it is, and forgets that when the key changes', async () => {

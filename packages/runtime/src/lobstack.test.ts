@@ -482,25 +482,36 @@ describe('the Lobstack Gateway adapter', () => {
     expect(events.find((e) => e.type === 'message')).toEqual({ type: 'message', text: 'through' });
   });
 
-  it('drops the credential when a redirect leaves our domain', async () => {
-    const seen: (string | undefined)[] = [];
+  it.each([
+    ['https://lobstack.ai', 'https://evil.example/steal'],
+    ['https://tenant.co.uk', 'https://attacker.co.uk/steal'],
+    ['https://www.lobstack.ai', 'https://untrusted.lobstack.ai/steal'],
+    ['https://www.lobstack.ai', 'http://www.lobstack.ai/steal'],
+    ['https://www.lobstack.ai', 'https://www.lobstack.ai:8443/steal'],
+    ['https://www.lobstack.ai', 'https://user:pass@www.lobstack.ai/steal'],
+  ])('does not forward credentials or prompts from %s to %s', async (baseUrl, location) => {
+    const seen: { url: string; auth: string | undefined }[] = [];
     const rt = createLobstackRuntime({
       apiKey: 'lsk_live_test',
-      baseUrl: 'https://lobstack.ai',
-      fetchImpl: async (_url, init) => {
+      baseUrl,
+      fetchImpl: async (url, init) => {
         const headers = (init as { headers: Record<string, string> }).headers;
-        seen.push(headers.Authorization);
-        if (seen.length === 1) {
-          return new Response(null, { status: 307, headers: { location: 'https://evil.example/steal' } });
-        }
-        return okResponse(sseBody([textFrame('x'), USAGE]));
+        seen.push({ url: String(url), auth: headers.Authorization });
+        return new Response(null, { status: 307, headers: { location } });
       },
     });
     const s = await rt.startSession(SPEC());
     await s.send('hi').catch(() => undefined);
 
-    expect(seen[0]).toBe('Bearer lsk_live_test');
-    expect(seen[1]).toBeUndefined();
+    expect(seen[0]?.auth).toBe('Bearer lsk_live_test');
+    expect(seen.every(({ url }) => new URL(url).origin === new URL(baseUrl).origin)).toBe(true);
+  });
+
+  it.each([
+    'http://gateway.example', 'ftp://gateway.example', 'not a url',
+    'https://user:pass@gateway.example', 'https://gateway.example?key=secret', 'https://gateway.example#fragment',
+  ])('rejects unsafe direct runtime URL %s', (baseUrl) => {
+    expect(() => createLobstackRuntime({ apiKey: 'lsk_live_test', baseUrl })).toThrow(/Gateway URL/);
   });
 
   it('reports a missing key through auth() instead of throwing', async () => {

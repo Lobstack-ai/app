@@ -2411,6 +2411,7 @@ export const handlers: HandlerMap = {
   'provider.get': (_p, deps) => providerView(deps),
 
   'provider.set': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can change provider settings.');
     if (!isSelectableEngine(p.engine)) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown provider "${String(p.engine)}".`);
     }
@@ -2437,7 +2438,13 @@ export const handlers: HandlerMap = {
 
     if (typeof p.baseUrl === 'string') {
       if (p.engine === 'byok') settings.byok.baseUrl = p.baseUrl;
-      else if (p.engine === 'lobstack') settings.lobstack.baseUrl = p.baseUrl;
+      else if (p.engine === 'lobstack') {
+        const baseUrl = p.baseUrl.trim() ? normaliseGatewayBaseUrl(p.baseUrl) : DEFAULT_LOBSTACK_BASE_URL;
+        if (!baseUrl) {
+          throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Gateway URL must use HTTPS (HTTP is allowed only on loopback).');
+        }
+        settings.lobstack.baseUrl = baseUrl;
+      }
     }
     if (p.engine === 'byok' && p.vendor && isByokVendor(p.vendor)) {
       settings.byok.vendor = p.vendor;
@@ -2446,7 +2453,7 @@ export const handlers: HandlerMap = {
     // Undefined keeps what is stored; '' is an explicit forget. The difference
     // is what lets someone switch back to a provider they set up last week.
     if (typeof p.apiKey === 'string' && p.engine === 'lobstack') {
-      writeCredential(deps.vault, 'lobstack', p.apiKey);
+      writeCredential(deps.vault, 'lobstack', p.apiKey, deps.config.lobstackBaseUrl || settings.lobstack.baseUrl);
       // A pasted (or forgotten) key says nothing about whose it is, so the
       // name the last sign-in left would now describe the wrong account.
       settings.lobstack.orgName = '';
@@ -2476,6 +2483,7 @@ export const handlers: HandlerMap = {
    * same words `provider.set` uses -- only when switching would be.
    */
   'provider.signIn': async (_p, deps) => {
+    requireAdmin(deps, 'Only an admin can sign in to a provider.');
     const signIn = engineSignInFor(deps);
     const joined = signIn.inFlight();
     if (joined) return joined;
@@ -2492,7 +2500,7 @@ export const handlers: HandlerMap = {
     let claimId = '';
     const started = await signIn
       .start({ baseUrl, deviceName: friendlyDeviceName() }, async (outcome) => {
-        deps.bus.emit('provider.signInResult', await settleEngineSignIn(deps, claimId, outcome, engineAtStart));
+        deps.bus.emit('provider.signInResult', await settleEngineSignIn(deps, claimId, outcome, engineAtStart, baseUrl));
       })
       .catch((err: unknown) => {
         throw new ProtocolError(ErrorCodes.BAD_REQUEST, err instanceof Error ? err.message : String(err));
@@ -2505,6 +2513,7 @@ export const handlers: HandlerMap = {
   },
 
   'provider.signInCancel': (p, deps) => {
+    requireAdmin(deps, 'Only an admin can cancel provider sign-in.');
     const claimId = String(p.claimId ?? '');
     if (engineSignInFor(deps).cancel(claimId)) {
       deps.bus.emit('provider.signInResult', { claimId, status: 'cancelled' });
@@ -2525,6 +2534,7 @@ export const handlers: HandlerMap = {
    * reason a switch is.
    */
   'provider.signOut': async (_p, deps) => {
+    requireAdmin(deps, 'Only an admin can sign out of a provider.');
     const onGateway = deps.runtime.engine === 'lobstack';
     if (onGateway) refuseWhileBusy(deps);
     writeCredential(deps.vault, 'lobstack', '');
@@ -2556,6 +2566,7 @@ export const handlers: HandlerMap = {
    * instead of the next turn failing. Refused mid-turn in that case only.
    */
   'provider.forgetKey': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can remove provider keys.');
     if (!isByokVendor(p.vendor)) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown vendor "${String(p.vendor)}".`);
     }
@@ -3005,6 +3016,7 @@ async function settleEngineSignIn(
   claimId: string,
   outcome: DeviceOutcome,
   engineAtStart: string,
+  baseUrl: string,
 ): Promise<EventPayloads['provider.signInResult']> {
   switch (outcome.status) {
     case 'denied':
@@ -3018,7 +3030,12 @@ async function settleEngineSignIn(
   }
   const done = { claimId, status: 'ready' as const, orgName: outcome.orgName, credit: outcome.credit };
   try {
-    writeCredential(deps.vault, 'lobstack', outcome.apiKey);
+    const current = readProviderSettings(deps.config.providerFile);
+    const currentBase = normaliseGatewayBaseUrl(deps.config.lobstackBaseUrl || current.lobstack.baseUrl);
+    if (currentBase !== baseUrl) {
+      return { claimId, status: 'error', message: 'The Gateway address changed while signing in. Sign in again.' };
+    }
+    writeCredential(deps.vault, 'lobstack', outcome.apiKey, baseUrl);
     // Remembered beside the key so every window can say which account this
     // computer is on -- and so "Sign in" is not the only thing it can offer.
     const named = readProviderSettings(deps.config.providerFile);

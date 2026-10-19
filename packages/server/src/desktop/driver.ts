@@ -44,13 +44,14 @@ export interface DesktopDriver {
   key(keys: string): Promise<void>;
   scroll(dy: number): Promise<void>;
   openApp(app: string): Promise<void>;
+  cancel?(): void;
 }
 
-export type Exec = (file: string, args: string[], timeoutMs?: number) => Promise<string>;
+export type Exec = (file: string, args: string[], timeoutMs?: number, signal?: AbortSignal) => Promise<string>;
 
-export const exec: Exec = (file, args, timeoutMs = 15_000) =>
+export const exec: Exec = (file, args, timeoutMs = 15_000, signal) =>
   new Promise((resolve, reject) => {
-    execFile(file, args, { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    execFile(file, args, { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true, ...(signal ? { signal } : {}) }, (err, stdout, stderr) => {
       if (err) reject(new Error(String(stderr || err.message).trim().split('\n')[0] || 'The command failed.'));
       else resolve(String(stdout));
     });
@@ -295,8 +296,23 @@ export function windowsDriver(run: Exec = exec): DesktopDriver {
 }
 
 /** The driver for this computer, or null where desktop control is not built. */
-export function driverForPlatform(platform: NodeJS.Platform = process.platform): DesktopDriver | null {
-  if (platform === 'darwin') return macDriver();
-  if (platform === 'win32') return windowsDriver();
-  return null;
+export function driverForPlatform(platform: NodeJS.Platform = process.platform, run: Exec = exec): DesktopDriver | null {
+  if (platform !== 'darwin' && platform !== 'win32') return null;
+  const pending = new Set<AbortController>();
+  const cancellable: Exec = async (file, args, timeoutMs) => {
+    const controller = new AbortController();
+    pending.add(controller);
+    try {
+      return await run(file, args, timeoutMs, controller.signal);
+    } finally {
+      pending.delete(controller);
+    }
+  };
+  const driver = platform === 'darwin' ? macDriver(cancellable) : windowsDriver(cancellable);
+  return {
+    ...driver,
+    cancel() {
+      for (const controller of pending) controller.abort();
+    },
+  };
 }

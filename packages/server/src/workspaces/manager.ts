@@ -220,6 +220,11 @@ export class WorkspaceManager {
     return this.handles.get(id);
   }
 
+  async stopComputer(): Promise<{ stopped: number }> {
+    const results = await Promise.all([...this.handles.values()].map((handle) => handle.desktop.stop()));
+    return { stopped: results.reduce((total, result) => total + result.stopped, 0) };
+  }
+
   /**
    * Every workspace, with the two numbers that decide whether someone should
    * look at it. Read straight from each store, because the question "does
