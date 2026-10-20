@@ -26,6 +26,11 @@ brew audit --cask --strict lobstack-ai/tap/lobstack
 brew install --cask lobstack-ai/tap/lobstack
 ```
 
+After the tap is created, set the repository variable `HOMEBREW_TAP_READY=true`
+and add a `TAP_TOKEN` secret that can push to `Lobstack-ai/homebrew-tap`.
+The stable-release workflow then downloads the published Apple Silicon artifact,
+computes its SHA-256, updates `Casks/lobstack.rb`, and pushes the bump.
+
 ## The download
 
 `Lobstack-ai/app` is private, so the cask's `url` is lobstack.ai's download route pinned
