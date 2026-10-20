@@ -49,9 +49,10 @@ serving the same bytes, and the same SHA-256, after newer releases ship. Without
 it the route serves the newest release, and every older manifest's hash would
 stop matching. `utm_source=winget` counts the installs in the download funnel.
 
-Manifests from 0.11.13 and earlier use `/api/download/lob-bot`, the route's name
-before the repository was renamed. The site keeps that path as the same handler,
-so those manifests keep working; new ones use `/api/download/app`.
+Older versions submitted before the repository rename may use
+`/api/download/lob-bot`, the route's former name. The site keeps that path as the
+same handler, so those manifests keep working; the checked-in manifest and new
+submissions use `/api/download/app`.
 
 The same is true of the other links. `LicenseUrl`, `ReleaseNotesUrl` and
 `PublisherSupportUrl` point at lobstack.ai (`/terms`, `/docs/changelog`,
@@ -116,6 +117,10 @@ runs when started by hand (Actions, then winget, then Run workflow, with the
 tag), and it needs a `WINGET_TOKEN` repository secret holding the PAT. **Do not
 use it until the first submission is merged.** `wingetcreate update` needs an
 existing package to update. Run it any time after the release is published.
+
+For automatic updates, add the same `WINGET_TOKEN` secret and set the repository
+variable `WINGET_PACKAGE_READY=true` after the initial package is merged. The
+stable-release workflow then submits each subsequent version automatically.
 
 You do not need to update the copies in this folder for each release. They are
 the record of the first submission.
