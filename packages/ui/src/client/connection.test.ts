@@ -50,7 +50,7 @@ interface Harness {
   statuses: ConnectionStatus[];
 }
 
-function harness(opts: { url?: string; token?: string | null } = {}): Harness {
+function harness(opts: { url?: string; token?: string | null; reachable?: boolean } = {}): Harness {
   FakeSocket.instances = [];
   const timers: Array<{ fn: () => void; ms: number }> = [];
   const statuses: ConnectionStatus[] = [];
@@ -58,6 +58,7 @@ function harness(opts: { url?: string; token?: string | null } = {}): Harness {
     url: opts.url ?? 'ws://127.0.0.1:8787',
     token: opts.token ?? null,
     socketFactory: (u, p) => new FakeSocket(u, p) as unknown as WebSocket,
+    reachable: () => Promise.resolve(opts.reachable ?? true),
     setTimer: (fn, ms) => {
       timers.push({ fn, ms });
       return timers.length - 1;
@@ -96,11 +97,21 @@ describe('the token', () => {
   });
 
   /* A remote image older than the subprotocol reads only `?token=`. */
-  it('adds the URL form for a remote daemon that refused the header before ever opening', () => {
+  it('adds the URL form for a remote daemon that answered, then refused the header before ever opening', async () => {
     const h = harness({ url: 'wss://bots.example.com', token: 'tok' });
     last().drop();
+    await Promise.resolve();
     h.timers.at(-1)?.fn();
     expect(last().url).toBe('wss://bots.example.com/?token=tok');
+    h.conn.close();
+  });
+
+  it('keeps the token out of the URL when the remote server was merely unreachable', async () => {
+    const h = harness({ url: 'wss://bots.example.com', token: 'tok', reachable: false });
+    last().drop();
+    await Promise.resolve();
+    h.timers.at(-1)?.fn();
+    expect(last().url).toBe('wss://bots.example.com');
     h.conn.close();
   });
 

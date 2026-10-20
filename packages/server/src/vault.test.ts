@@ -279,3 +279,16 @@ describe('re-keying under the keychain, and the key file going away', () => {
     expect(existsSync(join(dir, 'vault.key'))).toBe(false);
   });
 });
+
+describe('an unreadable vault file', () => {
+  it('is copied aside, and the old key file is not deleted on the strength of it', () => {
+    openFileVault(vaultFile()).put('c1', { token: 'sk-abcdefghijklmnop' });
+    expect(existsSync(join(dir, 'vault.key'))).toBe(true);
+
+    writeFileSync(vaultFile(), '{"version":1,"entr'); // truncated
+    openFileVault(vaultFile(), { keys: [keychain(randomBytes(32))] });
+
+    expect(existsSync(join(dir, 'vault.key'))).toBe(true);
+    expect(readdirSync(dir).some((n) => n.startsWith('vault.json.corrupt-'))).toBe(true);
+  });
+});

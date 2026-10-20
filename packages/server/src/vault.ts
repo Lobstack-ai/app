@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import {
   chmodSync,
   closeSync,
+  copyFileSync,
   existsSync,
   fsyncSync,
   mkdirSync,
@@ -230,15 +231,32 @@ function envKey(): Buffer | null {
   throw new Error(`HARNESS_VAULT_KEY is ${key.length} bytes, expected 32. Refusing to open the vault.`);
 }
 
-function loadFile(path: string): VaultFile {
-  if (!existsSync(path)) return { version: 1, entries: {} };
+/**
+ * Read the vault file. `damaged` is true when a file is there but cannot be
+ * read as a vault (truncated, no permission): the caller must not treat that
+ * as an empty vault and delete the old key on the strength of it. A copy is
+ * kept beside it first, so nothing that could still be repaired by hand is
+ * overwritten.
+ */
+function loadFile(path: string): { file: VaultFile; damaged: boolean } {
+  if (!existsSync(path)) return { file: { version: 1, entries: {} }, damaged: false };
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as VaultFile;
-    if (parsed && parsed.version === 1 && typeof parsed.entries === 'object') return parsed;
+    if (parsed && parsed.version === 1 && typeof parsed.entries === 'object') return { file: parsed, damaged: false };
   } catch {
     // fall through
   }
-  return { version: 1, entries: {} };
+  try {
+    const aside = `${path}.corrupt-${Date.now()}`;
+    copyFileSync(path, aside);
+    chmodSync(aside, 0o600);
+    log().error('vault', 'the vault file could not be read; a copy was kept and the key file will not be deleted', {
+      copy: basename(aside),
+    });
+  } catch (err) {
+    log().error('vault', 'the vault file could not be read, and could not be copied aside', { err });
+  }
+  return { file: { version: 1, entries: {} }, damaged: true };
 }
 
 export interface OpenVaultOptions {
@@ -296,7 +314,8 @@ export function openFileVault(vaultFile: string, opts: OpenVaultOptions = {}): S
     if (!candidates.some((c) => c.equals(k))) candidates.push(k);
   }
 
-  let file = loadFile(vaultFile);
+  const loaded = loadFile(vaultFile);
+  let file = loaded.file;
   const persist = (): void => {
     writeFileAtomic(vaultFile, JSON.stringify(file, null, 2));
   };
@@ -362,7 +381,7 @@ export function openFileVault(vaultFile: string, opts: OpenVaultOptions = {}): S
    * the only entries left that the file key "covers" are ones it cannot open
    * either.
    */
-  if (keySource === 'keychain' && fileKey && migrated && existsSync(keyFile)) {
+  if (keySource === 'keychain' && fileKey && migrated && !loaded.damaged && existsSync(keyFile)) {
     try {
       shredFile(keyFile);
       log().info('vault', 'deleted vault.key; the key is in the credential store only', { event: 'security' });

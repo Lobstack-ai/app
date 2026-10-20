@@ -70,6 +70,9 @@ import { dirname, join } from 'node:path';
 
 import type { ByokVendorId, RuntimeEngine } from '@harness/core';
 
+import { BYOK_VENDOR_BASE_URL } from '@harness/runtime';
+
+import { log } from './logger.js';
 import { rememberSecretForRedaction, type SecretVault } from './vault.js';
 
 /* ------------------------------------------------------------------ */
@@ -682,12 +685,27 @@ export function resolveProvider(
   // `mock` and `copilot` take no credential of ours: Copilot authenticates
   // through its own CLI, and mock authenticates against nothing.
   // BYOK reads the key of the vendor in use; the other vendors' keys wait.
-  const stored =
+  let stored =
     engine === 'lobstack'
       ? readCredential(vault, 'lobstack', gatewayBase)
       : engine === 'byok'
         ? readByokCredential(vault, settings.byok.vendor)
         : '';
+  // A BYOK key goes only where it was saved to go, checked here too and not
+  // only when settings change: a bot with file tools can edit provider.json,
+  // and the next start would otherwise hand the key to the host it names.
+  if (engine === 'byok' && stored) {
+    const bound = boundOrigin(settings, 'byok', settings.byok.vendor);
+    const to = keyDestination(settings, 'byok', settings.byok.vendor, BYOK_VENDOR_BASE_URL);
+    if (bound && bound !== to) {
+      log().warn('security', 'withheld a provider key: the saved address no longer matches where it was saved for', {
+        vendor: settings.byok.vendor,
+        savedFor: bound,
+        now: to,
+      });
+      stored = '';
+    }
+  }
   // The legacy key flag is a LOBSTACK key; it must never become a BYOK one.
   const overrideMatches = credentialOrigin(gatewayBase) === credentialOrigin(urlOverride.trim() || DEFAULT_LOBSTACK_BASE_URL);
   const apiKey = ((engine === 'lobstack' && overrideMatches ? keyOverride.trim() : '') || stored) ?? '';
