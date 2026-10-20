@@ -1,0 +1,29 @@
+Scope: all 9 workspace projects
+Lockfile is up to date, resolution step is skipped
+Packages: +414
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 0, reused 0, downloaded 1, added 0
+Progress: resolved 0, reused 0, downloaded 40, added 8
+Progress: resolved 0, reused 0, downloaded 60, added 16
+Progress: resolved 0, reused 0, downloaded 70, added 19
+Progress: resolved 0, reused 0, downloaded 119, added 35
+Progress: resolved 0, reused 0, downloaded 133, added 39
+Progress: resolved 0, reused 0, downloaded 145, added 43
+Progress: resolved 0, reused 0, downloaded 207, added 59
+Progress: resolved 0, reused 0, downloaded 277, added 85
+Progress: resolved 0, reused 0, downloaded 334, added 103
+Progress: resolved 0, reused 0, downloaded 386, added 119
+Progress: resolved 0, reused 0, downloaded 411, added 135
+Progress: resolved 0, reused 0, downloaded 411, added 142
+Progress: resolved 0, reused 0, downloaded 411, added 387
+Progress: resolved 0, reused 0, downloaded 411, added 414, done
+node_modules/koffi install$ node ./cnoke.cjs -P . -D src/koffi --prebuild --release
+node_modules/esbuild postinstall$ node install.js
+node_modules/better-sqlite3 install$ prebuild-install || node-gyp rebuild --release
+node_modules/vite/node_modules/esbuild postinstall$ node install.js
+node_modules/koffi install: Done
+node_modules/esbuild postinstall: Done
+node_modules/vite/node_modules/esbuild postinstall: Done
+node_modules/better-sqlite3 install: Done
+
+Done in 14.5s using pnpm v10.28.0
