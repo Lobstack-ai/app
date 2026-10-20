@@ -10,7 +10,7 @@ This is a security release. Nothing you use changes; what changes is how hard it
 
 ## Credentials
 
-- The key that protects your saved credentials now lives only in your operating system's credential store (Keychain, Credential Manager, Secret Service). The old key file next to your data is deleted the first time 0.11.16 opens. A copied home folder or backup is no longer enough to read your saved credentials.
+- The key that protects your saved credentials now lives only in your operating system's credential store (Keychain, Credential Manager, Secret Service). The old key file next to your data is deleted the first time 0.11.17 opens. A copied home folder or backup is no longer enough to read your saved credentials.
 - Each saved credential is tied to its own name, so one can't be swapped in for another, and a tampered entry is reported instead of quietly accepted.
 - If your credential file ever can't be read, the app keeps a copy beside it and keeps the old key, so nothing that could be repaired is lost.
 - A key you paste for your own provider is only ever sent to the address you saved it for. Changing the address means entering the key again. The app checks this every time it uses the key, not only when you change settings.
