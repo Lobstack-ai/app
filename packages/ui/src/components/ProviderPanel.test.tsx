@@ -244,7 +244,7 @@ describe('ProviderPanel', () => {
     );
     expect(html).toContain('Saved keys');
     const rows = [...html.matchAll(/<li class="prov-keys__row">(.*?)<\/li>/g)].map((m) => m[1] ?? '');
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(4);
     expect(rows[0]).toContain('OpenAI');
     expect(rows[0]).toContain('Key saved');
     expect(rows[0]).toContain('Remove');
@@ -253,6 +253,9 @@ describe('ProviderPanel', () => {
     expect(rows[1]).toContain('No key');
     expect(rows[1]).toContain('in use');
     expect(rows[1]).not.toContain('Remove');
+    expect(rows[2]).toContain('xAI');
+    expect(rows[3]).toContain('Gemini');
+    expect(rows[3]).toContain('No key');
     // Booleans only: the list never carries a hint of a key, in use or not.
     expect(rows.join('')).not.toContain('••••');
     // And nothing in it is drawn as an error.

@@ -58,6 +58,32 @@ it never survives a restart, and it is deliberately overridden during unattended
 runs, because a decision made with a human watching is not standing authority to
 act unwatched at 6am.
 
+## Gateway credentials
+
+Only admins may change install-wide provider settings, start or cancel provider
+sign-in, sign out, or remove saved provider keys. Members can still use the
+configured engine; these restrictions do not isolate members' threads or tools.
+
+Gateway connections require HTTPS, except for explicit loopback HTTP endpoints
+used in development. URLs containing credentials, queries, or fragments are
+rejected. Saved Gateway keys are bound to their origin in the encrypted vault;
+changing the destination does not reuse an existing key there. Legacy unbound
+keys are accepted only by the official Gateway. Custom-Gateway users upgrading
+from an unbound key must paste their key again or sign in again. Environment-key
+overrides are bound to the explicit URL override, or the official Gateway when
+no URL override is supplied.
+
+Inference and credential probes follow redirects only within the same origin or
+between the HTTPS default-port `lobstack.ai` and `www.lobstack.ai` origins.
+Untrusted redirects are not followed, even without authorization, because the
+request body can contain private conversation content. Device sign-in requests
+do not follow redirects, and a completed sign-in is discarded if its destination
+changed while the browser was open.
+
+These are app-side controls. Gateway key scopes, balance reservations, rate
+limits, account suspension, and provider spend limits must also be enforced by
+the Gateway service; this repository does not implement those server controls.
+
 ## Known limits
 
 - One trust level on a shared server: per-person tokens, but everyone with

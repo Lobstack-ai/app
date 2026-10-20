@@ -88,8 +88,10 @@ export function deviceBaseUrl(raw: string): string | null {
   } catch {
     return null;
   }
-  const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null;
+  if (url.username || url.password || url.search || url.hash) return null;
+  if (url.origin === 'https://lobstack.ai') url.hostname = 'www.lobstack.ai';
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 }
 
@@ -174,6 +176,7 @@ export class DeviceSignIn {
     try {
       res = await this.doFetch(`${base}/api/device/start`, {
         method: 'POST',
+        redirect: 'error',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({
           claim_hash: claimHash,
@@ -273,6 +276,7 @@ export class DeviceSignIn {
       try {
         const res = await this.doFetch(`${base}/api/device/poll`, {
           method: 'POST',
+          redirect: 'error',
           headers: { 'content-type': 'application/json', accept: 'application/json' },
           body: JSON.stringify({ claim: entry.claim }),
           signal: AbortSignal.timeout(10_000),

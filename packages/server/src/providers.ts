@@ -68,7 +68,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import type { RuntimeEngine } from '@harness/core';
+import type { ByokVendorId, RuntimeEngine } from '@harness/core';
 
 import { rememberSecretForRedaction, type SecretVault } from './vault.js';
 
@@ -85,7 +85,7 @@ export function isSelectableEngine(v: unknown): v is SelectableEngine {
 }
 
 /** Which vendor a BYOK key belongs to. Decides the wire format, not just the host. */
-export const BYOK_VENDORS = ['openai', 'anthropic'] as const;
+export const BYOK_VENDORS = ['openai', 'anthropic', 'xai', 'gemini'] as const satisfies readonly ByokVendorId[];
 export type ByokVendor = (typeof BYOK_VENDORS)[number];
 
 export function isByokVendor(v: unknown): v is ByokVendor {
@@ -200,7 +200,9 @@ export function normaliseGatewayBaseUrl(raw: string): string {
     // produce a request.
     return '';
   }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return '';
+  if (url.username || url.password || url.search || url.hash) return '';
 
   let path = url.pathname.replace(/\/+$/, '');
   for (const suffix of GATEWAY_PATH_SUFFIXES) {
@@ -235,7 +237,7 @@ export function baseUrlRefusal(raw: string): string | null {
   if (url.protocol === 'https:') return null;
   if (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname)) return null;
   return url.protocol === 'http:'
-    ? 'A key can only be sent over https, or over plain http to this computer (localhost, 127.0.0.1 or [::1]).'
+    ? 'A key can only be sent over HTTPS, or over plain HTTP to this computer (localhost, 127.0.0.1 or [::1]).'
     : `"${url.protocol}" is not a web address the engine can call.`;
 }
 
@@ -365,13 +367,34 @@ function writeRef(vault: SecretVault, ref: string, key: string): boolean {
  * Typed to `'lobstack'` alone so nothing can reach the retired shared BYOK
  * slot by accident; BYOK keys go through `readByokCredential`.
  */
-export function readCredential(vault: SecretVault, engine: 'lobstack'): string {
+export function readCredential(vault: SecretVault, engine: 'lobstack', baseUrl?: string): string {
+  if (baseUrl !== undefined) {
+    const entry = vault.get(credentialRef(engine));
+    const bound = entry.origin ?? DEFAULT_LOBSTACK_BASE_URL;
+    if (!credentialOrigin(baseUrl) || credentialOrigin(baseUrl) !== bound) return '';
+  }
   return readRef(vault, credentialRef(engine));
 }
 
 /** Store the Gateway key, or clear it when `key` is empty. Returns whether one is now set. */
-export function writeCredential(vault: SecretVault, engine: 'lobstack', key: string): boolean {
-  return writeRef(vault, credentialRef(engine), key);
+export function writeCredential(
+  vault: SecretVault, engine: 'lobstack', key: string, baseUrl = DEFAULT_LOBSTACK_BASE_URL,
+): boolean {
+  const trimmed = key.trim();
+  if (!trimmed) return writeRef(vault, credentialRef(engine), '');
+  const origin = credentialOrigin(baseUrl);
+  if (!origin) throw new Error('Gateway credentials require HTTPS (HTTP is allowed only on loopback).');
+  vault.put(credentialRef(engine), { apiKey: trimmed, origin });
+  rememberSecretForRedaction(trimmed);
+  return true;
+}
+
+function credentialOrigin(raw: string): string {
+  const base = normaliseGatewayBaseUrl(raw);
+  if (!base) return '';
+  const url = new URL(base);
+  if (url.origin === 'https://lobstack.ai') return DEFAULT_LOBSTACK_BASE_URL;
+  return url.origin;
 }
 
 export function hasCredential(vault: SecretVault, engine: 'lobstack'): boolean {
@@ -651,24 +674,29 @@ export function resolveProvider(
 ): ResolvedProvider {
   const engine: RuntimeEngine = override ?? settings.engine;
   const overridden = override != null && override !== settings.engine;
+  const gatewayBase = normaliseGatewayBaseUrl(urlOverride.trim() || settings.lobstack.baseUrl || DEFAULT_LOBSTACK_BASE_URL);
+  if (engine === 'lobstack' && !gatewayBase) {
+    throw new Error('Gateway credentials require a valid HTTPS address (HTTP is allowed only on loopback).');
+  }
 
   // `mock` and `copilot` take no credential of ours: Copilot authenticates
   // through its own CLI, and mock authenticates against nothing.
   // BYOK reads the key of the vendor in use; the other vendors' keys wait.
   const stored =
     engine === 'lobstack'
-      ? readCredential(vault, 'lobstack')
+      ? readCredential(vault, 'lobstack', gatewayBase)
       : engine === 'byok'
         ? readByokCredential(vault, settings.byok.vendor)
         : '';
   // The legacy key flag is a LOBSTACK key; it must never become a BYOK one.
-  const apiKey = ((engine === 'lobstack' ? keyOverride.trim() : '') || stored) ?? '';
+  const overrideMatches = credentialOrigin(gatewayBase) === credentialOrigin(urlOverride.trim() || DEFAULT_LOBSTACK_BASE_URL);
+  const apiKey = ((engine === 'lobstack' && overrideMatches ? keyOverride.trim() : '') || stored) ?? '';
   if (apiKey) rememberSecretForRedaction(apiKey);
 
   const baseUrl =
     engine === 'byok'
       ? settings.byok.baseUrl
-      : urlOverride.trim() || settings.lobstack.baseUrl || DEFAULT_LOBSTACK_BASE_URL;
+      : gatewayBase;
 
   return { engine, apiKey, baseUrl, vendor: settings.byok.vendor, overridden };
 }
@@ -725,7 +753,7 @@ export function describeProviders(
   active: RuntimeEngine,
   overridden: boolean,
 ): ProviderStatus {
-  const lobKey = readCredential(vault, 'lobstack');
+  const lobKey = readCredential(vault, 'lobstack', settings.lobstack.baseUrl);
   const byokKey = readByokCredential(vault, settings.byok.vendor);
   return {
     engine: active,

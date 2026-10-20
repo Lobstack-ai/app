@@ -23,11 +23,8 @@ import { readLaunchSecrets, watchForShellExit } from './launchSecrets.js';
 import { MCP_CALLBACK_PATH, McpSignIn, callbackHtml } from './connectors/mcpAuth.js';
 import { relayOrigin } from './connectors/signIn.js';
 import {
-  DEFAULT_LOBSTACK_BASE_URL,
   gatewayClientId,
   isExistingInstall,
-  normaliseGatewayBaseUrl,
-  readCredential,
   readProviderSettings,
   resolveProvider,
   webSearchAccess,
@@ -329,12 +326,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * bot searches in its own browser, as before.
    */
   const signedInSearch = (): { url: string; apiKey: string } | null => {
-    const apiKey = readCredential(vault, 'lobstack') || config.lobstackApiKey;
+    const { apiKey, baseUrl: base } = resolveProvider(
+      readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl,
+    );
     if (!apiKey) return null;
-    const base =
-      normaliseGatewayBaseUrl(config.lobstackBaseUrl) ||
-      readProviderSettings(config.providerFile).lobstack.baseUrl ||
-      DEFAULT_LOBSTACK_BASE_URL;
     return webSearchAccess({ engine: 'lobstack', apiKey, baseUrl: base });
   };
 
@@ -344,12 +339,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * does nothing -- no request of any kind -- until a phone is paired.
    */
   const relayClient = (): RelayClient | null => {
-    const apiKey = readCredential(vault, 'lobstack') || config.lobstackApiKey;
+    const { apiKey, baseUrl: base } = resolveProvider(
+      readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl,
+    );
     if (!apiKey) return null;
-    const base =
-      normaliseGatewayBaseUrl(config.lobstackBaseUrl) ||
-      readProviderSettings(config.providerFile).lobstack.baseUrl ||
-      DEFAULT_LOBSTACK_BASE_URL;
     try {
       return new RelayClient({ origin: new URL(base).origin, apiKey, userAgent: `lobstack-app/${DAEMON_VERSION}` });
     } catch {
@@ -394,12 +387,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const triggerHub = new TriggerHub({
     vault,
     site: () => {
-      const apiKey = readCredential(vault, 'lobstack') || config.lobstackApiKey.trim();
+      const { apiKey, baseUrl: base } = resolveProvider(
+        readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl,
+      );
       if (!apiKey) return null;
-      const base =
-        normaliseGatewayBaseUrl(config.lobstackBaseUrl) ||
-        readProviderSettings(config.providerFile).lobstack.baseUrl ||
-        DEFAULT_LOBSTACK_BASE_URL;
       try {
         return { origin: new URL(base).origin, apiKey };
       } catch {
@@ -424,11 +415,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       announce: () => manager?.refresh(),
     },
     site: () => {
-      const apiKey = readCredential(vault, 'lobstack') || config.lobstackApiKey.trim();
+      const { apiKey, baseUrl } = resolveProvider(
+        readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl,
+      );
       if (!apiKey) return null;
-      const settings = readProviderSettings(config.providerFile);
-      const baseUrl =
-        normaliseGatewayBaseUrl(config.lobstackBaseUrl) || settings.lobstack.baseUrl || DEFAULT_LOBSTACK_BASE_URL;
       return { baseUrl, apiKey };
     },
     vault,

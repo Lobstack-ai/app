@@ -13,6 +13,7 @@ import { dispatch, type RpcDeps } from '../rpc.js';
 import { memoryVault } from '../vault.js';
 import {
   appleString,
+  driverForPlatform,
   insetBounds,
   macDriver,
   parseBounds,
@@ -57,6 +58,20 @@ function fakeDriver(front: { app: string; title: string; bounds?: { x: number; y
 }
 
 describe('the drivers build their scripts from data, never from raw text', () => {
+  it('cancels an in-flight native command', async () => {
+    let signal: AbortSignal | undefined;
+    let finish!: (value: string) => void;
+    const driver = driverForPlatform('win32', async (_file, _args, _timeout, abortSignal) => {
+      signal = abortSignal;
+      return new Promise<string>((resolve) => { finish = resolve; });
+    })!;
+    const command = driver.key('enter');
+    driver.cancel?.();
+    finish('');
+    await command;
+    expect(signal?.aborted).toBe(true);
+  });
+
   it('keys', () => {
     expect(parseKeys('Cmd+Shift+T')).toEqual({ mods: ['cmd', 'shift'], key: 't' });
     expect(() => parseKeys('hyper+t')).toThrow(/Unknown modifier/);
@@ -199,6 +214,46 @@ describe('the desktop service', () => {
     const r = await t.svc.act({ kind: 'screenshot' }, { runId: 'r', botId: 'b' });
     expect(r.text).toContain('1440 by 900');
     expect(r[TOOL_IMAGES]?.[0]?.mediaType).toBe('image/jpeg');
+  });
+
+  it.each(['focus', 'labs', 'allowlist', 'grant'])('rechecks %s after the pre-action capture', async (change) => {
+    const t = await setup();
+    const capture = t.fake.driver.screenshot;
+    t.fake.driver.screenshot = async () => {
+      if (change === 'focus') t.fake.state.front = { app: 'Terminal', title: 'zsh' };
+      if (change === 'labs') t.store.workspace.update({ labsDesktop: false });
+      if (change === 'allowlist') t.store.workspace.update({ desktopApps: [] });
+      if (change === 'grant') t.svc.released('r');
+      return capture();
+    };
+    const result = await t.svc.act({ kind: 'type', text: 'hello' }, { runId: 'r', botId: 'b' });
+    expect(result.ok).toBe(false);
+    expect(t.fake.did).toEqual([]);
+    expect(t.store.computerActions.list()[0]).toMatchObject({ outcome: 'refused' });
+  });
+
+  it('reports capture failure instead of claiming to see the screen', async () => {
+    const t = await setup();
+    t.fake.driver.screenshot = async () => { throw new Error('Screen recording denied'); };
+    const result = await t.svc.act({ kind: 'screenshot' }, { runId: 'r', botId: 'b' });
+    expect(result.ok).toBe(false);
+    expect(result.text).toContain('Screen recording denied');
+    expect(t.store.computerActions.list()[0]).toMatchObject({ outcome: 'failed' });
+  });
+
+  it('does not send input when stopped during the pre-action capture, even after resume', async () => {
+    const t = await setup();
+    const capture = t.fake.driver.screenshot;
+    t.fake.driver.screenshot = async () => {
+      await t.svc.stop();
+      t.svc.resume();
+      return capture();
+    };
+    const result = await t.svc.act({ kind: 'click', x: 100, y: 200 }, { runId: 'r', botId: 'b' });
+    expect(result.ok).toBe(false);
+    expect(result.text).toMatch(/kill switch/);
+    expect(t.fake.did).toEqual([]);
+    expect(t.store.computerActions.list()[0]).toMatchObject({ outcome: 'refused' });
   });
 
   it('the kill switch stops every run using the computer, and refuses until the person resumes', async () => {

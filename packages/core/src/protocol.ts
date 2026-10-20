@@ -363,13 +363,16 @@ export interface ProviderView {
    * a daemon from before per-vendor keys held one key and sends no map.
    */
   byok: {
-    vendor: 'openai' | 'anthropic';
+    vendor: ByokVendorId;
     baseUrl: string;
     hasKey: boolean;
     keyHint: string;
-    stored?: { openai: boolean; anthropic: boolean };
+    stored?: Partial<Record<ByokVendorId, boolean>>;
   };
 }
+
+/** A vendor the BYOK engine has defaults for. Only `anthropic` changes the wire format. */
+export type ByokVendorId = 'openai' | 'anthropic' | 'xai' | 'gemini';
 
 /** A "Sign in with Lobstack" the daemon is waiting on. The claim itself never leaves it. */
 export interface EngineSignInStarted {
@@ -1158,7 +1161,7 @@ export interface MethodParams {
     engine: 'copilot' | 'lobstack' | 'byok';
     apiKey?: string;
     baseUrl?: string;
-    vendor?: 'openai' | 'anthropic';
+    vendor?: ByokVendorId;
   };
   /** Re-ask the current engine whether its credential works. Changes nothing. */
   'provider.test': Record<string, never>;
@@ -1183,7 +1186,7 @@ export interface MethodParams {
    * engine depended on, the engine is rebuilt without it, so the app asks for
    * a key now rather than failing on the next turn.
    */
-  'provider.forgetKey': { vendor: 'openai' | 'anthropic' };
+  'provider.forgetKey': { vendor: ByokVendorId };
   /**
    * What the signed-in Lobstack account has left (lobstackCredit.ts), read
    * with its Gateway key. `balance` is null with no key, a key that may not

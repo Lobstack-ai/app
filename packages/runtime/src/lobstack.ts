@@ -168,9 +168,9 @@ const GATEWAY_MAX_TOKENS = 8192;
  *
  * The domain should be fixed, and this still should not trust that it was. We
  * know exactly who we are talking to, so re-attaching our own header to a
- * redirect within lobstack.ai is safe in a way a general-purpose client can
- * never assume. Anything pointing off our own domain is followed WITHOUT the
- * credential, which is the rule that matters.
+ * redirect between the HTTPS apex and www origins is safe in a way a
+ * general-purpose client can never assume. Other cross-origin redirects are
+ * not followed: dropping the credential alone would still leak the prompt.
  */
 async function fetchKeepingAuth(
   f: typeof fetch,
@@ -184,22 +184,18 @@ async function fetchKeepingAuth(
     if (res.status < 300 || res.status > 399) return res;
     const location = res.headers.get('location');
     if (!location) return res;
-    const next = new URL(location, target);
-    const sameSite = hostsShareSite(new URL(target).hostname, next.hostname);
-    target = next.toString();
-    if (!sameSite) {
-      const { Authorization: _drop, ...safe } = init.headers;
-      return f(target, { ...init, headers: safe });
+    const current = new URL(target);
+    const next = new URL(location, current);
+    const lobstackHosts = new Set(['lobstack.ai', 'www.lobstack.ai']);
+    const trustedAlias = current.protocol === 'https:' && next.protocol === 'https:' &&
+      current.port === '' && next.port === '' &&
+      lobstackHosts.has(current.hostname) && lobstackHosts.has(next.hostname);
+    if (next.username || next.password || (current.origin !== next.origin && !trustedAlias)) {
+      return res;
     }
+    target = next.toString();
   }
-  throw new Error(`too many redirects from ${url}`);
-}
-
-
-/** `lobstack.ai` and `www.lobstack.ai` are the same site; anything else is not. */
-function hostsShareSite(a: string, b: string): boolean {
-  const base = (h: string): string => h.split('.').slice(-2).join('.');
-  return a === b || base(a) === base(b);
+  throw new Error('Too many Gateway redirects.');
 }
 
 /* ------------------------------------------------------------------ */
@@ -1283,6 +1279,17 @@ function forPersistence(state: SessionState): SessionState {
 export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentRuntime {
   const apiKey = opts.apiKey ?? process.env.LOBSTACK_API_KEY ?? '';
   const baseUrl = (opts.baseUrl ?? process.env.LOBSTACK_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
+  let base: URL;
+  try {
+    base = new URL(baseUrl);
+  } catch {
+    throw new Error('Gateway URL must be a valid HTTPS address.');
+  }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
+  if ((base.protocol !== 'https:' && !(base.protocol === 'http:' && local)) ||
+    base.username || base.password || base.search || base.hash) {
+    throw new Error('Gateway URL must use HTTPS without credentials, a query, or a fragment (HTTP is allowed only on loopback).');
+  }
   const maxToolRounds = opts.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
   const f = opts.fetchImpl ?? fetch;
   const dir = opts.persistDir;

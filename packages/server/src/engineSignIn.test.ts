@@ -253,6 +253,28 @@ describe('Sign in with Lobstack', () => {
 });
 
 describe('where the sign-in may go', () => {
+  it('does not follow redirects while starting or polling a device claim', async () => {
+    vi.useFakeTimers();
+    const s = site(() => json({ status: 'pending' }));
+    const original = s.fetch;
+    const redirects: Array<RequestInit['redirect']> = [];
+    s.fetch = (async (url, init) => {
+      redirects.push(init?.redirect);
+      return original(url, init);
+    }) as typeof fetch;
+    const device = signIn(s);
+    await device.start({ baseUrl: BASE, deviceName: 'Studio' }, () => undefined);
+    await flush(3100);
+    device.stopAll();
+    expect(redirects).toEqual(['error', 'error']);
+  });
+
+  it.each(['https://user:pass@site.test', 'https://site.test?key=secret', 'https://site.test#fragment'])(
+    'refuses ambiguous sign-in base %s', (baseUrl) => {
+      expect(deviceBaseUrl(baseUrl)).toBeNull();
+    },
+  );
+
   it('takes https anywhere, and http only on this machine', () => {
     expect(deviceBaseUrl('https://www.lobstack.ai/')).toBe('https://www.lobstack.ai');
     expect(deviceBaseUrl('http://127.0.0.1:3000')).toBe('http://127.0.0.1:3000');

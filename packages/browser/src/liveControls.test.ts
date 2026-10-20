@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { connect, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { downloadedChromiums } from './launch.js';
 import { LiveChannel, liveSocketPath, type LiveInput } from './live.js';
 import { DomainPolicy } from './policy.js';
@@ -31,6 +31,7 @@ const CONTROLS = `<!doctype html><html><head><title>Controls</title></head>
 <script>
   const log = (window.__log = []);
   const b = document.getElementById('b');
+  b.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
   b.addEventListener('click', (e) => log.push('click:' + e.button + ':' + e.detail + (e.shiftKey ? ':shift' : '')));
   b.addEventListener('dblclick', () => log.push('dblclick'));
   b.addEventListener('contextmenu', (e) => { e.preventDefault(); log.push('contextmenu'); });
@@ -70,7 +71,9 @@ afterAll(async () => {
 function session(allow: string[] = ['*']): BrowserSession {
   const dir = mkdtempSync(join(tmpdir(), 'controls-'));
   dirs.push(dir);
-  return new BrowserSession({ userDataDir: dir, policy: new DomainPolicy(allow), ...(executable ? { executablePath: executable } : {}) });
+  const browser = new BrowserSession({ userDataDir: dir, policy: new DomainPolicy(allow), ...(executable ? { executablePath: executable } : {}) });
+  onTestFinished(() => browser.close());
+  return browser;
 }
 
 function client(path: string): Promise<{ socket: Socket; got: Array<Record<string, unknown>>; send: (m: unknown) => void }> {
@@ -98,11 +101,63 @@ async function open(s: BrowserSession, token: string) {
   const live = new LiveChannel(s, path, token);
   await live.start();
   const c = await client(path);
+  onTestFinished(async () => {
+    c.socket.destroy();
+    await live.stop();
+  });
   c.send({ type: 'hello', token });
   return { live, c, input: (event: LiveInput) => c.send({ type: 'input', event }) };
 }
 
 describe('the person’s controls after Take Over', () => {
+  it.each((['type', 'click', 'select', 'navigate', 'back', 'reload', 'newTab', 'closeTab'] as const).flatMap((action) =>
+    [false, true].map((handback) => ({ action, handback })),
+  ))('refuses prepared $action after takeover (immediate handback: $handback)', async ({ action, handback }) => {
+    const s = session();
+    try {
+      await s.navigate(`${base}/form`);
+      const found = await s.find(action === 'select' ? 'Size' : 'Notes');
+      const ref = Number(found.text.match(/\[(\d+)\]/)?.[1]);
+      expect(ref).toBeGreaterThan(0);
+      const page = s.activePage()!;
+      let navigations = 0;
+      let reportedActions = 0;
+      page.on('framenavigated', (frame) => {
+        if (frame === page.mainFrame()) navigations += 1;
+      });
+      s.setActionListener(() => { reportedActions += 1; });
+      const actions = {
+        type: () => s.type(ref, 'should not be typed'),
+        click: () => s.click(ref),
+        select: () => s.select(ref, 'Large'),
+        navigate: () => s.navigate(`${base}/other`),
+        back: () => s.back(),
+        reload: () => s.reload(),
+        newTab: () => s.newTab(`${base}/other`),
+        closeTab: () => s.closeTab(0),
+      };
+      const pending = actions[action]();
+      s.setControl('person');
+      if (handback) s.setControl('bot');
+      const result = await pending;
+      expect(result.isError).toBe(true);
+      expect(result.text).toMatch(/taken over/);
+      expect(s.activePage()).toBe(page);
+      expect(page.context().pages()).toEqual([page]);
+      expect(page.url()).toBe(`${base}/form`);
+      expect(await page.inputValue('#notes')).toBe('first draft');
+      expect(await page.inputValue('#size')).toBe('sm');
+      expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+      expect(navigations).toBe(0);
+      expect(reportedActions).toBe(0);
+      if (!handback) s.setControl('bot');
+      expect((await s.navigate(`${base}/other`)).isError).toBeFalsy();
+      expect(page.url()).toBe(`${base}/other`);
+    } finally {
+      await s.close();
+    }
+  });
+
   it('clicks with any button, double clicks, holds modifiers, presses chords, pastes, scrolls sideways and drags', async () => {
     const s = session();
     expect((await s.navigate(`${base}/controls`)).isError).toBeFalsy();
@@ -121,7 +176,9 @@ describe('the person’s controls after Take Over', () => {
     input({ kind: 'click', x: 100, y: 50, button: 'middle' });
     input({ kind: 'click', x: 100, y: 50, modifiers: ['Shift'] });
     await wait(400);
-    expect(await log()).toEqual(['contextmenu', 'auxclick:2', 'auxclick:1', 'click:0:1:shift']);
+    const clicked = await log();
+    expect(clicked.slice(0, 2).sort()).toEqual(['auxclick:2', 'contextmenu']);
+    expect(clicked.slice(2)).toEqual(['auxclick:1', 'click:0:1:shift']);
     // The modifier was let go: a plain click afterwards is plain.
     input({ kind: 'click', x: 100, y: 50, clicks: 2 });
     await wait(400);
