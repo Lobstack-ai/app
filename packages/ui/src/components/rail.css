@@ -395,6 +395,22 @@
   box-shadow: 0 0 0 2px var(--bg-rail);
 }
 
+/* The live orb sits where the pip sits: bottom right of the mark. */
+.rail.is-collapsed .rail-row .rail-orb {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--r-full);
+  box-shadow: 0 0 0 2px var(--bg-rail);
+}
+
+.rail.is-collapsed .rail-row .rail-orb .orb {
+  width: 12px !important;
+  height: 12px !important;
+}
+
 .rail.is-collapsed .rail-dot,
 .wss--compact .rail-dot {
   display: block;

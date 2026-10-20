@@ -48,6 +48,7 @@ import type { Transport } from '../client/transport.js';
 import { readableOn } from '../lib/format.js';
 import { queueComposerFill } from '../lib/composerFill.js';
 import { IDLE, connectedLine, waitingFor } from '../lib/lobstackSignIn.js';
+import { seedRuns } from '../lib/liveRuns.js';
 import { openUrl } from '../lib/openUrl.js';
 import { saveBytesAs } from '../lib/attachmentUrl.js';
 import { localTimeZone } from '../lib/cron.js';
@@ -386,6 +387,7 @@ export class Actions {
         this.refreshSpend(),
         this.refreshProvider(),
         this.refreshSharing(),
+        this.refreshLiveRuns(),
         // The bootstrap carries the repositories; a daemon from before it did
         // does not, and a bound bot must not read as "removed" because of that.
         this.store.getSnapshot().reposLoaded ? undefined : this.refreshRepos(),
@@ -944,6 +946,22 @@ export class Actions {
     }
   }
 
+  /**
+   * The ids of a channel's threads, for the header's activity count.
+   *
+   * `threadsIn` without the toast: this runs in the background whenever a
+   * channel is open, and a failure only means the count waits for the next
+   * try -- nothing a person asked for went wrong.
+   */
+  async threadIdsIn(channelId: Id): Promise<Id[] | null> {
+    try {
+      const threads = await this.transport.request('thread.list', { channelId });
+      return threads.map((t) => t.id);
+    } catch {
+      return null;
+    }
+  }
+
   /** Start a conversation in a channel, with one of its members. */
   async startThread(channelId: Id, botId: Id): Promise<void> {
     try {
@@ -1327,6 +1345,27 @@ export class Actions {
   }
 
   /** The Home screen's data. Null (and a toast) when the daemon cannot answer. */
+  /**
+   * Which runs are going right now, in every thread.
+   *
+   * `run.updated` keeps this current once the window is open, but a run that
+   * started before it opened -- or while it was disconnected -- sends nothing
+   * until it next changes, and the orbs would sit still over an agent that
+   * is mid-task. So read the list once at boot, from the same call Home makes
+   * (`working` is the daemon's `runs.active()`). Quiet on failure: an older
+   * daemon without it leaves the orbs to the events, which is where they were.
+   */
+  async refreshLiveRuns(): Promise<void> {
+    try {
+      const o = await this.transport.request('home.overview', {});
+      const s = this.store.getSnapshot();
+      const next = seedRuns(s.liveRuns, o.working.map((w) => w.run));
+      if (next !== s.liveRuns) this.store.set({ liveRuns: next });
+    } catch {
+      /* the events will fill it in */
+    }
+  }
+
   async homeOverview(): Promise<MethodResults['home.overview'] | null> {
     try {
       return await this.transport.request('home.overview', {});

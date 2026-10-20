@@ -24,3 +24,35 @@
 .orb.no-gl canvas {
   display: none;
 }
+
+/*
+ * LiveOrb: an orb beside live work. When the work ends it calms to idle and
+ * fades out over SETTLE_MS (LiveOrb.tsx); the fade starts halfway so the
+ * slowing smoke is seen first.
+ */
+.liveorb.is-settling {
+  animation: liveorb-settle 1400ms ease-in both;
+}
+
+@keyframes liveorb-settle {
+  0%,
+  45% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liveorb.is-settling {
+    animation: none;
+  }
+}
+
+.liveorb-label {
+  display: inline-flex;
+  flex: none;
+}

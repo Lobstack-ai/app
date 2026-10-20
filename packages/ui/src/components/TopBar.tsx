@@ -17,6 +17,7 @@ import { terminalState, useTerminalState } from '../lib/terminalState.js';
 import { useCanvas } from '../lib/canvasState.js';
 import { toggleCanvas } from '../lib/codeContext.js';
 import { BotSigil } from './Sigil.js';
+import { ChannelActivity } from './ChannelActivity.js';
 import { Tooltip } from './Tooltip.js';
 import { Kbd, TipWithKey } from './Kbd.js';
 import './thread.css';
@@ -165,6 +166,9 @@ export function TopBar(): JSX.Element {
           })}
         </ol>
       </nav>
+
+      {/* Agents working in this channel, live: an orb and a count. */}
+      <ChannelActivity />
 
       <div className="topbar__actions" ref={setEl} />
 
