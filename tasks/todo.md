@@ -1,3 +1,135 @@
+# Security fixes (2026-10-17)
+
+Branch `claude/sec-desktop`. From the independent review of the desktop app;
+one commit per finding. D4 (wallet keys sharing the vault) is deferred to a
+later redesign -- only D8's entry format touches wallets, and a test proves
+they still decrypt.
+
+- [x] **D1** daemon socket: per-launch 256-bit token from the shell, required on every connection
+- [x] **D2** vault key off the environment; clean env for the Playwright installer; `--disable-sigusr1`
+- [x] **D3** re-key the vault under a keychain-only key, delete `vault.key`, show the key source
+- [x] **D5** `provider.set`: admin only, https (or loopback http), key bound to its host
+- [x] **D6** "Open in its own app": extension allowlist, mark-of-the-web / quarantine
+- [x] **D7** data dir 0700; Chromium on the OS keychain for new profiles
+- [x] **D8** vault entries v2: version, AAD `v2|ref`, logged auth failures, atomic writes
+- [x] Verify: `pnpm -r run typecheck`, `pnpm -r run test`, `node scripts/verify.mjs`, `cargo check` + `cargo test`
+
+## Plan
+
+**One channel for the shell's secrets (D1, D2).** The shell writes ONE line of
+JSON -- `{"v":1,"token":"…","vaultKeys":[{"key":"…","from":"keychain"}]}` -- to
+the daemon's stdin and closes it. It sets `HARNESS_SECRETS=stdin` (not a
+secret) so the daemon knows to read it, with a timeout. Why stdin: it is the
+one channel that works the same on Windows, macOS and Linux with
+`std::process::Command`, is readable only by the child, appears in no
+`/proc/<pid>/environ` or `ps e`, and is gone once read. An inherited fd is
+POSIX-only; a 0600 file is a file on disk with a window. The daemon scrubs
+`HARNESS_VAULT_KEY` and `HARNESS_TOKEN` from `process.env` before anything can
+spawn.
+
+**D1 detail.**
+- `wsServer`: token required on every connection, loopback included, compared
+  in constant time (`sameToken`). Origin stays as a second gate (a browser at an
+  unknown origin is refused even with a token). The token may arrive as the
+  subprotocol `auth.<token>` beside `lobstack.v1`; the server echoes only
+  `lobstack.v1`. Query `?token=`, `X-Harness-Token` and `Bearer` still accepted
+  (remote/shared-server and non-browser clients); the UI prefers the header.
+- Dev mode (`--dev` or `HARNESS_DEV=1`; the server's `pnpm dev`/`pnpm daemon`
+  script passes `--dev`, the debug-build shell sets `HARNESS_DEV=1`): the
+  5173/4173 origins are allowed and, on loopback only, a known origin is still
+  enough without a token -- today's behaviour, for development only. Never off
+  loopback.
+- Shell: `daemon_info` gains `token` (only for a daemon it spawned, or the
+  stored remote token) instead of gluing `?token=` onto the URL.
+- UI: `Connection` sends `['lobstack.v1', 'auth.<token>']`; a `?token=` in the
+  page URL (docker/served UI) is moved to the header when it is header-safe.
+  `probeDaemon` likewise.
+- Scripts that serve the UI from a loopback daemon without a token
+  (record-flows, record-film, shoot-controls, run-web.ps1, smoke) pass `--dev`;
+  verify P3 / packaged pass a token and assert refusal without one.
+
+**D2 detail.** Vault keys over stdin (above). `browserEngine.run` spawns with
+`cleanEnv()` + `PLAYWRIGHT_BROWSERS_PATH`. Packaged node gets
+`--disable-sigusr1`; `package-daemon.mjs` refuses a Node older than 22.14 (the
+flag's floor) so a build can never ship a runtime that refuses to start.
+
+**D3 + D8 detail (one vault design).**
+- Entries become `{v:2, kid, iv, tag, data}`, AES-256-GCM with AAD `v2|<ref>`;
+  `kid` = 16 hex of SHA-256 over a label and the key. The file's outer
+  `version` stays 1 so an older build reading it does not discard the file.
+- The daemon is given an ordered list of candidate keys (preferred first) and
+  adds the `vault.key` file's key itself. At open, every entry not already v2
+  under the preferred key is decrypted with whichever candidate opens it and
+  re-encrypted under the preferred key; written via temp file + fsync + rename,
+  0600. Undecryptable entries are left untouched and logged (ref only).
+- Shell: a NEW keychain account `vault-key-v2`, minted once, kept only if the
+  write reads back equal. Preferred = that key; the old `vault-key` account and
+  any key file are passed as candidates so nothing is stranded.
+- Once the vault is under a keychain key that differs from the file's, the file
+  is overwritten and unlinked. Keychain failure still starts the app on the
+  file key.
+- `storage.vaultKeySource: 'keychain' | 'file'` in bootstrap; Settings says
+  which, honestly. Connector/wallet/repo copy changes from "credential store"
+  to "encrypted on this computer".
+- Downgrade: an older build cannot read v2 entries; people re-enter keys. See
+  release-notes draft below.
+
+**D5.** `requireAdmin`; base URL must be https or http on
+127.0.0.1/localhost/[::1] (Ollama/LM Studio keep working); a stored key is bound
+to the origin it was saved for -- changing the origin without a new key in the
+same call is refused.
+
+**D6.** Rust allowlist (pdf, images minus svg, audio/video, csv, txt, md, json,
+docx/xlsx/pptx); html/svg (scripts in a browser) and macro formats refused with
+a sentence pointing at Save As. Windows-reserved characters stripped from the
+name. Zone.Identifier ZoneId=3 on Windows; `com.apple.quarantine` on macOS. On
+Linux the scratch dir is per-user 0700 (it was a shared `/tmp` directory).
+
+**D7.** `mkdir` 0700 + `chmod` the data dir at startup (POSIX). NOT a global
+`umask(0o077)` -- see review. Chromium: drop `--use-mock-keychain` /
+`--password-store=basic` for NEW profiles on macOS and Linux (marker file in the
+profile), and on Linux only with a session bus; existing profiles keep their
+format so nobody is signed out.
+
+### Release notes draft (next version)
+
+- The desktop app's connection to its own background service now needs a
+  secret that changes every launch. Other programs on your computer can no
+  longer drive it.
+- Saved keys are re-encrypted under a new key kept only in your system
+  keychain, and the old key file is deleted. **If you install an older version
+  afterwards, it cannot read them: sign in and re-enter connector keys.**
+- Settings says whether your keys are protected by the system keychain or by a
+  file.
+
+## Review
+
+All seven items landed, one commit each (D3 and D8 share one: they are one
+vault rewrite), plus two Gateway items from the review. Proved by:
+`pnpm -r run typecheck`; package suites (server 92 files, ui 103, core 51,
+runtime 11, browser 11 -- all green); `cargo test --lib` (15 Rust tests) and
+`cargo check --tests` on Linux with webkit2gtk installed; the
+mark-of-the-web code compiled for windows-msvc and apple-darwin in isolation;
+`node scripts/verify.mjs`: 149 passed, 18 failed -- all 18 are P2 lines gated on
+`pnpm --filter @harness/server test --reporter=verbose`, which pnpm 10.28 rejects
+(`--reporter` is pnpm's own flag); broken before this branch too. The same suite
+run as `vitest run --reporter=verbose` passes (93 files, 1537 tests) with every
+marker P2 greps for. Every new D1-D8 verify check passes.
+
+Deviations from the brief, and why:
+- **No global `umask(0o077)`** (D7): bots' commands inherit it; a 0700 data
+  dir protects every file under it without that side effect.
+- **Daemon dies with the shell via stdin EOF** (D1): a daemon outliving the
+  shell would hold 8787 with a token no new window knows.
+- **Keychain for Chromium only on new profiles** (D7): converting an existing
+  profile signs the person out of every site.
+- **Key bound to host is stored in provider.json** (D5), not the vault: it is
+  not secret, and a vault entry's shape is read by older code.
+- Not verified here: Windows/macOS runtime behaviour of the shell (keychain,
+  Zone.Identifier, quarantine, stdin EOF on Windows job objects).
+
+---
+
 # Lob Bot — capability roadmap
 
 **Written 2026-09-21.** Supersedes the multi-workspace plan, now at

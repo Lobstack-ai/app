@@ -1,22 +1,52 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeSync,
+} from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import type { VaultKeyCandidate } from './launchSecrets.js';
+import { log } from './logger.js';
 
 /**
  * Secret storage.
  *
  * Connector credentials never touch the database. The database stores a
- * `credentialRef`; the secret itself lives here, encrypted at rest with a key
- * held in a separate 0600 file. A synced or leaked database is then not a
- * breach of the user's API keys.
+ * `credentialRef`; the secret itself lives here, encrypted at rest. A synced or
+ * leaked database is then not a breach of the user's API keys.
  *
- * This is the honest local-first version, not the final one. The production
- * path is the OS keychain -- Credential Manager on Windows, Keychain on macOS,
- * libsecret on Linux -- reached through the desktop shell rather than Node, so
- * the daemon has no native dependency. `SecretVault` is the seam that swap
- * happens behind: implement it against the shell's keychain bridge in P3 and
- * nothing above this file changes.
+ * WHERE THE KEY LIVES (2026-10-17)
+ *
+ * In the desktop app, only in the operating system's credential store. Older
+ * builds copied the key there but kept `vault.key` beside the vault "for a
+ * downgrade" -- which meant a copied home directory carried both halves, and
+ * the keychain protected nothing. Now the shell mints a NEW key that never
+ * touches disk, this file re-encrypts every entry under it, and the old key
+ * file is overwritten and deleted. If the credential store is unavailable the
+ * app still starts, on the key file, and Settings says so (`keySource`).
+ *
+ * THE ENTRY FORMAT
+ *
+ *   v1  { iv, tag, data }              AES-256-GCM, no associated data
+ *   v2  { v: 2, kid, iv, tag, data }   AES-256-GCM, AAD = `v2|<ref>`
+ *
+ * The AAD binds a ciphertext to its ref: under v1, anyone able to write the
+ * file could move `wallet:A`'s blob to `wallet:B` and it would decrypt. `kid`
+ * names the key (a hash, not the key) so an entry can be matched to the right
+ * candidate. v1 entries are read, and rewritten as v2 when the vault opens.
+ * The FILE's `version` stays 1, deliberately: a build older than this one
+ * discards a file whose version it does not know and would then overwrite it
+ * on its next write, losing every secret. Kept at 1, an older build merely
+ * cannot read v2 entries.
  */
 export interface SecretVault {
   /** Store a set of secrets under a reference. Overwrites. */
@@ -26,67 +56,178 @@ export interface SecretVault {
   /** Forget a reference entirely. */
   remove(ref: string): void;
   has(ref: string): boolean;
+  /**
+   * Where the key that encrypts this vault lives, for Settings to state
+   * honestly. Absent on an in-memory vault.
+   */
+  readonly keySource?: VaultKeySource;
+  /** Entries no key this daemon holds can open. Zero on a healthy install. */
+  readonly unreadable?: number;
 }
+
+/**
+ * `keychain`: the OS credential store, handed over by the desktop shell.
+ * `environment`: `HARNESS_VAULT_KEY`, set by whoever started the daemon.
+ * `file`: `vault.key` beside the vault -- the container, `pnpm dev`, or a
+ * desktop app whose credential store was unavailable at launch.
+ */
+export type VaultKeySource = 'keychain' | 'environment' | 'file';
+
+interface EntryV1 {
+  iv: string;
+  tag: string;
+  data: string;
+}
+interface EntryV2 extends EntryV1 {
+  v: 2;
+  kid: string;
+}
+type Entry = EntryV1 | EntryV2;
 
 interface VaultFile {
   version: 1;
-  /** ref -> { iv, tag, data } all base64 */
-  entries: Record<string, { iv: string; tag: string; data: string }>;
+  /** ref -> entry, all base64 */
+  entries: Record<string, Entry>;
 }
 
 const ALGO = 'aes-256-gcm';
 
-/**
- * The key that encrypts this vault.
- *
- * Three sources, in order of how well the key is protected:
- *
- *   1. `HARNESS_VAULT_KEY`, handed to us by the desktop shell, which got it
- *      from the operating system's credential store. This is the one that
- *      makes a copied home directory, a backup or a synced folder useless to
- *      an attacker -- the encrypted vault travels, the key does not.
- *   2. The key file beside the vault, which is where the key lived before and
- *      still lives in the container and under `pnpm dev`. Same directory,
- *      owner-only, and therefore readable by anything that can read the vault.
- *   3. A new random key, written to that file, on first run.
- *
- * The shell adopts an existing key file rather than replacing it, so moving to
- * the credential store does not strand credentials somebody has already
- * configured. This function does not need to know that happened.
- */
-function loadKey(keyFile: string): Buffer {
-  const supplied = process.env.HARNESS_VAULT_KEY?.trim();
-  if (supplied) {
-    const key = Buffer.from(supplied, 'base64');
-    if (key.length === 32) return key;
-    // Wrong length here means the shell handed us something that is not our
-    // key. Carrying on with a file key would decrypt nothing and then silently
-    // re-encrypt everything under the wrong one.
-    throw new Error(
-      `HARNESS_VAULT_KEY is ${key.length} bytes, expected 32. Refusing to open the vault.`,
-    );
-  }
+/** A short, stable name for a key. Not the key: a 64-bit hash of it. */
+export function keyId(key: Buffer): string {
+  return createHash('sha256').update('lobstack-vault-kid\0').update(key).digest('hex').slice(0, 16);
+}
 
-  if (existsSync(keyFile)) {
-    const raw = readFileSync(keyFile, 'utf8').trim();
-    const key = Buffer.from(raw, 'base64');
-    if (key.length === 32) return key;
-    // A truncated or corrupt key file cannot be silently regenerated: that
-    // would make every stored secret undecryptable without saying so.
-    throw new Error(
-      `Vault key at ${keyFile} is ${key.length} bytes, expected 32. ` +
-        `Delete it to start over -- stored connector secrets will need re-entering.`,
-    );
-  }
-  const key = randomBytes(32);
-  mkdirSync(dirname(keyFile), { recursive: true });
-  writeFileSync(keyFile, key.toString('base64'), { mode: 0o600 });
+const aad = (ref: string): Buffer => Buffer.from(`v2|${ref}`, 'utf8');
+
+function isV2(entry: Entry): entry is EntryV2 {
+  return (entry as EntryV2).v === 2;
+}
+
+function encrypt(ref: string, secrets: Record<string, string>, key: Buffer): EntryV2 {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv(ALGO, key, iv);
+  cipher.setAAD(aad(ref));
+  const data = Buffer.concat([cipher.update(JSON.stringify(secrets), 'utf8'), cipher.final()]);
+  return {
+    v: 2,
+    kid: keyId(key),
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: data.toString('base64'),
+  };
+}
+
+/** The entry's secrets under this key, or null if this key does not open it. */
+function tryDecrypt(ref: string, entry: Entry, key: Buffer): Record<string, string> | null {
   try {
-    chmodSync(keyFile, 0o600);
+    const decipher = createDecipheriv(ALGO, key, Buffer.from(entry.iv, 'base64'));
+    if (isV2(entry)) decipher.setAAD(aad(ref));
+    decipher.setAuthTag(Buffer.from(entry.tag, 'base64'));
+    const out = Buffer.concat([decipher.update(Buffer.from(entry.data, 'base64')), decipher.final()]);
+    const parsed: unknown = JSON.parse(out.toString('utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, string>) : null;
   } catch {
-    // Windows ignores POSIX modes; ACLs on the user profile directory apply.
+    return null;
   }
+}
+
+/**
+ * Write a file so that a crash leaves the old one or the new one, never half.
+ *
+ * Temp file beside it, fsync, rename over. `writeFileSync` in place truncates
+ * first, so a crash or a full disk mid-write used to leave an empty or partial
+ * vault -- every secret gone, and the next write would have made it final.
+ */
+export function writeFileAtomic(path: string, text: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = join(dirname(path), `.${basename(path)}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`);
+  try {
+    const fd = openSync(tmp, 'w', 0o600);
+    try {
+      writeSync(fd, text);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    try {
+      chmodSync(tmp, 0o600);
+    } catch {
+      // Windows ignores POSIX modes; the profile directory's ACLs apply.
+    }
+    renameSync(tmp, path);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+  // The rename is durable once the directory entry is. POSIX only.
+  if (process.platform !== 'win32') {
+    try {
+      const dir = openSync(dirname(path), 'r');
+      try {
+        fsyncSync(dir);
+      } finally {
+        closeSync(dir);
+      }
+    } catch {
+      // Not every filesystem lets a directory be opened for this.
+    }
+  }
+}
+
+/**
+ * Overwrite a key file, then remove it.
+ *
+ * The overwrite is a best effort and is described as one: on an SSD or a
+ * copy-on-write filesystem (APFS, btrfs) the old blocks may survive it, and a
+ * backup or a snapshot taken before this ran still has the key. What it does
+ * guarantee is that the file is gone from the live home directory.
+ */
+function shredFile(path: string): void {
+  try {
+    const size = statSync(path).size;
+    const fd = openSync(path, 'r+');
+    try {
+      writeSync(fd, randomBytes(Math.max(size, 64)), 0, Math.max(size, 64), 0);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    // Unwritable is not a reason to keep it.
+  }
+  unlinkSync(path);
+}
+
+/** The key in `vault.key`, null if there is none. Throws on a damaged file. */
+function readKeyFile(keyFile: string): Buffer | null {
+  if (!existsSync(keyFile)) return null;
+  const raw = readFileSync(keyFile, 'utf8').trim();
+  const key = Buffer.from(raw, 'base64');
+  if (key.length === 32) return key;
+  // A truncated or corrupt key file cannot be silently regenerated: that
+  // would make every stored secret undecryptable without saying so.
+  throw new Error(
+    `Vault key at ${keyFile} is ${key.length} bytes, expected 32. ` +
+      `Delete it to start over -- stored connector secrets will need re-entering.`,
+  );
+}
+
+function mintKeyFile(keyFile: string): Buffer {
+  const key = randomBytes(32);
+  writeFileAtomic(keyFile, key.toString('base64'));
   return key;
+}
+
+/** `HARNESS_VAULT_KEY`, for a daemon not started by the shell. Main deletes it at startup. */
+function envKey(): Buffer | null {
+  const supplied = process.env.HARNESS_VAULT_KEY?.trim();
+  if (!supplied) return null;
+  const key = Buffer.from(supplied, 'base64');
+  if (key.length === 32) return key;
+  // Wrong length here means we were handed something that is not our key.
+  // Carrying on with a file key would decrypt nothing and then silently
+  // re-encrypt everything under the wrong one.
+  throw new Error(`HARNESS_VAULT_KEY is ${key.length} bytes, expected 32. Refusing to open the vault.`);
 }
 
 function loadFile(path: string): VaultFile {
@@ -100,66 +241,183 @@ function loadFile(path: string): VaultFile {
   return { version: 1, entries: {} };
 }
 
-export function openFileVault(vaultFile: string): SecretVault {
-  const keyFile = join(dirname(vaultFile), 'vault.key');
-  const key = loadKey(keyFile);
-  let file = loadFile(vaultFile);
+export interface OpenVaultOptions {
+  /**
+   * Keys from the desktop shell, preferred first (launchSecrets.ts). The first
+   * is the one everything is encrypted under from now on; the rest exist only
+   * so entries still under them can be re-encrypted.
+   */
+  keys?: VaultKeyCandidate[];
+  /** A single key, as tests and older call sites pass it. Source `environment`. */
+  key?: Buffer;
+}
 
+/**
+ * Open the vault, bring every entry it can read up to v2 under the preferred
+ * key, and -- when that key lives in the credential store -- delete the key
+ * file that would otherwise sit beside the vault it unlocks.
+ */
+export function openFileVault(vaultFile: string, opts: OpenVaultOptions = {}): SecretVault {
+  const keyFile = join(dirname(vaultFile), 'vault.key');
+
+  const given: VaultKeyCandidate[] = opts.keys?.length
+    ? opts.keys
+    : opts.key
+      ? [{ key: opts.key, source: 'env' }]
+      : (() => {
+          const k = envKey();
+          return k ? [{ key: k, source: 'env' as const }] : [];
+        })();
+
+  const preferredGiven = given[0];
+  // The key file is read even when the shell supplied a key: entries written
+  // under it -- by an older build, or by this one on a day the keychain was
+  // locked -- are re-encrypted, and then it can go.
+  let fileKey: Buffer | null = null;
+  try {
+    fileKey = readKeyFile(keyFile);
+  } catch (err) {
+    if (!preferredGiven) throw err;
+    log().warn('vault', 'vault.key is damaged and was ignored; the keychain key is in use', { event: 'security' });
+  }
+
+  const preferred: Buffer = preferredGiven?.key ?? fileKey ?? mintKeyFile(keyFile);
+  const keySource: VaultKeySource =
+    !preferredGiven || preferredGiven.source === 'file'
+      ? 'file'
+      : preferredGiven.source === 'env'
+        ? 'environment'
+        : 'keychain';
+  const preferredKid = keyId(preferred);
+
+  // Every key that might open something, preferred first, deduplicated.
+  const candidates: Buffer[] = [];
+  for (const k of [preferred, ...given.slice(1).map((c) => c.key), ...(fileKey ? [fileKey] : [])]) {
+    if (!candidates.some((c) => c.equals(k))) candidates.push(k);
+  }
+
+  let file = loadFile(vaultFile);
   const persist = (): void => {
-    mkdirSync(dirname(vaultFile), { recursive: true });
-    writeFileSync(vaultFile, JSON.stringify(file, null, 2), { mode: 0o600 });
+    writeFileAtomic(vaultFile, JSON.stringify(file, null, 2));
   };
 
+  /** Logged once per ref per process: `get` is called on every connector start. */
+  const reported = new Set<string>();
+  const decrypt = (ref: string, entry: Entry): Record<string, string> | null => {
+    // A v2 entry names its key; try that one first and the rest after, in
+    // case a key was re-derived under a different label.
+    const ordered = isV2(entry)
+      ? [...candidates.filter((k) => keyId(k) === entry.kid), ...candidates.filter((k) => keyId(k) !== entry.kid)]
+      : candidates;
+    for (const key of ordered) {
+      const out = tryDecrypt(ref, entry, key);
+      if (out) return out;
+    }
+    if (!reported.has(ref)) {
+      reported.add(ref);
+      // A security event, not noise: a failed tag means the file was edited,
+      // an entry was moved to another ref, or this daemon has the wrong key.
+      // The ref names a connector or a provider; never a value.
+      log().warn('vault', 'an entry could not be decrypted with any key this daemon holds', {
+        event: 'security',
+        ref,
+        format: isV2(entry) ? 2 : 1,
+      });
+    }
+    return null;
+  };
+
+  /*
+   * Bring everything up to v2 under the preferred key. An entry no key opens
+   * is left exactly as it is -- a keychain that is merely locked today must not
+   * cost somebody their secrets tomorrow -- and counted.
+   */
+  let unreadable = 0;
+  let changed = false;
+  for (const [ref, entry] of Object.entries(file.entries)) {
+    if (isV2(entry) && entry.kid === preferredKid && tryDecrypt(ref, entry, preferred)) continue;
+    const secrets = decrypt(ref, entry);
+    if (!secrets) {
+      unreadable += 1;
+      continue;
+    }
+    file.entries[ref] = encrypt(ref, secrets, preferred);
+    changed = true;
+  }
+  let migrated = true;
+  if (changed) {
+    try {
+      persist();
+      log().info('vault', 'entries re-encrypted (v2, under the current key)', { keySource });
+    } catch (err) {
+      migrated = false;
+      log().error('vault', 'could not write the re-encrypted vault; the key file is kept', { err });
+    }
+  }
+
+  /*
+   * The key file goes once nothing needs it: the preferred key is the
+   * keychain's, everything readable is now under it, and the write landed.
+   * Entries the file key could have opened were opened above and re-keyed, so
+   * the only entries left that the file key "covers" are ones it cannot open
+   * either.
+   */
+  if (keySource === 'keychain' && fileKey && migrated && existsSync(keyFile)) {
+    try {
+      shredFile(keyFile);
+      log().info('vault', 'deleted vault.key; the key is in the credential store only', { event: 'security' });
+    } catch (err) {
+      log().warn('vault', 'could not delete vault.key', { err });
+    }
+  }
+
   return {
+    keySource,
+    get unreadable() {
+      return unreadable;
+    },
+
     put(ref, secrets) {
       // Every stored value becomes redactable. This is the only place secrets
       // enter the process from the outside, so it is the only place that has
       // to remember them.
       for (const value of Object.values(secrets)) rememberSecretForRedaction(value);
-      const iv = randomBytes(12);
-      const cipher = createCipheriv(ALGO, key, iv);
-      const data = Buffer.concat([
-        cipher.update(JSON.stringify(secrets), 'utf8'),
-        cipher.final(),
-      ]);
-      file.entries[ref] = {
-        iv: iv.toString('base64'),
-        tag: cipher.getAuthTag().toString('base64'),
-        data: data.toString('base64'),
-      };
-      persist();
+      const before = file.entries[ref];
+      file.entries[ref] = encrypt(ref, secrets, preferred);
+      try {
+        persist();
+      } catch (err) {
+        if (before) file.entries[ref] = before;
+        else delete file.entries[ref];
+        throw err;
+      }
+      reported.delete(ref);
     },
 
     get(ref) {
       const entry = file.entries[ref];
       if (!entry) return {};
-      try {
-        const decipher = createDecipheriv(ALGO, key, Buffer.from(entry.iv, 'base64'));
-        decipher.setAuthTag(Buffer.from(entry.tag, 'base64'));
-        const out = Buffer.concat([
-          decipher.update(Buffer.from(entry.data, 'base64')),
-          decipher.final(),
-        ]);
-        const parsed: unknown = JSON.parse(out.toString('utf8'));
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          // Secrets stored by a previous run of the daemon are read back here
-          // rather than written, so this is where they become redactable.
-          const record = parsed as Record<string, string>;
-          for (const value of Object.values(record)) rememberSecretForRedaction(value);
-          return record;
-        }
-        return {};
-      } catch {
-        // A failed auth tag means the file was tampered with or the key
-        // changed. Returning {} lets the connector report "unconfigured"
-        // rather than crashing the daemon on boot.
-        return {};
-      }
+      // A failed tag returns {} rather than throwing, so the connector reports
+      // "unconfigured" instead of the daemon failing to boot -- and the
+      // failure is logged above, once, as the security event it is.
+      const record = decrypt(ref, entry);
+      if (!record) return {};
+      // Secrets stored by a previous run are read back here rather than
+      // written, so this is where they become redactable.
+      for (const value of Object.values(record)) rememberSecretForRedaction(value);
+      return record;
     },
 
     remove(ref) {
+      if (!(ref in file.entries)) return;
+      const before = file.entries[ref]!;
       delete file.entries[ref];
-      persist();
+      try {
+        persist();
+      } catch (err) {
+        file.entries[ref] = before;
+        throw err;
+      }
     },
 
     has(ref) {

@@ -156,6 +156,9 @@ export const FREE_CREDIT_USED_CODE = 'FREE_CREDIT_USED';
 export const FREE_CREDIT_USED =
   'Your free credit is used. Keep going free with your own provider key or GitHub Copilot, or pick a plan.';
 
+/** `error_code`s on a 402 that mean "this account is out of money". */
+export const OUT_OF_CREDIT_CODES: ReadonlySet<string> = new Set(['INSUFFICIENT_ALLOWANCE']);
+
 /** A run's error is the Free-credit-used one. */
 export function isFreeCreditUsed(error: string | null | undefined): boolean {
   return typeof error === 'string' && error.includes(FREE_CREDIT_USED);
@@ -191,7 +194,17 @@ export function isOutOfCreditRefusal(
   headers: { get(name: string): string | null },
   errorCode: string | null | undefined,
 ): boolean {
-  if (status !== 402 || errorCode) return false;
+  if (status !== 402) return false;
+  /*
+   * The Gateway now names the out-of-money refusals outright, and a named one
+   * is the answer whatever the headers say. Before this, ANY error_code meant
+   * "not out of credit", so a 402 INSUFFICIENT_ALLOWANCE lost its Top up
+   * button. FREE_CREDIT_USED is NOT in the list on purpose: it is its own
+   * refusal (`isFreeCreditUsedRefusal`), whose way on is your own key,
+   * Copilot or a plan -- a Free account cannot buy credit, so a Top up button
+   * there would be a button that fails.
+   */
+  if (errorCode) return OUT_OF_CREDIT_CODES.has(errorCode);
   if (headers.get('x-lobstack-quota-meter') !== 'spend') return false;
   if (headers.get('x-lobstack-quota-meter-state') === 'unreadable') return false;
   if (headers.get('x-lobstack-quota-weekly-credit-usd') !== null) return false;

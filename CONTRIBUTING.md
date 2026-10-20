@@ -11,6 +11,11 @@ pnpm install
 pnpm dev        # daemon on :8787, client on :5173
 ```
 
+`pnpm dev` runs the daemon with `--dev`, which lets the Vite page on `:5173`
+connect on loopback without the token. Everything else — the packaged app, the
+container, a daemon you start with `pnpm --filter @harness/server start` —
+requires the token on every connection.
+
 A fresh data directory starts on the Lobstack Gateway and shows **Sign in with
 Lobstack** (an install from before 0.6 stays on Copilot — see the README). To
 work without any account, start it as `HARNESS_ENGINE=mock pnpm dev`: a local

@@ -179,6 +179,11 @@ const VENDORS: Record<ByokVendor, VendorProfile> = {
   },
 };
 
+/** Where each vendor's key goes when no base URL is set. Exported for the key-to-host binding in providers.ts. */
+export const VENDOR_BASE_URL = Object.fromEntries(
+  Object.entries(VENDORS).map(([vendor, profile]) => [vendor, profile.baseUrl]),
+) as Record<ByokVendor, string>;
+
 function isVendor(v: unknown): v is ByokVendor {
   return typeof v === 'string' && Object.hasOwn(VENDORS, v);
 }

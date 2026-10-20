@@ -260,6 +260,8 @@ async function main() {
       '--engine=mock',
       `--port=${DAEMON_PORT}`,
       `--ui-dir=${join(ROOT, 'packages/ui/dist')}`,
+      // Development mode: the served page connects on loopback without the token.
+      '--dev',
     ],
     join(ROOT, 'packages/server'),
   );

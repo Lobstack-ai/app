@@ -215,16 +215,20 @@ describe('codeSigning', () => {
  */
 describe('probeDaemon', () => {
   class FakeSocket {
-    static mode: 'open' | 'error' = 'open';
+    static mode: 'open' | 'error' | 'legacy' = 'open';
     static built: string[] = [];
+    static offered: string[][] = [];
     onopen: (() => void) | null = null;
     onerror: (() => void) | null = null;
     onclose: (() => void) | null = null;
     closed = false;
-    constructor(url: string) {
+    constructor(url: string, protocols: string[] = []) {
       FakeSocket.built.push(url);
+      FakeSocket.offered.push(protocols);
       globalThis.setTimeout(() => {
-        if (FakeSocket.mode === 'open') this.onopen?.();
+        // `legacy` is a daemon from before the subprotocol: only `?token=` works.
+        const opens = FakeSocket.mode === 'open' || (FakeSocket.mode === 'legacy' && url.includes('token='));
+        if (opens) this.onopen?.();
         else this.onerror?.();
       }, 0);
     }
@@ -237,9 +241,10 @@ describe('probeDaemon', () => {
   const healthy = (version = '0.5.0') =>
     vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true, version }) }));
 
-  function stub(fetchImpl: unknown, mode: 'open' | 'error' = 'open'): void {
+  function stub(fetchImpl: unknown, mode: 'open' | 'error' | 'legacy' = 'open'): void {
     FakeSocket.mode = mode;
     FakeSocket.built = [];
+    FakeSocket.offered = [];
     vi.stubGlobal('fetch', fetchImpl);
     vi.stubGlobal('WebSocket', FakeSocket);
   }
@@ -300,19 +305,25 @@ describe('probeDaemon', () => {
     expect(result).toEqual({ ok: true, version: '0.6.1' });
   });
 
-  it('puts the token on the socket URL, encoded, since a browser cannot send a header', async () => {
+  it('sends the token in the subprotocol header, never the URL', async () => {
     stub(healthy());
-    await probeDaemon('wss://bots.example.com', 'a/b+c=');
-    expect(FakeSocket.built).toHaveLength(1);
-    expect(FakeSocket.built[0]).toBe(
-      'wss://bots.example.com?token=a%2Fb%2Bc%3D',
-    );
+    await probeDaemon('wss://bots.example.com', 'abc_DEF-123');
+    expect(FakeSocket.built).toEqual(['wss://bots.example.com']);
+    expect(FakeSocket.offered[0]).toEqual(['lobstack.v1', 'auth.abc_DEF-123']);
   });
 
-  it('keeps an existing query string instead of overwriting it', async () => {
-    stub(healthy());
-    await probeDaemon('wss://bots.example.com/?ws=1', 'tok');
-    expect(FakeSocket.built[0]).toBe('wss://bots.example.com/?ws=1&token=tok');
+  it('falls back to the URL for a daemon from before the subprotocol', async () => {
+    stub(healthy(), 'legacy');
+    const result = await probeDaemon('wss://bots.example.com/?ws=1', 'tok');
+    expect(result.ok).toBe(true);
+    expect(FakeSocket.built[1]).toBe('wss://bots.example.com/?ws=1&token=tok');
+  });
+
+  it('a token that cannot be a header value goes only in the URL, encoded', async () => {
+    stub(healthy(), 'legacy');
+    await probeDaemon('wss://bots.example.com', 'a/b+c=');
+    expect(FakeSocket.offered[0]).toEqual(['lobstack.v1']);
+    expect(FakeSocket.built).toContain('wss://bots.example.com/?token=a%2Fb%2Bc%3D');
   });
 
   it('does not let a non-200 count as a daemon', async () => {

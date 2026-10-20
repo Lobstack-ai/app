@@ -518,3 +518,16 @@ anybody would watch it on, and three separate checks said it was fine.
     gap; offer the riskiest tool last and only on a yes; and check a click
     lands inside the window that was allowed, not just that an allowed app is
     in front.**
+55. **"Kept for a downgrade" is a copy of the secret, and it outlives the
+    reason.** 2026-10-17 security review: the shell moved the vault key into
+    the OS credential store and deliberately left `vault.key` beside the
+    vault so an older build could still read it. So every machine that had
+    ever had the file kept both halves in the home directory, the keychain
+    protected nothing, and the UI said "stored in your credential store" on
+    all of them. **When a secret moves somewhere safer, the old copy is the
+    vulnerability: re-encrypt under a key that exists only in the new place,
+    prove the new place reads it back, then delete the old one -- and write
+    the downgrade cost into the release notes instead of paying it in
+    security.** Same review, same shape: an allowed `Origin` admitted a
+    loopback socket as the owner, and only browsers cannot forge `Origin`.
+    A check is only a control against the callers who cannot lie to it.

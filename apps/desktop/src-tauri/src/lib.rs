@@ -45,11 +45,51 @@ pub(crate) static QUITTING: AtomicBool = AtomicBool::new(false);
 /// The daemon we spawned, so it can be stopped when the app quits.
 ///
 /// Quits, not closes. Closing the window hides it; see `close_to_tray`.
+///
+/// The `Child` also holds the write end of the daemon's stdin, and holding it
+/// is deliberate: the daemon stops when that pipe closes, so the kernel ends
+/// it whenever this process ends, however it ends. See `spawn_daemon`.
 struct DaemonProcess(Mutex<Option<Child>>);
+
+/// The socket token made for the daemon this launch started, if it started one.
+///
+/// Never written to disk: it lives in this process and the daemon's, and goes
+/// to the window through `daemon_info`. A new launch makes a new one.
+struct DaemonToken(Mutex<Option<String>>);
+
+/// 256 random bits, URL-safe base64 without padding: 43 characters, every one
+/// of them legal in a `Sec-WebSocket-Protocol` header, which is where the
+/// window puts it.
+fn new_socket_token() -> Option<String> {
+    use base64::Engine as _;
+    let mut raw = [0u8; 32];
+    getrandom::fill(&mut raw).ok()?;
+    Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw))
+}
+
+/// A vault key for the daemon, and where it came from. See `vault_keys`.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+struct VaultKeyLine {
+    key: String,
+    from: &'static str,
+}
+
+/// The one line the daemon reads from its stdin at startup. See
+/// `packages/server/src/launchSecrets.ts`, which parses it.
+fn launch_line(token: &str, vault_keys: &[VaultKeyLine]) -> String {
+    let mut line =
+        serde_json::json!({ "v": 1, "token": token, "vaultKeys": vault_keys }).to_string();
+    line.push('\n');
+    line
+}
 
 #[derive(serde::Serialize)]
 struct DaemonInfo {
     url: String,
+    /// The socket's token: the one made for the daemon this launch started,
+    /// or the stored remote token. `None` when we attached to a daemon somebody
+    /// else started (`pnpm dev`), which runs in development mode.
+    token: Option<String>,
     /// False when we attached to a daemon someone else started (`pnpm daemon`).
     spawned: bool,
     /// Where the daemon writes its log, so a window that never connects can
@@ -139,29 +179,29 @@ fn remote_token(app: &tauri::AppHandle) -> Option<String> {
 }
 
 /// The UI asks for this on boot instead of hardcoding a URL.
+///
+/// The token travels beside the URL, not in it. The window sends it in the
+/// `Sec-WebSocket-Protocol` header (`auth.<token>`), which a browser
+/// WebSocket CAN set; a `?token=` in a URL ends up in logs.
 #[tauri::command]
-fn daemon_info(app: tauri::AppHandle, state: tauri::State<'_, DaemonProcess>) -> DaemonInfo {
-    /*
-     * The token rides on the URL as `?token=`, which is the only place a
-     * browser WebSocket can carry one -- `new WebSocket()` cannot set a header,
-     * which is why `wsServer.verifyClient` accepts the query param at all and
-     * why `printBanner` prints a URL with one in it for exactly this case.
-     *
-     * `resolveDaemonHttpUrl` in the client strips it before deriving the HTTP
-     * base, so it never reaches an `<img src>`. That is existing behaviour this
-     * relies on rather than new behaviour: see the comment on it.
-     */
-    let remote = remote_url(&app).map(|url| match remote_token(&app) {
-        Some(token) => {
-            let sep = if url.contains('?') { '&' } else { '?' };
-            format!("{url}{sep}token={token}")
-        }
-        None => url,
-    });
+fn daemon_info(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, DaemonProcess>,
+    token: tauri::State<'_, DaemonToken>,
+) -> DaemonInfo {
+    let spawned = state.0.lock().map(|g| g.is_some()).unwrap_or(false);
+    let (url, token) = match remote_url(&app) {
+        Some(url) => (url, remote_token(&app)),
+        None => (
+            format!("ws://{DAEMON_HOST}:{DAEMON_PORT}"),
+            token.0.lock().ok().and_then(|t| t.clone()),
+        ),
+    };
 
     DaemonInfo {
-        url: remote.unwrap_or_else(|| format!("ws://{DAEMON_HOST}:{DAEMON_PORT}")),
-        spawned: state.0.lock().map(|g| g.is_some()).unwrap_or(false),
+        url,
+        token,
+        spawned,
         log_dir: log_dir(&app).map(|p| p.display().to_string()),
         last_output: last_daemon_output(&app),
     }
@@ -413,25 +453,169 @@ fn update_channel(app: tauri::AppHandle) -> bool {
  * button saves a file".
  */
 
-/// Where a file goes on its way to being opened. Per-run, and cleaned by the OS.
-fn scratch_for(name: &str) -> Result<PathBuf, String> {
-    /*
-     * The name is used as a FILENAME and never as a path. It arrives from a
-     * database row a model wrote, so it is reduced to its last segment and
-     * stripped of separators before it is joined to anything -- the same rule
-     * the daemon applies when it stores the file under its content hash.
-     */
-    let base = name
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or("file")
-        .trim_matches(|c: char| c.is_control() || c == '"' || c == '\'')
-        .trim_start_matches('.');
-    let safe = if base.is_empty() { "file" } else { base };
+/// The filename a model-chosen name becomes: its last segment, with nothing
+/// in it that a filesystem treats as more than a name.
+///
+/// The name arrives from a database row a model wrote, so it is used as a
+/// FILENAME and never as a path. Beyond separators: `:` is stripped because on
+/// NTFS `report.pdf:payload.exe` is an alternate data stream, and the other
+/// characters Windows reserves go with it; trailing dots and spaces go because
+/// Windows drops them, which would turn `x.exe.` into `x.exe` AFTER the
+/// extension check had seen `x.exe.`.
+fn safe_file_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("file");
+    let cleaned: String = base
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '"' | '\'' | ':' | '<' | '>' | '|' | '?' | '*'))
+        .collect();
+    let trimmed = cleaned
+        .trim_start_matches(['.', ' '])
+        .trim_end_matches(['.', ' '])
+        .to_string();
+    if trimmed.is_empty() {
+        "file".into()
+    } else {
+        trimmed
+    }
+}
 
-    let dir = std::env::temp_dir().join("lob-bot-files");
+/// Where a file goes on its way to being saved: only the suggested name.
+fn scratch_for(name: &str) -> Result<PathBuf, String> {
+    Ok(PathBuf::from(safe_file_name(name)))
+}
+
+/*
+ * WHAT "OPEN IN ITS OWN APP" WILL OPEN.
+ *
+ * The bytes and the name both come from a model, and the operating system
+ * picks the program from the extension. Without a list, a bot that wrote
+ * `notes.command`, `setup.bat`, `run.desktop` or `x.jar` had a button that ran
+ * it. So: documents, images, audio, video and text, and nothing else.
+ *
+ * Left out on purpose, with Save As still offered for every one of them:
+ *   html, htm, svg  open in a browser, where they are pages with script, from a
+ *                   file: origin that can read other local files in some
+ *                   browsers. The app already shows both, sandboxed.
+ *   docm, xlsm, pptm and every other macro format.
+ *   everything executable or launchable, by not being on the list.
+ *
+ * csv stays: it is the most common thing a bot hands over. Spreadsheet
+ * formulas in a CSV are a known risk; the mark of the web below is what puts
+ * Excel into Protected View for it.
+ */
+const OPENABLE: &[&str] = &[
+    "pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp", "mp3", "m4a", "wav", "ogg", "mp4", "mov",
+    "webm", "csv", "txt", "md", "json", "docx", "xlsx", "pptx",
+];
+
+/// The lower-case extension, if the name has one this button may open.
+fn openable_extension(file_name: &str) -> Option<String> {
+    let (_, ext) = file_name.rsplit_once('.')?;
+    let ext = ext.to_ascii_lowercase();
+    OPENABLE.contains(&ext.as_str()).then_some(ext)
+}
+
+/// A directory only this user can write to, for files on their way to the OS.
+///
+/// It used to be a fixed name in the shared temp directory, which on Linux is
+/// `/tmp` -- where another user could create the directory first, or leave a
+/// symlink at the file's name for our write to follow.
+fn open_dir() -> Result<PathBuf, String> {
+    let dir = std::env::temp_dir().join(scratch_dir_name());
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir.join(safe))
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let meta = std::fs::symlink_metadata(&dir).map_err(|e| e.to_string())?;
+        // SAFETY: getuid cannot fail.
+        let me = unsafe { libc::getuid() };
+        if !meta.is_dir() || meta.uid() != me {
+            return Err("the temporary folder for opening files is not this user's; use Save As".into());
+        }
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(dir)
+}
+
+#[cfg(unix)]
+fn scratch_dir_name() -> String {
+    // SAFETY: getuid cannot fail.
+    format!("lob-bot-files-{}", unsafe { libc::getuid() })
+}
+
+#[cfg(not(unix))]
+fn scratch_dir_name() -> String {
+    // %TEMP% on Windows is already per user.
+    "lob-bot-files".into()
+}
+
+/// Write `data` as a new file at `path`, never through whatever was there.
+fn write_fresh(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    file.write_all(data)?;
+    file.sync_all()
+}
+
+/// Say where the file came from, so the OS treats it as from the internet.
+///
+/// Windows: the `Zone.Identifier` stream with ZoneId=3 (Internet) -- what a
+/// browser download carries, and what puts Office in Protected View and has
+/// SmartScreen look at it. macOS: the `com.apple.quarantine` attribute, which
+/// Gatekeeper and Preview's own warnings read. Linux has no equivalent.
+/// Best-effort: a filesystem that cannot carry the mark (FAT, a network share)
+/// still gets the file, and the extension list above is the real control.
+fn mark_from_internet(path: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        let mut stream = path.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        if let Err(err) = std::fs::write(&stream, "[ZoneTransfer]\r\nZoneId=3\r\n") {
+            eprintln!("[shell] could not mark {} as downloaded: {err}", path.display());
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        // flags;timestamp;agent;uuid -- 0081 is "downloaded, not yet opened".
+        let value = format!("0081;{secs:x};Lobstack;");
+        let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+            return;
+        };
+        let name = c"com.apple.quarantine";
+        // SAFETY: both strings are NUL-terminated and outlive the call; the
+        // value pointer and length describe one live buffer.
+        let rc = unsafe {
+            libc::setxattr(
+                c_path.as_ptr(),
+                name.as_ptr(),
+                value.as_ptr() as *const libc::c_void,
+                value.len(),
+                0,
+                0,
+            )
+        };
+        if rc != 0 {
+            eprintln!("[shell] could not quarantine {}", path.display());
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = path;
+    }
 }
 
 /// Write the bytes somewhere temporary and hand the file to the OS.
@@ -458,8 +642,16 @@ async fn open_artifact(app: tauri::AppHandle, name: String, data: Vec<u8>) -> Re
        points here. Same effect, still driven from Rust so the webview gains no
        new permission. */
     use tauri_plugin_opener::OpenerExt;
-    let path = scratch_for(&name)?;
-    std::fs::write(&path, &data).map_err(|e| format!("could not write the file: {e}"))?;
+    let file_name = safe_file_name(&name);
+    if openable_extension(&file_name).is_none() {
+        return Err(format!(
+            "{file_name} is not a kind of file this app opens for you. Use Save As to keep a copy, \
+             and open it yourself if you trust it."
+        ));
+    }
+    let path = open_dir()?.join(&file_name);
+    write_fresh(&path, &data).map_err(|e| format!("could not write the file: {e}"))?;
+    mark_from_internet(&path);
     app.opener()
         .open_path(path.to_string_lossy().to_string(), None::<&str>)
         .map_err(|e| format!("could not open it: {e}"))
@@ -699,7 +891,19 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         return None;
     }
 
-    let mut command = match packaged_daemon(app) {
+    let packaged = packaged_daemon(app);
+    /*
+     * Only the packaged daemon is given a key from the credential store. One
+     * run from source (`tauri dev`) keeps its key file, as it always has: a
+     * development build should not write to the keychain entry that the
+     * installed app's secrets depend on.
+     */
+    let vault_keys = if packaged.is_some() {
+        vault_keys(app)
+    } else {
+        Vec::new()
+    };
+    let mut command = match packaged {
         Some(cmd) => cmd,
         None => {
             /*
@@ -750,9 +954,57 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         None => (Stdio::inherit(), Stdio::inherit()),
     };
 
-    match command.stdout(out).stderr(err).spawn() {
-        Ok(child) => {
+    /*
+     * The socket token, made fresh for this launch.
+     *
+     * Every connection to the daemon has to present it, loopback included:
+     * an allowed `Origin` used to be enough, and any program on the machine
+     * can send any Origin it likes. It goes down the daemon's stdin rather
+     * than its environment, because an environment is inherited by every
+     * child and readable in /proc for the life of the process.
+     */
+    let Some(token) = new_socket_token() else {
+        eprintln!("[shell] no randomness for the socket token; not starting the daemon");
+        return None;
+    };
+    // `HARNESS_SECRETS` is not a secret: it tells the daemon a line is coming.
+    command.env("HARNESS_SECRETS", "stdin");
+    // A debug build serves the window from Vite (http://localhost:5173), an
+    // origin a packaged daemon refuses. Development mode allows it.
+    if cfg!(debug_assertions) {
+        command.env("HARNESS_DEV", "1");
+    }
+
+    match command
+        .stdin(Stdio::piped())
+        .stdout(out)
+        .stderr(err)
+        .spawn()
+    {
+        Ok(mut child) => {
             tie_to_this_process(&child);
+            /*
+             * Write the line and KEEP the pipe open. It stays in the `Child`,
+             * which `DaemonProcess` holds for the life of the app; the daemon
+             * shuts itself down when it reads end-of-file, which the kernel
+             * delivers however this process ends.
+             */
+            let sent = child.stdin.as_mut().map(|stdin| {
+                use std::io::Write as _;
+                stdin
+                    .write_all(launch_line(&token, &vault_keys).as_bytes())
+                    .and_then(|_| stdin.flush())
+            });
+            if !matches!(sent, Some(Ok(()))) {
+                eprintln!("[shell] could not hand the daemon its token; stopping it");
+                stop_daemon(child);
+                return None;
+            }
+            if let Some(state) = app.try_state::<DaemonToken>() {
+                if let Ok(mut guard) = state.0.lock() {
+                    *guard = Some(token);
+                }
+            }
             if !wait_for_daemon(Duration::from_secs(20)) {
                 eprintln!("[shell] the daemon did not start listening within 20s");
             }
@@ -811,11 +1063,15 @@ fn packaged_daemon(app: &tauri::AppHandle) -> Option<Command> {
     let mut c = Command::new(&node);
     hide_console(&mut c);
     c.current_dir(&resources);
+    /*
+     * `--disable-sigusr1`: on POSIX, SIGUSR1 opens Node's inspector, and an
+     * inspector attached to this process can read the vault key out of its
+     * memory. Any process of the same user can send the signal. The packager
+     * refuses a Node too old to know the flag (scripts/package-daemon.mjs).
+     */
+    c.arg("--disable-sigusr1");
     c.arg("daemon.mjs");
     c.env("HARNESS_RESOURCES", &resources);
-    if let Some(key) = vault_key(app) {
-        c.env("HARNESS_VAULT_KEY", key);
-    }
     // The bundle decides whether to start itself by comparing `import.meta.url`
     // with argv[1]. That comparison is correct here, but it is a string match
     // across two path spellings and this costs nothing to be sure of.
@@ -946,98 +1202,208 @@ fn hide_console(c: &mut Command) {
     }
 }
 
-/// The key that encrypts the connector vault, from the OS credential store.
-///
-/// Until now that key sat in a 0600 file next to the data it protects, which
-/// means anything able to read the user's home directory had both halves. The
-/// vault file is still AES-GCM on disk and still encrypted the same way; what
-/// changes is where the key lives.
-///
-/// Three things this has to get right, and the third is the one that would ruin
-/// somebody's afternoon:
-///
-///   1. Create the key on first run, and only then. A key that is regenerated
-///      makes every stored credential undecryptable.
-///   2. Fail soft. On a Linux box with no secret service, or a locked keychain,
-///      returning None lets the daemon fall back to the key file rather than
-///      refusing to start. A workspace that will not open is worse than one
-///      whose key is less well protected.
-///   3. Adopt the existing key rather than replacing it. An installed app that
-///      has been running with a key file must keep using that exact key, or
-///      every connector the user has already configured stops working. So the
-///      file is read first and imported; it is not overwritten and not deleted,
-///      because a user who downgrades needs it to still be there.
-///
-/// The key reaches the daemon as an environment variable. On Linux and macOS
-/// another user cannot read that; the same user can, which is the same
-/// exposure as the file it replaces and is not the attacker this defends
-/// against. What it defends against is a copied home directory, a backup, or a
-/// synced folder.
-fn vault_key(app: &tauri::AppHandle) -> Option<String> {
-    use base64::Engine as _;
+/*
+ * THE VAULT KEY (2026-10-17).
+ *
+ * Until this version the key lived in the credential store AND in
+ * `<data>/vault.key`: the shell adopted the file into the keychain and
+ * deliberately left it there "for a downgrade". So a copied home directory, a
+ * backup or a synced folder carried both the vault and its key, and the
+ * keychain protected nothing on any machine that had ever had the file.
+ *
+ * Now there is a second keychain account, `vault-key-v2`, holding a key that
+ * is minted here and never written anywhere else. The daemon re-encrypts every
+ * entry under it and, once that write has landed, overwrites and deletes
+ * `vault.key` (packages/server/src/vault.ts). This side's whole job is to hand
+ * over the right keys in the right order:
+ *
+ *   1. `vault-key-v2`, labelled `keychain` -- the one to encrypt under. Minted
+ *      on first launch of this version, and used only if it READS BACK equal
+ *      to what was written: a store that accepts a write and returns something
+ *      else would otherwise have the daemon delete the only working key file.
+ *   2. The old `vault-key`, labelled `keychain-legacy`, so a vault still under
+ *      it can be read and re-encrypted. Kept in the keychain, where it weakens
+ *      nothing.
+ *   3. A key file under the pre-branding data directory, labelled `file`, on
+ *      the machine where that differs from the current one.
+ *
+ * The daemon reads its own `vault.key` itself, so it is not in this list.
+ *
+ * FAIL SOFT, STILL. No secret service, a locked keychain, a denied prompt: the
+ * list comes back without a `keychain` key, the daemon runs on its key file,
+ * and Settings says that is where the key is. A workspace that will not open is
+ * worse than one whose key is less well protected -- but the person is told.
+ *
+ * DOWNGRADE. An older build cannot read entries written by this one (v2, under
+ * a key it does not know). People who downgrade re-enter their keys. That is
+ * the price of the key file no longer being there, and it is in the release
+ * notes.
+ */
 
-    let name = data_dir_name(app);
-    let entry = keyring::Entry::new(&name, "vault-key").ok()?;
+/// The keychain account holding the current vault key. See above.
+const VAULT_KEY_ACCOUNT: &str = "vault-key-v2";
+/// The account older builds used, whose key was also written to `vault.key`.
+const LEGACY_VAULT_KEY_ACCOUNT: &str = "vault-key";
 
-    match entry.get_password() {
-        Ok(existing) if !existing.trim().is_empty() => return Some(existing),
-        Err(keyring::Error::NoEntry) => {
-            // Nothing under the current name. A machine set up before a rename
-            // has it under the old one, and adopting it is the difference
-            // between keeping every configured connector and silently losing
-            // all of them.
-            if name != LEGACY_DATA_DIR_NAME {
-                if let Ok(legacy) = keyring::Entry::new(LEGACY_DATA_DIR_NAME, "vault-key") {
-                    if let Ok(found) = legacy.get_password() {
-                        if !found.trim().is_empty() {
-                            let _ = entry.set_password(&found);
-                            return Some(found);
-                        }
-                    }
-                }
-            }
+/// The credential store, as far as the vault key needs one. A trait so the
+/// decisions in `plan_vault_keys` can be tested without a keychain.
+trait KeyStore {
+    /// `Ok(None)` is "no such entry"; `Err` is "the store did not answer".
+    fn get(&self, service: &str, account: &str) -> Result<Option<String>, String>;
+    fn set(&self, service: &str, account: &str, value: &str) -> Result<(), String>;
+}
+
+struct OsKeyStore;
+
+impl KeyStore for OsKeyStore {
+    fn get(&self, service: &str, account: &str) -> Result<Option<String>, String> {
+        let entry = keyring::Entry::new(service, account).map_err(|e| e.to_string())?;
+        match entry.get_password() {
+            Ok(value) => Ok(Some(value)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(err) => Err(err.to_string()),
         }
-        Err(err) => {
-            // No secret service, a locked keychain, a denied prompt.
-            eprintln!("[shell] credential store unavailable ({err}); the daemon will use its key file");
-            return None;
-        }
-        Ok(_) => {}
     }
+    fn set(&self, service: &str, account: &str, value: &str) -> Result<(), String> {
+        keyring::Entry::new(service, account)
+            .and_then(|entry| entry.set_password(value))
+            .map_err(|e| e.to_string())
+    }
+}
 
-    // Nothing stored yet. Adopt the daemon's existing key if there is one, so
-    // credentials configured before this change keep working.
-    let adopted = existing_key_file(app).and_then(|p| std::fs::read_to_string(p).ok());
-    let key = match adopted {
-        Some(text) if !text.trim().is_empty() => text.trim().to_string(),
-        _ => {
-            let mut raw = [0u8; 32];
-            getrandom::fill(&mut raw).ok()?;
-            base64::engine::general_purpose::STANDARD.encode(raw)
+/// A key the daemon will accept: standard base64 of exactly 32 bytes.
+///
+/// Checked here because the daemon refuses to start on a malformed key, and a
+/// damaged keychain entry must cost the person that entry, not the app.
+fn usable_key(text: &str) -> Option<String> {
+    use base64::Engine as _;
+    let trimmed = text.trim();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(trimmed)
+        .ok()?;
+    (bytes.len() == 32).then(|| trimmed.to_string())
+}
+
+fn mint_vault_key() -> Option<String> {
+    use base64::Engine as _;
+    let mut raw = [0u8; 32];
+    getrandom::fill(&mut raw).ok()?;
+    Some(base64::engine::general_purpose::STANDARD.encode(raw))
+}
+
+/// The keys to hand the daemon, preferred first. See the note above.
+fn plan_vault_keys(
+    store: &dyn KeyStore,
+    name: &str,
+    legacy_dir_key: Option<String>,
+    mint: &mut dyn FnMut() -> Option<String>,
+) -> Vec<VaultKeyLine> {
+    let read = |service: &str, account: &str| -> Option<String> {
+        match store.get(service, account) {
+            Ok(Some(value)) => {
+                let usable = usable_key(&value);
+                if usable.is_none() {
+                    eprintln!("[shell] the keychain entry {service}/{account} is not a vault key; ignoring it");
+                }
+                usable
+            }
+            Ok(None) => None,
+            Err(err) => {
+                eprintln!("[shell] credential store unavailable reading {account} ({err})");
+                None
+            }
         }
     };
 
-    if let Err(err) = entry.set_password(&key) {
-        eprintln!("[shell] could not store the vault key ({err}); falling back to the key file");
-        return None;
+    // The old key, under the current name or the pre-branding one.
+    let old = read(name, LEGACY_VAULT_KEY_ACCOUNT).or_else(|| {
+        (name != LEGACY_DATA_DIR_NAME)
+            .then(|| read(LEGACY_DATA_DIR_NAME, LEGACY_VAULT_KEY_ACCOUNT))
+            .flatten()
+    });
+
+    let current = match store.get(name, VAULT_KEY_ACCOUNT) {
+        Ok(Some(value)) => {
+            // Present but damaged: not used, and NOT overwritten -- replacing
+            // it would make anything it ever encrypted unrecoverable.
+            let usable = usable_key(&value);
+            if usable.is_none() {
+                eprintln!("[shell] the stored vault key is damaged; leaving it and falling back");
+            }
+            usable
+        }
+        Ok(None) => mint().and_then(|fresh| {
+            if let Err(err) = store.set(name, VAULT_KEY_ACCOUNT, &fresh) {
+                eprintln!("[shell] could not store the vault key ({err}); the daemon will use its key file");
+                return None;
+            }
+            match store.get(name, VAULT_KEY_ACCOUNT) {
+                Ok(Some(back)) if back.trim() == fresh => Some(fresh),
+                _ => {
+                    eprintln!("[shell] the vault key did not read back from the credential store; not using it");
+                    None
+                }
+            }
+        }),
+        Err(err) => {
+            eprintln!("[shell] credential store unavailable ({err}); the daemon will use its key file");
+            None
+        }
+    };
+
+    let mut keys = Vec::new();
+    match (current, old) {
+        (Some(current), old) => {
+            keys.push(VaultKeyLine {
+                key: current.clone(),
+                from: "keychain",
+            });
+            if let Some(old) = old.filter(|o| *o != current) {
+                keys.push(VaultKeyLine {
+                    key: old,
+                    from: "keychain-legacy",
+                });
+            }
+        }
+        // No new key could be kept, but the old one is in the keychain and
+        // readable: it is still a keychain key, and better than the file.
+        (None, Some(old)) => keys.push(VaultKeyLine {
+            key: old,
+            from: "keychain",
+        }),
+        (None, None) => {}
     }
-    Some(key)
+    if let Some(file_key) = legacy_dir_key.as_deref().and_then(usable_key) {
+        if !keys.iter().any(|k| k.key == file_key) {
+            keys.push(VaultKeyLine {
+                key: file_key,
+                from: "file",
+            });
+        }
+    }
+    keys
 }
 
-/// The pre-keychain key file, if this machine has one.
-///
-/// Checks the current data directory first and the pre-branding one second, for
-/// the same reason vault_key does: the file that protects a machine's secrets
-/// must be found wherever a previous version of this app left it.
-fn existing_key_file(app: &tauri::AppHandle) -> Option<PathBuf> {
-    let base = data_root()?;
+/// The vault keys to hand the packaged daemon, preferred first.
+fn vault_keys(app: &tauri::AppHandle) -> Vec<VaultKeyLine> {
     let name = data_dir_name(app);
-    let current = base.join(&name).join("vault.key");
-    if current.exists() {
-        return Some(current);
+    let legacy_dir_key = legacy_dir_key_file(&name).and_then(|p| std::fs::read_to_string(p).ok());
+    plan_vault_keys(&OsKeyStore, &name, legacy_dir_key, &mut mint_vault_key)
+}
+
+/// A key file left under the pre-branding data directory, on a machine where
+/// that is not the current one.
+///
+/// The daemon reads `vault.key` in its own data directory itself. This is for
+/// the one it would never look in: after a rename of `dataDirName`, the file
+/// that protects a machine's secrets must be found wherever a previous version
+/// of this app left it.
+fn legacy_dir_key_file(name: &str) -> Option<PathBuf> {
+    if name == LEGACY_DATA_DIR_NAME {
+        return None;
     }
-    let legacy = base.join(LEGACY_DATA_DIR_NAME).join("vault.key");
-    (name != LEGACY_DATA_DIR_NAME && legacy.exists()).then_some(legacy)
+    let legacy = data_root()?.join(LEGACY_DATA_DIR_NAME).join("vault.key");
+    legacy.exists().then_some(legacy)
 }
 
 fn node_relative_path() -> PathBuf {
@@ -1535,6 +1901,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(kill_switch())
         .manage(DaemonProcess(Mutex::new(None)))
+        .manage(DaemonToken(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             daemon_info,
             remote_daemon,
@@ -1662,4 +2029,244 @@ pub fn run() {
 
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    /// A keychain in memory, with the failures a real one has.
+    #[derive(Default)]
+    struct MemStore {
+        entries: RefCell<HashMap<(String, String), String>>,
+        unavailable: bool,
+        refuse_writes: bool,
+        /// Answers reads of this account with something else after a write.
+        garble_reads_of: Option<&'static str>,
+    }
+
+    impl KeyStore for MemStore {
+        fn get(&self, service: &str, account: &str) -> Result<Option<String>, String> {
+            if self.unavailable {
+                return Err("no secret service".into());
+            }
+            let key = (service.to_string(), account.to_string());
+            // Only once something was written: a store that accepts a write
+            // and then returns something else.
+            if self.garble_reads_of == Some(account) && self.entries.borrow().contains_key(&key) {
+                return Ok(Some(KEY_C.into()));
+            }
+            Ok(self
+                .entries
+                .borrow()
+                .get(&(service.to_string(), account.to_string()))
+                .cloned())
+        }
+        fn set(&self, service: &str, account: &str, value: &str) -> Result<(), String> {
+            if self.unavailable || self.refuse_writes {
+                return Err("denied".into());
+            }
+            self.entries
+                .borrow_mut()
+                .insert((service.to_string(), account.to_string()), value.to_string());
+            Ok(())
+        }
+    }
+
+    const KEY_A: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    const KEY_B: &str = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA=";
+    const KEY_C: &str = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA=";
+    const NAME: &str = "agent-harness";
+
+    fn with_old(old: &str) -> MemStore {
+        let store = MemStore::default();
+        store.entries.borrow_mut().insert(
+            (NAME.into(), LEGACY_VAULT_KEY_ACCOUNT.into()),
+            old.into(),
+        );
+        store
+    }
+
+    fn plan(store: &MemStore, minted: &mut u32) -> Vec<VaultKeyLine> {
+        plan_vault_keys(store, NAME, None, &mut || {
+            *minted += 1;
+            Some(KEY_B.to_string())
+        })
+    }
+
+    #[test]
+    fn upgrade_mints_a_keychain_only_key_and_offers_the_old_one_to_rekey_from() {
+        let store = with_old(KEY_A);
+        let mut minted = 0;
+        let keys = plan(&store, &mut minted);
+        assert_eq!(minted, 1);
+        assert_eq!(
+            keys,
+            vec![
+                VaultKeyLine { key: KEY_B.into(), from: "keychain" },
+                VaultKeyLine { key: KEY_A.into(), from: "keychain-legacy" },
+            ]
+        );
+        // The new key is in the keychain and nowhere else this function knows of.
+        assert_eq!(
+            store.get(NAME, VAULT_KEY_ACCOUNT).unwrap().as_deref(),
+            Some(KEY_B)
+        );
+        // And the next launch uses it rather than minting another.
+        let again = plan(&store, &mut minted);
+        assert_eq!(minted, 1, "a key that is regenerated strands every secret");
+        assert_eq!(again[0].key, KEY_B);
+    }
+
+    #[test]
+    fn a_fresh_install_gets_one_keychain_key() {
+        let store = MemStore::default();
+        let mut minted = 0;
+        assert_eq!(
+            plan(&store, &mut minted),
+            vec![VaultKeyLine { key: KEY_B.into(), from: "keychain" }]
+        );
+    }
+
+    #[test]
+    fn no_credential_store_means_the_daemon_keeps_its_file() {
+        let store = MemStore {
+            unavailable: true,
+            ..Default::default()
+        };
+        let mut minted = 0;
+        assert!(plan(&store, &mut minted).is_empty());
+    }
+
+    #[test]
+    fn a_key_that_does_not_read_back_is_not_used() {
+        // The daemon deletes vault.key once everything is under the keychain
+        // key; handing it one the keychain will not give back would lose it all.
+        let mut store = with_old(KEY_A);
+        store.garble_reads_of = Some(VAULT_KEY_ACCOUNT);
+        let mut minted = 0;
+        let keys = plan(&store, &mut minted);
+        // KEY_C is what reads back, not KEY_B that was written: the new key is
+        // refused, and the old one carries on as the keychain key.
+        assert_eq!(minted, 1);
+        assert_eq!(keys, vec![VaultKeyLine { key: KEY_A.into(), from: "keychain" }]);
+
+        let refusing = MemStore {
+            refuse_writes: true,
+            ..with_old(KEY_A)
+        };
+        let mut minted = 0;
+        assert_eq!(
+            plan(&refusing, &mut minted),
+            vec![VaultKeyLine { key: KEY_A.into(), from: "keychain" }]
+        );
+    }
+
+    #[test]
+    fn a_damaged_entry_is_neither_used_nor_overwritten() {
+        let store = with_old(KEY_A);
+        store.entries.borrow_mut().insert(
+            (NAME.into(), VAULT_KEY_ACCOUNT.into()),
+            "not-a-key".into(),
+        );
+        let mut minted = 0;
+        let keys = plan(&store, &mut minted);
+        assert_eq!(minted, 0);
+        assert_eq!(keys, vec![VaultKeyLine { key: KEY_A.into(), from: "keychain" }]);
+        assert_eq!(
+            store.get(NAME, VAULT_KEY_ACCOUNT).unwrap().as_deref(),
+            Some("not-a-key")
+        );
+    }
+
+    #[test]
+    fn a_key_file_under_a_previous_name_is_offered_too() {
+        let store = MemStore::default();
+        let keys = plan_vault_keys(&store, "renamed", Some(format!("{KEY_C}\n")), &mut || {
+            Some(KEY_B.to_string())
+        });
+        assert_eq!(keys[1], VaultKeyLine { key: KEY_C.into(), from: "file" });
+    }
+
+    #[test]
+    fn opens_documents_and_media_only() {
+        for ok in ["report.pdf", "Chart.PNG", "a.b.csv", "song.mp3", "deck.pptx", "notes.md"] {
+            assert!(openable_extension(&safe_file_name(ok)).is_some(), "{ok}");
+        }
+        for refused in [
+            "setup.exe", "run.bat", "x.cmd", "a.ps1", "notes.command", "app.desktop", "x.jar",
+            "page.html", "page.htm", "logo.svg", "budget.xlsm", "letter.docm", "deck.pptm",
+            "x.app", "lib.dll", "script.sh", "shortcut.lnk", "README", "x.scr",
+        ] {
+            assert!(openable_extension(&safe_file_name(refused)).is_none(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_name_cannot_smuggle_another_extension_or_a_path() {
+        // Windows drops trailing dots and spaces after we have checked.
+        assert!(openable_extension(&safe_file_name("x.exe.")).is_none());
+        assert!(openable_extension(&safe_file_name("x.exe . ")).is_none());
+        // An NTFS stream: report.pdf:evil.exe is not report.pdf.
+        assert_eq!(safe_file_name("report.pdf:evil.exe"), "report.pdfevil.exe");
+        assert!(openable_extension(&safe_file_name("report.pdf:evil.exe")).is_none());
+        assert_eq!(safe_file_name("../../etc/passwd.txt"), "passwd.txt");
+        assert_eq!(safe_file_name("..\\..\\x.pdf"), "x.pdf");
+        assert_eq!(safe_file_name(".hidden.pdf"), "hidden.pdf");
+        assert_eq!(safe_file_name("..."), "file");
+    }
+
+    #[test]
+    fn writes_fresh_rather_than_through_a_link() {
+        let dir = std::env::temp_dir().join(format!("lob-open-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("victim.txt");
+        std::fs::write(&target, b"keep").unwrap();
+        let path = dir.join("out.pdf");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        write_fresh(&path, b"new").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep");
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_open_folder_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = open_dir().unwrap();
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
+    }
+
+    #[test]
+    fn socket_token_is_256_bits_and_header_safe() {
+        let a = new_socket_token().expect("randomness");
+        let b = new_socket_token().expect("randomness");
+        assert_eq!(a.len(), 43, "32 bytes of URL-safe base64 without padding");
+        assert_ne!(a, b, "a new token every launch");
+        assert!(a
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+    }
+
+    #[test]
+    fn launch_line_is_one_line_of_json() {
+        let keys = [VaultKeyLine {
+            key: "a2V5".into(),
+            from: "keychain",
+        }];
+        let line = launch_line("tok", &keys);
+        assert!(line.ends_with('\n'));
+        assert_eq!(line.matches('\n').count(), 1);
+        let parsed: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+        assert_eq!(parsed["v"], 1);
+        assert_eq!(parsed["token"], "tok");
+        assert_eq!(parsed["vaultKeys"][0]["key"], "a2V5");
+        assert_eq!(parsed["vaultKeys"][0]["from"], "keychain");
+    }
 }

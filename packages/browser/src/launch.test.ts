@@ -1,13 +1,15 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   channelPaths,
   downloadedChromiums,
   findSystemBrowser,
+  KEYCHAIN_MARKER,
   launchPersistent,
   launchTargets,
+  usesOsKeychain,
   type LaunchTarget,
 } from './launch.js';
 
@@ -122,3 +124,75 @@ describe('walking the candidates', () => {
     );
   });
 });
+
+describe('Chromium keeps a new profile’s key in the OS keychain', () => {
+  const fresh = { isNew: () => true, mark: () => undefined, exists: () => false };
+
+  it('on macOS, and on a Linux desktop with a session bus, for a new profile', () => {
+    expect(usesOsKeychain('/p', { ...fresh, platform: 'darwin', env: {} })).toBe(true);
+    expect(usesOsKeychain('/p', { ...fresh, platform: 'linux', env: { DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' } })).toBe(true);
+  });
+
+  it('not in a container or on a server with no keyring, where Chromium would wait for one', () => {
+    expect(usesOsKeychain('/p', { ...fresh, platform: 'linux', env: {} })).toBe(false);
+    expect(
+      usesOsKeychain('/p', {
+        ...fresh,
+        platform: 'linux',
+        env: { DBUS_SESSION_BUS_ADDRESS: 'x' },
+        exists: (p) => p === '/.dockerenv',
+      }),
+    ).toBe(false);
+    expect(usesOsKeychain('/p', { ...fresh, platform: 'darwin', env: { HARNESS_BROWSER_BASIC_PASSWORD_STORE: '1' } })).toBe(false);
+  });
+
+  /* Switching an existing profile would sign the person out of everything. */
+  it('never for a profile that already exists unmarked, and always for one that was marked', () => {
+    expect(usesOsKeychain('/p', { ...fresh, isNew: () => false, platform: 'darwin', env: {} })).toBe(false);
+    const marked = (p: string) => p === join('/p', KEYCHAIN_MARKER);
+    expect(usesOsKeychain('/p', { platform: 'linux', env: {}, exists: marked, isNew: () => false })).toBe(true);
+  });
+
+  it('marks the profile when it decides, so the next launch decides the same', () => {
+    let marked = '';
+    usesOsKeychain('/p', { ...fresh, platform: 'darwin', env: {}, mark: (d) => (marked = d) });
+    expect(marked).toBe('/p');
+  });
+
+  it('drops exactly Playwright’s two fixed-key switches, which are still in its defaults', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { createRequire } = await import('node:module');
+    const bundle = readFileSync(
+      join(dirname(createRequire(import.meta.url).resolve('playwright-core/package.json')), 'lib/coreBundle.js'),
+      'utf8',
+    );
+    // If a Playwright upgrade renames these, ignoreDefaultArgs silently stops working.
+    expect(bundle).toContain('"--use-mock-keychain"');
+    expect(bundle).toContain('"--password-store=basic"');
+
+    const dir = mkdtempSync(join(tmpdir(), 'kc-'));
+    const seen: Array<Record<string, unknown>> = [];
+    const fake = {
+      launchPersistentContext: async (_d: string, opts: Record<string, unknown>) => {
+        seen.push(opts);
+        return {};
+      },
+    };
+    const prev = { bus: process.env.DBUS_SESSION_BUS_ADDRESS };
+    try {
+      await launchPersistent(fake as never, dir, {}, [{ kind: 'playwright', label: 'x' }]);
+      const wanted = process.platform === 'darwin' || (process.platform === 'linux' && prev.bus && !existsSyncSafe('/.dockerenv'));
+      expect(seen[0]?.ignoreDefaultArgs).toEqual(wanted ? ['--use-mock-keychain', '--password-store=basic'] : undefined);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+function existsSyncSafe(p: string): boolean {
+  try {
+    return statSync(p) !== null;
+  } catch {
+    return false;
+  }
+}

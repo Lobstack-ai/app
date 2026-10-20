@@ -621,7 +621,7 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
 }
 
 const TOKEN_NOTE =
-  'Kept in this computer’s credential store, never on the repository record. It clones and pushes, so give it the access you want an agent to have.';
+  'Encrypted on this computer, never on the repository record. It clones and pushes, so give it the access you want an agent to have.';
 
 type ProbeState =
   | { kind: 'idle' }

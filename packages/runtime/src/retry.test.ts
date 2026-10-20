@@ -85,3 +85,27 @@ describe('asking a busy host again', () => {
     expect(retryAfterMs(reply(503, '{}', { 'retry-after': 'nonsense' }))).toBeNull();
   });
 });
+
+describe('a refusal the caller says is final', () => {
+  it('is returned on the first answer even with a retryable status', async () => {
+    let sent = 0;
+    const { res, attempts } = await fetchRetrying(
+      async () => {
+        sent += 1;
+        return new Response('{}', { status: 503 });
+      },
+      undefined,
+      { sleep: async () => undefined, final: () => true },
+    );
+    expect(res.status).toBe(503);
+    expect(attempts).toBe(1);
+    expect(sent).toBe(1);
+  });
+
+  it('is not consulted for a success or a status that is never retried', async () => {
+    let asked = 0;
+    await fetchRetrying(async () => new Response('ok'), undefined, { final: () => (asked++, true) });
+    await fetchRetrying(async () => new Response('', { status: 401 }), undefined, { final: () => (asked++, true) });
+    expect(asked).toBe(0);
+  });
+});

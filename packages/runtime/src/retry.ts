@@ -30,6 +30,13 @@ export interface RetryOptions {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** Told before each wait, so a run can say it is retrying. */
   onRetry?: (info: { attempt: number; waitMs: number; reason: string }) => void;
+  /**
+   * A refusal with a retryable status that is nevertheless deliberate -- a
+   * Gateway kill switch answering 503 -- and must be reported, not asked
+   * again. Given the response before any retry; read a clone if it needs the
+   * body, so the caller can still read the original.
+   */
+  final?: (res: Response) => Promise<boolean> | boolean;
 }
 
 export interface RetriedResponse {
@@ -97,6 +104,7 @@ export async function fetchRetrying(
       failure = err;
     }
     if (res && (res.ok || !RETRYABLE_STATUS.has(res.status))) return { res, attempts: attempt };
+    if (res && opts.final && (await opts.final(res))) return { res, attempts: attempt };
 
     const last = attempt > delays.length;
     let wait = delays[attempt - 1] ?? 0;

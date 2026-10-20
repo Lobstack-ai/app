@@ -121,6 +121,13 @@ export interface ProviderSettings {
      * any other route, because then it would name the wrong account.
      */
     orgName: string;
+    /**
+     * The origin the stored key was saved to be sent to. Not a secret: it is
+     * what lets `provider.set` refuse to send that key anywhere else. Empty for
+     * a key saved before 2026-10-17, which is bound to wherever the settings
+     * send it today.
+     */
+    keyOrigin: string;
   };
   byok: {
     /**
@@ -131,6 +138,12 @@ export interface ProviderSettings {
     vendor: ByokVendor;
     /** Empty means "the vendor's own default host". Set it for a proxy. */
     baseUrl: string;
+    /**
+     * Per vendor, the origin its stored key was saved for. Per vendor because
+     * the base URL is one field shared by both: an OpenAI key saved for
+     * api.openai.com must not follow the field to a proxy typed for Anthropic.
+     */
+    keyOrigins: Partial<Record<ByokVendor, string>>;
   };
 }
 
@@ -202,6 +215,83 @@ export function normaliseGatewayBaseUrl(raw: string): string {
   return `${url.origin}${path}`.replace(/\/+$/, '');
 }
 
+/**
+ * Whether a base URL may be given a key: https anywhere, plain http only on
+ * this computer (Ollama, LM Studio, a llama-server on localhost).
+ *
+ * The engine sends its key as `Authorization: Bearer` to whatever this says.
+ * Over plain http to anywhere else, that key crosses the network readable by
+ * anyone on the path -- a café's Wi-Fi, a captive portal, a proxy. Returns the
+ * reason in words, or null when the URL is fine. Empty means the default host,
+ * which is https.
+ */
+export function baseUrlRefusal(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return `"${trimmed}" is not a web address.`;
+  }
+  if (url.protocol === 'https:') return null;
+  if (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname)) return null;
+  return url.protocol === 'http:'
+    ? 'A key can only be sent over HTTPS, or over plain HTTP to this computer (localhost, 127.0.0.1 or [::1]).'
+    : `"${url.protocol}" is not a web address the engine can call.`;
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** An http(s) origin, or '' for anything else. For values read from a file. */
+function originOrEmpty(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw.trim()) return '';
+  try {
+    const url = new URL(raw.trim());
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Record which origin a stored key belongs to, on the settings that will be
+ * written with it. Cleared with the key.
+ */
+export function bindKey(
+  settings: ProviderSettings,
+  engine: 'lobstack' | 'byok',
+  vendor: ByokVendor,
+  origin: string,
+): void {
+  if (engine === 'lobstack') settings.lobstack.keyOrigin = origin;
+  else if (origin) settings.byok.keyOrigins[vendor] = origin;
+  else delete settings.byok.keyOrigins[vendor];
+}
+
+/** The origin a stored key was saved for, or '' when it predates binding. */
+export function boundOrigin(settings: ProviderSettings, engine: 'lobstack' | 'byok', vendor: ByokVendor): string {
+  return engine === 'lobstack' ? settings.lobstack.keyOrigin : (settings.byok.keyOrigins[vendor] ?? '');
+}
+
+/** The origin a key for `engine` (and `vendor`) is sent to under these settings. */
+export function keyDestination(
+  settings: ProviderSettings,
+  engine: 'lobstack' | 'byok',
+  vendor: ByokVendor,
+  byokDefaults: Record<ByokVendor, string>,
+): string {
+  const base =
+    engine === 'lobstack'
+      ? settings.lobstack.baseUrl || DEFAULT_LOBSTACK_BASE_URL
+      : settings.byok.baseUrl || byokDefaults[vendor];
+  try {
+    return new URL(base).origin;
+  } catch {
+    return base;
+  }
+}
+
 /** What a new install runs on. See "THE DEFAULT" in the header. */
 export const DEFAULT_ENGINE: SelectableEngine = 'lobstack';
 
@@ -211,8 +301,8 @@ export const LEGACY_DEFAULT_ENGINE: SelectableEngine = 'copilot';
 export function defaultProviderSettings(): ProviderSettings {
   return {
     engine: DEFAULT_ENGINE,
-    lobstack: { baseUrl: DEFAULT_LOBSTACK_BASE_URL, orgName: '' },
-    byok: { vendor: 'anthropic', baseUrl: '' },
+    lobstack: { baseUrl: DEFAULT_LOBSTACK_BASE_URL, orgName: '', keyOrigin: '' },
+    byok: { vendor: 'anthropic', baseUrl: '', keyOrigins: {} },
   };
 }
 
@@ -412,7 +502,7 @@ interface ProviderFile {
  * throwing. A daemon that will not boot because a JSON file has a typo in it is
  * a worse outcome than one that boots on defaults and says so in the UI.
  */
-function sanitise(raw: unknown): ProviderSettings {
+export function sanitise(raw: unknown): ProviderSettings {
   const base = defaultProviderSettings();
   if (!raw || typeof raw !== 'object') return base;
   const r = raw as Record<string, unknown>;
@@ -432,11 +522,17 @@ function sanitise(raw: unknown): ProviderSettings {
     // Shown as text, never parsed: one line, no control characters, bounded.
     base.lobstack.orgName = lob.orgName.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200);
   }
+  if (lob) base.lobstack.keyOrigin = originOrEmpty(lob.keyOrigin);
 
   const byok = r.byok as Record<string, unknown> | undefined;
   if (byok) {
     if (isByokVendor(byok.vendor)) base.byok.vendor = byok.vendor;
     if (typeof byok.baseUrl === 'string') base.byok.baseUrl = byok.baseUrl.trim().replace(/\/+$/, '');
+    const origins = (byok.keyOrigins ?? {}) as Record<string, unknown>;
+    for (const vendor of BYOK_VENDORS) {
+      const origin = originOrEmpty(origins[vendor]);
+      if (origin) base.byok.keyOrigins[vendor] = origin;
+    }
   }
 
   return base;

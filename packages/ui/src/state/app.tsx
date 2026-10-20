@@ -2137,13 +2137,15 @@ export interface CreateRuntimeOptions {
    * connection resolves the URL itself.
    */
   url?: string;
+  /** The socket's token, when the shell supplied the URL. See `Connection`. */
+  token?: string | null;
 }
 
 export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
   const store = new Store();
   const transport: Transport = fixturesRequested()
     ? new FixtureTransport()
-    : new Connection(opts.url ? { url: opts.url } : {});
+    : new Connection(opts.url ? { url: opts.url, token: opts.token ?? null } : {});
   const actions = new Actions(store, transport);
 
   transport.onStatus((status) => store.setStatus(status));

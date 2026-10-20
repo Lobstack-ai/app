@@ -20,21 +20,29 @@ can approve it. There is still one trust level: anyone with a token can read
 every thread and use every connector. Treat the URL the banner prints exactly
 like a password.
 
-**Off loopback, the token is mandatory.** On loopback, allowed browser origins
-are also accepted without a token. This is a known authentication gap: native
-programs can forge an `Origin` header, including programs running as another
-local user. Origin filtering is not a substitute for a per-connection secret.
+**The token is mandatory on every connection, loopback included.** The
+desktop app makes a new one at every launch, hands it to the daemon down a
+pipe and to the window over the app's own IPC, and never writes it to disk.
+An `Origin` check still runs as a second gate — WebSocket connections are not
+subject to CORS, so without it any page you visited could try — but an origin
+alone is not a way in: a browser cannot forge `Origin`, and every other program
+on the machine can. Only `pnpm dev` (development mode, loopback only) lets a
+page on the Vite origins in without the token.
 
 **Credentials are in a vault, not the database.** Connector rows store a
-pointer; the secret is encrypted at rest (AES-256-GCM). In the desktop app the
-key normally comes from the operating system's credential store. Older installs
-and file-backed configurations can retain a key file beside the vault, so a
-copied data directory is not necessarily protected; under `pnpm dev` and in the
-container the key is a separate `0600` file. One key covers the whole vault.
+pointer; the secret is encrypted at rest (AES-256-GCM, each entry bound to its
+name). In the desktop app the key lives only in the operating system's
+credential store — the old `vault.key` file is deleted once the vault is
+re-encrypted — so a copied home directory or backup is useless without it.
+Under `pnpm dev`, in the container, or when the credential store is unavailable
+the key is a separate `0600` file, and Settings says so. One key covers the
+whole vault.
 
 **Browser profiles are the largest practical exposure.** A profile holds live
-session cookies for whatever you signed into, in plaintext on disk, protected
-by file permissions only. That is a bigger deal than anything the vault guards.
+session cookies for whatever you signed into. On Windows, and for profiles
+created since 2026-10-17 on macOS and Linux desktops, they are encrypted under a
+key from your OS account; older profiles, and any in the container, are
+protected by file permissions only (the data folder is owner-only). That is a bigger deal than anything the vault guards.
 Use one profile per account.
 
 **The browser allowlist is a real control, and it has a real limit.** Top-level

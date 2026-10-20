@@ -151,8 +151,8 @@ export function WalletPanel({
     return (
       <div className="bw">
         <p className="hint bw__flat">
-          No wallet yet. A wallet gives this agent its own address on {network.name}; the key stays in this computer’s
-          credential store and is never shown to the agent.
+          No wallet yet. A wallet gives this agent its own address on {network.name}; the key is encrypted on this
+          computer and is never shown to the agent.
         </p>
         {view.enabled ? null : (
           <p className="hint">Agent payments are off. Turn them on in Settings → Labs to create one.</p>

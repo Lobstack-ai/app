@@ -60,6 +60,8 @@ async function main() {
     'tsx', 'src/main.ts',
     `--data-dir=${DATA}`, '--engine=mock', `--port=${PORT}`,
     `--ui-dir=${join(ROOT, 'packages/ui/dist')}`,
+    // Development mode: the served page connects on loopback without the token.
+    '--dev',
   ], { cwd: join(ROOT, 'packages/server'), stdio: 'ignore' }));
 
   if (!(await waitFor(`http://127.0.0.1:${PORT}/healthz`))) throw new Error('daemon did not start');

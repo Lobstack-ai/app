@@ -1773,7 +1773,7 @@ const catalog: ConnectorCatalogEntry[] = [
         placeholder: 'Your Helius API key',
         secret: true,
         required: true,
-        help: 'Stored in your credential store, never in the workspace database.',
+        help: 'Encrypted on this computer, never in the workspace database.',
         link: { url: 'https://dashboard.helius.dev', label: 'Helius dashboard' },
       },
       {

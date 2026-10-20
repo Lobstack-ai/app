@@ -50,7 +50,7 @@ function InstalledRow({ connector }: { connector: Connector }): JSX.Element {
                   {users.map((b) => b.name).join(', ')}) and will lose these tools on its next run.{' '}
                 </>
               ) : null}
-              The stored credential is deleted from your credential store too. There is no undo.
+              The stored credential is deleted from this computer too. There is no undo.
             </>
           }
           confirmLabel="Remove connector"

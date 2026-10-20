@@ -1028,6 +1028,7 @@ class LobstackSession implements RuntimeSession {
           signal,
         }),
       signal,
+      { final: isDeliberateRefusal },
     );
 
     if (!res.ok || !res.body) {
@@ -1143,6 +1144,33 @@ class LobstackSession implements RuntimeSession {
 function streamErrorMessage(err: { message?: string; request_id?: string }): string {
   const base = err.message?.trim() || 'The model provider ended the reply with an error.';
   return err.request_id ? `${base} (request ${err.request_id})` : base;
+}
+
+/**
+ * Gateway refusals that are decisions, not hiccups: asking again cannot change
+ * them, and four tries over twelve seconds only delays the sentence that says
+ * why. A 503 is normally "a provider is briefly out" and IS retried (e.g.
+ * GUARD_UNAVAILABLE); these two 503s are kill switches. ORG_SUSPENDED (403) and
+ * INPUT_TOO_LARGE (400) are not retryable statuses anyway and are listed so the
+ * intent survives a change to that list. 429 SPEND_IN_FLIGHT keeps the
+ * Retry-After behaviour every 429 has.
+ */
+export const FINAL_GATEWAY_CODES: ReadonlySet<string> = new Set([
+  'MANAGED_DISABLED',
+  'FREE_MANAGED_DISABLED',
+  'ORG_SUSPENDED',
+  'INPUT_TOO_LARGE',
+]);
+
+/** Read the `error_code` from a clone, so `gatewayError` can still read the body. */
+export async function isDeliberateRefusal(res: Response): Promise<boolean> {
+  try {
+    const body = (await res.clone().json()) as { error?: { error_code?: unknown } };
+    const code = body?.error?.error_code;
+    return typeof code === 'string' && FINAL_GATEWAY_CODES.has(code);
+  } catch {
+    return false;
+  }
 }
 
 /**

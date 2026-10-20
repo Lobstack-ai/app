@@ -78,12 +78,12 @@ message bodies, instructions, memory or tool arguments.
 | --- | --- | --- |
 | `workspaces/<name>/harness.db` | One per workspace: threads, messages, runs, approvals, memory | Everything you and your agents have said, in that workspace |
 | `workspaces/index.json` | The list of workspaces and which was open last | Their names |
-| `vault.json` | Connector secrets, AES-256-GCM | Nothing, without the key |
-| `vault.key` | The key — **only when the credential store was unavailable** | Everything in the vault |
+| `vault.json` | Connector secrets, AES-256-GCM, each entry bound to its name | Nothing, without the key |
+| `vault.key` | The key — **only when the credential store was unavailable** (or in the container / `pnpm dev`). The desktop app deletes it once the vault is re-encrypted under a key held only in the credential store | Everything in the vault |
 | `sessions/` | Engine session state | Conversation content |
 | `browser/` | Chromium profiles | See below |
 | `logs/` | What happened, redacted | Little; no content, no secrets |
-| `token` | The daemon's auth token, owner-only | The ability to drive your agents |
+| `token` | The daemon's auth token, owner-only — container and `pnpm` runs only; the desktop app's token is never on disk | The ability to drive your agents |
 | `people.json` | People with their own tokens: name, role, SHA-256 of the token | Who has access; not a working token |
 
 **Workspaces are separate files, and the vault is not.** Each workspace is its
@@ -97,16 +97,40 @@ the directory goes.
 
 **The vault key.** The desktop app keeps it in your operating system's
 credential store — Credential Manager, Keychain, or the Secret Service — and
-hands it to the daemon at launch. A copied home directory, a backup or a synced
+hands it to the daemon at launch, on the daemon's standard input rather than in
+its environment. A copied home directory, a backup or a synced
 folder then carries the encrypted vault and nothing that opens it. If the
 credential store is unavailable (a Linux box with no secret service, a locked
 keychain, the container deployment), the daemon falls back to a `0600` key file
 beside the vault — at which point anything that can read your home directory
-has both halves. Settings tells you which of those two you are in.
+has both halves. Settings › Data says which of those two you are in.
 
-**Browser profiles.** A profile directory is a signed-in browser. Chromium binds
-its cookie encryption to your OS account on Windows and macOS, so a copied
-profile does not open on another machine there; on Linux it is portable. On any
+Builds before 2026-10-17 kept that key file even after copying the key into the
+credential store, so on any machine that had ever had one, the keychain
+protected nothing. Now the app mints a new key that lives only in the credential
+store, re-encrypts every entry under it, and overwrites and deletes `vault.key`.
+Two honest caveats: on an SSD or a copy-on-write filesystem the old file's
+blocks can outlive the delete, and a backup taken before the upgrade still holds
+the old key and the old vault. And an older version of the app installed after
+this one cannot read the re-encrypted entries — keys have to be entered again.
+
+Each entry is also bound to its name (AES-GCM associated data), so an entry
+copied under another name — one agent's wallet key moved to another agent — no
+longer decrypts; the daemon logs that as a security event, by name, never the
+value.
+
+**The folder itself is owner-only** (`0700` on macOS and Linux, set on every
+start), so other accounts on the machine cannot read anything in it, whatever
+mode a file inside was created with.
+
+**Browser profiles.** A profile directory is a signed-in browser. On Windows
+Chromium binds its cookie encryption to your account (DPAPI). On macOS, and on a
+Linux desktop with a keyring, profiles created since 2026-10-17 keep that key
+in the Keychain or Secret Service, so a copied profile does not open elsewhere.
+Profiles created before that — and any profile in the container or on a Linux
+box with no keyring — use the fixed key automation tools default to, which
+means a copied profile opens anywhere; they are not converted, because
+converting would sign you out of every site a bot was signed into. On any
 platform, anything running as you on this machine can use it. Use a separate
 profile per account.
 
@@ -118,10 +142,25 @@ WebSocket connections are **not** subject to CORS, so without a check any web
 page you visit could drive it — and since a custom stdio connector is a command
 line, that is drive-by remote code execution. So:
 
-- On loopback, a connection must present a known `Origin` (the app's own, or the
-  address the daemon is serving the client from) **or** the token.
-- Off loopback, the token is mandatory on every connection, whatever the origin.
-- The token is `0600` in the data directory.
+- Every connection must present the token, loopback included, compared in
+  constant time. The desktop app makes a fresh 256-bit token at every launch,
+  hands it to the daemon on its standard input and to the window through the
+  app's IPC; it is never written to disk. A daemon started any other way (the
+  container, `pnpm --filter @harness/server start`) uses `HARNESS_TOKEN` or the
+  `0600` `token` file in the data directory.
+- A browser at an `Origin` the daemon does not know is refused even with the
+  token. An origin it does know proves nothing on its own: any program can send
+  `Origin: tauri://localhost`, so until 2026-10-17 any local process — or another
+  user on the machine — could connect as you.
+- The window sends the token in the `Sec-WebSocket-Protocol` header
+  (`auth.<token>` beside `lobstack.v1`); the daemon echoes back only
+  `lobstack.v1`. `?token=` still works for the server's printed link and older
+  clients.
+- Development mode (`pnpm dev`, `--dev` / `HARNESS_DEV=1`, loopback only) lets
+  the Vite origins in without the token. Nothing packaged runs in it.
+- The daemon the app starts stops when the app does: it reads end-of-file on
+  the pipe the app holds open, which the operating system closes however the
+  app ends.
 
 If you bind this to a network interface, anyone who can reach that address and
 holds the token can read every thread and act as every agent. Settings says so on
@@ -137,6 +176,18 @@ sees every thread and can use every connector, which acts as whoever connected
 it. Wrong tokens are counted per address: five in a minute locks that address
 out for 30 seconds, doubling each time up to 15 minutes, and a locked-out
 address is refused before its token is looked at.
+
+## Files a bot made
+
+"Open in its own app" hands a file to whatever program your system uses for
+it, so it only does that for documents, images, audio, video and plain text
+(pdf, png, jpg, gif, webp, mp3, mp4, csv, txt, md, json, docx, xlsx, pptx and
+a few more). Anything else -- a script, an installer, a shortcut, `.html` and
+`.svg` (pages that run script in a browser) and Office macro formats -- is
+refused with a sentence; Save As still works for all of them. The copy it
+opens is marked as downloaded from the internet (Windows' mark of the web,
+macOS quarantine), so Office opens it in Protected View and the system warns
+the way it would for a browser download. Linux has no such mark.
 
 ## The permission model
 
@@ -212,9 +263,12 @@ nothing to compare with, and says so.
 Being explicit, because a threat model that claims everything is not one.
 
 - **Anything running as you on your machine.** It can read the database, the
-  token, the browser profiles, and the daemon's environment — including the
-  vault key. The credential store defends a *copied* home directory, not a
-  compromised account.
+  browser profiles, and — with a debugger or by asking the credential store —
+  the vault key. The key is no longer in the daemon's environment (it arrives
+  on a pipe and is never inherited by anything the daemon starts), and the
+  packaged daemon runs with `--disable-sigusr1` so a signal cannot open its
+  inspector; that narrows the easy paths, not the hard ones. The credential
+  store defends a *copied* home directory, not a compromised account.
 - **A hostile MCP server you install.** It runs as you.
 - **Prompt injection reaching the tools an agent already has.** A web page or a
   document can carry text aimed at the model. The approval gate is what stands

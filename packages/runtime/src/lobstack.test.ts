@@ -655,6 +655,57 @@ describe('the Lobstack Gateway adapter', () => {
     expect(status.detail).not.toContain('rejected');
   });
 
+  /*
+   * Kill switches and decisions are reported at once; asking four times over
+   * twelve seconds only delays the sentence. Other 503s are still retried.
+   */
+  it.each([
+    [503, 'MANAGED_DISABLED', 'Managed models are turned off for now.'],
+    [503, 'FREE_MANAGED_DISABLED', 'Free managed models are paused.'],
+    [403, 'ORG_SUSPENDED', 'This organisation is suspended.'],
+    [400, 'INPUT_TOO_LARGE', 'That request is too large.'],
+  ])('does not retry %i %s, and shows its message', async (status, code, message) => {
+    let calls = 0;
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: async () => {
+        calls += 1;
+        return new Response(JSON.stringify({ error: { message, error_code: code } }), { status });
+      },
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi');
+    const err = events.find((e) => e.type === 'error');
+    expect(calls).toBe(1);
+    expect(err?.type === 'error' && err.message).toContain(message);
+    expect(err?.type === 'error' && err.message).not.toMatch(/tried \d+ times/);
+  });
+
+  it('reads a 402 INSUFFICIENT_ALLOWANCE as out of credit, so the thread offers Top up', async () => {
+    const { gatewayError } = await import('./lobstack.js');
+    const { isOutOfCredit, isFreeCreditUsed } = await import('@harness/core');
+    const said = await gatewayError(
+      new Response(JSON.stringify({ error: { message: 'allowance exhausted', error_code: 'INSUFFICIENT_ALLOWANCE' } }), { status: 402 }),
+    );
+    expect(isOutOfCredit(said)).toBe(true);
+    // A Free account's 402 keeps its own sentence: Free cannot top up.
+    const free = await gatewayError(
+      new Response(JSON.stringify({ error: { message: 'x', error_code: 'FREE_CREDIT_USED' } }), { status: 402 }),
+    );
+    expect(isFreeCreditUsed(free)).toBe(true);
+    expect(isOutOfCredit(free)).toBe(false);
+  });
+
+  it('still retries any other 503, such as GUARD_UNAVAILABLE', async () => {
+    const { isDeliberateRefusal } = await import('./lobstack.js');
+    const guard = new Response(JSON.stringify({ error: { message: 'x', error_code: 'GUARD_UNAVAILABLE' } }), { status: 503 });
+    expect(await isDeliberateRefusal(guard)).toBe(false);
+    // And the body is still there for the caller to report.
+    expect(((await guard.json()) as { error: { message: string } }).error.message).toBe('x');
+    expect(await isDeliberateRefusal(new Response('not json', { status: 503 }))).toBe(false);
+  });
+
   it('surfaces the Gateway request id on an error', async () => {
     const rt = createLobstackRuntime({
       apiKey: 'lsk_live_test',

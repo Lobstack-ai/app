@@ -41,8 +41,17 @@ export interface WsServerOptions {
    * is refused before any frame is dispatched.
    */
   token?: string;
-  /** Extra browser origins allowed to connect, beyond the built-in dev ones. */
+  /** Extra browser origins allowed to connect, beyond the shell's own. */
   allowedOrigins?: string[];
+  /**
+   * Development mode: `pnpm dev`, `pnpm daemon`, a debug build of the shell.
+   *
+   * Adds the Vite origins (5173, 4173) to the allowlist and, on loopback
+   * only, lets a browser at an allowed origin in without the token -- the
+   * behaviour every build had before 2026-10-17, kept because the Vite UI has
+   * no way to learn a token. Never set by a packaged build. See `verifyClient`.
+   */
+  dev?: boolean;
   /**
    * Share a port with the HTTP server instead of binding one.
    *
@@ -51,12 +60,11 @@ export interface WsServerOptions {
    */
   httpServer?: HttpServer;
   /**
-   * Require the token even from an allowed browser origin.
+   * The daemon is listening on a network interface.
    *
-   * On loopback, an origin check is enough: the only pages that can reach the
-   * socket are ones already running on this machine. Once the daemon is
-   * listening on a network interface, "a browser at the right origin" is
-   * anybody on the internet, so the token becomes mandatory.
+   * The token is required on every connection either way (outside `dev`).
+   * What this changes is that even `dev` cannot relax it: off loopback, "a
+   * browser at the right origin" is anybody on the internet.
    */
   requireToken?: boolean;
   /**
@@ -79,29 +87,46 @@ type IdentifiedRequest = IncomingMessage & { [CALLER]?: Caller };
 /**
  * Origins a browser may connect from.
  *
- * This matters more than it looks. WebSocket connections are NOT subject to
- * CORS: any page the user visits can open a socket to localhost and, without
- * this check, drive the daemon -- reading the workspace, and (via a custom
- * stdio MCP connector, which is a command line) running arbitrary code as the
- * user. A drive-by from any website.
+ * WebSocket connections are NOT subject to CORS: any page the user visits can
+ * open a socket to localhost and, without a check, drive the daemon --
+ * reading the workspace and (via a custom stdio MCP connector, which is a
+ * command line) running arbitrary code as the user.
  *
- * Browsers always send `Origin` on a WebSocket handshake and it cannot be
- * forged by page script, so an allowlist is a real defence. A missing Origin
- * means a non-browser client -- the desktop shell, a test, curl -- which is a
- * process already running as the user and is allowed through; the token is
- * what guards that case.
+ * Until 2026-10-17 an allowed Origin was ENOUGH on loopback. It is not: a
+ * browser cannot forge `Origin`, but every other program can, so any process
+ * on the machine -- or another user on it -- could connect by sending
+ * `Origin: tauri://localhost` and be the owner. Now the token is what admits a
+ * connection, and the origin is a second gate that narrows which browsers may
+ * present one.
  */
-const DEFAULT_ALLOWED_ORIGINS = [
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-  'http://localhost:4173',
-  'http://127.0.0.1:4173',
+const SHELL_ORIGINS = [
   // Tauri serves the packaged UI from these.
   'tauri://localhost',
   'http://tauri.localhost',
   'https://tauri.localhost',
 ];
 
+/** Vite's dev server and preview. Allowed only in development mode. */
+export const DEV_ORIGINS = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+];
+
+/**
+ * The WebSocket subprotocol this daemon speaks, and the prefix a client puts
+ * its token behind.
+ *
+ * A browser's `new WebSocket(url, protocols)` can set exactly one header,
+ * `Sec-WebSocket-Protocol`, and that is where the token goes: a query string
+ * lands in proxy logs, browser history and the `Referer` of nothing in
+ * particular, a header lands nowhere. The client offers
+ * `[PROTOCOL, AUTH_PREFIX + token]`; the server answers with PROTOCOL only,
+ * because whatever it echoes is visible to page script and any proxy.
+ */
+export const PROTOCOL = 'lobstack.v1';
+export const AUTH_PREFIX = 'auth.';
 export interface RunningServer {
   close(): Promise<void>;
   readonly clients: number;
@@ -112,7 +137,7 @@ export interface RunningServer {
 const MAX_FRAME_BYTES = 30 * 1024 * 1024;
 
 export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
-  const allowedOrigins = new Set([...DEFAULT_ALLOWED_ORIGINS, ...(opts.allowedOrigins ?? [])]);
+  const allowedOrigins = new Set([...SHELL_ORIGINS, ...(opts.dev ? DEV_ORIGINS : []), ...(opts.allowedOrigins ?? [])]);
   const limiter = opts.limiter ?? new AuthLimiter();
   const owner: Caller = {
     name: opts.ownerName ?? opts.people?.ownerName ?? 'Owner',
@@ -155,26 +180,24 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
      * that a client ignoring them cannot exhaust the process first.
      */
     maxPayload: MAX_FRAME_BYTES,
+    /*
+     * Answer with our protocol name and nothing else.
+     *
+     * `ws` echoes the FIRST protocol offered when this is left unset, and a
+     * client that offered `auth.<token>` first would get its token written
+     * back into a response header. Returning false for a client that offered
+     * only other names omits the header, which is what a client that offered
+     * nothing expects too.
+     */
+    handleProtocols: (protocols) => (protocols.has(PROTOCOL) ? PROTOCOL : false),
     verifyClient: ({ origin, req }, done) => {
-      // Two ways in, and a caller needs one of them.
-      //
-      //  - A browser sends Origin, which page script cannot forge. An origin
-      //    we know is sufficient, and is how the dev UI connects without
-      //    having any way to read a file.
-      //  - A non-browser caller sends no Origin. It must present the token,
-      //    which lives in the data directory as an owner-only file, so the
-      //    desktop shell can read it and another user on the box cannot.
-      //
-      // A page on evil.example.com has the wrong origin and no token, so it
-      // gets neither.
+      // A browser sends Origin, which page script cannot forge; anything else
+      // can send whatever it likes, or nothing. So the origin can only ever
+      // REFUSE: an origin we do not know is turned away even with the right
+      // token, and an origin we do know proves nothing on its own.
       const originAllowed = Boolean(origin) && allowedOrigins.has(origin);
 
-      const url = new URL(req.url ?? '/', 'http://localhost');
-      const raw =
-        url.searchParams.get('token') ??
-        req.headers['x-harness-token'] ??
-        bearer(req.headers.authorization);
-      const presented = typeof raw === 'string' ? raw : '';
+      const presented = presentedToken(req);
 
       /*
        * A wrong token counts against the place it came from, and a place with
@@ -196,15 +219,12 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
         if (caller) limiter.succeed(key);
         else limiter.fail(key);
       }
-      const tokenAllowed = caller !== null;
-      // Who this connection is, for every call it makes. A browser let in by
-      // origin alone, on loopback, is the owner -- exactly as before people.
-      (req as IdentifiedRequest)[CALLER] = caller ?? owner;
 
-      // On a network interface the token is required outright; the origin
-      // check only narrows which browsers may present it.
+      // Off loopback the token is required outright, and only an allowed
+      // browser (or no browser at all) may present it.
       if (opts.requireToken) {
-        if (tokenAllowed && (!origin || originAllowed)) {
+        if (caller && (!origin || originAllowed)) {
+          (req as IdentifiedRequest)[CALLER] = caller;
           done(true);
           return;
         }
@@ -213,18 +233,32 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
         return;
       }
 
-      if (originAllowed || tokenAllowed) {
+      if (origin && !originAllowed) {
+        log().warn('ws', 'refused a connection', { origin });
+        done(false, 403, 'Forbidden origin');
+        return;
+      }
+
+      if (caller) {
+        (req as IdentifiedRequest)[CALLER] = caller;
         done(true);
         return;
       }
 
-      if (origin) {
-        log().warn('ws', 'refused a connection', { origin });
-        done(false, 403, 'Forbidden origin');
-      } else {
-        log().warn('ws', 'refused a connection with no origin and no valid token');
-        done(false, 401, 'Unauthorized');
+      /*
+       * Development only, loopback only: a browser at an allowed origin is the
+       * owner with no token, as every build behaved before 2026-10-17. The Vite
+       * UI on 5173 has no way to read a token, and `pnpm dev` is a developer's
+       * own machine. A packaged build never passes `dev`.
+       */
+      if (opts.dev && originAllowed) {
+        (req as IdentifiedRequest)[CALLER] = owner;
+        done(true);
+        return;
       }
+
+      log().warn('ws', 'refused a connection with no valid token', origin ? { origin } : undefined);
+      done(false, 401, 'Unauthorized');
     },
   });
   const sockets = new Set<WebSocket>();
@@ -274,8 +308,14 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
   });
 
   wss.on('connection', (socket, req: IdentifiedRequest) => {
+    // Set by `verifyClient` on every path that admits a connection. A socket
+    // without one got here some other way and is not anybody.
+    const caller = req[CALLER];
+    if (!caller) {
+      socket.close(4401, 'Unauthorized');
+      return;
+    }
     sockets.add(socket);
-    const caller = req[CALLER] ?? owner;
     callers.set(socket, caller);
 
     socket.on('message', (raw) => {
@@ -380,6 +420,26 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
       resolve(finish(typeof address === 'object' && address ? address.port : opts.port));
     });
   });
+}
+
+/**
+ * The token a connection presented, wherever it put it.
+ *
+ * In order: the subprotocol (what the app sends), the query string (a link
+ * the server printed, and every client from before the subprotocol), the
+ * `X-Harness-Token` header and `Authorization: Bearer` (scripts and tests).
+ */
+function presentedToken(req: IncomingMessage): string {
+  const offered = req.headers['sec-websocket-protocol'];
+  if (typeof offered === 'string') {
+    for (const p of offered.split(',')) {
+      const name = p.trim();
+      if (name.startsWith(AUTH_PREFIX) && name.length > AUTH_PREFIX.length) return name.slice(AUTH_PREFIX.length);
+    }
+  }
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  const raw = url.searchParams.get('token') ?? req.headers['x-harness-token'] ?? bearer(req.headers.authorization);
+  return typeof raw === 'string' ? raw : '';
 }
 
 /** `Authorization: Bearer <token>` -> `<token>`. */

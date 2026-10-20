@@ -102,3 +102,38 @@ describe('explaining a failed browser-engine install', () => {
     expect(failureLine(`Error: ${'x'.repeat(2000)}`, 1).length).toBeLessThanOrEqual(300);
   });
 });
+
+describe('the browser download', () => {
+  /*
+   * The one spawn site that passed the daemon's whole environment on. With the
+   * vault key in that environment, Playwright's installer -- and anything it
+   * ran -- could read it. Asserted on what the child actually sees.
+   */
+  it('runs with a clean environment: no daemon secrets, and what it was given', async () => {
+    const { run } = await import('./browserEngine.js');
+    const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const dir = mkdtempSync(join(tmpdir(), 'browser-env-'));
+    process.env.HARNESS_VAULT_KEY = 'vault-key-must-not-leak';
+    process.env.SOME_API_KEY = 'api-key-must-not-leak';
+    try {
+      const out = join(dir, 'env.json');
+      const result = await run(process.execPath, ['-e', `require('fs').writeFileSync(${JSON.stringify(out)}, JSON.stringify(process.env))`], {
+        cwd: dir,
+        env: { PLAYWRIGHT_BROWSERS_PATH: '/somewhere' },
+        timeoutMs: 10_000,
+      });
+      expect(result.ok).toBe(true);
+      const seen = JSON.parse(readFileSync(out, 'utf8')) as Record<string, string>;
+      expect(seen.HARNESS_VAULT_KEY).toBeUndefined();
+      expect(seen.SOME_API_KEY).toBeUndefined();
+      expect(seen.PLAYWRIGHT_BROWSERS_PATH).toBe('/somewhere');
+      expect(seen.PATH).toBeTruthy();
+    } finally {
+      delete process.env.HARNESS_VAULT_KEY;
+      delete process.env.SOME_API_KEY;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -68,7 +68,10 @@ try {
     Invoke-Tool -Exe (Get-Tool 'pnpm') -Arguments @(
         '--filter', '@harness/server', 'exec', 'tsx',
         (Join-Path $root 'packages\server\src\main.ts'),
-        "--engine=$Engine", "--port=$Port", "--ui-dir=$dist"
+        "--engine=$Engine", "--port=$Port", "--ui-dir=$dist",
+        # Development mode: the page this opens connects on loopback without
+        # the token. Every packaged build requires it on every connection.
+        '--dev'
     ) -What 'the daemon'
 } finally {
     Pop-Location

@@ -417,6 +417,21 @@ async function main() {
   step('Runtime');
   const runtime = copyRuntime(join(OUT, 'runtime'));
   ok(`Node ${runtime.version} (${runtime.platform}-${runtime.arch})`, bytes(dirSize(join(OUT, 'runtime'))));
+  /*
+   * The shell starts this runtime with `--disable-sigusr1` (lib.rs,
+   * `packaged_daemon`), so a SIGUSR1 from another process cannot open the
+   * inspector on a daemon holding the vault key. Node older than 22.14 does
+   * not know the flag and exits on it -- which would be an app that never
+   * starts. So the packaged runtime is asked, here, before it ships.
+   */
+  const sigusr1 = spawnSync(process.execPath, ['--disable-sigusr1', '-e', '0'], { encoding: 'utf8' });
+  if (sigusr1.status !== 0) {
+    throw new Error(
+      `Node ${process.version} does not accept --disable-sigusr1, which the app starts the daemon with.\n` +
+        'Package with Node 22.14 or later.',
+    );
+  }
+  ok('--disable-sigusr1', 'the inspector cannot be opened by a signal');
   if (runtime.hasNpx) ok('npm and npx', 'connectors can install their MCP servers');
   else console.log(`  ${c.amber('!')} no npx in this runtime — every catalogue connector will fail`);
 

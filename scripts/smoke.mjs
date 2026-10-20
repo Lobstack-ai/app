@@ -9,7 +9,7 @@
  *
  * Needs `playwright` available and a browser installed, then:
  *
- *   pnpm --filter @harness/server start --data-dir=/tmp/smoke --engine=mock &
+ *   pnpm --filter @harness/server start --data-dir=/tmp/smoke --engine=mock --dev &
  *   pnpm --filter @harness/ui build && pnpm --filter @harness/ui exec vite preview --port 4173 &
  *   node scripts/smoke.mjs
  *
