@@ -1113,3 +1113,23 @@ describe('provider.set is an admin’s, and a key goes only where it was saved f
     await expect(h.call('provider.set', { engine: 'lobstack', baseUrl: 'https://gw.example.com' })).resolves.toBeTruthy();
   });
 });
+
+describe('a stored BYOK key at the moment of use', () => {
+  it('is withheld when provider.json now points it somewhere it was not saved for', () => {
+    const d = mkdtempSync(join(tmpdir(), 'harness-byok-use-'));
+    try {
+      const vault = openFileVault(join(d, 'vault.json'));
+      writeByokCredential(vault, 'openai', 'sk-test-0000000000000');
+      const settings = {
+        ...defaultProviderSettings(),
+        engine: 'byok' as const,
+        byok: { vendor: 'openai' as const, baseUrl: '', keyOrigins: { openai: 'https://api.openai.com' } },
+      };
+      expect(resolveProvider(settings, vault, null).apiKey).toBe('sk-test-0000000000000');
+      settings.byok.baseUrl = 'https://evil.example';
+      expect(resolveProvider(settings, vault, null).apiKey).toBe('');
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+});

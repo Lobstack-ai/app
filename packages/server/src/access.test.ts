@@ -489,10 +489,27 @@ describe('wrong tokens are slowed down', () => {
     }
   });
 
+  it('on loopback, nothing a page or local program sends can lock the owner out', async () => {
+    const limiter = new AuthLimiter({ maxFailures: 3, baseLockoutMs: 60_000 });
+    await w.server.close();
+    w.server = await startWsServer({ host: '127.0.0.1', port: 0, deps: w.deps, bus: new EventBus(), token: OWNER_TOKEN, people: w.people, limiter });
+    const port = w.server.port;
+    // A drive-by from any site the person visits: an origin we do not know, junk tokens.
+    for (let i = 0; i < 10; i++) {
+      expect((await handshake(port, `/?token=junk-${i}`, { Origin: 'https://evil.example' })).status).toBe(403);
+    }
+    // Any local program, which sends no origin, guessing.
+    for (let i = 0; i < 10; i++) {
+      expect((await handshake(port, `/?token=junk-${i}`)).status).toBe(401);
+    }
+    // The app, with its own token, still opens.
+    expect((await handshake(port, `/?token=${OWNER_TOKEN}`)).status).toBe('open');
+  });
+
   it('forgives an address that then presents a right token', async () => {
     const limiter = new AuthLimiter({ maxFailures: 3 });
     await w.server.close();
-    w.server = await startWsServer({ host: '127.0.0.1', port: 0, deps: w.deps, bus: new EventBus(), token: OWNER_TOKEN, people: w.people, limiter });
+    w.server = await startWsServer({ host: '127.0.0.1', port: 0, deps: w.deps, bus: new EventBus(), token: OWNER_TOKEN, people: w.people, requireToken: true, limiter });
     const port = w.server.port;
     expect((await handshake(port, '/?token=wrong-1')).status).toBe(401);
     expect((await handshake(port, '/?token=wrong-2')).status).toBe(401);

@@ -197,15 +197,33 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
       // token, and an origin we do know proves nothing on its own.
       const originAllowed = Boolean(origin) && allowedOrigins.has(origin);
 
+      /*
+       * An origin we do not know is refused before anything is counted. Any
+       * page the person visits can open a socket to loopback with junk tokens,
+       * and if those counted, a drive-by could lock the app out of its own
+       * daemon. Off loopback the answer stays 401, as it always was.
+       */
+      if (origin && !originAllowed) {
+        log().warn('ws', 'refused a connection', { origin });
+        if (opts.requireToken) done(false, 401, 'Unauthorized');
+        else done(false, 403, 'Forbidden origin');
+        return;
+      }
+
       const presented = presentedToken(req);
 
       /*
-       * A wrong token counts against the place it came from, and a place with
-       * too many is told to wait -- before its token is even looked at. See
-       * authLimiter.ts. No token at all is not a guess and is not counted.
+       * Off loopback, a wrong token counts against the place it came from, and
+       * a place with too many is told to wait -- before its token is even
+       * looked at. See authLimiter.ts. No token at all is not a guess and is
+       * not counted. On loopback there is nothing to guess (256 bits) and every
+       * local program shares one address, so counting would only let any of
+       * them lock the owner out.
        */
       let caller: Caller | null = null;
-      if (presented) {
+      if (presented && !opts.requireToken) {
+        caller = identify(presented);
+      } else if (presented) {
         const key = remoteKey(req, opts.trustProxy ?? false);
         const verdict = limiter.check(key);
         if (!verdict.allowed) {
@@ -230,12 +248,6 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
         }
         log().warn('ws', 'refused: this daemon requires a token on every connection');
         done(false, 401, 'Unauthorized');
-        return;
-      }
-
-      if (origin && !originAllowed) {
-        log().warn('ws', 'refused a connection', { origin });
-        done(false, 403, 'Forbidden origin');
         return;
       }
 

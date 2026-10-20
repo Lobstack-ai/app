@@ -184,6 +184,13 @@ export interface ConnectionOptions {
   socketFactory?: (url: string, protocols: string[]) => WebSocket;
   /** Injectable for tests, so backoff does not make the suite slow. */
   setTimer?: (fn: () => void, ms: number) => number;
+  /**
+   * Whether a server answers at this address at all (any HTTP response). Test
+   * seam. Decides whether a socket that never opened was refused or just
+   * unreachable: only a server that is up and said no justifies putting the
+   * token in the URL.
+   */
+  reachable?: (wsUrl: string) => Promise<boolean>;
   clearTimer?: (handle: number) => void;
 }
 
@@ -225,12 +232,20 @@ export class Connection implements Transport {
 
   readonly #makeSocket: (url: string, protocols: string[]) => WebSocket;
   readonly #setTimer: (fn: () => void, ms: number) => number;
+  readonly #reachable: (wsUrl: string) => Promise<boolean>;
   readonly #clearTimer: (handle: number) => void;
 
   constructor(options: ConnectionOptions = {}) {
     this.url = options.url ?? resolveDaemonUrl();
     this.#token = options.token === undefined ? resolveDaemonToken() : options.token;
     this.#makeSocket = options.socketFactory ?? ((u, p) => new WebSocket(u, p));
+    this.#reachable =
+      options.reachable ??
+      ((u) =>
+        fetch(u.replace(/^ws/, 'http'), { mode: 'no-cors', cache: 'no-store' }).then(
+          () => true,
+          () => false,
+        ));
     this.#setTimer =
       options.setTimer ?? ((fn, ms) => globalThis.setTimeout(fn, ms) as unknown as number);
     this.#clearTimer = options.clearTimer ?? ((h) => globalThis.clearTimeout(h));
@@ -368,7 +383,15 @@ export class Connection implements Transport {
     socket.onclose = (): void => {
       if (this.#socket === socket) this.#socket = null;
       if (this.#closed) return;
-      if (!opened && !this.#everOpened && this.#token && !isLoopbackDaemon(this.url)) this.#legacyAuth = true;
+      // An older remote image reads only `?token=`. But a server that was merely
+      // down or restarting also closes without opening, and the URL form would
+      // then stay on for good, with the token in proxy logs. So fall back only
+      // when the server answers at all.
+      if (!opened && !this.#everOpened && this.#token && !this.#legacyAuth && !isLoopbackDaemon(this.url)) {
+        void this.#reachable(this.url).then((up) => {
+          if (up) this.#legacyAuth = true;
+        });
+      }
       this.#scheduleReconnect();
     };
   }

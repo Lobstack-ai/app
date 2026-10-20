@@ -973,6 +973,11 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
     // origin a packaged daemon refuses. Development mode allows it.
     if cfg!(debug_assertions) {
         command.env("HARNESS_DEV", "1");
+    } else {
+        // A shell or launcher that exports HARNESS_DEV must not turn a release
+        // build into development mode, which lets a page on localhost:5173 in
+        // without the token.
+        command.env_remove("HARNESS_DEV");
     }
 
     match command
