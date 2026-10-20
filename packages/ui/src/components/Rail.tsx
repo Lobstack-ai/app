@@ -25,6 +25,8 @@ import {
 } from './Icon.js';
 import { Orb } from './Orb.js';
 import { BotSigil } from './Sigil.js';
+import { LiveOrb } from './LiveOrb.js';
+import { orbForPresence } from '../lib/liveRuns.js';
 import { botReadiness, readinessLevel } from '@harness/core';
 import { ContextMenu, Confirm, type MenuItem } from './Menu.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
@@ -365,23 +367,36 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                     before anybody asks it to and watches it fail. Working or
                     waiting states still win: they are what is true right now.
                   */}
-                  {/* One signal per row: a waiting count says "needs you" on its
-                      own, so the pip steps aside for it. */}
-                  {waiting > 0 ? null : notReady ? (
-                    <span
-                      className="pip pip--blocked"
-                      role="img"
-                      aria-label="Not ready"
-                      title="Not ready — open it to see what to fix"
-                    />
-                  ) : (
-                    <PresencePip
-                      state={p.state}
-                      title={`${PRESENCE_LABEL[p.state]}${
-                        p.budgetPaused ? ' — paused, over budget' : ''
-                      }`}
-                    />
-                  )}
+                  {/*
+                    One signal per row. While the agent works -- or waits on
+                    you -- that signal is the orb, live, so activity across
+                    every channel can be read down the sidebar at a glance; it
+                    calms and fades when the work ends. At rest the row falls
+                    back to the not-ready ring or the idle dot.
+                  */}
+                  <LiveOrb
+                    state={orbForPresence({ state: p.state, pendingApprovals: Math.max(p.pendingApprovals, waiting) })}
+                    size={14}
+                    seedId={bot.id}
+                    className="rail-orb"
+                    label={waiting > 0 ? `${waiting} waiting on you` : status}
+                  >
+                    {notReady ? (
+                      <span
+                        className="pip pip--blocked"
+                        role="img"
+                        aria-label="Not ready"
+                        title="Not ready — open it to see what to fix"
+                      />
+                    ) : (
+                      <PresencePip
+                        state={p.state}
+                        title={`${PRESENCE_LABEL[p.state]}${
+                          p.budgetPaused ? ' — paused, over budget' : ''
+                        }`}
+                      />
+                    )}
+                  </LiveOrb>
                   {waiting > 0 ? (
                     <span className="badge" title={`${waiting} waiting on you`}>
                       {waiting}

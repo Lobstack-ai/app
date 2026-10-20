@@ -37,6 +37,7 @@ import { EMPTY_SHARING } from '@harness/core';
 import type { ConnectionStatus } from '../client/transport.js';
 import { IDLE, afterResult, afterStarted, type SignInPhase } from '../lib/lobstackSignIn.js';
 import { sourceUrlOf } from '../lib/links.js';
+import { withRuns } from '../lib/liveRuns.js';
 
 /* ------------------------------------------------------------------ */
 /* Shape                                                               */
@@ -252,6 +253,15 @@ export interface AppState {
   messageIds: Id[];
   runs: Run[];
   threadApprovals: Approval[];
+  /**
+   * Every run still going, in any thread, by id: queued, running, or stopped
+   * on a person's yes. `runs` above is the open thread only; this is what the
+   * orbs read to show work happening somewhere else -- the channel header's
+   * "2 agents working" and a reply still being written. Seeded from
+   * `home.overview` at boot and kept by `run.updated`, which the daemon sends
+   * for every run whichever thread is open. See `liveRuns.ts`.
+   */
+  liveRuns: Record<Id, Run>;
 
   /** Expanded run traces, fetched lazily when a run card is opened. */
   runDetails: Record<Id, RunDetail>;
@@ -330,6 +340,7 @@ const EMPTY: AppState = {
   messageIds: [],
   runs: [],
   threadApprovals: [],
+  liveRuns: {},
   runDetails: {},
   expandedRuns: {},
   pendingApprovals: [],
@@ -502,6 +513,7 @@ export class Store {
       messageIds: [],
       runs: [],
       threadApprovals: [],
+      liveRuns: {},
       runDetails: {},
       expandedRuns: {},
       pendingApprovals: [],
@@ -648,6 +660,7 @@ export class Store {
       messageIds: messages.map((m) => m.id),
       runs: [...runs],
       threadApprovals: [...approvals],
+      liveRuns: withRuns(this.#state.liveRuns, runs),
       runDetails,
       view: { kind: 'thread', threadId: view.thread.id },
     });
@@ -1040,6 +1053,8 @@ export class Store {
     const inThread = this.#state.thread?.id === run.threadId;
     const patch: Partial<AppState> = {};
     if (inThread) patch.runs = upsert(this.#state.runs, run);
+    const liveRuns = withRuns(this.#state.liveRuns, [run]);
+    if (liveRuns !== this.#state.liveRuns) patch.liveRuns = liveRuns;
 
     const detail = this.#state.runDetails[run.id];
     if (detail) {
