@@ -2234,6 +2234,8 @@ export class Orchestrator {
       workingDirectory: workspaceDir,
       // Read per model call: see ActiveRun.client.
       clientTag: () => clientTagFor(current().client),
+      // The run each model call belongs to; only the Gateway engine sends it (runFinish.ts).
+      runId: () => current().runId,
       // Read per call, like everything about "the run doing this".
       onConnectorResult: (r: ConnectorResult) => this.captureConnectorMedia(current(), r),
     };
@@ -3101,6 +3103,8 @@ export class Orchestrator {
 
     const run = this.store.runs.finish(active.runId, status, error);
     this.bus.emit('run.updated', { run });
+    // The Gateway hears that the run is over, if its calls went there. Never awaited.
+    this.runtime.finishRun?.(active.runId, status);
 
     const message = this.store.messages.get(active.messageId);
     if (message && !message.bodyMd.trim()) {

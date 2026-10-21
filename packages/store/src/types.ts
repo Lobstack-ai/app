@@ -8,6 +8,7 @@
  */
 
 import type { ActionClass, AutonomyGrant, CallShape, RevokeReason, TrustRecord } from '@harness/core';
+import type { JobDecision, JobDecisionAction, JobDecisionStage, MetricsInput } from '@harness/core';
 import type {
   Effort,
   EvidenceRef,
@@ -921,6 +922,24 @@ export interface ScoreRepo {
   rebuild(now?: ScoreIsoDate): { runs: number; days: number };
 }
 
+/**
+ * The rows Performance is worked out from (core/src/metrics.ts), and the
+ * record of every answer given to a delegated job (migration 47). See
+ * repos/metrics.ts.
+ */
+export interface MetricsRepo {
+  /** Everything that ended or was decided since `fromIso`, for one bot or all (null). Dry runs left out. */
+  input(fromIso: string, botId: Id | null): MetricsInput;
+  /** A person answered a job's plan or its result. */
+  recordJobDecision(input: {
+    jobId: Id;
+    botId: Id;
+    stage: JobDecisionStage;
+    action: JobDecisionAction;
+    at?: string;
+  }): JobDecision;
+}
+
 export interface PaymentRepo {
   wallet(botId: Id, network: string): BotWallet | null;
   createWallet(input: { botId: Id; network: string; address: string; rules: SpendingRules }): BotWallet;
@@ -1076,6 +1095,8 @@ export interface Store {
   readonly usage: UsageRepo;
   /** Run outcomes and each bot's daily scorecard (migration 42). See repos/scores.ts. */
   readonly scores: ScoreRepo;
+  /** Performance's rows, and job decisions (migration 47). See repos/metrics.ts. */
+  readonly metrics: MetricsRepo;
   /** Proposals with evidence, and what became of each (migration 43). See repos/improvements.ts. */
   readonly improvements: ImprovementRepo;
 

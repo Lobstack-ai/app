@@ -1,5 +1,6 @@
 import { TastePanel } from './TastePanel.js';
 import { BotScorecard } from './Scorecard.js';
+import { BotPerformance } from './Performance.js';
 import { BotImprovements } from './Improvements.js';
 import { BotAutonomy } from './Autonomy.js';
 import { LearningIntro } from './LearningIntro.js';
@@ -421,6 +422,11 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
           </p>
         </Section>
       ) : null}
+
+      {/* Performance (core/src/metrics.ts): what its runs cost, how you answered it, what stopped it. Read-only. */}
+      <Section title="Performance" id="bot-performance">
+        <BotPerformance botId={bot.id} who={bot.name} land={focus === 'performance'} />
+      </Section>
 
       <Section title="Taste" id="bot-taste">
         <p className="drawer__prose">

@@ -1,0 +1,234 @@
+/*
+ * Performance (Performance.tsx), in a bot's profile and on its own page.
+ * Quiet tiles like the scorecard's, small weekly bars in one colour, plain
+ * tables. No red: a note worth reading is a sentence with a rule beside it.
+ */
+
+.perf {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.perf__notes {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.perf__note {
+  padding: var(--s-2) var(--s-3);
+  border-left: 2px solid var(--border-strong);
+  background: var(--surface-quiet);
+  border-radius: 0 var(--r-md) var(--r-md) 0;
+  color: var(--text);
+  font-size: var(--t-ui);
+}
+
+.perf__line {
+  margin: 0;
+  font-size: var(--t-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.perf-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.perf-tile {
+  display: grid;
+  gap: 2px;
+  padding: var(--s-3);
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.perf-tile__label {
+  font-size: var(--t-xs);
+  color: var(--text-muted);
+}
+
+.perf-tile__value {
+  font-size: var(--t-xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.perf-tile__basis {
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.perf-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--s-3);
+}
+
+.perf-chart {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.perf-chart__title {
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.perf-chart__readout {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.perf-chart__svg {
+  display: block;
+  width: 100%;
+  max-width: 400px;
+  height: auto;
+  overflow: visible;
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.perf-chart__base {
+  stroke: var(--border-quiet);
+  stroke-width: 1;
+}
+
+.perf-chart__bar {
+  fill: var(--metric-bar);
+}
+
+.perf-chart__hit {
+  fill: transparent;
+}
+
+.perf-chart__week {
+  outline: none;
+  cursor: default;
+}
+
+.perf-chart__week.is-active .perf-chart__hit,
+.perf-chart__week:focus-visible .perf-chart__hit {
+  fill: var(--surface-hover);
+}
+
+.perf-chart__tick {
+  font-size: 11px;
+  fill: var(--text-faint);
+}
+
+.perf-chart__table summary {
+  font-size: var(--t-xs);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.perf-chart__table table,
+.perf-table {
+  border-collapse: collapse;
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.perf-chart__table th,
+.perf-chart__table td,
+.perf-table th,
+.perf-table td {
+  padding: 3px var(--s-3) 3px 0;
+  text-align: left;
+  font-weight: 400;
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.perf-table th {
+  color: var(--text-muted);
+}
+
+.perf-runs {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.perf-run {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr auto;
+  gap: var(--s-2);
+  align-items: baseline;
+  width: 100%;
+  padding: var(--s-1) var(--s-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--t-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.perf-run:hover,
+.perf-run:focus-visible {
+  background: var(--surface-hover);
+}
+
+.perf-run__usd {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.perf-run__prompt {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.perf-run__who,
+.perf-run__when {
+  color: var(--text-muted);
+}
+
+.perf-run__when {
+  white-space: nowrap;
+}
+
+.perf-agents {
+  width: 100%;
+}
+
+.perf-agents td:first-child button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.perf-agents__note {
+  color: var(--text-muted);
+}

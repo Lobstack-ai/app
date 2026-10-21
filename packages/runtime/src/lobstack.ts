@@ -45,6 +45,7 @@ import { join } from 'node:path';
 
 import { McpPool, type McpResultImage } from './mcp.js';
 import { fetchRetrying } from './retry.js';
+import { cleanRunId, RunFinisher, runIdHeaders } from './runFinish.js';
 import { newMeter, readOpenAiUsage, type Meter } from './meter.js';
 import {
   reasoningOf,
@@ -92,6 +93,7 @@ import {
   type AgentRuntime,
   type ApprovalKind,
   type BaselineReason,
+  type RunFinishStatus,
   type RuntimeImage,
   type CostBasis,
   type AuthStatus,
@@ -418,6 +420,7 @@ class LobstackSession implements RuntimeSession {
     private readonly persist: (s: SessionState) => void,
     private readonly mcp: McpPool,
     private readonly rates: RateCard,
+    private readonly finisher: RunFinisher,
   ) {
     this.sessionId = state.sessionId;
     this.state.model = spec.model;
@@ -1010,6 +1013,8 @@ class LobstackSession implements RuntimeSession {
      * a 400, and a turn that fails over its own bookkeeping is the wrong trade.
      */
     const clientTag = clientTagFor(this.spec.clientTag?.() ?? null);
+    /* The run this call belongs to, read now for the same reason (runFinish.ts). */
+    const runId = cleanRunId(this.spec.runId?.() ?? null);
     const signal = this.controller.signal;
     const payload = JSON.stringify(body);
     // The Gateway answers 503 when a provider is briefly out and 429 under a
@@ -1023,6 +1028,7 @@ class LobstackSession implements RuntimeSession {
             'Content-Type': 'application/json',
             'x-lobstack-client': this.opts.gatewayClient ?? DEFAULT_CLIENT_NAME,
             ...(clientTag ? { [CLIENT_TAG_HEADER]: clientTag } : {}),
+            ...runIdHeaders(runId),
           },
           body: payload,
           signal,
@@ -1030,6 +1036,8 @@ class LobstackSession implements RuntimeSession {
       signal,
       { final: isDeliberateRefusal },
     );
+    // It reached the Gateway, so the Gateway is told when the run ends.
+    this.finisher.noteUsed(runId);
 
     if (!res.ok || !res.body) {
       const said = await gatewayError(res);
@@ -1322,6 +1330,15 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
   // put a network round trip in front of every usage event.
   const rates = new RateCard(() => listModels());
 
+  // One per runtime: a swap to another engine makes a new one, and with it a
+  // fresh chance to find out whether the Gateway has a finish route.
+  const finisher = new RunFinisher({
+    baseUrl,
+    apiKey,
+    client: opts.gatewayClient ?? DEFAULT_CLIENT_NAME,
+    send: (url, init) => fetchKeepingAuth(f, url, init),
+  });
+
   async function listModels(): Promise<Response> {
     return fetchKeepingAuth(f, `${baseUrl}/api/gateway/v1/models`, {
       method: 'GET',
@@ -1392,6 +1409,10 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
     // sign-in screen through auth(), not stop the daemon from starting.
     async start(): Promise<void> {},
     async stop(): Promise<void> {},
+
+    finishRun(runId: string, status: RunFinishStatus): void {
+      finisher.finish(runId, status);
+    },
 
     async auth(): Promise<AuthStatus> {
       if (!apiKey) {
@@ -1478,13 +1499,13 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
       // credentials of whoever opened the thread, and two bots must not share
       // one.
       const mcp = await McpPool.connect(spec.mcpServers);
-      return new LobstackSession(state, spec, resolved, apiKey, f, persist, mcp, rates);
+      return new LobstackSession(state, spec, resolved, apiKey, f, persist, mcp, rates, finisher);
     },
 
     async resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
       const state = (await load(sessionId)) ?? freshState<WireMessage>(sessionId, spec);
       const mcp = await McpPool.connect(spec.mcpServers);
-      return new LobstackSession(state, spec, resolved, apiKey, f, persist, mcp, rates);
+      return new LobstackSession(state, spec, resolved, apiKey, f, persist, mcp, rates, finisher);
     },
   };
 }

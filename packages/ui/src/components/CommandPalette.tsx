@@ -115,6 +115,7 @@ export function paletteGroups(
     view('skills', 'Skills', 'What your agents have been taught', <Page />, () => actions.setView({ kind: 'skills' })),
     view('runs', 'Runs', 'Every run, its cost and who it was for', <Timeline />, () => actions.setView({ kind: 'runs' })),
     view('spend', 'Spend', 'Month to date', <Coins />, () => actions.setView({ kind: 'spend' })),
+    view('performance', 'Performance', 'What runs cost and how you answered, by agent', <Timeline />, () => actions.setView({ kind: 'performance' })),
     view('jobs', 'Jobs', 'Delegated work', <Timeline />, () => actions.setView({ kind: 'jobs' })),
     view('settings', 'Settings', 'Workspace and engine', <Gear />, () => actions.setView({ kind: 'settings' })),
   ];

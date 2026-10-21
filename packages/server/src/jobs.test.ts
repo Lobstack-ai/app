@@ -116,6 +116,51 @@ describe('delegation: plan, approve, work, review', () => {
     await t.close();
   });
 
+  it('writes down every answer to a plan and a result, for Performance, and shows them on the agent', async () => {
+    const t = await setup();
+    const decisions = () =>
+      t.store.metrics
+        .input('2000-01-01T00:00:00.000Z', t.ada.id)
+        .decisions.map((d) => `${d.stage}:${d.action}`)
+        .sort();
+
+    // An edited plan, then a discarded result.
+    const one = await t.call<Job>('job.create', { threadId: t.origin.id, botId: t.ada.id, brief: `Draft it. ${PLAN} ${SUBMIT}` });
+    const planned = await t.reach(one.id, 'awaiting_plan');
+    await t.settle();
+    await t.call('job.decidePlan', { jobId: one.id, action: 'approve', plan: { summary: 'Edited', steps: ['Only one step'] } });
+    await t.reach(one.id, 'in_review');
+    await t.settle();
+    await t.call('job.review', { jobId: one.id, action: 'discard' });
+
+    // The same plan sent back unchanged is an approval, not an edit; then accepted.
+    const two = await t.call<Job>('job.create', { threadId: t.origin.id, botId: t.ada.id, brief: `Again. ${PLAN} ${SUBMIT}` });
+    const p2 = await t.reach(two.id, 'awaiting_plan');
+    await t.settle();
+    await t.call('job.decidePlan', { jobId: two.id, action: 'approve', plan: { summary: p2.plan!.summary, steps: p2.plan!.steps.map((s) => s.text), estimate: p2.plan!.estimate } });
+    await t.reach(two.id, 'in_review');
+    await t.settle();
+    await t.call('job.review', { jobId: two.id, action: 'accept' });
+
+    // Cancelled while the plan waited: an answer to the plan.
+    const three = await t.call<Job>('job.create', { threadId: t.origin.id, botId: t.ada.id, brief: `Third. ${PLAN}` });
+    await t.reach(three.id, 'awaiting_plan');
+    await t.settle();
+    await t.call('job.cancel', { jobId: three.id });
+
+    expect(planned.plan).not.toBeNull();
+    expect(decisions()).toEqual(['plan:approve', 'plan:cancel', 'plan:edit', 'review:accept', 'review:discard']);
+
+    const perf = await t.call<{ decisions: { plan: Record<string, number>; review: Record<string, number> }; cost: { done: number } }>('metrics.agent', { botId: t.ada.id });
+    expect(perf.decisions.plan).toEqual({ approve: 1, edit: 1, cancel: 1 });
+    expect(perf.decisions.review).toEqual({ accept: 1, changes: 0, discard: 1 });
+    expect(perf.cost.done).toBeGreaterThan(0);
+    const all = await t.call<{ agents: Array<{ botId: string }> }>('metrics.workspace', {});
+    expect(all.agents.map((a) => a.botId)).toContain(t.ada.id);
+    await expect(t.call('metrics.agent', { botId: 'bot_nope' })).rejects.toThrow(/not here/);
+    await t.close();
+  });
+
   it('gives the bot every tool again when the person talks in the thread after planning stopped', async () => {
     // Brandon, 2026-10-02: a job whose planning run failed left its narrow
     // planning session in the thread, and "add these to Leads" there got "I

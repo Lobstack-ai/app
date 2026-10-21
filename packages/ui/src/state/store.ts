@@ -50,7 +50,7 @@ export type SettingsTab = 'general' | 'engine' | 'memory' | 'runs' | 'phone' | '
 export type SkillsTab = 'installed' | 'library';
 
 /** A field of the bot profile a link can open straight to. */
-export type BotFocus = 'budget' | 'repo' | 'model' | 'learning';
+export type BotFocus = 'budget' | 'repo' | 'model' | 'learning' | 'performance';
 
 export type View =
   /** Where the app opens: what is happening, what needs you, what was made. */
@@ -70,6 +70,8 @@ export type View =
   /** `tab` opens the Library tab directly -- ⌘K's "Browse skills". */
   | { kind: 'skills'; tab?: SkillsTab }
   | { kind: 'spend' }
+  /** What runs cost, how asks were answered, what stopped them: every agent, week by week. */
+  | { kind: 'performance' }
   | { kind: 'jobs' }
   /** Every run with its cost and client, filterable, and the invoice CSV. */
   | { kind: 'runs'; client?: string | null }

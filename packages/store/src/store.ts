@@ -48,6 +48,7 @@ import { makeImprovementRepo } from './repos/improvements.js';
 import { makeComputerActionRepo } from './repos/computer.js';
 import { makeUsageRepo } from './repos/usage.js';
 import { makeScoreRepo } from './repos/scores.js';
+import { makeMetricsRepo } from './repos/metrics.js';
 import type { BotRepo, MemoryRepo, OpenStoreOptions, Store, WorkspaceRepo } from './types.js';
 
 /**
@@ -161,6 +162,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const computerActions = makeComputerActionRepo(db);
   const usage = makeUsageRepo(db);
   const scores = makeScoreRepo(db);
+  const metrics = makeMetricsRepo(db);
   const trust = makeTrustRepo(db);
   const grants = makeAutonomyGrantRepo(db);
   keepMemoryInStep(bots, workspace, memory, workspaceId);
@@ -308,6 +310,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     computerActions,
     usage,
     scores,
+    metrics,
     improvements,
     presence,
     spendSummary,

@@ -56,7 +56,9 @@ const usage = (cost: number) => ({
 });
 
 class FakeGateway {
-  requests: Array<{ tag: string | undefined; body: Record<string, unknown> }> = [];
+  requests: Array<{ tag: string | undefined; runId?: string; body: Record<string, unknown> }> = [];
+  /** Finish calls (runtime/src/runFinish.ts): the url and the body. */
+  finishes: Array<{ url: string; body: unknown }> = [];
   script: Turn[] = [];
   cost = 0.0125;
 
@@ -64,8 +66,12 @@ class FakeGateway {
     if (String(url).includes('/models')) {
       return new Response(JSON.stringify({ object: 'list', data: [] }), { status: 200 });
     }
+    if (/\/runs\/[^/]+\/finish$/.test(String(url))) {
+      this.finishes.push({ url: String(url), body: JSON.parse(String(init?.body ?? '{}')) });
+      return new Response(null, { status: 204 });
+    }
     const headers = (init?.headers ?? {}) as Record<string, string>;
-    this.requests.push({ tag: headers['x-lobstack-client-tag'], body: JSON.parse(String(init?.body ?? '{}')) });
+    this.requests.push({ tag: headers['x-lobstack-client-tag'], runId: headers['x-lobstack-run-id'], body: JSON.parse(String(init?.body ?? '{}')) });
     const turn = this.script.shift() ?? { text: 'Done.' };
     if ('text' in turn) return sse([{ choices: [{ delta: { content: turn.text } }] }, usage(this.cost)]);
     return sse([
@@ -91,6 +97,7 @@ function gatewayEngine(gw: FakeGateway, dir: string): AgentRuntime {
     models: () => rt.models(),
     startSession: (spec) => rt.startSession({ ...spec, mcpServers: [] }),
     resumeSession: (id, spec) => rt.resumeSession(id, { ...spec, mcpServers: [] }),
+    finishRun: (id, status) => rt.finishRun?.(id, status),
   };
 }
 
@@ -154,6 +161,20 @@ async function untilApproval(): Promise<Id> {
 /* ------------------------------------------------------------------ */
 /* Clients                                                              */
 /* ------------------------------------------------------------------ */
+
+describe('run identity on the Gateway', () => {
+  it('sends each run its own id, and tells the Gateway once when each run ends', async () => {
+    const bot = makeBot('Ada');
+    const first = await runOnce(bot, 'one');
+    const second = await runOnce(bot, 'two', first.threadId);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(w.gw.requests.map((r) => r.runId)).toEqual([first.runId, second.runId]);
+    expect(w.gw.finishes).toEqual([
+      { url: `https://lobstack.ai/api/gateway/v1/runs/${first.runId}/finish`, body: { status: 'done' } },
+      { url: `https://lobstack.ai/api/gateway/v1/runs/${second.runId}/finish`, body: { status: 'done' } },
+    ]);
+  });
+});
 
 describe('who a run is billed to', () => {
   it('sends the workspace client to the Gateway as its client tag, and records it on the run', async () => {

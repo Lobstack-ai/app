@@ -23,7 +23,7 @@ import type { View } from '../state/store.js';
 
 export type SectionId = 'automations' | 'tools' | 'activity';
 
-export type SectionPageKind = 'routines' | 'triggers' | 'connectors' | 'skills' | 'runs' | 'jobs' | 'spend' | 'tables';
+export type SectionPageKind = 'routines' | 'triggers' | 'connectors' | 'skills' | 'runs' | 'jobs' | 'spend' | 'performance' | 'tables';
 
 export interface SectionPage {
   kind: SectionPageKind;
@@ -60,11 +60,12 @@ export const SECTIONS: readonly Section[] = [
   {
     id: 'activity',
     label: 'Activity',
-    holds: 'Runs, jobs, spend and tables',
+    holds: 'Runs, jobs, spend, performance and tables',
     pages: [
       { kind: 'runs', label: 'Runs' },
       { kind: 'jobs', label: 'Jobs' },
       { kind: 'spend', label: 'Spend' },
+      { kind: 'performance', label: 'Performance' },
       { kind: 'tables', label: 'Tables' },
     ],
   },

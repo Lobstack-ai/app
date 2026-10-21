@@ -1871,6 +1871,41 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 47,
+    name: 'job_decision',
+    /*
+     * Performance (core/src/metrics.ts): every answer a person gives a
+     * delegated job -- to its plan (approve, edit, cancel) and to its result
+     * (accept, request changes, discard) -- one row each, never rewritten.
+     *
+     * Reviews were already heard as feedback (`accept`, `reject`,
+     * `correction` with a job id), so those are copied in and the history
+     * starts where it really does. Plans left no record before this, so their
+     * counts start now; nothing is guessed for them.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE job_decision (
+          id          TEXT PRIMARY KEY,
+          job_id      TEXT NOT NULL,
+          bot_id      TEXT NOT NULL,
+          stage       TEXT NOT NULL,
+          action      TEXT NOT NULL,
+          created_at  TEXT NOT NULL
+        );
+        CREATE INDEX job_decision_bot_idx ON job_decision(bot_id, created_at);
+        CREATE INDEX job_decision_created_idx ON job_decision(created_at);
+        INSERT INTO job_decision (id, job_id, bot_id, stage, action, created_at)
+          SELECT 'jdc_' || f.id, f.job_id, COALESCE(f.bot_id, j.owner_bot_id), 'review',
+                 CASE f.kind WHEN 'accept' THEN 'accept' WHEN 'reject' THEN 'discard' ELSE 'changes' END,
+                 f.created_at
+            FROM feedback_event f LEFT JOIN job j ON j.id = f.job_id
+           WHERE f.job_id IS NOT NULL AND f.kind IN ('accept', 'reject', 'correction')
+             AND COALESCE(f.bot_id, j.owner_bot_id) IS NOT NULL;
+      `);
+    },
+  },
 ];
 
 /**

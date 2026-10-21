@@ -116,6 +116,7 @@ import { jobHandlers } from './rpcJobs.js';
 import { artifactHandlers } from './rpcArtifacts.js';
 import { tasteHandlers } from './rpcTaste.js';
 import { learningHandlers } from './rpcLearning.js';
+import { metricsHandlers } from './rpcMetrics.js';
 import { improvementHandlers } from './rpcImprovements.js';
 import { replayHandlers } from './rpcReplay.js';
 import { autonomyHandlers } from './rpcAutonomy.js';
@@ -531,6 +532,7 @@ export const handlers: HandlerMap = {
   /* Taste: thumbs, proposals, kept preferences. See rpcTaste.ts. */
   ...tasteHandlers,
   ...learningHandlers,
+  ...metricsHandlers,
   ...improvementHandlers,
   /* Watching and taking over a bot's browser. See rpcBrowser.ts. */
   ...browserHandlers,

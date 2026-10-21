@@ -53,3 +53,16 @@ describe('detectChallenge', () => {
     expect(humanCheckSkipped('clutch.co', 'timeout')).toMatch(/Do not retry clutch\.co now/);
   });
 });
+
+/*
+ * Performance counts skipped human checks by these words in a tool result
+ * (store/src/repos/metrics.ts). Changing them there and not here would make
+ * the count read zero silently.
+ */
+describe('the words a skipped human check leaves behind', () => {
+  it('always contain the phrase Performance counts', () => {
+    for (const why of ['skipped', 'timeout', 'unattended', 'unavailable', 'still_blocked', 'recent'] as const) {
+      expect(humanCheckSkipped('example.com', why)).toContain('requires a human check; skipped');
+    }
+  });
+});

@@ -50,6 +50,7 @@ import type {
   ModelDescriptor,
   RuntimeCapabilities,
   RuntimeEngine,
+  RunFinishStatus,
   RuntimeSession,
   StartSessionSpec,
 } from '@harness/core';
@@ -116,6 +117,15 @@ export class RuntimeHost implements AgentRuntime {
 
   resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
     return this.current.resumeSession(sessionId, spec);
+  }
+
+  /** To the engine in force; a no-op for one that has nothing to tell (only the Gateway does). */
+  finishRun(runId: string, status: RunFinishStatus): void {
+    try {
+      this.current.finishRun?.(runId, status);
+    } catch (err) {
+      log().warn('runtime', 'telling the engine a run ended did not work', { err });
+    }
   }
 
   /**

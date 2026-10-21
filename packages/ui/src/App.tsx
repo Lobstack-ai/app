@@ -25,6 +25,7 @@ import { Routines } from './views/Routines.js';
 import { Triggers } from './views/Triggers.js';
 import { Jobs } from './views/Jobs.js';
 import { Spend } from './views/Spend.js';
+import { Performance } from './views/Performance.js';
 import { Runs } from './views/Runs.js';
 import { RunView } from './views/RunView.js';
 import { Tables } from './views/Tables.js';
@@ -232,6 +233,8 @@ function page(state: AppState): JSX.Element {
       return <Triggers />;
     case 'spend':
       return <Spend />;
+    case 'performance':
+      return <Performance />;
     case 'jobs':
       return <Jobs />;
     case 'runs':
