@@ -32,7 +32,8 @@ import type { EventBus } from './bus.js';
 import type { DriverState } from './liveBrowser.js';
 import { redact } from './vault.js';
 
-export type HelpOutcome = 'handed_back' | 'declined' | 'expired' | 'cancelled';
+/** `continued`: the person pressed Continue on a human check (or on a request) without taking over in the pane. */
+export type HelpOutcome = 'handed_back' | 'continued' | 'declined' | 'expired' | 'cancelled';
 
 /** How long a bot waits for somebody to take over. */
 export const HELP_TTL_MS = 10 * 60_000;
@@ -99,6 +100,19 @@ export class BrowserHelpDesk {
     return true;
   }
 
+  /** The person says they did it -- passed the check in the window, or in the pane. False when that bot is not waiting. */
+  proceed(botId: Id): boolean {
+    const p = this.pending.get(botId);
+    if (!p) return false;
+    p.finish('continued', this.host.driver(botId));
+    return true;
+  }
+
+  /** Whether a bot has a request waiting. */
+  waiting(botId: Id): boolean {
+    return this.pending.has(botId);
+  }
+
   /** The run ended without an answer: stopped, failed, or finished some other way. */
   cancel(runId: Id): boolean {
     for (const p of this.pending.values()) {
@@ -115,7 +129,15 @@ export class BrowserHelpDesk {
    * another request -- from another conversation, since one run waits on one
    * call -- because two asks for one browser cannot both be answered.
    */
-  ask(input: { botId: Id; runId: Id; threadId: Id; reason: string }): Promise<HelpAnswer> | null {
+  ask(input: {
+    botId: Id;
+    runId: Id;
+    threadId: Id;
+    reason: string;
+    kind?: 'help' | 'human_check';
+    url?: string;
+    host?: string;
+  }): Promise<HelpAnswer> | null {
     if (this.pending.has(input.botId)) return null;
     const now = Date.now();
     const request: BrowserHelpRequest = {
@@ -125,6 +147,9 @@ export class BrowserHelpDesk {
       reason: input.reason,
       at: new Date(now).toISOString(),
       expiresAt: new Date(now + this.ttlMs).toISOString(),
+      ...(input.kind ? { kind: input.kind } : {}),
+      ...(input.url ? { url: input.url } : {}),
+      ...(input.host ? { host: input.host } : {}),
     };
     return new Promise<HelpAnswer>((resolve) => {
       const p: Pending = {
@@ -166,11 +191,12 @@ const MAX_REASON = 300;
 /** What the bot is told for each ending. Exported so the tests hold the exact words. */
 export function helpResult(answer: HelpAnswer): string {
   switch (answer.outcome) {
+    case 'continued':
     case 'handed_back': {
       const title = answer.page?.title.trim() || '(no title)';
       const url = answer.page?.url || 'an address the app could not read';
       return (
-        `The person handed the browser back. The page is now ${title} at ${url}. ` +
+        `${answer.outcome === 'continued' ? 'The person says it is done.' : 'The person handed the browser back.'} The page is now ${title} at ${url}. ` +
         `Element numbers from before are stale: run browser_find before you act on the page.`
       );
     }
@@ -257,7 +283,7 @@ export function buildRequestHelpTool(
           };
         }
         const answer = await waiting;
-        return { ok: answer.outcome === 'handed_back', outcome: answer.outcome, result: helpResult(answer) };
+        return { ok: answer.outcome === 'handed_back' || answer.outcome === 'continued', outcome: answer.outcome, result: helpResult(answer) };
       } finally {
         stop();
       }

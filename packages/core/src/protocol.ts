@@ -67,7 +67,7 @@ import type { CreateKind, Intent } from './router.js';
 import type { FeedbackEvent, TasteProposal } from './taste.js';
 import type { Scorecard, ScoredRun } from './outcomes.js';
 import type { ComputerAction } from './computer.js';
-import type { AutomationRun, BrowserAction, BrowserHelpRequest, CatchUpPolicy, DesignInfo, KeyModifier, PagePoint, WorkflowRun, WorkflowStep } from './canvas.js';
+import type { AutomationRun, BrowserAction, BrowserHelpRequest, HumanCheckNote, CatchUpPolicy, DesignInfo, KeyModifier, PagePoint, WorkflowRun, WorkflowStep } from './canvas.js';
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
@@ -109,11 +109,15 @@ import type {
  * restart. `server/src/protocolSurface.test.ts` now pins the method list to
  * this number, so adding a method without bumping fails a test.
  *
+ * 4 from 0.11.18: web search keys (`search.get`, `search.set`) and human
+ * checks (`browser.continueHelp`, `browser.checkNotes`,
+ * `browser.dismissCheckNote`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -327,6 +331,21 @@ export interface Bootstrap {
  * read a key back would make the vault pointless, since the window is the least
  * protected place the key could be.
  */
+/** The search APIs a person can bring a key for. */
+export type SearchKeyProvider = 'brave' | 'tavily';
+
+/**
+ * Web search, as Settings shows it: the order searches are tried in, and for
+ * each own-key provider whether a key is saved and its last four characters.
+ * Never the key.
+ */
+export interface SearchSettingsView {
+  brave: { hasKey: boolean; keyHint: string };
+  tavily: { hasKey: boolean; keyHint: string };
+  /** Signed in to Lobstack: the Lobstack API's search is in the order, whatever the engine. */
+  lobstack: { signedIn: boolean };
+}
+
 export interface ProviderView {
   /** The engine in force right now. */
   engine: string;
@@ -479,7 +498,8 @@ export interface MethodParams {
    * for a person to sign in to a site. The bot's built-in browser is signed
    * in from its next run. Replaces the Browser connector's Sign in.
    */
-  'bot.browserSignIn': { botId: Id; url: string };
+  /** `humanCheck`: opened to pass a site's human check, so the agent's browser keeps a window afterwards. */
+  'bot.browserSignIn': { botId: Id; url: string; humanCheck?: boolean };
 
   'channel.create': { name: string; memberBotIds: Id[] };
   'channel.update': { channelId: Id; memberBotIds: Id[] };
@@ -729,6 +749,15 @@ export interface MethodParams {
   'browser.helpRequests': Record<string, never>;
   /** The person says no to a bot's request for help; the bot is told and carries on without. */
   'browser.declineHelp': { botId: Id };
+  /** The person passed a human check (or did what was asked): the waiting tool call looks at the page again and carries on. */
+  'browser.continueHelp': { botId: Id };
+  /** Human checks unattended runs met, for Needs You. */
+  'browser.checkNotes': Record<string, never>;
+  'browser.dismissCheckNote': { id: Id };
+  /** Which ways the agents can search, and whether a key is saved for each. Never a key. */
+  'search.get': Record<string, never>;
+  /** Save (or, with '', forget) the person's own key for a search API. Admin only. */
+  'search.set': { provider: SearchKeyProvider; apiKey: string };
   /** The kill switch: stop every bot using the computer, and refuse until resumed. */
   'computer.stop': Record<string, never>;
   'computer.resume': Record<string, never>;
@@ -1380,6 +1409,11 @@ export interface MethodResults {
   'browser.input': { ok: boolean };
   'browser.helpRequests': BrowserHelpRequest[];
   'browser.declineHelp': { ok: boolean };
+  'browser.continueHelp': { ok: boolean };
+  'browser.checkNotes': HumanCheckNote[];
+  'browser.dismissCheckNote': { ok: boolean };
+  'search.get': SearchSettingsView;
+  'search.set': SearchSettingsView;
   'computer.stop': { stopped: number };
   'computer.resume': { ok: true };
   'computer.status': { supported: boolean; platform: string; halted: boolean };
@@ -1946,7 +1980,9 @@ export interface EventPayloads {
   'browser.action': { botId: Id; action: BrowserAction };
   /** A bot asks the person to drive. Sent to every window, watched or not. */
   'browser.help': { request: BrowserHelpRequest };
-  'browser.helpEnded': { botId: Id; runId: Id; outcome: 'handed_back' | 'declined' | 'expired' | 'cancelled' };
+  'browser.helpEnded': { botId: Id; runId: Id; outcome: 'handed_back' | 'continued' | 'declined' | 'expired' | 'cancelled' };
+  /** The human checks waiting in Needs You, whole, whenever one is added or dismissed. */
+  'browser.checkNotes': { notes: HumanCheckNote[] };
   /** Desktop control (E8.2): a bot has the computer now, or the kill switch was pressed. */
   'computer.state': { halted: boolean; active: boolean; botId?: Id; app?: string };
   /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */

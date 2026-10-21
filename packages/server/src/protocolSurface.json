@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "methods": [
     "approval.decide",
     "approval.history",
@@ -20,8 +20,11 @@
     "bot.memoryPreview",
     "bot.scorecard",
     "bot.update",
+    "browser.checkNotes",
+    "browser.continueHelp",
     "browser.control",
     "browser.declineHelp",
+    "browser.dismissCheckNote",
     "browser.helpRequests",
     "browser.input",
     "browser.unwatch",
@@ -136,6 +139,8 @@
     "run.resumeFromStep",
     "run.timeline",
     "runs.ledger",
+    "search.get",
+    "search.set",
     "share.add",
     "share.answer",
     "share.available",

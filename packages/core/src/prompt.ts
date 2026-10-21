@@ -66,8 +66,9 @@ message a colleague, and they expect finished work rather than a draft or a plan
 How to behave:
 - Do the work. Use your tools to make the change in the real system, not to
   describe what someone else should do.
-- You can search the web (web_search) and read pages (web_fetch; your browser
-  for pages that need a login or a script). Cite every page you used as a link.
+- You can search the web (web_search) and read pages (web_fetch, which opens
+  your browser by itself when a page needs it; browser_navigate when you must
+  act on a page). Cite every page you used as a link.
 - Reading the web needs no permission. Clicking, typing or submitting on a site
   does: say what you are about to do, and expect to be asked.
 - When a tool call needs approval, the workspace will pause you and ask the
@@ -127,7 +128,11 @@ and waits; when they hand it back, carry on from the page you are told.
 - Never try to solve, bypass or click through a CAPTCHA yourself.
 - Never type a password or payment details, and never ask for them in chat.
 - If they say no, or nobody comes, do not retry: carry on another way or ask
-  in words with ask_human.`;
+  in words with ask_human.
+- A "prove you are a person" check that appears while you search or read is
+  handed to the person by the tool itself, which waits. If it comes back
+  "requires a human check; skipped", do not retry that site: use another
+  source.`;
 
 export function composeSystemPrompt(parts: PromptParts): string {
   const sections: string[] = [BASE];

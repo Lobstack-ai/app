@@ -68,6 +68,25 @@ describe('a request for help, in the window', () => {
     expect(narrow.toasts).toEqual(['Ledger needs you in its browser.']);
   });
 
+  it('shows a human check with Continue as the one primary action, and Skip instead of Not Now', async () => {
+    const { wrap } = await setup();
+    browserHelp.put(
+      request({
+        kind: 'human_check',
+        host: 'clutch.co',
+        url: 'https://clutch.co/profile/x',
+        reason: 'clutch.co wants a human check — open it, complete the check, then Continue.',
+      }),
+    );
+    const html = wrap(<BrowserTab botId={BROWSING_BOT} />);
+    expect(html).toContain('Ledger needs a human check');
+    expect(html).toContain('clutch.co wants a human check — open it, complete the check, then Continue.');
+    expect(html).toContain('Skip');
+    expect(html).not.toContain('Not Now');
+    expect(html).toMatch(/btn--primary"[^>]*>Continue</);
+    expect(html).toContain('never answers these itself');
+  });
+
   it('hears a request once, though the list on start repeats the event', () => {
     const { d, opened } = deps(false);
     const r = request();

@@ -2565,3 +2565,14 @@
 .gate__orb {
   margin-bottom: var(--s-5);
 }
+
+/* Settings › Engine › Web search: one own-key search provider. */
+.searchkey {
+  margin-bottom: var(--s-4);
+}
+
+.searchkey__actions {
+  display: flex;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}

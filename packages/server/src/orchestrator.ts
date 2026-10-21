@@ -557,6 +557,11 @@ export class Orchestrator {
        */
       webSearch?: () => { url: string; apiKey: string } | null;
       /**
+       * What else the browser server is told at the start of a run: the
+       * person's own search keys and the human-check socket (humanCheck.ts).
+       */
+      browserEnv?: () => Record<string, string>;
+      /**
        * The person's own memory (`me/memory.db`), shared by every workspace on
        * this install. Absent: no user-scope section and no user recall.
        */
@@ -1831,8 +1836,10 @@ export class Orchestrator {
      */
     const specs = withBuiltinWeb(connectorSpecs, {
       botId: bot.id,
+      threadId: thread.id,
       ...(toolAllowlist?.length ? { toolAllowlist } : {}),
       search: this.opts.webSearch?.() ?? null,
+      env: this.opts.browserEnv?.() ?? {},
     });
     if (skipped.length > 0) {
       this.bus.emit('notice', {
@@ -3028,6 +3035,17 @@ export class Orchestrator {
    * the first run on the thread returns the *oldest* live run, which is how an
    * approval ends up filed against a run that has already moved on.
    */
+  /**
+   * The run a bot's browser is working for, for a human check
+   * (humanCheck.ts): the run in that conversation, or failing that the bot's
+   * newest live run. Null when the bot has none going.
+   */
+  checkRunFor(botId: Id, threadId: Id | null): { runId: Id; threadId: Id; unattended: boolean } | null {
+    const inThread = threadId ? this.currentRunFor(sessionKey(threadId, botId)) : undefined;
+    const run = inThread ?? [...this.runs.values()].filter((r) => r.botId === botId).at(-1);
+    return run ? { runId: run.runId, threadId: run.threadId, unattended: run.unattended } : null;
+  }
+
   private currentRunFor(key: string): ActiveRun | undefined {
     const live = this.liveSessions.get(key);
     if (!live?.currentRunId) return undefined;

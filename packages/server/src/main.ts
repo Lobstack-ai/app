@@ -1,6 +1,7 @@
 import { usePersonZoneFile } from './routines.js';
 import type { Connector } from '@harness/core';
-import { LiveBrowserHub } from './liveBrowser.js';
+import { LiveBrowserHub, liveToken } from './liveBrowser.js';
+import { HumanCheckDesk } from './humanCheck.js';
 import { TerminalHub, loadPty } from './terminal.js';
 import { driverForPlatform } from './desktop/driver.js';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -28,6 +29,7 @@ import {
   readProviderSettings,
   resolveProvider,
   webSearchAccess,
+  searchKeyEnv,
   LEGACY_DEFAULT_ENGINE,
   settleDefaultEngine,
   upgradeByokCredential,
@@ -472,6 +474,19 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   );
 
   /*
+   * Human checks (humanCheck.ts): a bot's browser that meets "prove you are
+   * a person" asks through this socket, and the card goes up on the browser's
+   * help desk -- or, for a run nobody is watching, a note goes in Needs You.
+   */
+  const humanChecks = new HumanCheckDesk(
+    { emit: (event, data) => workspaces.active().bus.emit(event, data) },
+    liveBrowser.help,
+    (botId, threadId) => workspaces.active().orchestrator.checkRunFor(botId, threadId),
+    { token: liveToken(), isBot: (id) => Boolean(workspaces.active().store.bots.get(id)) },
+  );
+  await humanChecks.start().catch((err: unknown) => log().warn('browser', 'human checks unavailable: the socket did not open', { err }));
+
+  /*
    * The integrated terminal: shells the person opens, and the live feed of
    * bots' commands. One for the daemon, emitting on the workspace on screen.
    * A build whose native module did not load has none, and says so.
@@ -500,6 +515,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     // Read at each run: switching engine in Settings switches this with it.
     // On another engine, the app's Lobstack sign-in still searches (signedInSearch).
     webSearch: () => runtime.webSearch ?? signedInSearch(),
+    /* The person's own search keys, read at each run so a key saved in Settings works from the next one. */
+    browserEnv: () => ({ ...searchKeyEnv(vault), HARNESS_CHECK_SOCKET: humanChecks.path }),
     vault,
     workDir: config.workDir,
     // Where a bot's create_trigger makes triggers, per workspace.
@@ -627,6 +644,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       return workspaces.active().autonomy;
     },
     liveBrowser,
+    humanChecks,
     terminal,
     renderer,
     get desktop() {
@@ -759,6 +777,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     await triggerHub.stop();
     // No shell outlives the app that opened it.
     terminal.closeAll();
+    await humanChecks.stop().catch(() => undefined);
     await workspaces.shutdown();
     userMemory?.close();
     await renderer.close();

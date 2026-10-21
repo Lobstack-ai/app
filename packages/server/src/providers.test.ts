@@ -1133,3 +1133,45 @@ describe('a stored BYOK key at the moment of use', () => {
     }
   });
 });
+
+describe('web search keys', () => {
+  it('saves, reads, forgets, and hands the browser only what is saved', async () => {
+    const { writeSearchKey, readSearchKey, searchKeyEnv, searchKeyHint } = await import('./providers.js');
+    const dir = mkdtempSync(join(tmpdir(), 'prov-search-'));
+    const vault = openFileVault(join(dir, 'vault.json'));
+    expect(searchKeyEnv(vault)).toEqual({});
+    expect(writeSearchKey(vault, 'brave', '  BSAabcdefghijkl1234 ')).toBe(true);
+    expect(readSearchKey(vault, 'brave')).toBe('BSAabcdefghijkl1234');
+    expect(searchKeyEnv(vault)).toEqual({ HARNESS_BRAVE_API_KEY: 'BSAabcdefghijkl1234' });
+    expect(searchKeyHint('BSAabcdefghijkl1234')).toBe('…1234');
+    writeSearchKey(vault, 'tavily', 'tvly-0123456789abcd');
+    expect(Object.keys(searchKeyEnv(vault)).sort()).toEqual(['HARNESS_BRAVE_API_KEY', 'HARNESS_TAVILY_API_KEY']);
+    expect(writeSearchKey(vault, 'brave', '')).toBe(false);
+    expect(searchKeyEnv(vault)).toEqual({ HARNESS_TAVILY_API_KEY: 'tvly-0123456789abcd' });
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('search.get and search.set', () => {
+  beforeEach(async () => {
+    h = await makeHarness();
+  });
+
+  it('saves a key, shows only its last four, and never hands it back', async () => {
+    const secret = 'BSA_this_must_never_be_echoed_9876';
+    const view = await h.call<{ brave: { hasKey: boolean; keyHint: string }; tavily: { hasKey: boolean } }>('search.set', { provider: 'brave', apiKey: secret });
+    expect(view.brave).toEqual({ hasKey: true, keyHint: '…9876' });
+    expect(view.tavily.hasKey).toBe(false);
+    expect(JSON.stringify(view)).not.toContain(secret);
+    expect(JSON.stringify(await h.call('search.get'))).not.toContain(secret);
+    expect(readFileSync(join(h.dir, 'vault.json'), 'utf8')).not.toContain(secret);
+    const cleared = await h.call<{ brave: { hasKey: boolean } }>('search.set', { provider: 'brave', apiKey: '' });
+    expect(cleared.brave.hasKey).toBe(false);
+  });
+
+  it('is for admins, and only for the providers it knows', async () => {
+    await expect(h.call('search.set', { provider: 'google', apiKey: 'x' })).rejects.toThrow(/Brave or Tavily/);
+    h.deps.caller = { name: 'Member', role: 'member', kind: 'person' };
+    await expect(h.call('search.set', { provider: 'brave', apiKey: 'BSAkey123456789' })).rejects.toThrow(/Only an admin/);
+  });
+});

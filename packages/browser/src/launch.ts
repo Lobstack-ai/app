@@ -366,3 +366,41 @@ export async function launchPersistent(
 function firstLine(message: string): string {
   return (message.split('\n').find((l) => l.trim()) ?? message).trim().slice(0, 160);
 }
+
+/**
+ * A profile whose browser opens in a window from now on.
+ *
+ * Written when a person passes a human check for this profile in a real
+ * window. A site's "you passed" (Cloudflare's `cf_clearance`, say) belongs to
+ * the browser that passed it -- a visible Chrome is not the same browser to it
+ * as a headless one -- so a profile that went headless again would be asked
+ * again on its next visit. Delete the file to go back to headless.
+ */
+export const WINDOW_MARKER = '.lobstack-show-window';
+
+export function prefersWindow(userDataDir: string, exists: (p: string) => boolean = existsSync): boolean {
+  return exists(join(userDataDir, WINDOW_MARKER));
+}
+
+export function markPrefersWindow(userDataDir: string): void {
+  try {
+    writeFileSync(
+      join(userDataDir, WINDOW_MARKER),
+      'A person passed a human check for this profile in a window, so it opens in one. Delete this file to run it headless.\n',
+      { mode: 0o600 },
+    );
+  } catch {
+    /* Headless next time, and the site asks again. Not worth failing a call over. */
+  }
+}
+
+/**
+ * Whether a browser window can appear on this computer. Windows and macOS
+ * always have a screen for the signed-in person; Linux only with a display
+ * server; nowhere when the daemon said not to (a container, a server).
+ */
+export function canShowWindow(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.HARNESS_BROWSER_NO_WINDOW === '1') return false;
+  if (platform === 'win32' || platform === 'darwin') return true;
+  return Boolean(env.DISPLAY?.trim() || env.WAYLAND_DISPLAY?.trim());
+}

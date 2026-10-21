@@ -415,15 +415,24 @@ missing half its abilities is worse than one that says so.
 Every agent can search the web, read pages and drive a browser, with nothing to
 add and nothing to download.
 
-- **`web_search`** returns titles, URLs and snippets. On the Lobstack engine it
-  goes through the Lobstack API's search (metered and receipted like everything
-  else); on Copilot or your own key, or if the API has no search, the agent
-  searches in its own browser.
+- **`web_search`** returns titles, URLs and snippets, and says which service
+  answered and what it cost. It tries, in order: your own **Brave Search** or
+  **Tavily** key, if you saved one in **Settings › Engine › Web search** (billed
+  by that service to you); the **Lobstack API's search** whenever you are signed
+  in to Lobstack, whatever engine the agent thinks with (charged to your
+  Lobstack credit); and last, the agent's own browser on DuckDuckGo, then Bing.
+  A service that says no (out of credit, rate limited, not available) is not
+  asked again for a while, and nothing is retried. Searches run one at a time
+  per agent, a little apart, and the same words within ten minutes are answered
+  from a cache at no charge.
 - **`web_fetch`** reads one URL as text — the main content of a page with its
-  links kept, JSON pretty-printed — in a fraction of a browser's time. It sends
-  no cookies, stops at 2 MB and 15 seconds, and refuses loopback, private and
+  links kept, JSON pretty-printed — in a fraction of a browser's time. It reads
+  plainly first, with no cookies; only when that read is refused or the page is
+  built by a script does it open the page in the agent's browser, and it says
+  so. It stops at 2 MB and 15 seconds, and refuses loopback, private and
   link-local addresses (checked in the connection's own DNS lookup, on every
-  redirect), so a page cannot talk an agent into reading your router.
+  redirect, and again on every navigation when it falls back to the browser),
+  so a page cannot talk an agent into reading your router.
 - **The browser** is the Microsoft Edge or Google Chrome already on the machine
   (Windows always has Edge), driven by `playwright-core`, which ships with the
   app at a few megabytes. Only a machine with no Chromium-family browser at all
@@ -442,6 +451,21 @@ its own browser profile, so its cookies are its own.
 website** under Web: a real browser window opens on that agent's own profile, you
 sign in the way you always do, and close it. (`pnpm signin -- <url>
 --profile=default--<botId>` does the same from a terminal.)
+
+**When a site asks to check you are human** — Cloudflare's "Just a moment…",
+DuckDuckGo's "bots use DuckDuckGo too", a reCAPTCHA wall — the agent never
+answers it, and nothing in the app tries to get past it. The tool call that met
+it waits; the agent's browser opens (in a real window on a computer with a
+screen, beside the conversation otherwise), and Needs You says "*site* wants a
+human check — open it, complete the check, then Continue". Press **Continue**
+and the agent carries on from the page; **Skip**, or no answer in ten minutes,
+and the agent is told the site requires a human check and moves on to another
+source. It does not ask about the same site again for ten minutes. A run nobody
+is watching does not wait: it moves on at once and leaves a note under Home ›
+Needs you, whose **Open** button lets you pass the check once in that agent's
+own browser. The pass is kept in the agent's profile; after it, that agent's
+browser opens in a window, because a site's pass belongs to a visible browser
+(delete `.lobstack-show-window` in the profile folder to go back to headless).
 
 **When it needs you mid-run**, at a sign-in, a one-time code or a payment, an
 agent calls `request_help` and waits. Its browser opens beside the conversation

@@ -108,6 +108,8 @@ export interface WorkspaceManagerOptions {
   triggerTools?: (ws: { id: string; store: Store; bus: EventBus }) => TriggerToolHost | null;
   /** The Gateway search for the built-in web tools, read at each run. See Orchestrator. */
   webSearch?: () => { url: string; apiKey: string } | null;
+  /** The browser server's search keys and human-check socket, read at each run (main.ts). */
+  browserEnv?: () => Record<string, string>;
   /** The PDF and PNG renderer, one for the whole daemon. See Orchestrator. */
   renderer?: Renderer | null;
   /** The person's own memory, one for the whole install. See Orchestrator. */
@@ -499,6 +501,7 @@ export class WorkspaceManager {
       // with it rather than reading the previous workspace's folder.
       attachmentDir: registry.dir(id),
       ...(this.opts.webSearch ? { webSearch: this.opts.webSearch } : {}),
+      ...(this.opts.browserEnv ? { browserEnv: this.opts.browserEnv } : {}),
       ...(this.opts.renderer ? { renderer: this.opts.renderer } : {}),
       ...(this.opts.userMemory ? { userMemory: this.opts.userMemory } : {}),
       ...(this.opts.liveBrowser ? { liveBrowser: this.opts.liveBrowser } : {}),

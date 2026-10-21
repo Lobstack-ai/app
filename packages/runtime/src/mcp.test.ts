@@ -411,3 +411,14 @@ describe('a connector’s network settings', () => {
     }
   });
 });
+
+describe('how long a tool call may take', () => {
+  it('two minutes, unless the server says a call can wait on a person -- and then only while it sends progress', async () => {
+    const { callOptions } = await import('./mcp.js');
+    expect(callOptions({})).toEqual({ timeout: 120_000 });
+    expect(callOptions({ callTimeoutMs: 60_000 })).toEqual({ timeout: 120_000 });
+    const long = callOptions({ callTimeoutMs: 32 * 60_000 });
+    expect(long).toMatchObject({ timeout: 120_000, resetTimeoutOnProgress: true, maxTotalTimeout: 32 * 60_000 });
+    expect(typeof long.onprogress).toBe('function');
+  });
+});

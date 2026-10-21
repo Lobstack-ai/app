@@ -3,6 +3,7 @@ import type { BrowserHelpRequest } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { canvasState } from '../../lib/canvasState.js';
 import { browserHelp, useHelpRequest } from './browserHelp.js';
+import { checkNotes } from './checkNotes.js';
 import './browser.css';
 
 /*
@@ -38,6 +39,14 @@ export function HelpRequests(): null {
       },
       () => undefined,
     );
+    /* Human checks unattended runs met, for Home › Needs you. Quiet when the daemon is older. */
+    void actions.transport.request('browser.checkNotes', {}).then(
+      (notes) => {
+        if (live && Array.isArray(notes)) checkNotes.set(notes);
+      },
+      () => undefined,
+    );
+    const offNotes = actions.listen('browser.checkNotes', ({ notes }) => checkNotes.set(notes));
     const offHelp = actions.listen('browser.help', ({ request }) => heard(request));
     const offEnded = actions.listen('browser.helpEnded', ({ botId, runId }) => browserHelp.end(botId, runId));
     /* A request that lapsed while this window slept, or whose ending was missed. */
@@ -46,9 +55,11 @@ export function HelpRequests(): null {
       live = false;
       offHelp();
       offEnded();
+      offNotes();
       globalThis.clearInterval(tick);
       /* Another workspace's bots are not asking this one. */
       browserHelp.clear();
+      checkNotes.set([]);
     };
   }, [actions, workspace]);
 
