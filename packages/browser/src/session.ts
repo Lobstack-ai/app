@@ -30,9 +30,14 @@
  */
 
 import { chmodSync, mkdirSync } from 'node:fs';
-import type { BrowserContext, ElementHandle, Page, Route } from 'playwright-core';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
+import type { BrowserContext, ElementHandle, Page, Response, Route } from 'playwright-core';
 import { resolveExecutablePath } from './config.js';
-import { launchPersistent, launchTargets, type LaunchTarget } from './launch.js';
+import { canShowWindow, launchPersistent, launchTargets, markPrefersWindow, prefersWindow, type LaunchTarget } from './launch.js';
+import { detectChallenge, humanCheckSkipped, type Challenge } from './challenge.js';
+import { NOBODY_TO_ASK, resolveHumanCheck, type HumanCheckAsker, type HumanCheckResult } from './humanCheck.js';
+import { isPrivateAddress, type BrowsedPage } from './web.js';
 import { DomainPolicy } from './policy.js';
 import {
   INTERACTIVE_SELECTOR,
@@ -73,7 +78,27 @@ export interface SessionOptions {
   executablePath?: string | undefined;
   /** Viewport for new pages and for screenshots. */
   viewport?: { width: number; height: number };
+  /**
+   * How a human check reaches the person (humanCheck.ts). Absent: nobody can
+   * be asked, and a check is reported as skipped at once.
+   */
+  humanCheck?: HumanCheckAsker;
+  /** Whether a real window can be opened for a check. Defaults to launch.ts `canShowWindow`. */
+  canShowWindow?: () => boolean;
 }
+
+/** What a call that may meet a human check can be given. */
+export interface CheckOptions {
+  /** Called every few seconds while a person is being waited for (MCP progress, so the call does not time out). */
+  onWaiting?: (() => void) | undefined;
+  /** The call was abandoned: take the person's card down. */
+  signal?: AbortSignal | undefined;
+}
+
+/** How long a site that asked for a person, and was not passed, is left alone. */
+export const CHALLENGE_REST_MS = 10 * 60_000;
+/** How long a check page is given to clear by itself (Cloudflare's own redirect) before anyone is asked. */
+const SELF_CLEAR_MS = 5_000;
 
 /** Playwright's own element handle type; `$$` never returns anything wider. */
 type Handle = ElementHandle<SVGElement | HTMLElement>;
@@ -94,9 +119,27 @@ const SCREENSHOT_BYTE_BUDGET = 3_500_000;
 
 export class BrowserSession {
   readonly policy: DomainPolicy;
-  private readonly options: Required<Omit<SessionOptions, 'executablePath' | 'policy'>> & {
+  private readonly options: Required<Omit<SessionOptions, 'executablePath' | 'policy' | 'humanCheck' | 'canShowWindow'>> & {
     executablePath: string | undefined;
   };
+  private readonly asker: HumanCheckAsker;
+  private readonly canShow: () => boolean;
+  /** Set once a window was opened for a check: this process stays in a window from then on. */
+  private windowWanted = false;
+  /** Whether the running browser has a window. */
+  private headedNow = false;
+  /**
+   * The one tab search pages and browser reads load in (Brandon, 2026-10-20:
+   * reuse one tab rather than opening many). Not the active tab, so a page
+   * the agent is reading is never navigated away underneath it.
+   */
+  private readerTab: Page | null = null;
+  /** Reads in the reader tab, one at a time: two would navigate one tab two ways. */
+  private readerQueue: Promise<unknown> = Promise.resolve();
+  /** Reader-tab loads that must stay on the public internet (web_fetch's), checked on every navigation. */
+  private readonly publicOnly = new WeakSet<Page>();
+  /** Hosts that asked for a person and were not passed, until when. Never asked again in a loop. */
+  private readonly challenged = new Map<string, number>();
 
   private context: BrowserContext | null = null;
   /** The browser that started last time, tried first on a relaunch. */
@@ -213,6 +256,8 @@ export class BrowserSession {
       // on the same browser binary the server would have used.
       executablePath: options.executablePath ?? resolveExecutablePath(),
     };
+    this.asker = options.humanCheck ?? NOBODY_TO_ASK;
+    this.canShow = options.canShowWindow ?? (() => canShowWindow());
   }
 
   /* ---------------------------------------------------------------- */
@@ -266,11 +311,18 @@ export class BrowserSession {
     // Loaded here, not at the top of the file: every bot's run starts this
     // server, and most never open a page. The web tools need none of it.
     const { chromium } = await import('playwright-core');
+    /*
+     * In a window when a person passed a check for this profile in one (the
+     * site's pass belongs to that browser), or one was opened for a check in
+     * this process -- and only where a window can appear at all.
+     */
+    const headless =
+      this.options.headless && !((this.windowWanted || prefersWindow(this.options.userDataDir)) && this.canShow());
     const { context, target } = await launchPersistent(
       chromium,
       this.options.userDataDir,
       {
-        headless: this.options.headless,
+        headless,
         viewport: this.options.viewport,
         // --disable-dev-shm-usage: containers give /dev/shm 64MB and Chromium
         // will crash on a heavy page without this. Nothing here weakens the
@@ -281,7 +333,8 @@ export class BrowserSession {
       ordered,
     );
     this.launchedWith = target;
-    console.error(`[harness-browser] using ${target.label}`);
+    this.headedNow = !headless;
+    console.error(`[harness-browser] using ${target.label}${headless ? '' : ', in a window'}`);
 
     /*
      * `__name`, for functions compiled by tsx.
@@ -311,6 +364,7 @@ export class BrowserSession {
         this.context = null;
         this.refs = null;
         this.activeIndex = 0;
+        this.readerTab = null;
       }
     });
 
@@ -466,9 +520,28 @@ export class BrowserSession {
        * page it may not use (ensureAllowedPage). The live channel logs where
        * the person went.
        */
-      const decision = isTopLevelDocument && this.driver !== 'person'
+      let decision: { ok: boolean; reason: string | null } = isTopLevelDocument && this.driver !== 'person'
         ? this.policy.allows(request.url())
         : { ok: true, reason: null };
+
+      /*
+       * web_fetch's browser read keeps web_fetch's rule: the public internet
+       * only, on every hop a page starts. Checked here by resolving the host,
+       * like the plain fetch does. (Chromium resolves it again to connect; a
+       * name that answers public here and private there is the one gap left,
+       * and the arrival check in renderForRead is the backstop.)
+       */
+      if (decision.ok && isTopLevelDocument) {
+        let onReader = false;
+        try {
+          onReader = this.publicOnly.has(request.frame().page());
+        } catch {
+          onReader = false;
+        }
+        if (onReader && !(await resolvesPublic(request.url()))) {
+          decision = { ok: false, reason: `${hostOf(request.url())} is on a private or local network. web_fetch only reads the public internet.` };
+        }
+      }
 
       try {
         if (decision.ok) {
@@ -490,6 +563,7 @@ export class BrowserSession {
     const context = this.context;
     this.context = null;
     this.refs = null;
+    this.readerTab = null;
     if (!context) return;
     try {
       await context.close();
@@ -522,26 +596,39 @@ export class BrowserSession {
   /* Read-only tools                                                   */
   /* ---------------------------------------------------------------- */
 
-  async navigate(rawUrl: string): Promise<ToolOutcome> {
+  async navigate(rawUrl: string, check: CheckOptions = {}): Promise<ToolOutcome> {
     const generation = this.controlGeneration;
     const held = this.personHasIt();
     if (held) return held;
     const url = normaliseUrl(rawUrl);
     const decision = this.policy.allows(url);
     if (!decision.ok) return { text: decision.reason as string, isError: true };
+    const rested = this.restingHost(url);
+    if (rested) return { text: rested, isError: true };
 
     return this.guarded(`navigating to ${url}`, async () => {
-      const page = await this.currentPage();
+      let page = await this.currentPage();
       const changed = this.personHasIt(generation);
       if (changed) return changed;
       this.lastBlocked = null;
-      await page.goto(url, {
+      const response = await page.goto(url, {
         waitUntil: 'domcontentloaded',
         timeout: this.options.navigationTimeoutMs,
       });
       const breach = await this.ensureAllowedPage(page);
       if (breach) return breach;
       this.report('browser_navigate', openedLabel(page.url()), page);
+
+      /* A check page: wait for it to clear itself, then hand it to the person. */
+      const found = await this.challengeAfterLoad(page, response);
+      if (found) {
+        const handed = await this.handToPerson(page, found, check, false);
+        if (!handed.result.passed) return { text: this.skipped(found.host, handed.result), isError: true };
+        /* A window opened for the check is a new browser: the agent's tab is the page it was shown on. */
+        page = handed.page;
+        const after = await this.ensureAllowedPage(page);
+        if (after) return after;
+      }
 
       // The old ref table is deliberately left in place. It is now stale, and
       // being able to say *why* -- "the page navigated since browser_find
@@ -560,32 +647,243 @@ export class BrowserSession {
   }
 
   /**
-   * A results page, loaded in a tab of its own and closed again: web_search's
-   * fallback. Not the active tab -- Brandon, 2026-10-07: a bot that searched
-   * three things at once sent one tab to three addresses, Chromium abandoned
-   * the first two (`net::ERR_ABORTED`), and the page it was reading was
-   * navigated away underneath it.
+   * A results page, loaded in the reader tab: web_search's fallback. Not the
+   * active tab -- Brandon, 2026-10-07: a bot that searched three things at
+   * once sent one tab to three addresses, Chromium abandoned the first two
+   * (`net::ERR_ABORTED`), and the page it was reading was navigated away
+   * underneath it. One reader tab, reused, and one load in it at a time.
    */
-  async searchPageHtml(rawUrl: string): Promise<{ html: string; url: string } | { error: string }> {
+  searchPageHtml(rawUrl: string, opts: CheckOptions & { askHuman?: boolean } = {}): Promise<BrowsedPage> {
+    return this.inReader(() => this.loadForReading(rawUrl, { ...opts, askHuman: opts.askHuman ?? true, publicOnly: false }));
+  }
+
+  /**
+   * A page for web_fetch, when the plain read could not get it: built by a
+   * script, or refused to a plain reader. Rendered in the reader tab with the
+   * agent's own profile, and held to web_fetch's rule -- public internet only,
+   * every hop.
+   */
+  renderForRead(rawUrl: string, opts: CheckOptions = {}): Promise<BrowsedPage> {
+    return this.inReader(() => this.loadForReading(rawUrl, { ...opts, askHuman: true, publicOnly: true }));
+  }
+
+  private inReader<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.readerQueue.then(fn, fn);
+    this.readerQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async readerPage(publicOnly: boolean): Promise<Page> {
+    const context = await this.ensureContext();
+    let page = this.readerTab;
+    if (!page || page.isClosed() || !context.pages().includes(page)) {
+      page = await context.newPage();
+      this.readerTab = page;
+      /* A new tab is not the one the tools act on. */
+      const active = this.livePages(context)[this.activeIndex];
+      if (active === page) this.activeIndex = 0;
+    }
+    if (publicOnly) this.publicOnly.add(page);
+    else this.publicOnly.delete(page);
+    return page;
+  }
+
+  private async loadForReading(
+    rawUrl: string,
+    opts: CheckOptions & { askHuman: boolean; publicOnly: boolean },
+  ): Promise<BrowsedPage> {
     const url = normaliseUrl(rawUrl);
     const decision = this.policy.allows(url);
     if (!decision.ok) return { error: decision.reason as string };
-    let page: Page | null = null;
+    if (opts.publicOnly && !(await resolvesPublic(url))) {
+      return { error: `Refused: ${hostOf(url)} is on a private or local network. web_fetch only reads the public internet.` };
+    }
+    const rested = this.restingHost(url);
+    if (rested) return { error: rested, challenged: true };
+
     let html = '';
     let finalUrl = url;
+    let challenged = false;
     const outcome = await this.guarded(`loading ${url}`, async () => {
-      const context = await this.ensureContext();
-      page = await context.newPage();
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: this.options.navigationTimeoutMs });
+      let page = await this.readerPage(opts.publicOnly);
+      const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: this.options.navigationTimeoutMs });
       if (page.url().startsWith('chrome-error://') || !this.policy.allows(page.url()).ok) {
-        return { text: `The results page went somewhere it may not (${page.url()}).`, isError: true };
+        return { text: `The page went somewhere it may not (${page.url()}).`, isError: true };
+      }
+      if (opts.publicOnly && !(await resolvesPublic(page.url()))) {
+        await page.goto('about:blank').catch(() => undefined);
+        return { text: `Refused: the page ended up on a private or local network (${hostOf(page.url())}).`, isError: true };
+      }
+      const found = await this.challengeAfterLoad(page, response);
+      if (found) {
+        challenged = true;
+        const handed = await this.handToPerson(page, found, opts, !opts.askHuman);
+        if (!handed.result.passed) return { text: this.skipped(found.host, handed.result), isError: true };
+        challenged = false;
+        page = handed.page;
       }
       html = await page.content();
       finalUrl = page.url();
       return { text: 'ok' };
     });
-    if (page) await (page as Page).close().catch(() => undefined);
-    return outcome.isError ? { error: outcome.text } : { html, url: finalUrl };
+    if (outcome.isError) return challenged ? { error: outcome.text, challenged: true } : { error: outcome.text };
+    return { html, url: finalUrl };
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Human checks (humanCheck.ts)                                      */
+  /* ---------------------------------------------------------------- */
+
+  /** A sentence for a host left alone after a check nobody passed, or null. */
+  private restingHost(url: string): string | null {
+    const host = hostOf(url);
+    const until = this.challenged.get(host);
+    if (until === undefined) return null;
+    if (until <= Date.now()) {
+      this.challenged.delete(host);
+      return null;
+    }
+    return humanCheckSkipped(host, 'recent');
+  }
+
+  private skipped(host: string, result: HumanCheckResult): string {
+    if (result.passed) return '';
+    this.challenged.set(host, Date.now() + CHALLENGE_REST_MS);
+    return humanCheckSkipped(host, result.why === 'skipped' ? 'skipped' : result.why);
+  }
+
+  /**
+   * The check on this page, after giving it a few seconds to clear by itself.
+   * Waiting is not getting past it: Cloudflare's own page redirects when the
+   * browser is one it is happy with, and asking a person about a page that
+   * was about to go away would be asking for nothing.
+   */
+  private async challengeAfterLoad(page: Page, response: Response | null): Promise<Challenge | null> {
+    const first = await this.challengeOn(page, response);
+    if (!first) return null;
+    const until = Date.now() + SELF_CLEAR_MS;
+    while (Date.now() < until) {
+      await page.waitForTimeout(1_000).catch(() => undefined);
+      await page.waitForLoadState('domcontentloaded', { timeout: 1_000 }).catch(() => undefined);
+      if (!(await this.challengeOn(page, null))) return null;
+    }
+    return { ...first, host: hostOf(page.url()) || first.host };
+  }
+
+  private async challengeOn(page: Page, response: Response | null): Promise<Challenge | null> {
+    const html = await page.content().catch(() => '');
+    let headers: Record<string, string> | undefined;
+    try {
+      headers = response ? await response.allHeaders() : undefined;
+    } catch {
+      headers = undefined;
+    }
+    return detectChallenge({ html, url: page.url(), status: response?.status(), headers });
+  }
+
+  /**
+   * Pause this call for a person: show the page, put up the card, wait.
+   * `quiet` skips the asking -- this search already had one skipped.
+   */
+  private async handToPerson(
+    page: Page,
+    found: Challenge,
+    check: CheckOptions,
+    quiet: boolean,
+  ): Promise<{ result: HumanCheckResult; page: Page }> {
+    if (quiet) return { result: { passed: false, why: 'skipped' }, page };
+    console.error(`[harness-browser] ${found.host} asked for a human check (${found.marker}); asking the person`);
+    const ticket = this.asker({ url: page.url(), host: found.host, kind: found.kind });
+    const abandon = (): void => ticket.cancel();
+    check.signal?.addEventListener('abort', abandon, { once: true });
+    const restore = this.activeIndex;
+    let current = page;
+    let relaunched = false;
+    try {
+      const result = await resolveHumanCheck({
+        ticket,
+        show: async () => {
+          const shown = await this.showForCheck(current);
+          current = shown.page;
+          relaunched = shown.relaunched;
+        },
+        recheck: async () => {
+          if (current.isClosed()) return false;
+          await current.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => undefined);
+          const clear = async (): Promise<boolean> =>
+            detectChallenge({ html: await current.content().catch(() => ''), url: current.url() }) === null;
+          if (await clear()) return true;
+          /* Passed elsewhere -- in the window, or by Take Over on another tab -- and this tab still shows the old page: load it once more. */
+          await current.reload({ waitUntil: 'domcontentloaded', timeout: this.options.navigationTimeoutMs }).catch(() => undefined);
+          return clear();
+        },
+        onWaiting: check.onWaiting,
+      });
+      if (result.passed && this.headedNow) markPrefersWindow(this.options.userDataDir);
+      console.error(`[harness-browser] human check on ${found.host}: ${result.passed ? 'passed' : result.why}`);
+      return { result, page: current };
+    } finally {
+      check.signal?.removeEventListener('abort', abandon);
+      /* The agent's own tab is the active one again; a relaunch put it first. */
+      this.activeIndex = relaunched ? 0 : restore;
+    }
+  }
+
+  /**
+   * Put a check page in front of the person: the active tab, so the live
+   * pane shows it and Take Over drives it, and in a real window when this
+   * computer has a screen and the browser has none yet. Same profile, so what
+   * the person passes is what the agent's browser holds afterwards.
+   */
+  private async showForCheck(page: Page): Promise<{ page: Page; relaunched: boolean }> {
+    let target = page;
+    let relaunched = false;
+    if (!this.headedNow && this.canShow()) {
+      const checkUrl = page.url();
+      const reader = page === this.readerTab;
+      const publicOnly = this.publicOnly.has(page);
+      const active = this.activePage();
+      const agentUrl = active && active !== page ? active.url() : '';
+      if (await this.relaunchInWindow()) {
+        relaunched = true;
+        const context = await this.ensureContext();
+        const first = this.livePages(context)[0] ?? (await context.newPage());
+        if (agentUrl && agentUrl !== 'about:blank' && this.policy.allows(agentUrl).ok) {
+          await first.goto(agentUrl, { waitUntil: 'domcontentloaded', timeout: this.options.navigationTimeoutMs }).catch(() => undefined);
+        }
+        target = reader || agentUrl ? await context.newPage() : first;
+        if (reader) this.readerTab = target;
+        if (publicOnly) this.publicOnly.add(target);
+        await target.goto(checkUrl, { waitUntil: 'domcontentloaded', timeout: this.options.navigationTimeoutMs }).catch(() => undefined);
+      }
+    }
+    const context = this.context;
+    if (context) {
+      const index = this.livePages(context).indexOf(target);
+      if (index >= 0) this.activeIndex = index;
+      await target.bringToFront().catch(() => undefined);
+    }
+    return { page: target, relaunched };
+  }
+
+  /** Close the headless browser and start it again in a window. False, and headless again, when a window will not open. */
+  private async relaunchInWindow(): Promise<boolean> {
+    const old = this.context;
+    this.context = null;
+    this.refs = null;
+    this.readerTab = null;
+    this.activeIndex = 0;
+    await old?.close().catch(() => undefined);
+    this.windowWanted = true;
+    try {
+      await this.ensureContext();
+      return this.headedNow;
+    } catch (error) {
+      console.error(`[harness-browser] could not open a window for the check: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`);
+      this.windowWanted = false;
+      await this.ensureContext();
+      return false;
+    }
   }
 
   async read(selector?: string): Promise<ToolOutcome> {
@@ -1249,6 +1547,34 @@ export class BrowserSession {
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname || url;
+  } catch {
+    return url;
+  }
+}
+
+/** Every address the host has is on the public internet (a literal address is checked as it is). */
+async function resolvesPublic(url: string): Promise<boolean> {
+  let host: string;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return parsed.protocol === 'about:';
+    host = parsed.hostname.replace(/^\[|\]$/g, '');
+  } catch {
+    return false;
+  }
+  if (isIP(host)) return !isPrivateAddress(host);
+  try {
+    const all = await lookup(host, { all: true });
+    return all.length > 0 && all.every((a) => !isPrivateAddress(a.address));
+  } catch {
+    /* Unresolvable: the browser will fail to load it anyway, and nothing private was reached. */
+    return true;
+  }
+}
 
 /** Models write "example.com" as often as they write a full URL. */
 function normaliseUrl(raw: string): string {

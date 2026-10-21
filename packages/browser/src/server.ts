@@ -21,6 +21,8 @@ import { BrowserSession } from './session.js';
 import { registerTools } from './tools.js';
 import { LiveChannel, liveSocketPath } from './live.js';
 import { openSignInWindow } from './signin.js';
+import { askerFromEnv } from './humanCheck.js';
+import { markPrefersWindow } from './launch.js';
 
 export async function main(argv = process.argv.slice(2)): Promise<void> {
   const config = parseArgs(argv);
@@ -35,6 +37,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     const target = /^[a-z][a-z0-9+.-]*:/i.test(config.signinUrl) ? config.signinUrl : `https://${config.signinUrl}`;
     console.error(`[harness-browser] sign-in window for profile "${config.profile}" at ${target}`);
     await openSignInWindow(config, target);
+    /* A check passed in a window belongs to a browser with a window: keep it in one (launch.ts). */
+    if (config.signinForCheck) markPrefersWindow(config.userDataDir);
     console.error('[harness-browser] sign-in window closed; session saved');
     process.exit(0);
   }
@@ -49,6 +53,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     actionTimeoutMs: config.actionTimeoutMs,
     maxTextChars: config.maxTextChars,
     executablePath: config.executablePath,
+    /* Human checks go to the person, through the daemon (humanCheck.ts); with no daemon, nobody is asked. */
+    humanCheck: askerFromEnv(),
   });
 
   /*
@@ -73,7 +79,14 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   console.error(
     `[harness-browser] profile "${config.profile}" at ${config.userDataDir}\n` +
       `[harness-browser] allowed domains: ${policy.describe()}\n` +
-      `[harness-browser] web search: ${config.web.searchUrl && config.web.apiKey ? 'Lobstack, then the browser' : 'the browser'}`,
+      `[harness-browser] web search: ${[
+        config.web.braveKey ? 'Brave (own key)' : '',
+        config.web.tavilyKey ? 'Tavily (own key)' : '',
+        config.web.searchUrl && config.web.apiKey ? 'Lobstack' : '',
+        'the browser',
+      ]
+        .filter(Boolean)
+        .join(', then ')}`,
   );
   if (policy.isEmpty) {
     console.error(

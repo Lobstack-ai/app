@@ -17,6 +17,7 @@ import { Confirm } from '../components/Menu.js';
 import { copyText } from '../lib/clipboard.js';
 import { formatRelative } from '../lib/format.js';
 import { ProviderPanel } from '../components/ProviderPanel.js';
+import { WebSearchKeys } from '../components/WebSearchKeys.js';
 import { Collapsible } from '../components/Collapsible.js';
 import { updateReport } from '../components/ReportDialog.js';
 import { imageToLogo } from '../lib/avatarImage.js';
@@ -917,6 +918,8 @@ function EngineTab(): JSX.Element {
       {/* The one decision that determines who bills you. A control, open --
           and untitled, because the part's own heading already says "AI engine". */}
       <ProviderPanel title="" />
+
+      <WebSearchKeys />
 
       {/*
         * Closed by default: a read-only price catalogue of unbounded height,

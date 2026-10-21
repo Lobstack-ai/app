@@ -7,4 +7,9 @@ export interface ToolOutcome {
   text: string;
   isError?: boolean;
   image?: { data: string; mimeType: string };
+  /**
+   * Facts about the call for the app rather than the model -- which search
+   * provider served it, what it cost. Sent as the result's `_meta`.
+   */
+  meta?: Record<string, string | number | boolean | null>;
 }

@@ -160,7 +160,7 @@ describe('bootstrap', () => {
      * and threw `attachments is not iterable` instead of saying which two
      * versions were in the room. 3 for 0.11.14: the learning methods.
      */
-    expect(boot.protocolVersion).toBe(3);
+    expect(boot.protocolVersion).toBe(4);
     // Sent so the client can name what it reached, not just its protocol.
     expect(boot.daemonVersion).toBeTruthy();
     expect(boot.engine).toBe('mock');

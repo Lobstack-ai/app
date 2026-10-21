@@ -20,12 +20,24 @@
  */
 
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
-import { request as httpRequest, type IncomingMessage } from 'node:http';
+import { request as httpRequest, type IncomingHttpHeaders, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import type { Readable } from 'node:stream';
 import type { ToolOutcome } from './outcome.js';
+import { detectChallenge, humanCheckSkipped } from './challenge.js';
+import {
+  PROVIDER_LABEL,
+  SearchState,
+  braveSearch,
+  lobstackSearch,
+  tavilySearch,
+  type ApiProviderId,
+  type ProviderAnswer,
+  type SearchProviderId,
+  type SearchResult,
+} from './search.js';
 
 /* ------------------------------------------------------------------ */
 /* Limits                                                              */
@@ -121,6 +133,8 @@ export interface FetchedPage {
   contentType: string;
   body: Buffer;
   truncated: boolean;
+  /** The final response's headers, lower-cased. */
+  headers: IncomingHttpHeaders;
 }
 
 export interface FetchOptions {
@@ -149,6 +163,7 @@ export async function fetchUrl(rawUrl: string, opts: FetchOptions = {}): Promise
     contentType: opened.contentType,
     body,
     truncated,
+    headers: opened.headers,
   };
 }
 
@@ -164,6 +179,7 @@ export interface GuardedResponse {
   body: Readable;
   /** When the whole exchange must be over, as `Date.now()` time. */
   deadline: number;
+  headers: IncomingHttpHeaders;
 }
 
 /**
@@ -211,6 +227,7 @@ export async function openGuarded(rawUrl: string, opts: FetchOptions & { accept?
       contentLength: Number.isFinite(length) && length >= 0 ? length : null,
       body: decoded(res),
       deadline,
+      headers: res.headers,
     };
   }
   throw new FetchRefusal(`More than ${opts.maxRedirects ?? FETCH_MAX_REDIRECTS} redirects from ${rawUrl}; stopped following them.`);
@@ -405,7 +422,41 @@ function collapse(s: string): string {
 /* web_fetch                                                           */
 /* ------------------------------------------------------------------ */
 
-export async function webFetch(rawUrl: string, opts: FetchOptions & { maxChars?: number } = {}): Promise<ToolOutcome> {
+export interface FetchReadOptions extends FetchOptions {
+  maxChars?: number;
+  /**
+   * Read the page in the agent's own browser instead, for a page the plain
+   * read could not: one built by a script, or one that refused a plain
+   * reader. Only ever given the address the guarded fetch actually reached,
+   * and the browser checks it is public again itself (session.ts). Absent:
+   * web_fetch is a plain read and nothing else, as it always was.
+   */
+  render?: (url: string) => Promise<BrowsedPage>;
+}
+
+/** Fewer readable characters than this, on a page with scripts, is a page a script builds. */
+const SCRIPT_BUILT_CHARS = 200;
+
+/**
+ * Whether a plain read of this HTML missed the page: a refusal of an
+ * automated reader (401/403/429/503, or a check page), or an empty shell a
+ * script fills in. A 404 is not one -- the browser would find the same nothing.
+ */
+export function needsBrowser(input: { status: number; html: string; url: string; headers?: IncomingHttpHeaders }): 'blocked' | 'script' | null {
+  if (detectChallenge({ html: input.html, url: input.url, status: input.status, headers: input.headers })) return 'blocked';
+  if (input.status === 401 || input.status === 403 || input.status === 429 || input.status === 503) return 'blocked';
+  if (input.status >= 400) return null;
+  const { text } = htmlToText(input.html, input.url);
+  /* An empty mount point for an app, or a page that is mostly scripts: a short page with one script on it is just a short page. */
+  const mount = /<(div|main)\b[^>]*\bid=["'](root|app|__next|__nuxt|svelte|main-app)["'][^>]*>\s*<\/\1>/i.test(input.html);
+  const scripted = mount || (input.html.match(/<script\b/gi)?.length ?? 0) >= 3;
+  const asksForScript = /<noscript\b[^>]*>[\s\S]{0,400}?(enable|turn on)\s+javascript/i.test(input.html);
+  if (asksForScript && text.length < 2_000) return 'script';
+  if (scripted && text.length < SCRIPT_BUILT_CHARS) return 'script';
+  return null;
+}
+
+export async function webFetch(rawUrl: string, opts: FetchReadOptions = {}): Promise<ToolOutcome> {
   let page: FetchedPage;
   try {
     page = await fetchUrl(rawUrl, opts);
@@ -426,14 +477,33 @@ export async function webFetch(rawUrl: string, opts: FetchOptions & { maxChars?:
   }
 
   const cap = opts.maxChars ?? FETCH_MAX_CHARS;
-  const hint = statusHint(page.status);
-  const head = `URL: ${page.url}\nStatus: ${page.status}${hint ? `\n${hint}` : ''}`;
   const type = page.contentType.split(';')[0]?.trim() ?? '';
   const charset = /charset=([^;]+)/.exec(page.contentType)?.[1]?.trim().toLowerCase();
   const raw = decode(page.body, charset);
   const cut = page.truncated ? '\n\n[The page was larger than 2 MB; only the start was read.]' : '';
+  const isHtml = type === 'text/html' || type === 'application/xhtml+xml' || (!type && /<html|<body|<!doctype html/i.test(raw.slice(0, 2000)));
 
-  if (type === 'text/html' || type === 'application/xhtml+xml' || (!type && /<html|<body|<!doctype html/i.test(raw.slice(0, 2000)))) {
+  /* Read first; browse only when the read missed the page. */
+  const missed = isHtml || page.status >= 400 ? needsBrowser({ status: page.status, html: isHtml ? raw : '', url: page.url, headers: page.headers }) : null;
+  if (missed && opts.render) {
+    const rendered = await opts.render(page.url);
+    if ('error' in rendered) {
+      return { text: `URL: ${page.url}\nStatus: ${page.status}\n\n${rendered.error}`, isError: true, meta: { readIn: 'browser' } };
+    }
+    const { title, text } = htmlToText(rendered.html, rendered.url);
+    const body = capText(text, cap);
+    const why = missed === 'blocked' ? 'the plain read was refused' : 'the page is built by a script';
+    return {
+      text:
+        `URL: ${rendered.url}\nRead in your browser (${why}).\nTitle: ${title || '(no title)'}\n\n${body.text || '(no readable text)'}` +
+        `${body.truncated ? `\n\n[Truncated at ${cap} characters.]` : ''}`,
+      meta: { readIn: 'browser' },
+    };
+  }
+
+  const hint = statusHint(page.status);
+  const head = `URL: ${page.url}\nStatus: ${page.status}${hint ? `\n${hint}` : ''}`;
+  if (isHtml) {
     const { title, text } = htmlToText(raw, page.url);
     const body = capText(text, cap);
     return {
@@ -511,78 +581,46 @@ function safeHost(raw: string): string {
 /* web_search                                                          */
 /* ------------------------------------------------------------------ */
 
-export interface SearchResult {
-  title: string;
-  url: string;
-  snippet: string;
+export type { SearchResult } from './search.js';
+
+/** What the browser fallback hands back for one results page. */
+export type BrowsedPage =
+  | { html: string; url: string }
+  | {
+      error: string;
+      /** The page asked for a person, and nobody passed it. The search moves on and does not ask again. */
+      challenged?: boolean;
+    };
+
+export interface BrowseOptions {
+  /** Hand a human check to the person (false once one was skipped in this search). */
+  askHuman: boolean;
 }
 
 export interface SearchOptions {
-  /** `https://lobstack.ai/api/gateway/v1/search`, when the bot runs on the Gateway. */
+  /** `https://www.lobstack.ai/api/gateway/v1/search`, when the person is signed in to Lobstack. */
   gatewayUrl?: string | undefined;
   apiKey?: string | undefined;
+  /** The person's own Brave Search key, from the vault. */
+  braveKey?: string | undefined;
+  /** The person's own Tavily key, from the vault. */
+  tavilyKey?: string | undefined;
+  /** Endpoints, for tests. */
+  braveUrl?: string | undefined;
+  tavilyUrl?: string | undefined;
   /** The results page the fallback loads, with `{query}` where the query goes. */
   fallbackUrl?: string;
   /** Loads a page in the bot's browser and returns its HTML; the fallback. */
-  browse?: (url: string) => Promise<{ html: string; url: string } | { error: string }>;
+  browse?: (url: string, opts: BrowseOptions) => Promise<BrowsedPage>;
   /** The results pages the fallback tries, in order. Default `SEARCH_ENGINES`. */
   engines?: readonly SearchEngine[];
+  /** The agent's queue, spacing, rests and cache. Without one, every call starts fresh. */
+  state?: SearchState<ToolOutcome>;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }
 
 export const DEFAULT_SEARCH_FALLBACK = 'https://html.duckduckgo.com/html/?q={query}';
-
-/** POST to the Gateway, following a same-site redirect with the key still on it. */
-async function gatewaySearch(query: string, count: number, opts: SearchOptions): Promise<SearchResult[] | string> {
-  const f = opts.fetchImpl ?? fetch;
-  let target = opts.gatewayUrl as string;
-  const init = {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${opts.apiKey}`,
-      'content-type': 'application/json',
-      accept: 'application/json',
-    } as Record<string, string>,
-    body: JSON.stringify({ query, count }),
-    signal: AbortSignal.timeout(opts.timeoutMs ?? FETCH_TIMEOUT_MS),
-    redirect: 'manual' as const,
-  };
-  try {
-    for (let hop = 0; hop <= 3; hop += 1) {
-      const res = await f(target, init);
-      if (res.status >= 300 && res.status < 400) {
-        const location = res.headers.get('location');
-        if (!location) return `the search service answered ${res.status}`;
-        const next = new URL(location, target);
-        // lobstack.ai → www.lobstack.ai keeps the key; anywhere else does not get it.
-        if (!sameSite(new URL(target).hostname, next.hostname)) return 'the search service redirected off its own site';
-        target = next.toString();
-        continue;
-      }
-      if (!res.ok) return `the search service answered ${res.status}`;
-      const body = (await res.json()) as { results?: unknown };
-      const list = Array.isArray(body.results) ? body.results : [];
-      return list
-        .map((r) => r as Record<string, unknown>)
-        .filter((r) => typeof r.url === 'string' && /^https?:\/\//i.test(r.url as string))
-        .map((r) => ({
-          title: String(r.title ?? r.url).trim(),
-          url: String(r.url),
-          snippet: String(r.snippet ?? '').trim(),
-        }))
-        .slice(0, count);
-    }
-    return 'the search service redirected too many times';
-  } catch (error) {
-    return `the search service could not be reached (${(error as Error).message})`;
-  }
-}
-
-function sameSite(a: string, b: string): boolean {
-  const base = (h: string): string => h.split('.').slice(-2).join('.');
-  return a === b || base(a) === base(b);
-}
 
 /**
  * Result links out of a DuckDuckGo HTML results page.
@@ -636,6 +674,40 @@ function formatResults(query: string, results: SearchResult[], source: string): 
     `Results for "${query}" (${source}):\n\n${lines.join('\n\n')}\n\n` +
     `Read a result with web_fetch before relying on it, and cite the URL you used.`
   );
+}
+
+/**
+ * The line that says who answered, on every result, so a cost receipt never
+ * has to guess: the person's own key costs them at that vendor, Lobstack's
+ * search is charged to their Lobstack credit, a browser search costs nothing,
+ * and a cached answer cost nothing this time.
+ */
+function servedBy(provider: SearchProviderId, costUsd: number | null | undefined, cachedAgoMs?: number): string {
+  const cost =
+    cachedAgoMs !== undefined
+      ? ' -- cached, no new charge'
+      : provider === 'lobstack'
+        ? costUsd != null
+          ? ` -- $${costUsd.toFixed(4)} on your Lobstack credit`
+          : ' -- charged to your Lobstack credit'
+        : provider === 'brave' || provider === 'tavily'
+          ? ' -- billed by that service to your key'
+          : ' -- no charge';
+  const when = cachedAgoMs !== undefined ? ` (from ${Math.max(1, Math.round(cachedAgoMs / 60_000))} min ago)` : '';
+  return `\n\nSearch provider: ${PROVIDER_LABEL[provider]}${when}${cost}.`;
+}
+
+function served(
+  query: string,
+  results: SearchResult[],
+  provider: SearchProviderId,
+  costUsd?: number | null,
+  providerCacheHit = false,
+): ToolOutcome {
+  return {
+    text: formatResults(query, results, PROVIDER_LABEL[provider]) + servedBy(provider, costUsd),
+    meta: { searchProvider: provider, searchCostUsd: costUsd ?? null, searchCached: false, ...(providerCacheHit ? { providerCacheHit: true } : {}) },
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -702,16 +774,10 @@ export const SEARCH_ENGINES: readonly SearchEngine[] = [
 
 /**
  * A page that asks the browser to prove it is a person, instead of results.
- *
- * We do not try to get past one. A person can, once, in the bot's browser
- * (`request_help`), and the browser remembers it; or search goes through an
- * API that is meant for this (Lobstack's, or the Brave Search connector).
+ * See challenge.ts, which is the one place that decides.
  */
-export function isBotCheck(html: string): boolean {
-  return (
-    /bots use DuckDuckGo too|anomaly-modal|class="anomaly/i.test(html) ||
-    /\bcaptcha\b|challenge-form|cf-chl-|verify you are (?:a )?human|unusual traffic|are you a robot/i.test(html)
-  );
+export function isBotCheck(html: string, url = ''): boolean {
+  return detectChallenge({ html, url }) !== null;
 }
 
 /**
@@ -739,42 +805,88 @@ export async function webSearch(query: string, rawCount: number | undefined, opt
   const q = query.trim();
   if (!q) return { text: 'Say what to search for.', isError: true };
   const count = Math.min(10, Math.max(1, Math.round(rawCount ?? 5)));
+  const state = opts.state ?? new SearchState<ToolOutcome>();
+  return state.serial(() => searchOnce(q, count, opts, state));
+}
 
-  let why = 'no Lobstack sign-in to search with';
-  if (opts.gatewayUrl && opts.apiKey) {
-    const answer = await gatewaySearch(q, count, opts);
-    if (typeof answer !== 'string') return { text: formatResults(q, answer, 'Lobstack search') };
-    why = answer;
-    console.error(`[harness-browser] web_search: ${why}; searching in the browser instead`);
+async function searchOnce(q: string, count: number, opts: SearchOptions, state: SearchState<ToolOutcome>): Promise<ToolOutcome> {
+  /* The same words twice in ten minutes: the same answer, and nobody asked twice. */
+  const hit = state.cached(q, count);
+  if (hit) {
+    const provider = (hit.value.meta?.searchProvider as SearchProviderId | undefined) ?? 'browser';
+    const text = hit.value.text.replace(/\n\nSearch provider: [^\n]*$/, '') + servedBy(provider, null, Date.now() - hit.at);
+    return { ...hit.value, text, meta: { ...hit.value.meta, searchCached: true, searchCostUsd: 0 } };
   }
 
+  /* 1 and 2: the APIs, in order. A refusal moves on; nothing is retried. */
+  const apis: Array<{ id: ApiProviderId; call: () => Promise<ProviderAnswer> }> = [];
+  const common = { query: q, count, fetchImpl: opts.fetchImpl, timeoutMs: opts.timeoutMs };
+  if (opts.braveKey) apis.push({ id: 'brave', call: () => braveSearch({ ...common, apiKey: opts.braveKey!, url: opts.braveUrl }) });
+  if (opts.tavilyKey) apis.push({ id: 'tavily', call: () => tavilySearch({ ...common, apiKey: opts.tavilyKey!, url: opts.tavilyUrl }) });
+  if (opts.gatewayUrl && opts.apiKey) apis.push({ id: 'lobstack', call: () => lobstackSearch({ ...common, apiKey: opts.apiKey!, url: opts.gatewayUrl! }) });
+
+  const why: string[] = [];
+  for (const api of apis) {
+    const resting = state.restingFor(api.id);
+    if (resting) {
+      why.push(`${resting}, so it is not asked again yet`);
+      continue;
+    }
+    await state.space(api.id);
+    const answer = await api.call();
+    if (answer.ok) {
+      const outcome = served(q, answer.results, api.id, answer.costUsd, answer.cacheHit === true);
+      if (answer.results.length > 0) state.remember(q, count, outcome);
+      return outcome;
+    }
+    state.rest(api.id, answer.restMs, answer.reason);
+    why.push(answer.reason);
+    console.error(`[harness-browser] web_search: ${answer.reason}; trying the next way to search`);
+  }
+  if (apis.length === 0) why.push('no search key and no Lobstack sign-in to search with');
+  const because = why.join('; ');
+
+  /* 3: the agent's own browser, last. */
   if (!opts.browse) {
-    return { text: `Search is not available here: ${why}, and there is no browser to search with.`, isError: true };
+    return { text: `Search is not available here: ${because}, and there is no browser to search with.`, isError: true };
   }
 
-  const engines: SearchEngine[] = [
-    ...(opts.fallbackUrl ? [{ name: 'the configured search page', url: opts.fallbackUrl, parse: parseSearchPage }] : []),
-    ...(opts.engines ?? SEARCH_ENGINES),
+  const engines: Array<SearchEngine & { id: SearchProviderId }> = [
+    ...(opts.fallbackUrl ? [{ name: 'the configured search page', url: opts.fallbackUrl, parse: parseSearchPage, id: 'browser' as const }] : []),
+    ...(opts.engines ?? SEARCH_ENGINES).map((e) => ({ ...e, id: engineId(e) })),
   ];
   const tried: string[] = [];
   let checked = 0;
+  let askHuman = true;
   for (const engine of engines) {
     const pageUrl = engine.url.replace('{query}', encodeURIComponent(q));
-    const page = await opts.browse(pageUrl);
+    await state.space(engine.id);
+    const page = await opts.browse(pageUrl, { askHuman });
     if ('error' in page) {
       tried.push(`${engine.name}: ${page.error}`);
+      /* One check skipped is the person's answer for this search: the next engine does not ask again. */
+      if (page.challenged) {
+        checked += 1;
+        askHuman = false;
+      }
       continue;
     }
     const results = engine.parse(page.html, page.url, count);
     if (results.length > 0 && looksRelevant(q, results)) {
-      return { text: formatResults(q, results, `searched ${engine.name} in your browser`) };
+      const outcome: ToolOutcome = {
+        text: formatResults(q, results, `searched ${engine.name} in your browser`) + servedBy(engine.id, 0),
+        meta: { searchProvider: engine.id, searchCostUsd: 0, searchCached: false },
+      };
+      state.remember(q, count, outcome);
+      return outcome;
     }
     if (results.length > 0) {
       tried.push(`${engine.name} answered with pages unrelated to the query, which is what it does when it takes the browser for a bot`);
       checked += 1;
-    } else if (isBotCheck(page.html)) {
+    } else if (isBotCheck(page.html, page.url)) {
+      /* A browse that did not hand its check to anybody (a test double, an older session). */
       checked += 1;
-      tried.push(`${engine.name} asked the browser to prove it is a person`);
+      tried.push(`${engine.name}: ${humanCheckSkipped(hostOf(page.url), 'unavailable')}`);
     } else {
       tried.push(`${engine.name} had no results`);
     }
@@ -782,20 +894,32 @@ export async function webSearch(query: string, rawCount: number | undefined, opt
 
   if (checked === 0) {
     const none = tried.every((t) => t.endsWith('had no results'));
-    if (none) return { text: formatResults(q, [], 'searched in your browser') };
+    if (none) return { text: formatResults(q, [], 'searched in your browser'), meta: { searchProvider: 'browser', searchCostUsd: 0, searchCached: false } };
   }
-  const first = engines[0]!.url.includes('duckduckgo') ? `https://duckduckgo.com/?q=${encodeURIComponent(q)}` : engines[0]!.url.replace('{query}', encodeURIComponent(q));
   return {
     text:
-      `Search did not work (${why}). In your browser: ${tried.join('; ')}.\n\n` +
-      `What to do now: open the search yourself with browser_navigate (${first}) and read the results with ` +
-      `browser_read.` +
+      `Search did not work (${because}). In your browser: ${tried.join('; ')}.\n\n` +
+      `What to do now: do not search the same words again. Read sites you already know with web_fetch, ` +
+      `or tell the person what you could not find.` +
       (checked > 0
-        ? ` If a "prove you are a person" check appears, call request_help so the person can pass it once in your ` +
-          `browser -- it is remembered, and later searches work. Never try to answer the check yourself.`
+        ? ` Never try to answer a "prove you are a person" check yourself.`
         : '') +
-      ` For search that needs no browser, the person can sign in to Lobstack in Settings, or add the Brave Search ` +
-      `connector. Meanwhile, sites you already know can be read with web_fetch.`,
+      ` For search that does not depend on a browser, the person can add a Brave Search or Tavily key, or sign ` +
+      `in to Lobstack, in Settings > Engine > Web search.`,
     isError: true,
   };
+}
+
+function engineId(engine: SearchEngine): SearchProviderId {
+  if (/duckduckgo\./.test(engine.url)) return 'duckduckgo';
+  if (/bing\./.test(engine.url)) return 'bing';
+  return 'browser';
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname || url;
+  } catch {
+    return url;
+  }
 }

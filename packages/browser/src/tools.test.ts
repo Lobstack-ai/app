@@ -103,7 +103,8 @@ describe('tool registration', () => {
 
   it('tells the model search results carry URLs and web_fetch is the cheap way to read', () => {
     expect(registered.get('web_search')?.description).toMatch(/URL/);
-    expect(registered.get('web_fetch')?.description).toMatch(/prefer it to browser_navigate/i);
+    expect(registered.get('web_fetch')?.description).toMatch(/use it for all reading, rather than browser_navigate/i);
+    expect(registered.get('web_fetch')?.description).toMatch(/do not retry that site/i);
     expect(Object.keys(registered.get('web_search')?.inputSchema ?? {})).toEqual(['query', 'count']);
   });
 

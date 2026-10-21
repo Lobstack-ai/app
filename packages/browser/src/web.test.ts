@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { htmlToText, isBotCheck, isPrivateAddress, looksRelevant, parseBingPage, parseSearchPage, webFetch, webSearch } from './web.js';
+import { htmlToText, isBotCheck, needsBrowser, isPrivateAddress, looksRelevant, parseBingPage, parseSearchPage, webFetch, webSearch } from './web.js';
 
 /*
  * web_fetch and web_search, against a real local HTTP server. Nothing here
@@ -65,6 +65,12 @@ beforeAll(async () => {
       }),
     );
   });
+  routes.set('/spa', (_q, res) =>
+    res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><html><head><title>App</title><script src="/app.js"></script></head><body><div id="root"></div></body></html>'),
+  );
+  routes.set('/cf', (_q, res) =>
+    res.writeHead(403, { 'content-type': 'text/html', 'cf-mitigated': 'challenge' }).end('<html><head><title>Just a moment...</title></head><body></body></html>'),
+  );
   routes.set('/down/search', (_q, res) => res.writeHead(503, { 'content-type': 'application/json' }).end('{"error":"search not configured"}'));
 });
 
@@ -149,6 +155,50 @@ describe('web_fetch', () => {
   });
 });
 
+describe('read before browsing', () => {
+  it('reads plainly and never opens the browser for an ordinary page', async () => {
+    let rendered = 0;
+    const r = await webFetch(`${base}/article`, { allowPrivate: true, render: async () => (rendered++, { error: 'no' }) });
+    expect(rendered).toBe(0);
+    expect(r.text).toContain('The blue widget');
+  });
+
+  it('opens the browser for a page a script builds, with the address the plain read reached', async () => {
+    const asked: string[] = [];
+    const r = await webFetch(`${base}/spa`, {
+      allowPrivate: true,
+      render: async (url) => (asked.push(url), { html: '<main><h1>Rendered</h1><p>Built by a script.</p></main>', url }),
+    });
+    expect(asked).toEqual([`${base}/spa`]);
+    expect(r.text).toMatch(/Read in your browser \(the page is built by a script\)/);
+    expect(r.text).toContain('Built by a script.');
+    expect(r.meta).toEqual({ readIn: 'browser' });
+  });
+
+  it('opens the browser for a refused read, and passes on its human-check error', async () => {
+    const r = await webFetch(`${base}/cf`, {
+      allowPrivate: true,
+      render: async () => ({ error: '127.0.0.1 requires a human check; skipped. The person skipped it.', challenged: true }),
+    });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/requires a human check; skipped/);
+  });
+
+  it('never sends a private address to the browser: the plain read refuses it first', async () => {
+    let rendered = 0;
+    const r = await webFetch(`${base}/spa`, { render: async () => (rendered++, { error: 'no' }) });
+    expect(rendered).toBe(0);
+    expect(r.text).toMatch(/private or local/);
+  });
+
+  it('tells a script-built page and a blocked one from a page, and a 404 is neither', () => {
+    expect(needsBrowser({ status: 200, html: '<html><script></script><div id="root"></div></html>', url: 'https://a/' })).toBe('script');
+    expect(needsBrowser({ status: 403, html: '<html>Forbidden</html>', url: 'https://a/' })).toBe('blocked');
+    expect(needsBrowser({ status: 404, html: '<html>Not found</html>', url: 'https://a/' })).toBeNull();
+    expect(needsBrowser({ status: 200, html: `<main><p>${'words '.repeat(100)}</p></main><script></script>`, url: 'https://a/' })).toBeNull();
+  });
+});
+
 describe('htmlToText', () => {
   it('prefers the largest article when there is no main', () => {
     const { text } = htmlToText(
@@ -211,8 +261,8 @@ describe('web_search', () => {
   it('falls back with no key at all, and says so when there is no browser either', async () => {
     const r = await webSearch('x', 5, { browse: async () => ({ error: 'no browser' }) });
     expect(r.isError).toBe(true);
-    expect(r.text).toMatch(/no Lobstack sign-in.*DuckDuckGo: no browser; Bing: no browser/);
-    expect(r.text).toMatch(/browser_navigate \(https:\/\/duckduckgo\.com\/\?q=x\)/);
+    expect(r.text).toMatch(/no search key and no Lobstack sign-in.*DuckDuckGo: no browser; Bing: no browser/);
+    expect(r.text).toMatch(/do not search the same words again/);
     expect(await webSearch('x', 5, {})).toMatchObject({ isError: true, text: expect.stringMatching(/no browser to search with/) });
   });
 
@@ -234,8 +284,8 @@ describe('web_search', () => {
   it('says how a person can help when every page asks for one, and never answers the check itself', async () => {
     const r = await webSearch('ai agencies', 5, { browse: async (url) => ({ html: DDG_CHECK, url }) });
     expect(r.isError).toBe(true);
-    expect(r.text).toMatch(/DuckDuckGo asked the browser to prove it is a person; Bing asked/);
-    expect(r.text).toMatch(/call request_help so the person can pass it once/);
+    expect(r.text).toMatch(/DuckDuckGo: html\.duckduckgo\.com requires a human check; skipped/);
+    expect(r.text).toMatch(/Bing: www\.bing\.com requires a human check; skipped/);
     expect(r.text).toMatch(/Never try to answer the check yourself/);
   });
 

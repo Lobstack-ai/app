@@ -145,7 +145,23 @@ describe('the built-in web tools', () => {
     expect(added[1]?.tools).toBeUndefined(); // no routine: every tool
 
     const row = { name: 'browser', transport: 'stdio' as const, command: 'node', args: ['--allow=x.com'] };
-    expect(withBuiltinWeb([row], { botId: 'bt_x' })).toEqual([row]);
+    const [kept] = withBuiltinWeb([row], { botId: 'bt_x' });
+    expect(withBuiltinWeb([row], { botId: 'bt_x' })).toHaveLength(1);
+    /* The row's own domain list stays; it gains the search order and human checks the built-in has. */
+    expect(kept).toMatchObject({ ...row, env: { HARNESS_BOT_ID: 'bt_x' } });
+  });
+
+  it('gives the browser its search keys, its run, and room to wait for a human check -- all in the environment', async () => {
+    const { withBuiltinWeb, BROWSER_CALL_TIMEOUT_MS } = await import('./manager.js');
+    const env = { HARNESS_BRAVE_API_KEY: 'brave-secret', HARNESS_CHECK_SOCKET: '/tmp/lc.sock' };
+    const [spec] = withBuiltinWeb([], { botId: 'bt_x', threadId: 'th_1', env, search: { url: 'https://www.lobstack.ai/api/gateway/v1/search', apiKey: 'lsk_x' } });
+    expect(spec?.env).toMatchObject({ ...env, HARNESS_BOT_ID: 'bt_x', HARNESS_THREAD_ID: 'th_1', LOBSTACK_API_KEY: 'lsk_x' });
+    expect(JSON.stringify(spec?.args)).not.toContain('brave-secret');
+    expect(spec?.callTimeoutMs).toBe(BROWSER_CALL_TIMEOUT_MS);
+    const row = { name: 'browser', transport: 'stdio' as const, command: 'node', args: ['--allow=x.com'] };
+    const [fromRow] = withBuiltinWeb([row], { botId: 'bt_x', threadId: 'th_1', env });
+    expect(fromRow?.env).toMatchObject({ ...env, HARNESS_THREAD_ID: 'th_1' });
+    expect(fromRow?.callTimeoutMs).toBe(BROWSER_CALL_TIMEOUT_MS);
   });
 
   it('lets a routine read the web without naming it, and act only on what it names', async () => {

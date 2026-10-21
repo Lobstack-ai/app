@@ -13,7 +13,8 @@
     "./render": "./src/render.ts",
     "./tool-table": "./src/toolTable.ts",
     "./web": "./src/web.ts",
-    "./live": "./src/live.ts"
+    "./live": "./src/live.ts",
+    "./human-check": "./src/humanCheck.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

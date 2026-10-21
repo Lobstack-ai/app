@@ -795,3 +795,49 @@ export function describeProviders(
     },
   };
 }
+
+/* ------------------------------------------------------------------ */
+/* Web search keys                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The person's own keys for a search API (Brave Search, Tavily), in the
+ * vault beside the provider keys and read the same way. `web_search` tries
+ * them before the Lobstack API and before the browser (browser/src/search.ts).
+ * They reach the browser server through its environment, never its command
+ * line, and nothing logs them: `readRef` registers each for redaction.
+ */
+export const SEARCH_KEY_PROVIDERS = ['brave', 'tavily'] as const;
+export type SearchKeyProviderId = (typeof SEARCH_KEY_PROVIDERS)[number];
+
+export function isSearchKeyProvider(value: unknown): value is SearchKeyProviderId {
+  return typeof value === 'string' && (SEARCH_KEY_PROVIDERS as readonly string[]).includes(value);
+}
+
+export function searchKeyRef(provider: SearchKeyProviderId): string {
+  return `search:${provider}`;
+}
+
+export function readSearchKey(vault: SecretVault, provider: SearchKeyProviderId): string {
+  return readRef(vault, searchKeyRef(provider));
+}
+
+/** Save a search key, or forget it with ''. Returns whether one is now saved. */
+export function writeSearchKey(vault: SecretVault, provider: SearchKeyProviderId, key: string): boolean {
+  return writeRef(vault, searchKeyRef(provider), key);
+}
+
+/** The browser server's environment for the saved keys. Empty when none is saved. */
+export function searchKeyEnv(vault: SecretVault): Record<string, string> {
+  const brave = readSearchKey(vault, 'brave');
+  const tavily = readSearchKey(vault, 'tavily');
+  return {
+    ...(brave ? { HARNESS_BRAVE_API_KEY: brave } : {}),
+    ...(tavily ? { HARNESS_TAVILY_API_KEY: tavily } : {}),
+  };
+}
+
+/** A key as Settings may show it: the last four characters, or nothing. */
+export function searchKeyHint(key: string): string {
+  return key.length >= 12 ? `…${key.slice(-4)}` : key ? 'saved' : '';
+}

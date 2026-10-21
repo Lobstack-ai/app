@@ -2981,6 +2981,15 @@ export class FixtureTransport implements Transport {
             return { diff, from, to, identical: diff === '' };
           });
         }
+        /* Web search keys and human-check notes (Settings › Engine, Home › Needs you). Nothing saved in the demo. */
+        case 'search.get':
+        case 'search.set':
+          return { brave: { hasKey: false, keyHint: '' }, tavily: { hasKey: false, keyHint: '' }, lobstack: { signedIn: true } };
+        case 'browser.checkNotes':
+          return [];
+        case 'browser.dismissCheckNote':
+        case 'browser.continueHelp':
+          return { ok: false };
         case 'provider.get':
           return providerView();
         case 'provider.set':

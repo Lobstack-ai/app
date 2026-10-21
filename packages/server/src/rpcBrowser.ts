@@ -8,7 +8,7 @@ import type { LiveBrowserHub } from './liveBrowser.js';
 import type { RpcDeps } from './rpc.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
-type Methods = 'browser.watch' | 'browser.unwatch' | 'browser.control' | 'browser.input' | 'browser.helpRequests' | 'browser.declineHelp' | 'computer.stop' | 'computer.resume' | 'computer.status' | 'computer.audit';
+type Methods0 = 'browser.watch' | 'browser.unwatch' | 'browser.control' | 'browser.input' | 'browser.helpRequests' | 'browser.declineHelp' | 'computer.stop' | 'computer.resume' | 'computer.status' | 'computer.audit';
 
 function hub(deps: RpcDeps): LiveBrowserHub {
   if (!deps.liveBrowser) throw new ProtocolError(ErrorCodes.CONFLICT, 'Watching a browser is not available on this daemon.');
@@ -155,7 +155,12 @@ export function checkBrowserInput(raw: unknown): LiveBrowserInput {
   }
 }
 
+type Methods = Methods0 | 'browser.continueHelp' | 'browser.checkNotes' | 'browser.dismissCheckNote';
 export const browserHandlers: { [M in Methods]: Handler<M> } = {
+  /* Human checks (humanCheck.ts): Continue on the card, and the notes unattended runs left. */
+  'browser.continueHelp': (p, deps) => ({ ok: hub(deps).help.proceed(bot(deps, p.botId)) }),
+  'browser.checkNotes': (_p, deps) => deps.humanChecks?.list() ?? [],
+  'browser.dismissCheckNote': (p, deps) => ({ ok: deps.humanChecks?.dismiss(String(p.id ?? '')) ?? false }),
   /* A bot's request for help (B2). See browserHelp.ts. */
   'browser.helpRequests': (_p, deps) => deps.liveBrowser?.help.list() ?? [],
   'browser.declineHelp': (p, deps) => ({ ok: hub(deps).help.decline(bot(deps, p.botId)) }),

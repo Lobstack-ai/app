@@ -101,6 +101,29 @@ export interface BrowserHelpRequest {
   at: IsoDate;
   /** When the bot stops waiting. */
   expiresAt: IsoDate;
+  /**
+   * `human_check`: a site in the bot's browser asked it to prove it is a
+   * person, and the tool call that met it is waiting. Shown with Continue
+   * (the person passed it) and Skip. Absent: a `request_help` ask.
+   */
+  kind?: 'help' | 'human_check';
+  /** The page that asked, for a human check. */
+  url?: string;
+  host?: string;
+}
+
+/**
+ * A human check an unattended run met and did not wait for (nobody was
+ * watching). Kept in Needs You so the person can pass it once, in the bot's
+ * own browser, before the next run. In memory only: gone with the daemon.
+ */
+export interface HumanCheckNote {
+  id: Id;
+  botId: Id;
+  runId: Id | null;
+  host: string;
+  url: string;
+  at: IsoDate;
 }
 
 /* ------------------------------------------------------------------ */

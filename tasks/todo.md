@@ -1,3 +1,40 @@
+# Search providers and human checks (2026-10-20)
+
+Branch `claude/search-and-human-checks`. Brandon: agents' searches and reads keep
+hitting "verify you are human" walls (DuckDuckGo, Cloudflare on clutch.co).
+Hard rule: no CAPTCHA solving, no bypass, no stealth or fingerprint or UA
+spoofing, no solver services. Avoid triggering checks legitimately; hand real
+ones to the person.
+
+- [x] **1** `web_search` order: own Brave / Tavily key (vault `search:brave|tavily`,
+  Settings › Engine › Web search) → Lobstack API search whenever signed in, any
+  engine → the agent's browser (DuckDuckGo, Bing). 402/429/503/502/504/401 and
+  every Gateway `error_code` fall through once, rest that provider (Retry-After
+  honoured), never retry. Provider and cost on every result (text + `_meta`).
+- [x] **2** `web_fetch` reads plainly first; renders in the agent's browser only
+  when refused (401/403/429/503, challenge page) or script-built; public-only
+  on every navigation of the fallback.
+- [x] **3** Challenge detection (`browser/src/challenge.ts`, saved fixtures);
+  pause the call, show the page (pane + real window where there is a screen),
+  Needs You card with Continue / Take Over / Skip; unattended → error at once +
+  note in Home › Needs you; a host not passed is left alone 10 min.
+- [x] **4** Same per-agent profile (`default--<botId>`) for the check and after;
+  headed relaunch on the same profile; `.lobstack-show-window` marker keeps it
+  headed once a check was passed in a window.
+- [x] **5** One search at a time per agent, jittered spacing per engine, 10-min
+  cache, one reused reader tab.
+- [x] Verify: `pnpm -r run typecheck`, `pnpm test`, `pnpm --filter @harness/ui build`,
+  `node scripts/verify.mjs --phase=shell`, `node scripts/check-versions.mjs`.
+
+## Review
+
+- PROTOCOL_VERSION 3 → 4 (five new methods). A 0.11.17 window will refuse a
+  new daemon and say restart, which is the designed behaviour.
+- Not verifiable on Linux CI: the headed window for a check on Windows/macOS,
+  and whether the Copilot CLI honours the per-server `timeout` for a long call.
+- cf_clearance is tied to the browser that passed it; a headless agent may be
+  asked again, which is why the profile stays headed after a pass.
+
 # Security fixes (2026-10-17)
 
 Branch `claude/sec-desktop`. From the independent review of the desktop app;
