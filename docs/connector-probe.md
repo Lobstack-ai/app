@@ -289,3 +289,60 @@ Developer Platform (no hosted server), Telegram and Discord (a bot token is the 
 **Still waiting**, unchanged: Dropbox, Figma, Meta, ZoomInfo (refuse registration), Zoom, X, HubSpot
 (need a registered app), Canva (registers, then 403 at authorize), Vercel (registers; approval still
 pending from the last real sign-in), Google (developer preview), Shopify (CIMD only).
+
+## 2026-10-21: the fifth batch, distribution and the departments with no connector
+
+Probed **2026-10-21** (05:0x UTC) with `--register`, after a discovery pass the evening before, for
+the agents in `core/templates.ts` that had nothing to publish with, measure with, or read calls from.
+
+| Service | URL | Unauthenticated POST | Authorization server | DCR | PKCE S256 | CIMD | Registers (--register) | Authorization page | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| Typefully | https://mcp.typefully.com/mcp | 401 + WWW-Authenticate | https://api.typefully.com | yes | yes | yes | yes | 200 at typefully.com/oauth/consent "Authorize access · Typefully" | DCR + PKCE |
+| Buffer | https://mcp.buffer.com/mcp | 401 + WWW-Authenticate | https://auth.buffer.com | yes | yes | no | yes | 200 at auth.buffer.com/error (headless Chromium: 200 at auth.buffer.com/login "Buffer - Log In") | DCR + PKCE |
+| beehiiv | https://mcp.beehiiv.com/mcp | 401 + WWW-Authenticate | https://mcp.beehiiv.com | yes | yes | no | yes | 403 at app.beehiiv.com/login (headless: Cloudflare "you have been blocked" — the probe's network) | DCR + PKCE |
+| Resend | https://mcp.resend.com/mcp | 401 + WWW-Authenticate | https://api.resend.com | yes | yes | yes | yes | 200 at resend.com/login "Resend" | DCR + PKCE |
+| Customer.io | https://mcp.customer.io/mcp | 401 + WWW-Authenticate | https://mcp.customer.io | yes | yes | no | yes | 200 at fly.customer.io/oauth2/mcp "Customer.io" | DCR + PKCE |
+| Ahrefs | https://api.ahrefs.com/mcp/mcp | 401 + WWW-Authenticate | https://api.ahrefs.com/ | yes | yes | no | yes | 403 at app.ahrefs.com/web/oauth/authorize (headless: Cloudflare "verifying you are not a bot") | DCR + PKCE |
+| Semrush | https://mcp.semrush.com/v1/mcp | 401 + WWW-Authenticate | https://oauth.semrush.com | yes | yes | no | yes | 200 at oauth.semrush.com/v2/login "oAuth2" | DCR + PKCE |
+| PostHog | https://mcp.posthog.com/mcp | 401 + WWW-Authenticate | https://oauth.posthog.com | yes | yes | yes | yes | 200 at oauth.posthog.com/oauth/authorize/ "Authenticate with PostHog" | DCR + PKCE |
+| Mixpanel | https://mcp.mixpanel.com/mcp | 401 + WWW-Authenticate | https://auth.mixpanel.com | yes | yes | no | yes | 200 at mixpanel.com/login/ "Login - Mixpanel" | DCR + PKCE |
+| Datadog | https://mcp.datadoghq.com/api/unstable/mcp-server/mcp | 401 | https://mcp.datadoghq.com/v1/mcp | yes | yes | no | yes | 200 at app.datadoghq.com/account/login "Datadog: Log In" | DCR + PKCE |
+| Fireflies | https://api.fireflies.ai/mcp | 401 + WWW-Authenticate | https://api.fireflies.ai/ | yes | yes | yes | yes | 200 at user-service-rest.fireflies.ai/auth/oidc/authorize "Login to Fireflies" | DCR + PKCE |
+| Greenhouse | https://mcp.greenhouse.io/mcp | 401 + WWW-Authenticate | https://auth.greenhouse.io | yes | yes | no | yes | 200 at auth.greenhouse.io/authorize | DCR + PKCE |
+| Contentful | https://mcp.contentful.com/mcp | 401 | https://mcp.contentful.com | yes | yes | no | yes | 200 at be.contentful.com/oauth/authorize "Log In - Contentful" | DCR + PKCE |
+| WordPress.com | https://public-api.wordpress.com/wpcom/v2/mcp/v1 | 401 + WWW-Authenticate | https://public-api.wordpress.com | yes | yes | no | yes | 403 at wordpress.com/log-in (headless: "Confirm you are human") | DCR + PKCE |
+| Taplio | https://mcp.taplio.com/mcp | **404** | https://mcp.taplio.com/ | yes | yes | no | yes | 200 at app.taplio.com/oauth/consent | sign-in works, server address unknown |
+| Gong | https://mcp.gong.io/mcp | 401 + WWW-Authenticate | https://mcp.gong.io | yes | yes | no | refused: "redirect_uri is missing or invalid"; with the https hand-back: "token_endpoint_auth_method is unsupported" | — | registration refused |
+| Salesloft | https://mcp.salesloft.com/mcp | 401 + WWW-Authenticate | https://accounts.salesloft.com/mcp | yes | yes | no | refused: "redirect_uris must belong to an allowed domain" (loopback and https hand-back) | — | registration refused |
+| QuickBooks | https://mcp.quickbooks.intuit.com/mcp | **200** | https://oauth.platform.intuit.com/… | yes | yes | no | refused: "No matching partner configuration found" | — | registration refused |
+
+**The 403s were followed in headless Chromium**, as Coinbase and PayPal were in the second batch:
+Ahrefs and WordPress stop at a human check a person gets past; Buffer's plain-fetch "error" page is
+its real login in a browser. beehiiv's Cloudflare blocked the probe's network outright, so beehiiv is
+the one of these whose login nobody here has seen; it registered, and a person's sign-in is the test.
+
+Mailchimp, Metricool, Ghost, YouTube, Help Scout and Gusto did not answer at the addresses tried
+(guessed, `mcp.<vendor>.com/mcp`); that says nothing about whether they have a server. Pipedrive and
+Rippling answered 401 with no sign-in metadata (token only). Xero, Docusign and Zendesk have no
+dynamic registration. None of these were added.
+
+### What it decided (fifth batch)
+
+**Standard MCP sign-in**: Typefully, Buffer, beehiiv, Resend, Customer.io, Ahrefs, Semrush, PostHog,
+Mixpanel, Datadog, Fireflies, Greenhouse, Contentful, WordPress.com.
+
+**Publishing** (`risk: 'publishes'`, new): Typefully, Buffer, beehiiv, Contentful, WordPress.com, and
+the existing ClimbX, Webflow and Higgsfield (its TikTok publishing), plus the waiting X, Facebook Pages
+and Instagram. Every call on one that changes anything asks a person, even on "Never ask", with no
+"always allow" and no earned permission, and a scheduled run is refused one — the money rule
+(`applyApprovalPolicy`). Drafting through the same connector asks too: the daemon cannot tell a
+draft from a post by a tool's name.
+
+**Waiting** (`status: 'requested'`, each with a `blocker`): Gong (`lobstack-app`: needs a client
+secret, so the relay), Salesloft and QuickBooks (`vendor`). Taplio is left out until its server
+address is known.
+
+**Every pending connector now says who it waits on** (`blocker`): `vendor` for Canva, Figma, Vercel,
+Dropbox, Meta (Ads, Instagram, WhatsApp), ZoomInfo, pen.dev, Salesloft and QuickBooks;
+`lobstack-app` for Gmail, Calendar, Drive, Zoom, X, Facebook Pages, eBay, HubSpot, Shopify and Gong;
+`unseen` for Scrap.io; `scope` for Robinhood.

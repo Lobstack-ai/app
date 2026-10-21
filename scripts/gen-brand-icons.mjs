@@ -120,6 +120,17 @@ const SIMPLE_ICONS = {
   square: 'siSquare',
   adyen: 'siAdyen',
   alchemy: 'siAlchemy',
+  // 2026-10-21, the fifth batch.
+  buffer: 'siBuffer',
+  resend: 'siResend',
+  semrush: 'siSemrush',
+  posthog: 'siPosthog',
+  mixpanel: 'siMixpanel',
+  datadog: 'siDatadog',
+  greenhouse: 'siGreenhouse',
+  contentful: 'siContentful',
+  wordpress: 'siWordpress',
+  quickbooks: 'siQuickbooks',
 };
 
 /*

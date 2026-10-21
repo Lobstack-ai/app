@@ -2501,6 +2501,244 @@ Under 200 words. If nothing needs them, say so in one line -- that is good
 news, not an empty brief.
 `,
   },
+
+  /*
+   * 2026-10-20: the skills the site's agents promised and nothing taught --
+   * Launch Distributor's four, Ledger's payout match, Counsel's playbook check
+   * and Community's reply. Same rule as every entry: what publishes, sends,
+   * pays or signs drafts first and asks.
+   */
+  {
+    slug: 'channel-adapt-post',
+    file: `---
+name: channel-adapt-post
+description: "Turn one fact sheet into a native post for each channel -- X, LinkedIn, Threads, a community, a newsletter, a site news post -- each with its own hook, length and link, left as drafts."
+metadata:
+  title: "One update, every channel"
+  category: social
+  tags: [social, distribution]
+---
+
+## When to use this
+
+Something shipped or happened and it should go out on several channels
+without the same paragraph pasted everywhere.
+
+## How
+
+1. Write a fact sheet first: what changed, who it is for, one number or
+   example, the link. Every post is cut from it, so nothing drifts.
+2. Read the last five posts on each channel and match that voice.
+3. Write each one in its own shape: X short and concrete; LinkedIn a few
+   short paragraphs from the builder's side; a community post plain and
+   friendly; a newsletter item one paragraph; a site post with a headline
+   that says what the reader gets.
+4. One point and one link per post. Mark any that needs an image.
+5. Show every draft side by side with its channel, link and suggested time.
+
+Drafts only. Publishing is a person's yes, per channel. Never invent a
+customer, a quote or a number the fact sheet does not hold.
+`,
+  },
+
+  {
+    slug: 'utm-link-set',
+    file: `---
+name: utm-link-set
+description: "Give every channel in a launch its own tracked link -- source, medium, campaign -- so the results can be read per channel instead of guessed."
+metadata:
+  title: "Tracked links per channel"
+  category: marketing
+  tags: [marketing, analytics, distribution]
+---
+
+## When to use this
+
+Before anything is posted, whenever the results will be read afterwards.
+A post without its own link is a post nobody can credit.
+
+## How
+
+1. Start from the one canonical URL. Check it loads, and drop any
+   tracking already on it.
+2. Name the campaign once, lower case with hyphens, from the launch:
+   \`release-0-11-18\`, not \`Launch!!\`. Reuse it on every channel.
+3. For each channel set utm_source to the network (x, linkedin, telegram,
+   discord, newsletter, site), utm_medium to social, email or referral,
+   and utm_campaign to the name above.
+4. Return a table: channel, full link, and the source and medium used.
+5. Paste each link into its draft, not a shortened copy, unless the
+   channel needs one; then keep both in the table.
+
+Never add tracking to a link that points at somebody else's site.
+`,
+  },
+
+  {
+    slug: 'distribution-receipt',
+    file: `---
+name: distribution-receipt
+description: "After each approved post goes out, write one row to the Distribution table: channel, live link, tracked link, who approved it and when, so what was published is a record, not a claim."
+metadata:
+  title: "Receipt for every post"
+  category: marketing
+  tags: [marketing, distribution, reporting]
+---
+
+## When to use this
+
+Every time something is published for a launch, newsletter or campaign.
+It is what the results are later read against.
+
+## How
+
+1. If there is no table called Distribution, ask to create it with
+   create_table: Campaign, Channel, Live link, Tracked link, Approved by,
+   Published at, Status. Creating it is a person's yes, once.
+2. After each publish, read back the live URL the service returned. A
+   post with no live URL is not published; mark it failed and say why.
+3. Write the row with upsert_rows, matching on Campaign and Channel, so a
+   repost updates the row instead of adding a second.
+4. Approved by is the person who said yes on the card, never the agent.
+5. At the end, list the campaign's rows: what is live, what failed, what
+   is still a draft.
+
+Never write a row for a post you did not see go live.
+`,
+  },
+
+  {
+    slug: 'engagement-report',
+    file: `---
+name: engagement-report
+description: "Read how a campaign did per channel -- clicks, signups, replies -- from analytics and the Distribution table, and say which channel to repeat and which to drop, with the numbers."
+metadata:
+  title: "What the launch did"
+  category: data
+  tags: [analytics, distribution, reporting]
+---
+
+## When to use this
+
+A day and a week after a launch or post went out, or when someone asks
+whether posting there is worth it.
+
+## How
+
+1. Read the Distribution table for the campaign: every channel, link and
+   publish time.
+2. For each channel pull visits and signups by utm_source and campaign
+   from analytics, over the same window for every channel. Add replies,
+   reposts or opens where the service reports them.
+3. Lay it out as a table: channel, published, visits, signups, rate.
+   Mark any channel with too little traffic to judge.
+4. Name the best and worst channel, with the numbers that say so, and one
+   thing to try next time on each.
+5. Say what you could not read and why -- a missing tag, a channel with
+   no stats.
+
+Read-only. Never estimate a number the analytics did not return.
+`,
+  },
+
+  {
+    slug: 'payout-reconciliation',
+    file: `---
+name: payout-reconciliation
+description: "Match a period's Stripe payouts against the bank feed line by line, and list what does not match -- a missing deposit, a duplicate charge, a fee that moved -- with the refund or fix left for a person."
+metadata:
+  title: "Payouts against the bank"
+  category: finance
+  tags: [finance, reconciliation]
+---
+
+## When to use this
+
+Month end, or whenever a deposit looks short or a customer says they
+were charged twice.
+
+## How
+
+1. Pull the period's payouts with their charges, refunds and fees, and the
+   bank feed for the same dates plus five business days.
+2. Match each payout to one deposit by amount and date. A payout with no
+   deposit, or a deposit with no payout, is a finding.
+3. Inside each payout, look for the same customer charged the same amount
+   twice within a day, and for fees that differ from the usual rate.
+4. Write a table: payout, deposit, difference, status. Total the matched
+   and the unmatched.
+5. Lead with what needs a person, each with the evidence and what you
+   would do.
+
+Read-only: refunds, disputes and retries wait for a person's yes. Not
+accounting or tax advice.
+`,
+  },
+
+  {
+    slug: 'playbook-redline-check',
+    file: `---
+name: playbook-redline-check
+description: "Check a counterparty's redlines against your own contract playbook: accept what is inside your terms, hold what is not with the reason, and draft the reply for a person to review."
+metadata:
+  title: "Redlines against your playbook"
+  category: legal
+  tags: [legal, contracts]
+---
+
+## When to use this
+
+A contract comes back marked up and someone wants to know what is fine,
+what is not, and what to say back.
+
+## How
+
+1. Read the playbook first: each clause you care about, what you accept,
+   your fallback, and what you never accept. With no playbook, stop and ask
+   for one rather than inventing positions.
+2. List every change in the redline with its clause and page.
+3. For each, say accept, counter or reject, and quote the playbook line
+   that decides it. A change the playbook does not cover is held for a
+   person, not decided.
+4. Draft the reply: what is accepted, each counter with proposed wording,
+   and each rejection with a short reason.
+5. Lead with anything touching liability, indemnity, payment, term or IP.
+
+Draft only; nothing is signed or sent. Not legal advice.
+`,
+  },
+
+  {
+    slug: 'community-reply-draft',
+    file: `---
+name: community-reply-draft
+description: "Draft replies for a community channel -- Discord, Telegram, Slack -- that welcome people, answer from the docs, and hand anything about money, bugs or accounts to a person."
+metadata:
+  title: "Community replies"
+  category: support
+  tags: [support, community]
+---
+
+## When to use this
+
+A community channel is busy and questions wait hours for an answer, or new
+members arrive and nobody says hello.
+
+## How
+
+1. Read the thread and the last day of the channel, so you do not answer
+   what someone already did.
+2. Answer only from the docs, the changelog and pinned messages, and link
+   the page you used. Where they do not answer it, say a person will.
+3. Welcome new members by name with one useful link, not a wall of rules.
+4. Hand to a person, without answering, anything about billing, refunds,
+   account access, a security report or a bug that needs a repro.
+5. Keep the channel's tone: short, friendly, no marketing.
+
+Draft only unless the person has said otherwise. Never promise a date, a
+feature or credit.
+`,
+  },
 ];
 
 /* ------------------------------------------------------------------ */

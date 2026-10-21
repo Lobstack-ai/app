@@ -176,6 +176,30 @@ const Climb = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/** An envelope: a newsletter or a mailing tool. beehiiv, Customer.io. */
+const Envelope = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="1.8" y="3.4" width="12.4" height="9.2" rx="1.6" />
+    <path d="m2.2 4.2 5.8 4.4 5.8-4.4" />
+  </Svg>
+);
+
+/** A speech bubble with sound: recorded calls. Fireflies, Gong, Salesloft. */
+const Call = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M2 3.6h12v7.2H7.4L4.4 13.4v-2.6H2z" />
+    <path d="M5.4 6.4v1.8M8 5.6v3.4M10.6 6.4v1.8" />
+  </Svg>
+);
+
+/** A link between pages: backlinks. Ahrefs. */
+const Backlink = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.7.7" />
+    <path d="M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l.7-.7" />
+  </Svg>
+);
+
 /** Scraping the web: a web. Apify. */
 const Web = (p: Props): JSX.Element => (
   <Svg {...p}>
@@ -203,7 +227,8 @@ const BY_KIND: Record<string, (p: Props) => JSX.Element> = {
   /*
    * A glyph for what the connector does, not a freehand copy of a trademark
    * (see above). Kinds with a mark in brandMarks.ts draw that instead; these
-   * stay as the fallback, and are all that pen.dev, ZoomInfo, Scrap.io and ClimbX have.
+   * stay as the fallback, and are all that pen.dev, ZoomInfo, Scrap.io, ClimbX and the fifth batch's
+   * unbranded seven (Typefully, beehiiv, Customer.io, Ahrefs, Fireflies, Gong, Salesloft) have.
    */
   heygen: Film,
   higgsfield: Film,
@@ -221,6 +246,13 @@ const BY_KIND: Record<string, (p: Props) => JSX.Element> = {
   scrapio: MapPin,
   apify: Web,
   climbx: Climb,
+  typefully: Pen,
+  beehiiv: Envelope,
+  'customer-io': Envelope,
+  ahrefs: Backlink,
+  fireflies: Call,
+  gong: Call,
+  salesloft: Call,
 };
 
 export function ConnectorIcon({
@@ -333,6 +365,13 @@ const TINT: Record<string, number> = {
   scrapio: 9,
   apify: 6,
   climbx: 4,
+  typefully: 2,
+  beehiiv: 8,
+  'customer-io': 6,
+  ahrefs: 10,
+  fireflies: 5,
+  gong: 7,
+  salesloft: 3,
 };
 
 function tintFor(kind: string): number {

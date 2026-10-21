@@ -1764,6 +1764,37 @@ export interface ConnectorCatalogEntry {
    */
   status: 'available' | 'requested';
   pendingNote?: string;
+  /**
+   * Who a `requested` connector is waiting on, so a pending card can say it
+   * rather than reading as "coming" like every other one (2026-10-20: three of
+   * the twenty were actionable that day, and nothing on screen said so).
+   * Required on `requested`, absent on `available` -- catalog.test.ts.
+   */
+  blocker?: ConnectorBlocker;
+  /**
+   * The kinds of work this connector is for, as the site's departments name
+   * them. A template, Home and the library filter all read it to answer "what
+   * do I connect to run Sales?" -- the shelf says what a service IS, this says
+   * what it is FOR. At least one.
+   */
+  useCases: ConnectorUseCase[];
+  /**
+   * The most a call on it can do, in one word. Shown on the card, and two of
+   * them are enforced rather than described:
+   *
+   *   - `money` mirrors `money: true` (catalog.test.ts holds the two together).
+   *   - `publishes` puts something in public that cannot be taken back -- a
+   *     post, a site publish, a newsletter. Every call on it that changes
+   *     anything asks a person, even on "Never ask", and a scheduled run is
+   *     refused one: the money rule, for the same reason (`applyApprovalPolicy`,
+   *     `publishes`).
+   *
+   * `messages` (to named people) and `writes` are labels: the approval policy
+   * the person chose decides them, as it always has.
+   */
+  risk: ConnectorRisk;
+  /** Where it sits in a list: `core` first, `specialist` last. */
+  tier: ConnectorTier;
   /** The hosted MCP endpoint, for an http connector with a fixed address. */
   url?: string;
   /** The npm package a stdio connector runs, for the record. */
@@ -1827,8 +1858,63 @@ export type ConnectorCategory =
   | 'trading'
   | 'crypto'
   | 'automation'
+  | 'people'
   | 'other';
 export type ConnectorAuth = 'signin' | 'token' | 'local' | 'none';
+
+/** The departments on lobstack.ai, plus `content` for distribution. */
+export type ConnectorUseCase =
+  | 'sales'
+  | 'marketing'
+  | 'content'
+  | 'support'
+  | 'finance'
+  | 'operations'
+  | 'people'
+  | 'legal'
+  | 'engineering';
+
+export const CONNECTOR_USE_CASES: ReadonlyArray<{ id: ConnectorUseCase; label: string }> = [
+  { id: 'sales', label: 'Sales' },
+  { id: 'marketing', label: 'Marketing' },
+  { id: 'content', label: 'Content & distribution' },
+  { id: 'support', label: 'Support' },
+  { id: 'finance', label: 'Finance' },
+  { id: 'operations', label: 'Operations' },
+  { id: 'people', label: 'People' },
+  { id: 'legal', label: 'Legal' },
+  { id: 'engineering', label: 'Engineering' },
+];
+
+export type ConnectorRisk = 'reads' | 'writes' | 'messages' | 'publishes' | 'money';
+
+/** The card's words for each, short enough for a chip. */
+export const CONNECTOR_RISK_LABELS: Record<ConnectorRisk, string> = {
+  reads: 'Reads',
+  writes: 'Makes changes',
+  messages: 'Messages people',
+  publishes: 'Publishes · always asks',
+  money: 'Moves money · always asks',
+};
+
+export type ConnectorTier = 'core' | 'standard' | 'specialist';
+
+/**
+ * Who a pending connector is waiting on:
+ *
+ *   - `vendor`: the vendor has to admit Lobstack (approval, partner list).
+ *   - `lobstack-app`: Lobstack has to register its own app with the vendor.
+ *   - `unseen`: it signs in, but nobody has seen its tools with a real account.
+ *   - `scope`: it works, but only with a grant broader than Lobstack will ask for.
+ */
+export type ConnectorBlocker = 'vendor' | 'lobstack-app' | 'unseen' | 'scope';
+
+export const CONNECTOR_BLOCKER_LABELS: Record<ConnectorBlocker, string> = {
+  vendor: 'Waiting on the vendor',
+  'lobstack-app': 'Waiting on Lobstack’s app',
+  unseen: 'Waiting on a first sign-in',
+  scope: 'Waiting on a read-only option',
+};
 
 /**
  * The shelf names, in the order the library shows them, in Title Case.
@@ -1861,6 +1947,7 @@ export const CONNECTOR_CATEGORIES: ReadonlyArray<{ id: ConnectorCategory; label:
   { id: 'trading', label: 'Trading & Investing' },
   { id: 'crypto', label: 'Crypto & Web3' },
   { id: 'automation', label: 'Automation' },
+  { id: 'people', label: 'Hiring & People' },
   { id: 'other', label: 'Files & Custom' },
 ];
 

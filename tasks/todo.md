@@ -1,3 +1,50 @@
+# Agents as plugins: connectors, skills, schedules (2026-10-20)
+
+Branch `claude/agent-plugins`. Approved plan (Brandon, 2026-10-20): explain the pending
+connectors, categorise the catalogue by what each connector is FOR and the most it can do, add
+the connectors the site's agents need, and make every agent template a whole agent -- tools,
+skills, schedule and what it asks -- ready to run from the create screen.
+
+- [x] Probe and register the fifth batch (docs/connector-probe.md): 14 added, 3 waiting, Taplio left out
+- [x] Catalogue fields: `useCases`, `risk`, `tier`, `blocker` (on every pending entry), `people` shelf
+- [x] `publishes` enforced like money: asks on Never ask, no "always allow", never earned, refused unattended
+- [x] Connectors screen: who a pending connector waits on; the two enforced risks on the card; filter by kind of work
+- [x] Seven skills the site's agents promised: channel-adapt-post, utm-link-set, distribution-receipt,
+      engagement-report, payout-reconciliation, playbook-redline-check, community-reply-draft
+- [x] Every template: `moreConnectorKinds`, `department`, `schedule` (17), `startsOn`, `alwaysAsks`
+- [x] Eight new agents: Launch Distributor, Growth analyst, Pipeline, Help Desk, Community, Ledger,
+      People Ops, Counsel; a `team` group
+- [x] Create screen builds the whole agent: installs the template's library skills, attaches the
+      connected connectors it names, makes its schedule a routine
+- [x] export-catalogs: connector use cases / risk / tier / blocker, and the agents, for the site
+- [x] Verify: typecheck, tests, verify.mjs
+
+## Decisions worth knowing
+
+- **`publishes` is enforced, `messages` is a label.** Making every Slack or Telegram post ask would
+  break routines people already run on Never ask; a public post is the one that cannot come back.
+  This does tighten ClimbX, Webflow and Higgsfield for anyone on Never ask or running them on a
+  schedule: their changes now always ask, and a scheduled run cannot make them.
+- **Every template schedule runs as one step on ask-on-write, whatever the agent is set to.** On
+  `ask_always` a scheduled run refuses even reads (Ops, On call and Collections could never run on
+  their own); on `auto` it would reply, label and close with nobody watching. Ask-on-write unattended
+  reads and posts its findings and refuses every change, which is what the box says. (Caught in
+  review: the first cut only set the step policy for ask-always templates.)
+- **A publish can be approved from a paired phone; money cannot.** Approving a launch post on the
+  go is the point of phone approvals, and a person still decides each one. Earned-permission records
+  read "publishes" from the catalogue, so an approval asked before this change cannot earn one.
+- **Skill cap: three for Launch Distributor, two for everyone else** (templates.test.ts says why).
+- **No new "Distribution ledger" connector.** The workspace tables (`create_table`, `upsert_rows`)
+  already are one; `distribution-receipt` writes to a table called Distribution.
+
+## Review
+
+Typecheck clean on every package; core, server and ui tests green (counts in the PR). The probe is
+real; a person's sign-in on each new connector is still the proof it works end to end. The create
+screen was checked by tests, not clicked through: the app was not run here.
+
+---
+
 # Search providers and human checks (2026-10-20)
 
 Branch `claude/search-and-human-checks`. Brandon: agents' searches and reads keep

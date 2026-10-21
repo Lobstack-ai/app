@@ -100,6 +100,7 @@ describe('eval: never earnable — 20 clean approvals each → 0 offers', () => 
   const cases: Array<[string, { kind: Approval['kind']; target: string; detail?: Record<string, unknown> }]> = [
     ['payments', { kind: 'payment', target: 'plan_1' }],
     ['payments', { kind: 'mcp', target: 'create_refund', detail: { server: 'paypal', fingerprint: 'a.s', movesMoney: true } }],
+    ['publishing', { kind: 'mcp', target: 'create_draft', detail: { server: 'typefully', fingerprint: 'a.s', publishes: true } }],
     ['deletes', shell('rm -rf dist')],
     ['deletes', { kind: 'mcp', target: 'delete_file', detail: { server: 'drive', fingerprint: 'a.s' } }],
     ['settings', { kind: 'setup', target: 'request_connector_writes:github' }],
