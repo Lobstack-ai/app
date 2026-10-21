@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StartSessionSpec } from '@harness/core';
 import { createLobstackRuntime } from './lobstack.js';
-import { cleanRunId, RUN_ID_HEADER, RunFinisher, runIdHeaders } from './runFinish.js';
+import { cleanRunId, RUN_ID_HEADER, RUN_ID_PATTERN, RunFinisher, runIdHeaders } from './runFinish.js';
 
 /*
  * Run identity on the Gateway: the id on every model call, and one finish
@@ -72,6 +72,13 @@ describe('run identity on the Lobstack Gateway', () => {
     expect(cleanRunId('')).toBeNull();
     expect(cleanRunId(null)).toBeNull();
     expect(cleanRunId('x'.repeat(129))).toBeNull();
+    expect(cleanRunId('x'.repeat(128))).toBe('x'.repeat(128));
+    // The Gateway's own pattern (lobstack.ai #488): its punctuation is allowed, but never first.
+    expect(cleanRunId('run.a:b-c_d')).toBe('run.a:b-c_d');
+    expect(cleanRunId('_run')).toBeNull();
+    expect(cleanRunId('-run')).toBeNull();
+    expect(cleanRunId('.run')).toBeNull();
+    expect(cleanRunId('run/1')).toBeNull();
     expect(runIdHeaders('run_1')).toEqual({ [RUN_ID_HEADER]: 'run_1' });
     expect(runIdHeaders('bad id')).toEqual({});
   });
@@ -120,8 +127,13 @@ describe('run identity on the Lobstack Gateway', () => {
     expect(seen.filter((x) => x.url.includes('/finish'))).toHaveLength(0);
   });
 
-  it('stops calling for the session after a 404 or 405, and never retries', async () => {
-    for (const status of [404, 405]) {
+  it('every id the app makes fits the Gateway pattern', async () => {
+    const { newId } = await import('@harness/core');
+    for (let i = 0; i < 200; i += 1) expect(newId('run')).toMatch(RUN_ID_PATTERN);
+  });
+
+  it('stops calling for the session after a 404, 405 or 503 (RUNS_NOT_MIGRATED), and never retries', async () => {
+    for (const status of [404, 405, 503]) {
       const { fetchImpl, seen } = fakeGateway(() => new Response('no', { status }));
       const rt = createLobstackRuntime({ apiKey: 'lsk_live_test', fetchImpl });
       const s = await rt.startSession(SPEC(() => current));
@@ -137,6 +149,41 @@ describe('run identity on the Lobstack Gateway', () => {
         'https://lobstack.ai/api/gateway/v1/runs/run_1/finish',
       ]);
     }
+  });
+
+  it('takes an already-finished 200 or a 400 as an answer: no retry, and later runs are still told', async () => {
+    const answers = [
+      new Response(JSON.stringify({ ok: true, already_finished: true }), { status: 200 }),
+      new Response(JSON.stringify({ error: { code: 'RUN_ID_INVALID' } }), { status: 400 }),
+      new Response(null, { status: 200 }),
+    ];
+    const sent: string[] = [];
+    const warnings: string[] = [];
+    const finisher = new RunFinisher({
+      baseUrl: 'https://x.test',
+      apiKey: 'k',
+      client: 'c',
+      warn: (m) => warnings.push(m),
+      send: async (url) => {
+        sent.push(url);
+        return answers.shift()!;
+      },
+    });
+    for (const id of ['run_1', 'run_2', 'run_3']) {
+      finisher.noteUsed(id);
+      finisher.finish(id, 'done');
+      await tick();
+    }
+    expect(sent.map((u) => u.split('/').at(-2))).toEqual(['run_1', 'run_2', 'run_3']);
+    expect(finisher.supported).toBe(true);
+    // The 400 is a bug here, said once.
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/400.*run_2.*not retried/);
+    finisher.noteUsed('run_4');
+    answers.push(new Response(null, { status: 400 }));
+    finisher.finish('run_4', 'failed');
+    await tick();
+    expect(warnings).toHaveLength(1);
   });
 
   it('keeps calling after another failure, once per run, without retrying', async () => {
