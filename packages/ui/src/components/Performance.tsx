@@ -382,6 +382,13 @@ export function PerformanceView({
             <td />
           </tr>
           <tr>
+            <th scope="row" title="A page wanted a human check and nobody passed it, so the agent went elsewhere. A check you passed is not counted.">
+              Pages skipped for a human check
+            </th>
+            <td>{interruptions.humanChecksSkipped}</td>
+            <td />
+          </tr>
+          <tr>
             <th scope="row">Not started: over the monthly budget</th>
             <td>{interruptions.budgetRefusals}</td>
             <td />

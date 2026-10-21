@@ -37,6 +37,7 @@ import {
   type RevokeReason,
   type Run,
 } from '@harness/core';
+import { publishesPublicly } from './connectors/catalog.js';
 import type { StoredTrustRecord, Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import { log } from './logger.js';
@@ -81,11 +82,15 @@ export function revokeGrant(
 }
 
 /** The shape of a call about to be gated, as `shapeOf` reads an approval row. */
-export function shapeOfAsk(ask: { kind: Approval['kind']; target: string; server: string | null; fingerprint?: string | null; args: unknown }, money: boolean): CallShape {
+export function shapeOfAsk(
+  ask: { kind: Approval['kind']; target: string; server: string | null; fingerprint?: string | null; args: unknown },
+  money: boolean,
+  publishes = false,
+): CallShape {
   const s = shapeOf({
     kind: ask.kind,
     target: ask.target,
-    detailJson: JSON.stringify({ server: ask.server, fingerprint: ask.fingerprint ?? null, args: ask.args, movesMoney: money }),
+    detailJson: JSON.stringify({ server: ask.server, fingerprint: ask.fingerprint ?? null, args: ask.args, movesMoney: money, publishes }),
   });
   return s;
 }
@@ -149,7 +154,9 @@ export class AutonomyService {
     const byPerson = a.decidedBy === 'person';
     const byGrant = a.decidedBy === 'policy' && (a.decidedByName ?? '').startsWith('grant:');
     if (!byPerson && !byGrant) return;
-    const shape = shapeOf(a);
+    const read = shapeOf(a);
+    // An approval asked before 0.11.18 carries no `publishes`; the catalogue is the authority either way.
+    const shape = read.publishes ? read : { ...read, publishes: publishesPublicly(read.server) };
     const record = this.store.trust.rebuild(a.botId, shape);
     if (!byPerson) return;
     if (a.state === 'denied') {
@@ -254,6 +261,8 @@ export class AutonomyService {
       fingerprint: record.fingerprint.includes('#') ? record.fingerprint.slice(record.fingerprint.indexOf('#') + 1) : null,
       args: null,
       money: record.actionClass === 'payment',
+      // From the catalogue, not the record: a record kept before 0.11.18 never said.
+      publishes: publishesPublicly(record.server),
     };
     // The stored class was read with the call's arguments (a write that deletes
     // reads as a delete); the shape here has none, so both must say yes.

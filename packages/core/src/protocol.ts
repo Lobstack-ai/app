@@ -68,7 +68,7 @@ import type { FeedbackEvent, TasteProposal } from './taste.js';
 import type { Scorecard, ScoredRun } from './outcomes.js';
 import type { AgentPerformance, WorkspacePerformance } from './metrics.js';
 import type { ComputerAction } from './computer.js';
-import type { AutomationRun, BrowserAction, BrowserHelpRequest, CatchUpPolicy, DesignInfo, KeyModifier, PagePoint, WorkflowRun, WorkflowStep } from './canvas.js';
+import type { AutomationRun, BrowserAction, BrowserHelpRequest, HumanCheckNote, CatchUpPolicy, DesignInfo, KeyModifier, PagePoint, WorkflowRun, WorkflowStep } from './canvas.js';
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
@@ -110,7 +110,10 @@ import type {
  * restart. `server/src/protocolSurface.test.ts` now pins the method list to
  * this number, so adding a method without bumping fails a test.
  *
- * 4 from 0.11.18: the Performance methods (`metrics.agent`, `metrics.workspace`).
+ * 4 from 0.11.18: web search keys (`search.get`, `search.set`), human
+ * checks (`browser.continueHelp`, `browser.checkNotes`,
+ * `browser.dismissCheckNote`) and Performance (`metrics.agent`,
+ * `metrics.workspace`).
  *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
@@ -330,6 +333,21 @@ export interface Bootstrap {
  * read a key back would make the vault pointless, since the window is the least
  * protected place the key could be.
  */
+/** The search APIs a person can bring a key for. */
+export type SearchKeyProvider = 'brave' | 'tavily';
+
+/**
+ * Web search, as Settings shows it: the order searches are tried in, and for
+ * each own-key provider whether a key is saved and its last four characters.
+ * Never the key.
+ */
+export interface SearchSettingsView {
+  brave: { hasKey: boolean; keyHint: string };
+  tavily: { hasKey: boolean; keyHint: string };
+  /** Signed in to Lobstack: the Lobstack API's search is in the order, whatever the engine. */
+  lobstack: { signedIn: boolean };
+}
+
 export interface ProviderView {
   /** The engine in force right now. */
   engine: string;
@@ -482,7 +500,8 @@ export interface MethodParams {
    * for a person to sign in to a site. The bot's built-in browser is signed
    * in from its next run. Replaces the Browser connector's Sign in.
    */
-  'bot.browserSignIn': { botId: Id; url: string };
+  /** `humanCheck`: opened to pass a site's human check, so the agent's browser keeps a window afterwards. */
+  'bot.browserSignIn': { botId: Id; url: string; humanCheck?: boolean };
 
   'channel.create': { name: string; memberBotIds: Id[] };
   'channel.update': { channelId: Id; memberBotIds: Id[] };
@@ -732,6 +751,15 @@ export interface MethodParams {
   'browser.helpRequests': Record<string, never>;
   /** The person says no to a bot's request for help; the bot is told and carries on without. */
   'browser.declineHelp': { botId: Id };
+  /** The person passed a human check (or did what was asked): the waiting tool call looks at the page again and carries on. */
+  'browser.continueHelp': { botId: Id };
+  /** Human checks unattended runs met, for Needs You. */
+  'browser.checkNotes': Record<string, never>;
+  'browser.dismissCheckNote': { id: Id };
+  /** Which ways the agents can search, and whether a key is saved for each. Never a key. */
+  'search.get': Record<string, never>;
+  /** Save (or, with '', forget) the person's own key for a search API. Admin only. */
+  'search.set': { provider: SearchKeyProvider; apiKey: string };
   /** The kill switch: stop every bot using the computer, and refuse until resumed. */
   'computer.stop': Record<string, never>;
   'computer.resume': Record<string, never>;
@@ -1391,6 +1419,11 @@ export interface MethodResults {
   'browser.input': { ok: boolean };
   'browser.helpRequests': BrowserHelpRequest[];
   'browser.declineHelp': { ok: boolean };
+  'browser.continueHelp': { ok: boolean };
+  'browser.checkNotes': HumanCheckNote[];
+  'browser.dismissCheckNote': { ok: boolean };
+  'search.get': SearchSettingsView;
+  'search.set': SearchSettingsView;
   'computer.stop': { stopped: number };
   'computer.resume': { ok: true };
   'computer.status': { supported: boolean; platform: string; halted: boolean };
@@ -1743,6 +1776,37 @@ export interface ConnectorCatalogEntry {
    */
   status: 'available' | 'requested';
   pendingNote?: string;
+  /**
+   * Who a `requested` connector is waiting on, so a pending card can say it
+   * rather than reading as "coming" like every other one (2026-10-20: three of
+   * the twenty were actionable that day, and nothing on screen said so).
+   * Required on `requested`, absent on `available` -- catalog.test.ts.
+   */
+  blocker?: ConnectorBlocker;
+  /**
+   * The kinds of work this connector is for, as the site's departments name
+   * them. A template, Home and the library filter all read it to answer "what
+   * do I connect to run Sales?" -- the shelf says what a service IS, this says
+   * what it is FOR. At least one.
+   */
+  useCases: ConnectorUseCase[];
+  /**
+   * The most a call on it can do, in one word. Shown on the card, and two of
+   * them are enforced rather than described:
+   *
+   *   - `money` mirrors `money: true` (catalog.test.ts holds the two together).
+   *   - `publishes` puts something in public that cannot be taken back -- a
+   *     post, a site publish, a newsletter. Every call on it that changes
+   *     anything asks a person, even on "Never ask", and a scheduled run is
+   *     refused one: the money rule, for the same reason (`applyApprovalPolicy`,
+   *     `publishes`).
+   *
+   * `messages` (to named people) and `writes` are labels: the approval policy
+   * the person chose decides them, as it always has.
+   */
+  risk: ConnectorRisk;
+  /** Where it sits in a list: `core` first, `specialist` last. */
+  tier: ConnectorTier;
   /** The hosted MCP endpoint, for an http connector with a fixed address. */
   url?: string;
   /** The npm package a stdio connector runs, for the record. */
@@ -1806,8 +1870,63 @@ export type ConnectorCategory =
   | 'trading'
   | 'crypto'
   | 'automation'
+  | 'people'
   | 'other';
 export type ConnectorAuth = 'signin' | 'token' | 'local' | 'none';
+
+/** The departments on lobstack.ai, plus `content` for distribution. */
+export type ConnectorUseCase =
+  | 'sales'
+  | 'marketing'
+  | 'content'
+  | 'support'
+  | 'finance'
+  | 'operations'
+  | 'people'
+  | 'legal'
+  | 'engineering';
+
+export const CONNECTOR_USE_CASES: ReadonlyArray<{ id: ConnectorUseCase; label: string }> = [
+  { id: 'sales', label: 'Sales' },
+  { id: 'marketing', label: 'Marketing' },
+  { id: 'content', label: 'Content & distribution' },
+  { id: 'support', label: 'Support' },
+  { id: 'finance', label: 'Finance' },
+  { id: 'operations', label: 'Operations' },
+  { id: 'people', label: 'People' },
+  { id: 'legal', label: 'Legal' },
+  { id: 'engineering', label: 'Engineering' },
+];
+
+export type ConnectorRisk = 'reads' | 'writes' | 'messages' | 'publishes' | 'money';
+
+/** The card's words for each, short enough for a chip. */
+export const CONNECTOR_RISK_LABELS: Record<ConnectorRisk, string> = {
+  reads: 'Reads',
+  writes: 'Makes changes',
+  messages: 'Messages people',
+  publishes: 'Publishes · always asks',
+  money: 'Moves money · always asks',
+};
+
+export type ConnectorTier = 'core' | 'standard' | 'specialist';
+
+/**
+ * Who a pending connector is waiting on:
+ *
+ *   - `vendor`: the vendor has to admit Lobstack (approval, partner list).
+ *   - `lobstack-app`: Lobstack has to register its own app with the vendor.
+ *   - `unseen`: it signs in, but nobody has seen its tools with a real account.
+ *   - `scope`: it works, but only with a grant broader than Lobstack will ask for.
+ */
+export type ConnectorBlocker = 'vendor' | 'lobstack-app' | 'unseen' | 'scope';
+
+export const CONNECTOR_BLOCKER_LABELS: Record<ConnectorBlocker, string> = {
+  vendor: 'Waiting on the vendor',
+  'lobstack-app': 'Waiting on Lobstack’s app',
+  unseen: 'Waiting on a first sign-in',
+  scope: 'Waiting on a read-only option',
+};
 
 /**
  * The shelf names, in the order the library shows them, in Title Case.
@@ -1840,6 +1959,7 @@ export const CONNECTOR_CATEGORIES: ReadonlyArray<{ id: ConnectorCategory; label:
   { id: 'trading', label: 'Trading & Investing' },
   { id: 'crypto', label: 'Crypto & Web3' },
   { id: 'automation', label: 'Automation' },
+  { id: 'people', label: 'Hiring & People' },
   { id: 'other', label: 'Files & Custom' },
 ];
 
@@ -1959,7 +2079,9 @@ export interface EventPayloads {
   'browser.action': { botId: Id; action: BrowserAction };
   /** A bot asks the person to drive. Sent to every window, watched or not. */
   'browser.help': { request: BrowserHelpRequest };
-  'browser.helpEnded': { botId: Id; runId: Id; outcome: 'handed_back' | 'declined' | 'expired' | 'cancelled' };
+  'browser.helpEnded': { botId: Id; runId: Id; outcome: 'handed_back' | 'continued' | 'declined' | 'expired' | 'cancelled' };
+  /** The human checks waiting in Needs You, whole, whenever one is added or dismissed. */
+  'browser.checkNotes': { notes: HumanCheckNote[] };
   /** Desktop control (E8.2): a bot has the computer now, or the kill switch was pressed. */
   'computer.state': { halted: boolean; active: boolean; botId?: Id; app?: string };
   /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */

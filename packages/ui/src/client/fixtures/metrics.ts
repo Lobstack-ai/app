@@ -12,6 +12,9 @@ import {
   type WorkspacePerformance,
 } from '@harness/core';
 
+/** browser/src/challenge.ts: what a skipped human check leaves in a tool result. */
+const HUMAN_CHECK_SKIPPED = 'requires a human check; skipped';
+
 /*
  * Performance for the fixture window, worked out from the fixture's own runs,
  * steps, tool calls and approvals with the same functions the daemon uses --
@@ -35,6 +38,7 @@ function input(rows: { runs: readonly Run[]; steps: readonly Step[]; toolCalls: 
         prompt: r.prompt.split('\n')[0] ?? '',
         asks: rows.approvals.filter((a) => a.runId === r.id && a.decidedBy === 'person' && (a.state === 'granted' || a.state === 'denied')).length,
         questions: rows.toolCalls.filter((c) => c.runId === r.id && isAskHuman(c.tool)).length,
+        humanChecksSkipped: rows.toolCalls.filter((c) => c.runId === r.id && (c.resultJson ?? '').includes(HUMAN_CHECK_SKIPPED)).length,
       })),
     approvals: rows.approvals
       .filter((a) => (a.state === 'granted' || a.state === 'denied') && a.decidedAt)

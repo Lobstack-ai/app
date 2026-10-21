@@ -16,6 +16,7 @@ import {
   type Trigger,
   type TriggerKind,
   type ProviderView,
+  type SearchSettingsView,
   type ProviderResult,
   type Bootstrap,
   type Id,
@@ -124,6 +125,7 @@ import { browserHandlers } from './rpcBrowser.js';
 import { designHandlers } from './rpcDesign.js';
 import { workflowHandlers } from './rpcWorkflows.js';
 import type { LiveBrowserHub } from './liveBrowser.js';
+import type { HumanCheckDesk } from './humanCheck.js';
 import type { TerminalHub } from './terminal.js';
 import { terminalHandlers } from './rpcTerminal.js';
 import type { DesktopService } from './desktop/service.js';
@@ -163,6 +165,10 @@ import {
   readProviderSettings,
   resolveProvider,
   webSearchAccess,
+  isSearchKeyProvider,
+  readSearchKey,
+  searchKeyHint,
+  writeSearchKey,
   writeByokCredential,
   writeCredential,
   writeProviderSettings,
@@ -204,6 +210,8 @@ export interface RpcDeps {
   desktopSupported?: boolean;
   /** The live browser view (E8.1). Absent on a daemon without it. */
   liveBrowser?: LiveBrowserHub;
+  /** Human checks the bots' browsers met (humanCheck.ts): the notes unattended runs left. */
+  humanChecks?: HumanCheckDesk;
   /** The integrated terminal. Absent on a daemon without it. See terminal.ts. */
   terminal?: TerminalHub;
   /** Taste (E7): feedback and proposed preferences. Absent on a daemon without it. */
@@ -1230,9 +1238,11 @@ export const handlers: HandlerMap = {
     if (spec.transport !== 'stdio' || !spec.command) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'This agent’s browser can’t start yet.');
     }
+    /* Opened from a human-check note: once passed, this agent's browser opens in a window (browser/src/launch.ts). */
+    const args = p.humanCheck === true ? [...(spec.args ?? []), '--human-check'] : (spec.args ?? []);
     try {
       openBrowserSignIn(
-        { command: spec.command, args: spec.args ?? [], env: spec.env ?? {} },
+        { command: spec.command, args, env: spec.env ?? {} },
         // One window per profile, whichever way it was opened.
         spec.args?.find((a) => a.startsWith('--profile=')) ?? bot.id,
         p.url,
@@ -2418,6 +2428,21 @@ export const handlers: HandlerMap = {
 
   /* ── Providers ──────────────────────────────────────────────────────── */
 
+  /* ── Web search keys (browser/src/search.ts) ──────────────────────── */
+
+  'search.get': (_p, deps) => searchView(deps),
+
+  'search.set': (p, deps) => {
+    // The keys belong to the install, like the engine's: every agent searches on them.
+    requireAdmin(deps, 'Only an admin can change the search keys.');
+    if (!isSearchKeyProvider(p.provider)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Brave or Tavily.');
+    if (typeof p.apiKey !== 'string' || p.apiKey.length > 512 || /\s/.test(p.apiKey.trim())) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That does not look like a key.');
+    }
+    writeSearchKey(deps.vault, p.provider, p.apiKey);
+    return searchView(deps);
+  },
+
   'provider.get': (_p, deps) => providerView(deps),
 
   'provider.set': async (p, deps) => {
@@ -3377,6 +3402,16 @@ function connectorToken(deps: RpcDeps, connectorId: Id | undefined): string | nu
     throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${connector.label} has no token saved. Add one on its page.`);
   }
   return token;
+}
+
+function searchView(deps: RpcDeps): SearchSettingsView {
+  const brave = readSearchKey(deps.vault, 'brave');
+  const tavily = readSearchKey(deps.vault, 'tavily');
+  return {
+    brave: { hasKey: brave.length > 0, keyHint: searchKeyHint(brave) },
+    tavily: { hasKey: tavily.length > 0, keyHint: searchKeyHint(tavily) },
+    lobstack: { signedIn: hasCredential(deps.vault, 'lobstack') },
+  };
 }
 
 function providerView(deps: RpcDeps): ProviderView {

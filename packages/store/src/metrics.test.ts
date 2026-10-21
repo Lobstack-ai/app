@@ -28,6 +28,8 @@ describe('the rows Performance reads', () => {
     const s1 = store.steps.create({ runId: run.id, kind: 'tool', summary: 'ask' });
     store.steps.create({ runId: run.id, kind: 'message', summary: 'reply' });
     store.toolCalls.create({ stepId: s1.id, runId: run.id, server: 'builtin', tool: 'ask_human', args: {}, isReadOnly: true });
+    const web = store.toolCalls.create({ stepId: s1.id, runId: run.id, server: 'browser', tool: 'browser_navigate', args: {}, isReadOnly: true });
+    store.toolCalls.complete(web.id, { ok: true, result: 'example.com requires a human check; skipped. The person skipped it.' });
     const base = { runId: run.id, threadId: thread.id, botId: bot.id, kind: 'write' as const, intention: 'x', target: 't', detail: '', detailJson: null, initiator: 'person' as const };
     const a1 = store.approvals.create({ ...base, requestId: 'r1' });
     store.approvals.decide(a1.id, 'granted', 'person');
@@ -58,6 +60,7 @@ describe('the rows Performance reads', () => {
       prompt: 'Audit pricing',
       asks: 3, // a person answered three; the policy's yes is not an ask
       questions: 1,
+      humanChecksSkipped: 1,
     });
     expect(input.runs[0]!.endedAt).not.toBeNull();
     expect(input.approvals.map((a) => [a.state, a.decidedBy, a.remembered]).sort()).toEqual(

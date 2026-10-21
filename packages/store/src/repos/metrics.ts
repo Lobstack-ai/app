@@ -34,7 +34,10 @@ export function makeMetricsRepo(db: Database): MetricsRepo {
             (SELECT COUNT(*) FROM approval a
               WHERE a.run_id = r.id AND a.decided_by = 'person' AND a.state IN ('granted', 'denied')) AS asks,
             (SELECT COUNT(*) FROM tool_call c
-              WHERE c.run_id = r.id AND (c.tool = 'ask_human' OR c.tool LIKE '%ask_human')) AS questions
+              WHERE c.run_id = r.id AND (c.tool = 'ask_human' OR c.tool LIKE '%ask_human')) AS questions,
+            -- browser/src/challenge.ts humanCheckSkipped: the words a skipped human check leaves in the result.
+            (SELECT COUNT(*) FROM tool_call c
+              WHERE c.run_id = r.id AND c.result_json LIKE '%requires a human check; skipped%') AS human_checks
        FROM run r
       WHERE r.dry_run = 0 AND r.ended_at IS NOT NULL AND r.ended_at >= @from
         AND (@bot_id IS NULL OR r.bot_id = @bot_id)
@@ -91,6 +94,7 @@ export function makeMetricsRepo(db: Database): MetricsRepo {
           prompt: (String(r.prompt ?? '').split('\n')[0] ?? '').slice(0, 200),
           asks: Number(r.asks ?? 0),
           questions: Number(r.questions ?? 0),
+          humanChecksSkipped: Number(r.human_checks ?? 0),
         }),
       );
       const approvals = (approvalsStmt.all(q) as Array<Record<string, unknown>>).map(

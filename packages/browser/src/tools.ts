@@ -22,8 +22,9 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { BrowserSession, ToolOutcome } from './session.js';
+import type { BrowserSession, CheckOptions, ToolOutcome } from './session.js';
 import { webFetch, webSearch } from './web.js';
+import { SearchState } from './search.js';
 import { TOOL_READ_ONLY, type ToolName } from './toolTable.js';
 
 export { TOOL_NAMES, TOOL_READ_ONLY, type ToolName } from './toolTable.js';
@@ -53,7 +54,35 @@ export function toCallToolResult(outcome: ToolOutcome): CallToolResult {
       mimeType: outcome.image.mimeType,
     });
   }
-  return outcome.isError ? { content, isError: true } : { content };
+  const meta = outcome.meta ? { _meta: { 'lobstack.ai/web': outcome.meta } } : {};
+  return outcome.isError ? { content, isError: true, ...meta } : { content, ...meta };
+}
+
+/** What the SDK hands a tool handler that this file uses: the call's progress token, a way to notify, and its abort signal. */
+interface CallExtra {
+  signal?: AbortSignal;
+  _meta?: { progressToken?: string | number };
+  sendNotification?: (n: { method: 'notifications/progress'; params: { progressToken: string | number; progress: number; message?: string } }) => Promise<void>;
+}
+
+/**
+ * While a person is being waited for, tell the caller every few seconds that
+ * the call is still alive: an MCP client resets its timeout on progress, so a
+ * ten-minute human check does not die at the client's two-minute limit.
+ */
+export function checkOptionsFor(extra: CallExtra | undefined, message = 'Waiting for a person to complete a human check'): CheckOptions {
+  const token = extra?._meta?.progressToken;
+  let n = 0;
+  return {
+    signal: extra?.signal,
+    onWaiting:
+      token !== undefined && extra?.sendNotification
+        ? () => {
+            n += 1;
+            void extra.sendNotification!({ method: 'notifications/progress', params: { progressToken: token, progress: n, message } }).catch(() => undefined);
+          }
+        : undefined,
+  };
 }
 
 export interface RegisterOptions {
@@ -63,9 +92,12 @@ export interface RegisterOptions {
   policyDescription: string;
   /** How `web_search` and `web_fetch` reach the web. See web.ts. */
   web?: {
-    /** The Gateway's search endpoint and key, when the bot runs on Lobstack. */
+    /** The Lobstack API's search endpoint and key, when the person is signed in to Lobstack. */
     searchUrl?: string | undefined;
     apiKey?: string | undefined;
+    /** The person's own search keys, from the vault. */
+    braveKey?: string | undefined;
+    tavilyKey?: string | undefined;
     /** The results page the browser fallback loads; `{query}` is replaced. */
     fallbackUrl?: string | undefined;
     /** Let web_fetch reach loopback and private addresses. Tests only. */
@@ -86,6 +118,8 @@ export function registerTools(
   /* ---------------- read-only ---------------- */
 
   const web = options.web ?? {};
+  /* This agent's searches: one at a time, spaced, and remembered for ten minutes. */
+  const searches = new SearchState<ToolOutcome>();
 
   server.registerTool(
     'web_search',
@@ -101,13 +135,16 @@ export function registerTools(
       },
       annotations: annotationsFor('web_search', 'Search the web'),
     },
-    ({ query, count }) =>
+    ({ query, count }, extra) =>
       wrap(() =>
         webSearch(query, count, {
           gatewayUrl: web.searchUrl,
           apiKey: web.apiKey,
+          braveKey: web.braveKey,
+          tavilyKey: web.tavilyKey,
+          state: searches,
           ...(web.fallbackUrl ? { fallbackUrl: web.fallbackUrl } : {}),
-          browse: (url) => session.searchPageHtml(url),
+          browse: (url, o) => session.searchPageHtml(url, { ...checkOptionsFor(extra as CallExtra), askHuman: o.askHuman }),
         }),
       )(),
   );
@@ -119,18 +156,22 @@ export function registerTools(
       description:
         `Fetch one URL and return it as readable text: the main content of an HTML page with its ` +
         `links kept as [text](url), JSON pretty-printed, plain text as it is. Fast and cheap -- ` +
-        `prefer it to browser_navigate for reading. It sends no cookies, so for a page that needs ` +
-        `a login, or one built entirely by a script, use browser_navigate instead. Only public ` +
+        `use it for all reading, rather than browser_navigate. It reads the page plainly first; ` +
+        `only when that is refused or the page is built by a script does it open the page in your ` +
+        `browser, which it says. If a site asks for a human check, the person is asked and the call ` +
+        `waits; if it comes back saying the check was skipped, do not retry that site. Only public ` +
         `internet addresses; up to 2 MB.`,
       inputSchema: {
         url: z.string().min(1).describe('Absolute http(s) URL. A bare host is treated as https.'),
       },
       annotations: annotationsFor('web_fetch', 'Read a web page'),
     },
-    ({ url }) =>
+    ({ url }, extra) =>
       wrap(() =>
         webFetch(url, {
           allowPrivate: web.allowPrivate ?? false,
+          /* Tests reach loopback in the plain read; the browser read keeps the public-only rule regardless. */
+          ...(web.allowPrivate ? {} : { render: (u: string) => session.renderForRead(u, checkOptionsFor(extra as CallExtra)) }),
           policyCheck: (u) => {
             const decision = session.policy.allows(u);
             return decision.ok ? null : decision.reason;
@@ -145,6 +186,8 @@ export function registerTools(
       title: 'Open a page',
       description:
         `Open a URL in the active tab and return the page title with the start of its text. ` +
+        `For reading a page, web_fetch is faster and needs no browser; use this to act on a page or ` +
+        `when it needs your sign-in. A human check on the page is handed to the person and the call waits. ` +
         `${scope} A URL outside that list is refused, and so is a redirect to one.`,
       inputSchema: {
         url: z
@@ -154,7 +197,7 @@ export function registerTools(
       },
       annotations: annotationsFor('browser_navigate', 'Open a page'),
     },
-    ({ url }) => wrap(() => session.navigate(url))(),
+    ({ url }, extra) => wrap(() => session.navigate(url, checkOptionsFor(extra as CallExtra)))(),
   );
 
   server.registerTool(

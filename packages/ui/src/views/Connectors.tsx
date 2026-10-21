@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CONNECTOR_CATEGORIES, type Connector, type ConnectorCatalogEntry } from '@harness/core';
+import {
+  CONNECTOR_BLOCKER_LABELS,
+  CONNECTOR_CATEGORIES,
+  CONNECTOR_RISK_LABELS,
+  CONNECTOR_USE_CASES,
+  type Connector,
+  type ConnectorCatalogEntry,
+} from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botsUsingConnector } from '../state/store.js';
 import { Plus, Refresh, Search, Spinner, Trash, Plug } from '../components/Icon.js';
@@ -192,7 +199,16 @@ function CatalogueRow({
         <span className="cat__head">
           <span className="cat__title">{entry.label}</span>
           {installed ? <span className="chip chip--ok">added</span> : null}
-          {coming ? <span className="chip">coming</span> : null}
+          {/* Who it waits on, not just "coming": three of twenty were actionable the day this was added. */}
+          {coming ? (
+            <span className="chip">{entry.blocker ? CONNECTOR_BLOCKER_LABELS[entry.blocker] : 'coming'}</span>
+          ) : null}
+          {/* The two risks the app enforces, said before anyone adds it. */}
+          {entry.risk === 'publishes' || entry.risk === 'money' ? (
+            <span className="chip" title="Every change asks you first, even on an agent set to never ask, and a scheduled run cannot do it.">
+              {CONNECTOR_RISK_LABELS[entry.risk]}
+            </span>
+          ) : null}
         </span>
         <span className="cat__blurb">{entry.blurb}</span>
         {entry.sampleTools.length > 0 ? (
@@ -231,6 +247,8 @@ export function Connectors(): JSX.Element {
   const [query, setQuery] = useState('');
   /* One shelf at a time, or all of them: twenty shelves is a long scroll (Brandon, 2026-10-07). */
   const [shelf, setShelf] = useState<string>('all');
+  /* Or by the kind of work: "what do I connect to run Sales?" (2026-10-20). */
+  const [useCase, setUseCase] = useState<string>('all');
 
   useEffect(() => {
     void actions.refreshCatalog();
@@ -251,13 +269,19 @@ export function Connectors(): JSX.Element {
   const { services, custom } = useMemo(
     () => ({
       // Legacy kinds are only for rows added before their replacement.
-      services: state.catalog.filter((entry) => !entry.custom && !entry.legacy && matchesQuery(entry, query)),
+      services: state.catalog.filter(
+        (entry) =>
+          !entry.custom &&
+          !entry.legacy &&
+          matchesQuery(entry, query) &&
+          (useCase === 'all' || (entry.useCases ?? []).includes(useCase as ConnectorCatalogEntry['useCases'][number])),
+      ),
       // Never filtered. A search that finds nothing is the moment somebody most
       // needs the way out, and a section that disappears exactly then is worse
       // than one that was never there.
       custom: state.catalog.filter((entry) => entry.custom),
     }),
-    [state.catalog, query],
+    [state.catalog, query, useCase],
   );
 
   const nothingFound = query.trim().length > 0 && services.length === 0;
@@ -331,6 +355,20 @@ export function Connectors(): JSX.Element {
           ) : (
             /* Shelves by category, available first on each, then what is coming. */
             <>
+            <div className="shelfbar" role="radiogroup" aria-label="Show what it is for">
+              {[{ id: 'all', label: 'Any work' }, ...CONNECTOR_USE_CASES].map((u) => (
+                <button
+                  key={u.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={useCase === u.id}
+                  className={`shelfbar__btn${useCase === u.id ? ' is-on' : ''}`}
+                  onClick={() => setUseCase(u.id)}
+                >
+                  {u.label}
+                </button>
+              ))}
+            </div>
             <div className="shelfbar" role="radiogroup" aria-label="Show a category">
               {[{ id: 'all', label: 'All' }, ...CONNECTOR_CATEGORIES.filter((c) => services.some((e) => (e.category ?? 'other') === c.id))].map((c) => (
                 <button

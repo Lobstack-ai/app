@@ -1618,6 +1618,9 @@ const catalog: ConnectorCatalogEntry[] = [
     category: 'code',
     auth: 'token',
     status: 'available',
+    useCases: ['engineering'],
+    risk: 'writes',
+    tier: 'core',
     examples: ['List the open issues labelled bug', 'Summarise what pull request #42 changes', 'Find where we call the payments API'],
   },
   {
@@ -1640,6 +1643,9 @@ const catalog: ConnectorCatalogEntry[] = [
     category: 'data',
     auth: 'token',
     status: 'available',
+    useCases: ['engineering', 'operations', 'finance'],
+    risk: 'writes',
+    tier: 'standard',
     examples: ['How many people signed up last week?', 'Describe the orders table', 'Find customers with no orders'],
   },
   {
@@ -1655,6 +1661,9 @@ const catalog: ConnectorCatalogEntry[] = [
     category: 'projects',
     auth: 'token',
     status: 'available',
+    useCases: ['engineering', 'operations', 'support'],
+    risk: 'writes',
+    tier: 'core',
     examples: ['List my issues due this week', 'File a bug in the Web team', 'Move ENG-123 to In Progress'],
   },
   {
@@ -1668,6 +1677,9 @@ const catalog: ConnectorCatalogEntry[] = [
     category: 'work',
     auth: 'signin',
     status: 'available',
+    useCases: ['operations', 'content', 'sales', 'people'],
+    risk: 'writes',
+    tier: 'core',
     examples: ['Find the onboarding doc and summarise it', 'Turn these notes into a page', 'Update the roadmap page'],
   },
   {
@@ -1681,6 +1693,10 @@ const catalog: ConnectorCatalogEntry[] = [
     category: 'cloud',
     auth: 'signin',
     status: 'requested',
+    useCases: ['engineering'],
+    risk: 'writes',
+    tier: 'standard',
+    blocker: 'vendor',
     pendingNote: 'Vercel connects approved AI clients only. Waiting on Vercel to approve Lobstack.',
     examples: ['Did the last deploy succeed?', 'Show the errors from the last hour', 'List preview deployments for this branch'],
   },
@@ -1697,6 +1713,9 @@ const catalog: ConnectorCatalogEntry[] = [
     category: 'messaging',
     auth: 'token',
     status: 'available',
+    useCases: ['operations', 'support', 'engineering', 'sales'],
+    risk: 'messages',
+    tier: 'core',
     examples: ['Summarise #launch since Monday', 'Post the release notes in #general', 'Find the pricing thread'],
   },
   {
@@ -1713,6 +1732,9 @@ const catalog: ConnectorCatalogEntry[] = [
     category: 'leads',
     auth: 'signin',
     status: 'available',
+    useCases: ['sales'],
+    risk: 'reads',
+    tier: 'standard',
     scopes: [
       'read_user_profile',
       'mixed_people_api_search',
@@ -1744,6 +1766,9 @@ const catalog: ConnectorCatalogEntry[] = [
     category: 'leads',
     auth: 'signin',
     status: 'available',
+    useCases: ['sales'],
+    risk: 'writes',
+    tier: 'standard',
     examples: ['Find the CEO and CFO of these ten companies, with work emails', 'Enrich Acme with headcount, funding and tech stack', 'How many Clay credits do I have left?'],
   },  {
     kind: 'x402-bazaar',
@@ -1758,6 +1783,9 @@ const catalog: ConnectorCatalogEntry[] = [
     category: 'crypto',
     auth: 'none',
     status: 'available',
+    useCases: ['finance', 'engineering'],
+    risk: 'reads',
+    tier: 'specialist',
     examples: ['Find x402 APIs for weather data under a cent a call', 'Is my endpoint set up correctly for the Bazaar?', 'Which paid APIs offer token prices on Base?'],
   },  {
     kind: 'helius',
@@ -1790,6 +1818,9 @@ const catalog: ConnectorCatalogEntry[] = [
     category: 'crypto',
     auth: 'token',
     status: 'available',
+    useCases: ['finance'],
+    risk: 'money',
+    tier: 'specialist',
     money: true,
     examples: ['What tokens and NFTs does this Solana wallet hold?', 'Explain what happened in this transaction', 'Show this wallet’s last ten transfers'],
   },  {
@@ -1805,6 +1836,9 @@ const catalog: ConnectorCatalogEntry[] = [
     category: 'banking',
     auth: 'signin',
     status: 'available',
+    useCases: ['finance'],
+    risk: 'money',
+    tier: 'standard',
     scopes: ['read', 'offline_access'],
     money: true,
     examples: ['What is our balance across all accounts?', 'List card spend over $1,000 this month', 'Who did we pay most last quarter?'],
@@ -1824,6 +1858,9 @@ const catalog: ConnectorCatalogEntry[] = [
     category: 'other',
     auth: 'local',
     status: 'available',
+    useCases: ['engineering', 'operations'],
+    risk: 'writes',
+    tier: 'standard',
     examples: ['Run any published MCP server by its command', 'Use a server that only runs here', 'Try a server you are building'],
   },
 ];
@@ -2986,6 +3023,15 @@ export class FixtureTransport implements Transport {
             return { diff, from, to, identical: diff === '' };
           });
         }
+        /* Web search keys and human-check notes (Settings › Engine, Home › Needs you). Nothing saved in the demo. */
+        case 'search.get':
+        case 'search.set':
+          return { brave: { hasKey: false, keyHint: '' }, tavily: { hasKey: false, keyHint: '' }, lobstack: { signedIn: true } };
+        case 'browser.checkNotes':
+          return [];
+        case 'browser.dismissCheckNote':
+        case 'browser.continueHelp':
+          return { ok: false };
         case 'provider.get':
           return providerView();
         case 'provider.set':

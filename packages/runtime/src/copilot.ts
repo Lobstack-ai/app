@@ -830,6 +830,8 @@ function toSdkMcpServers(specs: McpServerSpec[]): Record<string, MCPServerConfig
         ...(spec.env ? { env: spec.env } : {}),
         ...(spec.cwd ? { workingDirectory: spec.cwd } : {}),
         ...(spec.tools ? { tools: spec.tools } : {}),
+        /* The CLI has no reset-on-progress that we know of, so it gets the whole ceiling. */
+        ...(spec.callTimeoutMs ? { timeout: spec.callTimeoutMs } : {}),
       };
     } else {
       if (!spec.url) {

@@ -414,6 +414,49 @@ describe('applyApprovalPolicy — connectors that move money', () => {
   });
 });
 
+describe('applyApprovalPolicy — connectors that publish in public', () => {
+  const ask = (over: Partial<PermissionAsk> = {}): PermissionAsk => ({
+    requestId: 'apr_post',
+    kind: 'mcp',
+    intention: 'Post the launch thread',
+    target: 'typefully.create_draft',
+    detail: '{"publish_at":"now"}',
+    readOnly: false,
+    canRememberForSession: true,
+    server: 'typefully',
+    args: { publish_at: 'now' },
+    fingerprint: 'fp_post',
+    ...over,
+  });
+  const publishes = { publishes: true };
+
+  it('asks a person on an agent set to Never ask', () => {
+    expect(applyApprovalPolicy('auto', ask(), new Set(), { unattended: false, ...publishes }).action).toBe('ask');
+    expect(applyApprovalPolicy('auto', ask(), new Set(), { unattended: false }).action).toBe('auto_approve');
+  });
+
+  it('refuses it in a scheduled run, on every policy, and says a person publishes', () => {
+    for (const policy of ['auto', 'ask_on_write', 'ask_always'] as const) {
+      const out = applyApprovalPolicy(policy, ask(), new Set(), { unattended: true, ...publishes });
+      expect(out.action, policy).toBe('auto_deny');
+      if (out.action === 'auto_deny') expect(out.reason).toMatch(/never publishes/);
+    }
+  });
+
+  it('ignores an "always allow", and cannot be bought by an earned permission', () => {
+    const remembered = new Set([ruleFor(ask())]);
+    expect(applyApprovalPolicy('ask_on_write', ask(), remembered, { unattended: false, ...publishes }).action).toBe('ask');
+    const earned = { id: 'grant_1', attendedOnly: false };
+    expect(applyApprovalPolicy('ask_on_write', ask(), new Set(), { unattended: false, earned, ...publishes }).action).toBe('ask');
+    expect(applyApprovalPolicy('ask_on_write', ask(), new Set(), { unattended: true, earned, ...publishes }).action).toBe('auto_deny');
+  });
+
+  it('leaves reading the queue and the stats free', () => {
+    const read = ask({ target: 'typefully.list_drafts', readOnly: true });
+    expect(applyApprovalPolicy('ask_on_write', read, new Set(), { unattended: true, ...publishes }).action).toBe('auto_approve');
+  });
+});
+
 describe('memory budget', () => {
   const parts = (profileMd: string, knowledgeMd: string, memoryBudgetChars?: number) => ({
     bot: { name: 'Ada', role: '', systemPrompt: '', profileMd },

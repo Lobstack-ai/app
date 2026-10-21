@@ -350,6 +350,14 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
     if (r?.ok) browserHelp.end(botId, request.runId);
   };
 
+  /* A human check: the person passed it (in the window, or here) and says so. */
+  const proceed = async (request: BrowserHelpRequest): Promise<void> => {
+    setBusy(true);
+    const r = await actions.ask('browser.continueHelp', { botId });
+    setBusy(false);
+    if (r?.ok) browserHelp.end(botId, request.runId);
+  };
+
   const go = (event: LiveBrowserInput): void => {
     send(event);
     seq.current += 1;
@@ -407,6 +415,7 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
               busy={busy}
               onTakeOver={() => void take('takeover')}
               onDecline={() => void decline(help)}
+              onContinue={() => void proceed(help)}
             />
           ) : null}
           {mine ? (
@@ -570,7 +579,14 @@ function Address({ url, editable, onGo }: { url: string; editable: boolean; onGo
   );
 }
 
-/** A bot asking for the person, at the top of its page: calm, and impossible to miss. */
+/**
+ * A bot asking for the person, at the top of its page: calm, and impossible to miss.
+ *
+ * A human check (a site asking the browser to prove it is a person) reads
+ * differently: the person completes it -- in the browser window that opened,
+ * or here with Take Over -- and presses Continue; Skip tells the agent to
+ * move on without that site.
+ */
 function HelpPanel({
   request,
   name,
@@ -579,6 +595,7 @@ function HelpPanel({
   busy,
   onTakeOver,
   onDecline,
+  onContinue,
 }: {
   request: BrowserHelpRequest;
   name: string;
@@ -587,25 +604,37 @@ function HelpPanel({
   busy: boolean;
   onTakeOver: () => void;
   onDecline: () => void;
+  onContinue: () => void;
 }): JSX.Element {
+  const check = request.kind === 'human_check';
   return (
     <section className="bhelp" aria-label={`${name} needs you`} role="region">
       <BotSigil id={botId} name={name} size={28} />
       <div className="bhelp__text">
-        <p className="bhelp__title">{name} needs you</p>
+        <p className="bhelp__title">{check ? `${name} needs a human check` : `${name} needs you`}</p>
         <p className="bhelp__reason">{request.reason}</p>
+        {check ? (
+          <p className="bhelp__wait">
+            Do it in the browser window that opened, or here with Take Over. {name} never answers these itself.
+          </p>
+        ) : null}
         <p className="bhelp__wait" title={`${name} carries on without you after that.`}>
           <Clock size={12} /> Waiting · {timeLeft(request.expiresAt, Math.max(now, Date.now()))}
         </p>
       </div>
       <div className="bhelp__actions">
         <button type="button" className="btn btn--sm btn--quiet" disabled={busy} onClick={onDecline}>
-          Not Now
+          {check ? 'Skip' : 'Not Now'}
         </button>
-        <button type="button" className="btn btn--sm btn--primary" disabled={busy} onClick={onTakeOver}>
+        <button type="button" className={`btn btn--sm${check ? '' : ' btn--primary'}`} disabled={busy} onClick={onTakeOver}>
           <Hand size={14} />
           Take Over
         </button>
+        {check ? (
+          <button type="button" className="btn btn--sm btn--primary" disabled={busy} onClick={onContinue}>
+            Continue
+          </button>
+        ) : null}
       </div>
     </section>
   );

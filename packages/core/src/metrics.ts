@@ -54,6 +54,13 @@ export interface MetricRun {
   asks: number;
   /** Questions it put to a person (`ask_human`). */
   questions: number;
+  /**
+   * Pages its browser left because they wanted a human check and nobody
+   * passed one (the tool result says "<host> requires a human check;
+   * skipped"). A check a person passed leaves no record, so it is not here.
+   * Optional: absent counts as none.
+   */
+  humanChecksSkipped?: number;
 }
 
 export interface MetricApproval {
@@ -151,6 +158,8 @@ export interface InterruptionStats {
   blocked: number;
   /** Runs that did not start because of the monthly budget. */
   budgetRefusals: number;
+  /** Pages skipped for a human check nobody passed. */
+  humanChecksSkipped: number;
   /** asks / runs and questions / runs; null with no runs. */
   asksPerRun: number | null;
   questionsPerRun: number | null;
@@ -311,6 +320,7 @@ export function interruptionStats(runs: readonly MetricRun[], budgetRefusals: re
     questions,
     blocked: ended.filter((r) => r.status === 'blocked').length,
     budgetRefusals: budgetRefusals.length,
+    humanChecksSkipped: ended.reduce((s, r) => s + (r.humanChecksSkipped ?? 0), 0),
     asksPerRun: rate(asks, ended.length),
     questionsPerRun: rate(questions, ended.length),
   };

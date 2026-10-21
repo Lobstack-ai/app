@@ -22,7 +22,14 @@
  *                    fields: [{ key, label, secret, required }],
  *                    sampleTools, examples, icon? }],
  *     categories: [{ id, label }],
- *     skills: [{ slug, title, description, category?, tags, body, file }] }
+ *     useCases: [{ id, label }],
+ *     skills: [{ slug, title, description, category?, tags, body, file }],
+ *     agents: [{ id, name, group, groupTitle, department, role, blurb, approvalPolicy,
+ *                connectors, moreConnectors, skills, outputs, schedule?, startsOn?,
+ *                alwaysAsks, labs? }] }
+ *
+ * Each connector also carries useCases, risk (+ riskLabel), tier and, when
+ * pending, blocker (+ blockerLabel).
  *
  * `icon` is the vendor's mark as the app draws it -- `{ viewBox, paths:
  * [{ d, fill?, fillRule?, clipRule? }] }`, a path with no fill inheriting the
@@ -47,6 +54,7 @@ const [{ offeredCatalog }, core, marks, skillsMod] = await Promise.all([
   load('packages/core/src/skills.ts'),
 ]);
 const { STARTER_SKILLS } = await load('packages/core/src/skill-templates.ts');
+const { BOT_TEMPLATES, BOT_TEMPLATE_GROUPS } = await load('packages/core/src/templates.ts');
 
 const appVersion = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const categories = core.CONNECTOR_CATEGORIES.map((c) => ({ id: c.id, label: c.label }));
@@ -63,6 +71,11 @@ const connectors = offeredCatalog().map((e) => {
     auth: e.auth,
     status: e.status,
     ...(e.pendingNote ? { pendingNote: e.pendingNote } : {}),
+    ...(e.blocker ? { blocker: e.blocker, blockerLabel: core.CONNECTOR_BLOCKER_LABELS[e.blocker] } : {}),
+    useCases: e.useCases,
+    risk: e.risk,
+    riskLabel: core.CONNECTOR_RISK_LABELS[e.risk],
+    tier: e.tier,
     ...(e.custom ? { custom: true } : {}),
     transport: e.transport,
     ...(e.url ? { url: e.url } : {}),
@@ -87,6 +100,32 @@ const skills = STARTER_SKILLS.map((s) => {
   };
 });
 
+/*
+ * The agent templates, as the site's agent pages read them: the job, the
+ * connectors (needed, then helpful), the skills, when it runs and what it
+ * always asks. The system prompt is left out -- it is the app's to show, in
+ * full and editable, at the moment someone creates the agent.
+ */
+const agents = BOT_TEMPLATES.map((t) => ({
+  id: t.id,
+  name: t.name,
+  group: t.group,
+  groupTitle: BOT_TEMPLATE_GROUPS.find((g) => g.id === t.group)?.title ?? t.group,
+  department: t.department,
+  role: t.role,
+  blurb: t.blurb,
+  approvalPolicy: t.approvalPolicy,
+  connectors: t.connectorKinds,
+  moreConnectors: t.moreConnectorKinds,
+  skills: t.skillSlugs,
+  outputs: t.outputs,
+  ...(t.schedule ? { schedule: { cron: t.schedule.cron, label: t.schedule.label, name: t.schedule.name } } : {}),
+  ...(t.startsOn ? { startsOn: t.startsOn } : {}),
+  alwaysAsks: t.alwaysAsks,
+  ...(t.labs ? { labs: t.labs } : {}),
+}));
+const useCases = core.CONNECTOR_USE_CASES.map((u) => ({ id: u.id, label: u.label }));
+
 process.stdout.write(
-  `${JSON.stringify({ generatedAt: new Date().toISOString(), appVersion, categories, connectors, skills }, null, 2)}\n`,
+  `${JSON.stringify({ generatedAt: new Date().toISOString(), appVersion, categories, useCases, connectors, skills, agents }, null, 2)}\n`,
 );

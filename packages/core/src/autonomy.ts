@@ -61,6 +61,8 @@ export interface CallShape {
   args: unknown;
   /** The connector can move money (catalog `money: true`). */
   money: boolean;
+  /** The connector publishes in public (catalog `risk: 'publishes'`). Absent on rows from before 0.11.18. */
+  publishes?: boolean;
 }
 
 /** The shape of a call, from an approval row's fields. */
@@ -86,7 +88,7 @@ export function shapeOf(row: { kind: ApprovalKind; target: string; detailJson: s
     args: null,
     ...(fingerprint ? { fingerprint } : {}),
   });
-  return { key, kind: row.kind, server, target: row.target, fingerprint, args: d['args'] ?? null, money: d['movesMoney'] === true };
+  return { key, kind: row.kind, server, target: row.target, fingerprint, args: d['args'] ?? null, money: d['movesMoney'] === true, publishes: d['publishes'] === true };
 }
 
 /* ------------------------------------------------------------------ */
@@ -174,6 +176,7 @@ export function isRiskyPush(command: string): boolean {
  */
 export const NEVER_EARNABLE: readonly NeverEarnable[] = [
   { id: 'payments', why: 'anything that moves money', applies: (_s, c) => c === 'payment' },
+  { id: 'publishing', why: 'publishing in public', applies: (s) => s.publishes === true },
   { id: 'deletes', why: 'deleting anything', applies: (_s, c) => c === 'delete' },
   { id: 'settings', why: 'changing settings, permissions, keys or connectors', applies: (_s, c) => c === 'settings' },
   { id: 'desktop', why: 'controlling your computer', applies: (_s, c) => c === 'desktop' },

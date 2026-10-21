@@ -804,6 +804,11 @@ export class Actions {
     }
   }
 
+  /** A toast from a screen that has nothing else to say it with. */
+  notify(level: 'info' | 'warn' | 'error', message: string): void {
+    this.store.toast(level, message);
+  }
+
   setView(view: View): void {
     this.store.setView(view);
     if (view.kind === 'spend') void this.refreshSpend();
@@ -1230,6 +1235,8 @@ export class Actions {
     instructionMd: string;
     scheduleCron: string | null;
     enabled: boolean;
+    /** A workflow's steps, for a routine whose step needs its own approval policy (a template's schedule). */
+    steps?: MethodParams['routine.create']['steps'];
   }): Promise<{ ok: true; routine: Routine } | { ok: false; message: string }> {
     try {
       let routine = await this.transport.request('routine.create', {
@@ -1238,6 +1245,7 @@ export class Actions {
         instructionMd: spec.instructionMd,
         scheduleCron: spec.scheduleCron,
         timezone: localTimeZone(),
+        ...(spec.steps ? { steps: spec.steps } : {}),
       });
       // A routine is born enabled, which is what someone writing one almost
       // always wants. Turning it off at birth is the rare case, and costs the

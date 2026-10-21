@@ -5,6 +5,7 @@ import {
   readinessLevel,
   type Bot,
   type HomeOverview,
+  type HumanCheckNote,
   type LibraryEntry,
   type ReadinessItem,
   type RunSummary,
@@ -15,6 +16,7 @@ import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
 import { useReadinessFix } from '../components/Readiness.js';
 import { useImprovementCounts } from '../components/Improvements.js';
+import { checkNotes, useCheckNotes } from '../components/canvas/checkNotes.js';
 import type { ViewerTarget } from '../components/ArtifactViewer.js';
 import { openInCanvas } from '../components/Canvas.js';
 import { BotSigil } from '../components/Sigil.js';
@@ -307,6 +309,46 @@ function BlockedBot({ bot, item }: { bot: Bot; item: ReadinessItem }): JSX.Eleme
   );
 }
 
+/**
+ * A site that asked one of your agents to prove it is a person, during a run
+ * nobody was watching. Open it in that agent's own browser, pass the check
+ * once, close the window: the agent's later runs reuse the pass.
+ */
+function CheckNoteRow({ note, bot }: { note: HumanCheckNote; bot: Bot | undefined }): JSX.Element {
+  const actions = useActions();
+  const name = bot?.name ?? 'An agent';
+  const dismiss = (): void => {
+    checkNotes.drop(note.id);
+    void actions.transport.request('browser.dismissCheckNote', { id: note.id }).catch(() => undefined);
+  };
+  return (
+    <li className="hrow">
+      <BotSigil id={note.botId} name={bot?.name} size={22} />
+      <span className="hrow__main">
+        <span className="hrow__title">{note.host} wants a human check</span>
+        <span className="hrow__meta">
+          {name} skipped it in a run nobody was watching · {formatRelative(note.at)}. Pass it once in {name}’s browser and
+          later runs can read the site.
+        </span>
+      </span>
+      <button type="button" className="btn btn--sm btn--quiet" onClick={dismiss}>
+        Dismiss
+      </button>
+      <button
+        type="button"
+        className="btn btn--sm"
+        onClick={() => {
+          void actions.transport
+            .request('bot.browserSignIn', { botId: note.botId, url: note.url, humanCheck: true })
+            .then(dismiss, (err: unknown) => actions.store.toast('error', err instanceof Error ? err.message : String(err)));
+        }}
+      >
+        Open {note.host}
+      </button>
+    </li>
+  );
+}
+
 function NeedsYou(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -333,7 +375,9 @@ function NeedsYou(): JSX.Element {
   const improvementTotal = improvements.reduce((a, x) => a + x.n, 0);
   /* Suggestions never block work, so they do not light the count: they sit
      below, under "When you have a minute" (docs/specs/trust-ux.md). */
-  const total = approvals.length + blocked.length + paused.length + missed.length;
+  /* Human checks a run nobody watched met (humanCheck.ts): pass each once, and later runs read the site. */
+  const checks = useCheckNotes();
+  const total = approvals.length + blocked.length + paused.length + missed.length + checks.length;
 
   return (
     <section className="hsect" aria-label="Needs you">
@@ -397,6 +441,9 @@ function NeedsYou(): JSX.Element {
                 Change budget
               </button>
             </li>
+          ))}
+          {checks.map((n) => (
+            <CheckNoteRow key={n.id} note={n} bot={botById(state, n.botId)} />
           ))}
           {missed.map((m) => {
             const routine = state.routines.find((r) => r.id === m.routineId);

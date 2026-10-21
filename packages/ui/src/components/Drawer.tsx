@@ -13,7 +13,7 @@ import type {
   Id,
   Routine,
 } from '@harness/core';
-import { formatUsd } from '@harness/core';
+import { CONNECTOR_BLOCKER_LABELS, formatUsd } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById, botsUsingConnector, presenceFor, type BotFocus } from '../state/store.js';
 import { displayChannelName } from '../lib/channel.js';
@@ -1364,7 +1364,7 @@ function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element 
       </Section>
 
       {entry.status === 'requested' ? (
-        <Section title="Not available yet">
+        <Section title={entry.blocker ? CONNECTOR_BLOCKER_LABELS[entry.blocker] : 'Not available yet'}>
           <p className="hint hint--strong">{entry.pendingNote ?? `${entry.label} can’t be added yet.`}</p>
         </Section>
       ) : null}

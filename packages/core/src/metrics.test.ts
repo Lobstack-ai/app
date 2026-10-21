@@ -41,6 +41,7 @@ const run = (p: Partial<MetricRun> & { day?: string }): MetricRun => {
     prompt: p.prompt ?? 'Do the thing',
     asks: p.asks ?? 0,
     questions: p.questions ?? 0,
+    humanChecksSkipped: p.humanChecksSkipped ?? 0,
   };
 };
 
@@ -155,10 +156,10 @@ describe('how asks were answered', () => {
 describe('interruptions', () => {
   it('adds up asks, questions, waits and budget refusals per ended run', () => {
     const s = interruptionStats(
-      [run({ asks: 2, questions: 1 }), run({ asks: 1, status: 'blocked' }), run({ endedAt: null, asks: 5 })],
+      [run({ asks: 2, questions: 1, humanChecksSkipped: 2 }), run({ asks: 1, status: 'blocked' }), run({ endedAt: null, asks: 5, humanChecksSkipped: 9 })],
       [{ botId: 'bot_a', at: at(TODAY) }],
     );
-    expect(s).toEqual({ runs: 2, asks: 3, questions: 1, blocked: 1, budgetRefusals: 1, asksPerRun: 1.5, questionsPerRun: 0.5 });
+    expect(s).toEqual({ runs: 2, asks: 3, questions: 1, blocked: 1, budgetRefusals: 1, humanChecksSkipped: 2, asksPerRun: 1.5, questionsPerRun: 0.5 });
     expect(interruptionStats([], []).asksPerRun).toBeNull();
   });
 });

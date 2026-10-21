@@ -33,6 +33,8 @@ export interface BrowserConfig {
   executablePath: string | undefined;
   /** `--signin=<url>`: open a headed window for a person to sign in, instead of serving tools. */
   signinUrl: string | null;
+  /** `--human-check`, with `--signin`: the window is for passing a site's human check, so the profile opens in a window afterwards. */
+  signinForCheck: boolean;
   /**
    * How `web_search` and `web_fetch` reach the web. Environment only: the key
    * must never be on a command line, where any process listing shows it.
@@ -42,6 +44,9 @@ export interface BrowserConfig {
     searchUrl: string | undefined;
     /** LOBSTACK_API_KEY: the key for it. */
     apiKey: string | undefined;
+    /** HARNESS_BRAVE_API_KEY / HARNESS_TAVILY_API_KEY: the person's own search keys, tried first. */
+    braveKey: string | undefined;
+    tavilyKey: string | undefined;
     /** HARNESS_SEARCH_FALLBACK_URL: the results page the browser loads instead; `{query}` is replaced. */
     fallbackUrl: string | undefined;
     /** HARNESS_WEB_ALLOW_PRIVATE=1: let web_fetch reach loopback and private networks. Tests. */
@@ -91,9 +96,12 @@ export function parseArgs(
     // Set when the daemon starts this process to open a sign-in window
     // rather than serve tools. See `openSignInWindow`.
     signinUrl: flags.get('signin') ?? null,
+    signinForCheck: flags.has('human-check'),
     web: {
       searchUrl: env.LOBSTACK_SEARCH_URL?.trim() || undefined,
       apiKey: env.LOBSTACK_API_KEY?.trim() || undefined,
+      braveKey: env.HARNESS_BRAVE_API_KEY?.trim() || undefined,
+      tavilyKey: env.HARNESS_TAVILY_API_KEY?.trim() || undefined,
       fallbackUrl: env.HARNESS_SEARCH_FALLBACK_URL?.trim() || undefined,
       allowPrivate: env.HARNESS_WEB_ALLOW_PRIVATE === '1',
     },

@@ -214,15 +214,52 @@ export function webToolsFor(toolAllowlist: readonly string[]): string[] {
  */
 export function withBuiltinWeb(
   specs: readonly McpServerSpec[],
-  opts: { botId: Id; toolAllowlist?: readonly string[]; search?: WebSearchAccess | null },
+  opts: {
+    botId: Id;
+    /** The conversation, so a human check's card goes to the run in it. */
+    threadId?: Id;
+    toolAllowlist?: readonly string[];
+    search?: WebSearchAccess | null;
+    /** The person's search keys and the human-check socket (main.ts `browserAccessEnv`). */
+    env?: Record<string, string>;
+  },
 ): McpServerSpec[] {
-  if (specs.some((s) => s.name === BUILTIN_WEB_SERVER)) return [...specs];
-  const spec = builtinBrowserSpec(opts.botId, opts.search ?? null);
+  const run = runEnv(opts);
+  /*
+   * A bot's own Browser connector row takes the built-in's place, and gets
+   * the same search order and human checks: what a site asks of the person
+   * should not depend on which of the two the bot was given.
+   */
+  if (specs.some((s) => s.name === BUILTIN_WEB_SERVER)) {
+    return specs.map((s) =>
+      s.name === BUILTIN_WEB_SERVER && s.transport === 'stdio'
+        ? { ...s, env: { ...(s.env ?? {}), ...run }, callTimeoutMs: BROWSER_CALL_TIMEOUT_MS }
+        : s,
+    );
+  }
+  const spec = builtinBrowserSpec(opts.botId, opts.search ?? null, run);
   if (opts.toolAllowlist?.length) spec.tools = webToolsFor(opts.toolAllowlist);
   return [...specs, spec];
 }
 
-export function builtinBrowserSpec(botId: Id, search: WebSearchAccess | null = null): McpServerSpec {
+/**
+ * The longest one browser call may take: a human check waits up to thirty
+ * minutes once somebody has taken over (browserHelp.ts HELP_MAX_MS), plus a
+ * little. The browser sends progress while it waits, so a call that has
+ * really hung still fails at the usual two minutes (runtime/src/mcp.ts).
+ */
+export const BROWSER_CALL_TIMEOUT_MS = 32 * 60_000;
+
+function runEnv(opts: { botId: Id; threadId?: Id; search?: WebSearchAccess | null; env?: Record<string, string> }): Record<string, string> {
+  return {
+    ...(opts.env ?? {}),
+    ...(opts.search ? { LOBSTACK_SEARCH_URL: opts.search.url, LOBSTACK_API_KEY: opts.search.apiKey } : {}),
+    HARNESS_BOT_ID: opts.botId,
+    ...(opts.threadId ? { HARNESS_THREAD_ID: opts.threadId } : {}),
+  };
+}
+
+export function builtinBrowserSpec(botId: Id, search: WebSearchAccess | null = null, extra: Record<string, string> = {}): McpServerSpec {
   const { command, args } = browserServerCommand();
   return {
     name: BUILTIN_WEB_SERVER,
@@ -232,7 +269,9 @@ export function builtinBrowserSpec(botId: Id, search: WebSearchAccess | null = n
     env: {
       ...browserEnv(),
       ...(search ? { LOBSTACK_SEARCH_URL: search.url, LOBSTACK_API_KEY: search.apiKey } : {}),
+      ...extra,
     },
+    callTimeoutMs: BROWSER_CALL_TIMEOUT_MS,
   };
 }
 
@@ -953,6 +992,23 @@ const RECIPES: Record<string, Recipe> = {
   exa: hostedRecipe('exa'),
   tavily: hostedRecipe('tavily'),
   attio: hostedRecipe('attio'),
+  typefully: hostedRecipe('typefully'),
+  buffer: hostedRecipe('buffer'),
+  beehiiv: hostedRecipe('beehiiv'),
+  resend: hostedRecipe('resend'),
+  'customer-io': hostedRecipe('customer-io'),
+  ahrefs: hostedRecipe('ahrefs'),
+  semrush: hostedRecipe('semrush'),
+  posthog: hostedRecipe('posthog'),
+  mixpanel: hostedRecipe('mixpanel'),
+  datadog: hostedRecipe('datadog'),
+  fireflies: hostedRecipe('fireflies'),
+  greenhouse: hostedRecipe('greenhouse'),
+  contentful: hostedRecipe('contentful'),
+  wordpress: hostedRecipe('wordpress'),
+  gong: hostedRecipe('gong'),
+  salesloft: hostedRecipe('salesloft'),
+  quickbooks: hostedRecipe('quickbooks'),
   hubspot: hostedRecipe('hubspot'),
   robinhood: hostedRecipe('robinhood'),
   mercury: hostedRecipe('mercury'),

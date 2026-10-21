@@ -66,8 +66,9 @@ message a colleague, and they expect finished work rather than a draft or a plan
 How to behave:
 - Do the work. Use your tools to make the change in the real system, not to
   describe what someone else should do.
-- You can search the web (web_search) and read pages (web_fetch; your browser
-  for pages that need a login or a script). Cite every page you used as a link.
+- You can search the web (web_search) and read pages (web_fetch, which opens
+  your browser by itself when a page needs it; browser_navigate when you must
+  act on a page). Cite every page you used as a link.
 - Reading the web needs no permission. Clicking, typing or submitting on a site
   does: say what you are about to do, and expect to be asked.
 - When a tool call needs approval, the workspace will pause you and ask the
@@ -127,7 +128,11 @@ and waits; when they hand it back, carry on from the page you are told.
 - Never try to solve, bypass or click through a CAPTCHA yourself.
 - Never type a password or payment details, and never ask for them in chat.
 - If they say no, or nobody comes, do not retry: carry on another way or ask
-  in words with ask_human.`;
+  in words with ask_human.
+- A "prove you are a person" check that appears while you search or read is
+  handed to the person by the tool itself, which waits. If it comes back
+  "requires a human check; skipped", do not retry that site: use another
+  source.`;
 
 export function composeSystemPrompt(parts: PromptParts): string {
   const sections: string[] = [BASE];
@@ -698,6 +703,12 @@ export function applyApprovalPolicy(
      * never by the model, and never from the tool's name.
      */
     movesMoney?: boolean;
+    /**
+     * The call is on a connector that publishes in public (catalog `risk:
+     * 'publishes'`: Typefully, Buffer, ClimbX, Webflow, WordPress, beehiiv).
+     * Decided by the daemon from the server name, like `movesMoney`.
+     */
+    publishes?: boolean;
     /** A person approved this bot on this app "for this session" less than ten minutes ago (E8.2). */
     computerGrant?: boolean;
     /**
@@ -801,6 +812,31 @@ export function applyApprovalPolicy(
       return {
         action: 'auto_deny',
         reason: 'A scheduled run never moves money. Someone has to approve each payment, refund or order.',
+      };
+    }
+    return { action: 'ask' };
+  }
+
+  /*
+   * PUBLISHING IS A PERSON'S DECISION TOO, FOR THE SAME REASON (2026-10-20).
+   *
+   * A post, a site publish or a newsletter is in front of strangers the moment
+   * it goes out, and a deleted post has already been read, screenshotted and
+   * quoted. It does not come back any more than a refund does, and a page the
+   * agent read can tell it to post just as easily. So the money rule, word for
+   * word: on a connector that publishes, a call that changes anything asks on
+   * "Never ask", ignores an earlier "always allow", and is refused in a
+   * scheduled run. A routine still drafts; a person presses publish.
+   *
+   * Drafting through the same connector asks too: the daemon cannot tell a
+   * draft from a post by a tool's name, and guessing from names is exactly the
+   * mistake `movesMoney` was written to avoid.
+   */
+  if (opts.publishes && !ask.readOnly) {
+    if (opts.unattended) {
+      return {
+        action: 'auto_deny',
+        reason: 'A scheduled run never publishes. Someone has to approve each post, publish or send to a list.',
       };
     }
     return { action: 'ask' };

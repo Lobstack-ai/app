@@ -45,6 +45,24 @@ export const NS = '__';
 const CONNECT_TIMEOUT_MS = 20_000;
 const CALL_TIMEOUT_MS = 120_000;
 
+/**
+ * How long a call may take. The usual two minutes -- but a server that says
+ * one call can take longer (the browser, waiting on a person passing a human
+ * check) gets its ceiling, as long as it keeps sending progress: each progress
+ * notification resets the two minutes, so a call that has really hung still
+ * fails at two.
+ */
+export function callOptions(spec: Pick<McpServerSpec, 'callTimeoutMs'>): {
+  timeout: number;
+  resetTimeoutOnProgress?: boolean;
+  maxTotalTimeout?: number;
+  onprogress?: () => void;
+} {
+  if (!spec.callTimeoutMs || spec.callTimeoutMs <= CALL_TIMEOUT_MS) return { timeout: CALL_TIMEOUT_MS };
+  /* `onprogress` is what makes the SDK send a progress token at all. */
+  return { timeout: CALL_TIMEOUT_MS, resetTimeoutOnProgress: true, maxTotalTimeout: spec.callTimeoutMs, onprogress: () => undefined };
+}
+
 export interface McpTool {
   /** `server__tool`, the name the model sees. */
   wireName: string;
@@ -461,7 +479,7 @@ export class McpPool {
       const result = await entry.client.callTool(
         { name: tool.tool, arguments: (args ?? {}) as Record<string, unknown> },
         undefined,
-        { timeout: CALL_TIMEOUT_MS },
+        callOptions(entry.spec),
       );
       const { text, images } = splitToolResult(result);
       /* `raw` is for `onConnectorResult` (media capture): the blocks before they were flattened to labels. */

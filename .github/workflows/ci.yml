@@ -151,9 +151,10 @@ jobs:
       # Every catalogue connector that runs locally, started through npx the
       # way the installed app starts it: the runner's Node laid out as the
       # app's bundled runtime and taken off PATH. Fails if any connector is
-      # stopped before it can read its configuration.
+      # stopped before it can read its configuration. 600s per connector: the
+      # mongodb connector's first npx download takes 277-300s on this runner.
       - name: Every local connector starts on the bundled Node alone
-        run: node scripts/sweep-connectors.mjs --packaged --timeout=300
+        run: node scripts/sweep-connectors.mjs --packaged --timeout=600
 
   docker:
     name: Container image

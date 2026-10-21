@@ -8,6 +8,7 @@ import {
 } from './templates.js';
 import { STARTER_SKILLS } from './skill-templates.js';
 import { composeSystemPrompt } from './prompt.js';
+import { CONNECTOR_USE_CASES } from './protocol.js';
 
 /**
  * The catalogue is data two packages read, so the tests here are about the
@@ -171,9 +172,11 @@ describe('a template’s starter skills', () => {
 
   it('does not bind so many that a bot starts out expensive', () => {
     /* Each starter skill is roughly a kilobyte and goes into the prompt on every
-       turn forever. Two is a default; five would be a decision nobody made. */
+       turn forever. Two is a default; five would be a decision nobody made.
+       Three is one decision, made once and named here: Launch Distributor's
+       posts, links and receipt do not fold into each other (templates.ts). */
     for (const t of BOT_TEMPLATES) {
-      expect(t.skillSlugs.length, `${t.id}`).toBeLessThanOrEqual(2);
+      expect(t.skillSlugs.length, `${t.id}`).toBeLessThanOrEqual(t.id === 'launch-distributor' ? 3 : 2);
     }
   });
 });
@@ -217,5 +220,62 @@ describe('the x402 Payments Agent', () => {
 
   it('is the only template that needs a Labs feature', () => {
     expect(BOT_TEMPLATES.filter((t) => t.labs).map((t) => t.id)).toEqual(['x402-payments']);
+  });
+});
+
+describe('every template is a whole agent', () => {
+  const DEPARTMENTS = CONNECTOR_USE_CASES.map((u) => u.id);
+
+  it('belongs to a department on the site, and every department has one', () => {
+    for (const t of BOT_TEMPLATES) expect(DEPARTMENTS, t.id).toContain(t.department);
+    for (const d of DEPARTMENTS) expect(BOT_TEMPLATES.some((t) => t.department === d), d).toBe(true);
+  });
+
+  it('says what it always asks about, in one to three lines', () => {
+    for (const t of BOT_TEMPLATES) {
+      expect(t.alwaysAsks.length, t.id).toBeGreaterThan(0);
+      expect(t.alwaysAsks.length, t.id).toBeLessThanOrEqual(3);
+      for (const line of t.alwaysAsks) expect(line.length, `${t.id}: ${line}`).toBeLessThanOrEqual(80);
+    }
+  });
+
+  it('never names a connector as both needed and nice to have', () => {
+    for (const t of BOT_TEMPLATES) {
+      for (const k of t.moreConnectorKinds) expect(t.connectorKinds, `${t.id}: ${k}`).not.toContain(k);
+      expect(new Set(t.moreConnectorKinds).size, t.id).toBe(t.moreConnectorKinds.length);
+    }
+  });
+
+  it('gives every schedule a real cron, a label and a report-only instruction', () => {
+    for (const t of BOT_TEMPLATES) {
+      if (!t.schedule) continue;
+      expect(t.schedule.cron.split(' '), t.id).toHaveLength(5);
+      expect(t.schedule.label, t.id).toMatch(/^(Every|On the)/);
+      expect(t.schedule.instruction.length, t.id).toBeGreaterThan(80);
+      // A scheduled run cannot send or change anything, and the instruction must not ask it to.
+      expect(t.schedule.instruction, t.id).toMatch(/document/);
+    }
+  });
+
+  it('gives the ask-about-everything jobs a schedule that can still read', () => {
+    /* The create screen runs every template schedule on ask-on-write; these three
+       ship on ask-always and are the reason that had to be decided once. */
+    for (const id of ['ops', 'oncall', 'collections']) {
+      expect(botTemplate(id)?.approvalPolicy, id).toBe('ask_always');
+      expect(botTemplate(id)?.schedule, id).toBeDefined();
+    }
+  });
+
+  it('runs the jobs the site promises, as agents', () => {
+    for (const id of ['pipeline', 'help-desk', 'ledger', 'people-ops', 'counsel', 'repo-watcher', 'launch-distributor']) {
+      expect(botTemplate(id), id).toBeDefined();
+    }
+    expect(botTemplate('ledger')?.skillSlugs).toContain('payout-reconciliation');
+    expect(botTemplate('counsel')?.skillSlugs).toContain('playbook-redline-check');
+    expect(botTemplate('launch-distributor')?.skillSlugs).toEqual([
+      'channel-adapt-post',
+      'utm-link-set',
+      'distribution-receipt',
+    ]);
   });
 });

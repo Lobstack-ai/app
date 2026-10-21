@@ -17,6 +17,9 @@ const hosted = (over: Partial<ConnectorCatalogEntry> = {}): ConnectorCatalogEntr
   category: 'work',
   auth: 'signin',
   status: 'available',
+  useCases: ['operations'],
+  risk: 'writes',
+  tier: 'core',
   examples: ['a', 'b', 'c'],
   ...over,
 });

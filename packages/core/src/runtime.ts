@@ -46,6 +46,13 @@ export interface McpServerSpec {
    * timeout applies.
    */
   startTimeoutMs?: number;
+  /**
+   * The longest one tool call may take, when it should be longer than the
+   * caller's default -- the browser's, which can wait on a person passing a
+   * human check. While it waits it sends progress, and a caller that
+   * understands progress resets its own shorter timeout on each.
+   */
+  callTimeoutMs?: number;
 }
 
 /**
