@@ -22,10 +22,12 @@
 
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { delimiter, join } from 'node:path';
 
-import { CopilotClient, defineTool } from '@github/copilot-sdk';
+import { CopilotClient, RuntimeConnection, defineTool } from '@github/copilot-sdk';
 import type {
+  CopilotClientOptions,
   CopilotSession,
   MCPServerConfig,
   ModelInfo,
@@ -126,18 +128,26 @@ export function resolveCopilotCli(env: NodeJS.ProcessEnv = process.env): string 
     // 3. The global npm install the sign-in screen asks for. npm puts packages
     //    under <prefix>/node_modules on Windows and <prefix>/lib/node_modules
     //    everywhere else, and neither is on NODE_PATH by default.
-    env.APPDATA ? join(env.APPDATA, 'npm', 'node_modules', pkg, exe) : undefined,
-    env.npm_config_prefix ? join(env.npm_config_prefix, 'lib', 'node_modules', pkg, exe) : undefined,
-    '/usr/local/lib/node_modules/' + pkg + '/' + exe,
-    '/opt/homebrew/lib/node_modules/' + pkg + '/' + exe,
-    env.HOME ? join(env.HOME, '.npm-global', 'lib', 'node_modules', pkg, exe) : undefined,
+    //    A global install keeps its own dependencies nested under it, so the
+    //    platform package is normally at <root>/@github/copilot/node_modules/<pkg>;
+    //    the flat <root>/<pkg> is what an older npm or a hand install leaves.
+    ...globalNodeModules(env).flatMap((root) => [
+      join(root, '@github', 'copilot', 'node_modules', pkg, exe),
+      join(root, pkg, exe),
+    ]),
+
+    // 4. Wherever node resolution finds it from here: the workspace's own
+    //    node_modules in development (the SDK's optional dependency), or one
+    //    beside the bundled daemon. The package's main export IS the binary,
+    //    which is exactly how the `copilot` loader finds it.
+    resolvePlatformPackage(pkg),
   ];
 
   for (const c of candidates) {
     if (c && existsSync(c)) return c;
   }
 
-  // 4. On PATH. `copilot` there is usually npm's shim rather than the binary,
+  // 5. On PATH. `copilot` there is usually npm's shim rather than the binary,
   //    which the SDK can still launch.
   for (const dir of (env.PATH ?? '').split(delimiter)) {
     if (!dir) continue;
@@ -146,6 +156,47 @@ export function resolveCopilotCli(env: NodeJS.ProcessEnv = process.env): string 
   }
 
   return undefined;
+}
+
+/** The global `node_modules` directories npm uses on this machine. */
+function globalNodeModules(env: NodeJS.ProcessEnv): string[] {
+  const roots: string[] = [];
+  if (env.APPDATA) roots.push(join(env.APPDATA, 'npm', 'node_modules'));
+  if (env.npm_config_prefix) {
+    roots.push(join(env.npm_config_prefix, 'lib', 'node_modules'), join(env.npm_config_prefix, 'node_modules'));
+  }
+  roots.push('/usr/local/lib/node_modules', '/opt/homebrew/lib/node_modules');
+  if (env.HOME) roots.push(join(env.HOME, '.npm-global', 'lib', 'node_modules'));
+  return roots;
+}
+
+function resolvePlatformPackage(pkg: string): string | undefined {
+  try {
+    return createRequire(import.meta.url).resolve(pkg);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What the SDK client is constructed with.
+ *
+ * The path goes in `connection`, NOT a top-level `cliPath`: `@github/copilot-sdk`
+ * 1.x dropped `cliPath` and silently ignores it, then falls back to its own
+ * lookup of the platform package -- which resolves `<pkg>/sdk`, an export the
+ * CLI packages (1.0.82) do not have, so it throws "Could not resolve a
+ * @github/copilot platform package" even when the package is installed. That
+ * made the Copilot engine fail before sign-in on every build. Exported for the
+ * test that constructs a real client from it.
+ */
+export function copilotClientOptions(opts: CopilotRuntimeOptions, cliPath: string | undefined): CopilotClientOptions {
+  return {
+    ...(cliPath ? { connection: RuntimeConnection.forStdio({ path: cliPath }) } : {}),
+    ...(opts.workingDirectory ? { workingDirectory: opts.workingDirectory } : {}),
+    ...(opts.baseDirectory ? { baseDirectory: opts.baseDirectory } : {}),
+    ...(opts.gitHubToken ? { gitHubToken: opts.gitHubToken } : {}),
+    ...(opts.logLevel ? { logLevel: opts.logLevel } : {}),
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -838,13 +889,7 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
       // found one it would have missed. Passing undefined would override its
       // search with nothing.
       const cliPath = opts.cliPath ?? resolveCopilotCli();
-      const created = new CopilotClient({
-        ...(opts.workingDirectory ? { workingDirectory: opts.workingDirectory } : {}),
-        ...(opts.baseDirectory ? { baseDirectory: opts.baseDirectory } : {}),
-        ...(opts.gitHubToken ? { gitHubToken: opts.gitHubToken } : {}),
-        ...(opts.logLevel ? { logLevel: opts.logLevel } : {}),
-        ...(cliPath ? { cliPath } : {}),
-      });
+      const created = new CopilotClient(copilotClientOptions(opts, cliPath));
       await created.start();
       client = created;
       return created;

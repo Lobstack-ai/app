@@ -28,6 +28,7 @@ const copilot = vi.hoisted(() => ({
 }));
 
 vi.mock('@github/copilot-sdk', () => ({
+  RuntimeConnection: { forStdio: (opts: unknown) => ({ kind: 'stdio', ...(opts as object) }) },
   defineTool: (name: string, config: Record<string, unknown>) => ({ name, ...config }),
   CopilotClient: class {
     async start(): Promise<void> {}
