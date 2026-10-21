@@ -1,0 +1,7 @@
+shots/
+stills/
+assets/
+node_modules/
+*.mp4
+*.wav
+*.jpg
