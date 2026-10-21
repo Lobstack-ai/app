@@ -1,7 +1,14 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { CONNECTOR_CATEGORIES, RELAY_PROVIDER_FOR_KIND } from '@harness/core';
-import { CONNECTOR_CATALOG, catalogEntry, movesMoney, offeredCatalog } from './catalog.js';
+import {
+  CONNECTOR_BLOCKER_LABELS,
+  CONNECTOR_CATEGORIES,
+  CONNECTOR_RISK_LABELS,
+  CONNECTOR_USE_CASES,
+  BOT_TEMPLATES,
+  RELAY_PROVIDER_FOR_KIND,
+} from '@harness/core';
+import { CONNECTOR_CATALOG, catalogEntry, movesMoney, offeredCatalog, publishesPublicly } from './catalog.js';
 import { CREDENTIAL_CHECKED_KINDS, HANDSHAKE_CHECKED_KINDS } from './check.js';
 import { ADYEN_READ_ONLY_TOOLS, connectorSpec, recipeKinds, validateConnectorConfig } from './manager.js';
 import { MCP_OAUTH_KEY, readStoredOAuth, writeStoredOAuth, type StoredOAuth } from './mcpAuth.js';
@@ -26,6 +33,14 @@ const NO_BRAND = new Set([
   'zoominfo',
   'scrapio',
   'climbx',
+  // The fifth batch (2026-10-21): not in simple-icons or developer-icons.
+  'typefully',
+  'beehiiv',
+  'customer-io',
+  'ahrefs',
+  'fireflies',
+  'gong',
+  'salesloft',
 ]);
 
 describe('the connector library', () => {
@@ -228,6 +243,84 @@ describe('relay tokens for Google and Canva', () => {
   });
 });
 
+describe('what a connector is for, and the most it can do', () => {
+  const USE_CASES = CONNECTOR_USE_CASES.map((u) => u.id);
+
+  it('gives every entry at least one use case, a risk and a tier', () => {
+    for (const e of CONNECTOR_CATALOG) {
+      expect(e.useCases.length, e.kind).toBeGreaterThan(0);
+      for (const u of e.useCases) expect(USE_CASES, `${e.kind}: ${u}`).toContain(u);
+      expect(new Set(e.useCases).size, e.kind).toBe(e.useCases.length);
+      expect(Object.keys(CONNECTOR_RISK_LABELS), e.kind).toContain(e.risk);
+      expect(['core', 'standard', 'specialist'], e.kind).toContain(e.tier);
+    }
+  });
+
+  it('says who a pending connector waits on, and only a pending one', () => {
+    for (const e of CONNECTOR_CATALOG) {
+      if (e.status === 'requested') expect(Object.keys(CONNECTOR_BLOCKER_LABELS), e.kind).toContain(e.blocker);
+      else expect(e.blocker, e.kind).toBeUndefined();
+    }
+    // The three that were not waiting on anyone's paperwork on 2026-10-20.
+    expect(catalogEntry('scrapio')?.blocker).toBe('unseen');
+    expect(catalogEntry('robinhood')?.blocker).toBe('scope');
+    expect(catalogEntry('gmail')?.blocker).toBe('lobstack-app');
+  });
+
+  it('keeps the money risk and the money flag the same thing', () => {
+    for (const e of CONNECTOR_CATALOG) expect(e.risk === 'money', e.kind).toBe(e.money === true);
+  });
+
+  it('marks exactly the connectors that put things in public as publishing', () => {
+    const publishing = CONNECTOR_CATALOG.filter((e) => e.risk === 'publishes').map((e) => e.kind);
+    expect(publishing.sort()).toEqual([
+      'beehiiv',
+      'buffer',
+      'climbx',
+      'contentful',
+      'facebook-pages',
+      'higgsfield',
+      'instagram',
+      'typefully',
+      'webflow',
+      'wordpress',
+      'x',
+    ]);
+    expect(publishesPublicly('typefully')).toBe(true);
+    expect(publishesPublicly('slack')).toBe(false);
+    expect(publishesPublicly(null)).toBe(false);
+    expect(publishesPublicly('no-such-kind')).toBe(false);
+  });
+
+  it('offers something for every department on the site', () => {
+    for (const u of USE_CASES) {
+      const offered = offeredCatalog().filter((e) => e.status === 'available' && e.useCases.includes(u));
+      expect(offered.length, u).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('the fifth batch: distribution, growth and the departments with no connector', () => {
+  const SIGNED_IN = [
+    'typefully', 'buffer', 'beehiiv', 'resend', 'customer-io', 'ahrefs', 'semrush',
+    'posthog', 'mixpanel', 'datadog', 'fireflies', 'greenhouse', 'contentful', 'wordpress',
+  ];
+
+  it('signs in to each one through its vendor’s own hosted server', () => {
+    for (const kind of SIGNED_IN) {
+      expect(catalogEntry(kind), kind).toMatchObject({ auth: 'signin', transport: 'http', status: 'available' });
+      expect(catalogEntry(kind)?.url, kind).toMatch(/^https:\/\//);
+      expect(catalogEntry(kind)?.money, kind).toBeUndefined();
+    }
+  });
+
+  it('lists the three that refused us, each saying why', () => {
+    expect(catalogEntry('gong')).toMatchObject({ status: 'requested', blocker: 'lobstack-app' });
+    expect(catalogEntry('salesloft')).toMatchObject({ status: 'requested', blocker: 'vendor' });
+    expect(catalogEntry('quickbooks')).toMatchObject({ status: 'requested', blocker: 'vendor', money: true });
+  });
+});
+
 describe('connectors that can move money', () => {
   it('are exactly the payment, banking, trading and wallet-capable ones', () => {
     const money = CONNECTOR_CATALOG.filter((e) => e.money).map((e) => e.kind);
@@ -238,7 +331,9 @@ describe('connectors that can move money', () => {
       'coinbase-cdp',
       'helius',
       'mercury',
+      'meta-ads',
       'paypal',
+      'quickbooks',
       'ramp',
       'robinhood',
       'square',
@@ -488,5 +583,27 @@ describe('the fourth batch: ClimbX, and sign-in where a key used to be the only 
     expect(movesMoney('alchemy-hosted')).toBe(true);
     expect(catalogEntry('alchemy')).toMatchObject({ auth: 'token', transport: 'stdio', legacy: true });
     expect(movesMoney('alchemy')).toBe(false);
+  });
+});
+
+describe('the agent templates, against the catalogue they name', () => {
+  it('name only connector kinds that exist', () => {
+    for (const t of BOT_TEMPLATES) {
+      for (const k of [...t.connectorKinds, ...t.moreConnectorKinds]) expect(catalogEntry(k), `${t.id}: ${k}`).toBeDefined();
+    }
+  });
+
+  it('need only connectors somebody can add today', () => {
+    /* A pending connector may be nice to have -- it is attached the day it
+       lands -- but a job that cannot run without one is a job nobody can start. */
+    for (const t of BOT_TEMPLATES) {
+      for (const k of t.connectorKinds) expect(catalogEntry(k)?.status, `${t.id}: ${k}`).toBe('available');
+    }
+  });
+
+  it('give Launch Distributor something to publish with, and say it always asks', () => {
+    const t = BOT_TEMPLATES.find((x) => x.id === 'launch-distributor');
+    expect(t?.connectorKinds.some((k) => publishesPublicly(k))).toBe(true);
+    expect(t?.alwaysAsks.join(' ')).toMatch(/Every public post/);
   });
 });

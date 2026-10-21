@@ -85,6 +85,8 @@ const HEADER_KEYS = new Set([
   'towardAskingLess',
   'readOnly',
   'canRememberForSession',
+  // The daemon's flag; the card says it in words (risk), not as a row reading "publishes false".
+  'publishes',
 ]);
 
 /**

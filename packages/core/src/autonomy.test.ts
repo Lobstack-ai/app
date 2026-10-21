@@ -94,6 +94,7 @@ describe('never earnable', () => {
   const cases: Array<[string, CallShape]> = [
     ['payments', mcp('paypal', 'create_refund', { amount: '25' }, 'a.s', { movesMoney: true })],
     ['payments', shapeOf({ kind: 'payment', target: 'plan_123', detailJson: '{}' })],
+    ['publishing', mcp('typefully', 'create_draft', { text: 'hi' }, 'a.s', { publishes: true })],
     ['deletes', shell('rm -rf build')],
     ['deletes', shell('git branch -D old')],
     ['deletes', mcp('github', 'delete_branch', { name: 'x' })],

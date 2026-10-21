@@ -72,7 +72,7 @@ import type { DownloadOptions } from './media.js';
 import { ensureScratch } from './scratch.js';
 import type { EventBus } from './bus.js';
 import { withBuiltinWeb, type ConnectorManager } from './connectors/manager.js';
-import { movesMoney } from './connectors/catalog.js';
+import { movesMoney, publishesPublicly } from './connectors/catalog.js';
 import type { TeammateDispatcher } from './dispatch.js';
 import { buildLocalTools } from './localTools.js';
 import { buildSkipStepTool, type WorkflowHooks } from './workflows.js';
@@ -2634,6 +2634,8 @@ export class Orchestrator {
 
     // Money connectors (PayPal, Stripe, Coinbase): every change asks, every time.
     const money = movesMoney(ask.server) || ask.kind === 'payment';
+    // Publishing connectors: no "Always allow", and never earned, like money.
+    const publishes = publishesPublicly(ask.server);
     const outcome = this.policyFor(bot.id, active, ask, remembered);
 
     /*
@@ -2777,8 +2779,11 @@ export class Orchestrator {
         // No "Always allow" on a payment: the policy would not read the rule anyway.
         // No "Always allow" on a payment or a trigger: the policy would not read the rule anyway.
         canRememberForSession:
-          money || ask.kind === 'trigger' || ask.kind === 'memory' || ask.kind === 'setup' ? false : ask.canRememberForSession,
+          money || publishes || ask.kind === 'trigger' || ask.kind === 'memory' || ask.kind === 'setup'
+            ? false
+            : ask.canRememberForSession,
         movesMoney: money,
+        publishes,
         /*
          * Persisted because the rule is rebuilt from the ROW, not the ask --
          * the ask is gone by the time a human answers. Without it here, an
@@ -2822,6 +2827,8 @@ export class Orchestrator {
       unattended: active.unattended,
       // Money connectors (PayPal, Stripe, Coinbase): every change asks, every time.
       movesMoney: movesMoney(ask.server),
+      // Publishing connectors (Typefully, Buffer, Webflow): the same rule, for the same reason.
+      publishes: publishesPublicly(ask.server),
       computerGrant: ask.kind === 'computer' && (this.computerGrants.get(`${bot.id}\u0000${redact(ask.target)}`) ?? 0) > Date.now(),
       earned: this.earnedFor(bot.id, ask),
     });
@@ -2837,7 +2844,7 @@ export class Orchestrator {
   /** How close this exact call is to an offer to stop asking, or null (the card then says nothing). */
   private towardAskingLessFor(botId: Id, ask: PermissionAsk, money: boolean): { have: number; need: number } | null {
     try {
-      const shape = shapeOfAsk(ask, money);
+      const shape = shapeOfAsk(ask, money, publishesPublicly(ask.server));
       const record = this.store.trust.get(botId, shape.key);
       if (!record || this.store.grants.live(botId, shape.key)) return null;
       return towardAskingLess(shape, record);
@@ -2849,7 +2856,7 @@ export class Orchestrator {
   private earnedFor(botId: Id, ask: PermissionAsk): { id: string; attendedOnly: boolean } | null {
     try {
       if (redact(ask.target) !== ask.target) return null;
-      const shape = shapeOfAsk(ask, movesMoney(ask.server) || ask.kind === 'payment');
+      const shape = shapeOfAsk(ask, movesMoney(ask.server) || ask.kind === 'payment', publishesPublicly(ask.server));
       const grant = this.store.grants.live(botId, shape.key);
       if (!grant) return null;
       const record = this.store.trust.get(botId, shape.key);
@@ -3194,8 +3201,8 @@ function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string 
       // fall through to builtin
     }
   }
-  // A payment is never remembered: "Always allow" on one is approved once, and the next one asks.
-  if (movesMoney(server) || kind === 'payment') return null;
+  // A payment is never remembered: "Always allow" on one is approved once, and the next one asks. Nor is a publish.
+  if (movesMoney(server) || publishesPublicly(server) || kind === 'payment') return null;
   return ruleFor({
     requestId: '',
     kind,

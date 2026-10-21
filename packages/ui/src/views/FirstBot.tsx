@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { ApprovalPolicy, BotTemplate, ConnectorCatalogEntry, Id, Skill } from '@harness/core';
-import { BOT_TEMPLATES, BOT_TEMPLATE_GROUPS } from '@harness/core';
+import type { ApprovalPolicy, BotTemplate, Connector, ConnectorCatalogEntry, Id, Skill } from '@harness/core';
+import { BOT_TEMPLATES, BOT_TEMPLATE_GROUPS, CONNECTOR_BLOCKER_LABELS, skillLibrary, starterSkill } from '@harness/core';
 import { BotSigil } from '../components/Sigil.js';
 import { APPROVAL_POLICIES } from '../lib/policy.js';
 import { offeredEntry, sameService } from '../lib/connector.js';
@@ -37,6 +37,16 @@ export interface Draft {
   systemPrompt: string;
   approvalPolicy: ApprovalPolicy;
   skillIds: Id[];
+  /** Connected connectors to give it from the first message. */
+  connectorIds: Id[];
+  /**
+   * The template's skills this workspace does not have yet. Installed from the
+   * library when the agent is created, then bound to it -- an agent made from a
+   * written-up job starts with its methods, not with a note to go and find them.
+   */
+  librarySlugs: string[];
+  /** Make the template's schedule into a routine alongside the agent. */
+  scheduleOn: boolean;
 }
 
 const BLANK: Draft = {
@@ -46,7 +56,13 @@ const BLANK: Draft = {
   systemPrompt: '',
   approvalPolicy: 'ask_on_write',
   skillIds: [],
+  connectorIds: [],
+  librarySlugs: [],
+  scheduleOn: false,
 };
+
+/** Every connector kind a template names, needed first. */
+export const templateKinds = (t: BotTemplate): string[] => [...t.connectorKinds, ...t.moreConnectorKinds];
 
 /**
  * A template, as a first draft of the form.
@@ -63,7 +79,11 @@ const BLANK: Draft = {
  * job was reviewing pull requests had to be told separately that the code-review
  * skill was relevant to it.
  */
-export const fromTemplate = (t: BotTemplate, skills: readonly Skill[]): Draft => ({
+export const fromTemplate = (
+  t: BotTemplate,
+  skills: readonly Skill[],
+  connectors: readonly Connector[] = [],
+): Draft => ({
   from: t,
   name: t.name,
   role: t.role,
@@ -72,6 +92,11 @@ export const fromTemplate = (t: BotTemplate, skills: readonly Skill[]): Draft =>
   skillIds: t.skillSlugs
     .map((slug) => skills.find((s) => s.slug === slug)?.id)
     .filter((id): id is Id => Boolean(id)),
+  // Only slugs the app ships: a library install of anything else would fail.
+  librarySlugs: t.skillSlugs.filter((slug) => !skills.some((s) => s.slug === slug) && starterSkill(slug) !== undefined),
+  // Everything already connected that the job names, ticked. Unticking is one click; finding it later is a trip.
+  connectorIds: connectors.filter((c) => templateKinds(t).some((k) => sameService(c.kind, k))).map((c) => c.id),
+  scheduleOn: Boolean(t.schedule),
 });
 
 export function FirstBot(): JSX.Element {
@@ -103,13 +128,59 @@ export function FirstBot(): JSX.Element {
   const create = async (): Promise<void> => {
     if (!draft || busy || taken) return;
     setBusy(true);
-    await actions.createBot({
+    /*
+     * The whole agent, in order: its skills first (an install is idempotent,
+     * so a double click costs nothing), then the agent with its skills and
+     * connectors, then its schedule. A skill that fails to install is
+     * skipped -- the toast says why -- rather than stopping the agent.
+     */
+    const installed: Id[] = [];
+    for (const slug of draft.librarySlugs) {
+      const skill = await actions.addSkillFromLibrary(slug);
+      if (skill) installed.push(skill.id);
+    }
+    const skillIds = [...draft.skillIds, ...installed];
+    const bot = await actions.createBot({
       name: draft.name.trim(),
       role: draft.role.trim(),
       systemPrompt: draft.systemPrompt,
       approvalPolicy: draft.approvalPolicy,
-      ...(draft.skillIds.length > 0 ? { skillIds: draft.skillIds } : {}),
+      ...(skillIds.length > 0 ? { skillIds } : {}),
+      ...(draft.connectorIds.length > 0 ? { connectorIds: draft.connectorIds } : {}),
     });
+    const schedule = draft.from?.schedule;
+    if (bot && schedule && draft.scheduleOn) {
+      const made = await actions.createRoutine({
+        botId: bot.id,
+        name: schedule.name,
+        instructionMd: schedule.instruction,
+        scheduleCron: schedule.cron,
+        enabled: true,
+        /*
+         * Every template schedule runs as one step on ask-on-write, whatever
+         * the agent itself is set to. On "Never ask" a scheduled run would
+         * otherwise reply, label and close things with nobody watching; on
+         * "Always ask" it would refuse its own reads. Ask-on-write unattended
+         * reads and posts its findings, and refuses every change -- exactly
+         * what the box promises.
+         */
+        steps: [
+          {
+            id: 'step_1',
+            title: schedule.name,
+            instructionMd: schedule.instruction,
+            botId: null,
+            toolAllowlist: null,
+            approval: 'ask_on_write',
+            onlyIf: null,
+            forEach: null,
+          },
+        ],
+      });
+      if (!made.ok) {
+        actions.notify('warn', `${bot.name} was created, but its schedule was not: ${made.message}`);
+      }
+    }
     setBusy(false);
     setDraft(null);
     setBrowsing(false);
@@ -142,7 +213,7 @@ export function FirstBot(): JSX.Element {
           />
         ) : browsing ? (
           <Catalogue
-            onPick={(t) => setDraft(fromTemplate(t, state.skills))}
+            onPick={(t) => setDraft(fromTemplate(t, state.skills, state.connectors))}
             onBack={() => setBrowsing(false)}
           />
         ) : (
@@ -371,9 +442,10 @@ export function Form({
         </p>
       </section>
 
-      {state.skills.length > 0 ? (
+      {state.skills.length > 0 || draft.librarySlugs.length > 0 ? (
         <section className="block">
           <h2 className="sect-title block__title">Skills it starts with</h2>
+          <LibrarySkills draft={draft} onPatch={onPatch} />
           <div className="checks">
             {state.skills.map((sk) => (
               <label key={sk.id} className="check">
@@ -421,7 +493,9 @@ export function Form({
         </div>
       </section>
 
-      {draft.from ? <Reach template={draft.from} /> : null}
+      {draft.from ? <Reach template={draft.from} draft={draft} onPatch={onPatch} /> : null}
+      {draft.from ? <Runs template={draft.from} draft={draft} onPatch={onPatch} /> : null}
+      {draft.from ? <Asks template={draft.from} /> : null}
       {draft.from?.labs ? <LabsNeed need={draft.from.labs} on={state.workspace?.labsPayments === true} /> : null}
 
       <div className="row-gap">
@@ -460,50 +534,175 @@ export function LabsNeed({ need, on }: { need: 'payments'; on: boolean }): JSX.E
 }
 
 /**
- * What the job needs to touch, and whether any of it is connected.
+ * The template's skills this workspace does not have, ticked: they are added
+ * from the library when the agent is created. Unticking one drops it.
+ */
+function LibrarySkills({ draft, onPatch }: { draft: Draft; onPatch: (p: Partial<Draft>) => void }): JSX.Element | null {
+  const wanted = draft.from?.skillSlugs.filter((slug) => starterSkill(slug) !== undefined) ?? [];
+  const state = useAppState();
+  const missing = wanted.filter((slug) => !state.skills.some((s) => s.slug === slug));
+  if (missing.length === 0) return null;
+  const titles = new Map(skillLibrary([]).map((e) => [e.slug, e.title]));
+  return (
+    <div className="checks">
+      {missing.map((slug) => (
+        <label key={slug} className="check">
+          <input
+            type="checkbox"
+            checked={draft.librarySlugs.includes(slug)}
+            onChange={(e) =>
+              onPatch({
+                librarySlugs: e.target.checked
+                  ? [...draft.librarySlugs, slug]
+                  : draft.librarySlugs.filter((s) => s !== slug),
+              })
+            }
+          />
+          <span className="check__label">
+            {titles.get(slug) ?? slug} <span className="hint">· added from the library</span>
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * What the job works on: each connector it names, needed first, and for each
+ * one whether it is connected (ticked, and given to the agent), can be
+ * connected now, or is still waiting on someone.
  *
- * Said before the button rather than discovered afterwards: a repo watcher
- * with no repository connected starts, answers, and is useless, and the
- * failure looks like the bot being bad at its job rather than like a missing
- * credential. Connectors are attached from the bot's profile and not here, so
- * this is a warning and not a form — creating the bot first and attaching
- * later is the right order, and saying so is cheaper than moving the whole
- * connector flow onto this screen.
+ * This used to be a warning and nothing else -- "tick the ones it should reach
+ * in its profile once it exists" -- so every agent made from a template started
+ * reaching nothing, even with all its tools connected. Now the connected ones
+ * are attached at creation, and a missing one is one click from its sign-in.
  *
  * Renders nothing until the catalogue has loaded, so a slow or failed
- * `connector.catalog` shows no note rather than a list of bare registry keys.
+ * `connector.catalog` shows no list of bare registry keys.
  */
-function Reach({ template }: { template: BotTemplate }): JSX.Element | null {
+function Reach({
+  template,
+  draft,
+  onPatch,
+}: {
+  template: BotTemplate;
+  draft: Draft;
+  onPatch: (p: Partial<Draft>) => void;
+}): JSX.Element | null {
   const state = useAppState();
+  const actions = useActions();
 
-  const entries = useMemo(
+  const rows = useMemo(
     () =>
-      template.connectorKinds
-        .map((kind) => offeredEntry(state.catalog, kind))
-        .filter((e): e is ConnectorCatalogEntry => e !== undefined),
+      templateKinds(template)
+        .map((kind) => ({ kind, needed: template.connectorKinds.includes(kind), entry: offeredEntry(state.catalog, kind) }))
+        .filter((r): r is { kind: string; needed: boolean; entry: ConnectorCatalogEntry } => r.entry !== undefined),
     [template, state.catalog],
   );
-  if (entries.length === 0) return null;
+  if (rows.length === 0) return null;
 
-  const have = state.connectors.map((c) => c.kind);
-  const missing = entries.filter((e) => !have.some((k) => sameService(k, e.kind)));
-  const names = (list: ConnectorCatalogEntry[]): string =>
-    list.map((e) => e.label).join(', ').replace(/, ([^,]*)$/, ' or $1');
+  const connectedFor = (kind: string): Connector[] => state.connectors.filter((c) => sameService(c.kind, kind));
+  const neededMissing = rows.filter((r) => r.needed && connectedFor(r.kind).length === 0);
+  const toggle = (id: Id, on: boolean): void =>
+    onPatch({ connectorIds: on ? [...draft.connectorIds, id] : draft.connectorIds.filter((x) => x !== id) });
 
   return (
     <section className="block">
       <h2 className="sect-title block__title">What it works on</h2>
+      <ul className="reach">
+        {rows.map(({ kind, needed, entry }) => {
+          const connected = connectedFor(kind);
+          return (
+            <li key={kind} className="reach__row">
+              <span className="reach__name">
+                {entry.label}
+                <span className="hint"> · {needed ? 'needed' : 'helps'}</span>
+              </span>
+              {connected.length > 0 ? (
+                connected.map((c) => (
+                  <label key={c.id} className="check">
+                    <input
+                      type="checkbox"
+                      checked={draft.connectorIds.includes(c.id)}
+                      onChange={(e) => toggle(c.id, e.target.checked)}
+                    />
+                    <span className="check__label">{c.label || entry.label}</span>
+                  </label>
+                ))
+              ) : entry.status === 'requested' ? (
+                <span className="chip">{entry.blocker ? CONNECTOR_BLOCKER_LABELS[entry.blocker] : 'coming'}</span>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn--quiet"
+                  onClick={() => actions.setDrawer({ kind: 'connector_add', connectorKind: entry.kind })}
+                >
+                  Connect
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
       <p className="hint hint--strong">
-        {missing.length === entries.length
-          ? `This job is usually pointed at ${names(entries)}, and none of those is connected yet. ` +
-            'The agent will be able to think and write, but it will not be able to reach anything.'
-          : missing.length === 0
-            ? `You have ${names(entries)} connected. Tick the ones it should reach in its profile ` +
-              'once it exists — an agent is offered nothing until you do.'
-            : `Usually pointed at ${names(entries)}. ${names(missing)} ${
-                missing.length === 1 ? 'is' : 'are'
-              } not connected yet.`}
+        {neededMissing.length > 0
+          ? `${neededMissing.map((r) => r.entry.label).join(' and ')} ${neededMissing.length === 1 ? 'is' : 'are'} not connected yet. ` +
+            'The agent will be able to think and write, but not reach what it needs until you connect it.'
+          : 'Ticked ones are given to the agent when you create it. You can change them later in its profile.'}
       </p>
+    </section>
+  );
+}
+
+/** When it runs by itself: the template's schedule as one box, and what else starts it. */
+function Runs({
+  template,
+  draft,
+  onPatch,
+}: {
+  template: BotTemplate;
+  draft: Draft;
+  onPatch: (p: Partial<Draft>) => void;
+}): JSX.Element | null {
+  if (!template.schedule && !template.startsOn) return null;
+  return (
+    <section className="block">
+      <h2 className="sect-title block__title">When it runs</h2>
+      {template.schedule ? (
+        <>
+          <label className="check">
+            <input type="checkbox" checked={draft.scheduleOn} onChange={(e) => onPatch({ scheduleOn: e.target.checked })} />
+            <span className="check__label">
+              {template.schedule.label}: {template.schedule.name}
+            </span>
+          </label>
+          <p className="hint">
+            On a schedule nobody is watching, so it only reads and posts what it found to its own thread, whatever
+            you set above: anything it would send or change is left for you to do when you are there. Change the
+            time or turn it off in Routines.
+          </p>
+        </>
+      ) : null}
+      {template.startsOn ? <p className="hint">Also starts from: {template.startsOn}.</p> : null}
+    </section>
+  );
+}
+
+/** What it always stops and asks about, for this job in particular. */
+function Asks({ template }: { template: BotTemplate }): JSX.Element {
+  return (
+    <section className="block">
+      <h2 className="sect-title block__title">What it asks you first</h2>
+      <p className="hint">
+        With the setting above. Publishing in public and moving money ask on every setting, even Never ask.
+      </p>
+      <ul className="asks">
+        {template.alwaysAsks.map((line) => (
+          <li key={line} className="hint hint--strong">
+            {line}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

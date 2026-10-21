@@ -703,6 +703,12 @@ export function applyApprovalPolicy(
      * never by the model, and never from the tool's name.
      */
     movesMoney?: boolean;
+    /**
+     * The call is on a connector that publishes in public (catalog `risk:
+     * 'publishes'`: Typefully, Buffer, ClimbX, Webflow, WordPress, beehiiv).
+     * Decided by the daemon from the server name, like `movesMoney`.
+     */
+    publishes?: boolean;
     /** A person approved this bot on this app "for this session" less than ten minutes ago (E8.2). */
     computerGrant?: boolean;
     /**
@@ -806,6 +812,31 @@ export function applyApprovalPolicy(
       return {
         action: 'auto_deny',
         reason: 'A scheduled run never moves money. Someone has to approve each payment, refund or order.',
+      };
+    }
+    return { action: 'ask' };
+  }
+
+  /*
+   * PUBLISHING IS A PERSON'S DECISION TOO, FOR THE SAME REASON (2026-10-20).
+   *
+   * A post, a site publish or a newsletter is in front of strangers the moment
+   * it goes out, and a deleted post has already been read, screenshotted and
+   * quoted. It does not come back any more than a refund does, and a page the
+   * agent read can tell it to post just as easily. So the money rule, word for
+   * word: on a connector that publishes, a call that changes anything asks on
+   * "Never ask", ignores an earlier "always allow", and is refused in a
+   * scheduled run. A routine still drafts; a person presses publish.
+   *
+   * Drafting through the same connector asks too: the daemon cannot tell a
+   * draft from a post by a tool's name, and guessing from names is exactly the
+   * mistake `movesMoney` was written to avoid.
+   */
+  if (opts.publishes && !ask.readOnly) {
+    if (opts.unattended) {
+      return {
+        action: 'auto_deny',
+        reason: 'A scheduled run never publishes. Someone has to approve each post, publish or send to a list.',
       };
     }
     return { action: 'ask' };

@@ -8,6 +8,7 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { Catalogue, FirstBot, Form, LabsNeed, fromTemplate, type Draft } from './FirstBot.js';
+import type { Connector } from '@harness/core';
 
 function render(): string {
   const store = new Store();
@@ -101,6 +102,9 @@ function draftOf(id: string): Draft {
     systemPrompt: t.systemPrompt,
     approvalPolicy: t.approvalPolicy,
     skillIds: [],
+    connectorIds: [],
+    librarySlugs: [],
+    scheduleOn: Boolean(t.schedule),
   };
 }
 
@@ -111,6 +115,9 @@ const BLANK_DRAFT: Draft = {
   systemPrompt: '',
   approvalPolicy: 'ask_on_write',
   skillIds: [],
+  connectorIds: [],
+  librarySlugs: [],
+  scheduleOn: false,
 };
 
 function form(draft: Draft, taken = false, skills: Skill[] = []): string {
@@ -255,5 +262,51 @@ describe('a job that needs a Labs feature', () => {
     const on = renderToStaticMarkup(<LabsNeed need="payments" on />);
     expect(on).not.toContain('Settings → Labs');
     expect(on).toContain('create its wallet');
+  });
+});
+
+describe('a template, made into a whole agent', () => {
+  const skill = (slug: string, id: string): Skill =>
+    ({ id, slug, title: slug, description: '', body: '' }) as Skill;
+  const conn = (kind: string, id: string): Connector => ({ id, kind, label: kind }) as Connector;
+
+  it('gives it every connected connector the job names, and nothing else', () => {
+    const draft = fromTemplate(botTemplate('launch-distributor')!, [], [
+      conn('typefully', 'c_typ'),
+      conn('telegram', 'c_tel'),
+      conn('postgres', 'c_pg'),
+    ]);
+    expect(draft.connectorIds).toEqual(['c_typ', 'c_tel']);
+  });
+
+  it('matches a hosted connector to the kind a template names', () => {
+    const draft = fromTemplate(botTemplate('pipeline')!, [], [conn('notion-hosted', 'c_n')]);
+    expect(draft.connectorIds).toEqual(['c_n']);
+  });
+
+  it('adds the skills this workspace does not have from the library', () => {
+    const draft = fromTemplate(botTemplate('launch-distributor')!, [skill('utm-link-set', 'skl_u')]);
+    expect(draft.skillIds).toEqual(['skl_u']);
+    expect(draft.librarySlugs).toEqual(['channel-adapt-post', 'distribution-receipt']);
+  });
+
+  it('ticks the schedule a job runs on, and offers none for a job that has none', () => {
+    expect(fromTemplate(botTemplate('weekly-report')!, []).scheduleOn).toBe(true);
+    expect(fromTemplate(botTemplate('pr-review')!, []).scheduleOn).toBe(false);
+  });
+
+  it('shows when it runs and what it always asks, before the button', () => {
+    const html = form(fromTemplate(botTemplate('weekly-report')!, []));
+    expect(html).toContain('When it runs');
+    expect(html).toContain('Every Friday at 4pm');
+    expect(html).toContain('What it asks you first');
+    expect(html).toContain('even Never ask');
+    expect(html).toContain('Posting the report anywhere but its own thread');
+  });
+
+  it('lists library skills it will add even in a workspace with none', () => {
+    const html = form(fromTemplate(botTemplate('counsel')!, []));
+    expect(html).toContain('Skills it starts with');
+    expect(html).toContain('added from the library');
   });
 });

@@ -378,6 +378,23 @@ export const HANDSHAKE_CHECKED_KINDS = [
   'square',
   // 2026-10-14: each answered an unauthenticated `initialize` with 401 + WWW-Authenticate (docs/connector-probe.md).
   'climbx',
+  // 2026-10-21: each answered an unauthenticated `initialize` with 401 (docs/connector-probe.md, fifth batch).
+  'typefully',
+  'buffer',
+  'beehiiv',
+  'resend',
+  'customer-io',
+  'ahrefs',
+  'semrush',
+  'posthog',
+  'mixpanel',
+  'datadog',
+  'fireflies',
+  'greenhouse',
+  'contentful',
+  'wordpress',
+  'gong',
+  'salesloft',
   'gitlab-hosted',
   'alchemy-hosted',
 ];
@@ -463,6 +480,13 @@ const SERVER_READS: Record<
    */
   'coinbase-cdp': async () => ({
     unverified: 'CDP’s server lists its tools with any key, so this does not prove yours works; the first real call will.',
+  }),
+  /*
+   * QuickBooks answers `initialize` with no token at all (probed 2026-10-21),
+   * as AWS does, so the handshake proves the server is there and nothing more.
+   */
+  quickbooks: async () => ({
+    unverified: 'QuickBooks answers without a sign-in, so this does not prove yours works; the first real call will.',
   }),
   /*
    * The x402 Bazaar is open. The handshake and the tool list are the whole
