@@ -145,6 +145,16 @@ export interface StartSessionSpec {
    */
   clientTag?: () => string | null;
   /**
+   * The id of the run this model call belongs to (`run_...`), or null.
+   *
+   * A function, read at every call, for the same reason as `clientTag`: a
+   * session outlives the run that opened it. Only the Lobstack engine sends it
+   * (as `x-lobstack-run-id`), and only to the Lobstack Gateway, so the server
+   * can group a run's calls the way the local ledger already does. Nothing
+   * else about the run goes with it. The other engines never read it.
+   */
+  runId?: () => string | null;
+  /**
    * Called after every connector (MCP) tool call returns, with the RAW result
    * -- content blocks and all -- before the model reads it. Resolves to a note
    * the engine appends to the result as app-trusted output, or null.
@@ -534,7 +544,17 @@ export interface AgentRuntime {
    * approval must be able to finish after the process restarts.
    */
   resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession>;
+  /**
+   * A run has ended. Optional: only the Lobstack engine implements it, and
+   * only for a run whose model calls went to the Gateway (it tells the Gateway
+   * the run is over, so its own view of the run can close). Fire-and-forget:
+   * it returns at once, never throws, and nothing waits on it.
+   */
+  finishRun?(runId: string, status: RunFinishStatus): void;
 }
+
+/** How a run ended, as `AgentRuntime.finishRun` reports it. */
+export type RunFinishStatus = 'done' | 'failed' | 'cancelled';
 
 /**
  * A local tool's result may carry pictures for the model to look at (the

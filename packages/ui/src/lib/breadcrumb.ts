@@ -47,6 +47,7 @@ export const VIEW_LABEL: Record<View['kind'], string> = {
   connectors: 'Connectors',
   skills: 'Skills',
   spend: 'Spend',
+  performance: 'Performance',
   jobs: 'Jobs',
   runs: 'Runs',
   run: 'Run',

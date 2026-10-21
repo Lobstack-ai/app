@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "methods": [
     "approval.decide",
     "approval.history",
@@ -75,6 +75,8 @@
     "message.markDecision",
     "message.reroute",
     "message.send",
+    "metrics.agent",
+    "metrics.workspace",
     "pack.export",
     "pack.import",
     "pack.preview",

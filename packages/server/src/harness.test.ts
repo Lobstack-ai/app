@@ -158,9 +158,10 @@ describe('bootstrap', () => {
      * `ThreadView` gained `attachments` as a required field and the number
      * should have moved and did not. A 0.4.x window then met a 0.3.1 daemon
      * and threw `attachments is not iterable` instead of saying which two
-     * versions were in the room. 3 for 0.11.14: the learning methods.
+     * versions were in the room. 3 for 0.11.14: the learning methods. 4 for
+     * the Performance methods.
      */
-    expect(boot.protocolVersion).toBe(3);
+    expect(boot.protocolVersion).toBe(4);
     // Sent so the client can name what it reached, not just its protocol.
     expect(boot.daemonVersion).toBeTruthy();
     expect(boot.engine).toBe('mock');

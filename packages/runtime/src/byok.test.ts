@@ -1333,3 +1333,33 @@ describe('the thinking dial on your own key', () => {
     expect(events.filter((e) => e.type === 'text_delta').map((e) => (e as { text: string }).text).join('')).toBe('hello');
   });
 });
+
+/*
+ * The run id is for the Lobstack Gateway alone (runFinish.ts). A key of your
+ * own talks to its vendor directly, and the vendor never hears it.
+ */
+describe('the BYOK adapter and the run id', () => {
+  it('never sends x-lobstack-run-id, and has no finish call', async () => {
+    const seen: Array<Record<string, string>> = [];
+    for (const vendor of ['anthropic', 'openai'] as const) {
+      const rt = createByokRuntime({
+        apiKey: 'sk-test',
+        vendor,
+        fetchImpl: async (_u, init) => {
+          seen.push({ ...((init as { headers: Record<string, string> }).headers ?? {}) });
+          return vendor === 'anthropic'
+            ? okStream(anthropicTextTurn('hello'))
+            : okStream(openAiStream([textFrame('hello'), OPENAI_USAGE]));
+        },
+      });
+      const s = await rt.startSession({ ...SPEC([], vendor === 'openai' ? 'gpt-5.4' : 'claude-sonnet-5'), runId: () => 'run_secret' });
+      await s.send('hi');
+      expect(rt.finishRun).toBeUndefined();
+    }
+    expect(seen.length).toBeGreaterThanOrEqual(2);
+    for (const h of seen) {
+      expect(Object.keys(h).map((k) => k.toLowerCase())).not.toContain('x-lobstack-run-id');
+      expect(JSON.stringify(h)).not.toContain('run_secret');
+    }
+  });
+});

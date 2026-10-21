@@ -32,6 +32,7 @@ import {
   ProtocolError,
   type Id,
   type Job,
+  type JobDecisionAction,
   type JobPlan,
   type Routine,
   type Run,
@@ -222,6 +223,9 @@ export class JobService {
     const plan = edited ? cleanPlan(edited) : job.plan;
     if (!plan) throw new JobMoveError('There is no plan to approve yet.');
     const running = this.changed(this.store.jobs.move(job.id, 'running', { plan }));
+    /* Performance: an edit is a plan that came back different from the one proposed. */
+    const changed = Boolean(edited) && JSON.stringify(plan) !== JSON.stringify(job.plan);
+    this.decided(job, 'plan', changed ? 'edit' : 'approve');
     await this.startWork(running, executionPrompt(running.brief, plan));
     return running;
   }
@@ -245,18 +249,21 @@ export class JobService {
     if (!job) throw new JobMoveError('That job no longer exists.');
     if (action === 'accept') {
       const done = this.changed(this.store.jobs.move(job.id, 'done'));
+      this.decided(job, 'review', 'accept');
       this.reviewed(done, 'accept', note?.trim() ?? '');
       return done;
     }
     // Files stay in Library either way; a discarded job's are marked as such there.
     if (action === 'discard') {
       const gone = this.changed(this.store.jobs.move(job.id, 'discarded'));
+      this.decided(job, 'review', 'discard');
       this.reviewed(gone, 'reject', note?.trim() ?? '');
       return gone;
     }
     const text = (note ?? '').trim();
     if (!text) throw new JobMoveError('Say what should change.');
     this.changed(this.store.jobs.move(job.id, 'changes_requested', { reviewNote: text }));
+    this.decided(job, 'review', 'changes');
     this.reviewed(job, 'correction', text);
     const asked = this.store.messages.create({ threadId: job.threadId, authorKind: 'human', authorId: 'user', bodyMd: text });
     this.bus.emit('message.created', { message: asked });
@@ -279,7 +286,19 @@ export class JobService {
         await this.orchestrator.interrupt(run.id).catch(() => undefined);
       }
     }
-    return this.changed(this.store.jobs.move(job.id, 'cancelled'));
+    const cancelled = this.changed(this.store.jobs.move(job.id, 'cancelled'));
+    /* A cancel while the plan waits is an answer to the plan; later it is just a stop. */
+    if (job.status === 'awaiting_plan') this.decided(job, 'plan', 'cancel');
+    return cancelled;
+  }
+
+  /** Written down for Performance (core/src/metrics.ts). Never the reason a decision fails. */
+  private decided(job: Job, stage: 'plan' | 'review', action: JobDecisionAction): void {
+    try {
+      this.store.metrics.recordJobDecision({ jobId: job.id, botId: job.ownerBotId, stage, action });
+    } catch (err) {
+      log().warn('jobs', 'could not record a decision on a job', { jobId: job.id, err });
+    }
   }
 
   /* ---------------- when a run ends ---------------- */

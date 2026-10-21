@@ -2,6 +2,7 @@ import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtur
 import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
 import { fixtureGrants } from './fixtures/autonomy.js';
+import { fixtureAgentPerformance, fixtureWorkspacePerformance } from './fixtures/metrics.js';
 import { seedDepartments } from './fixtures/departments.js';
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
 import { AUTO_CHANNELS, AUTO_ROUTINES, bindFixtureJobs, bindFixtureRoutines } from './fixtures/canvas-auto.js';
@@ -2771,6 +2772,10 @@ export class FixtureTransport implements Transport {
           return [];
         case 'bot.scorecard':
           return fixtureScorecard(String(p['botId']));
+        case 'metrics.agent':
+          return fixtureAgentPerformance({ runs, steps, toolCalls, approvals }, String(p['botId']), now);
+        case 'metrics.workspace':
+          return fixtureWorkspacePerformance({ runs, steps, toolCalls, approvals }, bots.map((b) => b.id), now);
         case 'improvements.list': {
           const botId = String(p['botId']);
           const mine = fixtureImprovements.filter((i) => i.botId === botId);

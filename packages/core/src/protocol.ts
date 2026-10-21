@@ -66,6 +66,7 @@ import type { Job, JobPlan } from './jobs.js';
 import type { CreateKind, Intent } from './router.js';
 import type { FeedbackEvent, TasteProposal } from './taste.js';
 import type { Scorecard, ScoredRun } from './outcomes.js';
+import type { AgentPerformance, WorkspacePerformance } from './metrics.js';
 import type { ComputerAction } from './computer.js';
 import type { AutomationRun, BrowserAction, BrowserHelpRequest, CatchUpPolicy, DesignInfo, KeyModifier, PagePoint, WorkflowRun, WorkflowStep } from './canvas.js';
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
@@ -109,11 +110,13 @@ import type {
  * restart. `server/src/protocolSurface.test.ts` now pins the method list to
  * this number, so adding a method without bumping fails a test.
  *
+ * 4 from 0.11.18: the Performance methods (`metrics.agent`, `metrics.workspace`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1077,6 +1080,14 @@ export interface MethodParams {
    */
   /** `offset`: the first run to list, for paging past `limit` (#84). Totals always count every run. */
   'runs.ledger': LedgerFilter & { limit?: number; offset?: number };
+  /**
+   * Performance (metrics.ts): one agent's cost per finished run, how its asks
+   * were answered and what stopped it, week by week. Worked out on this
+   * computer from the ledger and the approval trail; nothing is sent anywhere.
+   */
+  'metrics.agent': { botId: Id };
+  /** The same for the whole workspace, with a line per agent. */
+  'metrics.workspace': Record<string, never>;
 
   /* Tables: small structured records a workspace keeps. See tables.ts. */
   'table.list': Record<string, never>;
@@ -1531,6 +1542,8 @@ export interface MethodResults {
 
   'run.timeline': RunTimeline;
   'runs.ledger': LedgerSummary;
+  'metrics.agent': AgentPerformance;
+  'metrics.workspace': WorkspacePerformance;
 
   'table.list': TableSummary[];
   'table.get': { table: DataTable; rows: TableRow[]; access: TableAccess[] };

@@ -138,6 +138,11 @@
   --chart-5: var(--bot-2);
   --chart-6: var(--text-muted);
 
+  /* Performance's weekly bars (Performance.tsx): one series, so one colour.
+     The chart blue, a step darker in dark so it sits in the lightness band
+     a mark needs on this ground (checked with the dataviz validator). */
+  --metric-bar: #5b95d6;
+
   /* The page a document is printed on, in both themes: a logo preview sits
      on it because that is where the logo will actually appear. */
   --paper: #ffffff;
@@ -404,6 +409,7 @@
     --bot-8: #4a5fb0;
     --bot-9: #4f5d7a;
     --bot-10: #2c6bb0;
+    --metric-bar: var(--bot-10);
 
     /* The same rules as dark: gold only for yes (a deeper gold for the
        Approved stamp, so it clears AA on white), ink for waiting, grey for
@@ -491,6 +497,7 @@
   --bot-8: #4a5fb0;
   --bot-9: #4f5d7a;
   --bot-10: #2c6bb0;
+  --metric-bar: var(--bot-10);
 
   /* The same rules as dark: gold only for yes (a deeper gold for the
      Approved stamp, so it clears AA on white), ink for waiting, grey for
@@ -667,5 +674,6 @@
     --chart-4: #a3449e;
     --chart-5: #4a55b8;
     --chart-6: #57606a;
+    --metric-bar: #2c6bb0;
   }
 }
