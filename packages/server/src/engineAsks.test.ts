@@ -56,6 +56,7 @@ type CopilotAsk = (request: Record<string, unknown>, invocation: { sessionId: st
 const copilot = vi.hoisted(() => ({ onPermission: null as CopilotAsk | null }));
 
 vi.mock('@github/copilot-sdk', () => ({
+  RuntimeConnection: { forStdio: (opts: unknown) => ({ kind: 'stdio', ...(opts as object) }) },
   defineTool: (name: string, config: Record<string, unknown>) => ({ name, ...config }),
   CopilotClient: class {
     async start(): Promise<void> {}
