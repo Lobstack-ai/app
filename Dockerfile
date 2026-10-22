@@ -10,7 +10,7 @@
 # Then open the URL the container prints, token and all.
 
 # ---------------------------------------------------------------- build ----
-FROM node:22-bookworm-slim AS build
+FROM node:22.23.4-bookworm-slim AS build
 
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
@@ -65,7 +65,7 @@ RUN pnpm --filter @harness/ui build \
 # blind here. An image that works is worth more than an image that is small.
 
 # -------------------------------------------------------------- runtime ----
-FROM node:22-bookworm-slim AS runtime
+FROM node:22.23.4-bookworm-slim AS runtime
 
 # Chromium for every bot's built-in browser (P4), plus the fonts and libraries a real
 # page needs to render. Without the fonts, every screenshot is boxes.
