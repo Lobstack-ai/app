@@ -730,6 +730,8 @@ describe('patch updates round-trip every field the type admits', () => {
       learningEnabled: false,
       learningBudgetUsd: 0.2,
       autonomyEnabled: false,
+      // Not null: null is what a dropped column reads back (migration 49).
+      routing: { preset: 'best', constraints: { companies: ['anthropic'], maxCallUsd: 0.05 } },
       // Not empty: an empty list is what a dropped column reads back (migration 48).
       approvalRules: [{ id: 'r1', kind: 'mcp', server: 'github', tool: 'create_issue', decision: 'allow' }],
       toolsOff: ['github/delete_repository'],
@@ -846,6 +848,8 @@ describe('patch updates round-trip every field the type admits', () => {
       labsLearning: false,
       labsLearningImprovements: false,
       labsLearningAutonomy: false,
+      // Not null: null is the column's default (migration 49).
+      modelRouting: { fallback: ['claude-haiku-4-5'], overLimit: 'refuse' },
     };
 
     const returned = store.workspace.update(patch);

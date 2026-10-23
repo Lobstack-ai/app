@@ -2,6 +2,7 @@ import type { CatchUpPolicy, WorkflowStep } from './canvas.js';
 import type { RouteDecision } from './router.js';
 import type { Effort } from './effort.js';
 import type { RunOutcome } from './outcomes.js';
+import type { BotRouting, RouteInfo, RoutingConstraints } from './modelRouting.js';
 import type { ApprovalRule } from './approvalRules.js';
 /**
  * Domain model for the harness.
@@ -80,6 +81,13 @@ export interface Workspace {
    * working until revoked. Migration 45.
    */
   labsLearningAutonomy?: boolean;
+  /**
+   * Settings › AI Engine › Model routing: the limits every agent starts from
+   * -- allowed companies and models, a fallback order, a price limit per call
+   * (modelRouting.ts). An agent can tighten them, never widen them. Null or
+   * absent: no limits. Migration 49.
+   */
+  modelRouting?: RoutingConstraints | null;
   createdAt: IsoDate;
   updatedAt: IsoDate;
 }
@@ -190,6 +198,13 @@ export interface Bot {
   learningBudgetUsd?: number;
   /** Whether this bot may offer to stop asking for calls it has earned (step 4). On by default. Migration 45. */
   autonomyEnabled?: boolean;
+  /**
+   * How this agent picks its model: a preset, and limits tighter than the
+   * workspace's (modelRouting.ts). The preset is also written into
+   * `modelPolicy`, which is what runs read. Null or absent: the policy as it
+   * is, no limits of its own. Migration 49.
+   */
+  routing?: BotRouting | null;
   /**
    * Exceptions to `approvalPolicy`, in order: the first that matches a call
    * decides it (approvalRules.ts). Allow can never pass a hard stop (money,
@@ -721,6 +736,12 @@ export interface Run {
    * when feedback about it arrives. Migration 42; absent from older daemons.
    */
   outcome?: RunOutcome | null;
+  /**
+   * Which model wrote the reply and why: the last model call's route, as the
+   * engine reported it (modelRouting.ts `describeRoute`). Null while nothing
+   * has answered, and for runs from before it was recorded. Migration 49.
+   */
+  route?: RouteInfo | null;
 }
 
 /**

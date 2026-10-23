@@ -2,8 +2,9 @@ import { canvasState } from '../lib/canvasState.js';
 import { loadAttachmentUrl } from '../lib/attachmentUrl.js';
 import { openInCanvas } from './Canvas.js';
 import { useEffect, useState } from 'react';
-import { combineSavings, describeSaving, formatUsd, isFreeCreditUsed, isOutOfCredit } from '@harness/core';
-import type { Run, RunStatus, Step, ToolCall } from '@harness/core';
+import { combineSavings, describeRoute, describeSaving, formatUsd, isFreeCreditUsed, isOutOfCredit, receiptUrl } from '@harness/core';
+import type { ModelDescriptor, Run, RunStatus, Step, ToolCall } from '@harness/core';
+import { openUrl } from '../lib/openUrl.js';
 import { useActions, useAppState } from '../state/app.js';
 import { formatDuration, formatTokens, prettyJson } from '../lib/format.js';
 import { ChevronDown, ChevronRight, Refresh } from './Icon.js';
@@ -347,6 +348,10 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
         ) : null}
       </div>
 
+      {/* Why this model: under a finished reply, the model that answered and, on
+          the Gateway, why it was chosen -- with the request's receipt. */}
+      {(run.status === 'done' || run.status === 'cancelled') && run.route ? <RouteLine run={run} models={state.models} /> : null}
+
       {flagged > 0 ? (
         <p className="run__flag">
           {flagged === 1 ? 'A tool result' : `${flagged} tool results`} in this run contained text
@@ -459,6 +464,42 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
         </div>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * "Routed to Claude Haiku 4.5 — simple request, cheapest model that fits ·
+ * Receipt". Quiet text like the line above it: the reason is metadata, and a
+ * flag (a model off the allowed list) is said in words, not in colour.
+ * Exported for its test.
+ */
+export function RouteLine({ run, models }: { run: Run; models: readonly ModelDescriptor[] }): JSX.Element | null {
+  const route = run.route;
+  if (!route) return null;
+  const words = describeRoute(route, (id) => models.find((m) => m.id === id && !m.router)?.name);
+  const requestId = route.engine === 'lobstack' ? route.requestId : null;
+  return (
+    <p className="run__why">
+      <span className="run__why-text">
+        <span className="run__why-model">{words.headline}</span>
+        {words.reason ? <span className="run__why-reason"> — {words.reason}</span> : null}
+      </span>
+      {requestId ? (
+        <>
+          {' · '}
+          <Tooltip tip={`Request ${requestId} in the Lobstack Console`}>
+            <button
+              type="button"
+              className="linkish run__why-receipt"
+              onClick={() => void openUrl(receiptUrl(requestId)).catch(() => undefined)}
+            >
+              Receipt
+            </button>
+          </Tooltip>
+        </>
+      ) : null}
+      {words.note ? <span className="run__why-note">{words.note}</span> : null}
+    </p>
   );
 }
 

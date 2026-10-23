@@ -1924,6 +1924,29 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 49,
+    name: 'model_routing',
+    /*
+     * Clearer and deeper model routing (modelRouting.ts). Three JSON columns,
+     * each null by default, and null is exactly how everything ran before:
+     *
+     * - `bot.routing_json`: the agent's preset and its own limits.
+     * - `workspace.routing_json`: the limits every agent starts from.
+     * - `run.route_json`: which model wrote the reply and why, from the
+     *   engine's own report of the last model call.
+     *
+     * 49 sits after 48 (approval rules); `migrate` runs every unrecorded
+     * migration whatever order they land in.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE bot ADD COLUMN routing_json TEXT;
+        ALTER TABLE workspace ADD COLUMN routing_json TEXT;
+        ALTER TABLE run ADD COLUMN route_json TEXT;
+      `);
+    },
+  },
 ];
 
 /**
