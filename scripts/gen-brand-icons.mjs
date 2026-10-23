@@ -131,6 +131,7 @@ const SIMPLE_ICONS = {
   contentful: 'siContentful',
   wordpress: 'siWordpress',
   quickbooks: 'siQuickbooks',
+  '1password': 'si1password',
 };
 
 /*
