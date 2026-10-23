@@ -40,6 +40,7 @@ import { SharingTab } from './Sharing.js';
 import { PhoneTab } from './PhoneApprovals.js';
 import { Select, type SelectOption } from '../components/Select.js';
 import { saveBytesAs } from '../lib/attachmentUrl.js';
+import { RoutingLimits } from '../components/RoutingControls.js';
 import './views.css';
 
 const THEMES: Array<{ value: ThemeChoice; label: string }> = [
@@ -919,6 +920,8 @@ function EngineTab(): JSX.Element {
           and untitled, because the part's own heading already says "AI engine". */}
       <ProviderPanel title="" />
 
+      <ModelRoutingSection />
+
       <WebSearchKeys />
 
       {/*
@@ -1127,6 +1130,32 @@ function HistorySection(): JSX.Element {
 }
 
 /**
+ * Model routing for the whole workspace (modelRouting.ts): the limits every
+ * agent starts from. Saved as they change, like the rest of Settings. An
+ * agent's own settings can narrow these and never widen them.
+ */
+function ModelRoutingSection(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  return (
+    <section className="sect" id="model-routing">
+      <h3 className="sect__title">Model routing</h3>
+      <p className="hint">
+        Which models your agents may use, what to try when one fails, and the most one call may cost. Each agent starts
+        from these and can narrow them in its own settings. Which model answered, and why, shows under every reply.
+      </p>
+      <RoutingLimits
+        scope="workspace"
+        value={state.workspace?.modelRouting ?? null}
+        engine={state.engine}
+        models={state.models}
+        onChange={(modelRouting) => void actions.updateWorkspace({ modelRouting })}
+      />
+    </section>
+  );
+}
+
+/**
  * The router (E6). Rules decide by default; this lets the bot's light model
  * read the messages the rules are unsure of. Off unless turned on, because it
  * is a model call on each of those messages.
@@ -1137,7 +1166,7 @@ function RoutingSection(): JSX.Element {
   const on = state.workspace?.routeWithModel === true;
   return (
     <section className="sect">
-      <h3 className="sect__title">Routing</h3>
+      <h3 className="sect__title">Message routing</h3>
       <p className="hint">
         A message that asks for a file is made as one and opens beside the conversation; one that hands off background
         work becomes a delegated job; everything else is answered in the conversation. The chip on your message shows

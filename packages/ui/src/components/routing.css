@@ -28,3 +28,94 @@
 .routing__advanced {
   margin-top: var(--s-2);
 }
+
+/* Limits: companies, models, the fallback order and the price per call. */
+.limits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
+.limits__group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.limits__group .hint {
+  margin-top: var(--s-2);
+}
+
+.limits__companies {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 2px var(--s-2);
+}
+
+.check.is-off {
+  cursor: not-allowed;
+  color: var(--text-faint);
+}
+
+.check.is-off:hover {
+  background: none;
+}
+
+.limits__models {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  margin-top: var(--s-1);
+  padding: var(--s-1);
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+}
+
+.limits__price {
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.limits__order {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 var(--s-2);
+  padding: 0;
+  list-style: none;
+}
+
+.limits__step {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--h-md);
+  padding: 0 var(--s-1) 0 var(--s-2);
+  border-radius: var(--r-control);
+  background: var(--surface-quiet);
+}
+
+.limits__n {
+  width: 16px;
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.limits__name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--t-ui);
+}
+
+.limits__over {
+  margin-top: var(--s-3);
+}
+
+.limits__usd {
+  max-width: 200px;
+}

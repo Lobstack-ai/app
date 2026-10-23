@@ -163,6 +163,20 @@ const workspace: Workspace = {
   logo: null,
   billTo: 'Acme',
   labsPayments: true,
+  /*
+   * `?routing=demo`: workspace routing limits every agent starts from, so the
+   * agent's own settings show what it inherits. Off by default, so every other
+   * fixture view stays as it was.
+   */
+  ...(new URLSearchParams(globalThis.location?.search ?? '').get('routing') === 'demo'
+    ? {
+        modelRouting: {
+          companies: ['anthropic', 'openai', 'google'],
+          fallback: ['claude-sonnet-5', 'gpt-5.4'],
+          maxCallUsd: 0.25,
+        },
+      }
+    : {}),
   createdAt: iso(120 * DAY),
   updatedAt: iso(3 * DAY),
 };

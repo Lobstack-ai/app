@@ -63,7 +63,7 @@ import {
   presetSupport,
   type RoutingPreset,
 } from '@harness/core';
-import { PresetPicker } from './RoutingControls.js';
+import { PresetPicker, RoutingLimits } from './RoutingControls.js';
 
 
 /** Why the Light and Heavy model controls are disabled. Shown in a Tooltip, and in each control's name. */
@@ -582,6 +582,19 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             it” when Main is {routerName}.
           </p>
         </Collapsible>
+      </Section>
+
+      <Section title="Model limits" id="bot-limits">
+        <RoutingLimits
+          scope="agent"
+          value={draft.routing?.constraints ?? null}
+          inherited={state.workspace?.modelRouting ?? null}
+          engine={state.engine}
+          models={state.models}
+          onChange={(constraints) =>
+            patch({ routing: { preset, ...(constraints ? { constraints } : {}) } })
+          }
+        />
       </Section>
 
       {/*
