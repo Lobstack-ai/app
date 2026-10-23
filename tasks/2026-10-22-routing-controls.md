@@ -5,7 +5,7 @@ for model routing" and "deeper routing". Each step complete and tested before th
 
 - [x] 1. "Why this model" under every finished reply: the model that answered, the Gateway's
       routing reason in plain words, and the request's receipt in the Console
-- [ ] 2. Routing presets per agent: Cheapest that can do it / Best quality / A specific model,
+- [x] 2. Routing presets per agent: Cheapest that can do it / Best quality / A specific model,
       with Main / Fast / Thorough kept under "Advanced"; options an engine cannot honour are
       disabled with the reason
 - [ ] 3. Constraints per agent and per workspace: allowed model companies (US only) and models,

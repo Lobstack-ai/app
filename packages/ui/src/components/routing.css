@@ -1,0 +1,30 @@
+/* Model routing: the presets, the advanced fields and the limits (RoutingControls.tsx). */
+
+.routing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin-bottom: var(--s-4);
+}
+
+/* A choice this engine cannot honour: shown, switched off, with the reason readable. */
+.radio.is-off {
+  cursor: not-allowed;
+}
+
+.radio.is-off:hover {
+  background: none;
+}
+
+.radio.is-off .radio__label {
+  color: var(--text-faint);
+}
+
+.routing__pick {
+  margin: 0;
+  padding-left: calc(var(--s-3) + 13px + var(--s-3));
+}
+
+.routing__advanced {
+  margin-top: var(--s-2);
+}
