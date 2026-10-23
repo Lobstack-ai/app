@@ -2762,31 +2762,20 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
   {
     kind: 'salesforce',
     label: 'Salesforce',
-    blurb:
-      'Ask questions of your accounts, contacts, opportunities and cases, through Salesforce’s own DX MCP ' +
-      'server, running on this computer with your Salesforce CLI login. Read-only. Needs the Salesforce CLI, signed in.',
-    transport: 'stdio',
-    package: '@salesforce/mcp',
-    fields: [
-      {
-        key: 'org',
-        label: 'Org',
-        placeholder: 'you@company.com or an alias',
-        secret: false,
-        required: false,
-        help:
-          'The username or alias of an org you have signed in to with the Salesforce CLI (sf org login web). ' +
-          'Left empty, the CLI’s default org is used. No Salesforce password or token passes through Lobstack.',
-        link: { url: 'https://developer.salesforce.com/tools/salesforcecli', label: 'Install the Salesforce CLI' },
-      },
-    ],
-    sampleTools: ['run_soql_query', 'get_username'],
+    blurb: 'Accounts, contacts, opportunities and cases in Salesforce, through Salesforce’s own hosted server.',
+    transport: 'http',
+    fields: [],
+    sampleTools: [],
     category: 'crm',
-    auth: 'local',
-    status: 'available',
+    auth: 'signin',
+    status: 'requested',
     useCases: ['sales', 'support'],
     risk: 'reads',
     tier: 'standard',
+    blocker: 'lobstack-app',
+    pendingNote:
+      'Salesforce’s hosted server signs in only through an app each company sets up in its own Salesforce org. ' +
+      'Waiting on Lobstack to let you use your own Salesforce app.',
     examples: [
       'Which opportunities are set to close this month?',
       'List the open cases for Acme, newest first',

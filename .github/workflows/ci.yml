@@ -128,9 +128,7 @@ jobs:
   windows-connectors:
     name: Windows — connectors on the app's own Node, and no git
     runs-on: windows-latest
-    # 45, not 30: the sweep alone took 17-23 minutes before Salesforce, whose
-    # first npx download (@salesforce/mcp, ~600 MB installed) adds several more.
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

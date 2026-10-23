@@ -374,7 +374,12 @@ github.com/salesforcecli/mcp), on this computer, with the person's Salesforce CL
 (`sf org login web`), the way Azure uses `az login`. It runs with `--toolsets data` (`run_soql_query`
 plus the core `get_username`), `--orgs` set to one org, and `--no-telemetry`. Watched starting with
 an empty HOME and answering `tools/list` with `get_username`, `resume_tool_operation` and
-`run_soql_query`; `sweep-connectors.mjs --only=salesforce`: starts, 2 tools (the allowlist).
+`run_soql_query`; `sweep-connectors.mjs --only=salesforce`: starts, 2 tools (the allowlist) on Linux.
+
+**Then dropped (2026-10-23):** on the Windows check, the first `npx -y @salesforce/mcp@latest` (about
+600 MB installed) did not finish starting within the 600 s limit, so a Windows customer's first
+connect would fail. Salesforce is listed as waiting on Lobstack (`lobstack-app`): the hosted server
+with a "use your own Salesforce app" option is the way in.
 
 **Zendesk** has no server of its own to probe. Its MCP products are a client (action flows that call
 other servers) and a ChatGPT channel; a server for assistants is announced, not published. The
@@ -383,8 +388,8 @@ not offered as Zendesk's. Listed as waiting on Zendesk (`vendor`), with no addre
 
 ### What it decided (team batch)
 
-**Standard MCP sign-in**: ClickUp. **Local**: Salesforce (DX server, read-only).
-**Waiting**: Asana (`lobstack-app`), Zendesk (`vendor`).
+**Standard MCP sign-in**: ClickUp.
+**Waiting**: Salesforce and Asana (`lobstack-app`), Zendesk (`vendor`).
 
 ## 2026-10-22: 1Password, and why it is this server
 
