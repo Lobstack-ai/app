@@ -67,7 +67,7 @@ import {
   safeFileName,
   sseEvents,
   toWireTools,
-  unavailableNote,
+  connectorsNote,
   type PendingAskState,
   type SessionState as WireSessionState,
   type StreamChoiceDelta,
@@ -619,11 +619,11 @@ class ByokSession implements RuntimeSession {
 
     // Rebuilt from the newest spec every time, so a bot whose instructions
     // changed takes effect on resume rather than replaying the prompt it was
-    // created with. Only connector FAILURES are mentioned: one that started
-    // needs no comment, its tools are simply there.
-    const failed = mcp.status().filter((s) => !s.connected);
-    this.system =
-      failed.length > 0 ? `${spec.systemPrompt}\n\n${unavailableNote(failed)}` : spec.systemPrompt;
+    // created with. Which connectors started and which did not is stated
+    // every time: a current statement that outranks a transcript saying
+    // otherwise (see connectorsNote).
+    const note = connectorsNote(mcp.status(), mcp.tools());
+    this.system = note ? `${spec.systemPrompt}\n\n${note}` : spec.systemPrompt;
 
     // Re-offer anything this session died holding, ahead of any new send.
     if (state.pending.length > 0) {

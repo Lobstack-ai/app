@@ -65,7 +65,7 @@ import {
   safeFileName,
   sseEvents,
   toWireTools,
-  unavailableNote,
+  connectorsNote,
   type PendingAskState,
   type SessionState as WireSessionState,
   type StreamChoiceDelta,
@@ -458,11 +458,10 @@ class LobstackSession implements RuntimeSession {
     // The system prompt is rebuilt from the newest spec every time, so a bot
     // whose instructions changed takes effect on resume rather than replaying
     // the prompt it was created with.
-    // Only failures are mentioned. A connector that started needs no comment —
-    // its tools are simply there, which is the whole point.
-    const failed = mcp.status().filter((s) => !s.connected);
-    const system =
-      failed.length > 0 ? `${spec.systemPrompt}\n\n${unavailableNote(failed)}` : spec.systemPrompt;
+    // Which connectors started (and with what) and which did not: a current
+    // statement that outranks a transcript saying otherwise. See connectorsNote.
+    const note = connectorsNote(mcp.status(), mcp.tools());
+    const system = note ? `${spec.systemPrompt}\n\n${note}` : spec.systemPrompt;
     this.state.messages = [
       { role: 'system', content: system },
       ...this.state.messages.filter((m) => m.role !== 'system'),
