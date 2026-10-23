@@ -9,6 +9,8 @@
  *
  *   app → browser   hello {token}        first, or the connection is closed
  *                   watch / unwatch      start or stop the screencast
+ *                   view {width, height} how big the picture is shown, in
+ *                                        device pixels: frames are sized to it
  *                   takeover / handback  who drives: the person or the bot
  *                   input {event}        the person's click, key, text, scroll,
  *                                        drag, paste, address or history
@@ -24,10 +26,15 @@
  * that is signed in to things. The Unix socket is also chmod 600.
  *
  * THE SCREENCAST runs only while someone watches, through CDP's
- * Page.startScreencast on the tab the tools act on; frames are JPEG and
- * capped at 1280 wide. A page that is not changing sends no frames, so the
- * last one is re-sent every 200 ms while watched: the pane stays at 5 fps and
- * a newly attached viewer sees the page at once.
+ * Page.startScreencast on the tab the tools act on. Frames are JPEG, sized to
+ * the picture as the window shows it (`view`, in device pixels) -- never
+ * past what the page has (a headless browser renders at RENDER_SCALE, see
+ * session.ts) and, until a window says, the page's CSS size. So a pane on a
+ * Retina screen gets a frame it can show 1:1, and a small pane gets a small
+ * one. A frame's `w`/`h` are always the page's CSS size, whatever its pixels:
+ * the person's input is mapped onto those, so a sharper frame moves nothing.
+ * A page that is not changing sends no frames, so the last one is re-sent
+ * every second while watched: a newly attached viewer sees the page soon.
  *
  * WHAT THE BOT DOES is reported the same way and on the same terms: the
  * session tells the channel about each acting tool (a click, typing, a
@@ -110,13 +117,57 @@ export interface LiveFrame {
   title: string;
 }
 
-const HEARTBEAT_MS = 200;
+const HEARTBEAT_MS = 1000;
+/** JPEG quality of a live frame. Text on a page is what people read; below ~75 it smears. */
+const CAST_QUALITY = 80;
+
+/**
+ * How many device pixels a headless browser renders per CSS pixel. Set as a
+ * launch switch (session.ts), not as Playwright's deviceScaleFactor: the page
+ * keeps devicePixelRatio 1, so its layout, the images it loads and the
+ * screenshots the bot sees are what they were -- only the compositor draws
+ * finer, which is what the screencast copies.
+ */
+export const RENDER_SCALE = 2;
+
+/** How big the window shows the picture, in device pixels. */
+export interface LiveView {
+  width: number;
+  height: number;
+}
+
+/** Frame sizes move in steps this big, so dragging a pane edge does not restart the screencast every pixel. */
+const CAST_STEP = 160;
+const CAST_MIN = { width: 480, height: 320 };
+
+/**
+ * The largest frame the screencast may send (its maxWidth/maxHeight; it keeps
+ * the page's aspect inside them). The biggest view any watcher asked for,
+ * rounded up to a step, never past the pixels the page has; with no view yet,
+ * the page's CSS size -- what the pane was always sent.
+ */
+export function castSize(views: Iterable<LiveView>, page: LiveView, scale = RENDER_SCALE): { maxWidth: number; maxHeight: number } {
+  let width = 0;
+  let height = 0;
+  for (const v of views) {
+    if (Number.isFinite(v.width)) width = Math.max(width, v.width);
+    if (Number.isFinite(v.height)) height = Math.max(height, v.height);
+  }
+  const capW = Math.round(page.width * scale);
+  const capH = Math.round(page.height * scale);
+  if (width <= 0 || height <= 0) return { maxWidth: Math.min(page.width, capW), maxHeight: Math.min(page.height, capH) };
+  const up = (n: number, min: number, cap: number): number => Math.min(cap, Math.max(min, Math.ceil(n / CAST_STEP) * CAST_STEP));
+  return { maxWidth: up(width, CAST_MIN.width, capW), maxHeight: up(height, CAST_MIN.height, capH) };
+}
+
 const MAX_LINE = 64 * 1024;
 
 export class LiveChannel {
   private server: Server | null = null;
   private readonly watchers = new Set<Socket>();
-  private cdp: { page: Page; session: CDPSession } | null = null;
+  /** What each watcher shows the picture at. */
+  private readonly views = new Map<Socket, LiveView>();
+  private cdp: { page: Page; session: CDPSession; size: string } | null = null;
   private last: LiveFrame | null = null;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private poll: ReturnType<typeof setInterval> | null = null;
@@ -171,7 +222,7 @@ export class LiveChannel {
       while ((at = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, at);
         buffer = buffer.slice(at + 1);
-        let msg: { type?: string; token?: string; event?: LiveInput; id?: string };
+        let msg: { type?: string; token?: string; event?: LiveInput; id?: string; width?: number; height?: number };
         try {
           msg = JSON.parse(line) as typeof msg;
         } catch {
@@ -192,13 +243,14 @@ export class LiveChannel {
     });
     const gone = (): void => {
       this.watchers.delete(socket);
+      this.views.delete(socket);
       if (this.watchers.size === 0) this.stopCast();
     };
     socket.on('close', gone);
     socket.on('error', gone);
   }
 
-  private async handle(socket: Socket, msg: { type?: string; event?: LiveInput; id?: string }): Promise<void> {
+  private async handle(socket: Socket, msg: { type?: string; event?: LiveInput; id?: string; width?: number; height?: number }): Promise<void> {
     switch (msg.type) {
       case 'watch':
         this.watchers.add(socket);
@@ -208,8 +260,17 @@ export class LiveChannel {
         return;
       case 'unwatch':
         this.watchers.delete(socket);
+        this.views.delete(socket);
         if (this.watchers.size === 0) this.stopCast();
         return;
+      case 'view': {
+        const width = Number(msg.width);
+        const height = Number(msg.height);
+        if (!(width > 0 && height > 0 && width <= 16_384 && height <= 16_384)) return;
+        this.views.set(socket, { width, height });
+        await this.recast();
+        return;
+      }
       case 'takeover':
       case 'handback':
         this.session.setControl(msg.type === 'takeover' ? 'person' : 'bot');
@@ -266,6 +327,7 @@ export class LiveChannel {
     await this.detach();
     try {
       const session = await page.context().newCDPSession(page);
+      const size = this.castParams(page);
       session.on('Page.screencastFrame', (f: { data: string; sessionId: number; metadata: { deviceWidth: number; deviceHeight: number } }) => {
         void session.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => undefined);
         void page
@@ -276,11 +338,34 @@ export class LiveChannel {
             this.broadcast({ type: 'frame', ...this.last });
           });
       });
-      await session.send('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth: 1280, maxHeight: 1280, everyNthFrame: 1 });
-      this.cdp = { page, session };
+      await session.send('Page.startScreencast', { format: 'jpeg', quality: CAST_QUALITY, ...size, everyNthFrame: 1 });
+      this.cdp = { page, session, size: JSON.stringify(size) };
       this.broadcast({ type: 'state', ...(await this.stateNow()) });
     } catch {
       this.cdp = null;
+    }
+  }
+
+  /** The screencast's frame size for this page, from the views of those watching. */
+  private castParams(page: Page): { maxWidth: number; maxHeight: number } {
+    const css = page.viewportSize() ?? { width: 1280, height: 900 };
+    const views = [...this.views].filter(([s]) => this.watchers.has(s)).map(([, v]) => v);
+    return castSize(views, css);
+  }
+
+  /** A watcher's view changed: restart the screencast at the new size, if it is a new size. */
+  private async recast(): Promise<void> {
+    const c = this.cdp;
+    if (!c || c.page.isClosed()) return;
+    const size = this.castParams(c.page);
+    const key = JSON.stringify(size);
+    if (key === c.size) return;
+    c.size = key;
+    try {
+      await c.session.send('Page.stopScreencast');
+      await c.session.send('Page.startScreencast', { format: 'jpeg', quality: CAST_QUALITY, ...size, everyNthFrame: 1 });
+    } catch {
+      /* the tab went; follow() picks up the next one at the new size */
     }
   }
 

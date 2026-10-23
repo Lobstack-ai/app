@@ -28,6 +28,7 @@
     "browser.helpRequests",
     "browser.input",
     "browser.unwatch",
+    "browser.view",
     "browser.watch",
     "channel.archive",
     "channel.create",

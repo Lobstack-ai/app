@@ -2965,6 +2965,7 @@ export class FixtureTransport implements Transport {
           return { ok: true };
         }
         case 'browser.unwatch':
+        case 'browser.view':
           return { ok: true };
         case 'computer.status':
           return { supported: true, platform: 'darwin', halted: fixtureHalted };

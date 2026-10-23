@@ -29,6 +29,15 @@ const executable = process.env.HARNESS_BROWSER_EXECUTABLE ||
   (process.env.PLAYWRIGHT_BROWSERS_PATH ? downloadedChromiums(process.env.PLAYWRIGHT_BROWSERS_PATH)[0] : undefined);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+function jpegWidth(base64: string): number {
+  const b = Buffer.from(base64, 'base64');
+  for (let i = 2; i < b.length; i += 2 + b.readUInt16BE(i + 2)) {
+    const marker = b[i + 1]!;
+    if (marker >= 0xc0 && marker <= 0xc2) return b.readUInt16BE(i + 7);
+  }
+  return 0;
+}
+
 describe('the live browser hub', () => {
   it('relays frames and state to the window, carries Take Over and the person’s input, and takes timeline shots', async () => {
     const profile = tmp('hub-profile-');
@@ -54,8 +63,20 @@ describe('the live browser hub', () => {
     expect(await call('browser.watch', { botId: ada.id })).toEqual({ ok: true });
     await wait(1200);
     const frames = events.filter((e) => e.event === 'browser.frame');
-    expect(frames.length).toBeGreaterThan(2);
+    // A still page: its first picture, and the browser's once-a-second re-send of it.
+    expect(frames.length).toBeGreaterThanOrEqual(1);
     expect(frames.at(-1)!.data).toMatchObject({ botId: ada.id, frame: { title: 'Hello' } });
+
+    // The window says how big it shows the picture; frames are sized to it, and keep the page's CSS size as w/h.
+    expect(await call('browser.view', { botId: ada.id, width: 400, height: 300 })).toEqual({ ok: true });
+    await tab.evaluate("document.body.append('changed')");
+    await wait(1300);
+    const sized = (events.filter((e) => e.event === 'browser.frame').at(-1)!.data as { frame: { data: string; w: number; h: number } }).frame;
+    expect({ w: sized.w, h: sized.h }).toEqual({ w: 800, h: 600 });
+    // 400 x 300 asks for at least 480 x 320 (castSize); a 4:3 page fits that box at 427 x 320.
+    expect(jpegWidth(sized.data)).toBe(427);
+    await expect(call('browser.view', { botId: ada.id, width: 'big', height: 300 })).rejects.toThrow(/width and a height/);
+    await expect(call('browser.view', { botId: ada.id, width: -1, height: 300 })).rejects.toThrow(/width and a height/);
 
     expect(await call('browser.control', { botId: ada.id, action: 'takeover' })).toEqual({ ok: true });
     await wait(200);

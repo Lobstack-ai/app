@@ -134,6 +134,7 @@ const SIMPLE_ICONS = {
   // 2026-10-22, the team batch. Asana is above; Salesforce is not in simple-icons (scripts/brand-svgs).
   clickup: 'siClickup',
   zendesk: 'siZendesk',
+  '1password': 'si1password',
 };
 
 /*

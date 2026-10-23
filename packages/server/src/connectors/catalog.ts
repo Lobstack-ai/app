@@ -1083,6 +1083,57 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     examples: ['List my storage accounts and their regions', 'Show the errors in this app’s logs from the last hour', 'Which of my VMs are running right now?'],
   },
   /*
+   * 1Password's own Environments MCP server (2026-10-22), run by the
+   * 1Password desktop app on this computer as `1password-mcp` over stdio.
+   * Nothing to sign in to or paste here: each connection is approved in
+   * 1Password's own prompt, and stays approved until 1Password locks.
+   *
+   * WHY THIS SERVER AND NOT A PASSWORD READER. 1Password says plainly that it
+   * will not expose raw credentials or secrets over MCP, and that secrets
+   * should not pass through a model (1password.com/blog/where-mcp-fits-and-
+   * where-it-doesnt). This server agrees by construction: "the server cannot
+   * return secret values stored in 1Password to the client, even if an agent
+   * requests them" -- it sees Environment and variable NAMES only. Community
+   * servers that hand a vault's passwords to the model are exactly what that
+   * rule is about, and are not offered here.
+   *
+   * Read-only by default: `tools` narrows it to the four that only read.
+   * "Allow changes" adds creating and renaming Environments, adding variables
+   * and creating a mounted .env file, each of which still asks a person.
+   */
+  {
+    kind: '1password',
+    label: '1Password',
+    blurb:
+      '1Password Environments, through 1Password’s own server in its desktop app: list Environments and their ' +
+      'variable names, and add new ones. It never hands a secret value to an agent.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'writes',
+        label: 'Allow changes',
+        input: 'toggle',
+        secret: false,
+        required: false,
+        help:
+          'Off, an agent can list Environments, variable names and mounted .env files. On, it can also create and ' +
+          'rename Environments, add variables and mount an .env file. Each change still asks you first.',
+      },
+    ],
+    sampleTools: ['list_environments', 'list_variables', 'list_local_env_files', 'create_environment', 'append_variables'],
+    category: 'code',
+    auth: 'local',
+    status: 'available',
+    useCases: ['engineering', 'operations'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'Which variables does the Production environment have?',
+      'List my 1Password Environments',
+      'Which .env files are mounted from 1Password here?',
+    ],
+  },
+  /*
    * WATCH-ONLY WALLETS, BUILT IN.
    *
    * The person types public addresses; a small server inside the app reads
