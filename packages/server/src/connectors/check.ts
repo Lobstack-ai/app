@@ -564,6 +564,7 @@ async function runCheck(
           tools: [],
         };
       }
+      if (kind === '1password') return { outcome: 'unreachable', message: onePasswordHint(why), tools: [] };
       if (spec.transport === 'stdio') {
         // The pool's sentence already says why; the raw facts go under it.
         const log = status?.startLog;
@@ -620,10 +621,24 @@ async function runCheck(
         tools: [],
       };
     }
+    if (kind === '1password') return { outcome: 'unreachable', message: onePasswordHint(why), tools: [] };
     return { outcome: 'unreachable', message: `Could not start it: ${why}`, tools: [] };
   } finally {
     await pool?.close();
   }
+}
+
+/**
+ * What to do when 1Password's server does not start or answer. The command is
+ * installed with the desktop app and only answers once the person has turned
+ * the integration on; a locked app or a declined prompt reads the same way.
+ */
+export function onePasswordHint(why: string): string {
+  return (
+    'Could not reach 1Password on this computer. Install the 1Password desktop app, turn on Settings › Developer › ' +
+    'Integrate with MCP clients, unlock it, and approve the request when 1Password asks. Then test again. ' +
+    `(${why})`
+  );
 }
 
 /** Every kind a check knows how to verify credentials for, for the tests. */

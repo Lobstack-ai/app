@@ -346,3 +346,27 @@ address is known.
 Dropbox, Meta (Ads, Instagram, WhatsApp), ZoomInfo, pen.dev, Salesloft and QuickBooks;
 `lobstack-app` for Gmail, Calendar, Drive, Zoom, X, Facebook Pages, eBay, HubSpot, Shopify and Gong;
 `unseen` for Scrap.io; `scope` for Robinhood.
+
+## 2026-10-22: 1Password, and why it is this server
+
+Asked for "1Password as a connector". 1Password's position decides the shape: it "will not use MCP
+to expose raw credentials or secrets", and secrets "should not be exchanged over a non-deterministic
+channel driven by an AI agent or LLM" (1password.com/blog/where-mcp-fits-and-where-it-doesnt). Its
+SDK guide for agents calls passing secrets to the model "not our recommended integration approach".
+
+1Password ships two official MCP servers:
+
+| Server | How it runs | Auth | What an agent sees | Decision |
+|---|---|---|---|---|
+| **Environments** | `1password-mcp`, stdio, started by the 1Password desktop app | A prompt in the desktop app, per client; lasts until 1Password locks. Turned on at Settings › Developer › Integrate with MCP clients | Environment and variable **names** only: "the server cannot return secret values stored in 1Password to the client, even if an agent requests them" | **Added** as `1password`, `auth: 'local'`, read-only unless "Allow changes" |
+| SaaS Manager (formerly Trelica) | Remote `https://mcp.1password.com/trelica/mcp`, or local `sm-mcp` | Remote: a bearer token minted from client credentials, valid about an hour, no DCR. Local: `sm-mcp login` | The organisation's SaaS apps, owners and licences (admin data) | Not added: an hourly token is not something a person can paste once, and the local server's run command is not documented |
+
+Community servers that read a vault's passwords and hand them to the model were not considered: they
+are what 1Password's rule is about.
+
+Not probed: the Environments server exists only inside the desktop app, which is not on this
+machine. Its tools are from 1Password's developer docs (`append_variables`, `authenticate`,
+`create_environment`, `rename_environment`, `create_local_env_file`, and the read-only
+`list_environments`, `list_variables`, `list_local_env_files`). The docs do not say whether the
+server runs on Windows; Codex, the Kiro plugin and mounted .env files are documented as Mac and
+Linux only. A first Test in the app on each OS is the proof.

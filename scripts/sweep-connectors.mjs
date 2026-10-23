@@ -122,8 +122,13 @@ const PLACEHOLDERS = {
   moralis: { secrets: { apiKey: P } },
   helius: { secrets: { apiKey: P } },
 };
-/** Not a package to start: requested only, a person's own command, or built into every bot now. */
-const SKIP = new Set(['pen-dev', 'stdio-mcp', 'browser']);
+/**
+ * Not a package to start: requested only, a person's own command, built into
+ * every bot now, or a command a desktop app installs (1Password's
+ * `1password-mcp` exists only with the 1Password app, and its "not on this
+ * computer" message is the connector's own check, catalog.test.ts).
+ */
+const SKIP = new Set(['pen-dev', 'stdio-mcp', 'browser', '1password']);
 
 const BROKEN = /couldn’t download|couldn’t find Node|couldn’t be found on npm|isn’t on this computer|security software|didn’t finish starting in time/;
 

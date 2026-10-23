@@ -563,6 +563,15 @@ function keyedStdioRecipe(
  * payment links and sessions, refunds, cancels, terminal actions and settings,
  * onboarding links, and the two webhook tests, which send a request.
  */
+/**
+ * 1Password's tools that only read, from its developer docs' tool list
+ * (`list_*` marked read-only there), plus `authenticate`, which asks the
+ * person in the desktop app and changes nothing. Everything else -- creating
+ * or renaming an Environment, adding variables, mounting an .env file -- needs
+ * "Allow changes".
+ */
+export const ONEPASSWORD_READ_ONLY_TOOLS = ['authenticate', 'list_environments', 'list_variables', 'list_local_env_files'] as const;
+
 export const ADYEN_READ_ONLY_TOOLS = [
   'get_payment_link',
   'get_payment_session',
@@ -1106,6 +1115,22 @@ const RECIPES: Record<string, Recipe> = {
         },
       };
     },
+  },
+  /*
+   * 1Password's Environments server, started by its desktop app's own command
+   * (developer docs: "Enter `1password-mcp` as the command"). No credential
+   * passes through this app: the desktop app asks the person, in its own
+   * window, before a client may use it. Read-only unless changes are allowed,
+   * by naming the tools rather than trusting a flag the server does not have.
+   */
+  '1password': {
+    toSpec: (name, c) => ({
+      name,
+      transport: 'stdio',
+      command: '1password-mcp',
+      args: [],
+      ...(allowsWrites(c) ? {} : { tools: [...ONEPASSWORD_READ_ONLY_TOOLS] }),
+    }),
   },
   metamask: walletRecipe('metamask', 'evm'),
   'coinbase-wallet': walletRecipe('coinbase-wallet', 'evm'),
