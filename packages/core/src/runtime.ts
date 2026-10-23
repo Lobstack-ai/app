@@ -41,6 +41,12 @@ export interface McpServerSpec {
   /** Restrict to these tool names. Undefined means all. */
   tools?: string[];
   /**
+   * Never offer these tool names, whatever `tools` says: the ones a person
+   * turned off for this agent. An engine that can only take an allow-list
+   * leaves them to the approval gate, which refuses them too.
+   */
+  excludeTools?: string[];
+  /**
    * How long to wait for this server to start, when it should differ from the
    * caller's default. The first start of an `npx` connector downloads it, which
    * can take a minute on a slow line; once it has started here, the ordinary

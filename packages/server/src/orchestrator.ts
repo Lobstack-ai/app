@@ -14,6 +14,8 @@ import {
   type Effort,
   type TurnOptions,
   applyApprovalPolicy,
+  matchApprovalRule,
+  strictRuleOutcome,
   approveRefusal,
   billToFor,
   clientTagFor,
@@ -1789,7 +1791,9 @@ export class Orchestrator {
     const grant = this.desktop?.grantFor(active.runId);
     /* A refresh of an existing copy passes through "cloning"; that is not a change of access. */
     const repoState = !repo ? 'none' : repo.state === 'ready' || (repo.state === 'cloning' && this.opts.repos?.isCloned(repo.id)) ? 'ready' : repo.state;
-    return [repo ? `${repo.id}:${repoState}` : 'none', writes, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no'].join(';');
+    /* Turning a tool off (or on) changes the toolset, so the next message gets a session built without it. */
+    const off = [...(current.toolsOff ?? [])].sort().join('|');
+    return [repo ? `${repo.id}:${repoState}` : 'none', writes, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`].join(';');
   }
 
   private restrictionFor(active: ActiveRun, toolAllowlist: readonly string[], missing: string[]): Restriction {
@@ -1854,6 +1858,8 @@ export class Orchestrator {
     await this.connectors.refreshSignIns(bot.connectorIds);
     const { specs: connectorSpecs, skipped } = this.connectors.specsFor(bot.connectorIds, {
       ...(toolAllowlist?.length ? { toolAllowlist } : {}),
+      // Tools the person turned off for this agent are not in its toolset (migration 48).
+      ...(bot.toolsOff?.length ? { toolsOff: bot.toolsOff } : {}),
       /* Which bot is about to browse. A browser connector derives its profile
          directory from this, so two bots never share a cookie jar. */
       profileScope: { botId: bot.id },
@@ -2723,6 +2729,8 @@ export class Orchestrator {
           reason,
           fingerprint: ask.fingerprint ?? null,
           ...(grantId ? { grantId } : {}),
+          // Which of the agent's approval rules decided it, if one did.
+          ...(outcome.action !== 'ask' && outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
         }),
         initiator: active.initiator,
         startedBy: active.startedBy,
@@ -2813,8 +2821,9 @@ export class Orchestrator {
         readOnly: ask.readOnly,
         // No "Always allow" on a payment: the policy would not read the rule anyway.
         // No "Always allow" on a payment or a trigger: the policy would not read the rule anyway.
+        // Nor when one of the agent's approval rules said to ask: the rule outranks "for this session".
         canRememberForSession:
-          money || publishes || ask.kind === 'trigger' || ask.kind === 'memory' || ask.kind === 'setup'
+          money || publishes || ask.kind === 'trigger' || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId
             ? false
             : ask.canRememberForSession,
         movesMoney: money,
@@ -2830,7 +2839,9 @@ export class Orchestrator {
         args,
         novelty,
         // "8 of 10 toward asking less" (bots that learn, step 4), as it stood when asked.
-        towardAskingLess: this.towardAskingLessFor(bot.id, ask, money),
+        // Not under an Ask rule: the rule outranks an earned permission, so counting toward one would mislead.
+        towardAskingLess: outcome.ruleId ? null : this.towardAskingLessFor(bot.id, ask, money),
+        ...(outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
       }),
     });
 
@@ -2854,11 +2865,19 @@ export class Orchestrator {
   private policyFor(botId: Id, active: ActiveRun, ask: PermissionAsk, remembered: ReadonlySet<string>): PolicyOutcome {
     const bot = this.store.bots.require(botId);
     /* A payment is judged by the bot's spending rules, never by its approval setting (agent-payments.md). */
+    const serverLabel = (server: string): string => this.serverLabel(bot, server);
     if (ask.kind === 'payment') {
+      /* An approval rule may make a payment ask, or refuse it; it can never approve one. */
+      const rule = matchApprovalRule(bot.approvalRules, ask);
+      const strict = rule ? strictRuleOutcome(rule, active.unattended, serverLabel) : null;
+      if (strict) return strict;
       return this.payments ? this.payments.policy(bot.id, ask, active.unattended) : { action: 'auto_deny', reason: 'Payments are not set up in this workspace.' };
     }
     /* A workflow step may ask more (or less) than the bot usually does, for its own run only. */
     return applyApprovalPolicy(active.approvalPolicy ?? bot.approvalPolicy, ask, remembered, {
+      rules: bot.approvalRules ?? null,
+      toolsOff: bot.toolsOff ?? null,
+      serverLabel,
       unattended: active.unattended,
       // Money connectors (PayPal, Stripe, Coinbase): every change asks, every time.
       movesMoney: movesMoney(ask.server),
@@ -2867,6 +2886,16 @@ export class Orchestrator {
       computerGrant: ask.kind === 'computer' && (this.computerGrants.get(`${bot.id}\u0000${redact(ask.target)}`) ?? 0) > Date.now(),
       earned: this.earnedFor(bot.id, ask),
     });
+  }
+
+  /** A server's name as the person knows it: the label of the bot's connector of that kind. */
+  private serverLabel(bot: Bot, server: string): string {
+    if (server === 'browser') return 'the web browser';
+    for (const id of bot.connectorIds) {
+      const c = this.store.connectors.get(id);
+      if (c && c.kind === server) return c.label;
+    }
+    return server;
   }
 
   /**

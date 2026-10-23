@@ -1,3 +1,4 @@
+import { PermissionsTab } from './Permissions.js';
 import { useEffect, useRef, useState } from 'react';
 import { MemoryList } from './MemoryList.js';
 import { TastePanel } from '../components/TastePanel.js';
@@ -673,6 +674,7 @@ export const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; blurb: strin
   { id: 'general', label: 'General', blurb: 'The workspace’s name and how the app looks.' },
   { id: 'engine', label: 'AI Engine', blurb: 'Which service answers your agents, and what each model costs.' },
   { id: 'memory', label: 'Memory', blurb: 'What your agents remember, where each note came from, and what you want forgotten.' },
+  { id: 'permissions', label: 'Permissions', blurb: 'What each agent can reach, what it asks about first, and what it may spend.' },
   { id: 'runs', label: 'Where It Runs', blurb: 'This computer or a server, and where the data lives.' },
   { id: 'phone', label: 'Phone Approvals', blurb: 'Answer your agents from your phone when you’re away from here.' },
   { id: 'sharing', label: 'Sharing', blurb: 'The same agents on another computer, or for a teammate.' },
@@ -724,6 +726,7 @@ export function Settings(): JSX.Element {
             ) : null}
             {tab === 'engine' ? <EngineTab /> : null}
             {tab === 'memory' ? <MemoryTab /> : null}
+            {tab === 'permissions' ? <PermissionsTab /> : null}
             {tab === 'runs' ? (
               <>
                 <RunsOnSection />

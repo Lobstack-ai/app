@@ -3,6 +3,7 @@ import type { RouteDecision } from './router.js';
 import type { Effort } from './effort.js';
 import type { RunOutcome } from './outcomes.js';
 import type { BotRouting, RouteInfo, RoutingConstraints } from './modelRouting.js';
+import type { ApprovalRule } from './approvalRules.js';
 /**
  * Domain model for the harness.
  *
@@ -204,6 +205,20 @@ export interface Bot {
    * is, no limits of its own. Migration 49.
    */
   routing?: BotRouting | null;
+  /**
+   * Exceptions to `approvalPolicy`, in order: the first that matches a call
+   * decides it (approvalRules.ts). Allow can never pass a hard stop (money,
+   * publishing, the computer, setup, memory, triggers, unattended commands and
+   * clicks); Ask and Don't allow apply everywhere. Migration 48; absent from
+   * an older daemon, which reads as no rules.
+   */
+  approvalRules?: ApprovalRule[];
+  /**
+   * Connector tools turned off for this agent, as `server/tool` (the spelling
+   * a routine's allow-list uses). Left out of the run's toolset, and refused
+   * at the approval gate as well. Migration 48; absent reads as none.
+   */
+  toolsOff?: string[];
   archived: boolean;
   createdAt: IsoDate;
   updatedAt: IsoDate;

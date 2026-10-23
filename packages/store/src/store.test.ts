@@ -732,6 +732,9 @@ describe('patch updates round-trip every field the type admits', () => {
       autonomyEnabled: false,
       // Not null: null is what a dropped column reads back (migration 49).
       routing: { preset: 'best', constraints: { companies: ['anthropic'], maxCallUsd: 0.05 } },
+      // Not empty: an empty list is what a dropped column reads back (migration 48).
+      approvalRules: [{ id: 'r1', kind: 'mcp', server: 'github', tool: 'create_issue', decision: 'allow' }],
+      toolsOff: ['github/delete_repository'],
       connectorIds: [connector.id],
       skillIds: [],
       approvalPolicy: 'ask_always',

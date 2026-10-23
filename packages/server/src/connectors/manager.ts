@@ -1205,6 +1205,12 @@ export class ConnectorManager {
        * The run path always has a bot.
        */
       profileScope: { botId: Id };
+      /**
+       * Tools the person turned off for this bot, as `server/tool` (its
+       * settings, per connector). Left out of the server's toolset; the
+       * approval gate refuses them as well, for an engine that cannot filter.
+       */
+      toolsOff?: readonly string[];
     },
   ): { specs: McpServerSpec[]; skipped: string[] } {
     const specs: McpServerSpec[] = [];
@@ -1238,6 +1244,15 @@ export class ConnectorManager {
           continue;
         }
         built.spec.tools = allowed;
+      }
+
+      if (opts.toolsOff?.length) {
+        const prefix = `${built.spec.name}/`;
+        const off = opts.toolsOff.filter((t) => t.startsWith(prefix)).map((t) => t.slice(prefix.length));
+        if (off.length) {
+          built.spec.excludeTools = off;
+          if (built.spec.tools) built.spec.tools = built.spec.tools.filter((t) => !off.includes(t));
+        }
       }
 
       // Never started here: its first start may be an npx download.

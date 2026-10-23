@@ -50,6 +50,11 @@ export function botPatch(draft: Bot): MethodParams['bot.update']['patch'] {
     // How it picks its model: a preset and its own limits (modelRouting.ts).
     // Absent from an older daemon's bot, and then not sent.
     ...(draft.routing !== undefined ? { routing: draft.routing } : {}),
+    // Clearer permissions (migration 48): the agent's approval rules and the
+    // connector tools turned off for it. Absent from an older daemon's bot:
+    // not sent, so nothing is written that it would not read back.
+    ...(draft.approvalRules !== undefined ? { approvalRules: draft.approvalRules } : {}),
+    ...(draft.toolsOff !== undefined ? { toolsOff: draft.toolsOff } : {}),
   };
 }
 
