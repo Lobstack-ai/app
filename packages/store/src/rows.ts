@@ -58,6 +58,9 @@ import {
   type WorkflowStep,
   type WorkflowStepState,
   CATCH_UP_POLICIES,
+  sanitizeApprovalRules,
+  sanitizeToolsOff,
+  type ApprovalRule,
 } from '@harness/core';
 
 /* ------------------------------------------------------------------ */
@@ -258,6 +261,9 @@ export interface BotRow {
   learning_enabled?: number | null;
   learning_budget_usd?: number | null;
   autonomy_enabled?: number | null;
+  /** Migration 48. JSON lists; absent on a database from before it. */
+  approval_rules?: string | null;
+  tools_off?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -561,6 +567,23 @@ export function fromWorkspace(w: Workspace): WorkspaceRow {
 /* Bot                                                                 */
 /* ------------------------------------------------------------------ */
 
+/** A stored rule list, cleaned on the way out: a row that does not parse is no rules, never a guess. */
+function parseRules(text: string | null | undefined): ApprovalRule[] {
+  try {
+    return sanitizeApprovalRules(text ? JSON.parse(text) : []);
+  } catch {
+    return [];
+  }
+}
+
+function parseToolsOff(text: string | null | undefined): string[] {
+  try {
+    return sanitizeToolsOff(text ? JSON.parse(text) : []);
+  } catch {
+    return [];
+  }
+}
+
 export function toBot(r: BotRow): Bot {
   return {
     id: str(r.id),
@@ -580,6 +603,8 @@ export function toBot(r: BotRow): Bot {
     thinkingDefault: isEffort(r.thinking_default) ? r.thinking_default : null,
     learningEnabled: r.learning_enabled !== 0,
     autonomyEnabled: r.autonomy_enabled !== 0,
+    approvalRules: parseRules(r.approval_rules),
+    toolsOff: parseToolsOff(r.tools_off),
     learningBudgetUsd: typeof r.learning_budget_usd === 'number' && r.learning_budget_usd >= 0 ? r.learning_budget_usd : DEFAULT_LEARNING_BUDGET_USD,
     archived: intToBool(r.archived),
     createdAt: str(r.created_at),
@@ -606,6 +631,8 @@ export function fromBot(b: Bot): BotRow {
     thinking_default: b.thinkingDefault ?? null,
     learning_enabled: b.learningEnabled === false ? 0 : 1,
     autonomy_enabled: b.autonomyEnabled === false ? 0 : 1,
+    approval_rules: toJsonText(b.approvalRules ?? [], '[]'),
+    tools_off: toJsonText(b.toolsOff ?? [], '[]'),
     learning_budget_usd: typeof b.learningBudgetUsd === 'number' && b.learningBudgetUsd >= 0 ? b.learningBudgetUsd : DEFAULT_LEARNING_BUDGET_USD,
     archived: boolToInt(b.archived),
     created_at: b.createdAt,

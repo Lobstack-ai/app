@@ -2,6 +2,7 @@ import type { CatchUpPolicy, WorkflowStep } from './canvas.js';
 import type { RouteDecision } from './router.js';
 import type { Effort } from './effort.js';
 import type { RunOutcome } from './outcomes.js';
+import type { ApprovalRule } from './approvalRules.js';
 /**
  * Domain model for the harness.
  *
@@ -189,6 +190,20 @@ export interface Bot {
   learningBudgetUsd?: number;
   /** Whether this bot may offer to stop asking for calls it has earned (step 4). On by default. Migration 45. */
   autonomyEnabled?: boolean;
+  /**
+   * Exceptions to `approvalPolicy`, in order: the first that matches a call
+   * decides it (approvalRules.ts). Allow can never pass a hard stop (money,
+   * publishing, the computer, setup, memory, triggers, unattended commands and
+   * clicks); Ask and Don't allow apply everywhere. Migration 48; absent from
+   * an older daemon, which reads as no rules.
+   */
+  approvalRules?: ApprovalRule[];
+  /**
+   * Connector tools turned off for this agent, as `server/tool` (the spelling
+   * a routine's allow-list uses). Left out of the run's toolset, and refused
+   * at the approval gate as well. Migration 48; absent reads as none.
+   */
+  toolsOff?: string[];
   archived: boolean;
   createdAt: IsoDate;
   updatedAt: IsoDate;

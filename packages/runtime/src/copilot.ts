@@ -816,6 +816,16 @@ function toSdkTools(specs: LocalToolSpec[], shown: Map<string, string>): Tool<un
   );
 }
 
+/**
+ * The allow-list the SDK is given, less anything turned off. The SDK takes no
+ * exclusion list, so a server with no allow-list keeps its whole toolset here
+ * and an off tool is refused at the approval gate instead (`isToolOff`).
+ */
+function allowedOf(spec: McpServerSpec): string[] {
+  const off = new Set(spec.excludeTools ?? []);
+  return (spec.tools ?? []).filter((t) => !off.has(t));
+}
+
 function toSdkMcpServers(specs: McpServerSpec[]): Record<string, MCPServerConfig> {
   const out: Record<string, MCPServerConfig> = {};
   for (const spec of specs) {
@@ -829,7 +839,7 @@ function toSdkMcpServers(specs: McpServerSpec[]): Record<string, MCPServerConfig
         ...(spec.args ? { args: spec.args } : {}),
         ...(spec.env ? { env: spec.env } : {}),
         ...(spec.cwd ? { workingDirectory: spec.cwd } : {}),
-        ...(spec.tools ? { tools: spec.tools } : {}),
+        ...(spec.tools ? { tools: allowedOf(spec) } : {}),
         /* The CLI has no reset-on-progress that we know of, so it gets the whole ceiling. */
         ...(spec.callTimeoutMs ? { timeout: spec.callTimeoutMs } : {}),
       };
@@ -841,7 +851,7 @@ function toSdkMcpServers(specs: McpServerSpec[]): Record<string, MCPServerConfig
         type: 'http',
         url: spec.url,
         ...(spec.headers ? { headers: spec.headers } : {}),
-        ...(spec.tools ? { tools: spec.tools } : {}),
+        ...(spec.tools ? { tools: allowedOf(spec) } : {}),
       };
     }
   }

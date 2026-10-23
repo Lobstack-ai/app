@@ -1906,6 +1906,24 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 48,
+    name: 'approval_rules',
+    /*
+     * Clearer permissions (core/src/approvalRules.ts): an agent's own approval
+     * rules, in order, and the connector tools turned off for it. Both JSON
+     * lists on the bot, empty by default, so every existing agent has no
+     * rules and every tool it had, and decides exactly as it did before.
+     * `approval_policy` stays as it is: the three settings are the presets the
+     * rules sit on.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE bot ADD COLUMN approval_rules TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE bot ADD COLUMN tools_off TEXT NOT NULL DEFAULT '[]';
+      `);
+    },
+  },
 ];
 
 /**
