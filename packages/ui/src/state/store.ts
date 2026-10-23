@@ -50,7 +50,7 @@ export type SettingsTab = 'general' | 'engine' | 'memory' | 'runs' | 'phone' | '
 export type SkillsTab = 'installed' | 'library';
 
 /** A field of the bot profile a link can open straight to. */
-export type BotFocus = 'budget' | 'repo' | 'model' | 'learning' | 'performance';
+export type BotFocus = 'budget' | 'repo' | 'model' | 'learning' | 'performance' | 'approvals';
 
 export type View =
   /** Where the app opens: what is happening, what needs you, what was made. */

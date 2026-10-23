@@ -54,4 +54,20 @@ export const fixtureGrants: AutonomyGrant[] = [
     revokedReason: 'corrected',
     uses: 6,
   },
+  {
+    // Ledger's earned yes, so its Approvals list shows an earned permission beside its rules.
+    id: 'grt_fx_ledger_report',
+    botId: 'bot_ledger',
+    fingerprint: 'write:builtin:reports/payouts.md',
+    actionClass: 'file_edit',
+    label: 'Edit `reports/payouts.md`',
+    attendedOnly: false,
+    grantedAt: at(4 * DAY),
+    grantedBy: null,
+    expiresAt: null,
+    improvementId: null,
+    revokedAt: null,
+    revokedReason: null,
+    uses: 9,
+  },
 ];

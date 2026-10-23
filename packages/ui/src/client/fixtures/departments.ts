@@ -383,6 +383,8 @@ export function seedDepartments(into: Into): void {
         profileMd: '',
         connectorIds: [],
         skillIds: [],
+        approvalRules: [],
+        toolsOff: [],
         approvalPolicy: 'ask_on_write',
         budgetUsd: s.agent.budgetUsd,
         repoId: null,

@@ -2,7 +2,10 @@ import { TastePanel } from './TastePanel.js';
 import { BotScorecard } from './Scorecard.js';
 import { BotPerformance } from './Performance.js';
 import { BotImprovements } from './Improvements.js';
-import { BotAutonomy } from './Autonomy.js';
+import { BotAutonomy, useAutonomy } from './Autonomy.js';
+import { ApprovalRulesEditor } from './ApprovalRules.js';
+import { ConnectorTools } from './ConnectorTools.js';
+import { useRuleServers } from '../lib/ruleServers.js';
 import { LearningIntro } from './LearningIntro.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -249,6 +252,10 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
 
   useEffect(() => setDraft(bot), [bot]);
 
+  /* What a rule can be about: the connectors ticked in this draft, and the built-in browser. */
+  const autonomy = useAutonomy(bot.id);
+  const ruleServers = useRuleServers(draft);
+
   /*
    * Opened from the spend view pointing at the budget: scroll to it and select
    * what is there, so the number can be replaced by typing. Arriving at the
@@ -436,7 +443,8 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         <TastePanel botId={bot.id} who={bot.name} />
       </Section>
 
-      <Section title="Approvals">
+      <Section title="Approvals" id="bot-approvals">
+        <h4 className="sub-title">Preset</h4>
         <div className="radios" role="radiogroup" aria-label="Approval policy">
           {APPROVAL_POLICIES.map((p) => (
             <label key={p.value} className={`radio${draft.approvalPolicy === p.value ? ' is-on' : ''}`}>
@@ -453,6 +461,24 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             </label>
           ))}
         </div>
+
+        <h4 className="sub-title">Rules</h4>
+        <p className="drawer__prose">
+          Checked from the top before the preset. The first rule that fits a call decides it. Payments, posting in public,
+          your computer, setup, triggers and your memory always ask first, whatever a rule says.
+        </p>
+        <ApprovalRulesEditor
+          rules={draft.approvalRules ?? []}
+          onChange={(approvalRules) => patch({ approvalRules })}
+          policy={draft.approvalPolicy}
+          who={bot.name}
+          servers={ruleServers}
+          grants={autonomy.list?.live ?? null}
+          onRevokeGrant={async (grantId) => {
+            await actions.ask('autonomy.revoke', { grantId });
+            autonomy.reload();
+          }}
+        />
       </Section>
 
       <Section title="Models" id="bot-model">
@@ -581,7 +607,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         <BotBrowserSignIn bot={bot} />
       </Section>
 
-      <Section title="Connectors">
+      <Section title="Connectors" id="bot-connectors">
         {state.connectors.length === 0 ? (
           <>
             <p className="hint hint--strong">
@@ -605,8 +631,10 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             <div className="checks">
               {state.connectors.map((c) => {
                 const reading = readConnector(c);
+                const given = draft.connectorIds.includes(c.id);
                 return (
-                  <label key={c.id} className="check check--conn">
+                  <div key={c.id} className="conn-pick">
+                  <label className="check check--conn">
                     <input
                       type="checkbox"
                       checked={draft.connectorIds.includes(c.id)}
@@ -625,12 +653,23 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
                       {reading.headline}
                     </span>
                   </label>
+                  {given ? (
+                    <ConnectorTools
+                      connector={c}
+                      entry={state.catalog.find((e) => e.kind === c.kind)}
+                      draft={draft}
+                      defaultOpen={focus === 'approvals' && c.id === draft.connectorIds[0]}
+                      onChange={(perms) => patch(perms)}
+                    />
+                  ) : null}
+                  </div>
                 );
               })}
             </div>
             <p className="hint">
               What this agent can reach. Only the ones ticked here are offered to it; everything else
-              on the Connectors screen stays out of its hands, whatever its instructions say.
+              on the Connectors screen stays out of its hands, whatever its instructions say. Open a
+              connector’s tools to allow, ask about or turn off each one for this agent.
             </p>
           </>
         )}
