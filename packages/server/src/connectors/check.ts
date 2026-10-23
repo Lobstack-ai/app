@@ -397,6 +397,9 @@ export const HANDSHAKE_CHECKED_KINDS = [
   'salesloft',
   'gitlab-hosted',
   'alchemy-hosted',
+  // 2026-10-22: each answered an unauthenticated `initialize` with 401 + WWW-Authenticate (docs/connector-probe.md, team batch).
+  'clickup',
+  'asana',
 ];
 
 async function checkService(

@@ -1117,6 +1117,16 @@ const RECIPES: Record<string, Recipe> = {
     },
   },
   /*
+   * Salesforce waits for a "use your own Salesforce app" option: its hosted
+   * servers refuse registration. The local DX server (@salesforce/mcp) was
+   * tried and dropped: its first npx start installs ~600 MB, which did not
+   * finish within 10 minutes on the Windows check, so a first connect fails.
+   */
+  salesforce: waitingRecipe('salesforce'),
+  zendesk: waitingRecipe('zendesk'),
+  asana: hostedRecipe('asana'),
+  clickup: hostedRecipe('clickup'),
+  /*
    * 1Password's Environments server, started by its desktop app's own command
    * (developer docs: "Enter `1password-mcp` as the command"). No credential
    * passes through this app: the desktop app asks the person, in its own

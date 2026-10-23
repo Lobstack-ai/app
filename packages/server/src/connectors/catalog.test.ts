@@ -608,6 +608,28 @@ describe('the agent templates, against the catalogue they name', () => {
   });
 });
 
+describe('the team batch: Salesforce, Zendesk, Asana and ClickUp', () => {
+  it('signs in to ClickUp’s own hosted server', () => {
+    expect(catalogEntry('clickup')).toMatchObject({
+      auth: 'signin',
+      transport: 'http',
+      status: 'available',
+      url: 'https://mcp.clickup.com/mcp',
+      category: 'projects',
+    });
+    expect(validateConnectorConfig('clickup', {}, {})).toBe('Not signed in to ClickUp yet. Press Sign in.');
+  });
+
+  it('lists Salesforce, Asana and Zendesk as waiting, each saying on whom', () => {
+    expect(catalogEntry('salesforce')).toMatchObject({ status: 'requested', blocker: 'lobstack-app' });
+    expect(validateConnectorConfig('salesforce', {}, {})).toMatch(/your own Salesforce app/);
+    expect(catalogEntry('asana')).toMatchObject({ status: 'requested', blocker: 'lobstack-app', url: 'https://mcp.asana.com/v2/mcp' });
+    expect(catalogEntry('zendesk')).toMatchObject({ status: 'requested', blocker: 'vendor' });
+    expect(catalogEntry('zendesk')?.url).toBeUndefined();
+    expect(validateConnectorConfig('zendesk', {}, {})).toMatch(/Waiting on Zendesk/);
+  });
+});
+
 describe('1Password, through its own Environments server', () => {
   it('runs the desktop app’s command, with nothing to paste and no secret field at all', () => {
     const e = catalogEntry('1password');

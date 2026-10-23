@@ -347,6 +347,50 @@ Dropbox, Meta (Ads, Instagram, WhatsApp), ZoomInfo, pen.dev, Salesloft and Quick
 `lobstack-app` for Gmail, Calendar, Drive, Zoom, X, Facebook Pages, eBay, HubSpot, Shopify and Gong;
 `unseen` for Scrap.io; `scope` for Robinhood.
 
+## 2026-10-22: the team batch, CRM, support and project management
+
+Probed 2026-10-23 00:54 UTC with `--register --only=clickup,asana,salesforce`.
+
+| Service | URL | Unauthenticated POST | Authorization server | DCR advertised | PKCE S256 | CIMD advertised | Registers (--register) | Authorization page | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| ClickUp | https://mcp.clickup.com/mcp | 401 + WWW-Authenticate | https://mcp.clickup.com | yes | yes | no | yes | 200 at app.clickup.com/api "ClickUp" | DCR + PKCE |
+| Asana | https://mcp.asana.com/v2/mcp | 401 + WWW-Authenticate | https://app.asana.com | no | yes | no | — | — | OAuth, no DCR |
+| Salesforce (hosted) | https://api.salesforce.com/platform/mcp/v1/platform/sobject-all | 401 ("JWT Token is required", no WWW-Authenticate) | https://login.salesforce.com | yes | yes | no | refused: invalid client credentials | — | registration refused |
+
+**ClickUp** (developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server): OAuth only,
+open to any client with OAuth 2.1 and PKCE. Standard sign-in. Tool calls count against a per-plan
+daily MCP limit (100 a day on Free Forever, 300 on Unlimited); `initialize` and `tools/list` do not.
+
+**Asana** (developers.asana.com/docs/integrating-with-asanas-mcp-server): V2 needs an "MCP app"
+from Asana's developer console with a client id and secret; dynamic registration is not supported.
+V1 (`/sse`) shut down on 2026-08-05. Listed as waiting on Lobstack's Asana app (`lobstack-app`),
+which signs in through the relay, as HubSpot and Gong will.
+
+**Salesforce**: the hosted servers (developer.salesforce.com/docs/platform/hosted-mcp-servers) sign
+in only with an External Client App each customer creates in their own org and whose consumer key
+the client is given; registration is refused. The app has no "use your own OAuth client" path, so
+Salesforce is offered through Salesforce's own DX MCP server instead (`@salesforce/mcp` 0.30.15,
+github.com/salesforcecli/mcp), on this computer, with the person's Salesforce CLI login
+(`sf org login web`), the way Azure uses `az login`. It runs with `--toolsets data` (`run_soql_query`
+plus the core `get_username`), `--orgs` set to one org, and `--no-telemetry`. Watched starting with
+an empty HOME and answering `tools/list` with `get_username`, `resume_tool_operation` and
+`run_soql_query`; `sweep-connectors.mjs --only=salesforce`: starts, 2 tools (the allowlist) on Linux.
+
+**Then dropped (2026-10-23):** on the Windows check, the first `npx -y @salesforce/mcp@latest` (about
+600 MB installed) did not finish starting within the 600 s limit, so a Windows customer's first
+connect would fail. Salesforce is listed as waiting on Lobstack (`lobstack-app`): the hosted server
+with a "use your own Salesforce app" option is the way in.
+
+**Zendesk** has no server of its own to probe. Its MCP products are a client (action flows that call
+other servers) and a ChatGPT channel; a server for assistants is announced, not published. The
+Zendesk Marketplace "MCP Server" is Swifteq's, a third party that holds the Zendesk grant, so it is
+not offered as Zendesk's. Listed as waiting on Zendesk (`vendor`), with no address.
+
+### What it decided (team batch)
+
+**Standard MCP sign-in**: ClickUp.
+**Waiting**: Salesforce and Asana (`lobstack-app`), Zendesk (`vendor`).
+
 ## 2026-10-22: 1Password, and why it is this server
 
 Asked for "1Password as a connector". 1Password's position decides the shape: it "will not use MCP
