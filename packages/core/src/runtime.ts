@@ -11,6 +11,7 @@
  */
 
 import type { ApprovalKind, BaselineReason, Id } from './domain.js';
+import type { CallRoute, RouteInfo } from './modelRouting.js';
 
 /* ------------------------------------------------------------------ */
 /* Configuration                                                       */
@@ -39,6 +40,12 @@ export interface McpServerSpec {
   headers?: Record<string, string>;
   /** Restrict to these tool names. Undefined means all. */
   tools?: string[];
+  /**
+   * Never offer these tool names, whatever `tools` says: the ones a person
+   * turned off for this agent. An engine that can only take an allow-list
+   * leaves them to the approval gate, which refuses them too.
+   */
+  excludeTools?: string[];
   /**
    * How long to wait for this server to start, when it should differ from the
    * caller's default. The first start of an `npx` connector downloads it, which
@@ -328,6 +335,12 @@ export interface UsageDelta {
   baselineReason?: BaselineReason | null;
   baselineCostUsd?: number | null;
   latencyMs: number;
+  /**
+   * Which model answered this call and why, as far as the engine says
+   * (modelRouting.ts). Optional: an engine that says nothing leaves it out and
+   * the orchestrator records just the model.
+   */
+  route?: RouteInfo;
 }
 
 export type RuntimeEvent =
@@ -513,6 +526,12 @@ export interface TurnOptions {
   model?: string;
   /** Ask for extended reasoning where the engine can do it safely. */
   reasoning?: boolean;
+  /**
+   * The agent's routing limits for every model call in this turn: the price
+   * limit, the fallback order and the allowed list (modelRouting.ts
+   * `planCall`). Absent: none, which is how every turn ran before them.
+   */
+  route?: CallRoute | null;
 }
 
 /** What every vendor in this repo supports, where it supports anything. */

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { createLobstackRuntime, gatewayError } from './lobstack.js';
 import { NS } from './mcp.js';
 import { FREE_CREDIT_USED, combineSavings, describeSaving, isFreeCreditUsed, isOutOfCredit, outOfCreditMessage } from '@harness/core';
-import type { LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec, UsageDelta } from '@harness/core';
+import type { LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec, UsageDelta, CallRoute } from '@harness/core';
 
 /**
  * The Gateway adapter's four failure modes that are invisible until a user hits
@@ -1220,5 +1220,140 @@ describe('a Gateway refusal for an account out of money (0.11.9)', () => {
     );
     expect(said).toBe('client "acme" has reached its monthly budget. (request req_9)');
     expect(isOutOfCredit(said)).toBe(false);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Why this model, and the agent's routing limits (modelRouting.ts)    */
+/* ------------------------------------------------------------------ */
+
+describe('routing on the Gateway', () => {
+  const ROUTING_HEADERS = {
+    'x-lobstack-request-id': 'req_hdr',
+    'x-lobstack-model': 'claude-haiku-4-5',
+    'x-lobstack-tier': 'small',
+    'x-lobstack-complexity': '31',
+    'x-lobstack-routed': 'true',
+  };
+  const ROUTE: CallRoute = {
+    maxCallUsd: null,
+    overLimit: 'downgrade',
+    companies: null,
+    models: null,
+    fallback: [],
+    prices: { 'claude-sonnet-5': { in: 2, out: 10 }, 'gpt-6-luna': { in: 0.1, out: 0.5 }, 'gpt-6-astra': { in: 10, out: 50 } },
+    exact: false,
+  };
+
+  async function turn(
+    respond: (body: Record<string, unknown>) => Response,
+    opts: Parameters<Awaited<ReturnType<ReturnType<typeof createLobstackRuntime>['startSession']>>['send']>[2] = {},
+  ): Promise<{ events: RuntimeEvent[]; bodies: Record<string, unknown>[] }> {
+    const bodies: Record<string, unknown>[] = [];
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: gateway(async (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        bodies.push(body);
+        return respond(body);
+      }),
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi', [], opts);
+    return { events, bodies };
+  }
+  const usageOf = (events: RuntimeEvent[]): UsageDelta => {
+    const u = events.find((e) => e.type === 'usage');
+    if (u?.type !== 'usage') throw new Error('no usage');
+    return u.usage;
+  };
+
+  it('reports the model that answered and how the Gateway chose it', async () => {
+    const { events } = await turn(() =>
+      okResponse(
+        sseBody([
+          textFrame('ok'),
+          { ...USAGE, model: 'claude-haiku-4-5', x_lobstack: { ...METERED, request_id: 'req_frame', served_model: 'claude-haiku-4-5', requested_model: 'auto', routed: true } },
+        ]),
+        ROUTING_HEADERS,
+      ),
+    );
+    expect(usageOf(events).route).toMatchObject({
+      engine: 'lobstack',
+      model: 'claude-haiku-4-5',
+      routed: true,
+      tier: 'small',
+      complexity: 31,
+      tools: 0,
+      // The receipt's id wins: it is the one the trace is filed under.
+      requestId: 'req_frame',
+    });
+  });
+
+  it('reads the Gateway’s own failover off the receipt', async () => {
+    const { events } = await turn(() =>
+      okResponse(sseBody([textFrame('ok'), { ...USAGE, x_lobstack: { ...METERED, fallback: 'claude-sonnet-5: out of credit', served_model: 'gpt-6-sol' } }])),
+    );
+    expect(usageOf(events).route).toMatchObject({ model: 'gpt-6-sol', gatewayFallback: 'claude-sonnet-5: out of credit' });
+  });
+
+  it('tries the next model in the fallback order when one fails before answering', async () => {
+    const { events, bodies } = await turn(
+      (body) =>
+        body.model === 'claude-sonnet-5'
+          ? new Response(JSON.stringify({ error: { message: 'Unknown model "claude-sonnet-5"' } }), { status: 404 })
+          : okResponse(sseBody([textFrame('ok'), { ...USAGE, model: 'gpt-6-luna', x_lobstack: { ...METERED, served_model: 'gpt-6-luna' } }])),
+      { model: 'claude-sonnet-5', route: { ...ROUTE, fallback: ['gpt-6-luna'] } },
+    );
+    expect(bodies.map((b) => b.model)).toEqual(['claude-sonnet-5', 'gpt-6-luna']);
+    expect(events.find((e) => e.type === 'message')).toEqual({ type: 'message', text: 'ok' });
+    expect(usageOf(events).route).toMatchObject({ model: 'gpt-6-luna', fellBackFrom: 'claude-sonnet-5' });
+  });
+
+  it('never falls back on an account problem', async () => {
+    const { events, bodies } = await turn(
+      () => new Response(JSON.stringify({ error: { message: 'monthly allowance exhausted' } }), { status: 402 }),
+      { model: 'claude-sonnet-5', route: { ...ROUTE, fallback: ['gpt-6-luna'] } },
+    );
+    expect(bodies).toHaveLength(1);
+    expect(events.some((e) => e.type === 'error')).toBe(true);
+  });
+
+  it('shortens the reply to keep a call under the price limit', async () => {
+    const { bodies } = await turn(
+      () => okResponse(sseBody([textFrame('ok'), USAGE])),
+      { model: 'claude-sonnet-5', route: { ...ROUTE, maxCallUsd: 0.05 } },
+    );
+    expect(bodies[0]!.model).toBe('claude-sonnet-5');
+    expect(bodies[0]!.max_tokens).toBeLessThan(8192);
+    expect(bodies[0]!.max_tokens).toBeGreaterThan(1024);
+  });
+
+  it('names a cheaper model over the limit, and says so on the route', async () => {
+    const { bodies, events } = await turn(
+      () => okResponse(sseBody([textFrame('ok'), { ...USAGE, model: 'claude-sonnet-5' }])),
+      { model: 'gpt-6-astra', route: { ...ROUTE, maxCallUsd: 0.02 } },
+    );
+    expect(bodies[0]!.model).toBe('claude-sonnet-5');
+    expect(usageOf(events).route).toMatchObject({ downgradedFrom: 'gpt-6-astra', limitUsd: 0.02 });
+  });
+
+  it('refuses a call over the limit on "refuse", without sending it', async () => {
+    const { bodies, events } = await turn(
+      () => okResponse(sseBody([textFrame('ok'), USAGE])),
+      { model: 'gpt-6-astra', route: { ...ROUTE, maxCallUsd: 0.02, overLimit: 'refuse' } },
+    );
+    expect(bodies).toHaveLength(0);
+    const err = events.find((e) => e.type === 'error');
+    expect(err?.type === 'error' && err.message).toMatch(/limit per call\. It was not sent\./);
+  });
+
+  it('flags a model served off the allowed list, which the Gateway cannot be told', async () => {
+    const { events } = await turn(
+      () => okResponse(sseBody([textFrame('ok'), { ...USAGE, model: 'gpt-6-luna', x_lobstack: { ...METERED, served_model: 'gpt-6-luna' } }])),
+      { model: 'auto', route: { ...ROUTE, companies: ['anthropic'] } },
+    );
+    expect(usageOf(events).route?.outsideAllowed).toBe(true);
   });
 });

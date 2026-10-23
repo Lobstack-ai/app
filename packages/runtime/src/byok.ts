@@ -109,6 +109,11 @@ import {
   type RuntimeSession,
   type StartSessionSpec,
   splitToolImages,
+  estimateTokens,
+  isFallbackWorthy,
+  nextFallback,
+  planCall,
+  type RouteInfo,
 } from '@harness/core';
 
 /* ------------------------------------------------------------------ */
@@ -653,12 +658,22 @@ class ByokSession implements RuntimeSession {
 
   /** The model this turn asks for: the dial's choice, or the session's own. */
   private turnModel(): string {
-    return this.turn.model?.trim() || this.state.model;
+    return this.planned?.model || this.turn.model?.trim() || this.state.model;
   }
+
+  /**
+   * The call in flight, as the agent's limits planned it (modelRouting.ts
+   * `planCall`): the model, after any fallback or price downgrade, and the
+   * longest reply that keeps it under the price limit. Null outside a call.
+   */
+  private planned: { model: string; maxTokens: number | null; route: Omit<RouteInfo, 'engine' | 'model'> } | null = null;
 
   /** Whether this call asks Anthropic for extended thinking. */
   private thinkingOn(): boolean {
-    return Boolean(this.turn.reasoning) && this.endpoint.vendor === 'anthropic' && anthropicSupportsThinking(this.turnModel());
+    // Thinking counts against max_tokens and needs room above its budget: a
+    // price limit that leaves less turns it off rather than being broken.
+    const room = this.planned?.maxTokens ?? Infinity;
+    return Boolean(this.turn.reasoning) && this.endpoint.vendor === 'anthropic' && anthropicSupportsThinking(this.turnModel()) && room > ANTHROPIC_THINKING_BUDGET + 1024;
   }
 
   send(prompt: string, images: readonly RuntimeImage[] = [], opts: TurnOptions = {}): Promise<void> {
@@ -1132,16 +1147,71 @@ class ByokSession implements RuntimeSession {
     const anthropic = this.endpoint.vendor === 'anthropic';
 
     const url = completionsUrl(this.endpoint);
-    const payload = JSON.stringify(anthropic ? this.anthropicBody(opts) : this.openAiBody(opts));
     const signal = this.controller.signal;
-    // A host that is busy for a moment ("Service temporarily unavailable",
-    // overloaded, rate limited) is asked again before the run is failed.
-    const { res, attempts } = await fetchRetrying(
-      () => this.f(url, { method: 'POST', headers: headersFor(this.endpoint, true), body: payload, signal }),
-      signal,
-    );
-
-    if (!res.ok || !res.body) throw new Error(describeRefusal(url, res.status, await vendorError(res), attempts));
+    /*
+     * The agent's limits (modelRouting.ts). This engine serves exactly the
+     * model it is asked for, so the allowed list is checked before the call,
+     * the price limit shortens the reply or names a cheaper model, and a model
+     * that fails before answering hands over to the next in the fallback order.
+     */
+    const route = this.turn.route ?? null;
+    const asked = this.turn.model?.trim() || this.state.model;
+    const tried: string[] = [];
+    let model = asked;
+    let fellBackFrom: string | null = null;
+    let res: Response;
+    for (;;) {
+      this.planned = null;
+      const ceiling = anthropic ? (this.thinkingOn() ? ANTHROPIC_THINKING_MAX_TOKENS : ANTHROPIC_MAX_TOKENS) : ANTHROPIC_MAX_TOKENS;
+      this.planned = { model, maxTokens: null, route: {} };
+      const draft = anthropic ? this.anthropicBody(opts) : this.openAiBody(opts);
+      const plan = planCall(model, estimateTokens(draft), ceiling, route);
+      if (plan.kind === 'refuse') {
+        this.planned = null;
+        throw new Error(plan.reason);
+      }
+      this.planned = {
+        model: plan.model,
+        // Sent only when the limit made it shorter than the vendor's default would be.
+        maxTokens: route?.maxCallUsd ? plan.maxTokens : null,
+        route: {
+          requested: asked,
+          fellBackFrom,
+          downgradedFrom: plan.downgradedFrom ?? null,
+          limitUsd: route?.maxCallUsd ?? null,
+        },
+      };
+      const payload = JSON.stringify(anthropic ? this.anthropicBody(opts) : this.openAiBody(opts));
+      let failure: string;
+      let worthy: boolean;
+      try {
+        // A host that is busy for a moment ("Service temporarily unavailable",
+        // overloaded, rate limited) is asked again before the run is failed.
+        const sent = await fetchRetrying(
+          () => this.f(url, { method: 'POST', headers: headersFor(this.endpoint, true), body: payload, signal }),
+          signal,
+        );
+        if (sent.res.ok && sent.res.body) {
+          res = sent.res;
+          break;
+        }
+        const said = await vendorError(sent.res);
+        failure = describeRefusal(url, sent.res.status, said, sent.attempts);
+        worthy = isFallbackWorthy(sent.res.status, said);
+      } catch (err) {
+        if (signal.aborted) throw err;
+        failure = err instanceof Error ? err.message : String(err);
+        worthy = true;
+      }
+      tried.push(plan.model);
+      const next = worthy ? nextFallback(route, [asked, ...tried]) : undefined;
+      if (!next) {
+        this.planned = null;
+        throw new Error(failure);
+      }
+      fellBackFrom ??= asked;
+      model = next;
+    }
 
     // Filled in as the stream is read, so a call that dies part-way -- an
     // error frame, a dropped connection, the stop button -- still reports the
@@ -1151,13 +1221,15 @@ class ByokSession implements RuntimeSession {
     let result: TurnResult;
     try {
       result = anthropic
-        ? await this.readAnthropicStream(res.body, meter)
-        : await this.readOpenAiStream(res.body, meter);
+        ? await this.readAnthropicStream(res.body!, meter)
+        : await this.readOpenAiStream(res.body!, meter);
     } catch (err) {
       if (meter.seen) this.emitUsage(meter, started, true);
+      this.planned = null;
       throw err;
     }
     this.emitUsage(meter, started, false);
+    this.planned = null;
 
     return {
       text: result.text,
@@ -1184,6 +1256,9 @@ class ByokSession implements RuntimeSession {
         // No savingsUsd, no baseline. See priceTurn: there is no receipt and no
         // baseline here, and an omitted field is the only honest form of that.
         latencyMs: Date.now() - started,
+        // Which model answered. Nothing routes here, so only a fallback or the
+        // price limit can make it differ from the one asked for.
+        route: { engine: 'byok', model: meter.model, ...(this.planned?.route ?? {}) },
       },
     });
   }
@@ -1197,6 +1272,9 @@ class ByokSession implements RuntimeSession {
       // response, and every turn reports zero tokens at zero cost.
       stream_options: { include_usage: true },
     };
+    /* Only under a price limit. OpenAI's own API takes `max_completion_tokens`; the compatible hosts take `max_tokens`. */
+    const cap = this.planned?.maxTokens;
+    if (cap) body[this.endpoint.vendor === 'openai' ? 'max_completion_tokens' : 'max_tokens'] = cap;
     const tools = toWireTools(this.spec.localTools, this.mcp.tools());
     if (tools.length > 0) {
       body.tools = tools;
@@ -1213,7 +1291,7 @@ class ByokSession implements RuntimeSession {
       // Top-level, not a message. See ByokMessage.
       system: this.system,
       // Thinking counts against max_tokens, which must exceed its budget.
-      max_tokens: thinking ? ANTHROPIC_THINKING_MAX_TOKENS : ANTHROPIC_MAX_TOKENS,
+      max_tokens: this.planned?.maxTokens ?? (thinking ? ANTHROPIC_THINKING_MAX_TOKENS : ANTHROPIC_MAX_TOKENS),
       messages: toAnthropicMessages(this.state.messages, { thinking }),
       stream: true,
     };

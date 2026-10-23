@@ -7,7 +7,7 @@ import {
   toOpenAiMessages,
   type ByokMessage,
 } from './byok.js';
-import type { LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec, UsageDelta } from '@harness/core';
+import type { LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec, UsageDelta, CallRoute } from '@harness/core';
 
 /**
  * The BYOK adapter's failure modes, and they are not the Gateway's.
@@ -1361,5 +1361,74 @@ describe('the BYOK adapter and the run id', () => {
       expect(Object.keys(h).map((k) => k.toLowerCase())).not.toContain('x-lobstack-run-id');
       expect(JSON.stringify(h)).not.toContain('run_secret');
     }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* The agent's routing limits on your own key (modelRouting.ts)        */
+/* ------------------------------------------------------------------ */
+
+describe('routing limits on your own key', () => {
+  const ROUTE: CallRoute = {
+    maxCallUsd: null,
+    overLimit: 'downgrade',
+    companies: null,
+    models: null,
+    fallback: [],
+    prices: { 'claude-sonnet-5': { in: 2, out: 10 }, 'claude-haiku-4-5': { in: 1, out: 5 } },
+    exact: true,
+  };
+
+  async function turn(respond: (body: Record<string, unknown>) => Response, opts: { model?: string; route?: CallRoute }) {
+    const bodies: Record<string, unknown>[] = [];
+    const rt = createByokRuntime({
+      apiKey: 'sk-ant-test',
+      vendor: 'anthropic',
+      fetchImpl: async (_u, init) => {
+        const body = JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>;
+        bodies.push(body);
+        return respond(body);
+      },
+    });
+    const s = await rt.startSession(SPEC());
+    const events = collect(s);
+    await s.send('hi', [], opts);
+    return { events, bodies };
+  }
+
+  it('reports just the model, with nothing routed', async () => {
+    const { events } = await turn(() => okStream(anthropicTextTurn('ok')), {});
+    expect(usageOf(events).route).toMatchObject({ engine: 'byok', model: 'claude-sonnet-5' });
+  });
+
+  it('refuses a model off the allowed list before sending anything', async () => {
+    const { events, bodies } = await turn(() => okStream(anthropicTextTurn('ok')), {
+      model: 'claude-sonnet-5',
+      route: { ...ROUTE, models: ['claude-haiku-4-5'] },
+    });
+    expect(bodies).toHaveLength(0);
+    const err = events.find((e) => e.type === 'error');
+    expect(err?.type === 'error' && err.message).toMatch(/not on this agent's allowed list/);
+  });
+
+  it('falls back to the next model when the first is unknown', async () => {
+    const { events, bodies } = await turn(
+      (b) =>
+        b.model === 'claude-sonnet-5'
+          ? new Response(JSON.stringify({ error: { message: 'model: claude-sonnet-5 not found' } }), { status: 404 })
+          : okStream(anthropicTextTurn('ok', 'claude-haiku-4-5')),
+      { model: 'claude-sonnet-5', route: { ...ROUTE, fallback: ['claude-haiku-4-5'] } },
+    );
+    expect(bodies.map((b) => b.model)).toEqual(['claude-sonnet-5', 'claude-haiku-4-5']);
+    expect(usageOf(events).route).toMatchObject({ model: 'claude-haiku-4-5', fellBackFrom: 'claude-sonnet-5' });
+  });
+
+  it('shortens max_tokens to keep a call under the price limit', async () => {
+    const { bodies } = await turn(() => okStream(anthropicTextTurn('ok')), {
+      model: 'claude-sonnet-5',
+      route: { ...ROUTE, maxCallUsd: 0.03 },
+    });
+    expect(bodies[0]!.max_tokens).toBeLessThan(8192);
+    expect(bodies[0]!.max_tokens).toBeGreaterThan(1024);
   });
 });

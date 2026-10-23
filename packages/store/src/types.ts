@@ -9,6 +9,7 @@
 
 import type { ActionClass, AutonomyGrant, CallShape, RevokeReason, TrustRecord } from '@harness/core';
 import type { JobDecision, JobDecisionAction, JobDecisionStage, MetricsInput } from '@harness/core';
+import type { RouteInfo } from '@harness/core';
 import type {
   Effort,
   EvidenceRef,
@@ -96,7 +97,7 @@ import type {
 export interface WorkspaceRepo {
   get(): Workspace;
   update(
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning' | 'labsLearningImprovements' | 'labsLearningAutonomy'>>,
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning' | 'labsLearningImprovements' | 'labsLearningAutonomy' | 'modelRouting'>>,
   ): Workspace;
 }
 
@@ -226,7 +227,7 @@ export interface RunRepo {
     dryRun?: boolean;
   }): Run;
   setStatus(id: Id, status: RunStatus, error?: string | null): Run;
-  addUsage(id: Id, u: { tokensIn: number; tokensOut: number; tokensCached: number; tokensCacheWrite?: number; costUsd: number }): Run;
+  addUsage(id: Id, u: { tokensIn: number; tokensOut: number; tokensCached: number; tokensCacheWrite?: number; costUsd: number; route?: RouteInfo | null }): Run;
   finish(id: Id, status: Extract<RunStatus, 'done' | 'failed' | 'cancelled'>, error?: string | null): Run;
   /** Runs that are running or awaiting approval. Drives presence. */
   active(): Run[];

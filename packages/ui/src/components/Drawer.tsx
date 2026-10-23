@@ -2,7 +2,10 @@ import { TastePanel } from './TastePanel.js';
 import { BotScorecard } from './Scorecard.js';
 import { BotPerformance } from './Performance.js';
 import { BotImprovements } from './Improvements.js';
-import { BotAutonomy } from './Autonomy.js';
+import { BotAutonomy, useAutonomy } from './Autonomy.js';
+import { ApprovalRulesEditor } from './ApprovalRules.js';
+import { ConnectorTools } from './ConnectorTools.js';
+import { useRuleServers } from '../lib/ruleServers.js';
 import { LearningIntro } from './LearningIntro.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -55,11 +58,20 @@ import { usePresence } from '../lib/presence.js';
 import { Tooltip } from './Tooltip.js';
 import { engineHasEffort } from './EffortPicker.js';
 import { DEFAULT_EFFORT, EFFORT_LABEL, EFFORTS, type Effort } from '@harness/core';
+import {
+  applyPreset,
+  effectiveConstraints,
+  isAllowed,
+  presetOf,
+  presetSupport,
+  type RoutingPreset,
+} from '@harness/core';
+import { PresetPicker, RoutingLimits } from './RoutingControls.js';
 
 
 /** Why the Light and Heavy model controls are disabled. Shown in a Tooltip, and in each control's name. */
 export const TIER_NOT_ACTIVE =
-  'Not used on this engine: it picks its own model. This setting is kept for an engine that takes one per message.';
+  'Not used on this engine: it answers with the Main model for the whole conversation. This setting is kept for an engine that takes one per message.';
 
 function Section({
   title,
@@ -234,20 +246,50 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
    * between tiers; showing the number is cheaper than describing it.
    */
   const tiersLive = engineHasEffort(state.engine);
+  /*
+   * Routing (modelRouting.ts): the limits this agent runs under -- the
+   * workspace's, tightened by its own -- and the preset they allow.
+   */
+  const limits = effectiveConstraints(state.workspace?.modelRouting ?? null, draft.routing?.constraints ?? null);
+  const support = presetSupport(state.engine, state.models);
+  const preset = presetOf(draft.modelPolicy, draft.routing);
+  const allowedHere = useMemo(
+    () => state.models.filter((m) => (m.router ? support.cheapest.ok : isAllowed(m.id, limits))),
+    [state.models, limits, support.cheapest.ok],
+  );
+  const routerName = state.models.find((m) => m.router)?.name ?? 'the router';
+  const pickPreset = (p: RoutingPreset, model?: string): void =>
+    patch({
+      modelPolicy: applyPreset(p, draft.modelPolicy, state.engine, state.models, limits, model),
+      routing: { preset: p, ...(draft.routing?.constraints ? { constraints: draft.routing.constraints } : {}) },
+    });
+  /* An edit under Advanced: the preset follows what Main now is. */
+  const editPolicy = (modelPolicy: Bot['modelPolicy']): void =>
+    patch({
+      modelPolicy,
+      routing: {
+        preset: presetOf(modelPolicy, null),
+        ...(draft.routing?.constraints ? { constraints: draft.routing.constraints } : {}),
+      },
+    });
   const modelOptions = useMemo(
     () =>
-      state.models.map((m) => ({
+      allowedHere.map((m) => ({
         value: m.id,
         label: m.name,
         // A router has no price of its own; its cost is wherever it lands.
         // `$0.00 per M in` is what the shared shape would print, and free is
         // the one thing it is not.
-        note: m.router ? 'routes to the best model per message' : `${m.tier} · $${m.inputUsdPerMTok.toFixed(2)} per M in`,
+        note: m.router ? 'picks the cheapest model that fits each message' : `${m.tier} · $${m.inputUsdPerMTok.toFixed(2)} per M in`,
       })),
-    [state.models],
+    [allowedHere],
   );
 
   useEffect(() => setDraft(bot), [bot]);
+
+  /* What a rule can be about: the connectors ticked in this draft, and the built-in browser. */
+  const autonomy = useAutonomy(bot.id);
+  const ruleServers = useRuleServers(draft);
 
   /*
    * Opened from the spend view pointing at the budget: scroll to it and select
@@ -436,7 +478,8 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         <TastePanel botId={bot.id} who={bot.name} />
       </Section>
 
-      <Section title="Approvals">
+      <Section title="Approvals" id="bot-approvals">
+        <h4 className="sub-title">Preset</h4>
         <div className="radios" role="radiogroup" aria-label="Approval policy">
           {APPROVAL_POLICIES.map((p) => (
             <label key={p.value} className={`radio${draft.approvalPolicy === p.value ? ' is-on' : ''}`}>
@@ -453,53 +496,40 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             </label>
           ))}
         </div>
+
+        <h4 className="sub-title">Rules</h4>
+        <p className="drawer__prose">
+          Checked from the top before the preset. The first rule that fits a call decides it. Payments, posting in public,
+          your computer, setup, triggers and your memory always ask first, whatever a rule says.
+        </p>
+        <ApprovalRulesEditor
+          rules={draft.approvalRules ?? []}
+          onChange={(approvalRules) => patch({ approvalRules })}
+          policy={draft.approvalPolicy}
+          who={bot.name}
+          servers={ruleServers}
+          grants={autonomy.list?.live ?? null}
+          onRevokeGrant={async (grantId) => {
+            await actions.ask('autonomy.revoke', { grantId });
+            autonomy.reload();
+          }}
+        />
       </Section>
 
-      <Section title="Models" id="bot-model">
-        {/* Stacked, not paired. Side by side in a 400px drawer each trigger is
-            about 170px, which closes "GPT-5.6 Luna" to "GPT-5…" -- a control
-            whose whole job is to say which model is selected. */}
-        <div className="stack-fields">
-          <label className="stack">
-            <span className="label">Primary</span>
-            <Select<string>
-              value={draft.modelPolicy.primary}
-              onChange={(primary) => patch({ modelPolicy: { ...draft.modelPolicy, primary } })}
-              options={modelOptions}
-            />
-          </label>
-          {/*
-            Light and Heavy are what the thinking dial reaches for: Quick runs
-            on Light, Deep on Heavy (effort.ts). On Copilot there is no dial --
-            the engine picks its own model -- so there they are shown and
-            cannot be changed, and say why, rather than look like they do
-            something.
-          */}
-          <Tooltip tip={tiersLive ? 'Used when you pick Quick for a message' : TIER_NOT_ACTIVE}>
-            <label className="stack">
-              <span className="label">Light · for Quick</span>
-              <Select<string>
-                value={draft.modelPolicy.light}
-                onChange={(light) => patch({ modelPolicy: { ...draft.modelPolicy, light } })}
-                options={modelOptions}
-                disabled={!tiersLive}
-                ariaLabel={tiersLive ? 'Light model, used by Quick' : `Light model: ${TIER_NOT_ACTIVE}`}
-              />
-            </label>
-          </Tooltip>
-        </div>
-        <Tooltip tip={tiersLive ? 'Used when you pick Deep for a message' : TIER_NOT_ACTIVE}>
-          <label className="stack">
-            <span className="label">Heavy · for Deep</span>
-            <Select<string>
-              value={draft.modelPolicy.heavy ?? ''}
-              onChange={(heavy) => patch({ modelPolicy: { ...draft.modelPolicy, heavy: heavy || undefined } })}
-              options={[{ value: '', label: 'Same as primary' }, ...modelOptions]}
-              disabled={!tiersLive}
-              ariaLabel={tiersLive ? 'Heavy model, used by Deep' : `Heavy model: ${TIER_NOT_ACTIVE}`}
-            />
-          </label>
-        </Tooltip>
+      <Section title="Model" id="bot-model">
+        {/*
+          Three plain choices first (modelRouting.ts). Each is written into the
+          model policy below, which is what a run reads, so the thinking dial
+          and the side calls keep working exactly as before.
+        */}
+        <PresetPicker
+          value={preset}
+          support={support}
+          models={allowedHere}
+          limits={limits}
+          chosen={draft.modelPolicy.primary}
+          onPick={pickPreset}
+        />
         {tiersLive ? (
           <>
             <label className="stack">
@@ -512,16 +542,85 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
               />
             </label>
             <p className="hint">
-              Deliberate runs on Primary. Pick Quick or Deep for one message beside the message box; this sets where
-              each conversation starts.
+              Quick runs on the Fast model, Deliberate on Main, Deep on Thorough. Pick one for a single message beside
+              the message box; this sets where each conversation starts.
             </p>
           </>
         ) : (
           <p className="hint">
-            Every run uses the primary model: this engine chooses for itself, so Light, Heavy and the thinking dial are
-            not used here.
+            Every run uses the Main model: this engine takes one model per conversation, so Fast, Thorough and the
+            thinking dial are not used here.
           </p>
         )}
+        <Collapsible
+          level="h3"
+          label="Advanced"
+          summary="Main, Fast and Thorough models"
+          className="collapse--sub routing__advanced"
+        >
+          {/* Stacked, not paired. Side by side in a 400px drawer each trigger is
+              about 170px, which closes "GPT-5.6 Luna" to "GPT-5…" -- a control
+              whose whole job is to say which model is selected. */}
+          <div className="stack-fields">
+            <label className="stack">
+              <span className="label">Main · for Deliberate</span>
+              <Select<string>
+                value={draft.modelPolicy.primary}
+                onChange={(primary) => editPolicy({ ...draft.modelPolicy, primary })}
+                options={modelOptions}
+                ariaLabel="Main model, used by Deliberate"
+              />
+            </label>
+            {/*
+              Fast and Thorough are what the thinking dial reaches for: Quick
+              runs on Fast, Deep on Thorough (effort.ts). On Copilot there is no
+              dial -- one model per conversation -- so there they are shown and
+              cannot be changed, and say why, rather than look like they do
+              something.
+            */}
+            <Tooltip tip={tiersLive ? 'Used when you pick Quick for a message' : TIER_NOT_ACTIVE}>
+              <label className="stack">
+                <span className="label">Fast · for Quick</span>
+                <Select<string>
+                  value={draft.modelPolicy.light}
+                  onChange={(light) => editPolicy({ ...draft.modelPolicy, light })}
+                  options={modelOptions}
+                  disabled={!tiersLive}
+                  ariaLabel={tiersLive ? 'Fast model, used by Quick' : `Fast model: ${TIER_NOT_ACTIVE}`}
+                />
+              </label>
+            </Tooltip>
+            <Tooltip tip={tiersLive ? 'Used when you pick Deep for a message' : TIER_NOT_ACTIVE}>
+              <label className="stack">
+                <span className="label">Thorough · for Deep</span>
+                <Select<string>
+                  value={draft.modelPolicy.heavy ?? ''}
+                  onChange={(heavy) => editPolicy({ ...draft.modelPolicy, heavy: heavy || undefined })}
+                  options={[{ value: '', label: 'Same as Main' }, ...modelOptions]}
+                  disabled={!tiersLive}
+                  ariaLabel={tiersLive ? 'Thorough model, used by Deep' : `Thorough model: ${TIER_NOT_ACTIVE}`}
+                />
+              </label>
+            </Tooltip>
+          </div>
+          <p className="hint">
+            The choice above fills these in. Changing Main here makes it “A specific model”, or “Cheapest that can do
+            it” when Main is {routerName}.
+          </p>
+        </Collapsible>
+      </Section>
+
+      <Section title="Model limits" id="bot-limits">
+        <RoutingLimits
+          scope="agent"
+          value={draft.routing?.constraints ?? null}
+          inherited={state.workspace?.modelRouting ?? null}
+          engine={state.engine}
+          models={state.models}
+          onChange={(constraints) =>
+            patch({ routing: { preset, ...(constraints ? { constraints } : {}) } })
+          }
+        />
       </Section>
 
       {/*
@@ -581,7 +680,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         <BotBrowserSignIn bot={bot} />
       </Section>
 
-      <Section title="Connectors">
+      <Section title="Connectors" id="bot-connectors">
         {state.connectors.length === 0 ? (
           <>
             <p className="hint hint--strong">
@@ -605,8 +704,10 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             <div className="checks">
               {state.connectors.map((c) => {
                 const reading = readConnector(c);
+                const given = draft.connectorIds.includes(c.id);
                 return (
-                  <label key={c.id} className="check check--conn">
+                  <div key={c.id} className="conn-pick">
+                  <label className="check check--conn">
                     <input
                       type="checkbox"
                       checked={draft.connectorIds.includes(c.id)}
@@ -625,12 +726,23 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
                       {reading.headline}
                     </span>
                   </label>
+                  {given ? (
+                    <ConnectorTools
+                      connector={c}
+                      entry={state.catalog.find((e) => e.kind === c.kind)}
+                      draft={draft}
+                      defaultOpen={focus === 'approvals' && c.id === draft.connectorIds[0]}
+                      onChange={(perms) => patch(perms)}
+                    />
+                  ) : null}
+                  </div>
                 );
               })}
             </div>
             <p className="hint">
               What this agent can reach. Only the ones ticked here are offered to it; everything else
-              on the Connectors screen stays out of its hands, whatever its instructions say.
+              on the Connectors screen stays out of its hands, whatever its instructions say. Open a
+              connector’s tools to allow, ask about or turn off each one for this agent.
             </p>
           </>
         )}

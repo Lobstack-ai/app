@@ -1,6 +1,6 @@
 import type { Database } from 'better-sqlite3';
-import { nowIso, type Workspace } from '@harness/core';
-import { toWorkspace, type WorkspaceRow } from '../rows.js';
+import { cleanConstraints, nowIso, type Workspace } from '@harness/core';
+import { routingJson, toWorkspace, type WorkspaceRow } from '../rows.js';
 import type { WorkspaceRepo } from '../types.js';
 
 /**
@@ -12,7 +12,7 @@ export function makeWorkspaceRepo(db: Database, workspaceId: string): WorkspaceR
   const update = db.prepare(
     `UPDATE workspace SET name = ?, knowledge_md = ?, memory_budget_chars = ?, logo = ?, bill_to = ?,
                           history_retention_days = ?, route_with_model = ?, labs_desktop = ?, desktop_apps_json = ?, labs_payments = ?, labs_learning = ?,
-                          labs_learning_improvements = ?, labs_learning_autonomy = ?, updated_at = ?
+                          labs_learning_improvements = ?, labs_learning_autonomy = ?, routing_json = ?, updated_at = ?
      WHERE id = ? RETURNING *`,
   );
 
@@ -43,6 +43,8 @@ export function makeWorkspaceRepo(db: Database, workspaceId: string): WorkspaceR
         (patch.labsLearning ?? current.labsLearning ?? true) ? 1 : 0,
         (patch.labsLearningImprovements ?? current.labsLearningImprovements ?? true) ? 1 : 0,
         (patch.labsLearningAutonomy ?? current.labsLearningAutonomy ?? true) ? 1 : 0,
+        // `null` is "no limits" and must reach SQL; `undefined` keeps them.
+        routingJson(cleanConstraints(patch.modelRouting === undefined ? (current.modelRouting ?? null) : patch.modelRouting)),
         nowIso(),
         workspaceId,
       ) as WorkspaceRow | undefined;

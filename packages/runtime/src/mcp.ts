@@ -379,12 +379,13 @@ export class McpPool {
 
       const listed = { tools: await listAllTools(client, limit, (m) => onNote?.(`${spec.name}: ${m}`)) };
       const allow = spec.tools ? new Set(spec.tools) : null;
+      const off = new Set(spec.excludeTools ?? []);
 
       // Names already in use by the OTHER servers; this server's own earlier
       // entry (a reconnect) is being replaced.
       const taken = new Set(this.tools().filter((t) => t.server !== name).map((t) => t.wireName));
       const tools: McpTool[] = (listed.tools ?? [])
-        .filter((t) => !allow || allow.has(t.name))
+        .filter((t) => (!allow || allow.has(t.name)) && !off.has(t.name))
         .map((t) => ({
           // At most 64 characters and unique: see toolSchema.ts.
           wireName: wireToolName(name, t.name, taken, NS),

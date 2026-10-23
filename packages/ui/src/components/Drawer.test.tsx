@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Bot, Channel, Skill } from '@harness/core';
+import type { Bot, Channel, ModelDescriptor, Skill } from '@harness/core';
 import { MODEL_CATALOG } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
@@ -202,7 +202,13 @@ describe('training a bot from its profile', () => {
 });
 
 describe('the bot drawer, models', () => {
-  function renderBot(engine: string): string {
+  const CATALOGUE: ModelDescriptor[] = [
+    { id: 'auto', name: 'Nex 1', tier: 'balanced', inputUsdPerMTok: 0, outputUsdPerMTok: 0, cachedInputUsdPerMTok: 0, router: true },
+    { id: 'claude-opus-5', name: 'Claude Opus 5', tier: 'heavy', inputUsdPerMTok: 5, outputUsdPerMTok: 25, cachedInputUsdPerMTok: 0.5 },
+    { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', tier: 'balanced', inputUsdPerMTok: 2, outputUsdPerMTok: 10, cachedInputUsdPerMTok: 0.2 },
+    { id: 'gpt-5.6-luna', name: 'GPT-5.6 Luna', tier: 'light', inputUsdPerMTok: 0.2, outputUsdPerMTok: 1.2, cachedInputUsdPerMTok: 0.02 },
+  ];
+  function renderBot(engine: string, patch: Partial<Bot> = {}): string {
     const store = new Store();
     const transport = new FixtureTransport();
     const actions = new Actions(store, transport);
@@ -210,7 +216,8 @@ describe('the bot drawer, models', () => {
       ready: true,
       status: 'open',
       engine,
-      bots: [bot('bot_a', 'Ada')],
+      models: engine === 'lobstack' ? CATALOGUE : CATALOGUE.slice(1),
+      bots: [{ ...bot('bot_a', 'Ada'), ...patch }],
       drawer: { kind: 'bot', botId: 'bot_a' },
     });
     return renderToStaticMarkup(
@@ -219,28 +226,42 @@ describe('the bot drawer, models', () => {
       </RuntimeProvider>,
     );
   }
+  const radio = (html: string, label: string): string => {
+    const at = html.indexOf(`<span class="radio__label">${label}</span>`);
+    return html.slice(html.lastIndexOf('<label', at), at);
+  };
 
-  /*
-   * Light and Heavy are what Quick and Deep use, on an engine that takes a
-   * model per message. On Copilot nothing would use them, and a control that
-   * can be changed and changes nothing is a control that lies, so there they
-   * render disabled and say why.
-   */
-  it('makes Light and Heavy live for the thinking dial, with a default', () => {
+  it('offers three plain choices instead of primary and light', () => {
     const html = renderBot('lobstack');
-    const triggers = html.match(/<button[^>]*class="sel[^"]*"[^>]*>/g) ?? [];
-    expect(triggers.find((t) => t.includes('aria-label="Light model, used by Quick'))).not.toContain('disabled');
-    expect(triggers.find((t) => t.includes('aria-label="Heavy model, used by Deep'))).not.toContain('disabled');
+    expect(html).toContain('Cheapest that can do it');
+    expect(html).toContain('Best quality');
+    expect(html).toContain('A specific model');
+    expect(radio(html, 'Cheapest that can do it')).not.toContain('disabled');
+    // An agent that never chose reads as what its policy amounts to.
+    expect(radio(html, 'A specific model')).toContain('checked');
+    expect(html).not.toMatch(/>Primary<|>Light ·|>Heavy ·/);
+    // Main, Fast and Thorough stay, folded under Advanced.
+    expect(html).toContain('Advanced');
+    expect(html).toContain('Main, Fast and Thorough models');
     expect(html).toContain('Thinking by default');
   });
 
-  it('shows Light and Heavy as unused on Copilot, and says why', () => {
-    const html = renderBot('copilot');
-    const triggers = html.match(/<button[^>]*class="sel[^"]*"[^>]*>/g) ?? [];
-    expect(triggers.find((t) => t.includes('aria-label="Light model:'))).toContain('disabled');
-    expect(triggers.find((t) => t.includes('aria-label="Heavy model:'))).toContain('disabled');
-    expect(html).toContain('Every run uses the primary model');
-    expect(html).not.toContain('Thinking by default');
+  it('says Best is a ceiling on the Gateway, and names the model', () => {
+    const html = renderBot('lobstack', { routing: { preset: 'best' }, modelPolicy: { primary: 'claude-opus-5', light: 'gpt-5.6-luna', heavy: 'claude-opus-5' } });
+    expect(radio(html, 'Best quality')).toContain('checked');
+    expect(html).toContain('Claude Opus 5, the best model on offer.');
+    expect(html).toContain('The Gateway treats a named model as the most it may use');
+  });
+
+  it('switches Cheapest off on Copilot and on your own key, and says why', () => {
+    const copilot = renderBot('copilot');
+    expect(radio(copilot, 'Cheapest that can do it')).toContain('disabled');
+    expect(copilot).toContain('Copilot answers with the model it is given');
+    expect(copilot).toContain('Every run uses the Main model');
+    expect(copilot).not.toContain('Thinking by default');
+    const byok = renderBot('byok');
+    expect(radio(byok, 'Cheapest that can do it')).toContain('disabled');
+    expect(byok).toContain('Your own key talks to one company directly');
   });
 });
 

@@ -163,6 +163,20 @@ const workspace: Workspace = {
   logo: null,
   billTo: 'Acme',
   labsPayments: true,
+  /*
+   * `?routing=demo`: workspace routing limits every agent starts from, so the
+   * agent's own settings show what it inherits. Off by default, so every other
+   * fixture view stays as it was.
+   */
+  ...(new URLSearchParams(globalThis.location?.search ?? '').get('routing') === 'demo'
+    ? {
+        modelRouting: {
+          companies: ['anthropic', 'openai', 'google'],
+          fallback: ['claude-sonnet-5', 'gpt-5.4'],
+          maxCallUsd: 0.25,
+        },
+      }
+    : {}),
   createdAt: iso(120 * DAY),
   updatedAt: iso(3 * DAY),
 };
@@ -253,9 +267,19 @@ const bots: Bot[] = [
       '- Refunds older than 90 days are booked against the prior period.',
     ].join('\n'),
     modelPolicy: { primary: 'claude-sonnet-5', light: 'gemini-3.7-flash' },
-    connectorIds: [],
+    connectorIds: ['con_stripe', 'con_slack'],
     skillIds: [],
     approvalPolicy: 'ask_always',
+    // Clearer permissions: a few rules and one tool turned off, so the
+    // Approvals list, the connector tools and the Permissions page have
+    // something to show.
+    approvalRules: [
+      { id: 'rule_fx_post', kind: 'mcp', server: 'slack', tool: 'post_message', when: { channel: 'finance' }, decision: 'allow' },
+      { id: 'rule_fx_refund', kind: 'mcp', server: 'stripe-hosted', tool: 'create_refund', decision: 'ask', source: 'tools' },
+      { id: 'rule_fx_reads', kind: 'mcp', server: 'stripe-hosted', tool: 'list_*', decision: 'allow' },
+      { id: 'rule_fx_files', kind: 'write', server: null, tool: null, when: { path: { prefix: 'reports', outside: true } }, decision: 'deny' },
+    ],
+    toolsOff: ['stripe-hosted/create_payment_link'],
     budgetUsd: 15,
     repoId: null,
     billTo: null,
@@ -723,6 +747,18 @@ const runs: Run[] = [
     routineId: null,
     initiator: 'person',
     client: 'Acme',
+    // Why this model: the Gateway's headers for the call that wrote the reply.
+    // A short message, but fourteen tools: the router's tool floor decided it.
+    route: {
+      engine: 'lobstack',
+      model: 'claude-sonnet-5',
+      requested: 'auto',
+      routed: true,
+      tier: 'standard',
+      complexity: 14,
+      tools: 14,
+      requestId: 'req_7f3a91c2e0',
+    },
   },
   {
     id: 'run_2',
@@ -1544,6 +1580,34 @@ const triggerEvents: Record<string, TriggerEvent[]> = {
 
 const connectors: Connector[] = [
   {
+    id: 'con_slack',
+    workspaceId: workspace.id,
+    kind: 'slack',
+    label: 'Slack — northwind',
+    transport: 'http',
+    configJson: JSON.stringify({ workspace: 'northwind' }),
+    credentialRef: 'keychain:harness/slack/northwind',
+    status: 'ready',
+    statusMessage: 'Connected. 3 tools.',
+    checkOutcome: 'reachable',
+    checkedAt: iso(3 * HOUR),
+    createdAt: iso(30 * DAY),
+  },
+  {
+    id: 'con_stripe',
+    workspaceId: workspace.id,
+    kind: 'stripe-hosted',
+    label: 'Stripe — Northwind',
+    transport: 'http',
+    configJson: JSON.stringify({}),
+    credentialRef: 'keychain:harness/stripe/northwind',
+    status: 'ready',
+    statusMessage: 'Connected. Stripe accepted the sign-in.',
+    checkOutcome: 'reachable',
+    checkedAt: iso(5 * HOUR),
+    createdAt: iso(38 * DAY),
+  },
+  {
     id: 'con_github',
     workspaceId: workspace.id,
     kind: 'github',
@@ -1699,6 +1763,23 @@ const catalog: ConnectorCatalogEntry[] = [
     blocker: 'vendor',
     pendingNote: 'Vercel connects approved AI clients only. Waiting on Vercel to approve Lobstack.',
     examples: ['Did the last deploy succeed?', 'Show the errors from the last hour', 'List preview deployments for this branch'],
+  },
+  {
+    kind: 'stripe-hosted',
+    label: 'Stripe',
+    blurb: 'Customers, invoices, payments and refunds, through Stripe’s own server.',
+    transport: 'http',
+    url: 'https://mcp.stripe.com',
+    fields: [],
+    sampleTools: ['list_customers', 'list_invoices', 'retrieve_balance', 'create_refund', 'create_payment_link'],
+    category: 'payments',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['finance'],
+    risk: 'money',
+    tier: 'core',
+    money: true,
+    examples: ['What did we refund last week?', 'List unpaid invoices', 'What is the balance?'],
   },
   {
     kind: 'slack',
@@ -3558,6 +3639,17 @@ export class FixtureTransport implements Transport {
       run.tokensOut = 380;
       run.tokensCached = 22_100;
       run.costUsd = 0.0272;
+      // A simple question on `auto`: the brief's own example of "why this model".
+      run.route = {
+        engine: 'lobstack',
+        model: 'claude-haiku-4-5',
+        requested: 'auto',
+        routed: true,
+        tier: 'small',
+        complexity: 28,
+        tools: 0,
+        requestId: `req_fx${n}`,
+      };
       this.#emit('run.updated', { run });
       this.#emit('message.updated', { message: reply });
     });
@@ -4002,7 +4094,26 @@ let auth: Bootstrap['auth'] = {
 };
 
 /** The rate table lives in @harness/core; the fixture does not get its own copy. */
-const models: Bootstrap['models'] = MODEL_CATALOG;
+/*
+ * `?engine=lobstack|byok|copilot` pretends the daemon is on that engine, so
+ * the routing settings can be seen as each engine offers them. The Gateway's
+ * router comes first in its listing, with no price, as the real one does.
+ */
+const FIXTURE_ENGINE = ((): string => {
+  const e = new URLSearchParams(globalThis.location?.search ?? '').get('engine');
+  return e === 'lobstack' || e === 'byok' || e === 'copilot' ? e : 'mock';
+})();
+const NEX: Bootstrap['models'][number] = {
+  id: 'auto',
+  name: 'Nex 1',
+  tier: 'balanced',
+  inputUsdPerMTok: 0,
+  outputUsdPerMTok: 0,
+  cachedInputUsdPerMTok: 0,
+  router: true,
+};
+const models: Bootstrap['models'] =
+  FIXTURE_ENGINE === 'mock' || FIXTURE_ENGINE === 'lobstack' ? [NEX, ...MODEL_CATALOG] : MODEL_CATALOG;
 
 /* ------------------------------------------------------------------ */
 /* Providers                                                           */
@@ -4060,7 +4171,7 @@ const fixtureJobs: Job[] = [
 bindFixtureJobs(fixtureJobs);
 
 const providerState = {
-  engine: 'mock' as string,
+  engine: FIXTURE_ENGINE,
   configured: 'copilot' as 'copilot' | 'lobstack' | 'byok',
   lobstack: {
     baseUrl: '',
@@ -4828,6 +4939,10 @@ bots.push({
   systemPrompt: 'You make images and short clips for the team with Higgsfield.',
   profileMd: '',
   modelPolicy: { primary: 'claude-sonnet-5', light: 'gemini-3.7-flash' },
+  // Not Ledger's: its connectors and rules are its own.
+  connectorIds: [],
+  approvalRules: [],
+  toolsOff: [],
   approvalPolicy: 'ask_on_write',
   budgetUsd: 10,
   createdAt: iso(12 * DAY),

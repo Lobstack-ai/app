@@ -5,10 +5,17 @@ import type { DesktopService } from './desktop/service.js';
 import {
   DEFAULT_EFFORT,
   modelForEffort,
+  allowsNothing,
+  callRouteFor,
+  effectiveConstraints,
+  isAllowed,
+  prettyModelName,
   wantsReasoning,
   type Effort,
   type TurnOptions,
   applyApprovalPolicy,
+  matchApprovalRule,
+  strictRuleOutcome,
   approveRefusal,
   billToFor,
   clientTagFor,
@@ -1240,7 +1247,9 @@ export class Orchestrator {
     const prompt = back ? `${recalled}\n\n${back}` : recalled;
     const { images, prompt: withAttachments } = this.attachmentsFor(active, input, prompt);
     try {
-      await live.session.send(withAttachments, images, this.turnOptions(bot, active.effort));
+      /* The thinking dial and the agent's routing limits, once for the whole run (modelRouting.ts). */
+      const turn = await this.turnOptions(bot, active.effort);
+      await live.session.send(withAttachments, images, turn);
       let liveNow = live;
       /*
        * A setup card's yes (a repository, connector writes, the screen) changed
@@ -1259,7 +1268,7 @@ export class Orchestrator {
         const fresh = this.store.bots.get(bot.id) ?? bot;
         liveNow = await this.ensureSession(thread, fresh, active, input.toolAllowlist);
         log().info('orchestrator', 'a setup card changed the run’s tools; continuing with them', { runId: active.runId });
-        await liveNow.session.send(continueNote(liveNow.capability), [], this.turnOptions(bot, active.effort));
+        await liveNow.session.send(continueNote(liveNow.capability), [], turn);
       }
       /*
        * One corrective turn per run when the reply is wrong about its own
@@ -1274,7 +1283,7 @@ export class Orchestrator {
       const note = active.cancelled ? null : selfCheckFor(reply, liveNow.toolNames, liveNow.capability, { shellRefused, askedForRepo });
       if (note) {
         log().info('orchestrator', 'reply was wrong about its own access; asking again', { runId: active.runId, kind: note.kind });
-        await liveNow.session.send(note.text, [], this.turnOptions(bot, active.effort));
+        await liveNow.session.send(note.text, [], turn);
       }
       if (!active.cancelled) this.finishRun(active, 'done', null);
     } catch (err) {
@@ -1413,9 +1422,32 @@ export class Orchestrator {
    * What the thinking dial asks of the engine for one turn. Nothing on an
    * engine that picks its own model (Copilot): the dial is not offered there.
    */
-  private turnOptions(bot: Bot, effort: Effort): TurnOptions | undefined {
-    if (!this.runtime.capabilities.effort) return undefined;
-    return { model: modelForEffort(bot.modelPolicy, effort), reasoning: wantsReasoning(effort) };
+  private async turnOptions(bot: Bot, effort: Effort): Promise<TurnOptions | undefined> {
+    /*
+     * The routing limits: the workspace's, tightened by the agent's. None at
+     * all is today's behaviour, and costs nothing -- the catalogue is only
+     * asked for when there is a limit to price against.
+     */
+    const limits = effectiveConstraints(this.store.workspace.get().modelRouting ?? null, bot.routing?.constraints ?? null);
+    if (allowsNothing(limits)) {
+      throw new Error(
+        `${bot.name}'s allowed models and the workspace's have nothing in common, so no model may answer. Widen one of them in the agent's settings or in Settings › AI Engine › Model routing.`,
+      );
+    }
+    const engine = this.runtime.engine;
+    const route = limits ? callRouteFor(limits, await this.runtime.models().catch(() => []), engine) : null;
+    if (!this.runtime.capabilities.effort) {
+      /* Copilot: one model per session, the agent's Main. Checked here, because the engine takes no limits of its own. */
+      if (limits && !isAllowed(bot.modelPolicy.primary, limits)) {
+        throw new Error(`${prettyModelName(bot.modelPolicy.primary)} is not on ${bot.name}'s allowed list. Pick another model in the agent's settings.`);
+      }
+      return undefined;
+    }
+    return {
+      model: modelForEffort(bot.modelPolicy, effort),
+      reasoning: wantsReasoning(effort),
+      ...(route ? { route } : {}),
+    };
   }
 
   /** End the reasoning block in progress: its first line becomes the step's summary. */
@@ -1759,7 +1791,9 @@ export class Orchestrator {
     const grant = this.desktop?.grantFor(active.runId);
     /* A refresh of an existing copy passes through "cloning"; that is not a change of access. */
     const repoState = !repo ? 'none' : repo.state === 'ready' || (repo.state === 'cloning' && this.opts.repos?.isCloned(repo.id)) ? 'ready' : repo.state;
-    return [repo ? `${repo.id}:${repoState}` : 'none', writes, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no'].join(';');
+    /* Turning a tool off (or on) changes the toolset, so the next message gets a session built without it. */
+    const off = [...(current.toolsOff ?? [])].sort().join('|');
+    return [repo ? `${repo.id}:${repoState}` : 'none', writes, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`].join(';');
   }
 
   private restrictionFor(active: ActiveRun, toolAllowlist: readonly string[], missing: string[]): Restriction {
@@ -1824,6 +1858,8 @@ export class Orchestrator {
     await this.connectors.refreshSignIns(bot.connectorIds);
     const { specs: connectorSpecs, skipped } = this.connectors.specsFor(bot.connectorIds, {
       ...(toolAllowlist?.length ? { toolAllowlist } : {}),
+      // Tools the person turned off for this agent are not in its toolset (migration 48).
+      ...(bot.toolsOff?.length ? { toolsOff: bot.toolsOff } : {}),
       /* Which bot is about to browse. A browser connector derives its profile
          directory from this, so two bots never share a cookie jar. */
       profileScope: { botId: bot.id },
@@ -2374,6 +2410,9 @@ export class Orchestrator {
       tokensCached: u.tokensCached,
       tokensCacheWrite: u.tokensCacheWrite ?? 0,
       costUsd: cost,
+      // Which model answered and why: the engine's account, or just the model
+      // from an engine that gives none. The last call's is the reply's.
+      route: u.route ?? (u.model ? { engine: this.runtime.engine, model: u.model } : null),
     });
     // A replay's model calls are the app testing a change, not the bot working:
     // a side call on Spend, and inside the bot's daily learning budget.
@@ -2690,6 +2729,8 @@ export class Orchestrator {
           reason,
           fingerprint: ask.fingerprint ?? null,
           ...(grantId ? { grantId } : {}),
+          // Which of the agent's approval rules decided it, if one did.
+          ...(outcome.action !== 'ask' && outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
         }),
         initiator: active.initiator,
         startedBy: active.startedBy,
@@ -2780,8 +2821,9 @@ export class Orchestrator {
         readOnly: ask.readOnly,
         // No "Always allow" on a payment: the policy would not read the rule anyway.
         // No "Always allow" on a payment or a trigger: the policy would not read the rule anyway.
+        // Nor when one of the agent's approval rules said to ask: the rule outranks "for this session".
         canRememberForSession:
-          money || publishes || ask.kind === 'trigger' || ask.kind === 'memory' || ask.kind === 'setup'
+          money || publishes || ask.kind === 'trigger' || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId
             ? false
             : ask.canRememberForSession,
         movesMoney: money,
@@ -2797,7 +2839,9 @@ export class Orchestrator {
         args,
         novelty,
         // "8 of 10 toward asking less" (bots that learn, step 4), as it stood when asked.
-        towardAskingLess: this.towardAskingLessFor(bot.id, ask, money),
+        // Not under an Ask rule: the rule outranks an earned permission, so counting toward one would mislead.
+        towardAskingLess: outcome.ruleId ? null : this.towardAskingLessFor(bot.id, ask, money),
+        ...(outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
       }),
     });
 
@@ -2821,11 +2865,19 @@ export class Orchestrator {
   private policyFor(botId: Id, active: ActiveRun, ask: PermissionAsk, remembered: ReadonlySet<string>): PolicyOutcome {
     const bot = this.store.bots.require(botId);
     /* A payment is judged by the bot's spending rules, never by its approval setting (agent-payments.md). */
+    const serverLabel = (server: string): string => this.serverLabel(bot, server);
     if (ask.kind === 'payment') {
+      /* An approval rule may make a payment ask, or refuse it; it can never approve one. */
+      const rule = matchApprovalRule(bot.approvalRules, ask);
+      const strict = rule ? strictRuleOutcome(rule, active.unattended, serverLabel) : null;
+      if (strict) return strict;
       return this.payments ? this.payments.policy(bot.id, ask, active.unattended) : { action: 'auto_deny', reason: 'Payments are not set up in this workspace.' };
     }
     /* A workflow step may ask more (or less) than the bot usually does, for its own run only. */
     return applyApprovalPolicy(active.approvalPolicy ?? bot.approvalPolicy, ask, remembered, {
+      rules: bot.approvalRules ?? null,
+      toolsOff: bot.toolsOff ?? null,
+      serverLabel,
       unattended: active.unattended,
       // Money connectors (PayPal, Stripe, Coinbase): every change asks, every time.
       movesMoney: movesMoney(ask.server),
@@ -2834,6 +2886,16 @@ export class Orchestrator {
       computerGrant: ask.kind === 'computer' && (this.computerGrants.get(`${bot.id}\u0000${redact(ask.target)}`) ?? 0) > Date.now(),
       earned: this.earnedFor(bot.id, ask),
     });
+  }
+
+  /** A server's name as the person knows it: the label of the bot's connector of that kind. */
+  private serverLabel(bot: Bot, server: string): string {
+    if (server === 'browser') return 'the web browser';
+    for (const id of bot.connectorIds) {
+      const c = this.store.connectors.get(id);
+      if (c && c.kind === server) return c.label;
+    }
+    return server;
   }
 
   /**

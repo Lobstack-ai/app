@@ -1906,6 +1906,47 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 48,
+    name: 'approval_rules',
+    /*
+     * Clearer permissions (core/src/approvalRules.ts): an agent's own approval
+     * rules, in order, and the connector tools turned off for it. Both JSON
+     * lists on the bot, empty by default, so every existing agent has no
+     * rules and every tool it had, and decides exactly as it did before.
+     * `approval_policy` stays as it is: the three settings are the presets the
+     * rules sit on.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE bot ADD COLUMN approval_rules TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE bot ADD COLUMN tools_off TEXT NOT NULL DEFAULT '[]';
+      `);
+    },
+  },
+  {
+    version: 49,
+    name: 'model_routing',
+    /*
+     * Clearer and deeper model routing (modelRouting.ts). Three JSON columns,
+     * each null by default, and null is exactly how everything ran before:
+     *
+     * - `bot.routing_json`: the agent's preset and its own limits.
+     * - `workspace.routing_json`: the limits every agent starts from.
+     * - `run.route_json`: which model wrote the reply and why, from the
+     *   engine's own report of the last model call.
+     *
+     * 49 sits after 48 (approval rules); `migrate` runs every unrecorded
+     * migration whatever order they land in.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE bot ADD COLUMN routing_json TEXT;
+        ALTER TABLE workspace ADD COLUMN routing_json TEXT;
+        ALTER TABLE run ADD COLUMN route_json TEXT;
+      `);
+    },
+  },
 ];
 
 /**

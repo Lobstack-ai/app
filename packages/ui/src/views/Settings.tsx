@@ -1,3 +1,4 @@
+import { PermissionsTab } from './Permissions.js';
 import { useEffect, useRef, useState } from 'react';
 import { MemoryList } from './MemoryList.js';
 import { TastePanel } from '../components/TastePanel.js';
@@ -40,6 +41,7 @@ import { SharingTab } from './Sharing.js';
 import { PhoneTab } from './PhoneApprovals.js';
 import { Select, type SelectOption } from '../components/Select.js';
 import { saveBytesAs } from '../lib/attachmentUrl.js';
+import { RoutingLimits } from '../components/RoutingControls.js';
 import './views.css';
 
 const THEMES: Array<{ value: ThemeChoice; label: string }> = [
@@ -673,6 +675,7 @@ export const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; blurb: strin
   { id: 'general', label: 'General', blurb: 'The workspace’s name and how the app looks.' },
   { id: 'engine', label: 'AI Account', blurb: 'Which service answers your agents, and what each model costs.' },
   { id: 'memory', label: 'Memory', blurb: 'What your agents remember, where each note came from, and what you want forgotten.' },
+  { id: 'permissions', label: 'Permissions', blurb: 'What each agent can reach, what it asks about first, and what it may spend.' },
   { id: 'runs', label: 'Where It Runs', blurb: 'This computer or a server, and where the data lives.' },
   { id: 'phone', label: 'Phone Approvals', blurb: 'Answer your agents from your phone when you’re away from here.' },
   { id: 'sharing', label: 'Sharing', blurb: 'The same agents on another computer, or for a teammate.' },
@@ -724,6 +727,7 @@ export function Settings(): JSX.Element {
             ) : null}
             {tab === 'engine' ? <EngineTab /> : null}
             {tab === 'memory' ? <MemoryTab /> : null}
+            {tab === 'permissions' ? <PermissionsTab /> : null}
             {tab === 'runs' ? (
               <>
                 <RunsOnSection />
@@ -919,6 +923,8 @@ function EngineTab(): JSX.Element {
       {/* The one decision that determines who bills you. A control, open --
           and untitled, because the part's own heading already says "AI account". */}
       <ProviderPanel title="" />
+
+      <ModelRoutingSection />
 
       <WebSearchKeys />
 
@@ -1128,6 +1134,32 @@ function HistorySection(): JSX.Element {
 }
 
 /**
+ * Model routing for the whole workspace (modelRouting.ts): the limits every
+ * agent starts from. Saved as they change, like the rest of Settings. An
+ * agent's own settings can narrow these and never widen them.
+ */
+function ModelRoutingSection(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  return (
+    <section className="sect" id="model-routing">
+      <h3 className="sect__title">Model routing</h3>
+      <p className="hint">
+        Which models your agents may use, what to try when one fails, and the most one call may cost. Each agent starts
+        from these and can narrow them in its own settings. Which model answered, and why, shows under every reply.
+      </p>
+      <RoutingLimits
+        scope="workspace"
+        value={state.workspace?.modelRouting ?? null}
+        engine={state.engine}
+        models={state.models}
+        onChange={(modelRouting) => void actions.updateWorkspace({ modelRouting })}
+      />
+    </section>
+  );
+}
+
+/**
  * The router (E6). Rules decide by default; this lets the bot's light model
  * read the messages the rules are unsure of. Off unless turned on, because it
  * is a model call on each of those messages.
@@ -1138,7 +1170,7 @@ function RoutingSection(): JSX.Element {
   const on = state.workspace?.routeWithModel === true;
   return (
     <section className="sect">
-      <h3 className="sect__title">Routing</h3>
+      <h3 className="sect__title">Message routing</h3>
       <p className="hint">
         A message that asks for a file is made as one and opens beside the conversation; one that hands off background
         work becomes a delegated job; everything else is answered in the conversation. The chip on your message shows
