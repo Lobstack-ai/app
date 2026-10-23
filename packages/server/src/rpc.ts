@@ -1,5 +1,7 @@
 import {
   isEffort,
+  cleanBotRouting,
+  cleanConstraints,
   HISTORY_RETENTION_CHOICES,
   cleanClientName,
   EMPTY_SHARING,
@@ -586,6 +588,8 @@ export const handlers: HandlerMap = {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Thinking is Quick, Deliberate or Deep.');
     }
     if (patch.autonomyEnabled !== undefined) patch.autonomyEnabled = patch.autonomyEnabled === true;
+    /* Routing (modelRouting.ts): only a known preset, only the four US companies, a positive limit. */
+    if (patch.routing !== undefined) patch.routing = cleanBotRouting(patch.routing);
     if (patch.learningBudgetUsd !== undefined) {
       const usd = Number(patch.learningBudgetUsd);
       if (!Number.isFinite(usd) || usd < 0 || usd > 5) {
@@ -2172,6 +2176,7 @@ export const handlers: HandlerMap = {
     if (patch.labsLearning !== undefined) patch.labsLearning = patch.labsLearning === true;
     if (patch.labsLearningImprovements !== undefined) patch.labsLearningImprovements = patch.labsLearningImprovements === true;
     if (patch.labsLearningAutonomy !== undefined) patch.labsLearningAutonomy = patch.labsLearningAutonomy === true;
+    if (patch.modelRouting !== undefined) patch.modelRouting = cleanConstraints(patch.modelRouting);
     if (patch.desktopApps !== undefined) {
       if (!Array.isArray(patch.desktopApps)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'The app list must be a list of names.');
       patch.desktopApps = [...new Set(patch.desktopApps.map((a) => String(a).replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80)).filter(Boolean))].slice(0, 50);

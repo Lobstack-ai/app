@@ -18,11 +18,11 @@ export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
     `INSERT INTO bot (id, workspace_id, name, role, system_prompt, profile_md,
                       model_policy, connector_ids, skill_ids, approval_policy, budget_usd,
                       repo_id, avatar, bill_to, thinking_default, learning_enabled, learning_budget_usd,
-                      autonomy_enabled, archived, created_at, updated_at)
+                      autonomy_enabled, routing_json, archived, created_at, updated_at)
      VALUES (@id, @workspace_id, @name, @role, @system_prompt, @profile_md,
              @model_policy, @connector_ids, @skill_ids, @approval_policy, @budget_usd,
              @repo_id, @avatar, @bill_to, @thinking_default, @learning_enabled, @learning_budget_usd,
-             @autonomy_enabled, @archived, @created_at, @updated_at)`,
+             @autonomy_enabled, @routing_json, @archived, @created_at, @updated_at)`,
   );
   const updateAll = db.prepare(
     `UPDATE bot SET name = @name, role = @role, system_prompt = @system_prompt,
@@ -31,7 +31,8 @@ export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
                     approval_policy = @approval_policy, budget_usd = @budget_usd,
                     repo_id = @repo_id, avatar = @avatar, bill_to = @bill_to,
                     thinking_default = @thinking_default, learning_enabled = @learning_enabled,
-                    learning_budget_usd = @learning_budget_usd, autonomy_enabled = @autonomy_enabled, archived = @archived,
+                    learning_budget_usd = @learning_budget_usd, autonomy_enabled = @autonomy_enabled,
+                    routing_json = @routing_json, archived = @archived,
                     updated_at = @updated_at
      WHERE id = @id RETURNING *`,
   );

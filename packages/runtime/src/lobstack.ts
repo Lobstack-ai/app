@@ -109,6 +109,12 @@ import {
   isFreeCreditUsedRefusal,
   isOutOfCreditRefusal,
   outOfCreditMessage,
+  estimateTokens,
+  isFallbackWorthy,
+  nextFallback,
+  planCall,
+  servedOutsideLimits,
+  type RouteInfo,
 } from '@harness/core';
 
 /* ------------------------------------------------------------------ */
@@ -253,6 +259,28 @@ interface LobstackUsageExtension {
   baseline_reason?: string | null;
   baseline_cost_usd?: number | null;
   priced?: boolean;
+  /** "claude-sonnet-5: out of credit" when the Gateway's own failover served the call. */
+  fallback?: string;
+}
+
+/**
+ * What the Gateway said about how it chose, off the response headers. They are
+ * written before the stream starts, so they arrive on a streamed call too
+ * (lobstack repo, chat/completions/route.ts `routingHeaders`). Its own reason
+ * string is not among them: the tier, the score and the tool count are, and
+ * `describeRoute` words the reason from those.
+ */
+function routeHeaders(h: Headers): Pick<RouteInfo, 'model' | 'tier' | 'complexity' | 'routed' | 'gatewayFallback' | 'requestId'> {
+  const complexity = Number(h.get('x-lobstack-complexity'));
+  const routed = h.get('x-lobstack-routed');
+  return {
+    model: nonEmpty(h.get('x-lobstack-model')) ?? '',
+    tier: nonEmpty(h.get('x-lobstack-tier')),
+    complexity: h.get('x-lobstack-complexity') !== null && Number.isFinite(complexity) ? complexity : null,
+    routed: routed === 'true' ? true : routed === 'false' ? false : null,
+    gatewayFallback: nonEmpty(h.get('x-lobstack-fallback')),
+    requestId: nonEmpty(h.get('x-lobstack-request-id')),
+  };
 }
 
 /** The baseline, off the receipt, in the shape `UsageDelta` carries. */
@@ -990,20 +1018,14 @@ class LobstackSession implements RuntimeSession {
     const started = Date.now();
     this.controller = new AbortController();
 
-    const model = this.turn.model?.trim() || this.state.model;
-    const body: Record<string, unknown> = {
-      model,
-      messages: this.state.messages,
-      stream: true,
-      stream_options: { include_usage: true },
-      max_tokens: GATEWAY_MAX_TOKENS,
-    };
+    const asked = this.turn.model?.trim() || this.state.model;
+    /* The agent's limits for this turn (modelRouting.ts): price per call, fallback order, allowed list. */
+    const route = this.turn.route ?? null;
     const tools = toWireTools(this.spec.localTools, this.mcp.tools());
-    if (tools.length > 0) {
-      body.tools = tools;
-      /* The wrap-up call: the tools stay declared (the transcript uses them) but none may be called. */
-      if (opts.tools === false) body.tool_choice = 'none';
-    }
+    const inputTokens = estimateTokens({ messages: this.state.messages, tools });
+    const tried: string[] = [];
+    let model = asked;
+    let fellBackFrom: string | null = null;
 
     /*
      * Who this call is billed to, read now rather than at session start: the
@@ -1016,42 +1038,105 @@ class LobstackSession implements RuntimeSession {
     /* The run this call belongs to, read now for the same reason (runFinish.ts). */
     const runId = cleanRunId(this.spec.runId?.() ?? null);
     const signal = this.controller.signal;
-    const payload = JSON.stringify(body);
-    // The Gateway answers 503 when a provider is briefly out and 429 under a
-    // burst; both are asked again before the run is failed.
-    const { res, attempts } = await fetchRetrying(
-      () =>
-        fetchKeepingAuth(this.f, `${this.opts.baseUrl}/api/gateway/v1/chat/completions`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${this.apiKey}`,
-            'Content-Type': 'application/json',
-            'x-lobstack-client': this.opts.gatewayClient ?? DEFAULT_CLIENT_NAME,
-            ...(clientTag ? { [CLIENT_TAG_HEADER]: clientTag } : {}),
-            ...runIdHeaders(runId),
-          },
-          body: payload,
-          signal,
-        }),
-      signal,
-      { final: isDeliberateRefusal },
-    );
-    // It reached the Gateway, so the Gateway is told when the run ends.
-    this.finisher.noteUsed(runId);
 
-    if (!res.ok || !res.body) {
-      const said = await gatewayError(res);
-      throw new Error(attempts > 1 ? `${said} (tried ${attempts} times)` : said);
+    /*
+     * One model, then the next in the agent's fallback order when it fails
+     * before it starts to answer. Each attempt is planned again for the price
+     * limit, because the next model has its own price. A refusal the Gateway
+     * means (a kill switch, a suspended org) and an account problem (401, 402,
+     * 403) never fall back: another model cannot fix them.
+     */
+    let res: Response;
+    let plan: Extract<ReturnType<typeof planCall>, { kind: 'go' }>;
+    for (;;) {
+      const p = planCall(model, inputTokens, GATEWAY_MAX_TOKENS, route);
+      if (p.kind === 'refuse') throw new Error(p.reason);
+      plan = p;
+      const body: Record<string, unknown> = {
+        model: plan.model,
+        messages: this.state.messages,
+        stream: true,
+        stream_options: { include_usage: true },
+        max_tokens: plan.maxTokens,
+      };
+      if (tools.length > 0) {
+        body.tools = tools;
+        /* The wrap-up call: the tools stay declared (the transcript uses them) but none may be called. */
+        if (opts.tools === false) body.tool_choice = 'none';
+      }
+      const payload = JSON.stringify(body);
+      let failure: string;
+      let worthy: boolean;
+      try {
+        // The Gateway answers 503 when a provider is briefly out and 429 under a
+        // burst; both are asked again before the run is failed.
+        const sent = await fetchRetrying(
+          () =>
+            fetchKeepingAuth(this.f, `${this.opts.baseUrl}/api/gateway/v1/chat/completions`, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${this.apiKey}`,
+                'Content-Type': 'application/json',
+                'x-lobstack-client': this.opts.gatewayClient ?? DEFAULT_CLIENT_NAME,
+                ...(clientTag ? { [CLIENT_TAG_HEADER]: clientTag } : {}),
+                ...runIdHeaders(runId),
+              },
+              body: payload,
+              signal,
+            }),
+          signal,
+          { final: isDeliberateRefusal },
+        );
+        // It reached the Gateway, so the Gateway is told when the run ends.
+        this.finisher.noteUsed(runId);
+        if (sent.res.ok && sent.res.body) {
+          res = sent.res;
+          break;
+        }
+        const deliberate = await isDeliberateRefusal(sent.res);
+        const said = await gatewayError(sent.res);
+        failure = sent.attempts > 1 ? `${said} (tried ${sent.attempts} times)` : said;
+        worthy = !deliberate && isFallbackWorthy(sent.res.status, said);
+      } catch (err) {
+        if (signal.aborted) throw err;
+        failure = describeError(err);
+        worthy = true;
+      }
+      tried.push(plan.model);
+      const next = worthy ? nextFallback(route, [asked, ...tried]) : undefined;
+      if (!next) throw new Error(fellBackFrom ? `${failure} (after trying ${tried.join(', ')})` : failure);
+      fellBackFrom ??= asked;
+      model = next;
     }
+    const sentHeaders = routeHeaders(res.headers);
 
     let text = '';
     const calls = new Map<number, WireToolCall>();
-    const meter = newMeter(model);
+    const meter = newMeter(plan.model);
     let metered: LobstackUsageExtension | null = null;
+    /* Why this model, put together once the stream has said which model served it. */
+    const routeOf = (): RouteInfo => {
+      const served = nonEmpty(metered?.served_model) ?? (sentHeaders.model || meter.model);
+      return {
+        engine: 'lobstack',
+        model: served,
+        requested: plan.model,
+        routed: typeof metered?.routed === 'boolean' ? metered.routed : sentHeaders.routed,
+        tier: sentHeaders.tier,
+        complexity: sentHeaders.complexity,
+        tools: tools.length,
+        gatewayFallback: nonEmpty(metered?.fallback) ?? sentHeaders.gatewayFallback,
+        fellBackFrom,
+        downgradedFrom: plan.downgradedFrom ?? null,
+        limitUsd: route?.maxCallUsd ?? null,
+        requestId: nonEmpty(metered?.request_id) ?? sentHeaders.requestId,
+        ...(servedOutsideLimits(route, served) ? { outsideAllowed: true } : {}),
+      };
+    };
     let hitLength = false;
 
     try {
-      for await (const event of sseEvents(res.body)) {
+      for await (const event of sseEvents(res.body!)) {
         if (event === '[DONE]') break;
         let frame: {
           choices?: { delta?: StreamChoiceDelta; finish_reason?: string | null }[];
@@ -1103,7 +1188,7 @@ class LobstackSession implements RuntimeSession {
     } catch (err) {
       // A stream that failed after its usage frame was still billed. Rare on
       // the Gateway (usage comes last), but counted when it happens.
-      if (meter.seen) await this.emitUsage(meter, metered, started, true);
+      if (meter.seen) await this.emitUsage(meter, metered, started, true, routeOf());
       throw err;
     }
 
@@ -1113,11 +1198,11 @@ class LobstackSession implements RuntimeSession {
       throw new Error('The model sent back nothing. Try again, and send a report if it keeps happening.');
     }
 
-    await this.emitUsage(meter, metered, started, false);
+    await this.emitUsage(meter, metered, started, false, routeOf());
     return { text, toolCalls: [...calls.values()], hitLength };
   }
 
-  private async emitUsage(meter: Meter, metered: LobstackUsageExtension | null, started: number, incomplete: boolean): Promise<void> {
+  private async emitUsage(meter: Meter, metered: LobstackUsageExtension | null, started: number, incomplete: boolean, route: RouteInfo): Promise<void> {
     // The rate card knows input and output only, so cached and written input
     // are priced as fresh there: an estimate that runs high, not under.
     const allIn = meter.tokensIn + meter.tokensCached + meter.tokensCacheWrite;
@@ -1139,6 +1224,7 @@ class LobstackSession implements RuntimeSession {
         // for the two cases to drift apart.
         ...readBaseline(metered),
         latencyMs: Date.now() - started,
+        route,
       },
     });
   }

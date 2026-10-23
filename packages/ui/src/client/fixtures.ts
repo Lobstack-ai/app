@@ -723,6 +723,18 @@ const runs: Run[] = [
     routineId: null,
     initiator: 'person',
     client: 'Acme',
+    // Why this model: the Gateway's headers for the call that wrote the reply.
+    // A short message, but fourteen tools: the router's tool floor decided it.
+    route: {
+      engine: 'lobstack',
+      model: 'claude-sonnet-5',
+      requested: 'auto',
+      routed: true,
+      tier: 'standard',
+      complexity: 14,
+      tools: 14,
+      requestId: 'req_7f3a91c2e0',
+    },
   },
   {
     id: 'run_2',
@@ -3558,6 +3570,17 @@ export class FixtureTransport implements Transport {
       run.tokensOut = 380;
       run.tokensCached = 22_100;
       run.costUsd = 0.0272;
+      // A simple question on `auto`: the brief's own example of "why this model".
+      run.route = {
+        engine: 'lobstack',
+        model: 'claude-haiku-4-5',
+        requested: 'auto',
+        routed: true,
+        tier: 'small',
+        complexity: 28,
+        tools: 0,
+        requestId: `req_fx${n}`,
+      };
       this.#emit('run.updated', { run });
       this.#emit('message.updated', { message: reply });
     });
@@ -4002,7 +4025,26 @@ let auth: Bootstrap['auth'] = {
 };
 
 /** The rate table lives in @harness/core; the fixture does not get its own copy. */
-const models: Bootstrap['models'] = MODEL_CATALOG;
+/*
+ * `?engine=lobstack|byok|copilot` pretends the daemon is on that engine, so
+ * the routing settings can be seen as each engine offers them. The Gateway's
+ * router comes first in its listing, with no price, as the real one does.
+ */
+const FIXTURE_ENGINE = ((): string => {
+  const e = new URLSearchParams(globalThis.location?.search ?? '').get('engine');
+  return e === 'lobstack' || e === 'byok' || e === 'copilot' ? e : 'mock';
+})();
+const NEX: Bootstrap['models'][number] = {
+  id: 'auto',
+  name: 'Nex 1',
+  tier: 'balanced',
+  inputUsdPerMTok: 0,
+  outputUsdPerMTok: 0,
+  cachedInputUsdPerMTok: 0,
+  router: true,
+};
+const models: Bootstrap['models'] =
+  FIXTURE_ENGINE === 'mock' || FIXTURE_ENGINE === 'lobstack' ? [NEX, ...MODEL_CATALOG] : MODEL_CATALOG;
 
 /* ------------------------------------------------------------------ */
 /* Providers                                                           */
@@ -4060,7 +4102,7 @@ const fixtureJobs: Job[] = [
 bindFixtureJobs(fixtureJobs);
 
 const providerState = {
-  engine: 'mock' as string,
+  engine: FIXTURE_ENGINE,
   configured: 'copilot' as 'copilot' | 'lobstack' | 'byok',
   lobstack: {
     baseUrl: '',

@@ -232,6 +232,8 @@ export interface WorkspaceRow {
   /** Migration 43. Absent reads as on, its default. */
   labs_learning_improvements?: number | null;
   labs_learning_autonomy?: number | null;
+  /** Migration 49. JSON of RoutingConstraints; null for none. */
+  routing_json?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -258,6 +260,8 @@ export interface BotRow {
   learning_enabled?: number | null;
   learning_budget_usd?: number | null;
   autonomy_enabled?: number | null;
+  /** Migration 49. JSON of BotRouting; null for none. */
+  routing_json?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -346,6 +350,8 @@ export interface RunRow {
   dry_run?: number;
   /** Migration 42. */
   outcome?: string | null;
+  /** Migration 49. JSON of RouteInfo. */
+  route_json?: string | null;
 }
 
 export interface StepRow {
@@ -539,6 +545,7 @@ export function toWorkspace(r: WorkspaceRow): Workspace {
     labsLearning: r.labs_learning !== 0,
     labsLearningImprovements: r.labs_learning_improvements !== 0,
     labsLearningAutonomy: r.labs_learning_autonomy !== 0,
+    modelRouting: cleanConstraints(readJson(r.routing_json)),
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
   };
@@ -581,6 +588,7 @@ export function toBot(r: BotRow): Bot {
     learningEnabled: r.learning_enabled !== 0,
     autonomyEnabled: r.autonomy_enabled !== 0,
     learningBudgetUsd: typeof r.learning_budget_usd === 'number' && r.learning_budget_usd >= 0 ? r.learning_budget_usd : DEFAULT_LEARNING_BUDGET_USD,
+    routing: cleanBotRouting(readJson(r.routing_json)),
     archived: intToBool(r.archived),
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
@@ -607,6 +615,7 @@ export function fromBot(b: Bot): BotRow {
     learning_enabled: b.learningEnabled === false ? 0 : 1,
     autonomy_enabled: b.autonomyEnabled === false ? 0 : 1,
     learning_budget_usd: typeof b.learningBudgetUsd === 'number' && b.learningBudgetUsd >= 0 ? b.learningBudgetUsd : DEFAULT_LEARNING_BUDGET_USD,
+    routing_json: routingJson(cleanBotRouting(b.routing ?? null)),
     archived: boolToInt(b.archived),
     created_at: b.createdAt,
     updated_at: b.updatedAt,
@@ -804,7 +813,23 @@ export function toRun(r: RunRow): Run {
     workflowRunId: nullableStr(r.workflow_run_id ?? null),
     dryRun: intToBool(r.dry_run ?? 0),
     outcome: (RUN_OUTCOMES as readonly string[]).includes(r.outcome ?? '') ? (r.outcome as RunOutcome) : null,
+    route: cleanRouteInfo(readJson(r.route_json)),
   };
+}
+
+/** A JSON column, read without letting a bad value take the row down. */
+export function readJson(text: string | null | undefined): unknown {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** Null for nothing to store, so "no routing" stays a NULL and not the text "null". */
+export function routingJson(v: unknown): string | null {
+  return v === null || v === undefined ? null : JSON.stringify(v);
 }
 
 export function fromRun(r: Run): RunRow {
@@ -1355,7 +1380,7 @@ export function fromArtifact(a: Artifact): ArtifactRow {
  * throwing, so nothing failed. The list lives beside the type in
  * `@harness/core` now, with a compile-time assertion that the two agree.
  */
-import { INITIATORS, isEffort, RUN_OUTCOMES, type RunOutcome } from '@harness/core';
+import { INITIATORS, isEffort, RUN_OUTCOMES, cleanBotRouting, cleanConstraints, cleanRouteInfo, type RunOutcome } from '@harness/core';
 export { INITIATORS };
 
 /** Narrow a stored initiator, defaulting to the interactive case. */

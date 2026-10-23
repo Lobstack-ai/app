@@ -43,7 +43,8 @@ export function makeRunRepo(db: Database): RunRepo {
             tokens_out = tokens_out + @tokens_out,
             tokens_cached = tokens_cached + @tokens_cached,
             tokens_cache_write = tokens_cache_write + @tokens_cache_write,
-            cost_usd = cost_usd + @cost_usd
+            cost_usd = cost_usd + @cost_usd,
+            route_json = COALESCE(@route_json, route_json)
       WHERE id = @id RETURNING *`,
   );
   /*
@@ -166,6 +167,8 @@ export function makeRunRepo(db: Database): RunRepo {
           tokens_cached: u.tokensCached,
           tokens_cache_write: u.tokensCacheWrite ?? 0,
           cost_usd: u.costUsd,
+          // The latest call's route replaces the last: the call that wrote the reply is the last one.
+          route_json: u.route ? JSON.stringify(u.route) : null,
         }) as RunRow | undefined,
         id,
       );
