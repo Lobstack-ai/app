@@ -64,8 +64,8 @@ export function NotSignedIn(): JSX.Element {
         <Orb size={64} state={opening ? 'working' : 'idle'} className="gate__orb" />
         <h1 className="page__title">Log In to start</h1>
         <p className="page__sub">
-          Your agents need an AI engine to think with. Log In with Lobstack and they run on the Lobstack Gateway, with
-          every turn metered on your account and itemised in the Console.
+          Your agents need an AI account to think with. Log In with Lobstack and that is all the setup there is:
+          every turn is metered on your Lobstack account, and you can see each one in the Console.
         </p>
       </header>
 
@@ -74,8 +74,8 @@ export function NotSignedIn(): JSX.Element {
 
         {onOther ? (
           <p className="hint hint--strong">
-            This install runs on {engineLabel(engine)}, and it isn’t signed in yet. Fix that below, or sign in with
-            Lobstack to switch to the Gateway.
+            This install runs on {engineLabel(engine)}, and it isn’t logged in yet. Fix that below, or Log In with
+            Lobstack to switch.
           </p>
         ) : null}
 
@@ -102,9 +102,8 @@ export function NotSignedIn(): JSX.Element {
             </button>
           </div>
           <p className="hint">
-            Want to look around first? Start the daemon with <code>--engine=mock</code> and everything works without a
-            credential and without charges — the same product, with a local engine that behaves like the real one but
-            does not call a model.
+            For developers: start the app with <code>--engine=mock</code> to look around without an account or charges.
+            It behaves like the real thing, but no AI model is called.
           </p>
         </Collapsible>
       </div>

@@ -1582,7 +1582,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     blocker: 'vendor',
     pendingNote:
       'pen.dev runs its MCP server from inside its app, and the command to start it is not published for every ' +
-      'platform yet. Until it is, add it with “Any MCP server (command)”, using the command in pen.dev’s Settings → MCP.',
+      'platform yet. Until it is, add it with “Custom tool (command on this computer)”, using the command in pen.dev’s Settings → MCP.',
     examples: ['Describe the frames in my open design', 'Build this screen as a React component', 'Change the button colour to our brand blue'],
   },
   /*
@@ -2736,9 +2736,9 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
   },
   {
     kind: 'http-mcp',
-    label: 'Any MCP server (HTTP)',
+    label: 'Custom tool (web address)',
     blurb:
-      'A server you already run, or a hosted one, reached over HTTP. This is how you connect ' +
+      'An MCP server you already run, or a hosted one, reached by its web address. This is how you connect ' +
       'something that is not in the list above.',
     custom: true,
     transport: 'http',
@@ -2775,9 +2775,9 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
   },
   {
     kind: 'stdio-mcp',
-    label: 'Any MCP server (command)',
+    label: 'Custom tool (command on this computer)',
     blurb:
-      'Run a server on this machine by its command line. Hundreds are published for services ' +
+      'Run an MCP server on this computer by its command line. Hundreds are published for services ' +
       'that are not in the list above.',
     custom: true,
     transport: 'stdio',

@@ -7,7 +7,8 @@ import { botTemplate } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { Catalogue, FirstBot, Form, LabsNeed, fromTemplate, type Draft } from './FirstBot.js';
+import { Catalogue, FirstBot, FirstTask, Form, JobPicker, LabsNeed, Ready, fromTemplate, jobDraft, type Draft } from './FirstBot.js';
+import { STARTER_JOBS, starterJob } from '../lib/starterJobs.js';
 import type { Connector } from '@harness/core';
 
 function render(): string {
@@ -23,47 +24,135 @@ function render(): string {
 }
 
 /**
- * The reported bug was not that custom bots were impossible -- they were
- * always possible -- but that the screen read as a list of roles to choose
- * from. So what is tested here is what the screen SAYS on arrival.
+ * The first screen asks what you want help with, in a person's words, and
+ * keeps the blank path and the whole catalogue one click away on the same
+ * screen. What is tested here is what the screen SAYS on arrival.
  */
-describe('the create-a-bot screen', () => {
-  it('opens on a choice, not on a list of templates', () => {
+describe('the create-an-agent screen', () => {
+  it('opens on what you want help with, with every starter job', () => {
     const html = render();
-    expect(html).toContain('Describe it yourself');
-    expect(html).toContain('Start from a written-up job');
-    // None of the template names is on the first screen: the catalogue is
-    // behind the second card, which is what stops a dozen briefs reading as
-    // a dozen fixed roles.
-    expect(html).not.toContain('Repo watcher');
-    expect(html).not.toContain(BOT_TEMPLATE_GROUPS[0]!.title);
+    expect(html).toContain('What do you want help with?');
+    for (const job of STARTER_JOBS) expect(html, job.id).toContain(job.ask);
+  });
+
+  it('offers between six and eight jobs, not a wall', () => {
+    expect(STARTER_JOBS.length).toBeGreaterThanOrEqual(6);
+    expect(STARTER_JOBS.length).toBeLessThanOrEqual(8);
   });
 
   /*
-   * Order is the whole fix. "Describe it yourself" being second would put the
-   * blank path after the templates again, which is the arrangement that made
-   * the product look like it had four roles.
+   * The blank path must stay on the first screen. Hiding it behind the
+   * templates is what once made the product look like it had four roles.
    */
-  it('puts the blank path first', () => {
-    const html = render();
-    expect(html.indexOf('Describe it yourself')).toBeLessThan(
-      html.indexOf('Start from a written-up job'),
-    );
+  it('lets a person skip and start blank, from the first screen', () => {
+    expect(render()).toContain('Start blank');
   });
 
   it('says how many written-up jobs there are rather than implying a few', () => {
-    expect(render()).toContain(`Browse ${BOT_TEMPLATES.length} of them`);
+    expect(render()).toContain(`See all ${BOT_TEMPLATES.length} jobs`);
   });
 
-  /*
-   * The old screen's closing note promised that everything is editable. It is
-   * still the most important sentence on the page, because it is the one that
-   * contradicts "these are the four kinds of bot".
-   */
   it('says nothing is fixed before anything has been chosen', () => {
+    expect(render()).toContain('Nothing is created until you say so');
+  });
+
+  it('names the three guided steps, and the first is the one you are on', () => {
     const html = render();
-    expect(html).toContain('Nothing is created until you press the button');
-    expect(html).toContain('Nothing here is a type it is stuck with');
+    expect(html).toMatch(/fsteps__step is-on"><span class="fsteps__n">1<\/span>Choose a job/);
+    expect(html).toContain('Your agent');
+    expect(html).toContain('First task');
+  });
+
+  it('opens straight on a job asked for from Home', () => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    store.set({ ready: true, status: 'open', bots: [], view: { kind: 'first_bot', job: 'review-code' } });
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <FirstBot />
+      </RuntimeProvider>,
+    );
+    expect(html).toContain('Meet Code review');
+    expect(html).toContain('Next: its first task');
+  });
+
+  /* Plain words: the first-run screens never say "bot", "engine" or "MCP". */
+  it('keeps jargon off the guided screens', () => {
+    const job = STARTER_JOBS[0]!;
+    const draft = jobDraft(job, [], [], []);
+    const pages = [
+      render(),
+      wrap(<Ready job={job} draft={draft} taken={false} onPatch={() => {}} onNext={() => {}} onDetails={() => {}} onBack={() => {}} />),
+      wrap(<FirstTask name="Pipeline" task={job.firstTask} busy={false} onTask={() => {}} onCreate={() => {}} onBack={() => {}} />),
+    ];
+    for (const html of pages) {
+      const text = html.replace(/<[^>]+>/g, ' ');
+      expect(text).not.toMatch(/\bbots?\b/i);
+      expect(text).not.toMatch(/\bengine\b/i);
+      expect(text).not.toMatch(/\bMCP\b/);
+      expect(text).not.toMatch(/SKILL\.md/);
+    }
+  });
+});
+
+describe('a starter job, made into a ready agent', () => {
+  const skill = (slug: string, id: string): Skill =>
+    ({ id, slug, title: slug, description: '', body: '' }) as Skill;
+  const conn = (kind: string, id: string): Connector => ({ id, kind, label: kind }) as Connector;
+
+  it('drafts from the job’s own template, with its skills and schedule', () => {
+    const job = starterJob('weekly-report')!;
+    const draft = jobDraft(job, [skill('weekly-status-report', 'skl_w')], [], []);
+    expect(draft.from?.id).toBe('weekly-report');
+    expect(draft.skillIds).toEqual(['skl_w']);
+    expect(draft.scheduleOn).toBe(true);
+  });
+
+  it('picks a free name instead of meeting the person with "that name is taken"', () => {
+    const job = starterJob('research-company')!;
+    expect(jobDraft(job, [], [], ['Prospecting']).name).toBe('Prospecting 2');
+    expect(jobDraft(job, [], [], ['Prospecting', 'prospecting 2']).name).toBe('Prospecting 3');
+  });
+
+  it('gives it the connector the job suggests when it is already connected', () => {
+    const job = starterJob('review-code')!;
+    expect(jobDraft(job, [], [conn('github', 'c_gh'), conn('slack', 'c_sl')], []).connectorIds).toEqual(['c_gh']);
+  });
+
+  it('suggests the connector, never requires it', () => {
+    const job = starterJob('review-code')!;
+    const html = wrap(
+      <Ready job={job} draft={jobDraft(job, [], [], [])} taken={false} onPatch={() => {}} onNext={() => {}} onDetails={() => {}} onBack={() => {}} />,
+    );
+    /* The catalogue loads after mount, so here the section is simply absent:
+       nothing on the page blocks the button on a connector. */
+    expect(html).toContain('Next: its first task');
+    expect(html).not.toMatch(/disabled=""[^>]*>Next: its first task/);
+    expect(html).toContain('What it asks you first');
+    expect(html).toContain('Posting review comments');
+  });
+
+  it('says a research job needs nothing connected', () => {
+    const job = starterJob('research-company')!;
+    const html = wrap(
+      <Ready job={job} draft={jobDraft(job, [], [], [])} taken={false} onPatch={() => {}} onNext={() => {}} onDetails={() => {}} onBack={() => {}} />,
+    );
+    expect(html).toContain('Nothing to connect');
+  });
+
+  it('offers the first task ready to send, and a way to skip it', () => {
+    const job = starterJob('sales-follow-up')!;
+    const html = wrap(<FirstTask name="Pipeline" task={job.firstTask} busy={false} onTask={() => {}} onCreate={() => {}} onBack={() => {}} />);
+    expect(html).toContain('[paste your notes]');
+    expect(html).toContain('Create Pipeline and open this task');
+    expect(html).toContain('Create without a task');
+    expect(html).toContain('ready to send');
+  });
+
+  it('starts from the job list with a picker that has the blank path in it', () => {
+    const html = wrap(<JobPicker onPick={() => {}} onBlank={() => {}} onBrowse={() => {}} />);
+    expect(html.indexOf(STARTER_JOBS[0]!.ask)).toBeLessThan(html.indexOf('Start blank'));
   });
 });
 

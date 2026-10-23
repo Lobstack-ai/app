@@ -1,32 +1,30 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ApprovalPolicy, BotTemplate, Connector, ConnectorCatalogEntry, Id, Skill } from '@harness/core';
 import { BOT_TEMPLATES, BOT_TEMPLATE_GROUPS, CONNECTOR_BLOCKER_LABELS, skillLibrary, starterSkill } from '@harness/core';
 import { BotSigil } from '../components/Sigil.js';
+import { ConnectorTile } from '../components/ConnectorIcon.js';
+import { Check } from '../components/Icon.js';
+import { Orb } from '../components/Orb.js';
+import { STARTER_JOBS, freeName, jobTemplate, starterJob, type StarterJob } from '../lib/starterJobs.js';
 import { APPROVAL_POLICIES } from '../lib/policy.js';
 import { offeredEntry, sameService } from '../lib/connector.js';
 import { useActions, useAppState } from '../state/app.js';
 import './views.css';
 
 /**
- * Making a bot.
+ * Making an agent.
  *
- * WHY THIS SCREEN ASKS WHICH WAY YOU WANT TO GO BEFORE IT SHOWS YOU ANYTHING
- *
- * It used to open on three suggestion cards with a blank form reachable only
- * by editing one of them. Every field was already editable, so custom bots
- * worked -- and users reported that the product "only has the templates",
- * because a screen that opens as a list of cards is a screen that is asking
- * you to pick a card. The blank path existed and was invisible, which is the
- * same thing as not existing.
- *
- * So the first thing here is a choice between two paths of equal weight, and
- * the blank one is listed first. The second effect is that the template list
- * can be as long as it deserves to be: a dozen briefs are a wall when they are
- * the first thing you see and a useful catalogue when you have asked for them.
+ * It opens on one question -- what do you want help with? -- and a handful of
+ * jobs in a person's words (`lib/starterJobs.ts`). Picking one goes through
+ * three short steps: the job, the agent it makes (with the one connector worth
+ * suggesting, never required), and a first task to try, put in the agent's
+ * conversation ready to send. "Start blank" and the full catalogue sit on the
+ * same first screen, so neither path is hidden behind the other; `JobPicker`
+ * says why it is this order now and was the other way round before.
  *
  * The templates themselves live in `@harness/core`, shared with the daemon's
- * first-run seed, so the bots a new workspace starts with and the bots offered
- * here can no longer be two different lists.
+ * first-run seed, so the agents a new workspace starts with and the agents
+ * offered here can no longer be two different lists.
  */
 
 export interface Draft {
@@ -99,13 +97,55 @@ export const fromTemplate = (
   scheduleOn: Boolean(t.schedule),
 });
 
+/**
+ * Where the screen is. `form` remembers where Back goes, because the full form
+ * is reached three ways: blank, from the catalogue, and from a ready agent.
+ */
+type Stage =
+  | { at: 'pick' }
+  | { at: 'browse' }
+  | { at: 'ready'; job: StarterJob }
+  | { at: 'task'; job: StarterJob }
+  | { at: 'form'; back: Stage };
+
+/** A starter job, as a first draft: its template, with a name nobody here has yet. */
+export function jobDraft(
+  job: StarterJob,
+  skills: readonly Skill[],
+  connectors: readonly Connector[],
+  names: readonly string[],
+): Draft {
+  const t = jobTemplate(job);
+  return { ...fromTemplate(t, skills, connectors), name: freeName(job.name ?? t.name, names) };
+}
+
 export function FirstBot(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const [browsing, setBrowsing] = useState(false);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const asked = state.view.kind === 'first_bot' ? state.view.job : undefined;
+  const names = state.bots.map((b) => b.name);
+  const opening = (): { stage: Stage; draft: Draft | null; task: string } => {
+    const job = asked ? starterJob(asked) : undefined;
+    return job
+      ? { stage: { at: 'ready', job }, draft: jobDraft(job, state.skills, state.connectors, names), task: job.firstTask }
+      : { stage: { at: 'pick' }, draft: null, task: '' };
+  };
+  const [stage, setStage] = useState<Stage>(() => opening().stage);
+  const [draft, setDraft] = useState<Draft | null>(() => opening().draft);
+  const [task, setTask] = useState(() => opening().task);
   const [busy, setBusy] = useState(false);
   const first = state.bots.length === 0;
+
+  // Home's "what do you want help with?" links straight to a job, possibly
+  // while this screen is already open: start again from what was asked for.
+  useEffect(() => {
+    const o = opening();
+    setStage(o.stage);
+    setDraft(o.draft);
+    setTask(o.task);
+    // Only a new ask resets the screen; the rest is read fresh inside.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked]);
 
   // The connector registry, for naming what a template works on. Idempotent
   // and cached in the store, so this costs one request per session at most.
@@ -114,9 +154,25 @@ export function FirstBot(): JSX.Element {
   }, [actions]);
 
   /*
+   * A connector connected from this screen -- the "Connect Attio" button opens
+   * its sign-in in the drawer -- is given to the agent being made, if the job
+   * names it. Only connectors that are NEW since the last look, so one the
+   * person unticked on the full form is not ticked again behind their back.
+   */
+  const seen = useRef(new Set(state.connectors.map((c) => c.id)));
+  useEffect(() => {
+    const fresh = state.connectors.filter((c) => !seen.current.has(c.id));
+    for (const c of state.connectors) seen.current.add(c.id);
+    const from = draft?.from;
+    if (!from || fresh.length === 0) return;
+    const wanted = fresh.filter((c) => templateKinds(from).some((k) => sameService(c.kind, k))).map((c) => c.id);
+    if (wanted.length > 0) setDraft((d) => (d ? { ...d, connectorIds: [...d.connectorIds, ...wanted] } : d));
+  }, [state.connectors, draft?.from]);
+
+  /*
    * The daemon refuses a duplicate name with a CONFLICT, and on a seeded
    * workspace the very first template most people open is already taken --
-   * `Triage` is one of the three bots they can see in the rail. Catching it
+   * `Triage` is one of the three agents they can see in the rail. Catching it
    * here turns a failed button press into a rename.
    */
   const taken = useMemo(() => {
@@ -125,7 +181,7 @@ export function FirstBot(): JSX.Element {
     return state.bots.some((b) => b.name.trim().toLowerCase() === name);
   }, [draft?.name, state.bots]);
 
-  const create = async (): Promise<void> => {
+  const create = async (firstTask?: string): Promise<void> => {
     if (!draft || busy || taken) return;
     setBusy(true);
     /*
@@ -181,43 +237,117 @@ export function FirstBot(): JSX.Element {
         actions.notify('warn', `${bot.name} was created, but its schedule was not: ${made.message}`);
       }
     }
+    /*
+     * The first task goes into the agent's own conversation, in the box, and
+     * stops there: the person reads it and presses Send. `createBot` has
+     * already opened the conversation; this puts the text in it.
+     */
+    if (bot && firstTask?.trim()) await actions.openBotWith(bot.id, firstTask.trim());
     setBusy(false);
+    if (!bot) return;
     setDraft(null);
-    setBrowsing(false);
+    setStage({ at: 'pick' });
   };
 
   const patch = (p: Partial<Draft>): void => setDraft((d) => (d ? { ...d, ...p } : d));
+  const pickJob = (job: StarterJob): void => {
+    setDraft(jobDraft(job, state.skills, state.connectors, names));
+    setTask(job.firstTask);
+    setStage({ at: 'ready', job });
+  };
+  const leaveForm = (back: Stage): void => {
+    if (back.at === 'pick' || back.at === 'browse') setDraft(null);
+    setStage(back);
+  };
+
+  const name = draft?.name.trim() || 'your agent';
+  const head = ((): { title: string; lead: string } => {
+    switch (stage.at) {
+      case 'pick':
+        return {
+          title: 'What do you want help with?',
+          lead: 'Pick one and you get an agent that already knows how to do it. You can change anything about it later, or start blank.',
+        };
+      case 'browse':
+        return {
+          title: 'Every written-up job',
+          lead: 'Each one is a first draft of an agent: what it does, the skills it starts with, and what it asks you first. Rewrite as much as you like.',
+        };
+      case 'ready':
+        return {
+          title: `Meet ${name}`,
+          lead: `${stage.job.blurb} Here is what it already knows, and what it always asks you first.`,
+        };
+      case 'task':
+        return {
+          title: `Give ${name} a first task`,
+          lead: 'Try it on something real. You can edit this before it goes, and nothing runs until you press Send.',
+        };
+      case 'form':
+        return {
+          title: first ? 'Start with one agent' : 'New agent',
+          lead: 'An agent is a name, a job, and how much rope you give it. Nothing here is a type it is stuck with — every field can be rewritten now, and again at any point afterwards.',
+        };
+    }
+  })();
+
+  const step = stage.at === 'pick' ? 1 : stage.at === 'ready' ? 2 : stage.at === 'task' ? 3 : 0;
 
   return (
     <div className="page page--calm">
-      <header className="page__head first__head">
-        <h1 className="page__title first__title">{first ? 'Start with one agent' : 'New agent'}</h1>
-        <p className="first__lead">
-          An agent is a name, a job, and how much rope you give it. Nothing here is a type it is stuck
-          with — every field can be rewritten now, and again at any point afterwards.
-        </p>
+      <header className={`page__head first__head${step > 0 ? ' first__head--guided' : ''}`}>
+        {stage.at === 'pick' ? <Orb size={40} className="first__orb" /> : null}
+        {step > 0 ? <Steps at={step} /> : null}
+        <h1 className="page__title first__title">{head.title}</h1>
+        <p className="first__lead">{head.lead}</p>
       </header>
 
       <div className="page__body page__body--narrow first__body">
-        {draft ? (
+        {stage.at === 'pick' ? (
+          <JobPicker
+            onPick={pickJob}
+            onBlank={() => {
+              setDraft(BLANK);
+              setStage({ at: 'form', back: { at: 'pick' } });
+            }}
+            onBrowse={() => setStage({ at: 'browse' })}
+          />
+        ) : stage.at === 'browse' ? (
+          <Catalogue
+            onPick={(t) => {
+              setDraft(fromTemplate(t, state.skills, state.connectors));
+              setStage({ at: 'form', back: { at: 'browse' } });
+            }}
+            onBack={() => setStage({ at: 'pick' })}
+          />
+        ) : !draft ? null : stage.at === 'ready' ? (
+          <Ready
+            job={stage.job}
+            draft={draft}
+            taken={taken}
+            onPatch={patch}
+            onNext={() => setStage({ at: 'task', job: stage.job })}
+            onDetails={() => setStage({ at: 'form', back: stage })}
+            onBack={() => leaveForm({ at: 'pick' })}
+          />
+        ) : stage.at === 'task' ? (
+          <FirstTask
+            name={name}
+            task={task}
+            busy={busy}
+            onTask={setTask}
+            onCreate={(withTask) => void create(withTask ? task : undefined)}
+            onBack={() => setStage({ at: 'ready', job: stage.job })}
+          />
+        ) : (
           <Form
             draft={draft}
             taken={taken}
             busy={busy}
             onPatch={patch}
             onCreate={() => void create()}
-            onBack={() => {
-              setDraft(null);
-              setBrowsing(draft.from !== null);
-            }}
+            onBack={() => leaveForm(stage.back)}
           />
-        ) : browsing ? (
-          <Catalogue
-            onPick={(t) => setDraft(fromTemplate(t, state.skills, state.connectors))}
-            onBack={() => setBrowsing(false)}
-          />
-        ) : (
-          <Paths onBlank={() => setDraft(BLANK)} onBrowse={() => setBrowsing(true)} />
         )}
       </div>
     </div>
@@ -225,50 +355,291 @@ export function FirstBot(): JSX.Element {
 }
 
 /* ------------------------------------------------------------------ */
-/* The fork                                                            */
+/* The guided path                                                     */
 /* ------------------------------------------------------------------ */
 
+const STEP_NAMES = ['Choose a job', 'Your agent', 'First task'] as const;
+
+/** Where you are in the three guided steps. Words, not dots: "2 of 3" says nothing about what 3 is. */
+export function Steps({ at }: { at: number }): JSX.Element {
+  return (
+    <ol className="fsteps" aria-label="Steps">
+      {STEP_NAMES.map((label, i) => (
+        <li key={label} className={`fsteps__step${i + 1 === at ? ' is-on' : ''}${i + 1 < at ? ' is-done' : ''}`}>
+          <span className="fsteps__n">{i + 1}</span>
+          {label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /**
- * Two ways in, weighted the same and ordered blank-first.
+ * What do you want help with?
  *
- * The counts are on the second card so that "start from a written-up job" is a
- * concrete offer rather than a vague one; without a number the honest question
- * "how many, and of what?" can only be answered by clicking.
+ * WHY THIS NOW COMES FIRST
+ *
+ * The screen used to open on two paths -- "Describe it yourself" and "Start
+ * from a written-up job" -- because a screen of cards had read as "these are
+ * the only roles". That fixed the wrong-impression problem and left a newer
+ * one: a person who has never seen an agent work does not know what to
+ * describe, and the catalogue asks them to think in roles (Pipeline, Ledger)
+ * rather than in the job they came with. A G2 reviewer called the app "a bit
+ * technical for new users", and this is the first screen they meet.
+ *
+ * So it opens on the jobs, in a person's words, and the blank path stays on
+ * the same screen -- named, one click, not behind anything -- as does the full
+ * catalogue. Exported for the tests, as `Catalogue` is.
  */
-function Paths({
+export function JobPicker({
+  onPick,
   onBlank,
   onBrowse,
 }: {
+  onPick: (job: StarterJob) => void;
   onBlank: () => void;
   onBrowse: () => void;
 }): JSX.Element {
   return (
     <>
-      <div className="paths">
-        <button type="button" className="path" onClick={onBlank}>
-          <span className="path__name">Describe it yourself</span>
-          <span className="path__blurb">
-            Say what the job is in your own words. Nothing is filled in, and nothing is assumed —
-            this is the whole product, not a fallback.
-          </span>
-          <span className="path__go">Start from nothing</span>
-        </button>
+      <div className="jobs">
+        {STARTER_JOBS.map((job) => (
+          <button key={job.id} type="button" className="job" onClick={() => onPick(job)}>
+            <span className="job__ask">{job.ask}</span>
+            <span className="job__blurb">{job.blurb}</span>
+          </button>
+        ))}
+      </div>
 
-        <button type="button" className="path" onClick={onBrowse}>
-          <span className="path__name">Start from a written-up job</span>
-          <span className="path__blurb">
-            {BOT_TEMPLATES.length} briefs for work people hire a teammate for — watching a
-            repository, answering with sources, chasing a checklist. Each one is a first draft you
-            then edit.
-          </span>
-          <span className="path__go">Browse {BOT_TEMPLATES.length} of them</span>
+      <div className="row-gap jobs__other">
+        <button type="button" className="btn" onClick={onBlank}>
+          Start blank
+        </button>
+        <button type="button" className="btn btn--quiet" onClick={onBrowse}>
+          See all {BOT_TEMPLATES.length} jobs
         </button>
       </div>
 
       <p className="first__note">
-        Nothing is created until you press the button at the end, and everything about an agent can be
-        changed afterwards — what it is told, what it has learned, and what it is allowed to touch.
+        Nothing is created until you say so, and everything about an agent can be changed afterwards — what it is
+        told, what it has learned, and what it is allowed to touch.
       </p>
+    </>
+  );
+}
+
+/** The skills a draft starts with, by title: the ones here, then the ones it will add. */
+function skillTitles(draft: Draft, skills: readonly Skill[]): string[] {
+  const library = new Map(skillLibrary([]).map((e) => [e.slug, e.title]));
+  return [
+    ...draft.skillIds.map((id) => skills.find((s) => s.id === id)?.title).filter((t): t is string => Boolean(t)),
+    ...draft.librarySlugs.map((slug) => library.get(slug) ?? slug),
+  ];
+}
+
+/**
+ * The agent a job makes, before it exists: its name, what it knows, the one
+ * connector worth suggesting, and what it asks first. One button forward; the
+ * whole form is one click away for anyone who wants it.
+ */
+export function Ready({
+  job,
+  draft,
+  taken,
+  onPatch,
+  onNext,
+  onDetails,
+  onBack,
+}: {
+  job: StarterJob;
+  draft: Draft;
+  taken: boolean;
+  onPatch: (p: Partial<Draft>) => void;
+  onNext: () => void;
+  onDetails: () => void;
+  onBack: () => void;
+}): JSX.Element {
+  const state = useAppState();
+  const t = draft.from ?? jobTemplate(job);
+  const named = draft.name.trim();
+  const knows = skillTitles(draft, state.skills);
+
+  return (
+    <>
+      <div className="row-gap first__back">
+        <button type="button" className="btn" onClick={onBack}>
+          Back
+        </button>
+        <span className="hint">{job.ask}</span>
+      </div>
+
+      <section className="block">
+        <div className="ready__who">
+          <BotSigil id={t.id} name={draft.name} size={40} />
+          <label className="stack ready__name">
+            <span className="label">Its name</span>
+            <input
+              className={`field${taken ? ' is-bad' : ''}`}
+              value={draft.name}
+              onChange={(e) => onPatch({ name: e.target.value })}
+            />
+          </label>
+        </div>
+        {taken ? <span className="err">There is already an agent called {named}. Pick another name.</span> : null}
+      </section>
+
+      {knows.length > 0 ? (
+        <section className="block">
+          <h2 className="sect-title block__title">What it already knows</h2>
+          <ul className="ready__list">
+            {knows.map((title) => (
+              <li key={title}>{title}</li>
+            ))}
+          </ul>
+          <p className="hint">Each skill is a written method it follows for that kind of work.</p>
+        </section>
+      ) : null}
+
+      <Suggested job={job} name={named || 'It'} />
+
+      {t.schedule ? (
+        <section className="block">
+          <h2 className="sect-title block__title">On its own</h2>
+          <label className="check">
+            <input type="checkbox" checked={draft.scheduleOn} onChange={(e) => onPatch({ scheduleOn: e.target.checked })} />
+            <span className="check__label">
+              {t.schedule.label}: {t.schedule.name}
+            </span>
+          </label>
+          <p className="hint">
+            When nobody is watching it only reads, and posts what it found to its own conversation. Turn it off here
+            or later in Automations.
+          </p>
+        </section>
+      ) : null}
+
+      <Asks template={t} guided />
+
+      <div className="row-gap">
+        <button type="button" className="btn btn--primary btn--tall" disabled={!named || taken} onClick={onNext}>
+          Next: its first task
+        </button>
+        <button type="button" className="btn btn--quiet btn--tall" onClick={onDetails}>
+          Change the details
+        </button>
+      </div>
+    </>
+  );
+}
+
+/**
+ * The one connector worth suggesting for a job, and never a requirement: the
+ * first task works with nothing connected, by pasting.
+ *
+ * Renders nothing until the catalogue has loaded, so a slow `connector.catalog`
+ * shows no bare registry key.
+ */
+function Suggested({ job, name }: { job: StarterJob; name: string }): JSX.Element | null {
+  const state = useAppState();
+  const actions = useActions();
+  if (!job.connector) {
+    return (
+      <section className="block">
+        <h2 className="sect-title block__title">What it needs</h2>
+        <p className="hint hint--strong">Nothing to connect. It searches and reads the web on its own.</p>
+      </section>
+    );
+  }
+  const kind = job.connector;
+  const entry = offeredEntry(state.catalog, kind) ?? state.catalog.find((e) => e.kind === `${kind}-hosted`);
+  if (!entry) return null;
+  const connected = state.connectors.some((c) => sameService(c.kind, kind));
+  return (
+    <section className="block">
+      <h2 className="sect-title block__title">Works best with {entry.label}</h2>
+      {connected ? (
+        <p className="hint hint--strong ready__connected">
+          <Check size={12} /> {entry.label} is connected, and {name} will use it.
+        </p>
+      ) : entry.status === 'requested' ? (
+        <p className="hint">
+          Connecting {entry.label} isn’t available yet. Paste what it needs into the conversation instead.
+        </p>
+      ) : (
+        <>
+          <div className="row-gap ready__connect">
+            <ConnectorTile kind={entry.kind} size={22} />
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={() => actions.setDrawer({ kind: 'connector_add', connectorKind: entry.kind })}
+            >
+              Connect {entry.label}
+            </button>
+          </div>
+          <p className="hint">
+            Optional. Without it, paste what it needs into the conversation — the first task works either way.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * One task to try, written for the job and editable. It is put in the agent's
+ * conversation, not sent: "it opens ready to send" is a promise the person can
+ * check before anything runs. Exported for the tests.
+ */
+export function FirstTask({
+  name,
+  task,
+  busy,
+  onTask,
+  onCreate,
+  onBack,
+}: {
+  name: string;
+  task: string;
+  busy: boolean;
+  onTask: (task: string) => void;
+  onCreate: (withTask: boolean) => void;
+  onBack: () => void;
+}): JSX.Element {
+  return (
+    <>
+      <div className="row-gap first__back">
+        <button type="button" className="btn" onClick={onBack} disabled={busy}>
+          Back
+        </button>
+      </div>
+
+      <section className="block">
+        <textarea
+          className="field"
+          rows={8}
+          value={task}
+          aria-label="First task"
+          onChange={(e) => onTask(e.target.value)}
+        />
+        <p className="hint">
+          Fill in the parts in [square brackets]. It opens in {name}’s conversation, ready to send.
+        </p>
+      </section>
+
+      <div className="row-gap">
+        <button
+          type="button"
+          className="btn btn--primary btn--tall"
+          disabled={busy || !task.trim()}
+          onClick={() => onCreate(true)}
+        >
+          {busy ? 'Creating…' : `Create ${name} and open this task`}
+        </button>
+        <button type="button" className="btn btn--tall" disabled={busy} onClick={() => onCreate(false)}>
+          Create without a task
+        </button>
+      </div>
     </>
   );
 }
@@ -689,12 +1060,14 @@ function Runs({
 }
 
 /** What it always stops and asks about, for this job in particular. */
-function Asks({ template }: { template: BotTemplate }): JSX.Element {
+function Asks({ template, guided = false }: { template: BotTemplate; guided?: boolean }): JSX.Element {
   return (
     <section className="block">
       <h2 className="sect-title block__title">What it asks you first</h2>
       <p className="hint">
-        With the setting above. Publishing in public and moving money ask on every setting, even Never ask.
+        {guided
+          ? 'Publishing in public and moving money always ask, however much rope you give it later.'
+          : 'With the setting above. Publishing in public and moving money ask on every setting, even Never ask.'}
       </p>
       <ul className="asks">
         {template.alwaysAsks.map((line) => (

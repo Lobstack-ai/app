@@ -223,7 +223,7 @@ describe('ProviderPanel', () => {
     const detail = 'Lobstack Gateway rejected the key: 401 invalid_api_key (key ••••a1b2)';
     const html = render(view(), { authenticated: false, method: 'none', detail });
     expect(html).toContain(detail);
-    expect(html).toContain('The engine says');
+    expect(html).toContain('What it said');
     expect(html).toContain('not logged in');
   });
 

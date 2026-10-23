@@ -660,7 +660,7 @@ describe('Sign in with Lobstack, through the protocol', () => {
     const result = await resultOf(started.claimId);
 
     expect(result).toMatchObject({ status: 'ready', switched: false });
-    expect(String(result.message)).toMatch(/picked another engine/);
+    expect(String(result.message)).toMatch(/picked another AI account/);
     expect(readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
     expect(readProviderSettings(h.deps.config.providerFile).engine).toBe('byok');
   });

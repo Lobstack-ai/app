@@ -302,7 +302,16 @@ export function Connectors(): JSX.Element {
             tight
             glyph={<Plug />}
             title="Nothing connected yet."
-            note="Until you add one, your agents can search and read the web but can’t touch your tools. You can remove any of these again."
+            note="A connector lets your agents work in one of your apps — your CRM, your support inbox, your code. Until you add one, they can still search and read the web."
+            action={
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => document.getElementById('connectors-browse')?.scrollIntoView({ behavior: 'smooth' })}
+              >
+                See what you can connect
+              </button>
+            }
           />
         ) : (
           <section className="block">
@@ -318,7 +327,7 @@ export function Connectors(): JSX.Element {
           </section>
         )}
 
-        <section className="block">
+        <section className="block" id="connectors-browse">
           <div className="block__bar">
             <h2 className="sect-title block__title">Browse</h2>
             <div className="findfield">
@@ -412,9 +421,9 @@ export function Connectors(): JSX.Element {
 
         {custom.length > 0 ? (
           <section className="block">
-            <h2 className="sect-title block__title">Not in the list?</h2>
+            <h2 className="sect-title block__title">Not in the list? Add a custom tool</h2>
             <p className="empty__note block__lede">
-              Anything that speaks MCP — the open standard most AI tools use — can be connected,
+              A custom tool is any server that speaks MCP — the open standard most AI tools use —
               listed here or not.
             </p>
             <ul className="cat-list">

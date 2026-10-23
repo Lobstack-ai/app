@@ -24,6 +24,7 @@ import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { entryTarget } from './Library.js';
 import { ArrowOut, Check, Page } from '../components/Icon.js';
 import { SkeletonRows } from '../components/Skeleton.js';
+import { STARTER_JOBS } from '../lib/starterJobs.js';
 import './views.css';
 import './home.css';
 
@@ -153,7 +154,6 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
   const bots = liveBots(state);
 
   const engine = state.auth?.authenticated === true;
-  const tooled = bots.some((b) => b.repoId !== null || b.connectorIds.length > 0);
   const worked = first.realTasks > 0;
   const documented = first.documents > 0;
 
@@ -182,13 +182,13 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
       <ol className="gs__steps">
         <Step
           done={engine}
-          title="Log In to an AI engine"
-          detail={engine ? 'Your agents have a model to think with.' : 'Nothing can run until an engine answers.'}
+          title="Log In"
+          detail={engine ? 'Your agents have an AI account to think with.' : 'Nothing can run until your agents have an AI account.'}
         >
-          {/* On the Gateway, setting up is signing in -- the same button as
-              the gate's, right here. Anything else goes to its settings. */}
+          {/* On Lobstack, setting up is logging in -- the same button as the
+              gate's, right here. Anything else goes to its settings. */}
           {state.engine === 'lobstack' && (!engine || state.provider?.lobstack.hasKey) ? (
-            // Signed in, a line saying as whom; not yet, the button (or the
+            // Logged in, a line saying as whom; not yet, the button (or the
             // code it is waiting on). Never a second button once there is a key.
             <LobstackSignIn
               variant={engine ? 'compact' : 'inline'}
@@ -200,31 +200,38 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
               className="btn btn--sm"
               onClick={() => actions.setView({ kind: 'settings', tab: 'engine' })}
             >
-              Set up engine
+              Choose an AI account
             </button>
           )}
         </Step>
+        {/*
+          Job first. This step used to be "Give an agent something to work
+          with" -- a repository, a folder or a connector -- which asked a
+          new person to set up tools before they had seen what an agent does.
+          Now it asks what they want help with; each job suggests the one
+          connector it works best with on its own screen (FirstBot.tsx).
+        */}
         <Step
-          done={tooled}
-          optional
-          title="Give an agent something to work with"
+          done={worked}
+          title="Choose what you want help with"
           detail={
-            tooled
-              ? 'At least one agent has a repository or a connector.'
-              : 'A repository, a folder or a connector like GitHub. An agent with nothing can still write.'
+            worked
+              ? 'An agent has done real work here.'
+              : 'Each one gives you an agent that already knows the job, and a first task to try.'
           }
         >
-          {bots[0] ? (
+          {STARTER_JOBS.slice(0, 4).map((job) => (
             <button
+              key={job.id}
               type="button"
               className="btn btn--sm"
-              onClick={() => actions.setDrawer({ kind: 'bot', botId: bots[0]!.id, focus: 'repo' })}
+              onClick={() => actions.setView({ kind: 'first_bot', job: job.id })}
             >
-              Give {bots[0].name} a repository
+              {job.ask}
             </button>
-          ) : null}
-          <button type="button" className="btn btn--sm btn--quiet" onClick={() => actions.setView({ kind: 'connectors' })}>
-            Add a connector
+          ))}
+          <button type="button" className="btn btn--sm btn--quiet" onClick={() => actions.setView({ kind: 'first_bot' })}>
+            More jobs
           </button>
         </Step>
         <Step
@@ -243,14 +250,6 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
               onClick={() => void actions.openBotWith(ready.id, BRIEF_PROMPT)}
             >
               Try: write a one-page brief
-            </button>
-          ) : bots.length === 0 ? (
-            <button
-              type="button"
-              className="btn btn--primary btn--sm"
-              onClick={() => actions.setView({ kind: 'first_bot' })}
-            >
-              Make your first agent
             </button>
           ) : null}
           {withRepo ? (
@@ -385,7 +384,15 @@ function NeedsYou(): JSX.Element {
         Needs you
         {total > 0 ? <span className="hsect__count hsect__count--hot">{total}</span> : null}
       </h2>
-      {total === 0 ? (
+      {total === 0 && liveBots(state).length === 0 ? (
+        /* A workspace with no agents yet: say what one is, and the one way to get one. */
+        <div className="hsect__teach">
+          <p className="hsect__empty">An agent does one job for you, and asks before anything that matters goes out.</p>
+          <button type="button" className="btn btn--primary btn--sm" onClick={() => actions.setView({ kind: 'first_bot' })}>
+            Choose what you want help with
+          </button>
+        </div>
+      ) : total === 0 ? (
         <p className="hsect__empty">
           {improvementTotal > 0 ? 'Nothing urgent.' : 'Nothing. Your agents are either working or waiting for you to ask.'}
         </p>
@@ -701,7 +708,7 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
             <RunList
               title="Since you were away"
               runs={data?.recent}
-              empty="Nothing finished in the last day. Routines you schedule show up here with what they made."
+              empty="Nothing finished in the last day. Work you put on a schedule shows up here with what it made."
             />
           </div>
           <aside className="home__aside">

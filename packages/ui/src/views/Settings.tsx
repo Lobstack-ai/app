@@ -664,13 +664,14 @@ function UpdateSection(): JSX.Element | null {
  * list on the left that says which question you are on.
  *
  * The names are Title Case, as a navigation list's are (Brandon, 2026-10-03:
- * "AI Engine, Where It Runs, Phone Approvals, About & Updates"), and the
+ * "AI Engine, Where It Runs, Phone Approvals, About & Updates" -- "AI
+ * Engine" renamed "AI Account" on 2026-10-22, plain words for new users), and the
  * heading over each part is the same name. Everything under the heading stays
  * in sentence case.
  */
 export const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; blurb: string }> = [
   { id: 'general', label: 'General', blurb: 'The workspace’s name and how the app looks.' },
-  { id: 'engine', label: 'AI Engine', blurb: 'Which service answers your agents, and what each model costs.' },
+  { id: 'engine', label: 'AI Account', blurb: 'Which service answers your agents, and what each model costs.' },
   { id: 'memory', label: 'Memory', blurb: 'What your agents remember, where each note came from, and what you want forgotten.' },
   { id: 'runs', label: 'Where It Runs', blurb: 'This computer or a server, and where the data lives.' },
   { id: 'phone', label: 'Phone Approvals', blurb: 'Answer your agents from your phone when you’re away from here.' },
@@ -916,7 +917,7 @@ function EngineTab(): JSX.Element {
   return (
     <>
       {/* The one decision that determines who bills you. A control, open --
-          and untitled, because the part's own heading already says "AI engine". */}
+          and untitled, because the part's own heading already says "AI account". */}
       <ProviderPanel title="" />
 
       <WebSearchKeys />

@@ -59,7 +59,7 @@ export function PhoneTab(): JSX.Element {
           <div className="phone__gate">
             <p className="hint hint--strong">{phone.reason}</p>
             <button type="button" className="btn btn--sm" onClick={() => actions.setView({ kind: 'settings', tab: 'engine' })}>
-              Go to AI Engine
+              Go to AI Account
             </button>
           </div>
         ) : (

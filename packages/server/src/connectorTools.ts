@@ -141,7 +141,7 @@ export function buildConnectorTools(ctx: ConnectorToolContext): LocalToolSpec[] 
                   search: [],
                   note:
                     `Nothing in the connector library matches "${q}". If the service has an MCP server, the person can add ` +
-                    'it in Connectors as "Any MCP server (HTTP)". Otherwise you may be able to do it in your browser.',
+                    'it in Connectors as "Custom tool (web address)". Otherwise you may be able to do it in your browser.',
                 }
             : { note: 'Pass search to look up a service that is not here, and get the steps to connect it.' }),
         };
