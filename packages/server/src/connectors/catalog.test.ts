@@ -9,8 +9,8 @@ import {
   RELAY_PROVIDER_FOR_KIND,
 } from '@harness/core';
 import { CONNECTOR_CATALOG, catalogEntry, movesMoney, offeredCatalog, publishesPublicly } from './catalog.js';
-import { CREDENTIAL_CHECKED_KINDS, HANDSHAKE_CHECKED_KINDS } from './check.js';
-import { ADYEN_READ_ONLY_TOOLS, connectorSpec, recipeKinds, validateConnectorConfig } from './manager.js';
+import { CREDENTIAL_CHECKED_KINDS, HANDSHAKE_CHECKED_KINDS, onePasswordHint } from './check.js';
+import { ADYEN_READ_ONLY_TOOLS, ONEPASSWORD_READ_ONLY_TOOLS, connectorSpec, recipeKinds, validateConnectorConfig } from './manager.js';
 import { MCP_OAUTH_KEY, readStoredOAuth, writeStoredOAuth, type StoredOAuth } from './mcpAuth.js';
 import { fieldsForToken } from './signIn.js';
 
@@ -605,5 +605,27 @@ describe('the agent templates, against the catalogue they name', () => {
     const t = BOT_TEMPLATES.find((x) => x.id === 'launch-distributor');
     expect(t?.connectorKinds.some((k) => publishesPublicly(k))).toBe(true);
     expect(t?.alwaysAsks.join(' ')).toMatch(/Every public post/);
+  });
+});
+
+describe('1Password, through its own Environments server', () => {
+  it('runs the desktop app’s command, with nothing to paste and no secret field at all', () => {
+    const e = catalogEntry('1password');
+    expect(e).toMatchObject({ auth: 'local', transport: 'stdio', status: 'available', risk: 'writes' });
+    expect(e?.fields.some((f) => f.secret)).toBe(false);
+    expect(e?.money).toBeUndefined();
+    expect(connectorSpec('1password', {}, {})).toMatchObject({ transport: 'stdio', command: '1password-mcp', args: [] });
+  });
+
+  it('offers only the tools that read, unless changes are allowed', () => {
+    expect(connectorSpec('1password', {}, {})?.tools).toEqual([...ONEPASSWORD_READ_ONLY_TOOLS]);
+    for (const t of ONEPASSWORD_READ_ONLY_TOOLS) expect(t, t).toMatch(/^(authenticate|list_)/);
+    expect(connectorSpec('1password', { writes: 'yes' }, {})?.tools).toBeUndefined();
+  });
+
+  it('says what to turn on when 1Password does not answer', () => {
+    const msg = onePasswordHint('spawn 1password-mcp ENOENT');
+    expect(msg).toMatch(/Settings › Developer › Integrate with MCP clients/);
+    expect(msg).toMatch(/ENOENT/);
   });
 });
