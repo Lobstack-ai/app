@@ -1756,10 +1756,22 @@ export class Orchestrator {
     const writes = writableConnectors(this.store, bot.id)
       .map((c) => `${c.id}:${c.writes ? 1 : 0}`)
       .join(',');
+    /*
+     * WHICH connectors, and whether each is working. A session's MCP servers
+     * are started once, when it opens, so a connector ticked for the bot (or
+     * signed in again after failing) while a thread's session was live never
+     * reached it: only connectors with a read-only switch were in this key, so
+     * ticking Tavily for Prospecting changed nothing here and every later run
+     * in the thread reused the session without Tavily (0.11.17).
+     */
+    const given = [...current.connectorIds]
+      .sort()
+      .map((id) => `${id}:${this.store.connectors.get(id)?.status ?? 'gone'}`)
+      .join(',');
     const grant = this.desktop?.grantFor(active.runId);
     /* A refresh of an existing copy passes through "cloning"; that is not a change of access. */
     const repoState = !repo ? 'none' : repo.state === 'ready' || (repo.state === 'cloning' && this.opts.repos?.isCloned(repo.id)) ? 'ready' : repo.state;
-    return [repo ? `${repo.id}:${repoState}` : 'none', writes, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no'].join(';');
+    return [repo ? `${repo.id}:${repoState}` : 'none', writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no'].join(';');
   }
 
   private restrictionFor(active: ActiveRun, toolAllowlist: readonly string[], missing: string[]): Restriction {
