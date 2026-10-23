@@ -280,6 +280,46 @@ export function unavailableNote(failed: { name: string; error?: string }[]): str
   );
 }
 
+/** Tool names named per connector in `connectorsNote`; the rest are counted. */
+const NAMED_TOOLS_PER_CONNECTOR = 6;
+
+/**
+ * What this session's connectors are, for the end of the system prompt: the
+ * ones that started (with their tools) and the ones that did not (and why).
+ *
+ * It used to name only failures, on the theory that a connector that started
+ * needs no comment because its tools are simply there. That theory fails on a
+ * resumed conversation. A thread whose earlier turns say "Tavily isn't in my
+ * toolset" is believed over the tool list (website lessons.md, "A bot believes
+ * its own transcript"), so after the connector is fixed the bot goes on saying
+ * it has none. The system prompt is rebuilt from the newest session on every
+ * resume, so this is the one place a current, accurate statement always lands.
+ */
+export function connectorsNote(
+  status: ReadonlyArray<{ name: string; connected: boolean; error?: string }>,
+  tools: ReadonlyArray<{ server: string; wireName: string }>,
+): string {
+  const started = status.filter((s) => s.connected);
+  const failed = status.filter((s) => !s.connected);
+  const parts: string[] = [];
+  if (started.length > 0) {
+    const list = started
+      .map((s) => {
+        const mine = tools.filter((t) => t.server === s.name).map((t) => t.wireName);
+        const named = mine.slice(0, NAMED_TOOLS_PER_CONNECTOR).join(', ');
+        const more = mine.length > NAMED_TOOLS_PER_CONNECTOR ? ` and ${mine.length - NAMED_TOOLS_PER_CONNECTOR} more` : '';
+        return `${s.name} (${mine.length} tool${mine.length === 1 ? '' : 's'}${mine.length ? `: ${named}${more}` : ''})`;
+      })
+      .join('; ');
+    parts.push(
+      `Connectors started for this session: ${list}. Their tools are in your tool list now and can be called, ` +
+        'whatever earlier messages in this conversation said.',
+    );
+  }
+  if (failed.length > 0) parts.push(unavailableNote(failed));
+  return parts.join('\n\n');
+}
+
 /* ------------------------------------------------------------------ */
 /* Persisted state                                                     */
 /* ------------------------------------------------------------------ */
