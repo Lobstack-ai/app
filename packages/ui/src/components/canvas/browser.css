@@ -53,6 +53,21 @@
   margin-left: var(--s-2);
 }
 
+/* Show or hide the step strip: quiet when hidden, in ink when it is showing. */
+.btab__steps-toggle {
+  flex: none;
+  margin-left: var(--s-1);
+}
+
+.btab__steps-toggle.is-on {
+  color: var(--text);
+}
+
+.btab__steps-toggle:focus-visible {
+  outline: 2px solid var(--edge-focus);
+  outline-offset: 1px;
+}
+
 /* The address: a quiet well, the host in ink and the rest of it receding. */
 .btab__addr {
   position: relative;
@@ -143,27 +158,34 @@
   background: var(--surface-sunken);
 }
 
+/*
+ * The page and the step strip. Which of three ways they share the pane is
+ * worked out in BrowserTab (browserView.ts, chooseLayout): beside in a wide
+ * pane, under in a tall one, the page alone when the strip is hidden. The
+ * numbers there mirror the ones here: a 13rem strip, a --s-3 stage padding,
+ * and at least 148px for the strip under the page.
+ */
 .btab__main {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 15rem;
+  grid-template-columns: minmax(0, 1fr) 13rem;
+}
+
+.btab__body--alone .btab__main {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .btab__body--under .btab__main {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(148px, 1fr);
 }
 
 .btab__stage {
   min-width: 0;
   min-height: 0;
-  padding: var(--s-5);
+  padding: var(--s-3);
   outline: none;
-}
-
-.btab__body--under .btab__stage {
-  padding: var(--s-4);
 }
 
 /* The space the page may fill. Measured by the browser (container units), so the
@@ -193,7 +215,7 @@
 }
 
 .btab__body--under .btab__frame {
-  width: 100cqw;
+  width: min(100cqw, var(--under-max, 100cqw));
 }
 
 .btab__img {

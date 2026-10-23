@@ -47,7 +47,7 @@ import {
   type DescribedElement,
 } from './page-scripts.js';
 import { choseLabel, clickedLabel, onScreen, openedLabel, typedLabel, type ActionBox } from './actions.js';
-import type { LiveAction } from './live.js';
+import { RENDER_SCALE, type LiveAction } from './live.js';
 import { WITHHELD, collapseWhitespace, containsCardNumber, looksSecret, truncate } from './redaction.js';
 
 /* ------------------------------------------------------------------ */
@@ -327,7 +327,12 @@ export class BrowserSession {
         // --disable-dev-shm-usage: containers give /dev/shm 64MB and Chromium
         // will crash on a heavy page without this. Nothing here weakens the
         // sandbox; Playwright handles that decision itself.
-        args: ['--disable-dev-shm-usage'],
+        // --force-device-scale-factor: a headless page is drawn at RENDER_SCALE,
+        // so the live view (live.ts) has the pixels for a sharp picture on a
+        // Retina pane. The page itself still reports devicePixelRatio 1 (the
+        // viewport's emulation wins), so what the bot sees does not change. A
+        // window on a screen already has the screen's own scale.
+        args: ['--disable-dev-shm-usage', ...(headless ? [`--force-device-scale-factor=${RENDER_SCALE}`] : [])],
         timeout: this.options.navigationTimeoutMs,
       },
       ordered,

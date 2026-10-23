@@ -155,7 +155,7 @@ export function checkBrowserInput(raw: unknown): LiveBrowserInput {
   }
 }
 
-type Methods = Methods0 | 'browser.continueHelp' | 'browser.checkNotes' | 'browser.dismissCheckNote';
+type Methods = Methods0 | 'browser.view' | 'browser.continueHelp' | 'browser.checkNotes' | 'browser.dismissCheckNote';
 export const browserHandlers: { [M in Methods]: Handler<M> } = {
   /* Human checks (humanCheck.ts): Continue on the card, and the notes unattended runs left. */
   'browser.continueHelp': (p, deps) => ({ ok: hub(deps).help.proceed(bot(deps, p.botId)) }),
@@ -168,6 +168,13 @@ export const browserHandlers: { [M in Methods]: Handler<M> } = {
   'browser.unwatch': (p, deps) => {
     hub(deps).unwatch(bot(deps, p.botId));
     return { ok: true };
+  },
+  'browser.view': (p, deps) => {
+    const { width, height } = p;
+    if (typeof width !== 'number' || typeof height !== 'number' || !(width > 0) || !(height > 0) || !Number.isFinite(width) || !Number.isFinite(height)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A view is a width and a height in pixels.');
+    }
+    return { ok: hub(deps).view(bot(deps, p.botId), width, height) };
   },
   'browser.control': (p, deps) => {
     if (p.action !== 'takeover' && p.action !== 'handback') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Take over or hand back.');

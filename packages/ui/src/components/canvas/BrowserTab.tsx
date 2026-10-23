@@ -5,7 +5,7 @@ import { botById } from '../../state/store.js';
 import { isMacPlatform } from '../../lib/shortcuts.js';
 import { BotSigil } from '../Sigil.js';
 import { Tooltip } from '../Tooltip.js';
-import { ArrowLeft, ArrowRight, ChevronDown, Clock, Cursor, Eye, Globe, Hand, Refresh, Spinner, TextCursor } from '../Icon.js';
+import { ArrowLeft, ArrowRight, ChevronDown, Clock, Cursor, Eye, Globe, Hand, Refresh, Spinner, Steps, TextCursor } from '../Icon.js';
 import { PaneBar, PaneBody, PaneTitle } from './Pane.js';
 import {
   ClickGroup,
@@ -26,6 +26,7 @@ import {
 } from './browserInput.js';
 import { glyphFor, isNavigation, shortAgo, type StepGlyph } from './browserSteps.js';
 import { browserHelp, timeLeft, useHelpRequest } from './browserHelp.js';
+import { STAGE_PAD, STEPS_UNDER_H, chooseLayout, viewChanged, viewFor, type Area, type BrowserLayout } from './browserView.js';
 import './browser.css';
 
 /*
@@ -38,6 +39,12 @@ import './browser.css';
  * says it in words. Coordinates come in the page's CSS pixels and are drawn
  * as percentages of the picture, so they follow it at any pane width.
  *
+ * The page fills the pane, keeping its aspect; the step strip goes beside it
+ * or under it, whichever leaves the page bigger, and the person can hide it.
+ * The tab tells the browser how big the picture is shown, in device pixels
+ * (`browser.view`), so frames arrive sized for a sharp picture on this screen
+ * -- and still say the page's CSS size, which is all input is mapped onto.
+ *
  * Take Over hands the person the page: every click, key, scroll, drag and
  * paste goes to it, and the bot's acting tools are refused until they Hand
  * Back -- so a bot and a person never fight over one mouse. A bot that needs
@@ -46,13 +53,27 @@ import './browser.css';
  */
 
 const STEPS_SHOWN = 8;
-/**
- * Narrower than this, the step strip goes under the page instead of beside
- * it. Beside, the strip takes 15rem; below this the page left over is too
- * small to read.
- */
-const BESIDE_MIN = 720;
 const OUTLINE_MS = 1300;
+/** How long the picture's size must settle before the browser is told: a dragged pane edge sends one view, not sixty. */
+const VIEW_SETTLE_MS = 250;
+const STEPS_KEY = 'harness.browser.steps';
+
+function readStepsShown(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(STEPS_KEY) !== 'hidden';
+  } catch {
+    return true;
+  }
+}
+
+function saveStepsShown(shown: boolean): void {
+  try {
+    if (shown) globalThis.localStorage?.removeItem(STEPS_KEY);
+    else globalThis.localStorage?.setItem(STEPS_KEY, 'hidden');
+  } catch {
+    /* private mode: it lasts as long as the window */
+  }
+}
 
 function frameUrl(base64: string): string {
   const bin = atob(base64);
@@ -116,9 +137,11 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
   const [marks, setMarks] = useState<Mark[]>([]);
   const [loading, setLoading] = useState<{ id: number; done: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [layout, setLayout] = useState<'beside' | 'under'>('beside');
+  const [area, setArea] = useState<Area | null>(null);
+  const [stepsShown, setStepsShown] = useState(readStepsShown);
 
-  const body = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLDivElement>(null);
+  const frameBox = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
   const controlRef = useRef(control);
@@ -146,8 +169,12 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
       timers.add(t);
     };
     void actions.ask('browser.watch', { botId }).then((r) => live && setRunning((was) => was ?? Boolean(r?.ok)));
+    let lastData = '';
     const offFrame = actions.listen('browser.frame', ({ botId: b, frame: f }) => {
       if (b !== botId || !live) return;
+      /* The same picture again (the browser re-sends a still page): nothing to decode. */
+      if (f.data === lastData && f.url === urlRef.current) return;
+      lastData = f.data;
       const url = frameUrl(f.data);
       if (last) URL.revokeObjectURL(last);
       last = url;
@@ -205,17 +232,59 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
     return () => clearTimeout(t);
   }, [loading]);
 
-  /* Beside the page when there is room for both, under it when there is not. */
+  /* The space the page and the step strip share; where the strip goes follows from it. */
   useEffect(() => {
-    const el = body.current;
+    const el = main.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver(([entry]) => {
-      const w = entry?.contentRect.width ?? 0;
-      setLayout(w > 0 && w < BESIDE_MIN ? 'under' : 'beside');
+      const r = entry?.contentRect;
+      if (r) setArea((a) => (a && a.width === r.width && a.height === r.height ? a : { width: r.width, height: r.height }));
     });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  const ratio = size ? size.w / size.h : 1280 / 900;
+  const layout: BrowserLayout = area ? chooseLayout(area, ratio, stepsShown) : stepsShown ? 'beside' : 'alone';
+  /* Under, the page may be as wide as the height above the strip allows. */
+  const underMax = area ? Math.max(0, (area.height - STEPS_UNDER_H - STAGE_PAD * 2) * ratio) : 0;
+
+  const toggleSteps = (): void => {
+    setStepsShown((was) => {
+      saveStepsShown(!was);
+      return !was;
+    });
+  };
+
+  /* How big the picture is shown, in device pixels, for the browser to size its frames to. */
+  const hasPicture = Boolean(src && size);
+  useEffect(() => {
+    const el = frameBox.current;
+    if (!el || !hasPicture || typeof ResizeObserver === 'undefined') return undefined;
+    let sent: Area | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tell = (): void => {
+      timer = null;
+      const r = el.getBoundingClientRect();
+      const view = viewFor({ width: r.width, height: r.height }, globalThis.devicePixelRatio ?? 1);
+      if (!view || !viewChanged(sent, view)) return;
+      sent = view;
+      void actions.ask('browser.view', { botId, width: view.width, height: view.height });
+    };
+    const settle = (): void => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(tell, VIEW_SETTLE_MS);
+    };
+    const ro = new ResizeObserver(settle);
+    ro.observe(el);
+    /* A window dragged to a screen with another pixel ratio resizes nothing; it does fire this. */
+    globalThis.addEventListener?.('resize', settle);
+    tell();
+    return () => {
+      ro.disconnect();
+      globalThis.removeEventListener?.('resize', settle);
+      if (timer) clearTimeout(timer);
+    };
+  }, [actions, botId, hasPicture]);
 
   /* ---------------------------- the person's input ---------------------------- */
 
@@ -391,6 +460,17 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
           <Refresh size={14} />
         </NavButton>
         <Address url={page.url} editable={mine} onGo={(url) => go({ kind: 'navigate', url })} />
+        <Tooltip tip={stepsShown ? 'Hide steps' : 'Show steps'}>
+          <button
+            type="button"
+            className={`canvas__icon btab__steps-toggle${stepsShown ? ' is-on' : ''}`}
+            aria-label="Steps"
+            aria-pressed={stepsShown}
+            onClick={toggleSteps}
+          >
+            <Steps size={15} />
+          </button>
+        </Tooltip>
         {running ? (
           <button
             type="button"
@@ -405,7 +485,7 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
       </div>
 
       <PaneBody flush label={`${name}’s page`}>
-        <div className={`btab__body btab__body--${layout}`} ref={body}>
+        <div className={`btab__body btab__body--${layout}`}>
           {asking ? (
             <HelpPanel
               request={help}
@@ -429,7 +509,7 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
             </div>
           ) : null}
 
-          <div className="btab__main">
+          <div className="btab__main" ref={main} style={{ ['--under-max' as string]: `${Math.round(underMax)}px` }}>
             <div
               className={`btab__stage${mine ? ' is-yours' : ''}`}
               ref={stage}
@@ -441,6 +521,7 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
               <div className="btab__fit">
                 {src && size ? (
                   <div
+                    ref={frameBox}
                     className="btab__frame"
                     style={{ ['--ratio' as string]: size.w / size.h }}
                     onPointerDown={onPointerDown}
@@ -477,8 +558,11 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
                 )}
               </div>
             </div>
-            <StepStrip steps={steps} name={name} now={now} />
+            {stepsShown ? <StepStrip steps={steps} name={name} now={now} /> : null}
           </div>
+          <p className="sr-only" aria-live="polite">
+            {steps[0]?.action.label ?? ''}
+          </p>
         </div>
       </PaneBody>
     </>
@@ -642,7 +726,6 @@ function HelpPanel({
 
 /** What the bot did, newest on top, said the way a person would. */
 function StepStrip({ steps, name, now }: { steps: Mark[]; name: string; now: number }): JSX.Element {
-  const newest = steps[0]?.action.label ?? '';
   return (
     <section className="btab__steps" aria-label="Steps">
       <h3 className="btab__steps-title">Steps</h3>
@@ -665,9 +748,6 @@ function StepStrip({ steps, name, now }: { steps: Mark[]; name: string; now: num
           ))}
         </ol>
       )}
-      <p className="sr-only" aria-live="polite">
-        {newest}
-      </p>
     </section>
   );
 }
