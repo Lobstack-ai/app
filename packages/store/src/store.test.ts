@@ -730,6 +730,9 @@ describe('patch updates round-trip every field the type admits', () => {
       learningEnabled: false,
       learningBudgetUsd: 0.2,
       autonomyEnabled: false,
+      // Not empty: an empty list is what a dropped column reads back (migration 48).
+      approvalRules: [{ id: 'r1', kind: 'mcp', server: 'github', tool: 'create_issue', decision: 'allow' }],
+      toolsOff: ['github/delete_repository'],
       connectorIds: [connector.id],
       skillIds: [],
       approvalPolicy: 'ask_always',

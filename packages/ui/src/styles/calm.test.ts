@@ -154,6 +154,7 @@ describe('the dark theme is calm', () => {
       'components/ApprovalCard.tsx', // Approve, Allow in this conversation
       'components/JobCard.tsx', // Approve a delegated plan
       'views/views.css', // the inbox's "Approved" in the decided list
+      'components/approvalRules.css', // an approval rule's "Allow", and an earned permission's
     ]);
     const walk = (dir: string, out: string[] = []): string[] => {
       for (const name of readdirSync(dir)) {

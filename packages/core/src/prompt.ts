@@ -19,6 +19,14 @@ import { TOOL_OUTPUT_GUIDANCE } from './injection.js';
 import { deliveryKinds, deliverySection } from './delivery.js';
 import { restrictionSection, toolsSection, type Restriction } from './toolFamilies.js';
 import { capabilitySummary, type CapabilityState } from './capabilities.js';
+import {
+  RULE_ASK_UNATTENDED_REASON,
+  TOOL_OFF_REASON,
+  isToolOff,
+  matchApprovalRule,
+  ruleDenyReason,
+  type ApprovalRule,
+} from './approvalRules.js';
 
 export interface PromptParts {
   bot: Pick<Bot, 'name' | 'role' | 'systemPrompt' | 'profileMd'>;
@@ -653,9 +661,10 @@ function renderContextLine(m: ContextMessage): string {
 
 export type PolicyOutcome =
   /** `grantId`: approved by an earned permission (autonomy.ts), not by a setting or a session rule. */
-  | { action: 'auto_approve'; reason: string; grantId?: string }
-  | { action: 'ask' }
-  | { action: 'auto_deny'; reason: string };
+  | { action: 'auto_approve'; reason: string; grantId?: string; ruleId?: string }
+  /** `ruleId`: an approval rule said to ask, so "allow for this session" would not be read and is not offered. */
+  | { action: 'ask'; ruleId?: string }
+  | { action: 'auto_deny'; reason: string; ruleId?: string };
 
 /** The MCP server name of every bot's built-in web tools (server/connectors/manager.ts). */
 export const BROWSER_SERVER = 'browser';
@@ -717,8 +726,39 @@ export function applyApprovalPolicy(
      * where it sits in the order, and why.
      */
     earned?: { id: string; attendedOnly: boolean } | null;
+    /**
+     * The agent's approval rules, in its order (approvalRules.ts). Ask and
+     * Don't allow are read first, above every line below; Allow is read where
+     * "Never ask" is, below every hard stop. Absent: no rules.
+     */
+    rules?: readonly ApprovalRule[] | null;
+    /** `server/tool` names turned off for this agent: refused here too, whatever the engine still offered. */
+    toolsOff?: readonly string[] | null;
+    /** A server's name in words, for the sentence the agent reads when a rule refuses it. */
+    serverLabel?: (server: string) => string;
   },
 ): PolicyOutcome {
+  /*
+   * A TOOL THAT IS TURNED OFF IS NOT THERE. The daemon leaves it out of the
+   * run's toolset; this is the second lock, for an engine that was handed the
+   * whole server anyway.
+   */
+  if (isToolOff(opts.toolsOff, ask)) {
+    return { action: 'auto_deny', reason: TOOL_OFF_REASON };
+  }
+
+  /*
+   * THE AGENT'S OWN RULES, STRICTER HALF. Ask and Don't allow can only take
+   * permission away, so they come before everything: a rule that says "ask"
+   * outranks Never ask, a read, an earned permission and "allow for this
+   * session". With nobody watching, "ask" is a refusal, as it is everywhere.
+   * The looser half (Allow) is far below, with "Never ask".
+   */
+  const rule = matchApprovalRule(opts.rules, ask);
+  if (rule && rule.decision !== 'allow') {
+    const strict = strictRuleOutcome(rule, opts.unattended, opts.serverLabel);
+    if (strict) return strict;
+  }
   /*
    * A TRIGGER IS A PERSON'S DECISION, EVERY TIME. NOT EVEN `auto` SKIPS IT.
    *
@@ -889,6 +929,17 @@ export function applyApprovalPolicy(
     };
   }
 
+  /*
+   * AN ALLOW RULE IS A NARROWER "NEVER ASK", AND SITS EXACTLY WHERE IT DOES:
+   * below every hard stop above (triggers, the computer, setup, memory, money,
+   * publishing, and a command or a click with nobody watching), so no rule can
+   * buy past any of them. Like "Never ask" it is an explicit choice a person
+   * made for this agent, so like "Never ask" it holds in a scheduled run.
+   */
+  if (rule && rule.decision === 'allow') {
+    return { action: 'auto_approve', reason: 'Allowed by this agent’s approval rules.', ruleId: rule.id };
+  }
+
   // `auto` is an explicit, per-bot choice by the user, so it survives an
   // unattended run. Nothing below it does -- except shell and the browser, above.
   if (policy === 'auto') {
@@ -990,6 +1041,23 @@ export function applyApprovalPolicy(
  * `shell`: the command is already the whole act, and hashing it would only
  * make the rule unreadable in a log.
  */
+/**
+ * What an Ask or Don't allow rule decides, or null for an Allow. Also used for
+ * a payment, which `applyApprovalPolicy` never sees (orchestrator `policyFor`):
+ * a rule may make a payment ask or refuse it, never let it through.
+ */
+export function strictRuleOutcome(
+  rule: ApprovalRule,
+  unattended: boolean,
+  serverLabel?: (server: string) => string,
+): PolicyOutcome | null {
+  if (rule.decision === 'deny') return { action: 'auto_deny', reason: ruleDenyReason(rule, serverLabel), ruleId: rule.id };
+  if (rule.decision === 'ask') {
+    return unattended ? { action: 'auto_deny', reason: RULE_ASK_UNATTENDED_REASON, ruleId: rule.id } : { action: 'ask', ruleId: rule.id };
+  }
+  return null;
+}
+
 export function ruleFor(ask: PermissionAsk): string {
   const server = ask.server ?? 'builtin';
   const base = `${ask.kind}:${server}:${ask.target}`;

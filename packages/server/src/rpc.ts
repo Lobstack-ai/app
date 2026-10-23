@@ -57,6 +57,8 @@ import {
   type Message,
   type RouteDecision,
   cleanSpendingRules,
+  sanitizeApprovalRules,
+  sanitizeToolsOff,
 } from '@harness/core';
 import { createPrompt, personRoute, routeFor } from './router.js';
 import { existsSync } from 'node:fs';
@@ -586,6 +588,13 @@ export const handlers: HandlerMap = {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Thinking is Quick, Deliberate or Deep.');
     }
     if (patch.autonomyEnabled !== undefined) patch.autonomyEnabled = patch.autonomyEnabled === true;
+    // Clearer permissions (migration 48): cleaned, never guessed at. A list that is not one is refused with a sentence.
+    try {
+      if (patch.approvalRules !== undefined) patch.approvalRules = sanitizeApprovalRules(patch.approvalRules);
+      if (patch.toolsOff !== undefined) patch.toolsOff = sanitizeToolsOff(patch.toolsOff);
+    } catch (err) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, err instanceof Error ? err.message : 'Those approval rules could not be read.');
+    }
     if (patch.learningBudgetUsd !== undefined) {
       const usd = Number(patch.learningBudgetUsd);
       if (!Number.isFinite(usd) || usd < 0 || usd > 5) {

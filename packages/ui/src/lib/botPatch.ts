@@ -47,6 +47,11 @@ export function botPatch(draft: Bot): MethodParams['bot.update']['patch'] {
     ...(draft.learningBudgetUsd !== undefined ? { learningBudgetUsd: draft.learningBudgetUsd } : {}),
     // Step 4: whether it may offer to stop asking for what it has earned.
     ...(draft.autonomyEnabled !== undefined ? { autonomyEnabled: draft.autonomyEnabled } : {}),
+    // Clearer permissions (migration 48): the agent's approval rules and the
+    // connector tools turned off for it. Absent from an older daemon's bot:
+    // not sent, so nothing is written that it would not read back.
+    ...(draft.approvalRules !== undefined ? { approvalRules: draft.approvalRules } : {}),
+    ...(draft.toolsOff !== undefined ? { toolsOff: draft.toolsOff } : {}),
   };
 }
 
