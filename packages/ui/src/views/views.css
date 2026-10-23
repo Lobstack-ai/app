@@ -2711,6 +2711,8 @@
   display: flex;
   gap: var(--s-2);
   margin-top: var(--s-2);
+}
+
 /* The create screen's "What it works on": one row per connector the job names. */
 .reach {
   list-style: none;
