@@ -414,7 +414,7 @@ async function flowSettings() {
     await page.locator('.settings__tab', { hasText: label }).first().click();
     await settle(450);
   };
-  await tab('AI Engine');
+  await tab('AI Account');
   await shot('engine', 'The engine: who answers your agents, and the prices Spend is worked out from.');
   await tab('Memory');
   await shot('memory', 'What every agent is told on every turn, and the budget for it.');

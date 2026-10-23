@@ -276,7 +276,7 @@ export const PERSON_ONLY =
   'No tool of yours changes who can use what (your access or anyone\'s), decides an approval or changes approval ' +
   'settings, reads keys or secrets, shares the workspace or invites people, changes a budget, billing or AI provider ' +
   "keys, or deletes the workspace or an agent. Those are the person's: say where -- an agent's profile (Connectors, Tables, " +
-  'Approvals, Budget), the table\'s Agents button in Tables, Settings → Sharing, Settings → AI engine.';
+  'Approvals, Budget), the table\'s Agents button in Tables, Settings → Sharing, Settings → AI account.';
 
 /**
  * "## Your tools": each family this session has, with its tools and what it is

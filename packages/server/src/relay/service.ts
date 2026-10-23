@@ -232,7 +232,7 @@ export class PhoneRelay {
   private phoneView(): PhoneRelayView {
     const signedIn = this.opts.client() !== null;
     const reason = !signedIn
-      ? 'Log In with Lobstack first, in Settings › AI Engine.'
+      ? 'Log In with Lobstack first, in Settings › AI Account.'
       : this.scopeMissing
         ? 'Log In with Lobstack again to use phone approvals.'
         : null;
@@ -334,7 +334,7 @@ export class PhoneRelay {
 
   private requireClient(): RelayClient {
     const client = this.opts.client();
-    if (!client) throw new ProtocolError(ErrorCodes.CONFLICT, 'Log In with Lobstack first, in Settings › AI Engine.');
+    if (!client) throw new ProtocolError(ErrorCodes.CONFLICT, 'Log In with Lobstack first, in Settings › AI Account.');
     return client;
   }
 

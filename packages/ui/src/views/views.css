@@ -1465,6 +1465,142 @@
 }
 
 /* ---------------------------------------------------------------- */
+/* What do you want help with? (the guided first run)                */
+/* ---------------------------------------------------------------- */
+
+.first__orb {
+  margin-bottom: var(--s-4);
+}
+
+/* The guided steps fit a laptop screen without scrolling to the way out. */
+.first__head--guided {
+  padding-top: var(--s-10);
+  padding-bottom: var(--s-6);
+}
+
+/* The three guided steps, by name. Ink, not a hue: the current one is
+   weight, the done ones are muted, the rest faint. */
+.fsteps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-5);
+  margin: 0 0 var(--s-5);
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.fsteps__step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.fsteps__step.is-done {
+  color: var(--text-muted);
+}
+
+.fsteps__step.is-on {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.fsteps__n {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-full);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: var(--t-xs);
+}
+
+.fsteps__step.is-on .fsteps__n {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: none;
+}
+
+.jobs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+  margin-bottom: var(--s-6);
+}
+
+.job {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-1);
+  padding: var(--s-4) var(--s-5);
+  border-radius: var(--r-lg);
+  box-shadow: inset 0 0 0 1px var(--border);
+  text-align: left;
+}
+
+.job:hover {
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.job:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--edge-focus);
+}
+
+.job__ask {
+  font-size: var(--t-body);
+  font-weight: var(--w-medium);
+  letter-spacing: -0.008em;
+}
+
+.job__blurb {
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.jobs__other {
+  align-items: center;
+  margin-bottom: var(--s-8);
+}
+
+.ready__who {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s-4);
+}
+
+.ready__name {
+  flex: 1;
+}
+
+.ready__list {
+  list-style: disc;
+  margin: 0 0 var(--s-2);
+  padding-left: var(--s-5);
+  font-size: var(--t-ui);
+  line-height: var(--lh-body);
+}
+
+.ready__connected {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.ready__connect {
+  align-items: center;
+}
+
+@media (max-width: 760px) {
+  .jobs {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------------------------------------------------------------- */
 /* Phone                                                             */
 /* ---------------------------------------------------------------- */
 

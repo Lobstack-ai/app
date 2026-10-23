@@ -56,7 +56,7 @@ import './provider.css';
  * default is the safe one.
  */
 export function ProviderPanel({
-  title = 'Engine',
+  title = 'AI account',
   collapsible = false,
   signIn = true,
 }: {
@@ -199,14 +199,14 @@ export function ProviderPanel({
         */}
       {detail ? (
         <div className={`gate__said${signedIn ? ' gate__said--ok' : ''}`}>
-          <span className="gate__said-label">The engine says</span>
+          <span className="gate__said-label">What it said</span>
           <code className="gate__said-text">{detail}</code>
         </div>
       ) : null}
 
       {locked ? <p className="hint err prov__locked">{locked}</p> : null}
 
-      <div className="prov__choices" role="radiogroup" aria-label="Engine">
+      <div className="prov__choices" role="radiogroup" aria-label="AI account">
         {ENGINES.map((e) => (
           <button
             key={e.engine}
@@ -381,9 +381,9 @@ export function ProviderPanel({
         </p>
       ) : null}
       <p className="hint">
-        Switching ends every open engine session. Your threads survive — the transcript is ours —
-        but an agent that was midway through a long piece of work starts its next turn without the
-        engine’s own memory of it.
+        Switching ends every conversation that is running right now. Your threads survive — the
+        transcript is ours — but an agent that was midway through a long piece of work starts its
+        next turn without the old account’s own memory of it.
       </p>
     </>
   );

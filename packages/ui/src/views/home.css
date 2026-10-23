@@ -448,3 +448,15 @@
   font-weight: var(--w-medium);
   color: var(--text-muted);
 }
+
+/* Home with no agents yet: one sentence and the one way in. */
+.hsect__teach {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-3);
+}
+
+.hsect__teach .hsect__empty {
+  margin: 0;
+}

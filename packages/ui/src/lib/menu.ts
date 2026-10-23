@@ -104,7 +104,7 @@ export function buildMenus(ctx: MenuContext): MenuSpec[] {
       sep,
       item('app.settings', 'Settings…', { accel: 'Mod+,' }),
       ctx.signedIn ? item('app.signOut', 'Log Out') : item('app.signIn', 'Log In With Lobstack…'),
-      item('app.account', 'Account And AI Engine…'),
+      item('app.account', 'AI Account…'),
       item('app.console', 'Open Console', { external: true }),
       sep,
       ...(ctx.mac

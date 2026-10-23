@@ -1925,7 +1925,7 @@ const catalog: ConnectorCatalogEntry[] = [
     examples: ['What is our balance across all accounts?', 'List card spend over $1,000 this month', 'Who did we pay most last quarter?'],
   },  {
     kind: 'stdio-mcp',
-    label: 'Any MCP server (command)',
+    label: 'Custom tool (command on this computer)',
     blurb:
       'Run a server on this machine by its command line. Hundreds are published for services ' +
       'that are not in the list above.',
@@ -5097,6 +5097,17 @@ DEMO_ARTIFACTS.push(...STUDIO_ARTIFACTS);
 /* One agent per part of the business, each waiting on one approval (fixtures/departments.ts). */
 seedDepartments({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
 
+/*
+ * `?firstrun=new` is a workspace with nothing in it yet -- no agents, no
+ * connectors, no skills, no channels, no automations -- so the guided first
+ * run (FirstBot.tsx: "What do you want help with?") and the empty states of
+ * Connectors and Skills can be photographed. Whatever is created afterwards
+ * goes into the same arrays, so the flow can be walked to the end.
+ */
+if (new URLSearchParams(globalThis.location?.search ?? '').get('firstrun') === 'new') {
+  for (const list of [bots, connectors, skills, channels, routines, approvals, presence] as unknown[][]) list.length = 0;
+}
+
 /** `media.preview` for the fixtures: the reference link is refused, as a CDN that forbids hotlinking would. */
 function fixtureMediaPreview(url: string): MethodResults['media.preview'] {
   if (!/^https?:\/\//i.test(url) || url === STUDIO_REFERENCE_URL) {
@@ -5264,7 +5275,13 @@ export function fixtureArtifactDetail(id: string): ArtifactDetail {
  * getting-started card can be photographed without a second set of fixtures.
  */
 function freshWorkspace(): boolean {
-  return new URLSearchParams(globalThis.location?.search ?? '').get('firstrun') === '0';
+  const v = new URLSearchParams(globalThis.location?.search ?? '').get('firstrun');
+  return v === '0' || v === 'new';
+}
+
+/** `?firstrun=new`: nothing has happened here yet, so Home has nothing to list. */
+function emptyWorkspace(): boolean {
+  return new URLSearchParams(globalThis.location?.search ?? '').get('firstrun') === 'new';
 }
 
 function homeOverview(): MethodResults['home.overview'] {
@@ -5283,6 +5300,9 @@ function homeOverview(): MethodResults['home.overview'] {
     initiator: 'routine',
   };
   const fresh = freshWorkspace();
+  if (emptyWorkspace()) {
+    return { working: [], recent: [], documents: [], spendTodayUsd: 0, firstRun: { realTasks: 0, documents: 0 } };
+  }
   return {
     working: runs.filter((r) => r.status === 'running' || r.status === 'awaiting_approval').map(summary),
     recent: [...runs.filter((r) => r.endedAt && Date.now() - Date.parse(r.endedAt) < 24 * HOUR), overnight]

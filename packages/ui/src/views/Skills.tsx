@@ -464,8 +464,8 @@ function AddSkill(): JSX.Element {
       />
       <div className="skill-add__foot">
         <p className="skill-add__hint">
-          No account, no credentials, no network. A skill is Markdown, so it works the same on
-          every engine.
+          No account, no credentials, no network. A skill is Markdown, so it works the same with
+          every AI account.
         </p>
         <button
           type="button"
@@ -636,9 +636,9 @@ export function Skills(): JSX.Element {
       <header className="page__head">
         <h1 className="page__title">Skills</h1>
         <p className="page__sub">
-          A skill is a folder with a SKILL.md in it — instructions for one kind of work. Add one
-          here, then give it to an agent in that agent&rsquo;s settings. A connector grants access to a
-          service; a skill teaches a method.
+          A skill is a written method for one kind of work — reviewing code, drafting a reply,
+          closing the month. Give one to an agent in its settings and it follows it every time. A
+          connector lets an agent reach an app; a skill teaches it how to do the job.
         </p>
       </header>
 
@@ -667,43 +667,48 @@ export function Skills(): JSX.Element {
           <SkillLibrary />
         ) : (
           <>
-            <section className="block">
-              <h2 className="sect-title block__title">Add a skill</h2>
-              <AddSkill />
-            </section>
-
-            <section className="block">
-              <h2 className="sect-title block__title">
-                {none ? 'Installed' : `Installed (${state.skills.length})`}
-              </h2>
-              {none ? (
+            {/*
+              With nothing installed, the empty state comes first and points at
+              the ready-made ones; pasting a SKILL.md is the advanced way in,
+              so it follows rather than leads.
+            */}
+            {none ? (
+              <section className="block">
                 <EmptyState
                   tight
                   glyph={<Page />}
                   title="No skills yet."
-                  note="Skills are how an agent learns a procedure you would otherwise explain every time. Paste one above, or add one that ships with the app."
+                  note="A skill is a written method an agent follows for one kind of work, so you don’t have to explain it every time."
                   action={
                     <button type="button" className="btn btn--sm" onClick={() => setTab('library')}>
-                      Browse the library
+                      Browse ready-made skills
                     </button>
                   }
                 />
-              ) : (
-                <>
-                  <ul className="conn-list">
-                    {state.skills.map((skill) => (
-                      <SkillRow key={skill.id} skill={skill} />
-                    ))}
-                  </ul>
-                  <p className="hint">
-                    More ship with the app.{' '}
-                    <button type="button" className="linkish" onClick={() => setTab('library')}>
-                      Browse the library
-                    </button>
-                  </p>
-                </>
-              )}
+              </section>
+            ) : null}
+
+            <section className="block">
+              <h2 className="sect-title block__title">{none ? 'Or paste your own' : 'Add a skill'}</h2>
+              <AddSkill />
             </section>
+
+            {none ? null : (
+              <section className="block">
+                <h2 className="sect-title block__title">{`Installed (${state.skills.length})`}</h2>
+                <ul className="conn-list">
+                  {state.skills.map((skill) => (
+                    <SkillRow key={skill.id} skill={skill} />
+                  ))}
+                </ul>
+                <p className="hint">
+                  More ship with the app.{' '}
+                  <button type="button" className="linkish" onClick={() => setTab('library')}>
+                    Browse the library
+                  </button>
+                </p>
+              </section>
+            )}
           </>
         )}
       </div>

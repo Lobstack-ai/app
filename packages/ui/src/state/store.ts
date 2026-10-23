@@ -81,7 +81,8 @@ export type View =
   | { kind: 'tables'; tableId?: Id }
   /** `tab` opens one part of Settings directly -- a readiness fix, say. */
   | { kind: 'settings'; tab?: SettingsTab }
-  | { kind: 'first_bot' };
+  /** `job` opens straight on one starter job's ready agent (lib/starterJobs.ts). */
+  | { kind: 'first_bot'; job?: string };
 
 export type Drawer =
   /** `focus` scrolls the editor to one field and selects it -- the spend view

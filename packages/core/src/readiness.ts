@@ -63,20 +63,20 @@ export function botReadiness(input: ReadinessInput): ReadinessItem[] {
 
   // The engine first: nothing below it matters when no model will answer.
   if (!auth) {
-    items.push(item('engine', 'warn', 'AI engine', 'Still checking the engine.', null, null));
+    items.push(item('engine', 'warn', 'AI account', 'Still checking your AI account.', null, null));
   } else if (!auth.authenticated) {
     items.push(
       item(
         'engine',
         'block',
-        'AI engine',
-        auth.detail.trim() || 'No engine is signed in, so no agent can answer.',
+        'AI account',
+        auth.detail.trim() || 'No AI account is logged in, so no agent can answer.',
         { kind: 'engine' },
-        'Set up engine',
+        'Choose an AI account',
       ),
     );
   } else {
-    items.push(item('engine', 'ok', 'AI engine', auth.detail.trim() || 'Signed in.', null, null));
+    items.push(item('engine', 'ok', 'AI account', auth.detail.trim() || 'Signed in.', null, null));
   }
 
   // The model. An empty list means the engine has not said what it offers,

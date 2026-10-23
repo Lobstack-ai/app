@@ -371,7 +371,7 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
                   settings. lobstack.ai Billing, in the person's own browser. */}
               {isFreeCreditUsed(run.error) ? (
                 /* Free's credit is used (pricing v2). Free cannot top up: the
-                   way on is its own key or Copilot (Settings › AI Engine,
+                   way on is its own key or Copilot (Settings › AI Account,
                    neither touches the Gateway), or a plan. */
                 <>
                   <button

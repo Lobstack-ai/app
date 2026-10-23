@@ -143,7 +143,7 @@ export function presetSupport(
     engine === 'lobstack' || engine === 'mock'
       ? hasRouter
         ? { ok: true, note: 'Nex, the Gateway’s router, picks the cheapest model that can handle each message.' }
-        : { ok: false, why: 'The Gateway did not list its router. Check your Lobstack sign-in in Settings › AI Engine.' }
+        : { ok: false, why: 'The Gateway did not list its router. Check your Lobstack Log In in Settings › AI Account.' }
       : engine === 'byok'
         ? { ok: false, why: 'Your own key talks to one company directly, so there is nothing to route between. Use the Lobstack Gateway for this.' }
         : engine === 'copilot'

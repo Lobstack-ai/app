@@ -35,6 +35,19 @@ describe('Home', () => {
     expect(await render({ realTasks: 1, documents: 1 })).not.toContain('Get your first real piece of work done');
   });
 
+  /*
+   * Job first: the card asks what you want help with before it asks for any
+   * setup, and says "AI account", never "engine".
+   */
+  it('asks what you want help with, in plain words, before any tools', async () => {
+    const html = await render({ realTasks: 0, documents: 0 });
+    expect(html).toContain('Choose what you want help with');
+    expect(html).toContain('Follow up after sales calls');
+    expect(html).toContain('More jobs');
+    expect(html).not.toContain('Give an agent something to work with');
+    expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/\bengine\b/i);
+  });
+
   it('offers a task to try that opens ready to send, not sent', async () => {
     const html = await render({ realTasks: 0, documents: 0 });
     expect(html).toContain('Try: write a one-page brief');

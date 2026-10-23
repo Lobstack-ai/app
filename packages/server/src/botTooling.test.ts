@@ -424,7 +424,7 @@ describe('connectors', () => {
     const { store } = world();
     const bot = store.bots.create({ name: 'Ops', role: '', systemPrompt: '' });
     const out = (await buildConnectorTools({ store, bot })[0]!.handler({ search: 'zzqx-no-such-service' })) as { note: string };
-    expect(out.note).toContain('Any MCP server (HTTP)');
+    expect(out.note).toContain('Custom tool (web address)');
   });
 });
 

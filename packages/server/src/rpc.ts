@@ -3162,7 +3162,7 @@ async function settleEngineSignIn(
     return {
       ...done,
       switched: false,
-      message: 'Your Lobstack key is saved. You picked another engine while signing in, so that choice was kept — choose the Lobstack Gateway in Settings › AI Engine to use it.',
+      message: 'Your Lobstack key is saved. You picked another AI account while logging in, so that choice was kept — choose the Lobstack Gateway in Settings › AI Account to use it.',
     };
   }
   try {
@@ -3191,7 +3191,7 @@ async function settleEngineSignIn(
     return {
       ...done,
       switched: false,
-      message: `${why} Your Lobstack key is saved — choose the Lobstack Gateway in Settings › AI Engine once you can.`,
+      message: `${why} Your Lobstack key is saved — choose the Lobstack Gateway in Settings › AI Account once you can.`,
     };
   }
 }

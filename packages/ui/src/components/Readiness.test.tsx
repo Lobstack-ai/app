@@ -47,7 +47,7 @@ describe('the readiness list', () => {
     const html = render(<ReadinessList bot={bot} />, false);
     expect(html).toContain('ready--block');
     expect(html).toContain('No key is set.');
-    expect(html).toContain('Set up engine');
+    expect(html).toContain('Choose an AI account');
   });
 
   it('reads as ready when nothing is wrong, and the compact form then shows nothing', () => {

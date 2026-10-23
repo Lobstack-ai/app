@@ -60,7 +60,7 @@ describe('Settings › Phone approvals', () => {
   });
 
   it('asks for Log In with Lobstack first', () => {
-    const html = render(<PhoneTab />, { ...base, available: false, reason: 'Log In with Lobstack first, in Settings › AI Engine.' });
+    const html = render(<PhoneTab />, { ...base, available: false, reason: 'Log In with Lobstack first, in Settings › AI Account.' });
     expect(html).toContain('Log In with Lobstack first');
     expect(html).not.toContain('Pair a phone</button>');
   });
@@ -133,7 +133,7 @@ describe('Settings › Phone approvals › Telegram', () => {
   const tg = { bot: null, chat: null, pairing: null, problem: null };
 
   it('sits next to the phone app and asks for a bot token, even before Log In with Lobstack', () => {
-    const html = render(<PhoneTab />, { ...base, available: false, reason: 'Log In with Lobstack first, in Settings › AI Engine.', telegram: tg });
+    const html = render(<PhoneTab />, { ...base, available: false, reason: 'Log In with Lobstack first, in Settings › AI Account.', telegram: tg });
     expect(html).toContain('Telegram</h3>');
     expect(html).toContain('type="password"');
     expect(html).toContain('message @BotFather, send /newbot');

@@ -415,7 +415,7 @@ function Account({
         <p className="hint err">{account.detail || 'The check did not finish.'}</p>
       ) : null}
       {account.kind === 'stored' ? (
-        <p className="hint">Not in use while {engineName || 'another engine'} runs your agents.</p>
+        <p className="hint">Not in use while {engineName || 'another AI account'} runs your agents.</p>
       ) : null}
       {phase.kind === 'connected' && phase.note ? <p className="hint err">{phase.note}</p> : null}
       {phase.kind === 'failed' ? (
