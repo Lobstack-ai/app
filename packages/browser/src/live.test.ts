@@ -76,6 +76,22 @@ function client(path: string): Promise<{ socket: Socket; got: Array<Record<strin
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** A JPEG's pixel size, from its start-of-frame marker. */
+function jpegSize(base64: string): { width: number; height: number } {
+  const b = Buffer.from(base64, 'base64');
+  let i = 2;
+  while (i < b.length) {
+    const marker = b[i + 1]!;
+    if (marker >= 0xc0 && marker <= 0xc2) return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return { width: 0, height: 0 };
+}
+
+function pngWidth(base64: string): number {
+  return Buffer.from(base64, 'base64').readUInt32BE(16);
+}
+
 describe('the live view', () => {
   it('drops a connection without the token', async () => {
     const s = session();
@@ -113,6 +129,23 @@ describe('the live view', () => {
     expect(last).toMatchObject({ url: `${base}/moving`, title: 'Moving' });
     expect(Buffer.from(String(last.data), 'base64').subarray(0, 2).toString('hex')).toBe('ffd8'); // a JPEG
 
+    // Frames follow the pane: a small view gets a small picture, a large one on a
+    // 2x screen gets the page's full rendered pixels -- and w/h stay the page's
+    // CSS size either way, which is what the person's clicks are mapped onto.
+    c.send({ type: 'view', width: 640, height: 450 });
+    await wait(700);
+    const small = c.got.filter((m) => m.type === 'frame').at(-1)!;
+    expect(jpegSize(String(small.data)).width).toBeLessThanOrEqual(640);
+    expect({ w: small.w, h: small.h }).toEqual({ w: 1280, h: 900 });
+    c.send({ type: 'view', width: 2560, height: 1800 });
+    await wait(700);
+    const sharp = c.got.filter((m) => m.type === 'frame').at(-1)!;
+    expect(jpegSize(String(sharp.data))).toEqual({ width: 2560, height: 1800 });
+    expect({ w: sharp.w, h: sharp.h }).toEqual({ w: 1280, h: 900 });
+    // The bot's own screenshot is not affected: still the page's CSS size.
+    const own = await s.screenshot();
+    expect(own.image?.data && pngWidth(own.image.data)).toBe(1280);
+
     // Take over: the bot's acting tools are refused, the person's click lands.
     c.send({ type: 'takeover' });
     await wait(200);
@@ -126,8 +159,8 @@ describe('the live view', () => {
     expect(await s.activePage()!.title()).toBe('clicked');
     c.send({ type: 'input', event: { kind: 'click', x: 60, y: 310 } });
     c.send({ type: 'input', event: { kind: 'type', text: 'typed by a person' } });
-    await wait(400);
-    expect(await s.activePage()!.inputValue('#q')).toBe('typed by a person');
+    // Polled, not a fixed wait: a key at a time on a loaded machine is not a race the test should lose.
+    await expect.poll(() => s.activePage()!.inputValue('#q'), { timeout: 5_000 }).toBe('typed by a person');
 
     // Hand back: the bot drives again.
     c.send({ type: 'handback' });

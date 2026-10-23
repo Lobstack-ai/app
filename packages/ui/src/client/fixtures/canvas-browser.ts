@@ -378,14 +378,19 @@ function drawElsewhere(g: CanvasRenderingContext2D, s: SceneState): void {
   }
 }
 
-/** A page as the bot's browser would send it: a JPEG, base64. Null outside a browser (the tests). */
-function drawPage(scene: SceneName, s: SceneState): string | null {
+/**
+ * A page as the bot's browser would send it: a JPEG, base64. Null outside a
+ * browser (the tests). `scale` is device pixels per CSS pixel, as the real
+ * browser sizes a live frame to the pane's view (browser.view), up to 2.
+ */
+function drawPage(scene: SceneName, s: SceneState, scale = 1): string | null {
   if (!inBrowser()) return null;
   const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
+  c.width = Math.round(W * scale);
+  c.height = Math.round(H * scale);
   const g = c.getContext('2d');
   if (!g || typeof g.roundRect !== 'function') return null;
+  g.scale(scale, scale);
   if (scene.startsWith('pay-')) drawPaylane(g, scene, s);
   else if (scene.startsWith('bank-')) drawHarbor(g, scene, s);
   else drawElsewhere(g, s);
@@ -586,6 +591,8 @@ interface Session {
   at: number;
   help: BrowserHelpRequest | null;
   helped: boolean;
+  /** How big the pane shows the picture, in device pixels; live frames are drawn for it. */
+  view: { width: number; height: number } | null;
 }
 
 const session: Session = {
@@ -598,6 +605,7 @@ const session: Session = {
   at: 0,
   help: null,
   helped: false,
+  view: null,
 };
 
 function urlOf(): string {
@@ -606,7 +614,9 @@ function urlOf(): string {
 
 function frame(ctx: CanvasFixtureContext): void {
   if (!session.watching) return;
-  const data = drawPage(session.scene, session.state);
+  /* Like castSize in the browser package: the view, never past the page's 2x, never under its CSS size. */
+  const scale = session.view ? Math.min(2, Math.max(1, session.view.width / W, session.view.height / H)) : 1;
+  const data = drawPage(session.scene, session.state, scale);
   if (!data) return;
   const title = session.scene === 'elsewhere' ? (session.state.host ?? 'A page') : SCENES[session.scene].title;
   ctx.emit('browser.frame', { botId: BROWSING_BOT, frame: { data, w: W, h: H, url: urlOf(), title } });
@@ -802,6 +812,14 @@ export function canvasBrowserFixture(method: string, params: Record<string, unkn
       if (!session.help) runScript(ctx, 1_400);
       heartbeat(ctx);
       return { ok: true };
+    case 'browser.view': {
+      if (botId !== BROWSING_BOT) return undefined;
+      const width = Number(params['width']);
+      const height = Number(params['height']);
+      if (width > 0 && height > 0) session.view = { width, height };
+      ctx.later(30, () => frame(ctx));
+      return { ok: true };
+    }
     case 'browser.unwatch':
       if (botId !== BROWSING_BOT) return undefined;
       session.watching = false;

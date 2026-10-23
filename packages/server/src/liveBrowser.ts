@@ -52,7 +52,13 @@ interface Link {
   socket: Socket;
   watchers: number;
   lastSent: number;
+  /** The newest frame held back by MAX_FPS, sent when the window allows: the last picture of a page that stopped is never lost. */
+  held: LiveFrame | null;
+  timer: ReturnType<typeof setTimeout> | null;
 }
+
+/** The largest picture, in device pixels, a window may ask frames to be sized for. */
+const MAX_VIEW = 8192;
 
 /** The profile names a bot's browsers run under: the built-in one, and any browser connector's. */
 export type ProfileNames = (botId: Id) => string[];
@@ -144,15 +150,24 @@ export class LiveBrowserHub {
     }
     const socket = await this.open(botId);
     if (!socket) return false;
-    const link: Link = { socket, watchers: 1, lastSent: 0 };
+    const link: Link = { socket, watchers: 1, lastSent: 0, held: null, timer: null };
     this.links.set(botId, link);
+    const emit = (f: LiveFrame): void => {
+      link.lastSent = Date.now();
+      link.held = null;
+      const { data, w, h, url, title } = f;
+      this.bus.emit('browser.frame', { botId, frame: { data, w, h, url, title } });
+    };
     this.lines(socket, (m) => {
       if (m.type === 'frame') {
-        const now = Date.now();
-        if (now - link.lastSent < 1000 / MAX_FPS) return;
-        link.lastSent = now;
-        const { data, w, h, url, title } = m as unknown as LiveFrame;
-        this.bus.emit('browser.frame', { botId, frame: { data, w, h, url, title } });
+        const frame = m as unknown as LiveFrame;
+        const wait = link.lastSent + 1000 / MAX_FPS - Date.now();
+        if (wait <= 0 && !link.timer) return emit(frame);
+        link.held = frame;
+        link.timer ??= setTimeout(() => {
+          link.timer = null;
+          if (link.held && this.links.get(botId) === link) emit(link.held);
+        }, Math.max(0, wait));
       } else if (m.type === 'state') {
         const control = m.control === 'person' ? 'person' : 'bot';
         const state: DriverState = { control, url: String(m.url ?? ''), title: String(m.title ?? '') };
@@ -167,6 +182,7 @@ export class LiveBrowserHub {
       }
     });
     socket.on('close', () => {
+      if (link.timer) clearTimeout(link.timer);
       if (this.links.get(botId) === link) {
         this.links.delete(botId);
         this.drivers.delete(botId);
@@ -182,10 +198,23 @@ export class LiveBrowserHub {
     if (!link) return;
     link.watchers -= 1;
     if (link.watchers <= 0) {
+      if (link.timer) clearTimeout(link.timer);
       this.links.delete(botId);
       this.drivers.delete(botId);
       link.socket.end(`${JSON.stringify({ type: 'unwatch' })}\n`);
     }
+  }
+
+  /**
+   * How big the window shows the picture, in device pixels, so the browser
+   * sizes its frames to it (live.ts, castSize). Only over a watched link.
+   */
+  view(botId: Id, width: number, height: number): boolean {
+    const link = this.links.get(botId);
+    if (!link) return false;
+    const fit = (n: number): number => Math.round(Math.min(MAX_VIEW, Math.max(1, n)));
+    link.socket.write(`${JSON.stringify({ type: 'view', width: fit(width), height: fit(height) })}\n`);
+    return true;
   }
 
   /** Take Over or Hand Back. Only over a link the window is watching through. */

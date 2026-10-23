@@ -743,6 +743,12 @@ export interface MethodParams {
   /** Watch a bot's browser live (E8.1). `ok: false` when it has no browser running. */
   'browser.watch': { botId: Id };
   'browser.unwatch': { botId: Id };
+  /**
+   * How big the window shows a watched browser's picture, in device pixels
+   * (CSS size x devicePixelRatio). The browser sizes its frames to it, up to
+   * the pixels the page has. A frame's w/h stay the page's CSS size.
+   */
+  'browser.view': { botId: Id; width: number; height: number };
   /** Take Over (the person drives; the bot's acting tools are refused) or Hand Back. */
   'browser.control': { botId: Id; action: 'takeover' | 'handback' };
   /** The person's input while they have the browser, in the frame's CSS pixels. */
@@ -1415,6 +1421,7 @@ export interface MethodResults {
   'replay.budget': { budgetUsd: number; spentUsd: number; leftUsd: number };
   'browser.watch': { ok: boolean };
   'browser.unwatch': { ok: true };
+  'browser.view': { ok: boolean };
   'browser.control': { ok: boolean };
   'browser.input': { ok: boolean };
   'browser.helpRequests': BrowserHelpRequest[];
