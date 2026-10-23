@@ -1431,7 +1431,7 @@ export class Orchestrator {
     const limits = effectiveConstraints(this.store.workspace.get().modelRouting ?? null, bot.routing?.constraints ?? null);
     if (allowsNothing(limits)) {
       throw new Error(
-        `${bot.name}'s allowed models and the workspace's have nothing in common, so no model may answer. Widen one of them in the agent's settings or in Settings › AI Engine › Model routing.`,
+        `${bot.name}'s allowed models and the workspace's have nothing in common, so no model may answer. Widen one of them in the agent's settings or in Settings › AI Account › Model routing.`,
       );
     }
     const engine = this.runtime.engine;
