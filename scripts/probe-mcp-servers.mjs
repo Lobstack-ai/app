@@ -156,6 +156,16 @@ export const CANDIDATES = [
   { name: 'MongoDB', urls: ['https://mcp.mongodb.com/mcp'] },
   { name: 'Coinbase CDP', urls: ['https://api.cdp.coinbase.com/mcp'] },
   { name: 'Google Gmail', urls: ['https://gmailmcp.googleapis.com/mcp/v1'] },
+  /*
+   * 2026-10-22: the team batch. Asana and Salesforce are here to record what
+   * they answer: Asana has no dynamic registration (an MCP app with a client
+   * secret, developers.asana.com/docs/integrating-with-asanas-mcp-server), and
+   * Salesforce signs in only through an External Client App created in each
+   * customer's own org (developer.salesforce.com/docs/platform/hosted-mcp-servers).
+   */
+  { name: 'ClickUp', urls: ['https://mcp.clickup.com/mcp'] },
+  { name: 'Asana', urls: ['https://mcp.asana.com/v2/mcp'] },
+  { name: 'Salesforce', urls: ['https://api.salesforce.com/platform/mcp/v1/platform/sobject-all'] },
 ];
 
 const TIMEOUT = 15_000;

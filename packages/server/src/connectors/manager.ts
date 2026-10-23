@@ -1107,6 +1107,38 @@ const RECIPES: Record<string, Recipe> = {
       };
     },
   },
+  /*
+   * Salesforce's DX MCP server, on this computer. Like Azure, it signs in with
+   * the vendor CLI's own session (`sf org login web`, kept under HOME), so no
+   * Salesforce credential passes through this app. Flags from the package
+   * README (npmjs.com/package/@salesforce/mcp): `--orgs` names the one org it
+   * may touch, `--toolsets data` loads `run_soql_query` and nothing that
+   * deploys, deletes or assigns, and the allowlist drops the core
+   * `resume_tool_operation`, which only resumes deploys this toolset cannot
+   * start. Watched starting and answering tools/list with no org signed in.
+   */
+  salesforce: {
+    validate: (c) => {
+      const org = str(c.org).trim();
+      if (!org) return null;
+      if (org.toUpperCase() === 'ALLOW_ALL_ORGS') return 'Name one org: this connector reaches one org, not every org on this computer.';
+      // A username or an alias, never something `--orgs` could read as another flag.
+      return /^[A-Za-z0-9_][\w.@+-]*$/.test(org) ? null : 'That does not look like a Salesforce username or alias.';
+    },
+    toSpec: (name, c) => {
+      const org = str(c.org).trim() || 'DEFAULT_TARGET_ORG';
+      return {
+        name,
+        transport: 'stdio',
+        command: npxCommand(),
+        args: ['-y', '@salesforce/mcp@latest', '--orgs', org, '--toolsets', 'data', '--no-telemetry'],
+        tools: ['run_soql_query', 'get_username'],
+      };
+    },
+  },
+  zendesk: waitingRecipe('zendesk'),
+  asana: hostedRecipe('asana'),
+  clickup: hostedRecipe('clickup'),
   metamask: walletRecipe('metamask', 'evm'),
   'coinbase-wallet': walletRecipe('coinbase-wallet', 'evm'),
   phantom: walletRecipe('phantom', 'solana'),

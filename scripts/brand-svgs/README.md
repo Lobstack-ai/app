@@ -22,6 +22,7 @@ are used nominatively, to say which service a connector reaches.
 | `firecrawl.svg` | `@thesvg/icons` 3.3.12, `firecrawl` (its `light` variant: the orange flame; the default is white) | MIT |
 | `tavily.svg` | `@thesvg/icons` 3.3.12, `tavily` | MIT |
 | `apify.svg` | `@iconify-json/devicon` 1.2.69, `apify` | MIT |
+| `salesforce.svg` | `@iconify-json/logos` 1.2.15, `salesforce` | CC0-1.0 |
 | `attio.svg` | `@thesvg/icons` 3.3.12, `attio` (sizing attributes removed) | collection MIT; mark listed as "Trademark" |
 
 ## Vendor-published marks

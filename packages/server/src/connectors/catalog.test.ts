@@ -607,3 +607,37 @@ describe('the agent templates, against the catalogue they name', () => {
     expect(t?.alwaysAsks.join(' ')).toMatch(/Every public post/);
   });
 });
+
+describe('the team batch: Salesforce, Zendesk, Asana and ClickUp', () => {
+  it('signs in to ClickUp’s own hosted server', () => {
+    expect(catalogEntry('clickup')).toMatchObject({
+      auth: 'signin',
+      transport: 'http',
+      status: 'available',
+      url: 'https://mcp.clickup.com/mcp',
+      category: 'projects',
+    });
+    expect(validateConnectorConfig('clickup', {}, {})).toBe('Not signed in to ClickUp yet. Press Sign in.');
+  });
+
+  it('runs Salesforce’s DX server read-only, on one org, with telemetry off', () => {
+    expect(catalogEntry('salesforce')).toMatchObject({ auth: 'local', transport: 'stdio', status: 'available', risk: 'reads' });
+    const def = connectorSpec('salesforce', {}, {})!;
+    expect(def.args).toEqual(['-y', '@salesforce/mcp@latest', '--orgs', 'DEFAULT_TARGET_ORG', '--toolsets', 'data', '--no-telemetry']);
+    expect(def.tools).toEqual(['run_soql_query', 'get_username']);
+    const named = connectorSpec('salesforce', { org: 'dana@acme.com' }, {})!;
+    expect(named.args).toContain('dana@acme.com');
+    expect(validateConnectorConfig('salesforce', { org: 'prod-alias' }, {})).toBeNull();
+    // Never a value `--orgs` could read as another flag, or every org on the machine.
+    expect(validateConnectorConfig('salesforce', { org: '--toolsets' }, {})).toMatch(/username or alias/);
+    expect(validateConnectorConfig('salesforce', { org: 'a b' }, {})).toMatch(/username or alias/);
+    expect(validateConnectorConfig('salesforce', { org: 'ALLOW_ALL_ORGS' }, {})).toMatch(/Name one org/);
+  });
+
+  it('lists Asana and Zendesk as waiting, each saying on whom', () => {
+    expect(catalogEntry('asana')).toMatchObject({ status: 'requested', blocker: 'lobstack-app', url: 'https://mcp.asana.com/v2/mcp' });
+    expect(catalogEntry('zendesk')).toMatchObject({ status: 'requested', blocker: 'vendor' });
+    expect(catalogEntry('zendesk')?.url).toBeUndefined();
+    expect(validateConnectorConfig('zendesk', {}, {})).toMatch(/Waiting on Zendesk/);
+  });
+});

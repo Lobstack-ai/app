@@ -131,6 +131,9 @@ const SIMPLE_ICONS = {
   contentful: 'siContentful',
   wordpress: 'siWordpress',
   quickbooks: 'siQuickbooks',
+  // 2026-10-22, the team batch. Asana is above; Salesforce is not in simple-icons (scripts/brand-svgs).
+  clickup: 'siClickup',
+  zendesk: 'siZendesk',
 };
 
 /*

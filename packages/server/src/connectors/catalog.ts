@@ -2672,6 +2672,145 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       'How does this month’s cash flow compare to last?',
     ],
   },
+  /*
+   * THE TEAM BATCH, 2026-10-22: CRM, support and project management.
+   *
+   * Each checked against the vendor's own docs and probed with
+   * `scripts/probe-mcp-servers.mjs --register` (docs/connector-probe.md).
+   *
+   * - ClickUp: developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server
+   *   (`https://mcp.clickup.com/mcp`, "We only support OAuth"; any client with
+   *   OAuth 2.1 + PKCE). Registered as the app does and reached ClickUp's
+   *   authorize page, so standard sign-in. Its docs name the tools by title
+   *   only (developer.clickup.com/docs/mcp-tools); the real names come from
+   *   the handshake, so none are guessed here. Calls count against ClickUp's
+   *   per-plan daily MCP limit (100 a day on Free Forever).
+   * - Asana: developers.asana.com/docs/integrating-with-asanas-mcp-server
+   *   (`https://mcp.asana.com/v2/mcp`; V1 at /sse shut down 2026-08-05). No
+   *   dynamic registration -- "clients must still pre-register to get a client
+   *   id and client secret" -- so it waits on Lobstack's own Asana MCP app,
+   *   signed in through the relay, as HubSpot and Gong do. Tool names from
+   *   developers.asana.com/docs/mcp-tools-reference.
+   * - Salesforce: the Salesforce DX MCP Server, Salesforce's own
+   *   (`@salesforce/mcp`, github.com/salesforcecli/mcp, npm 0.30.15), on this
+   *   computer with the person's Salesforce CLI login, the way Azure uses `az
+   *   login`. Run with the `data` toolset only, which is `run_soql_query` plus
+   *   the two core tools: read-only, because SOQL cannot change a record.
+   *   Watched starting and answering tools/list with no org signed in.
+   *   Salesforce's hosted servers (api.salesforce.com/platform/mcp/v1/...,
+   *   developer.salesforce.com/docs/platform/hosted-mcp-servers) need an
+   *   External Client App created in each customer's own org and its consumer
+   *   key typed into the client; registration is refused ("invalid client
+   *   credentials"), and the app has no "your own OAuth client" path yet.
+   * - Zendesk: no server of its own yet. Zendesk ships an MCP *client* (action
+   *   flows calling other servers, support.zendesk.com/hc/en-us/articles/10497779528730)
+   *   and has announced, not published, a server for assistants. The
+   *   Marketplace "MCP Server" is Swifteq's, a third party that holds the
+   *   Zendesk grant itself, so it is not offered as Zendesk's.
+   */
+  {
+    kind: 'salesforce',
+    label: 'Salesforce',
+    blurb:
+      'Ask questions of your accounts, contacts, opportunities and cases, through Salesforce’s own DX MCP ' +
+      'server, running on this computer with your Salesforce CLI login. Read-only. Needs the Salesforce CLI, signed in.',
+    transport: 'stdio',
+    package: '@salesforce/mcp',
+    fields: [
+      {
+        key: 'org',
+        label: 'Org',
+        placeholder: 'you@company.com or an alias',
+        secret: false,
+        required: false,
+        help:
+          'The username or alias of an org you have signed in to with the Salesforce CLI (sf org login web). ' +
+          'Left empty, the CLI’s default org is used. No Salesforce password or token passes through Lobstack.',
+        link: { url: 'https://developer.salesforce.com/tools/salesforcecli', label: 'Install the Salesforce CLI' },
+      },
+    ],
+    sampleTools: ['run_soql_query', 'get_username'],
+    category: 'crm',
+    auth: 'local',
+    status: 'available',
+    useCases: ['sales', 'support'],
+    risk: 'reads',
+    tier: 'standard',
+    examples: [
+      'Which opportunities are set to close this month?',
+      'List the open cases for Acme, newest first',
+      'How many leads came in from the website last week?',
+    ],
+  },
+  {
+    kind: 'zendesk',
+    label: 'Zendesk',
+    blurb: 'Tickets, users and help center articles in Zendesk, through Zendesk’s own server.',
+    transport: 'http',
+    fields: [],
+    sampleTools: [],
+    category: 'crm',
+    auth: 'signin',
+    status: 'requested',
+    useCases: ['support'],
+    risk: 'messages',
+    tier: 'standard',
+    blocker: 'vendor',
+    pendingNote:
+      'Zendesk has announced its own MCP server for assistants but has not published it yet. Waiting on Zendesk.',
+    examples: [
+      'Summarise the urgent tickets opened today',
+      'Find every ticket from this customer this month',
+      'Draft a reply to ticket #4821 from our refund article',
+    ],
+  },
+  {
+    kind: 'asana',
+    label: 'Asana',
+    blurb: 'Tasks, projects, portfolios and status updates in Asana, through Asana’s own server.',
+    transport: 'http',
+    url: 'https://mcp.asana.com/v2/mcp',
+    fields: [],
+    sampleTools: ['get_my_tasks', 'search_tasks', 'get_task', 'create_task', 'add_comment'],
+    category: 'projects',
+    auth: 'signin',
+    status: 'requested',
+    useCases: ['operations', 'marketing', 'engineering'],
+    risk: 'writes',
+    tier: 'standard',
+    blocker: 'lobstack-app',
+    pendingNote:
+      'Asana’s server has no open registration: it signs in only through an Asana MCP app with a client secret. ' +
+      'Waiting on Lobstack’s Asana app.',
+    examples: [
+      'What’s due for me in Asana this week?',
+      'Add “Review launch copy” to the Website project for Friday',
+      'Post a status update on the Q4 roadmap project',
+    ],
+  },
+  {
+    kind: 'clickup',
+    label: 'ClickUp',
+    blurb:
+      'Tasks, lists, docs, comments and time tracking in ClickUp, through ClickUp’s own server. Calls count ' +
+      'against your plan’s daily MCP limit.',
+    transport: 'http',
+    url: 'https://mcp.clickup.com/mcp',
+    fields: [],
+    // ClickUp's docs list the tools by title only; the handshake gives the names.
+    sampleTools: [],
+    category: 'projects',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['operations', 'engineering', 'marketing'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'What’s assigned to me in ClickUp that’s due this week?',
+      'Create a task in the Content list to draft the launch post',
+      'Log two hours on the onboarding task',
+    ],
+  },
   {
     /*
      * RETIRED: built into every bot. Web search, page reading and a browser
