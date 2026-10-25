@@ -4,6 +4,7 @@ import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixture
 import { fixtureGrants } from './fixtures/autonomy.js';
 import { fixtureAgentPerformance, fixtureWorkspacePerformance } from './fixtures/metrics.js';
 import { seedDepartments } from './fixtures/departments.js';
+import { SECDEMO, SEC_THREAD, SecDemo } from './fixtures/secdemo.js';
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
 import { AUTO_CHANNELS, AUTO_ROUTINES, bindFixtureJobs, bindFixtureRoutines } from './fixtures/canvas-auto.js';
 import type {
@@ -2328,6 +2329,7 @@ export class FixtureTransport implements Transport {
   #status: ConnectionStatus = 'connecting';
   #seq = 0;
   #timers: ReturnType<typeof setTimeout>[] = [];
+  #secdemo: SecDemo | null = null;
 
   constructor() {
     setTimeout(() => {
@@ -3503,6 +3505,16 @@ export class FixtureTransport implements Transport {
 
   /** Post a message and play a short, plausible run back over the event stream. */
   #send(threadId: string, body: string, botId?: string): MethodResults['message.send'] {
+    if (SECDEMO && threadId === SEC_THREAD) {
+      this.#seq += 1;
+      this.#secdemo ??= new SecDemo({
+        emit: (e, d) => this.#emit(e as EventName, d as never),
+        later: (ms, fn) => this.#later(ms, fn),
+        runs, steps, toolCalls, approvals, messages,
+      });
+      const { human, reply, run } = this.#secdemo.start(this.#seq, body);
+      return { message: human, botMessage: reply, runId: run.id, dispatched: [{ botId: run.botId, runId: run.id, messageId: reply.id }] };
+    }
     const thread = threads.find((t) => t.id === threadId) ?? (threads[0] as Thread);
     const bot =
       bots.find((b) => b.id === (botId ?? thread.botId)) ?? (bots[0] as Bot);
@@ -3670,6 +3682,10 @@ export class FixtureTransport implements Transport {
     approvalId: string,
     decision: 'approve_once' | 'approve_for_session' | 'deny',
   ): { ok: true } {
+    if (this.#secdemo?.owns(approvalId)) {
+      this.#secdemo.decide(approvalId, decision);
+      return { ok: true };
+    }
     const approval = approvals.find((a) => a.id === approvalId);
     if (approval) {
       approval.state = decision === 'deny' ? 'denied' : 'granted';
@@ -5096,6 +5112,22 @@ DEMO_ARTIFACTS.push(...STUDIO_ARTIFACTS);
 
 /* One agent per part of the business, each waiting on one approval (fixtures/departments.ts). */
 seedDepartments({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
+/* Staged for the gate demo film (fixtures/secdemo.ts): an empty thread Repo Watcher opens on. */
+if (SECDEMO) {
+  threads.push({
+    id: SEC_THREAD,
+    channelId: 'ch_dm_repo',
+    title: 'Fix the README install steps',
+    runtimeSessionId: null,
+    botId: 'bot_repo',
+    status: 'open',
+    createdAt: iso(5_000),
+    lastActiveAt: iso(1_000),
+    skillHintDismissedAt: null,
+  });
+  const repo = bots.find((b) => b.id === 'bot_repo');
+  if (repo && !repo.connectorIds.includes('con_slack')) repo.connectorIds.push('con_slack');
+}
 
 /*
  * `?firstrun=new` is a workspace with nothing in it yet -- no agents, no
