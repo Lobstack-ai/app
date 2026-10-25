@@ -362,6 +362,60 @@ describe('the Lobstack Gateway adapter', () => {
     expect(events.some((e) => e.type === 'permission')).toBe(false);
   });
 
+  /*
+   * The bug this pins (pre-0.11.20 review): a read never reached the agent's
+   * approval rules on this engine, so "Anything on Gmail -- Don't allow" let a
+   * Gmail search run. A read the daemon says is ruled is asked about; the
+   * rules then decide it, and here the person refuses.
+   */
+  it('asks about a read when the agent has a stricter rule for it, and not otherwise', async () => {
+    let ran = 0;
+    const tool: LocalToolSpec = {
+      name: 'search_mail',
+      description: 'reads mail',
+      parameters: { type: 'object', properties: {} },
+      readOnly: true,
+      handler: async () => {
+        ran += 1;
+        return 'three messages';
+      },
+    };
+    const make = (): ReturnType<typeof createLobstackRuntime> => {
+      let round = 0;
+      return createLobstackRuntime({
+        apiKey: 'lsk_live_test',
+        fetchImpl: gateway(async () => {
+          round += 1;
+          return round % 2 === 1
+            ? okResponse(sseBody([toolFrame(0, `call_${round}`, 'search_mail', '{}'), USAGE]))
+            : okResponse(sseBody([textFrame('ok'), USAGE]));
+        }),
+      });
+    };
+
+    // Ruled: an ask is raised, and a refusal means the read never runs.
+    const seen: PermissionAsk[] = [];
+    const ruled = await make().startSession({ ...SPEC([tool]), askAboutRead: (a) => a.target === 'search_mail' });
+    ruled.on((e) => {
+      if (e.type === 'permission') {
+        seen.push(e.ask);
+        const id = e.ask.requestId;
+        setTimeout(() => ruled.decide(id, { decision: 'deny' }), 0);
+      }
+    });
+    await ruled.send('search my mail');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.readOnly).toBe(true);
+    expect(ran).toBe(0);
+
+    // Not ruled: reads run without anyone being asked, as before.
+    const free = await make().startSession({ ...SPEC([tool]), askAboutRead: () => false });
+    const events = collect(free);
+    await free.send('search my mail');
+    expect(events.some((e) => e.type === 'permission')).toBe(false);
+    expect(ran).toBe(1);
+  });
+
   it('gates a write tool and does not run it until approved', async () => {
     let ran = false;
     const tool: LocalToolSpec = {

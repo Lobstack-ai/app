@@ -2299,6 +2299,15 @@ export class Orchestrator {
       runId: () => current().runId,
       // Read per call, like everything about "the run doing this".
       onConnectorResult: (r: ConnectorResult) => this.captureConnectorMedia(current(), r),
+      /*
+       * A read the agent's own rules are stricter about is asked about, so the
+       * rules decide it (StartSessionSpec.askAboutRead). Read from the store
+       * per call: rules edited mid-conversation apply to the next call.
+       */
+      askAboutRead: (ask: PermissionAsk) => {
+        const rule = matchApprovalRule(this.store.bots.get(bot.id)?.approvalRules ?? null, ask);
+        return Boolean(rule && rule.decision !== 'allow');
+      },
     };
 
     /*

@@ -92,6 +92,7 @@ import {
   newId,
   type AgentRuntime,
   type ApprovalKind,
+  type LocalToolSpec,
   type BaselineReason,
   type RunFinishStatus,
   type RuntimeImage,
@@ -726,7 +727,9 @@ class LobstackSession implements RuntimeSession {
     // from the name, and an unannotated connector tool counts as a write.
     const readOnly = local ? local.readOnly : (remote?.readOnly ?? false);
     const kind: ApprovalKind = remote ? 'mcp' : kindFor(local);
-    const needsAsk = !readOnly && !this.state.sessionApprovals.includes(kind);
+    /* A read is put to the agent's rules too when a stricter one covers it (StartSessionSpec.askAboutRead). */
+    const ruledRead = readOnly && this.readIsRuled(kind, remote, local, name, parsed);
+    const needsAsk = (!readOnly || ruledRead) && !this.state.sessionApprovals.includes(kind);
 
     /* What the person approved, handed to the tool so it can refuse to do
        anything else. See `handler` on LocalToolSpec. */
@@ -843,6 +846,33 @@ class LobstackSession implements RuntimeSession {
       const msg = describeError(err);
       this.pushToolResult(call, `Error: ${msg}`);
       this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: msg });
+    }
+  }
+
+  /** Whether the daemon wants this read asked about: an Ask or Don't allow rule covers it. Never throws. */
+  private readIsRuled(
+    kind: ApprovalKind,
+    remote: { server: string; tool: string } | undefined,
+    local: LocalToolSpec | undefined,
+    name: string,
+    parsed: unknown,
+  ): boolean {
+    const gate = this.spec.askAboutRead;
+    if (!gate) return false;
+    try {
+      return gate({
+        requestId: '',
+        kind,
+        intention: '',
+        target: remote ? remote.tool : targetForCall(local, name, parsed),
+        detail: '',
+        readOnly: true,
+        canRememberForSession: false,
+        server: remote?.server ?? null,
+        args: parsed,
+      });
+    } catch {
+      return false;
     }
   }
 

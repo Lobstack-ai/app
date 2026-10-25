@@ -285,7 +285,8 @@ export function RuleForm({
   const where = servers.find((s) => s.server === server);
   const draft: ApprovalRule = useMemo(() => {
     const path = kind === 'write' && folder.trim() ? { prefix: folder.trim(), ...(outside ? { outside: true } : {}) } : null;
-    const ch = server && channel.trim() ? channel.trim().replace(/^#/, '') : null;
+    /* Not for files or commands: the channel field is hidden there, and a channel no write has can never hold. */
+    const ch = server && kind !== 'write' && kind !== 'shell' && channel.trim() ? channel.trim().replace(/^#/, '') : null;
     return {
       id,
       kind: kind || null,

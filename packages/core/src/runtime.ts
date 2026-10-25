@@ -138,6 +138,19 @@ export interface LocalToolSpec {
 }
 
 export interface StartSessionSpec {
+  /**
+   * Whether to ask about a call that only reads.
+   *
+   * An engine that gates calls itself asks only before a write -- a read runs
+   * without anybody being asked. That made the agent's own approval rules a
+   * promise the Lobstack and own-key engines did not keep: "Anything on Gmail
+   * -- Don't allow" still let a Gmail search run, because a search is a read
+   * and was never put to the rules. The daemon answers true when an Ask or
+   * Don't allow rule covers the call; the engine then sends the ask as usual
+   * and the rules decide it. Absent: reads are not asked about (the mock and
+   * Copilot ask about everything anyway).
+   */
+  askAboutRead?: (ask: PermissionAsk) => boolean;
   /** Our thread id. Carried through for correlation only. */
   threadId: Id;
   botId: Id;

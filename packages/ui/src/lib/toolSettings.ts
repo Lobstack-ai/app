@@ -1,4 +1,4 @@
-import { toolKey, type ApprovalRule, type Bot } from '@harness/core';
+import { globMatches, toolKey, type ApprovalRule, type Bot } from '@harness/core';
 
 /**
  * One connector tool's switch on one agent: Allow, Ask, Off, or nothing (the
@@ -16,6 +16,14 @@ type Perms = Pick<Bot, 'approvalRules' | 'toolsOff'>;
 const exact = (r: ApprovalRule, server: string, tool: string): boolean =>
   r.server === server && r.tool === tool && !r.when?.path && !r.when?.channel && (r.kind === null || r.kind === 'mcp');
 
+/** Whether a rule could match some call to this server's tool: same or any server, a tool that matches or none, any condition. */
+function couldCover(r: ApprovalRule, server: string, tool: string): boolean {
+  if (r.kind && r.kind !== 'mcp') return false;
+  if (r.server && r.server.toLowerCase() !== server.toLowerCase()) return false;
+  if (r.tool && r.tool !== '*' && !globMatches(r.tool, tool)) return false;
+  return true;
+}
+
 export function toolSetting(bot: Perms, server: string, tool: string): ToolSetting {
   if ((bot.toolsOff ?? []).includes(toolKey(server, tool))) return 'off';
   const rule = (bot.approvalRules ?? []).find((r) => exact(r, server, tool));
@@ -32,8 +40,21 @@ export function withToolSetting(bot: Perms, server: string, tool: string, settin
   if (setting === 'allow' || setting === 'ask') {
     const was = (bot.approvalRules ?? []).findIndex((r) => exact(r, server, tool));
     const rule: ApprovalRule = { id: `tool_${server}_${tool}`, kind: 'mcp', server, tool, decision: setting, source: 'tools' };
-    // Changing an existing switch keeps its place in the order; a new one goes first.
-    const at = was >= 0 ? Math.min(was, rules.length) : 0;
+    /*
+     * Changing an existing switch keeps its place in the order; a new one goes
+     * first -- but never above a stricter rule that could cover the same tool.
+     * The first rule that matches decides, so an Allow put above "Post message
+     * on Slack to #general -- Don't allow" quietly approved posts to #general,
+     * a rule the person wrote and could not see being overruled (the switch
+     * read "preset decides", since it only looks at rules with no condition).
+     */
+    const stricter = (r: ApprovalRule): boolean =>
+      setting === 'allow' ? r.decision === 'ask' || r.decision === 'deny' : r.decision === 'deny';
+    let floor = 0;
+    rules.forEach((r, i) => {
+      if (stricter(r) && couldCover(r, server, tool)) floor = i + 1;
+    });
+    const at = Math.max(was >= 0 ? Math.min(was, rules.length) : 0, floor);
     return { approvalRules: [...rules.slice(0, at), rule, ...rules.slice(at)], toolsOff: off };
   }
   return { approvalRules: rules, toolsOff: off };

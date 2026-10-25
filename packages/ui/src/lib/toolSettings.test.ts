@@ -44,3 +44,39 @@ describe('a connector tool’s switch', () => {
     expect(toolSetting({}, 'slack', 'post_message')).toBeNull();
   });
 });
+
+describe('a switch never overrules a stricter rule the person wrote', () => {
+  const deny: ApprovalRule = {
+    id: 'r_general',
+    kind: 'mcp',
+    server: 'slack',
+    tool: 'post_message',
+    when: { channel: 'general' },
+    decision: 'deny',
+  };
+
+  it('puts a new Allow below a Don\'t allow for the same tool in one channel', () => {
+    const out = withToolSetting({ approvalRules: [deny], toolsOff: [] }, 'slack', 'post_message', 'allow');
+    expect(out.approvalRules.map((r) => r.id)).toEqual(['r_general', 'tool_slack_post_message']);
+  });
+
+  it('and below an Ask on the whole server or a matching pattern', () => {
+    const server: ApprovalRule = { id: 'r_slack', kind: null, server: 'slack', tool: null, decision: 'ask' };
+    const glob: ApprovalRule = { id: 'r_post', kind: 'mcp', server: 'slack', tool: 'post_*', decision: 'ask' };
+    const other: ApprovalRule = { id: 'r_gmail', kind: 'mcp', server: 'gmail', tool: null, decision: 'deny' };
+    const out = withToolSetting({ approvalRules: [server, glob, other], toolsOff: [] }, 'slack', 'post_message', 'allow');
+    expect(out.approvalRules.map((r) => r.id)).toEqual(['r_slack', 'r_post', 'tool_slack_post_message', 'r_gmail']);
+  });
+
+  it('still goes first when nothing stricter could match', () => {
+    const other: ApprovalRule = { id: 'r_gmail', kind: 'mcp', server: 'gmail', tool: null, decision: 'deny' };
+    const out = withToolSetting({ approvalRules: [other], toolsOff: [] }, 'slack', 'post_message', 'allow');
+    expect(out.approvalRules[0]!.id).toBe('tool_slack_post_message');
+  });
+
+  it('an Ask goes below a Don\'t allow, but not below another Ask', () => {
+    const ask: ApprovalRule = { id: 'r_ask', kind: 'mcp', server: 'slack', tool: null, decision: 'ask' };
+    const out = withToolSetting({ approvalRules: [ask, deny], toolsOff: [] }, 'slack', 'post_message', 'ask');
+    expect(out.approvalRules.map((r) => r.id)).toEqual(['r_ask', 'r_general', 'tool_slack_post_message']);
+  });
+});
