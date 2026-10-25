@@ -44,13 +44,29 @@
   border-bottom: 1px solid var(--border);
   background: var(--surface-quiet);
   max-height: min(60vh, 34rem);
-  overflow-y: auto;
+  /*
+   * The panel is a column and only its list scrolls (.repo-panel__list).
+   * The whole panel used to scroll, so the sentence saying what it is for and
+   * the box for adding another left the screen together as soon as there were
+   * a few repositories.
+   */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.thread-repo[hidden] {
+  display: none;
 }
 
 .repo-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--s-4);
+  gap: var(--s-3);
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
   padding: var(--s-4) var(--s-5);
   /*
    * `--centre-w` is not defined in tokens.css, or anywhere else, so the 52rem
@@ -127,6 +143,26 @@
   margin-top: var(--s-3);
 }
 
+.repo-panel__top,
+.repo-panel > .repo-add {
+  flex: none;
+}
+
+/*
+ * The one part that scrolls, on a step of background so it reads as a list
+ * you can move through rather than more of the page. `min-height: 0` is what
+ * lets a flex child be shorter than its content, which is the whole trick.
+ */
+.repo-panel__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-lg);
+  background: var(--surface-wash);
+  padding: var(--s-1) var(--s-2);
+}
+
 .repo-list {
   list-style: none;
   margin: 0;
@@ -153,8 +189,8 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--s-3);
-  row-gap: var(--s-1);
-  padding: var(--s-2) 0;
+  row-gap: 0;
+  padding: var(--s-1) 0;
   font-size: var(--t-ui);
 }
 
@@ -176,7 +212,7 @@
   align-items: center;
   column-gap: var(--s-3);
   width: 100%;
-  padding: var(--s-3) var(--s-2);
+  padding: var(--s-2);
   border: 0;
   border-radius: var(--r-md);
   background: none;
@@ -243,7 +279,7 @@ button.repo__choose:disabled {
 .repo__detail,
 .repo__bots {
   grid-column: 1 / -1;
-  margin: 0 0 var(--s-3) var(--repo-indent);
+  margin: 0 0 var(--s-2) calc(var(--repo-indent) + var(--s-2));
   font-size: var(--t-sm);
   line-height: var(--lh-body);
   color: var(--text-faint);

@@ -209,27 +209,26 @@ function RepoRow({
         <p className="repo__detail is-bad">{repo.error}</p>
       ) : null}
 
-      {users.length > 0 ? (
-        <p className="repo__bots">{users.map((b) => b.name).join(', ')} can run commands in it.</p>
-      ) : null}
-
       {/*
-        WHAT A COMMAND IN THIS REPOSITORY CAN REACH.
-        Said on the row rather than behind the overflow menu, because it is a
-        property of the repository a person should be able to read at a glance --
-        and because the state that matters is the unrestricted one, which used to
-        be the only state and was written down nowhere.
+        WHO WORKS HERE, AND WHAT A COMMAND IN IT CAN REACH -- ONE LINE.
+        Said on the row rather than behind the overflow menu, because the
+        network reach is a property of the repository a person should be able to
+        read at a glance, and the state that matters is the unrestricted one.
+        These were two paragraphs per row, which is what made a list of three
+        repositories need a scrollbar; the full host list is on hover.
       */}
       {users.length > 0 ? (
-        <p className="repo__detail">
+        <p
+          className="repo__bots"
+          title={repo.networkAllow && repo.networkAllow.length > 0 ? `Commands can reach: ${repo.networkAllow.join(', ')}` : undefined}
+        >
+          {users.map((b) => b.name).join(', ')} {users.length === 1 ? 'works' : 'work'} here
+          {' · '}
           {repo.networkAllow === null
-            ? 'Commands can reach the whole network.'
+            ? 'any host'
             : repo.networkAllow.length === 0
-              ? 'Commands cannot reach the network at all.'
-              : `Commands can reach ${repo.networkAllow.length} host(s): ` +
-                `${repo.networkAllow.slice(0, 3).join(', ')}` +
-                (repo.networkAllow.length > 3 ? ', …' : '') +
-                '.'}
+              ? 'no network'
+              : `${repo.networkAllow.length} ${repo.networkAllow.length === 1 ? 'host' : 'hosts'} reachable`}
         </p>
       ) : null}
     </li>
@@ -460,7 +459,9 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
         ) : null}
       </div>
 
-      {parsed.kind === 'empty' && !offer && !detectError ? (
+      {/* The how-to, only while there is nothing yet: once a repository is
+          listed above, the box explains itself and the panel stays short. */}
+      {parsed.kind === 'empty' && !offer && !detectError && state.repos.length === 0 ? (
         <p className="repo-add__lede">
           Works with <code>github.com/acme/app</code>, <code>acme/app</code>,{' '}
           <code>git@github.com:acme/app.git</code>
@@ -793,7 +794,13 @@ export function RepoPanel({ botId, onClose }: { botId?: Id; onClose?: () => void
         </p>
       ) : null}
 
+      {/*
+        Only the list scrolls. The sentence above it and the box below it stay
+        where they are, so with ten repositories the way to add an eleventh is
+        still on screen, and so is what this panel is for.
+      */}
       {state.repos.length > 0 ? (
+        <div className="repo-panel__list">
         <ul className="repo-list">
           {state.repos.map((r) => (
             <RepoRow
@@ -820,6 +827,7 @@ export function RepoPanel({ botId, onClose }: { botId?: Id; onClose?: () => void
             </li>
           ) : null}
         </ul>
+        </div>
       ) : null}
 
       <RepoAdd {...(bot ? { onAdded: (repo) => choose(repo.id) } : {})} />
