@@ -411,3 +411,77 @@ describe('a connector’s network settings', () => {
     }
   });
 });
+
+/*
+ * A stand-in for Tavily's hosted server (mcp.tavily.com/mcp/): Streamable HTTP
+ * on a path with a trailing slash, hyphenated tool names, a 401 with
+ * WWW-Authenticate for a request with no key, and the key taken either as an
+ * Authorization bearer or as `?tavilyApiKey=`. Whatever stops a hosted
+ * connector's tools reaching a run at this layer, this would show.
+ */
+describe('a Tavily-shaped hosted server', () => {
+  const TOOLS = ['tavily-search', 'tavily-extract', 'tavily-crawl', 'tavily-map'];
+
+  async function tavilyStub(): Promise<{ base: string; close: () => Promise<void> }> {
+    const { createServer } = await import('node:http');
+    const { Server } = await import('@modelcontextprotocol/sdk/server/index.js');
+    const { StreamableHTTPServerTransport } = await import('@modelcontextprotocol/sdk/server/streamableHttp.js');
+    const { ListToolsRequestSchema } = await import('@modelcontextprotocol/sdk/types.js');
+    const http = createServer(async (req, res) => {
+      const url = new URL(req.url ?? '/', 'http://x');
+      const keyed = url.searchParams.get('tavilyApiKey') === 'tvly-test' || req.headers.authorization === 'Bearer tvly-test';
+      if (url.pathname !== '/mcp/') {
+        res.writeHead(404).end();
+        return;
+      }
+      if (!keyed) {
+        res.writeHead(401, { 'www-authenticate': 'Bearer scope="openid offline_access"' }).end();
+        return;
+      }
+      const server = new Server({ name: 'tavily-stub', version: '0' }, { capabilities: { tools: {} } });
+      server.setRequestHandler(ListToolsRequestSchema, async () => ({
+        tools: TOOLS.map((name) => ({
+          name,
+          description: `${name} on the web`,
+          inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+          annotations: { readOnlyHint: true },
+        })),
+      }));
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+      res.on('close', () => void transport.close());
+      await server.connect(transport);
+      await transport.handleRequest(req, res);
+    });
+    await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
+    const port = (http.address() as { port: number }).port;
+    return { base: `http://127.0.0.1:${port}/mcp/`, close: () => new Promise((r) => http.close(() => r())) };
+  }
+
+  it.each([
+    ['an Authorization header', (base: string) => ({ url: base, headers: { Authorization: 'Bearer tvly-test' } })],
+    ['the key in the query string', (base: string) => ({ url: `${base}?tavilyApiKey=tvly-test`, headers: {} })],
+  ])('lists all four tools with %s', async (_how, shape) => {
+    const stub = await tavilyStub();
+    try {
+      const pool = await connect([{ name: 'tavily', transport: 'http', ...shape(stub.base) }]);
+      expect(pool.status()).toEqual([{ name: 'tavily', connected: true, toolCount: 4 }]);
+      expect(pool.tools().map((t) => t.wireName).sort()).toEqual(
+        ['tavily__tavily-crawl', 'tavily__tavily-extract', 'tavily__tavily-map', 'tavily__tavily-search'],
+      );
+    } finally {
+      await stub.close();
+    }
+  });
+
+  it('says why when the key is missing, rather than starting with no tools', async () => {
+    const stub = await tavilyStub();
+    try {
+      const pool = await connect([{ name: 'tavily', transport: 'http', url: stub.base, headers: {} }]);
+      const [status] = pool.status();
+      expect(status).toMatchObject({ name: 'tavily', connected: false, toolCount: 0 });
+      expect(status!.error).toMatch(/401/);
+    } finally {
+      await stub.close();
+    }
+  });
+});
