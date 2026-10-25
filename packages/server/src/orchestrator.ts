@@ -482,13 +482,26 @@ export function completionBody(
   askedHuman: string | null,
 ): string {
   if (status === 'cancelled') return '_Stopped._';
-  if (status === 'failed') return `_Could not finish: ${error ?? 'unknown error'}_`;
+  if (status === 'failed') return `_Could not finish: ${inlineLiteral(error ?? 'unknown error')}_`;
   /* `blocked` always carries a reason naming the waiting path -- `classifyStop`
      refuses to mint one without it -- so this never prints a sentence that
      trails off. */
-  if (status === 'blocked') return `_${error ?? 'Waiting on you.'}_`;
+  if (status === 'blocked') return `_${inlineLiteral(error ?? 'Waiting on you.')}_`;
   if (askedHuman) return '_Waiting on your answer — reply in this thread to carry on._';
   return '_No reply._';
+}
+
+/**
+ * An engine's own words, safe inside the `_..._` above.
+ *
+ * Error text is full of underscores -- tool names, env vars, file names -- and
+ * markdown read the first one as the end of the emphasis. The 400 a provider
+ * returns for `browser_back` rendered as "browser-browser**back**…)_": the
+ * underscore eaten, the rest of the sentence in the wrong style and a stray `_`
+ * at the end, in the one line a person reads to find out what broke.
+ */
+export function inlineLiteral(text: string): string {
+  return text.replace(/[\\`*_[\]<>~|]/g, '\\$&');
 }
 
 export class Orchestrator {

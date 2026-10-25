@@ -45,3 +45,17 @@ describe('what an empty run message says', () => {
     expect(completionBody('failed', null, null)).toMatch(/could not finish/i);
   });
 });
+
+describe('an engine error reads as it was written', () => {
+  it('escapes the underscores and stars that would end the emphasis early', () => {
+    const body = completionBody(
+      'failed',
+      "Execution failed: 400 Invalid Value: 'tools'. Function 'browser.browser-browser_back' is not allowed in reserved namespace 'browser'.",
+      null,
+    );
+    expect(body).toContain('browser\\_back');
+    expect(body.startsWith('_Could not finish: ')).toBe(true);
+    expect(body.endsWith("'browser'._")).toBe(true);
+    expect(completionBody('blocked', 'Waiting on *Ana* for MY_TOKEN', null)).toBe('_Waiting on \\*Ana\\* for MY\\_TOKEN_');
+  });
+});

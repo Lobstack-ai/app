@@ -322,7 +322,8 @@ export function safeHref(url: string): string | null {
  */
 export function parseInline(raw: string): MdSpan[] {
   const spans: MdSpan[] = [];
-  const re = /(`+)([\s\S]*?[^`])\1(?!`)|!?\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|\*\*([\s\S]+?)\*\*|__([\s\S]+?)__|~~([\s\S]+?)~~|(?<![\w*])\*(?=\S)([^*]*?\S)\*(?!\*)|(?<![\w_])_(?=\S)([^_]*?\S)_(?![\w_])/g;
+  /* Group 10, last: a backslash-escaped punctuation character, kept literal. */
+  const re = /(`+)([\s\S]*?[^`])\1(?!`)|!?\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|\*\*([\s\S]+?)\*\*|__([\s\S]+?)__|~~([\s\S]+?)~~|(?<![\w*\\])\*(?=\S)((?:\\[\s\S]|[^*\\])*?[^\s\\])\*(?!\*)|(?<![\w_\\])_(?=\S)((?:\\[\s\S]|[^_\\])*?[^\s\\])_(?![\w_])|\\([!-\/:-@[-`{-~])/g;
   let at = 0;
   let m: RegExpExecArray | null;
   const plain = (text: string, style: Omit<MdSpan, 'text'> = {}): void => {
@@ -342,6 +343,8 @@ export function parseInline(raw: string): MdSpan[] {
       for (const s of parseInline(m[7])) spans.push({ ...s, strike: true });
     } else if (m[8] !== undefined || m[9] !== undefined) {
       for (const s of parseInline((m[8] ?? m[9])!)) spans.push({ ...s, italic: true });
+    } else if (m[10] !== undefined) {
+      plain(m[10]);
     }
     at = m.index + m[0].length;
   }

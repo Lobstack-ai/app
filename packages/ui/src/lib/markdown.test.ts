@@ -271,3 +271,22 @@ describe('document structure', () => {
     }
   });
 });
+
+describe('a backslash makes the next character literal', () => {
+  /* The bug: an engine error naming `browser_back` lost its underscore and the rest went bold-italic. */
+  it('keeps an escaped underscore inside emphasis', () => {
+    const html = renderMarkdown(
+      "_Could not finish: Function 'browser.browser-browser\\_back' is not allowed in reserved namespace 'browser'._",
+      {},
+    );
+    expect(html).toContain('browser.browser-browser_back');
+    expect(html.startsWith('<p><em>Could not finish')).toBe(true);
+    expect(html).not.toMatch(/_<\/p>/);
+  });
+
+  it('keeps stars literal, and leaves code spans alone', () => {
+    const html = renderMarkdown('a \\*literal\\* star and `x\\_y`', {});
+    expect(html).toContain('a *literal* star');
+    expect(html).toContain('<code>x\\_y</code>');
+  });
+});

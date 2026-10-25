@@ -93,6 +93,16 @@ export function renderInline(escaped: string): string {
   let out = escaped.replace(/`([^`]+)`/g, (_m, code: string) => hold(`<code>${code}</code>`));
 
   /*
+   * A backslash before punctuation means that character, literally -- the
+   * CommonMark rule, which this renderer did not have. Without it nothing
+   * could put `snake_case` or a `*` inside emphasis: an engine error naming
+   * `browser_back` rendered as "browser-browser<em>back…" with its last
+   * underscore left hanging. Held, so no later rule sees the character.
+   * The text is already escaped, so `\<` arrives as `\&lt;`.
+   */
+  out = out.replace(/\\(&(?:lt|gt|amp|quot|#39);|[!-\/:-@[-`{-~])/g, (_m, ch: string) => hold(ch));
+
+  /*
    * Inline maths, `$x^2$`, by Pandoc's rule so prices survive: the opening `$`
    * is followed by a non-space, the closing one preceded by a non-space and
    * not followed by a digit. "$5 and $10" is two prices, not an equation.

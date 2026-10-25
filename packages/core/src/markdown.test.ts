@@ -55,3 +55,12 @@ describe('parseInline', () => {
     expect(inlineText('call create_issue_now')).toBe('call create_issue_now');
   });
 });
+
+describe('parseInline: a backslash makes the next character literal', () => {
+  it('keeps an escaped underscore inside italics, for DOCX as for the thread', () => {
+    const text = '_Could not finish: browser\\_back failed_';
+    expect(parseInline(text).every((s) => s.italic)).toBe(true);
+    expect(inlineText(text)).toBe('Could not finish: browser_back failed');
+    expect(inlineText('2 \\* 3 is not \\*bold\\*')).toBe('2 * 3 is not *bold*');
+  });
+});
