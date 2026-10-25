@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { CopilotClient } from '@github/copilot-sdk';
 import { describe, expect, it } from 'vitest';
 
-import { copilotClientOptions, resolveCopilotCli } from './copilot.js';
+import { copilotClientOptions, fromSdkServerName, resolveCopilotCli, toSdkMcpServers, toSdkServerName } from './copilot.js';
 
 /**
  * Constructs a REAL `CopilotClient`, because the bug was in how the SDK reads
@@ -60,5 +60,33 @@ describe('resolveCopilotCli', () => {
     const found = resolveCopilotCli({ PATH: '' });
     expect(found).toBeDefined();
     expect(existsSync(found!)).toBe(true);
+  });
+});
+
+/**
+ * The model provider refuses a function in its reserved `browser` namespace,
+ * and the Copilot CLI namespaces each tool by its server's name, so the built-in
+ * browser connector must not reach the SDK under that name (2026-10-24:
+ * "400 Invalid Value: 'tools'. Function 'browser.browser-browser_back' is not
+ * allowed in reserved namespace 'browser'").
+ */
+describe('the browser connector is not called "browser" to the SDK', () => {
+  const spec = (name: string) => ({ name, transport: 'stdio' as const, command: 'node', args: ['x.mjs'] });
+
+  it('hands the SDK a different key for the built-in browser, and leaves other servers alone', () => {
+    const out = toSdkMcpServers([spec('browser'), spec('github')]);
+    expect(Object.keys(out).sort()).toEqual(['github', 'lobstack-browser']);
+    expect(out).not.toHaveProperty('browser');
+  });
+
+  it('turns the name back into ours for everything that comes out of the SDK', () => {
+    expect(fromSdkServerName(toSdkServerName('browser'))).toBe('browser');
+    expect(fromSdkServerName('github')).toBe('github');
+    expect(toSdkServerName('github')).toBe('github');
+  });
+
+  it('the wire name the model sees no longer starts with the reserved word', () => {
+    const wire = `${toSdkServerName('browser')}-browser_back`;
+    expect(wire.startsWith('browser')).toBe(false);
   });
 });

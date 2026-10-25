@@ -404,12 +404,12 @@ function toPermissionAsk(request: PermissionRequest, requestId: string): Permiss
       return {
         ...base,
         kind: 'mcp',
-        intention: `Call ${request.toolTitle} on ${request.serverName}`,
-        target: `${request.serverName}.${request.toolName}`,
+        intention: `Call ${request.toolTitle} on ${fromSdkServerName(request.serverName)}`,
+        target: `${fromSdkServerName(request.serverName)}.${request.toolName}`,
         detail: formatArgs(request.args),
         args: request.args ?? null,
         readOnly: request.readOnly,
-        server: request.serverName,
+        server: fromSdkServerName(request.serverName),
       };
 
     case 'url':
@@ -645,7 +645,8 @@ class SessionStream {
         return;
 
       case 'tool.execution_start': {
-        const { toolCallId, toolName, mcpServerName, mcpToolName } = event.data;
+        const { toolCallId, toolName, mcpToolName } = event.data;
+        const mcpServerName = event.data.mcpServerName ? fromSdkServerName(event.data.mcpServerName) : event.data.mcpServerName;
         if (mcpServerName) {
           const q = this.openMcp.get(toolName) ?? [];
           q.push({ toolCallId, server: mcpServerName, tool: mcpToolName ?? toolName });
@@ -826,14 +827,44 @@ function allowedOf(spec: McpServerSpec): string[] {
   return (spec.tools ?? []).filter((t) => !off.has(t));
 }
 
-function toSdkMcpServers(specs: McpServerSpec[]): Record<string, MCPServerConfig> {
+/**
+ * Server names a model provider keeps for its own built-in tools.
+ *
+ * The Copilot CLI hands the model every connector tool as `<server>-<tool>`
+ * inside a namespace named for the server, so our built-in browser reached the
+ * model as `browser.browser-browser_back`. OpenAI-family models own the
+ * `browser` namespace for their built-in browsing tool and refuse the whole
+ * request:
+ *
+ *     400 Invalid Value: 'tools'. Function 'browser.browser-browser_back' is
+ *     not allowed in reserved namespace 'browser'.
+ *
+ * So every turn that carried the browser connector failed before the model
+ * said a word. The name `browser` is ours everywhere else (approval rules, the
+ * activity trail, prompts), so only the copy the SDK sees is renamed, here, and
+ * renamed back on everything that comes out of it.
+ */
+const SDK_SERVER_ALIASES: Readonly<Record<string, string>> = { browser: 'lobstack-browser' };
+
+/** The name the SDK (and so the model) sees for one of our servers. */
+export function toSdkServerName(name: string): string {
+  return SDK_SERVER_ALIASES[name] ?? name;
+}
+
+/** Our name for a server the SDK reports back. */
+export function fromSdkServerName(name: string): string {
+  for (const [ours, theirs] of Object.entries(SDK_SERVER_ALIASES)) if (theirs === name) return ours;
+  return name;
+}
+
+export function toSdkMcpServers(specs: McpServerSpec[]): Record<string, MCPServerConfig> {
   const out: Record<string, MCPServerConfig> = {};
   for (const spec of specs) {
     if (spec.transport === 'stdio') {
       if (!spec.command) {
         throw new Error(`MCP server "${spec.name}" is stdio but has no command`);
       }
-      out[spec.name] = {
+      out[toSdkServerName(spec.name)] = {
         type: 'stdio',
         command: spec.command,
         ...(spec.args ? { args: spec.args } : {}),
@@ -847,7 +878,7 @@ function toSdkMcpServers(specs: McpServerSpec[]): Record<string, MCPServerConfig
       if (!spec.url) {
         throw new Error(`MCP server "${spec.name}" is http but has no url`);
       }
-      out[spec.name] = {
+      out[toSdkServerName(spec.name)] = {
         type: 'http',
         url: spec.url,
         ...(spec.headers ? { headers: spec.headers } : {}),
