@@ -1652,9 +1652,69 @@ const connectors: Connector[] = [
     checkedAt: iso(2 * DAY),
     createdAt: iso(60 * DAY),
   },
+  {
+    id: 'con_notion',
+    workspaceId: workspace.id,
+    kind: 'notion-hosted',
+    label: 'Notion — Northwind Sales',
+    transport: 'http',
+    configJson: JSON.stringify({ url: 'https://mcp.notion.com/mcp' }),
+    credentialRef: 'keychain:harness/notion/sales',
+    status: 'ready',
+    statusMessage: 'Connected. Notion accepted the sign-in.',
+    checkOutcome: 'reachable',
+    checkedAt: iso(40 * MIN),
+    createdAt: iso(30 * DAY),
+  },
+  {
+    id: 'con_resend',
+    workspaceId: workspace.id,
+    kind: 'resend',
+    label: 'Resend — northwind.com',
+    transport: 'http',
+    configJson: JSON.stringify({ url: 'https://mcp.resend.com/mcp' }),
+    credentialRef: 'keychain:harness/resend/northwind',
+    status: 'ready',
+    statusMessage: 'Connected. Resend accepted the sign-in.',
+    checkOutcome: 'reachable',
+    checkedAt: iso(40 * MIN),
+    createdAt: iso(30 * DAY),
+  },
 ];
 
 const catalog: ConnectorCatalogEntry[] = [
+  {
+    kind: 'attio',
+    label: 'Attio',
+    blurb: 'Records, notes, tasks and lists in your Attio CRM, through Attio’s own server.',
+    transport: 'http',
+    url: 'https://mcp.attio.com/mcp',
+    fields: [],
+    sampleTools: ['get-records-by-ids', 'list-attribute-definitions', 'create-record', 'create-note', 'create-task'],
+    category: 'crm',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['sales'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: ['What’s the latest note on the Acme deal?', 'Add a follow-up task for Dana next Tuesday', 'Log a note on this company from my call'],
+  },
+  {
+    kind: 'resend',
+    label: 'Resend',
+    blurb: 'Send email from your own domain, and manage contacts, segments and broadcasts in Resend.',
+    transport: 'http',
+    url: 'https://mcp.resend.com/mcp',
+    fields: [],
+    sampleTools: ['send-email', 'create-broadcast', 'list-contacts', 'create-contact', 'get-email-metrics'],
+    category: 'calendar',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['marketing', 'sales', 'support'],
+    risk: 'messages',
+    tier: 'standard',
+    examples: ['Send the launch email to the beta segment', 'Add these three people as contacts', 'How many of yesterday’s emails bounced?'],
+  },
   {
     kind: 'github',
     label: 'GitHub',
@@ -5096,6 +5156,33 @@ DEMO_ARTIFACTS.push(...STUDIO_ARTIFACTS);
 
 /* One agent per part of the business, each waiting on one approval (fixtures/departments.ts). */
 seedDepartments({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
+/* Staged for the X article: Pipeline drafts the follow-ups every weekday morning. */
+function weekdayAt(h: number, m: number, dir: 1 | -1): string {
+  const now = new Date();
+  const d = new Date(now);
+  d.setHours(h, m, 0, 0);
+  if (dir === 1 ? d <= now : d >= now) d.setDate(d.getDate() + dir);
+  while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + dir);
+  return d.toISOString();
+}
+routines.push({
+  id: 'rtn_sales_followups',
+  botId: 'bot_sales',
+  name: 'Morning follow-up drafts',
+  instructionMd: [
+    'Read the call notes in Notion for every demo since the last run.',
+    '',
+    'Draft one follow-up per call that answers what they actually asked.',
+    'Send nothing: each email waits for a person to approve it.',
+  ].join('\n'),
+  toolAllowlist: ['notion-hosted/notion-search', 'notion-hosted/notion-fetch', 'resend/send-email'],
+  sourceThreadId: 'th_dept_sales',
+  scheduleCron: '30 8 * * 1-5',
+  enabled: true,
+  lastRunAt: weekdayAt(8, 30, -1),
+  nextRunAt: weekdayAt(8, 30, 1),
+  createdAt: iso(12 * DAY),
+});
 
 /*
  * `?firstrun=new` is a workspace with nothing in it yet -- no agents, no

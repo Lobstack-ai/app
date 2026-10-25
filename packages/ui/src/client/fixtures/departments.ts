@@ -62,6 +62,13 @@ interface Scene {
    * opening on its board pack for the /download captures.
    */
   threadAgoMs?: number;
+  /* Staged for the X article: what the agent and its run carry. */
+  route?: Run['route'];
+  connectorIds?: string[];
+  skillIds?: string[];
+  approvalRules?: Bot['approvalRules'];
+  /** A priced model call on the Gateway after the reads, so the run's cost is metered. */
+  modelStep?: boolean;
 }
 
 const args = (o: unknown) => JSON.stringify(o, null, 2);
@@ -76,32 +83,54 @@ const SCENES: Scene[] = [
       budgetUsd: 15,
     },
     title: 'Follow-ups from yesterday’s demos',
-    ask: 'Draft follow-ups for yesterday’s three demos from the call notes in Notion. Brightline asked about annual pricing, so send theirs first.',
+    ask: 'Draft follow-ups for yesterday’s three demos using the call notes.',
     reply: [
-      'I read the notes for **Brightline**, **Okafor & Sons** and **Tidewater Freight**.',
+      'I read the call notes for **Acme Freight**, **Fabrikam Dental** and **Contoso Bikes** in Notion and drafted a follow-up for each. Nothing has been sent.',
       '',
-      'Brightline asked two things: annual pricing for 40 seats, and whether we can fill in their security questionnaire. The draft answers both, quotes the annual plan from the pricing page and attaches the questionnaire link.',
+      '1. **Acme Freight** (Dana Reyes): annual pricing for 40 seats, and the security questionnaire before procurement.',
+      '2. **Fabrikam Dental** (Priya Nair): the two-week pilot she asked for, starting Monday.',
+      '3. **Contoso Bikes** (Tom Becker): the case study he asked for, and a time for a second call with their CFO.',
       '',
-      'The other two are drafted and wait behind this one.',
+      'Acme’s is first, since they asked for a price:',
+      '',
+      '> **Subject:** Annual pricing for 40 seats, and the security questionnaire',
+      '>',
+      '> Hi Dana, thanks for your time yesterday. 40 seats on the annual plan is $19,200 a year, billed once. Send the security questionnaire over and we’ll have it back to you by Friday. Does Thursday at 2pm work to go through it?',
+      '>',
+      '> Sam',
+      '',
+      'Approve it below to send. The other two wait behind it.',
     ].join('\n'),
     calls: [
-      { server: 'notion', tool: 'search', args: { query: 'Demo notes Oct 15' }, result: { results: [{ title: 'Demo: Brightline' }, { title: 'Demo: Okafor & Sons' }, { title: 'Demo: Tidewater Freight' }] }, latencyMs: 640, readOnly: true },
-      { server: 'notion', tool: 'fetch', args: { page: 'Demo: Brightline' }, result: { title: 'Demo: Brightline', excerpt: 'Dana Reyes, Head of Ops. 40 seats. Wants annual pricing. Security questionnaire before procurement.' }, latencyMs: 520, readOnly: true },
-      { server: 'zapier', tool: 'gmail_find_email', args: { query: 'from:dana@brightline.co' }, result: { found: 1, latest: 'Thanks for the demo today' }, latencyMs: 1_310, readOnly: true },
+      { server: 'notion-hosted', tool: 'notion-search', args: { query: 'Demo notes Oct 21' }, result: { results: [{ title: 'Demo: Acme Freight' }, { title: 'Demo: Fabrikam Dental' }, { title: 'Demo: Contoso Bikes' }] }, latencyMs: 640, readOnly: true },
+      { server: 'notion-hosted', tool: 'notion-fetch', args: { page: 'Demo: Acme Freight' }, result: { title: 'Demo: Acme Freight', excerpt: 'Dana Reyes, Head of Ops. 40 seats. Wants annual pricing. Security questionnaire before procurement.' }, latencyMs: 520, readOnly: true },
+      { server: 'notion-hosted', tool: 'notion-fetch', args: { page: 'Demo: Fabrikam Dental' }, result: { title: 'Demo: Fabrikam Dental', excerpt: 'Priya Nair, Practice Manager. Wants a two-week pilot at one clinic first.' }, latencyMs: 480, readOnly: true },
+      { server: 'notion-hosted', tool: 'notion-fetch', args: { page: 'Demo: Contoso Bikes' }, result: { title: 'Demo: Contoso Bikes', excerpt: 'Tom Becker, COO. Asked for a case study. CFO to join a second call.' }, latencyMs: 510, readOnly: true },
     ],
     approval: {
       kind: 'mcp',
-      server: 'zapier',
-      target: 'zapier/gmail_send_email',
-      intention: 'Send the follow-up to Dana Reyes at Brightline',
+      server: 'resend',
+      target: 'resend/send-email',
+      intention: 'Send the follow-up to Dana Reyes at Acme Freight',
       detail: args({
-        to: 'dana@brightline.co',
+        from: 'Sam Ortiz <sam@northwind.com>',
+        to: 'dana@acmefreight.example',
         subject: 'Annual pricing for 40 seats, and the security questionnaire',
-        body: 'Hi Dana, thanks for yesterday. Pricing and the questionnaire are below.',
+        text: 'Hi Dana, thanks for your time yesterday. 40 seats on the annual plan is $19,200 a year, billed once. Send the security questionnaire over and we’ll have it back to you by Friday. Does Thursday at 2pm work to go through it?\n\nSam',
       }),
     },
     costUsd: 0.0186,
     agoMs: 9 * MIN,
+    route: { engine: 'lobstack', model: 'claude-sonnet-5', requested: 'auto', routed: true, tier: 'standard', complexity: 6, tools: 9, requestId: 'req_4c81d2a7f9' },
+    connectorIds: ['con_resend', 'con_notion'],
+    modelStep: true,
+    skillIds: [],
+    approvalRules: [
+      { id: 'rule_sales_send', kind: 'mcp', server: 'resend', tool: 'send-email', decision: 'ask', source: 'tools' },
+      { id: 'rule_sales_broadcast', kind: 'mcp', server: 'resend', tool: 'create-broadcast', decision: 'ask', source: 'tools' },
+      { id: 'rule_sales_search', kind: 'mcp', server: 'notion-hosted', tool: 'notion-search', decision: 'allow', source: 'tools' },
+      { id: 'rule_sales_fetch', kind: 'mcp', server: 'notion-hosted', tool: 'notion-fetch', decision: 'allow', source: 'tools' },
+    ],
   },
   {
     key: 'marketing',
@@ -381,9 +410,9 @@ export function seedDepartments(into: Into): void {
         role: s.agent.role,
         systemPrompt: s.agent.systemPrompt,
         profileMd: '',
-        connectorIds: [],
-        skillIds: [],
-        approvalRules: [],
+        connectorIds: s.connectorIds ?? [],
+        skillIds: s.skillIds ?? [],
+        approvalRules: s.approvalRules ?? [],
         toolsOff: [],
         approvalPolicy: 'ask_on_write',
         budgetUsd: s.agent.budgetUsd,
@@ -443,6 +472,7 @@ export function seedDepartments(into: Into): void {
       routineId: null,
       initiator: 'person',
       client: null,
+      ...(s.route ? { route: s.route } : {}),
     });
     s.calls.forEach((c, i) => {
       const stepId = `stp_dept_${s.key}_${i + 1}`;
@@ -481,6 +511,29 @@ export function seedDepartments(into: Into): void {
         createdAt: at,
       });
     });
+    if (s.modelStep) {
+      const n = s.calls.length + 1;
+      into.steps.push({
+        id: `stp_dept_${s.key}_${n}`,
+        runId,
+        ordinal: n,
+        kind: 'think',
+        summary: 'Model call',
+        model: s.route?.model ?? 'claude-sonnet-5',
+        tokensIn: Math.round(s.costUsd * 300_000),
+        tokensOut: Math.round(s.costUsd * 22_000),
+        tokensCached: Math.round(s.costUsd * 900_000),
+        costUsd: s.costUsd,
+        costBasis: 'metered',
+        savingsUsd: null,
+        baselineModel: null,
+        baselineReason: null,
+        baselineCostUsd: null,
+        latencyMs: 6_800,
+        createdAt: iso(asked - 4_000 - n * 6_000),
+        reasoning: null,
+      });
+    }
     const a = s.approval;
     into.approvals.push({
       id: `apr_dept_${s.key}`,
