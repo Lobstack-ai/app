@@ -119,7 +119,7 @@ import type {
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1177,6 +1177,13 @@ export interface MethodParams {
   'thread.export': { threadId: Id; format?: 'markdown' | 'json' };
   /** Mark a message as a decision, or unmark it. Decisions rank first in search. */
   'message.markDecision': { messageId: Id; decided: boolean };
+  /**
+   * A relay that stopped on a step that did not finish: start the next agent
+   * anyway, or (`retry`) run the one that failed again.
+   */
+  'relay.continue': { messageId: Id; retry?: boolean };
+  /** Stop a relay: the agent working now is stopped and the rest never start. */
+  'relay.stop': { messageId: Id };
 
   /**
    * Delegate a task to a bot (jobs.ts): it plans first, the person approves,
@@ -1614,6 +1621,8 @@ export interface MethodResults {
   'thread.rename': Thread;
   'thread.export': { name: string; mediaType: string; content: string };
   'message.markDecision': Message;
+  'relay.continue': Message;
+  'relay.stop': Message;
   'job.create': Job;
   'job.list': Job[];
   'job.get': Job;

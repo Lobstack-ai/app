@@ -382,6 +382,32 @@ export function Composer(): JSX.Element {
 
   const mentionOpen = mention !== null && candidates.length > 0;
 
+  /*
+   * Several agents named: they will take turns (server relay.ts), and the
+   * person should know that before pressing send, not find out from a queue.
+   * Said where the keyboard hint sits, in the order they were named -- the
+   * daemon may reorder when the work plainly needs another order, and the
+   * queue under the message shows the order it chose.
+   */
+  const named = useMemo<Bot[]>(() => {
+    if (!isChannel || !channel || !text.includes('@')) return [];
+    const found: Array<{ bot: Bot; at: number }> = [];
+    for (const id of channel.memberBotIds) {
+      const b = state.bots.find((x) => x.id === id);
+      if (!b || b.archived) continue;
+      const escaped = b.name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '[ \\t]+');
+      const m = new RegExp(`(?:^|[\\s(\\[{])@${escaped}(?![A-Za-z0-9_-])`, 'i').exec(text);
+      if (m) found.push({ bot: b, at: m.index });
+    }
+    return found.sort((a, b) => a.at - b.at).map((f) => f.bot);
+  }, [isChannel, channel, text, state.bots]);
+  const turns =
+    named.length === 2
+      ? `${named[0]!.name} and ${named[1]!.name} will take turns, each building on the last.`
+      : named.length > 2
+        ? `${named.length} agents will take turns, each building on the last.`
+        : null;
+
   const placeholder = delegating
     ? `Describe the task. ${bot?.name ?? 'The agent'} plans it first; you approve.`
     : isChannel
@@ -591,9 +617,15 @@ export function Composer(): JSX.Element {
           {bot && engineHasEffort(state.engine) ? (
             <EffortPicker bot={bot} models={state.models} value={effort} onChange={setEffort} />
           ) : null}
-          <p className="composer__hint">
-            <kbd>Enter</kbd> to send, <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
-          </p>
+          {turns && !delegating ? (
+            <p className="composer__hint composer__hint--turns" role="status">
+              {turns}
+            </p>
+          ) : (
+            <p className="composer__hint">
+              <kbd>Enter</kbd> to send, <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
+            </p>
+          )}
         </div>
       ) : (
         <p className={`composer__speech is-${speech.kind}`} role="status">

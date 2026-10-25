@@ -90,6 +90,8 @@ import type { Dispatcher } from './dispatch.js';
 import { installStarterSkill } from './seed.js';
 import { applyPack, fileLinkStore, importSummary, packFromWorkspace, type PackDeps } from './packs.js';
 import { resolveMentions } from './dispatch.js';
+import { newRelay, planRelay } from './relay.js';
+import { relayHandlers } from './rpcRelay.js';
 import type { Orchestrator } from './orchestrator.js';
 import {
   assertTimeZone,
@@ -199,6 +201,13 @@ import { SharingError, type SharedSync } from './sync/engine.js';
 
 export interface RpcDeps {
   store: Store;
+  /**
+   * How long the relay planner waits for the light model (relay.ts). Absent:
+   * its default. 0 plans by the order the agents were named in, without asking
+   * -- what tests use, since the mock engine answers a planning question with
+   * a tool call.
+   */
+  relayPlanTimeoutMs?: number;
   /** How `media.preview` downloads; tests reach a local server with `allowPrivate`. */
   mediaDownload?: import('./media.js').DownloadOptions;
   /**
@@ -529,6 +538,8 @@ export const handlers: HandlerMap = {
   ...memoryHandlers,
   /* Past conversations: see rpcHistory.ts. */
   ...historyHandlers,
+  /* Several agents in turn: see rpcRelay.ts and relay.ts. */
+  ...relayHandlers,
   /* Delegated jobs: see rpcJobs.ts. */
   ...jobHandlers,
   /* The canvas: versions, edits, changes, compare. See rpcArtifacts.ts. */
@@ -938,15 +949,34 @@ export const handlers: HandlerMap = {
 
     // Whoever sent the message started the runs it sets off; on a shared
     // server they are the only one who can approve what those runs ask for.
-    const dispatched = await deps.dispatcher.fromHuman(message, botIds, {
-      startedBy: callerName(deps),
-      ...(isEffort(p.effort) ? { effort: p.effort } : {}),
-      ...(route.intent === 'create' && route.kind
-        ? { promptForModel: createPrompt(body, route.kind) }
+    const promptForModel =
+      route.intent === 'create' && route.kind
+        ? createPrompt(body, route.kind)
         : route.source === 'person'
-          ? { promptForModel: withoutSlash(body) }
-          : {}),
-    });
+          ? withoutSlash(body)
+          : undefined;
+    /*
+     * Several agents named: they take turns (relay.ts). The plan -- who goes
+     * first and each one's part -- is made before anything starts, and the
+     * message carries it so the thread can show the queue.
+     */
+    const dispatched =
+      botIds.length > 1
+        ? await deps.dispatcher.startRelay(
+            message,
+            newRelay(await planRelay({ store: deps.store, runtime: deps.runtime }, { thread, botIds, text: body }, deps.relayPlanTimeoutMs), {
+              startedBy: callerName(deps),
+              ...(isEffort(p.effort) ? { effort: p.effort } : {}),
+              ask: promptForModel ?? null,
+            }),
+          )
+        : await deps.dispatcher.fromHuman(message, botIds, {
+            startedBy: callerName(deps),
+            ...(isEffort(p.effort) ? { effort: p.effort } : {}),
+            ...(promptForModel ? { promptForModel } : {}),
+          });
+    /* The relay was written onto the message after it was read above. */
+    if (botIds.length > 1) message = deps.store.messages.get(message.id) ?? message;
     if (route !== CHAT && dispatched[0]) {
       message = deps.store.messages.setRoute(message.id, { ...route, runId: dispatched[0].runId });
     }

@@ -411,6 +411,17 @@ const threads: Thread[] = [
     skillHintDismissedAt: null,
   },
   {
+    id: 'th_ops_relay',
+    channelId: 'ch_ops',
+    title: 'Supplier invoices: find, then reconcile',
+    runtimeSessionId: null,
+    botId: 'bot_triage',
+    status: 'open',
+    createdAt: iso(25 * MIN),
+    lastActiveAt: iso(30 * 1000),
+    skillHintDismissedAt: null,
+  },
+  {
     id: 'th_ops_deploy',
     channelId: 'ch_ops',
     title: 'Who is deploying this afternoon?',
@@ -451,6 +462,111 @@ const DIFF = [
 ].join('\n');
 
 const messages: Message[] = [
+  /* A relay (server relay.ts): two agents named in one message, taking turns. */
+  {
+    id: 'msg_rl_h1',
+    threadId: 'th_ops_relay',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: "@Inbox Triage pull every supplier invoice that came in this week, and @Ledger reconcile them against this week's payouts.",
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(20 * MIN),
+    relay: {
+      state: 'running',
+      plannedBy: 'model',
+      why: 'Ledger needs the invoices Inbox Triage finds.',
+      startedBy: null,
+      steps: [
+        { botId: 'bot_triage', part: 'Pull every supplier invoice that came in this week', status: 'done', runId: 'run_rl1', messageId: 'msg_rl_b1' },
+        { botId: 'bot_ledger', part: "Reconcile those invoices against this week's payouts", status: 'working', runId: 'run_rl2', messageId: 'msg_rl_b2' },
+      ],
+    },
+  },
+  {
+    id: 'msg_rl_b1',
+    threadId: 'th_ops_relay',
+    authorKind: 'bot',
+    authorId: 'bot_triage',
+    bodyMd: [
+      'Seven supplier invoices arrived this week. All are in the shared folder.',
+      '',
+      '| Supplier | Invoice | Amount | Due |',
+      '|---|---|---|---|',
+      '| Brightline Freight | BF-20931 | $4,120.00 | Nov 2 |',
+      '| Northwind Paper | NP-8812 | $612.40 | Nov 5 |',
+      '| Harbor Cloud | HC-1107 | $2,300.00 | Nov 1 |',
+      '| Atlas Courier | AC-5521 | $188.75 | Oct 30 |',
+      '| Meridian Print | MP-0447 | $940.00 | Nov 8 |',
+      '| Copperline IT | CI-3318 | $1,575.00 | Nov 4 |',
+      '| Sable Office | SO-2290 | $327.10 | Nov 6 |',
+    ].join('\n'),
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_rl_h1',
+    triggerDepth: 1,
+    createdAt: iso(19 * MIN),
+  },
+  {
+    id: 'msg_rl_b2',
+    threadId: 'th_ops_relay',
+    authorKind: 'bot',
+    authorId: 'bot_ledger',
+    bodyMd: '',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_rl_h1',
+    triggerDepth: 1,
+    createdAt: iso(15 * MIN),
+  },
+  {
+    id: 'msg_rl_h2',
+    threadId: 'th_ops_relay',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: "@Repo Watcher check the payout export script still runs on main, then @Ledger re-run Friday's close with it.",
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(90 * 1000),
+    relay: {
+      state: 'held',
+      plannedBy: 'order',
+      why: null,
+      startedBy: null,
+      steps: [
+        {
+          botId: 'bot_repo',
+          part: 'Check the payout export script still runs on main',
+          status: 'failed',
+          runId: 'run_rl3',
+          messageId: 'msg_rl_b3',
+          error: 'Execution failed: the connector timed out after 600s.',
+        },
+        { botId: 'bot_ledger', part: "Re-run Friday's close with it", status: 'waiting', runId: null, messageId: null },
+      ],
+    },
+  },
+  {
+    id: 'msg_rl_b3',
+    threadId: 'th_ops_relay',
+    authorKind: 'bot',
+    authorId: 'bot_repo',
+    bodyMd: '_Could not finish: the connector timed out after 600s._',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_rl_h2',
+    triggerDepth: 1,
+    createdAt: iso(60 * 1000),
+  },
   {
     id: 'msg_job_card',
     threadId: 'th_fastify',
@@ -730,6 +846,57 @@ const messages: Message[] = [
 /* ------------------------------------------------------------------ */
 
 const runs: Run[] = [
+  {
+    id: 'run_rl1',
+    messageId: 'msg_rl_b1',
+    threadId: 'th_ops_relay',
+    botId: 'bot_triage',
+    status: 'done',
+    prompt: 'Pull every supplier invoice that came in this week',
+    error: null,
+    tokensIn: 18_400,
+    tokensOut: 1_210,
+    tokensCached: 9_800,
+    costUsd: 0.0412,
+    startedAt: iso(20 * MIN),
+    endedAt: iso(19 * MIN),
+    routineId: null,
+    initiator: 'person',
+  },
+  {
+    id: 'run_rl2',
+    messageId: 'msg_rl_b2',
+    threadId: 'th_ops_relay',
+    botId: 'bot_ledger',
+    status: 'running',
+    prompt: "Reconcile those invoices against this week's payouts",
+    error: null,
+    tokensIn: 6_100,
+    tokensOut: 220,
+    tokensCached: 0,
+    costUsd: 0.0105,
+    startedAt: iso(15 * MIN),
+    endedAt: null,
+    routineId: null,
+    initiator: 'person',
+  },
+  {
+    id: 'run_rl3',
+    messageId: 'msg_rl_b3',
+    threadId: 'th_ops_relay',
+    botId: 'bot_repo',
+    status: 'failed',
+    prompt: 'Check the payout export script still runs on main',
+    error: 'Execution failed: the connector timed out after 600s.',
+    tokensIn: 3_900,
+    tokensOut: 140,
+    tokensCached: 0,
+    costUsd: 0.0061,
+    startedAt: iso(90 * 1000),
+    endedAt: iso(60 * 1000),
+    routineId: null,
+    initiator: 'person',
+  },
   {
     id: 'run_1',
     messageId: 'msg_2',
@@ -2763,6 +2930,30 @@ export class FixtureTransport implements Transport {
           return p['format'] === 'markdown'
             ? { name: 'conversations.md', mediaType: 'text/markdown', content: '# Every conversation', count: 0 }
             : { name: 'conversations.json', mediaType: 'application/json', content: '{"format":"lobstack-conversations","version":1,"conversations":[]}', count: 0 };
+        case 'relay.continue':
+        case 'relay.stop': {
+          const m = messages.find((x) => x.id === p['messageId']);
+          if (!m?.relay) throw new Error('That message has no relay.');
+          const relay = m.relay;
+          if (method === 'relay.stop') {
+            m.relay = {
+              ...relay,
+              state: 'stopped',
+              steps: relay.steps.map((st) => (st.status === 'waiting' ? { ...st, status: 'skipped' } : st)),
+            };
+          } else {
+            const retry = Boolean(p['retry']);
+            const failed = relay.steps.findIndex((st) => st.status === 'failed');
+            const at = retry && failed >= 0 ? failed : relay.steps.findIndex((st) => st.status === 'waiting');
+            m.relay = {
+              ...relay,
+              state: 'running',
+              steps: relay.steps.map((st, i) => (i === at ? { ...st, status: 'working', error: null } : st)),
+            };
+          }
+          this.#emit('message.updated', { message: m });
+          return m;
+        }
         case 'message.markDecision': {
           const m = messages.find((x) => x.id === p['messageId'])!;
           m.decidedAt = p['decided'] ? new Date().toISOString() : null;

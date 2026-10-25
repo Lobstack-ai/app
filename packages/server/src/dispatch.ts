@@ -1,16 +1,21 @@
 import {
   type Effort,
+  ErrorCodes,
+  isAskHuman,
   ProtocolError,
   type DispatchRefusal,
   type DispatchedRun,
   type Id,
   type Message,
+  type Relay,
+  type Run,
 } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import { MAX_TRIGGER_DEPTH, type Orchestrator } from './orchestrator.js';
 import { log } from './logger.js';
 import { redact } from './vault.js';
+import { relayPrompt, waitingStepFor } from './relay.js';
 
 /**
  * Who answers, and when the answering has to stop.
@@ -23,7 +28,8 @@ import { redact } from './vault.js';
  *
  * Two entry points, and the difference between them is the whole design:
  *
- *   `fromHuman`  a person's message dispatches on @mentions, several at once.
+ *   `fromHuman`  a person's message dispatches on @mentions. One agent starts
+ *                at once; several take turns (`startRelay`, relay.ts).
  *                A person addressing two bots is exactly the thing a channel is
  *                for, and a person is the one participant whose intent to spend
  *                money we can take at face value.
@@ -137,6 +143,8 @@ export interface DispatcherOptions {
 export class Dispatcher implements TeammateDispatcher {
   /** threadId -> timestamps of bot-started turns, pruned on read. */
   private botTurns = new Map<Id, number[]>();
+  /** threadId -> the person's messages whose relay is running there. */
+  private liveRelays = new Map<Id, Set<Id>>();
   private readonly maxBotTurns: number;
   private readonly windowMs: number;
 
@@ -221,6 +229,245 @@ export class Dispatcher implements TeammateDispatcher {
   }
 
   /* ================================================================ */
+  /* A person speaks to several: a relay                               */
+  /* ================================================================ */
+
+  /**
+   * Run several agents in turn for one message (relay.ts says why).
+   *
+   * `relay` is already planned: the order and each agent's part. Only the
+   * first agent starts here. Each later one starts when the one before it
+   * ends, with its reply in the prompt (`relayPrompt`). A step that does not
+   * finish holds the rest -- nothing is spent on work that would build on a
+   * failure -- until the person carries on, retries or stops it.
+   *
+   * Same contract as `fromHuman` for the caller: what started, and a throw only
+   * when nothing could. An agent that cannot start (budget, busy) is skipped
+   * with a notice and the next one is tried, so `@Ana @Ben` with Ana out of
+   * budget still reaches Ben.
+   */
+  async startRelay(message: Message, relay: Relay): Promise<DispatchedRun[]> {
+    this.botTurns.delete(message.threadId);
+    this.saveRelay(message.id, relay);
+    this.track(message.threadId, message.id);
+
+    let firstError: unknown = null;
+    for (let i = 0; i < relay.steps.length; i += 1) {
+      try {
+        return [await this.startStep(message.id, i)];
+      } catch (err) {
+        firstError ??= err;
+        this.markStep(message.id, i, { status: 'failed', error: errorText(err) });
+        this.refuse(message, relay.steps[i]!.botId, 'unavailable', errorText(err));
+      }
+    }
+    this.setRelayState(message.id, 'stopped');
+    throw firstError ?? new ProtocolError(ErrorCodes.INTERNAL, 'The message reached nobody.');
+  }
+
+  /**
+   * A held relay goes on: the next agent starts (handed whatever finished), or
+   * with `retry` the step that did not finish runs again.
+   */
+  async continueRelay(messageId: Id, retry: boolean): Promise<Message> {
+    const message = this.requireRelayMessage(messageId);
+    const relay = message.relay!;
+    if (relay.state !== 'held') {
+      throw new ProtocolError(ErrorCodes.CONFLICT, 'This relay is not waiting on you.');
+    }
+    const failed = relay.steps.findIndex((s) => s.status === 'failed');
+    this.botTurns.delete(message.threadId);
+    this.setRelayState(messageId, 'running');
+    this.track(message.threadId, messageId);
+    if (retry && failed >= 0) {
+      this.markStep(messageId, failed, { status: 'waiting', error: null, runId: null, messageId: null });
+    }
+    await this.advance(messageId);
+    return this.store.messages.get(messageId)!;
+  }
+
+  /** Stop a relay: the step working now is interrupted, and nothing after it starts. */
+  async stopRelay(messageId: Id): Promise<Message> {
+    const message = this.requireRelayMessage(messageId);
+    const relay = message.relay!;
+    if (relay.state === 'done' || relay.state === 'stopped') return message;
+    const working = relay.steps.find((s) => s.status === 'working');
+    this.saveRelay(messageId, {
+      ...relay,
+      state: 'stopped',
+      steps: relay.steps.map((s) => (s.status === 'waiting' ? { ...s, status: 'skipped' as const } : s)),
+    });
+    this.untrack(message.threadId, messageId);
+    if (working?.runId) await this.orchestrator.interrupt(working.runId).catch(() => undefined);
+    return this.store.messages.get(messageId)!;
+  }
+
+  /**
+   * After a restart: a relay whose working step's run is gone cannot advance
+   * on its own, because nothing is waiting on that run any more. It is held,
+   * so the person sees where it got to and decides.
+   */
+  reconcileRelaysOnBoot(): void {
+    for (const message of this.store.messages.listOpenRelays()) {
+      const relay = message.relay;
+      if (!relay) continue;
+      if (relay.state === 'held') continue;
+      const steps = relay.steps.map((s) => {
+        if (s.status !== 'working') return s;
+        const run = s.runId ? this.store.runs.get(s.runId) : undefined;
+        if (run && run.status === 'done') return { ...s, status: 'done' as const };
+        return { ...s, status: 'failed' as const, error: 'The workspace restarted while this agent was working.' };
+      });
+      // Something still to run: held, never resumed by itself -- the person
+      // may not be there, and they should see where it got to first.
+      const waiting = steps.some((s) => s.status === 'waiting');
+      this.saveRelay(message.id, { ...relay, steps, state: waiting ? 'held' : 'done' });
+    }
+  }
+
+  /** Start step `index` of the relay on `messageId`. Throws when its agent cannot start. */
+  private async startStep(messageId: Id, index: number): Promise<DispatchedRun> {
+    const message = this.requireRelayMessage(messageId);
+    const relay = message.relay!;
+    const step = relay.steps[index]!;
+    const promptForModel = relayPrompt({
+      store: this.store,
+      message,
+      relay,
+      index,
+      person: relay.startedBy?.trim() || 'The person',
+    });
+    const { runId, messageId: botMessageId } = await this.orchestrator.startRun({
+      threadId: message.threadId,
+      botId: step.botId,
+      prompt: message.bodyMd,
+      promptForModel,
+      // Every step answers the PERSON's message, at the same depth: the person
+      // asked each of these agents, so none of them is a bot-to-bot hop.
+      trigger: { messageId: message.id, depth: message.triggerDepth },
+      startedBy: relay.startedBy ?? null,
+      ...(relay.effort ? { effort: relay.effort } : {}),
+    });
+    this.markStep(messageId, index, { status: 'working', runId, messageId: botMessageId, error: null });
+    void this.orchestrator
+      .waitFor(runId)
+      .then((run) => this.stepEnded(messageId, index, run))
+      .catch((err: unknown) => log().error('dispatch', 'a relay step could not be followed', { messageId, err }));
+    return { botId: step.botId, runId, messageId: botMessageId };
+  }
+
+  /** A step's run ended: start the next one, or hold. */
+  private async stepEnded(messageId: Id, index: number, run: Run): Promise<void> {
+    const relay = this.store.messages.get(messageId)?.relay;
+    if (!relay) return;
+    const step = relay.steps[index];
+    /* A retried or stopped step: this run is no longer the one that counts. */
+    if (!step || step.runId !== run.id) return;
+
+    if (run.status === 'done') {
+      /*
+       * Done, but by asking the person something (`ask_human` ends the turn).
+       * Starting the next agent now would build on a question nobody has
+       * answered, so the relay waits; the person answers in the thread and
+       * carries on from the strip.
+       */
+      if (this.store.toolCalls.listByRun(run.id).some((c) => isAskHuman(c.tool))) {
+        this.markStep(messageId, index, { status: 'asked', error: null });
+        const now = this.store.messages.get(messageId)?.relay;
+        if (now?.state === 'running' && now.steps.some((s) => s.status === 'waiting')) {
+          this.setRelayState(messageId, 'held');
+        } else if (now?.state === 'running') {
+          this.setRelayState(messageId, 'done');
+          this.untrack(this.store.messages.get(messageId)!.threadId, messageId);
+        }
+        return;
+      }
+      this.markStep(messageId, index, { status: 'done', error: null });
+      if (relay.state === 'running') await this.advance(messageId);
+      return;
+    }
+    const why =
+      run.status === 'cancelled'
+        ? 'Stopped before it finished.'
+        : run.status === 'blocked'
+          ? 'Stopped to wait on someone.'
+          : run.error?.trim() || 'It did not finish.';
+    this.markStep(messageId, index, { status: 'failed', error: clipText(why, 300) });
+    const now = this.store.messages.get(messageId)?.relay;
+    if (now && now.state === 'running') {
+      const more = now.steps.some((s) => s.status === 'waiting');
+      this.setRelayState(messageId, more ? 'held' : 'done');
+      if (!more) this.untrack(this.store.messages.get(messageId)!.threadId, messageId);
+    }
+  }
+
+  /** Start the next waiting step; when none is left, the relay is done. */
+  private async advance(messageId: Id): Promise<void> {
+    for (;;) {
+      const message = this.store.messages.get(messageId);
+      const relay = message?.relay;
+      if (!message || !relay || relay.state !== 'running') return;
+      const next = relay.steps.findIndex((s) => s.status === 'waiting');
+      if (next < 0) {
+        this.setRelayState(messageId, 'done');
+        this.untrack(message.threadId, messageId);
+        return;
+      }
+      try {
+        await this.startStep(messageId, next);
+        return;
+      } catch (err) {
+        // This agent cannot start (budget, busy, archived): say so, and hold
+        // rather than run the one after it without what it needed.
+        this.markStep(messageId, next, { status: 'failed', error: errorText(err) });
+        this.refuse(message, relay.steps[next]!.botId, 'unavailable', errorText(err));
+        const more = this.store.messages.get(messageId)!.relay!.steps.some((s) => s.status === 'waiting');
+        this.setRelayState(messageId, more ? 'held' : 'done');
+        if (!more) this.untrack(message.threadId, messageId);
+        return;
+      }
+    }
+  }
+
+  private requireRelayMessage(messageId: Id): Message {
+    const message = this.store.messages.get(messageId);
+    if (!message?.relay) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That message has no relay.');
+    return message;
+  }
+
+  private markStep(messageId: Id, index: number, patch: Partial<Relay['steps'][number]>): void {
+    const relay = this.store.messages.get(messageId)?.relay;
+    if (!relay || !relay.steps[index]) return;
+    const steps = relay.steps.map((s, i) => (i === index ? { ...s, ...patch } : s));
+    this.saveRelay(messageId, { ...relay, steps });
+  }
+
+  private setRelayState(messageId: Id, state: Relay['state']): void {
+    const relay = this.store.messages.get(messageId)?.relay;
+    if (!relay || relay.state === state) return;
+    this.saveRelay(messageId, { ...relay, state });
+  }
+
+  private saveRelay(messageId: Id, relay: Relay): Message {
+    const message = this.store.messages.setRelay(messageId, relay);
+    this.bus.emit('message.updated', { message });
+    return message;
+  }
+
+  private track(threadId: Id, messageId: Id): void {
+    const set = this.liveRelays.get(threadId) ?? new Set<Id>();
+    set.add(messageId);
+    this.liveRelays.set(threadId, set);
+  }
+
+  private untrack(threadId: Id, messageId: Id): void {
+    const set = this.liveRelays.get(threadId);
+    if (!set) return;
+    set.delete(messageId);
+    if (set.size === 0) this.liveRelays.delete(threadId);
+  }
+
+  /* ================================================================ */
   /* A bot addresses a colleague                                       */
   /* ================================================================ */
 
@@ -250,6 +497,21 @@ export class Dispatcher implements TeammateDispatcher {
     //    which is a loop with one participant and no second opinion in it.
     if (toBotId === fromBotId) {
       return this.refuse(message, toBotId, 'self', 'An agent cannot address itself.');
+    }
+
+    // 1b. Next in a relay. Prevents: the first agent of a relay asking the
+    //     second to start, so the second runs twice -- once asked, once handed
+    //     the result -- and both are paid for. It starts on its own.
+    for (const relayMessageId of this.liveRelays.get(message.threadId) ?? []) {
+      if (waitingStepFor(this.store.messages.get(relayMessageId)?.relay, toBotId)) {
+        return this.refuse(
+          message,
+          toBotId,
+          'relay',
+          `${this.nameOf(toBotId)} is next in this relay and starts on its own with your result ` +
+            `when you finish. Post your result rather than asking.`,
+        );
+      }
     }
 
     // 2. Nobody is watching. The orchestrator does not even offer the tool in an
@@ -590,6 +852,10 @@ export function resolveMentions(store: Store, body: string, memberBotIds: Id[]):
     }
   }
   return found;
+}
+
+function clipText(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 }
 
 function errorText(err: unknown): string {

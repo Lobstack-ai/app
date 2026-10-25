@@ -18,6 +18,7 @@ import { followLink, openInCanvas } from './Canvas.js';
 import { linkAction } from '../lib/links.js';
 import { browserFor } from '../lib/openUrl.js';
 import { RouteChip } from './RouteChip.js';
+import { RelayStrip, relayPlaceOf } from './RelayStrip.js';
 import { InlinePreview, inlineKind, isInteractive } from './preview/InlinePreview.js';
 import { enhance, needsEnhance } from '../lib/preview/enhance.js';
 import { useHighlighterVersion } from '../lib/preview/highlight.js';
@@ -65,6 +66,8 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
   const message = useMessage(id);
+  /* A reply that is one turn of a relay is placed by its parent's relay. */
+  const parent = useMessage(message?.parentId ?? '');
   const resolveImage = useFileResolver();
   const body = message?.bodyMd ?? '';
   /* The full highlighter loads the first time a reply has code in it. */
@@ -121,6 +124,8 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   const hasAttachments = attachments.length > 0;
   /* What the bot reasoned before this reply, when the engine showed it. */
   const run = human ? undefined : state.runs.find((r) => r.messageId === message.id);
+  const place = human ? null : relayPlaceOf(parent, message.id);
+  const after = place?.after ? botById(state, place.after) : undefined;
   const thinking = run ? reasoningSteps(state.runDetails[run.id]?.steps) : [];
 
   return (
@@ -150,6 +155,12 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
           <span className="chip">
             <BotSigil id={asked.id} name={asked.name} size={14} />
             asked {asked.name}
+          </span>
+        ) : null}
+        {place ? (
+          <span className="chip msg__relay-place" title="One turn of a relay: the agents you named take turns">
+            {place.index + 1} of {place.total}
+            {after ? ` · after ${after.name}` : ''}
           </span>
         ) : null}
         {message.decidedAt ? <span className="chip msg__decision">Decision</span> : null}
@@ -198,6 +209,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
           </p>
         )}
       </div>
+      {human && message.relay ? <RelayStrip message={message} /> : null}
       {/* The brief at the top of a job's own thread carries the job's card under it. */}
       {message.jobId && human ? <JobCard jobId={message.jobId} /> : null}
       {/*
@@ -242,6 +254,7 @@ const REFUSAL_LABEL: Record<DispatchRefusal, string> = {
   self: 'addressed itself',
   unattended: 'nobody watching',
   unavailable: 'could not start',
+  relay: 'next in the relay',
 };
 
 /**

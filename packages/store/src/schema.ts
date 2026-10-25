@@ -1947,6 +1947,19 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 50,
+    name: 'message_relay',
+    /*
+     * A person's message to several agents runs them in turn (core `Relay`,
+     * server relay.ts). The plan and where each step is, as JSON on that
+     * message. Null for every message that addressed one agent, which is how
+     * all of them ran before.
+     */
+    up: (db) => {
+      db.exec('ALTER TABLE message ADD COLUMN relay_json TEXT');
+    },
+  },
 ];
 
 /**

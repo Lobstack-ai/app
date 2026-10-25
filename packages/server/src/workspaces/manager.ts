@@ -513,6 +513,8 @@ export class WorkspaceManager {
     orchestrator.reconcileOnBoot();
     const dispatcher = new Dispatcher(store, bus, orchestrator);
     orchestrator.attachDispatcher(dispatcher);
+    // After reconcileOnBoot, which is what marks a relay step's dead run failed.
+    dispatcher.reconcileRelaysOnBoot();
     const jobs = new JobService(store, bus, orchestrator);
     orchestrator.attachJobs(jobs);
     const taste = new TasteService(store, bus, { runtime: this.opts.runtime, userMemory: this.opts.userMemory ?? null });

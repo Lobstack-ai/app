@@ -22,6 +22,9 @@ import {
   type Artifact,
   type ArtifactKind,
   type RouteDecision,
+  type Relay,
+  type RelayState,
+  type RelayStepStatus,
   type AuthorKind,
   type BaselineReason,
   type CostBasis,
@@ -315,6 +318,8 @@ export interface MessageRow {
   job_id?: string | null;
   /** Migration 34. JSON of a RouteDecision; set by `messages.setRoute`. */
   route_json?: string | null;
+  /** Migration 50. JSON of a Relay; set by `messages.setRelay`. */
+  relay_json?: string | null;
 }
 
 export interface AttachmentRow {
@@ -742,7 +747,46 @@ export function toMessage(r: MessageRow): Message {
     decidedAt: nullableStr(r.decided_at ?? null),
     jobId: nullableStr(r.job_id ?? null),
     route: readRoute(r.route_json ?? null),
+    relay: readRelay(r.relay_json ?? null),
   };
+}
+
+const RELAY_STATES: readonly RelayState[] = ['running', 'held', 'done', 'stopped'];
+const RELAY_STEP_STATUSES: readonly RelayStepStatus[] = ['waiting', 'working', 'done', 'failed', 'asked', 'skipped'];
+
+/**
+ * A relay as stored, or null. Anything malformed reads as no relay rather than
+ * a half one: a strip with steps missing would say agents were never asked.
+ */
+function readRelay(json: string | null): Relay | null {
+  if (!json) return null;
+  try {
+    const v = JSON.parse(json) as Relay;
+    if (!v || !Array.isArray(v.steps) || v.steps.length === 0) return null;
+    if (!RELAY_STATES.includes(v.state)) return null;
+    const steps = v.steps.filter(
+      (st) => st && typeof st.botId === 'string' && RELAY_STEP_STATUSES.includes(st.status),
+    );
+    if (steps.length !== v.steps.length) return null;
+    return {
+      steps: steps.map((st) => ({
+        botId: st.botId,
+        part: typeof st.part === 'string' ? st.part : '',
+        status: st.status,
+        runId: typeof st.runId === 'string' ? st.runId : null,
+        messageId: typeof st.messageId === 'string' ? st.messageId : null,
+        error: typeof st.error === 'string' ? st.error : null,
+      })),
+      state: v.state,
+      plannedBy: v.plannedBy === 'model' ? 'model' : 'order',
+      why: typeof v.why === 'string' ? v.why : null,
+      startedBy: typeof v.startedBy === 'string' ? v.startedBy : null,
+      effort: v.effort ?? null,
+      ask: typeof v.ask === 'string' ? v.ask : null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** The Labs app allowlist: names, trimmed, no blanks, at most fifty. */

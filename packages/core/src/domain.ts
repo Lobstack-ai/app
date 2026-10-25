@@ -584,7 +584,13 @@ export type DispatchRefusal =
   /** Nobody is watching, so nobody can read what was said or answer it. */
   | 'unattended'
   /** The bot could not be started: archived, budget-paused, already busy. */
-  | 'unavailable';
+  | 'unavailable'
+  /**
+   * The bot is later in a relay the person set up (see `Relay`): it starts on
+   * its own, with this one's result, when this one finishes. Asking it now
+   * would run it twice and pay for both.
+   */
+  | 'relay';
 
 export const DISPATCH_REFUSALS: readonly DispatchRefusal[] = [
   'depth',
@@ -593,6 +599,7 @@ export const DISPATCH_REFUSALS: readonly DispatchRefusal[] = [
   'self',
   'unattended',
   'unavailable',
+  'relay',
 ];
 
 export interface Message {
@@ -659,6 +666,73 @@ export interface Message {
    * message from a bot. Migration 34.
    */
   route?: RouteDecision | null;
+  /**
+   * When a person's message named several agents: the order they take turns
+   * in, and where each one is. Null for a message to one agent and for every
+   * message from a bot. Migration 50.
+   */
+  relay?: Relay | null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Relays: several agents, one after another                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * One person's message to several agents, worked in turn.
+ *
+ * `@Prospecting find 50 leads and @Product Engineer plan what we build for
+ * them` used to start both at once: the engineer planned against leads that did
+ * not exist yet, asked the prospector for them, and both were billed for the
+ * overlap. A relay runs the first agent, hands its finished reply to the next,
+ * and so on. The order and each agent's part come from the message (relay.ts).
+ *
+ * Stored on the person's message, because that is what it belongs to and where
+ * it is drawn: the steps under what was asked.
+ */
+export type RelayStepStatus =
+  /** Not started: an agent before it is still working. */
+  | 'waiting'
+  | 'working'
+  | 'done'
+  /** Its run ended without finishing: failed, stopped, or blocked on someone. */
+  | 'failed'
+  /** It finished its turn by asking the person something; the rest wait for the answer. */
+  | 'asked'
+  /** Never run: the person stopped the relay, or carried on past it. */
+  | 'skipped';
+
+export interface RelayStep {
+  botId: Id;
+  /** This agent's part of the request, in a few words. */
+  part: string;
+  status: RelayStepStatus;
+  /** Its run and reply, once it has started. */
+  runId: Id | null;
+  messageId: Id | null;
+  /** Why it did not finish, when it did not. */
+  error?: string | null;
+}
+
+export type RelayState =
+  | 'running'
+  /** A step did not finish; the rest wait for the person to carry on, retry or stop. */
+  | 'held'
+  | 'done'
+  | 'stopped';
+
+export interface Relay {
+  steps: RelayStep[];
+  state: RelayState;
+  /** `model`: the light model read the request; `order`: the order the agents were named in. */
+  plannedBy: 'model' | 'order';
+  /** One sentence on why this order, when the model gave one. */
+  why?: string | null;
+  /** Carried to every step, so a step started later runs as the first one did. */
+  startedBy?: string | null;
+  effort?: Effort | null;
+  /** What the model is told instead of the raw message (a slash command, a create), if anything. */
+  ask?: string | null;
 }
 
 /* ------------------------------------------------------------------ */

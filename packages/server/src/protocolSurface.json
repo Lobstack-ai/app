@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "methods": [
     "approval.decide",
     "approval.history",
@@ -104,6 +104,8 @@
     "provider.signInCancel",
     "provider.signOut",
     "provider.test",
+    "relay.continue",
+    "relay.stop",
     "replay.budget",
     "replay.get",
     "replay.list",

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createMockRuntime } from '@harness/runtime';
 import { read as readAttachment } from './attachments.js';
 import { openStore, type Store } from '@harness/store';
-import type { AgentRuntime, Approval, EventName, Id, McpServerSpec, Run, Skill } from '@harness/core';
+import type { AgentRuntime, Approval, EventName, Id, McpServerSpec, Message, Relay, Run, Skill } from '@harness/core';
 import { SEED_SKILL_SLUGS, STARTER_SKILLS } from '@harness/core';
 import { EventBus } from './bus.js';
 import { ConnectorManager } from './connectors/manager.js';
@@ -90,6 +90,7 @@ async function makeHarness(): Promise<Harness> {
     // never called is the honest stand-in for one.
     repos: {} as unknown as RpcDeps['repos'],
     workspaceDir: dir,
+    relayPlanTimeoutMs: 0,
   };
 
   return {
@@ -159,9 +160,9 @@ describe('bootstrap', () => {
      * should have moved and did not. A 0.4.x window then met a 0.3.1 daemon
      * and threw `attachments is not iterable` instead of saying which two
      * versions were in the room. 3 for 0.11.14: the learning methods. 4 for
-     * the Performance methods.
+     * the Performance methods. 5 for relays (relay.continue, relay.stop).
      */
-    expect(boot.protocolVersion).toBe(4);
+    expect(boot.protocolVersion).toBe(5);
     // Sent so the client can name what it reached, not just its protocol.
     expect(boot.daemonVersion).toBeTruthy();
     expect(boot.engine).toBe('mock');
@@ -2806,18 +2807,20 @@ const named = (name: string): { id: Id; name: string } => {
 };
 
 describe('one message, several bots', () => {
-  it('starts a run for every bot a person names, and for nobody else', async () => {
+  it('runs every bot a person names, one after another, and nobody else', async () => {
     const { threadId } = await openChannelThread();
 
-    const sent = await h.call<{ dispatched: Array<{ botId: Id; runId: Id }> }>('message.send', {
+    const sent = await h.call<{ message: Message; dispatched: Array<{ botId: Id; runId: Id }> }>('message.send', {
       threadId,
       body: '@Triage @Research what do you two make of this?',
     });
 
-    expect(sent.dispatched.map((d) => d.botId).sort()).toEqual(
-      [named('Triage').id, named('Research').id].sort(),
-    );
-    for (const d of sent.dispatched) await h.orchestrator.waitFor(d.runId);
+    // Only the first starts: the second waits for it (a relay).
+    expect(sent.dispatched.map((d) => d.botId)).toEqual([named('Triage').id]);
+    expect(sent.message.relay?.steps.map((st) => st.botId)).toEqual([named('Triage').id, named('Research').id]);
+    const relay = await waitForRelay(sent.message.id);
+    expect(relay.state).toBe('done');
+    expect(relay.steps.map((st) => st.status)).toEqual(['done', 'done']);
 
     const runs = h.store.runs.listByThread(threadId);
     expect(runs.some((r) => r.botId === named('Triage').id)).toBe(true);
@@ -2889,22 +2892,22 @@ describe('two bots in one thread', () => {
   it('lets both hold a run at the same time, which used to be a CONFLICT', async () => {
     const { threadId } = await openChannelThread();
 
-    const sent = await h.call<{ dispatched: Array<{ botId: Id; runId: Id }> }>('message.send', {
-      threadId,
-      body: '@Triage @Research write the summary to notes.md',
-    });
-    expect(sent.dispatched).toHaveLength(2);
+    // Two messages, one bot each: a message naming both is a relay now, which
+    // runs them in turn on purpose. What this pins is that a thread can hold
+    // two bots' runs at once without either one corrupting the other.
+    const a = await h.call<{ runId: Id }>('message.send', { threadId, body: '@Triage write the summary to notes.md' });
+    const b = await h.call<{ runId: Id }>('message.send', { threadId, body: '@Research write the summary to notes.md' });
 
     // Both suspended on their own approval, at the same moment, in one thread.
     const pending = await waitForApprovals(2);
-    expect(new Set(pending.map((a) => a.botId)).size).toBe(2);
+    expect(new Set(pending.map((x) => x.botId)).size).toBe(2);
     expect(h.store.runs.active().filter((r) => r.threadId === threadId)).toHaveLength(2);
 
     for (const approval of pending) {
       await h.call('approval.decide', { approvalId: approval.id, decision: 'approve_once' });
     }
-    for (const d of sent.dispatched) {
-      expect((await h.orchestrator.waitFor(d.runId)).status).toBe('done');
+    for (const runId of [a.runId, b.runId]) {
+      expect((await h.orchestrator.waitFor(runId)).status).toBe('done');
     }
 
     // Two replies, one each, neither written into the other's message.
@@ -2930,6 +2933,166 @@ describe('two bots in one thread', () => {
     await first;
     const approval = await waitForApproval();
     await h.call('approval.decide', { approvalId: approval.id, decision: 'approve_once' });
+  });
+});
+
+/** Poll until a message's relay stops moving: done, held or stopped. */
+async function waitForRelay(messageId: Id, timeoutMs = 5000): Promise<Relay> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const relay = h.store.messages.get(messageId)?.relay;
+    if (relay && relay.state !== 'running') return relay;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error(`the relay on ${messageId} was still running`);
+}
+
+describe('a relay: several bots named in one message take turns', () => {
+  /*
+   * The bug this pins (2026-10-24). "@Prospecting source 50 businesses and
+   * @Product Engineer plan what we build for them" started both at once: the
+   * engineer had nothing to plan from, asked the prospector for it (a second
+   * prospecting run), and both were billed for the overlap.
+   */
+  it('starts the second only after the first has finished', async () => {
+    const { threadId } = await openChannelThread();
+    const triage = named('Triage');
+    const research = named('Research');
+
+    const sent = await h.call<{ message: Message }>('message.send', {
+      threadId,
+      body: '@Triage list the open tickets, and @Research summarise the themes in them',
+    });
+    const relay = await waitForRelay(sent.message.id);
+    expect(relay.steps.map((st) => [st.botId, st.status])).toEqual([
+      [triage.id, 'done'],
+      [research.id, 'done'],
+    ]);
+    // Each agent's part is its own stretch of the message.
+    expect(relay.steps[0]!.part).toMatch(/list the open tickets/);
+    expect(relay.steps[1]!.part).toMatch(/summarise the themes/);
+
+    const first = h.store.runs.require(relay.steps[0]!.runId!);
+    const second = h.store.runs.require(relay.steps[1]!.runId!);
+    expect(first.endedAt).toBeTruthy();
+    expect(Date.parse(second.startedAt)).toBeGreaterThanOrEqual(Date.parse(first.endedAt!));
+
+    // Both replies answer the person's message, in order, at depth 1.
+    const replies = h.store.messages.listByThread(threadId).filter((m) => m.authorKind === 'bot');
+    expect(replies.map((m) => m.authorId)).toEqual([triage.id, research.id]);
+    expect(replies.every((m) => m.parentId === sent.message.id && m.triggerDepth === 1)).toBe(true);
+  });
+
+  it('holds the rest when a step does not finish, and carries on when asked', async () => {
+    const { threadId } = await openChannelThread();
+    const sent = await h.call<{ message: Message }>('message.send', {
+      threadId,
+      body: '@Triage please fail at this, then @Research tidy up',
+    });
+
+    const held = await waitForRelay(sent.message.id);
+    expect(held.state).toBe('held');
+    expect(held.steps.map((st) => st.status)).toEqual(['failed', 'waiting']);
+    // Nothing was spent on the step that would have built on the failure.
+    expect(h.store.runs.listByThread(threadId).some((r) => r.botId === named('Research').id)).toBe(false);
+
+    await h.call('relay.continue', { messageId: sent.message.id });
+    const after = await waitForRelay(sent.message.id);
+    expect(after.steps[1]!.runId).toBeTruthy();
+    expect(after.state).toBe('done');
+  });
+
+  it('runs the failed step again on retry', async () => {
+    const { threadId } = await openChannelThread();
+    const sent = await h.call<{ message: Message }>('message.send', {
+      threadId,
+      body: '@Triage please fail at this, then @Research tidy up',
+    });
+    const held = await waitForRelay(sent.message.id);
+    const firstRun = held.steps[0]!.runId;
+
+    await h.call('relay.continue', { messageId: sent.message.id, retry: true });
+    const again = await waitForRelay(sent.message.id);
+    expect(again.steps[0]!.runId).not.toBe(firstRun);
+    expect(again.steps[0]!.status).toBe('failed');
+    expect(again.steps[1]!.status).toBe('waiting');
+  });
+
+  it('waits for the person when a step ends by asking them something', async () => {
+    const { threadId } = await openChannelThread();
+    const sent = await h.call<{ message: Message }>('message.send', {
+      threadId,
+      body: '@Triage use:ask_human {"question":"Which week do you mean?"} and then @Research summarise it',
+    });
+    const held = await waitForRelay(sent.message.id);
+    expect(held.state).toBe('held');
+    expect(held.steps.map((st) => st.status)).toEqual(['asked', 'waiting']);
+    expect(h.store.runs.listByThread(threadId).some((r) => r.botId === named('Research').id)).toBe(false);
+  });
+
+  it('stops: the working agent is interrupted and the next never starts', async () => {
+    const { threadId } = await openChannelThread();
+    const sent = await h.call<{ message: Message }>('message.send', {
+      threadId,
+      body: '@Triage write the summary to notes.md, and @Research review it',
+    });
+    await waitForApproval();
+
+    const stopped = await h.call<Message>('relay.stop', { messageId: sent.message.id });
+    expect(stopped.relay?.state).toBe('stopped');
+    expect(stopped.relay?.steps[1]!.status).toBe('skipped');
+
+    const triageRun = stopped.relay!.steps[0]!.runId!;
+    await h.orchestrator.waitFor(triageRun);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.store.runs.listByThread(threadId).some((r) => r.botId === named('Research').id)).toBe(false);
+  });
+
+  it('refuses an ask_teammate to the agent that is next in the relay', async () => {
+    const { threadId } = await openChannelThread();
+    const triage = named('Triage');
+    const research = named('Research');
+    const sent = await h.call<{ message: Message }>('message.send', {
+      threadId,
+      body: '@Triage write the summary to notes.md, and @Research review it',
+    });
+    await waitForApproval();
+
+    const ask = h.store.messages.create({
+      threadId,
+      authorKind: 'bot',
+      authorId: triage.id,
+      bodyMd: '**@Research** can you start reviewing?',
+      triggerDepth: 1,
+    });
+    const out = await h.dispatcher.fromBot({
+      message: ask,
+      fromBotId: triage.id,
+      toBotId: research.id,
+      unattended: false,
+      ...runSlots(),
+    });
+    expect(out.reason).toBe('relay');
+    expect(out.runId).toBeNull();
+
+    await h.call('relay.stop', { messageId: sent.message.id });
+  });
+
+  it('after a restart, a relay whose step was cut off is held for the person', async () => {
+    const { threadId } = await openChannelThread();
+    const sent = await h.call<{ message: Message }>('message.send', {
+      threadId,
+      body: '@Triage write the summary to notes.md, and @Research review it',
+    });
+    await waitForApproval();
+    const relay = h.store.messages.get(sent.message.id)!.relay!;
+    // What a restart leaves: the step's run marked failed by reconcileOnBoot.
+    h.store.runs.finish(relay.steps[0]!.runId!, 'failed', 'The workspace restarted while this run was in flight.');
+    h.dispatcher.reconcileRelaysOnBoot();
+    const after = h.store.messages.get(sent.message.id)!.relay!;
+    expect(after.state).toBe('held');
+    expect(after.steps.map((st) => st.status)).toEqual(['failed', 'waiting']);
+    await h.call('relay.stop', { messageId: sent.message.id });
   });
 });
 
@@ -3953,6 +4116,10 @@ describe('a refusal the RPC does not report still leaves a mark', () => {
     // The message did work, so it is not an error — Triage answered.
     expect(sent.dispatched.map((d) => d.botId)).toEqual([named('Triage').id]);
     await h.orchestrator.waitFor(sent.dispatched[0]!.runId);
+    // A relay: Research's turn comes after Triage's, and that is when it is refused.
+    const relayMessage = h.store.messages.listByThread(threadId).find((m) => m.relay);
+    const relay = await waitForRelay(relayMessage!.id);
+    expect(relay.steps.map((st) => st.status)).toEqual(['done', 'failed']);
 
     const notice = h.store.messages
       .listByThread(threadId)

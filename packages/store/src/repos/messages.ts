@@ -18,6 +18,14 @@ export function makeMessageRepo(db: Database): MessageRepo {
   );
   const setBodyStmt = db.prepare('UPDATE message SET body_md = ? WHERE id = ? RETURNING *');
   const setRouteStmt = db.prepare('UPDATE message SET route_json = ? WHERE id = ? RETURNING *');
+  const setRelayStmt = db.prepare('UPDATE message SET relay_json = ? WHERE id = ? RETURNING *');
+  /* LIKE on the stored JSON: relays are rare, and this runs once, at boot. */
+  const selectOpenRelays = db.prepare(
+    `SELECT * FROM message
+      WHERE relay_json IS NOT NULL
+        AND (relay_json LIKE '%"state":"running"%' OR relay_json LIKE '%"state":"held"%')
+      ORDER BY created_at ASC, rowid ASC`,
+  );
   /**
    * One statement, concatenating inside SQLite. Streaming deltas arrive faster
    * than a read-modify-write round trip can keep up with, and two overlapping
@@ -56,6 +64,14 @@ export function makeMessageRepo(db: Database): MessageRepo {
       };
       insert.run(fromMessage(message));
       return message;
+    },
+    setRelay(id, relay) {
+      const row = setRelayStmt.get(relay ? JSON.stringify(relay) : null, id) as MessageRow | undefined;
+      if (!row) throw new Error(`message not found: ${id}`);
+      return toMessage(row);
+    },
+    listOpenRelays() {
+      return (selectOpenRelays.all() as MessageRow[]).map(toMessage);
     },
     setRoute(id, route) {
       const row = setRouteStmt.get(route ? JSON.stringify(route) : null, id) as MessageRow | undefined;

@@ -51,6 +51,7 @@ import type {
   Initiator,
   Message,
   RouteDecision,
+  Relay,
   ComputerAction,
   FeedbackEvent,
   FeedbackKind,
@@ -186,6 +187,10 @@ export interface MessageRepo {
   appendBody(id: Id, chunk: string): Message;
   /** How the router read this message (migration 34). Null clears it. */
   setRoute(id: Id, route: RouteDecision | null): Message;
+  /** Where a relay to several agents is (migration 50). Null clears it. */
+  setRelay(id: Id, relay: Relay | null): Message;
+  /** Messages whose relay is still running or held, for recovery after a restart. */
+  listOpenRelays(): Message[];
 }
 
 export interface AttachmentRepo {
