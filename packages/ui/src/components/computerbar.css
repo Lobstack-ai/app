@@ -15,13 +15,7 @@
   height: 8px;
   border-radius: var(--r-full);
   background: var(--bg);
-  animation: computerbar-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes computerbar-pulse {
-  50% {
-    opacity: 0.35;
-  }
+  animation: pulse var(--loop-pulse) ease-in-out infinite;
 }
 
 .computerbar__text {

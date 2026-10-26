@@ -113,7 +113,7 @@
   width: fit-content;
   overflow-y: auto;
   overscroll-behavior: contain;
-  animation: sel-in var(--dur-fast) var(--ease);
+  animation: sel-in var(--dur) var(--ease);
   transform-origin: top center;
 }
 
@@ -129,14 +129,14 @@
 @keyframes sel-in {
   from {
     opacity: 0;
-    transform: translateY(-6px) scale(0.97);
+    transform: translateY(-4px) scale(0.98);
   }
 }
 
 @keyframes sel-in-up {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.97);
+    transform: translateY(4px) scale(0.98);
   }
 }
 

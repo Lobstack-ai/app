@@ -150,7 +150,7 @@
     background: var(--overlay);
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--dur) var(--ease);
+    transition: opacity var(--dur-slow) var(--ease);
   }
 
   .app.is-nav-open .app__scrim {

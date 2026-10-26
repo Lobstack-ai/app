@@ -11,7 +11,7 @@
 /* ---------------------------------------------------------------- */
 
 .spin {
-  animation: spin 800ms linear infinite;
+  animation: spin var(--loop-spin) linear infinite;
   transform-origin: 50% 50%;
 }
 
@@ -21,9 +21,13 @@
   }
 }
 
+/* A spinner is the state itself, not decoration: under reduced motion it
+   turns slowly rather than freezing mid-turn. The !important is to outrank
+   the blanket reduced-motion rule in base.css, which would stop it. */
 @media (prefers-reduced-motion: reduce) {
   .spin {
-    animation-duration: 2400ms;
+    animation-duration: calc(var(--loop-spin) * 3) !important;
+    animation-iteration-count: infinite !important;
   }
 }
 
@@ -66,7 +70,7 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  animation: menu-in var(--dur-fast) var(--ease);
+  animation: menu-in var(--dur) var(--ease);
 }
 
 .menu__pop--context {
@@ -84,7 +88,7 @@
 }
 
 .menu__pop[data-state='closed'] {
-  animation: menu-out var(--dur-fast) var(--ease) forwards;
+  animation: menu-out var(--dur-fast) var(--ease-exit) forwards;
   pointer-events: none;
 }
 
@@ -164,7 +168,7 @@
   z-index: 50;
   width: 280px;
   box-shadow: var(--shadow-pop);
-  animation: menu-in var(--dur-fast) var(--ease);
+  animation: menu-in var(--dur) var(--ease);
 }
 
 .confirm__text {
