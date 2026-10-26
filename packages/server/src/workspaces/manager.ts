@@ -104,6 +104,14 @@ export interface WorkspaceManagerOptions {
   onOpen?: (handle: WorkspaceHandle) => (() => void) | void;
   /** Scheduler tick, exposed so a test can drive time rather than wait for it. */
   schedulerIntervalMs?: number;
+  /**
+   * Whether an empty workspace is given the three starter agents and
+   * #general. The daemon passes false: a new person starts from "What do you
+   * want help with?" (the job-first first run and simple mode only appear on a
+   * workspace with no agents), so seeded agents hid both. Tests keep the old
+   * default.
+   */
+  seedStarterAgents?: boolean;
   /** Where each workspace's bots make triggers (`create_trigger`). */
   triggerTools?: (ws: { id: string; store: Store; bus: EventBus }) => TriggerToolHost | null;
   /** The Gateway search for the built-in web tools, read at each run. See Orchestrator. */
@@ -554,9 +562,10 @@ export class WorkspaceManager {
      * `seedIfEmpty` guards on any bot existing. With one database per
      * workspace that guard is now per workspace, which is exactly what a new
      * workspace needs: it is empty, so it gets the starter bots, and an
-     * existing one is left alone.
+     * existing one is left alone. The daemon asks for skills and the
+     * knowledge note only; see `seedStarterAgents`.
      */
-    seedIfEmpty(store, bus);
+    seedIfEmpty(store, bus, { agents: this.opts.seedStarterAgents !== false });
 
     const handle: WorkspaceHandle = {
       id,
