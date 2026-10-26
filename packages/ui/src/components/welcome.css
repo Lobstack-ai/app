@@ -69,11 +69,22 @@
   flex-direction: column;
   align-items: center;
   gap: var(--s-3);
-  width: 9.5rem;
+  width: 12.5rem;
 }
 
+/* Every job tag the same size: one line, the column's full width, centred.
+   A tag that sized to its words made three different pills in one row. */
 .welcome__job {
-  padding: var(--s-1) var(--s-3);
+  box-sizing: border-box;
+  width: 100%;
+  height: 2.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--s-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   border-radius: var(--r-full);
   background: var(--surface-raised);
   box-shadow: 0 0 0 1px var(--border);
@@ -203,6 +214,10 @@
   .welcome__agent {
     flex-direction: row;
     width: auto;
+  }
+
+  .welcome__job {
+    width: 12.5rem;
   }
 
   .welcome__title {

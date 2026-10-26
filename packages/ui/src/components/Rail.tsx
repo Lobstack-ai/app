@@ -176,7 +176,7 @@ const ROOMS: Array<{ id: SectionId; glyph: JSX.Element }> = [
   { id: 'activity', glyph: <Timeline /> },
 ];
 
-/** The apps shown on simple mode's "Connect apps" row before any is connected. */
+/** The apps shown on simple mode's "Connect Apps" row before any is connected. */
 const SUGGESTED_APPS = ['gmail', 'slack', 'notion'];
 
 /** What a right-click in the rail landed on. */
@@ -476,7 +476,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
       */}
       <footer className="rail-foot">
         {/*
-          Simple mode: one "Connect apps" row in place of Tools, with a few
+          Simple mode: one "Connect Apps" row in place of Tools, with a few
           app marks so it says what it is for, and it opens straight on the
           apps (Connectors, labelled Apps). Skills stay one tab over.
         */}
@@ -484,12 +484,12 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           <RailRow
             active={sectionOf(state.view.kind)?.id === 'tools'}
             onClick={go(() => actions.setView({ kind: 'connectors' }))}
-            tip={collapsed ? 'Connect apps' : undefined}
+            tip={collapsed ? 'Connect Apps' : undefined}
           >
             <span className="rail-row__glyph">
               <Plug />
             </span>
-            <span className="rail-row__name">{state.connectors.length > 0 ? 'Apps' : 'Connect apps'}</span>
+            <span className="rail-row__name">{state.connectors.length > 0 ? 'Apps' : 'Connect Apps'}</span>
             <span className="rail-apps" aria-hidden="true">
               {(state.connectors.length > 0
                 ? [...new Set(state.connectors.map((c) => c.kind))].slice(0, 3)

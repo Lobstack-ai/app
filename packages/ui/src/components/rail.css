@@ -231,7 +231,7 @@
   gap: 2px;
 }
 
-/* Simple mode's "Connect apps" row: a few app marks, overlapping, at its end. */
+/* Simple mode's "Connect Apps" row: a few app marks, overlapping, at its end. */
 .rail-apps {
   display: inline-flex;
   margin-left: auto;

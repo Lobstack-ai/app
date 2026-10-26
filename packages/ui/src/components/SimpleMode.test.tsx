@@ -34,11 +34,11 @@ function render(node: ReactNode, simple: boolean): string {
 }
 
 describe('the rail', () => {
-  it('in simple mode: agents, no Channels, and one Connect apps row in place of Tools', () => {
+  it('in simple mode: agents, no Channels, and one Connect Apps row in place of Tools', () => {
     const html = render(<Rail />, true);
     expect(html).toContain('Agents');
     expect(html).not.toContain('Channels');
-    expect(html).toContain('Connect apps');
+    expect(html).toContain('Connect Apps');
     expect(html).not.toContain('>Tools<');
     // Automations, Activity and Settings stay.
     for (const label of ['Automations', 'Activity', 'Settings', 'Home', 'Approvals', 'Library']) expect(html, label).toContain(label);
@@ -48,7 +48,7 @@ describe('the rail', () => {
     const html = render(<Rail />, false);
     expect(html).toContain('Channels');
     expect(html).toContain('>Tools<');
-    expect(html).not.toContain('Connect apps');
+    expect(html).not.toContain('Connect Apps');
   });
 });
 
