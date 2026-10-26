@@ -16,6 +16,20 @@
   gap: var(--s-5);
 }
 
+/* The agent's next turn arrives the way a message does: a short rise into
+   place, so an answer visibly leads somewhere. Only the newest step; the ones
+   above it are history. */
+.cintro__step:last-child {
+  animation: cintro-in var(--dur-slow) var(--ease);
+}
+
+@keyframes cintro-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
 .cintro__chip {
   color: var(--text-faint);
 }
@@ -42,6 +56,14 @@
   font-size: var(--t-ui);
   color: var(--text);
   text-align: left;
+  transition:
+    background var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.qr:active:not(:disabled) {
+  transform: var(--press);
 }
 
 .qr:hover:not(:disabled) {

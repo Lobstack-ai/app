@@ -16,6 +16,7 @@ import { matchesQuery, readConnector, toolLabel, whoseAccount } from '../lib/con
 import { SkeletonRows } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import './views.css';
+import { scrollMotion } from '../lib/presence.js';
 
 /* ------------------------------------------------------------------ */
 /* Connected                                                           */
@@ -308,7 +309,7 @@ export function Connectors(): JSX.Element {
               <button
                 type="button"
                 className="btn btn--sm"
-                onClick={() => document.getElementById('connectors-browse')?.scrollIntoView({ behavior: 'smooth' })}
+                onClick={() => document.getElementById('connectors-browse')?.scrollIntoView({ behavior: scrollMotion() })}
               >
                 See what you can connect
               </button>

@@ -499,3 +499,10 @@
 .aprtrail__orb {
   margin-left: var(--s-1);
 }
+
+/* The approved orb arrives rather than appearing: a short fade, the gold doing
+   the rest. Wherever a yes shows it -- the card and the folded line (the toast's is in toasts.css). */
+.apr__orb,
+.aprtrail__orb {
+  animation: fade-in var(--dur-slow) var(--ease);
+}

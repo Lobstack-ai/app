@@ -11,6 +11,7 @@ import { ArrowOut } from '../components/Icon.js';
 import { Collapsible } from '../components/Collapsible.js';
 import { EmptyState } from '../components/EmptyState.js';
 import './views.css';
+import { scrollMotion } from '../lib/presence.js';
 
 /* ------------------------------------------------------------------ */
 /* Grouping                                                            */
@@ -262,7 +263,7 @@ export function ApprovalInbox(): JSX.Element {
   useEffect(() => {
     if (!current) return;
     const el = globalThis.document?.getElementById(`approval-${current.id}`);
-    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    el?.scrollIntoView({ block: 'nearest', behavior: scrollMotion() });
   }, [current?.id]);
 
   /*
