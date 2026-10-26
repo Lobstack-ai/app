@@ -5,6 +5,7 @@ import { fixtureGrants } from './fixtures/autonomy.js';
 import { LOGIN_APPROVALS, LOGIN_MESSAGES, LOGIN_RUNS, LOGIN_STEPS, LOGIN_THREADS, LOGIN_TOOL_CALLS } from './fixtures/logins.js';
 import { fixtureAgentPerformance, fixtureWorkspacePerformance } from './fixtures/metrics.js';
 import { seedDepartments } from './fixtures/departments.js';
+import { HOUSEHOLD_WORKSPACE, householdRequested, seedHousehold } from './fixtures/household.js';
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
 import { AUTO_CHANNELS, AUTO_ROUTINES, bindFixtureJobs, bindFixtureRoutines } from './fixtures/canvas-auto.js';
 import type {
@@ -3612,15 +3613,20 @@ export class FixtureTransport implements Transport {
           activeRuns: 0,
           createdAt: workspace.createdAt,
         },
-        {
-          id: 'side-projects',
-          name: 'Side Projects',
-          active: false,
-          bots: 2,
-          pendingApprovals: 1,
-          activeRuns: 0,
-          createdAt: workspace.createdAt,
-        },
+        /* The personal demo is a workspace of its own: no company beside it. */
+        ...(householdRequested()
+          ? []
+          : [
+              {
+                id: 'side-projects',
+                name: 'Side Projects',
+                active: false,
+                bots: 2,
+                pendingApprovals: 1,
+                activeRuns: 0,
+                createdAt: workspace.createdAt,
+              },
+            ]),
       ],
       activeWorkspaceId: 'default',
       bots: bots.filter((b) => !b.archived),
@@ -5505,7 +5511,8 @@ function homeOverview(): MethodResults['home.overview'] {
   }
   return {
     working: runs.filter((r) => r.status === 'running' || r.status === 'awaiting_approval').map(summary),
-    recent: [...runs.filter((r) => r.endedAt && Date.now() - Date.parse(r.endedAt) < 24 * HOUR), overnight]
+    /* Northwind's overnight inbox sweep is not the personal workspace's. */
+    recent: [...runs.filter((r) => r.endedAt && Date.now() - Date.parse(r.endedAt) < 24 * HOUR), ...(householdRequested() ? [] : [overnight])]
       .sort((a, b) => Date.parse(b.endedAt!) - Date.parse(a.endedAt!))
       .map(summary),
     documents: libraryList({ kind: 'documents' }).slice(0, 5),
@@ -5640,4 +5647,50 @@ function fixtureScorecard(botId: string): MethodResults['bot.scorecard'] {
         costUsd: r.costUsd,
       })),
   };
+}
+
+/*
+ * `?fixtures=1&ws=home` is Alex Morgan's personal workspace
+ * (fixtures/household.ts) in place of Northwind: five everyday agents, each
+ * with one thread and one approval waiting, and nothing of the company's -- no
+ * agents, channels, automations, jobs or files -- so the rail, Home and
+ * Approvals show only them. Last in the module, so every Northwind list exists
+ * to be emptied.
+ */
+if (householdRequested()) {
+  const templates = { template: bots.find((b) => b.id === 'bot_ledger')!, runTemplate: runs[0]! };
+  for (const list of [
+    bots, channels, threads, messages, runs, steps, toolCalls, approvals, presence, routines, triggers, skills,
+    fixtureJobs, tables, DEMO_ARTIFACTS, DEMO_ATTACHMENTS, LIBRARY_ARTIFACTS, canvasEdits,
+  ] as unknown[][]) {
+    list.length = 0;
+  }
+  Object.assign(workspace, HOUSEHOLD_WORKSPACE);
+  seedHousehold({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals }, templates);
+  const zapier: Connector = {
+    ...connectors.find((c) => c.id === 'con_slack')!,
+    id: 'con_zapier',
+    kind: 'zapier',
+    label: 'Zapier — alex.morgan@mail.example',
+    configJson: JSON.stringify({ url: 'https://mcp.zapier.com/api/v1/connect' }),
+    credentialRef: 'keychain:harness/zapier/alex',
+    statusMessage: 'Connected. 4 tools.',
+  };
+  const tavily: Connector = {
+    ...zapier,
+    id: 'con_tavily',
+    kind: 'tavily',
+    label: 'Tavily',
+    configJson: JSON.stringify({ url: 'https://mcp.tavily.com/mcp' }),
+    credentialRef: 'keychain:harness/tavily/alex',
+    statusMessage: 'Connected. 2 tools.',
+  };
+  connectors.length = 0;
+  connectors.push(zapier, tavily);
+  for (const b of bots) {
+    b.connectorIds = b.name === 'Writer' ? [] : b.name === 'Research' ? ['con_zapier', 'con_tavily'] : ['con_zapier'];
+    presence.push({ botId: b.id, state: 'needs_you', pendingApprovals: 1, activeRuns: 0, spendMtdUsd: 0.4, budgetPaused: false });
+  }
+  spend.totalUsd = 1.62;
+  spend.byBot = bots.map((b) => ({ botId: b.id, botName: b.name, usd: 0.4, runs: 6, requests: 31, sideUsd: 0 }));
 }
