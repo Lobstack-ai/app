@@ -5,6 +5,7 @@
 import { canvasAutoFixture } from './canvas-auto.js';
 import { canvasBrowserFixture } from './canvas-browser.js';
 import { canvasDesignFixture } from './canvas-design.js';
+import { loginsFixture } from './logins.js';
 
 export interface CanvasFixtureContext {
   /** Send an event to the app, as the daemon would. */
@@ -14,7 +15,7 @@ export interface CanvasFixtureContext {
 }
 
 export function canvasFixture(method: string, params: Record<string, unknown>, ctx: CanvasFixtureContext): unknown {
-  for (const part of [canvasDesignFixture, canvasBrowserFixture, canvasAutoFixture]) {
+  for (const part of [canvasDesignFixture, canvasBrowserFixture, canvasAutoFixture, loginsFixture]) {
     const out = part(method, params, ctx);
     if (out !== undefined) return out;
   }

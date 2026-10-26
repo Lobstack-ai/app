@@ -66,6 +66,8 @@ const KIND_ASK: Record<ApprovalKind, string> = {
   computer: 'Wants to use your computer',
   payment: 'Wants to pay, from its own wallet',
   setup: 'Wants to change how your workspace is set up',
+  /* The password is typed by the app, on that site only; the agent never sees it (logins.ts). */
+  login: 'Wants to sign in with a saved login',
   custom_tool: 'Wants to use a tool',
   other: 'Wants your go-ahead',
 };
@@ -247,6 +249,8 @@ function Detail({ approval }: { approval: Approval }): JSX.Element | null {
 
 /** The button for a bot's request for access says what it does. Null for every other card. */
 function accessLabel(approval: Approval): string | null {
+  /* Our action, so capitalised: the app logs in, the agent does not see how. */
+  if (approval.kind === 'login') return 'Log In';
   if (approval.kind !== 'setup') return null;
   if (approval.target.startsWith('request_repo_binding:')) return 'Add repository';
   if (approval.target.startsWith('request_connector_writes:')) return 'Allow changes';
@@ -314,7 +318,9 @@ export function ApprovalCard({
   const bot = botById(state, approval.botId);
   const structured = structuredDetail(approval);
   const towardLess = structured?.towardAskingLess && typeof structured.towardAskingLess.have === 'number' ? structured.towardAskingLess : null;
-  const canRemember = structured?.canRememberForSession !== false;
+  /* A saved login's standing yes is "Always for this agent", kept on the login, whatever the engine offers. */
+  const signIn = approval.kind === 'login';
+  const canRemember = signIn || structured?.canRememberForSession !== false;
   /*
    * On a server several people use, only the person who started the run can
    * approve it (the daemon refuses anyone else; this only says so first).
@@ -364,7 +370,7 @@ export function ApprovalCard({
         <span className="apr__resolved-text">{approval.intention}</span>
         {approval.rememberRule ? (
           <span className="apr__remembered" title={approval.rememberRule}>
-            for this conversation
+            {approval.kind === 'login' ? 'always for this agent' : 'for this conversation'}
           </span>
         ) : null}
         <span className="apr__when">{formatRelative(approval.decidedAt ?? approval.createdAt)}</span>
@@ -386,7 +392,8 @@ export function ApprovalCard({
         <h3 className="apr__intent">{approval.intention}</h3>
       </header>
 
-      {approval.kind === 'trigger' ? null : <p className="apr__target">{approval.target}</p>}
+      {/* A login's target is its id (`login:lgn_…`); the heading already names the site and the user. */}
+      {approval.kind === 'trigger' || approval.kind === 'login' ? null : <p className="apr__target">{approval.target}</p>}
 
       <WhatIsNew novelty={structured?.novelty} />
 
@@ -489,9 +496,13 @@ export function ApprovalCard({
               className="btn btn--yes-quiet btn--tall"
               disabled={deciding || refusal !== null}
               onClick={() => decide('approve_for_session')}
-              title="Yes to this exact call for the rest of this conversation. It ends with the conversation. An agent stops asking for good only by earning it: enough clean yeses, then an offer you keep."
+              title={
+                signIn
+                  ? 'This agent signs in with this login from now on without asking, while you are here. Settings › Logins takes it back.'
+                  : 'Yes to this exact call for the rest of this conversation. It ends with the conversation. An agent stops asking for good only by earning it: enough clean yeses, then an offer you keep.'
+              }
             >
-              Allow in this conversation
+              {signIn ? 'Always for this agent' : 'Allow in this conversation'}
             </button>
           ) : null}
           {/* Deny is set apart from the two ways of saying yes, so it is never
