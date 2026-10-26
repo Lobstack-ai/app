@@ -1,14 +1,24 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/lobstack-mark-light.png">
+    <img src="docs/readme/lobstack-mark.png" alt="" width="44">
+  </picture>
+</p>
+
 # Lobstack
 
 **An AI team that asks before it acts.**
 
 <p align="center">
-  <img src="docs/readme/hero.jpg" alt="Get Lobstack: free for Windows, Mac and Linux, with $5 of credit when you sign in. Beside it, the Lobstack app with an agent's plan waiting for Approve, Edit or Cancel." width="800" />
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/readme/home-light.png">
+    <img src="docs/readme/home-dark.png" alt="The Lobstack app's Home: what needs you, with Review on each waiting approval, what is working now, recent documents and what is coming up." width="800">
+  </picture>
 </p>
 
 The Lobstack app is a desktop app where you message an agent like a colleague. It
 does the job in your repos and tools, and it stops for your approval before it
-changes anything. It was called Lob Bot until 0.8.0.
+changes anything.
 
 The rule the whole product is built on:
 
@@ -19,12 +29,12 @@ Reads run. Writes wait. That is what makes an agent something you can leave
 running instead of something you have to watch.
 
 It runs on your machine, against your files and your credentials. The model
-calls go to the engine you pick: the Lobstack API when you sign in with
+calls go to the AI account you pick: the Lobstack API when you Log In with
 Lobstack, or GitHub Copilot, or your own key.
 
 ---
 
-## Status: v0.11.11, public beta, code-signed
+## Status: public beta, code-signed
 
 Read this before anything else.
 
@@ -54,17 +64,44 @@ Read this before anything else.
   person's computer.
 
 What changed in each version is in the `RELEASE_NOTES_v*.md` files at the root
-of this repository.
+of this repository, and on [lobstack.ai/docs/changelog](https://www.lobstack.ai/docs/changelog).
 
 ---
 
 ## What is in it
 
+- **Start from the job.** A new workspace opens on **What do you want help
+  with?**: a handful of plain jobs (follow up after sales calls, sort the
+  support inbox, reconcile payouts) plus Start blank and all 42 ready-made
+  agents. Pick one and the agent introduces itself in its conversation, with a
+  first task already in the message box. Nothing is sent until you press Send.
+- **Simple by default.** New workspaces start in a simpler layout: tool calls
+  in plain words ("Read a file", "Sent an email with Gmail"), connectors
+  called **Apps**, and less chrome. **Show advanced** (Settings › General, or
+  the foot of Home) brings everything back. Existing workspaces keep what they
+  had.
 - **Agents that work in your repos and tools.** An agent can read and change files
   in a repository and run commands. By default, each change and each command
   waits for your yes.
+- **Approval rules per agent.** Each agent has its own rules ("Post on Slack to
+  #finance: Allow", "Change files outside reports/: Don't allow"), and each
+  connector opens out into its tools, each set to Allow, Ask or Off.
+  **Settings › Permissions** shows every agent against every connector.
+- **Model routing you can see and set.** Under every reply: which model
+  answered and why, with a link to its receipt. Each agent picks a preset
+  (Cheapest that can do it, Best quality, or A specific model), inside limits
+  you set for the workspace.
+- **Agents that take turns.** Name two agents in one message and the first does
+  its part, then hands its result to the next.
+- **Agents that learn, with your say.** After work, an agent suggests what to
+  remember next time and which skill edits would help, tested against its past
+  jobs. Nothing changes until you press Keep. After enough clean yeses for the
+  exact same thing, it offers to stop asking for that one thing.
 - **Home.** What needs you, what is running now, and what happened while you
   were away.
+- **Performance.** Per agent and under Activity: cost per finished run, how its
+  requests were answered, and what stopped it, week by week. Worked out on your
+  computer.
 - **Files, in a canvas.** Agents hand work over as documents (Word, PDF or a web
   page), slide decks, spreadsheets, designs, diagrams and small apps. They open
   in tabs beside the conversation, with every version kept, and **Library**
@@ -83,9 +120,9 @@ of this repository.
   it.
 - **Web access built in.** Every agent can search, read pages and use a browser.
   See [Web access](#web-access).
-- **Connectors.** Thirty-six services and local tools, most with a **Sign in**
-  button, plus any MCP server. See [Connectors](#connectors).
-- **A skills library.** Skills → **Library** has 64 procedures on nineteen shelves
+- **Connectors.** 71 services and local tools, most with a **Sign in with…** button,
+  plus any MCP server as a **Custom tool**. See [Connectors](#connectors).
+- **A skills library.** Skills → **Library** has 71 procedures on nineteen shelves
   that you can add to a workspace and give to an agent — weekly status reports,
   meeting notes to actions, research briefs, bug reproduction, security
   reviews, SEO audits, first-touch outreach, revenue snapshots, invoice
@@ -117,11 +154,12 @@ security hole wearing a convenience hat.
 **Approving a command approves that command.** Allowing `git status` is not
 allowing `git push`.
 
-**"Always allow" dies with the session.** The rule is held in the
-daemon's memory and is never sent to the engine, because an engine session
+**"Allow in this conversation" ends with the conversation.** The rule is held
+in the daemon's memory and is never sent to the model, because a session
 resumes across restarts and would then stop offering the call at all. And the
 unattended check runs *before* the remembered-rule check: a click you made at
-2pm with a window open is not standing authority to act unreviewed at 6am.
+2pm with a window open is not standing authority to act unreviewed at 6am. Only
+an offer you keep, or a rule you write, lets an agent stop asking for good.
 
 **An approval outlives the process that asked for it.** Kill the daemon mid-run
 and the pending decision is still there when it comes back. There is a hostile
@@ -137,7 +175,7 @@ test for exactly this — see `pnpm spike`.
 
 The rest of this section is for building from source.
 
-You need **Node 20.11+**, **pnpm 10**, and — for the desktop app only — the
+You need **Node 20.11+** (22.14+ to package the desktop app), **pnpm 10**, and — for the desktop app only — the
 **Rust toolchain** plus your platform's WebView dependencies (on Ubuntu:
 `libwebkit2gtk-4.1-dev`, `libappindicator3-dev`, `librsvg2-dev`, `patchelf`).
 
@@ -154,7 +192,7 @@ pnpm dev
 ```
 
 Daemon on `:8787`, UI on `:5173`. This starts on the **real** engine, so a
-machine with no credential lands on **Sign in with Lobstack** — which is the
+machine with no credential lands on **Log In with Lobstack** — which is the
 truth.
 
 `pnpm dev` and `pnpm daemon` run the daemon in **development mode** (`--dev`, or
@@ -186,30 +224,50 @@ pnpm --filter @harness/desktop exec tauri build     # build installers
 
 ## First run
 
-You get three starter agents and a `#general` channel. In order:
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/readme/start-light.png">
+    <img src="docs/readme/start-dark.png" alt="What do you want help with? Plain jobs such as following up after sales calls, sorting the support inbox and reconciling payouts, each making a ready agent." width="800">
+  </picture>
+</p>
+
+A new workspace opens on a short welcome (three cards: meet your agents, give
+each one a job, they ask before they act; Skip works) and then **What do you
+want help with?** Pick a job and you meet a ready agent: what to call it, the
+one app it works best with (connect it or skip), what it always asks first, its
+schedule if the job repeats, and a first task that works with nothing
+connected. It waits in the message box until you press Send.
+
+To see the approval model in four messages, send these to **Research** (one of
+the ready-made agents):
 
 | Say this to **Research** | What it shows you |
 | --- | --- |
 | `Look up when the next release ships` | Streaming, the run card, the step trace, what the turn cost |
 | `read the release notes` | A read-only call runs without asking |
-| `write the summary to notes.md` | The run suspends. An approval card appears with a diff, the agent's pip goes amber, the rail badges. Approve it and the run continues. |
+| `write the summary to notes.md` | The run suspends. An approval card appears with a diff, the agent's ring starts to breathe, and the rail counts it. Approve it and the run continues. |
 | `delete the stale records` | Deny it with a reason. The run still finishes — a denial is an instruction, not a crash. |
 
 Then save that thread as a routine, and open **Spend**.
 
-The three are a starting point, not the product's set of roles. **New agent** in
-the rail opens on two equal choices: describe your own from nothing, or start
-from one of the written-up jobs — a repo watcher, a PR reviewer, a changelog
-keeper, a librarian over your own documents, a weekly report, a chaser. Either
-way you get the same editable fields, and an agent's **Training** panel keeps its
-instructions, its skills and the notes it has written about working with you in
-one place afterwards.
+**New agent** in the rail offers the same 42 ready-made agents, each with the
+connectors it needs, its skills and its schedule, or a blank one you describe
+yourself. Either way you get the same editable fields, and an agent's
+**Training** panel keeps its instructions, its skills and the notes it has
+written about working with you in one place afterwards.
 
 ---
 
 ## The approval model
 
-Each agent has one of three settings:
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/readme/approval-light.png">
+    <img src="docs/readme/approval-dark.png" alt="An approval card: the agent wants to change a file, the diff is shown, and nothing is written until you press Approve or Deny." width="800">
+  </picture>
+</p>
+
+Each agent has a preset, one of three:
 
 | In the app | Policy | What waits |
 | --- | --- | --- |
@@ -222,7 +280,7 @@ shows exactly what will happen:
 
 - **A command** is shown as it will run, under the agent's reason for it ("Push
   the branch so you can open the pull request").
-- **A file change** is shown as a diff — added lines in green, removed in red.
+- **A file change** is shown as a diff — added lines on a faint tint, removed lines grey and struck through.
   Nothing is written until you approve. If the file changes on disk after you
   saw the card, nothing is written and the agent is told to look again. Windows
   line endings are kept, so the diff shows only the lines that really changed.
@@ -231,44 +289,68 @@ shows exactly what will happen:
 - **Anything else** shows the tool and the arguments as they will actually be
   sent.
 
-You can **Approve** once, **Always allow** calls of that shape for the rest of
-the session, or **Deny** with feedback the agent has to work around.
+You can **Approve** once, **Allow in this conversation** for calls of that
+shape, or **Deny** with feedback the agent has to work around. In simple mode a
+card shows the call as plain fields (To, Subject and the whole message for
+anything that sends words), with **Show details** for the raw arguments.
 
-A routine running with nobody watching never runs a command, and cannot change
-files unless the agent is set to **Never ask**.
+### Rules, tool switches and earned permissions
+
+On top of the preset, each agent has its own **rules**, read top to bottom: the
+first rule that fits decides, and anything else falls to the preset. Each
+connector on an agent opens out into its tools, each set to **Allow**, **Ask**
+or **Off**; an Off tool is taken out of the agent's toolset and refused if it is
+asked for anyway. Rules apply to reads too.
+
+When an agent has asked for exactly the same thing many times and you said yes
+every time with no changes, it offers to stop asking for that one thing (Keep,
+Keep for 7 days, or Reject). One mistake on it and it asks again. Everything it
+may do without asking is listed in its profile with **Revoke**.
+
+Some things always ask. An earned permission never covers moving money,
+deleting anything, changing settings, permissions, keys or connectors,
+controlling your computer, pushing to your main branch or force pushing, or
+messaging someone new. A rule can never loosen moving money, publishing, using
+your computer, setup, memory or triggers: it can make a payment ask or refuse
+it, never approve it.
+
+Scheduled runs never make changes on their own: they read and report what they
+found, and changes wait for you. A scheduled run cannot publish or run a
+command nobody approved.
 
 ---
 
-## The three engines
+## Three ways to run your agents
 
-The app speaks to models through one interface with six methods. Three real
-engines implement it, and no vendor type crosses the seam: the **Lobstack
-API**, **GitHub Copilot**, and **your own key** — OpenAI or Anthropic, called
-directly (`byok` in flags and code).
+Settings › **AI Account** picks which service answers your agents. In code each
+one is an *engine*: one interface with six methods, three real implementations,
+and no vendor type crossing the seam. They are the **Lobstack API**, **GitHub
+Copilot**, and **your own key** (OpenAI or Anthropic, called directly; `byok` in
+flags and code).
 
 ### The Lobstack API — the default
 
-A new install opens on one button: **Sign in with Lobstack.** Your browser opens
-on lobstack.ai, you sign in or sign up, check that the code on the page matches
+A new install opens on one button: **Log In with Lobstack.** Your browser opens
+on lobstack.ai, you Log In or sign up, check that the code on the page matches
 the one in the app, and press Connect. The Lobstack window comes back to the
 front and says which account it is connected to. The app collects a key made
 for this computer, keeps it in its encrypted vault, and runs your agents on the
 Lobstack API (the endpoint is still `…/api/gateway/v1`) — there is nothing to
 install and no key to paste.
 
-**Credit.** The first time your account signs in from the app, it gets $5 of
+**Credit.** The first time your account logs in from the app, it gets $5 of
 credit for 30 days, charged at provider price. No card. When it is used or
 expires, the Free plan keeps going free with your own provider key or GitHub
 Copilot (neither goes through Lobstack), or you pick a plan — see
 [lobstack.ai/pricing](https://www.lobstack.ai/pricing). A paid plan's included
 usage is at provider price; past it, and for credit you buy, models are at
 provider price + 15%. (There is a daily limit on how many credits are given
-out; past it, sign-in still works, without the credit.)
+out; past it, Log In still works, without the credit.)
 
-**Once signed in**, Settings › AI engine shows which Lobstack account the app
-is using and the end of its key, with **Switch account** and **Sign out**.
-Signing out removes the key from this computer; it stays listed in the Console
-under API Keys until you revoke it there. While a sign-in is waiting in the
+**Once logged in**, Settings › AI Account shows which Lobstack account the app
+is using and the end of its key, with **Switch account** and **Log Out**.
+Logging out removes the key from this computer; it stays listed in the Console
+under API Keys until you revoke it there. While a Log In is waiting in the
 browser, every place that offers it shows the same code, and pressing again
 does not make another key. If the browser does not open, the link is shown
 with a Copy button.
@@ -324,7 +406,7 @@ token.
 ### Your own key
 
 An OpenAI or Anthropic key, called directly, with an optional base URL. Add it
-under Settings › AI engine; `--engine=byok` picks it from the command line. You
+under Settings › AI Account; `--engine=byok` picks it from the command line. You
 pay that provider, and no Lobstack account is needed.
 
 ### Installs from before 0.7 stay where they were
@@ -333,16 +415,16 @@ Copilot was the default until 0.7. An install that never chose an engine has
 been running on that default without a settings file, so on its first start
 after the upgrade the daemon writes `engine: copilot` into `provider.json`
 rather than moving it — nobody is signed out of a working setup by an update.
-Switching to the Lobstack API is one press of **Sign in with Lobstack** in
-Settings → AI engine.
+Switching to the Lobstack API is one press of **Log In with Lobstack** in
+Settings › AI Account.
 
 ### Choosing one
 
-**Settings → AI engine.** Sign in with Lobstack, or pick another engine, paste its
+**Settings › AI Account.** Log In with Lobstack, or pick another option, paste its
 key and press Test. The key field is write-only: once saved you see four
 characters of it and never the rest, because a field that renders a secret back
 is a secret on a screenshot. The same panel sits under "Other ways to run your
-agents" on the sign-in gate, so the first run and the tenth change it the same
+agents" on the Log In screen, so the first run and the tenth change it the same
 way.
 
 A flag still wins, for a container or a scripted start:
@@ -363,33 +445,52 @@ goes inert rather than pretending to offer a choice the daemon will ignore.
 A new workspace can think and write text. It cannot read a file, run a command
 or open a page until you connect something.
 
-Thirty-eight kinds can be added. Thirty-six name a service or a thing on this
-computer, and two name none: any **MCP server over HTTP**, and any **MCP server
-you launch as a command**. (Counted from `offeredCatalog()` in
-`packages/server/src/connectors/catalog.ts`.)
+73 kinds can be added. 71 name a service or a thing on this computer, and two
+name none: a **Custom tool (web address)**, which is any MCP server over HTTP,
+and a **Custom tool (command on this computer)**, which is any MCP server you
+launch as a command. (Counted from `offeredCatalog()` in
+`packages/server/src/connectors/catalog.ts`, as exported by
+`pnpm export-catalogs`.)
 
 - **Sign in with a button** — the vendor's own hosted MCP server, reached with
   standard MCP sign-in (OAuth 2.1, dynamic client registration, PKCE; nothing
-  to paste): **Linear**, **Notion**, **Jira and Confluence**, **monday.com**,
-  **Todoist**, **Zapier** (Gmail, Calendar, Drive and the rest), **Miro**,
-  **Webflow**, **Supabase**, **Airtable**, **Sentry**, **Cloudflare**,
-  **Stripe**, **Intercom**, **AWS**, **Cal.com**, **Calendly**, **Perplexity**,
-  **Higgsfield**, **HeyGen**, **PayPal** and **Coinbase** (read-only).
-- **Paste a token** — **GitHub**, **GitLab**, **Slack**, **Postgres**,
-  **MongoDB**, **Brave Search**, and a **Telegram** or **Discord** bot of your
-  own. If you already use the GitHub CLI, **Use my GitHub CLI login** reuses it.
+  to paste). 52 of them, among them **Linear**, **Notion**, **ClickUp**,
+  **GitLab**, **Jira and Confluence**, **monday.com**, **Todoist**, **Zapier**
+  (Gmail, Calendar, Drive and the rest, for now), **Miro**, **Webflow**,
+  **Supabase**, **Airtable**, **Attio**, **Sentry**, **Datadog**,
+  **Cloudflare**, **AWS**, **Stripe**, **Square**, **Mercury**, **Ramp**,
+  **PayPal**, **Intercom**, **Cal.com**, **Calendly**, **Apollo.io**, **Clay**,
+  **Hunter**, **Lusha**, **Exa**, **Tavily**, **Firecrawl**, **Apify**,
+  **Perplexity**, **PostHog**, **Mixpanel**, **Ahrefs**, **Semrush**,
+  **Typefully**, **Buffer**, **beehiiv**, **Resend**, **Customer.io**,
+  **Contentful**, **WordPress.com**, **Fireflies**, **Greenhouse**,
+  **Higgsfield**, **HeyGen**, **ClimbX**, **Alchemy** and **Coinbase**
+  (read-only).
+- **Paste a token** — **GitHub**, **Slack**, **Postgres**, **MongoDB**,
+  **Brave Search**, **Adyen**, **Coinbase Developer Platform**, **Moralis**,
+  **Helius**, and a **Telegram** or **Discord** bot of your own. If you already
+  use the GitHub CLI, **Use my GitHub CLI login** reuses it.
 - **On this computer** — **Files** (one folder you choose), **Figma (desktop
-  app)** and **Azure** (with your `az` login).
+  app)**, **Azure** (with your `az` login) and **1Password** (read-only by
+  default; secret values never reach the agent).
 - **Watch a wallet** — **MetaMask**, **Coinbase Wallet** and **Phantom**
   addresses, read-only. No recovery phrase is ever asked for.
+- **Open, nothing to sign in to** — **x402 Bazaar**, for finding pay-per-call
+  APIs that accept x402. An agent can search and check endpoints there but
+  cannot pay for one through it.
+
+Connectors that move money (such as Stripe, PayPal and Coinbase) or publish
+(such as Webflow, WordPress.com, Typefully, Buffer and beehiiv) ask a person
+for every change, even on **Never ask**, and a scheduled run refuses them.
 
 Web search, page reading and a browser are not on the list because they are not
 connectors any more: every agent has them. See [Web access](#web-access).
 
-Sixteen more are listed as waiting on their vendor and cannot be added yet:
-Gmail, Google Calendar, Google Drive, Canva, Figma's hosted server, Vercel,
+26 more are listed as coming and cannot be added yet, each saying what it waits
+on: Gmail, Google Calendar, Google Drive, Canva, Figma's hosted server, Vercel,
 Dropbox, Zoom, X, Meta Ads, Facebook Pages, Instagram, WhatsApp Business, eBay,
-Shopify and pen.dev. Each says what is pending. Which vendors accept a sign-in from an app
+Shopify, Scrap.io, ZoomInfo, HubSpot, Robinhood, Gong, Salesloft, QuickBooks,
+Salesforce, Zendesk, Asana and pen.dev. Which vendors accept a sign-in from an app
 like this one was checked live, not read off a page: `docs/connector-probe.md`
 has the results and `scripts/probe-mcp-servers.mjs` re-runs them.
 
@@ -417,9 +518,9 @@ add and nothing to download.
 
 - **`web_search`** returns titles, URLs and snippets, and says which service
   answered and what it cost. It tries, in order: your own **Brave Search** or
-  **Tavily** key, if you saved one in **Settings › Engine › Web search** (billed
-  by that service to you); the **Lobstack API's search** whenever you are signed
-  in to Lobstack, whatever engine the agent thinks with (charged to your
+  **Tavily** key, if you saved one in **Settings › AI Account › Web search** (billed
+  by that service to you); the **Lobstack API's search** whenever you are logged
+  in to Lobstack, whichever AI account the agent thinks with (charged to your
   Lobstack credit); and last, the agent's own browser on DuckDuckGo, then Bing.
   A service that says no (out of credit, rate limited, not available) is not
   asked again for a while, and nothing is retried. Searches run one at a time
@@ -485,8 +586,10 @@ Know the limits before you trust it:
   list. Sign agents in only to what they need.
 - **Sub-resource requests are not filtered**, and a page can send what it likes
   once it is loaded.
-- **A browser profile is a credential store in plaintext on disk**, protected by
-  file permissions only — not by the vault.
+- **A browser profile is a credential store on disk**, encrypted under a key
+  from your OS account (on Windows always; on macOS and Linux for profiles made
+  since 0.11.17), not by the vault. Older macOS and Linux profiles are protected
+  by file permissions only.
 - **The sign-in window ignores any domain list**, because SSO bounces through
   identity providers nobody lists.
 
@@ -496,7 +599,16 @@ Know the limits before you trust it:
 
 A channel with several agents in it is the point, so the header does not pin one:
 until a thread has a message in it, no agent owns it, and `@name` reaches whoever
-you name — several at once if you name several.
+you name.
+
+**Name two or more and they take turns.** Lobstack reads what you asked and who
+each agent is, then puts whoever gathers or finds first and whoever reviews or
+plans after (or your order, when nothing depends on anything). The first is told
+who comes next and to leave a result they can work from; the next starts when it
+finishes, with that result in hand. Under your message you see who is working
+and who is up next, and each reply says where it sits ("2 of 2 · after
+Prospecting"). If an agent does not finish, or ends its turn with a question,
+the next one waits and you choose: try again, start the next anyway, or stop.
 
 Agents reach each other through two tools, and the difference between them is who
 can see it:
@@ -579,6 +691,25 @@ The Spend view rolls those up per agent and per run without flattening the
 distinction, because a total that mixes a measured charge with a guess and
 prints one number is not a total.
 
+**Performance**, per agent and under Activity, reads the same records week by
+week: cost per finished run, how its requests were answered, and what stopped
+it. It is worked out on your computer from what the app already keeps.
+
+### Model routing
+
+Under every finished reply, **why this model**: which model answered and why
+(for example "Routed to Claude Sonnet 5 — it has 14 tools to use, which needs a
+mid-size model"), with a link to its receipt.
+
+Each agent has a preset: **Cheapest that can do it** (Nex, the router inside
+the Lobstack API, picks), **Best quality**, or **A specific model**. Limits are
+set for the workspace in **Settings › AI Account › Model routing**, and each
+agent can only narrow them: the allowed model companies and models, the order
+of fallback models, and a price limit per call (use a cheaper model that fits,
+or don't send). On Lobstack, naming a model sets the most it may use rather
+than pinning it, so the reply line flags any answer from a model outside your
+allowed list.
+
 ---
 
 ## Where your data is
@@ -596,7 +727,7 @@ the key lives only in your operating system's own credential store — Credentia
 Manager, Keychain, or Secret Service — so a copied home directory, a backup or a
 synced folder is useless without it. Under `pnpm dev`, in the container, or on a
 machine whose credential store is unavailable, the key is an owner-only file
-beside the vault instead, which is weaker; Settings › Data says which you have.
+beside the vault instead, which is weaker; Settings › Where It Runs says which you have.
 
 Model and tool output is redacted **on write**, not on display — including error
 strings, which routinely echo the failing request's headers, and anything an agent
@@ -660,7 +791,7 @@ lobstack-server token revoke maaz         # their token stops working; open wind
 ```
 
 `token add` prints the token once. Send it to them privately. They open
-**Settings › Where it runs**, and paste the server's address and their token.
+**Settings › Where It Runs**, and paste the server's address and their token.
 An admin can do the same from that page: **People with access** has **Add a
 person** and **Remove**. Add `--admin` to let someone add and remove people too.
 Running the server from a clone? Use `pnpm lobstack-server token add maaz`.
@@ -784,11 +915,8 @@ installer follow.
 
 Honestly, and in roughly the order you will hit it:
 
-- **No signed installer.** Code signing and notarisation are not set up. Until
-  they are, every install warns the person who runs it. The release workflow
-  already has the step and skips it while the certificate is absent; adding
-  the secrets in [docs/RELEASING.md](docs/RELEASING.md#code-signing) turns it
-  on with no code change.
+- **SmartScreen may still ask once on Windows.** The installer is signed, but
+  a new certificate builds reputation over weeks of installs.
 - **No Intel Mac build.** Apple Silicon only, and the updater tells an Intel Mac
   there is nothing for it rather than handing it a binary that will not launch.
 - **Routines need the app open**, unless you run the daemon as a container.
@@ -832,5 +960,5 @@ Versions up to and including 0.11.3 were published under Apache-2.0, and copies
 taken under that licence keep it. The change applies from this commit on.
 
 The licence covers *this* code. `@github/copilot-sdk` is MIT, but its **service** terms
-are separate and unresolved — read "The three engines" above before shipping
+are separate and unresolved — read "Three ways to run your agents" above before shipping
 anything commercially on other people's Copilot subscriptions.
