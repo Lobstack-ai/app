@@ -116,7 +116,11 @@ export function Welcome({ onDone, initial = 0 }: { onDone: () => void; initial?:
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'ArrowRight') next();
+      // Nothing is focused on arrival (an autofocused Next showed the focus
+      // ring before anyone touched the keyboard), so Enter on the bare screen
+      // means Next. A focused button handles its own Enter.
+      const bare = !document.activeElement || document.activeElement === document.body;
+      if (e.key === 'ArrowRight' || (e.key === 'Enter' && bare)) next();
       else if (e.key === 'ArrowLeft') back();
       else if (e.key === 'Escape') onDone();
     };
@@ -148,7 +152,7 @@ export function Welcome({ onDone, initial = 0 }: { onDone: () => void; initial?:
               Back
             </button>
           ) : null}
-          <button type="button" className="btn btn--primary btn--tall" onClick={next} autoFocus>
+          <button type="button" className="btn btn--primary btn--tall" onClick={next}>
             {last ? 'Get started' : 'Next'}
           </button>
         </div>
