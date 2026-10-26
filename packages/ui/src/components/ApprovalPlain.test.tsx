@@ -16,7 +16,7 @@ import { ApprovalCard, plainFields } from './ApprovalCard.js';
 const BODY = [
   'Hi Dana,',
   '',
-  'Thanks for yesterday. Annual pricing for 40 seats is below, and the questionnaire link: https://example.com/security/questionnaire?company=brightline&contact=dana&ref=demo',
+  'Thanks for yesterday. Annual pricing for 40 seats is below, and the questionnaire link: https://example.com/security/questionnaire?company=acmefreight&contact=dana&ref=demo',
   '',
   'Best, Sam',
 ].join('\n');
@@ -28,9 +28,9 @@ const email: Approval = {
   botId: 'bot_1',
   requestId: 'rq_1',
   kind: 'mcp',
-  intention: 'Send the follow-up to Dana Reyes at Brightline',
+  intention: 'Send the follow-up to Dana Reyes at Acme Freight',
   target: 'resend/send-email',
-  detail: JSON.stringify({ to: 'dana@brightline.co', subject: 'Annual pricing for 40 seats', text: BODY }, null, 2),
+  detail: JSON.stringify({ to: 'dana@acmefreight.example', subject: 'Annual pricing for 40 seats', text: BODY }, null, 2),
   detailJson: JSON.stringify({ kind: 'mcp', server: 'resend', target: 'resend/send-email', readOnly: false, canRememberForSession: false }),
   state: 'pending',
   initiator: 'person',
@@ -57,11 +57,11 @@ const text = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/&#
 describe('an email on the approval card, in simple mode', () => {
   it('shows To, Subject and the whole message, plainly', () => {
     const html = render(email, true);
-    expect(html).toContain('<dt>To</dt><dd>dana@brightline.co</dd>');
+    expect(html).toContain('<dt>To</dt><dd>dana@acmefreight.example</dd>');
     expect(html).toContain('<dt>Subject</dt><dd>Annual pricing for 40 seats</dd>');
     expect(html).toContain('<dt>Message</dt>');
     // Every line of the message, not a preview of it.
-    expect(text(html)).toContain('questionnaire?company=brightline&contact=dana&ref=demo');
+    expect(text(html)).toContain('questionnaire?company=acmefreight&contact=dana&ref=demo');
     expect(text(html)).toContain('Best, Sam');
   });
 

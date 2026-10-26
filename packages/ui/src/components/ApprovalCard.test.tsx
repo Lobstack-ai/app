@@ -91,10 +91,10 @@ describe('a tool approval card', () => {
       kind: 'mcp',
       intention: 'Send the follow-up',
       target: 'zapier/gmail_send_email',
-      detail: JSON.stringify({ to: 'dana@brightline.co' }, null, 2),
+      detail: JSON.stringify({ to: 'dana@acmefreight.example' }, null, 2),
       detailJson: JSON.stringify({ kind: 'mcp', server: 'zapier', target: 'zapier/gmail_send_email', readOnly: false, canRememberForSession: false }),
     });
-    expect(html).toContain('dana@brightline.co');
+    expect(html).toContain('dana@acmefreight.example');
     expect(html).not.toContain('readOnly');
     expect(html).not.toContain('canRememberForSession');
   });
