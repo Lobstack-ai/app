@@ -7,6 +7,7 @@ import { formatRelative, parseJsonObject } from '../lib/format.js';
 import { ArrowOut, Check, Spinner } from './Icon.js';
 import { Orb, orbSeed } from './Orb.js';
 import { DiffView } from './DiffView.js';
+import { renderMarkdown } from '../lib/markdown.js';
 import './approval.css';
 import './autonomy.css';
 
@@ -333,8 +334,49 @@ function PlainCall({ approval, children }: { approval: Approval; children: JSX.E
   );
 }
 
+/**
+ * Simple mode's line under the title for a file an agent made: what it is,
+ * not the tool and its argument (`post_document Planning meeting`). Null when
+ * the output tool is not one of these.
+ */
+const OUTPUT_LABEL: Record<string, string> = {
+  post_document: 'Make a document',
+  post_slides: 'Make a slide deck',
+  post_spreadsheet: 'Make a spreadsheet',
+  post_sheet: 'Make a spreadsheet',
+};
+
+export function outputLabel(target: string): string | null {
+  return OUTPUT_LABEL[target.split(' ')[0] ?? ''] ?? null;
+}
+
+/**
+ * Simple mode's card body for a file an agent made: the document as it will
+ * read, and its source one click away. The detail is the markdown the output
+ * tool was given (server/src/outputTools.ts).
+ */
+function PlainDocument({ detail }: { detail: string }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="apr__plain-wrap">
+      <div className="apr__doc prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(detail) }} />
+      <button type="button" className="linkish apr__details" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {open ? 'Hide details' : 'Show details'}
+      </button>
+      {open ? (
+        <div className="apr__raw">
+          <pre className="code">{detail}</pre>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function Detail({ approval }: { approval: Approval }): JSX.Element | null {
   const simple = useSimple();
+  if (simple && approval.kind === 'artifact' && approval.detail) {
+    return <PlainDocument detail={approval.detail} />;
+  }
   if (simple && (approval.kind === 'mcp' || approval.kind === 'custom_tool')) {
     return (
       <PlainCall approval={approval}>
@@ -556,7 +598,9 @@ export function ApprovalCard({
       </header>
 
       {/* A login's target is its id (`login:lgn_…`); the heading already names the site and the user. */}
-      {approval.kind === 'trigger' || approval.kind === 'login' ? null : (
+      {approval.kind === 'trigger' || approval.kind === 'login' ? null : simple && approval.kind === 'artifact' ? (
+        outputLabel(approval.target) ? <p className="apr__target apr__target--plain">{outputLabel(approval.target)}</p> : null
+      ) : (
         <p className={`apr__target${simple && toolId ? ' apr__target--plain' : ''}`} title={simple && toolId ? approval.target : undefined}>
           {simple && toolId ? humanTool(toolId.server, toolId.tool, 'ask') : approval.target}
         </p>

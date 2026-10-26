@@ -32,6 +32,12 @@ const APP_WORDS = new Set([
   'whatsapp', 'twilio', 'calendly', 'figma', 'attio', 'google', 'gcal', 'gdrive', 'sheets', 'docs', 'drive',
 ]);
 
+/** Apps named in two words, as they lead a relayed tool's name (`google_calendar_find_events`). */
+const TWO_WORD_APPS = new Set(['google_calendar', 'google_drive', 'google_sheets', 'google_docs', 'google_meet', 'microsoft_teams']);
+
+/** Words in a tool's name that say nothing to a person: `create_detailed_event` is creating an event. */
+const FILLER = new Set(['detailed', 'quick', 'new', 'simple']);
+
 /** Well-known app names, spelled the way their makers spell them. */
 const APP_NAMES: Record<string, string> = {
   github: 'GitHub',
@@ -206,6 +212,12 @@ function withArticle(object: string[]): string {
 export function humanTool(server: string | null | undefined, tool: string, tense: Tense = 'past'): string {
   let srv = (server ?? '').trim();
   let name = tool.trim();
+  // `zapier/google_calendar_create_event`: a two-word app at the front.
+  const pair = words(name).slice(0, 2).join('_');
+  if (TWO_WORD_APPS.has(pair) && words(name).length > 2) {
+    srv = pair;
+    name = words(name).slice(2).join('_');
+  }
   // `zapier/gmail_send_email` is Gmail's send_email, relayed: say Gmail.
   const lead = words(name)[0];
   if (lead && (HUBS.has(srv.toLowerCase()) || (APP_WORDS.has(lead) && srv.toLowerCase() !== lead)) && APP_WORDS.has(lead) && words(name).length > 1) {
@@ -234,7 +246,7 @@ export function humanTool(server: string | null | undefined, tool: string, tense
   const parts = words(name);
   const verb = parts[0] ? VERBS[parts[0]] : undefined;
   if (verb) {
-    const object = parts.slice(1);
+    const object = parts.slice(1).filter((w, _i, all) => !(FILLER.has(w) && all.length > 1));
     const obj = withArticle(object);
     // "Reply to", "Comment on", "Wait for" need an object; without one the
     // preposition dangles ("Reply to with Gmail"), so it goes.

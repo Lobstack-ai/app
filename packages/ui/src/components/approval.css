@@ -337,6 +337,25 @@
   font-family: inherit;
 }
 
+/* A document an agent made, as it will read (simple mode). Long ones scroll
+   inside the card rather than push Approve off the screen. */
+.apr__doc {
+  max-height: 22rem;
+  overflow-y: auto;
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  font-size: var(--t-sm);
+}
+
+.apr__doc > :first-child {
+  margin-top: 0;
+}
+
+.apr__doc > :last-child {
+  margin-bottom: 0;
+}
+
 /* ---------------------------------------------------------------- */
 /* Phone: this is the one thing people will do from their pocket     */
 /* ---------------------------------------------------------------- */
