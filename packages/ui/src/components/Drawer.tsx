@@ -54,7 +54,7 @@ import { BotBrowserSignIn, ConnectorSignIn, signsInDirectly, useSignInAvailable 
 import { SkillPicker } from './SkillPicker.js';
 import { BotWallet } from './BotWallet.js';
 import { Collapsible } from './Collapsible.js';
-import { usePresence } from '../lib/presence.js';
+import { usePresence, scrollMotion } from '../lib/presence.js';
 import { Tooltip } from './Tooltip.js';
 import { engineHasEffort } from './EffortPicker.js';
 import { DEFAULT_EFFORT, EFFORT_LABEL, EFFORTS, type Effort } from '@harness/core';
@@ -1876,7 +1876,7 @@ function RoutineCreate(): JSX.Element {
   // An error at the bottom of a form taller than the drawer is an error nobody
   // sees, so it brings itself into view.
   useEffect(() => {
-    if (error) errorBox.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (error) errorBox.current?.scrollIntoView({ block: 'center', behavior: scrollMotion() });
   }, [error]);
 
   const cron = cronFromDraft(draft.schedule);

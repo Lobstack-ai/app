@@ -5,7 +5,7 @@
   inset: 0;
   background: var(--overlay);
   z-index: 30;
-  animation: fade var(--dur) var(--ease);
+  animation: fade var(--dur-slow) var(--ease);
 }
 
 .drawer {
@@ -19,7 +19,7 @@
   background: var(--surface);
   box-shadow: var(--shadow-pop);
   z-index: 31;
-  animation: slide-in var(--dur) var(--ease);
+  animation: slide-in var(--dur-slow) var(--ease);
 }
 
 @keyframes fade {
@@ -38,12 +38,12 @@
 /* On the way out: the same move reversed, a little quicker than the way in,
    and deaf to the pointer so a click lands on the page it is uncovering. */
 .drawer[data-state='closed'] {
-  animation: slide-out var(--dur-fast) var(--ease) forwards;
+  animation: slide-out var(--dur) var(--ease-exit) forwards;
   pointer-events: none;
 }
 
 .drawer__scrim[data-state='closed'] {
-  animation: fade-out var(--dur-fast) var(--ease) forwards;
+  animation: fade-out var(--dur) var(--ease-exit) forwards;
   pointer-events: none;
 }
 
@@ -441,7 +441,7 @@
     width: 100%;
     padding-top: env(safe-area-inset-top);
     z-index: 90;
-    animation: sheet-in var(--dur) var(--ease);
+    animation: sheet-in var(--dur-slow) var(--ease);
   }
 
   .drawer__scrim {

@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react';
 import { combineSavings, describeRoute, describeSaving, formatUsd, isFreeCreditUsed, isOutOfCredit, receiptUrl } from '@harness/core';
 import type { ModelDescriptor, Run, RunStatus, Step, ToolCall } from '@harness/core';
 import { openUrl } from '../lib/openUrl.js';
-import { useActions, useAppState } from '../state/app.js';
+import { useActions, useAppState, useSimple } from '../state/app.js';
+import { stepLabel } from '../lib/toolNames.js';
 import { formatDuration, formatTokens, prettyJson } from '../lib/format.js';
 import { ChevronDown, ChevronRight, Refresh } from './Icon.js';
 import './runcard.css';
@@ -144,7 +145,10 @@ function StepRow({
   index: number;
 }): JSX.Element {
   const actions = useActions();
+  const simple = useSimple();
   const [open, setOpen] = useState(false);
+  // Simple mode keeps the call's JSON one more click away, behind "Show details".
+  const [raw, setRaw] = useState(false);
   const expandable = Boolean(toolCall);
   const shell = shellResultOf(toolCall);
   const failed = step.kind === 'error' || toolCall?.ok === false;
@@ -158,17 +162,22 @@ function StepRow({
       <Tooltip tip={KIND_LABEL[step.kind]} side="right">
         <span className={`step__kind step__kind--${step.kind}`} aria-hidden="true" />
       </Tooltip>
-      <span className="step__text">{step.summary}</span>
+      {/* Simple mode says what the call did ("Read a file"), not its id
+          (`filesystem/read_file`); the id is still the tooltip. */}
+      <span className="step__text" title={simple && toolCall ? `${toolCall.server}/${toolCall.tool}` : undefined}>
+        {simple ? stepLabel(step.summary, toolCall) : step.summary}
+      </span>
       {toolCall?.injection ? (
         <span className="step__flag" title={INJECTION_WARNING}>
           Resembles an instruction
         </span>
       ) : null}
-      <span className="step__model">{step.model ?? ''}</span>
+      {/* The model id per step is for advanced mode; simple keeps "Routed to …" under the reply. */}
+      <span className="step__model">{simple ? '' : step.model ?? ''}</span>
       <span className="step__cost">
         {step.costUsd > 0 ? formatUsd(step.costUsd) : ''}
         {/* Only the Gateway's own figure goes unmarked. */}
-        {step.costUsd > 0 && step.costBasis !== 'metered' ? <span className="step__est"> estimated</span> : null}
+        {step.costUsd > 0 && step.costBasis !== 'metered' && !simple ? <span className="step__est"> estimated</span> : null}
       </span>
     </>
   );
@@ -205,6 +214,16 @@ function StepRow({
           <div className="step__detail">
             {toolCall.injection ? <InjectionNote matches={toolCall.injection} /> : null}
             <CommandOutput result={shell} />
+          </div>
+        ) : simple && !raw ? (
+          <div className="step__detail">
+            {toolCall.injection ? <InjectionNote matches={toolCall.injection} /> : null}
+            <p className="step__plain">
+              {toolCall.ok === false ? 'It did not work.' : toolCall.ok === null ? 'Still waiting for an answer.' : 'It worked.'}{' '}
+              <button type="button" className="linkish" onClick={() => setRaw(true)}>
+                Show details
+              </button>
+            </p>
           </div>
         ) : (
           <div className="step__detail">
@@ -274,6 +293,7 @@ function StepRow({
 export function RunCard({ run }: { run: Run }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  const simple = useSimple();
   const detail = state.runDetails[run.id];
   const open = state.expandedRuns[run.id] === true;
   const elapsed = useElapsed(run);
@@ -436,10 +456,17 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
             </ol>
           )}
           <p className="run__foot">
-            {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out ·{' '}
-            {formatTokens(run.tokensCached)} cached ·{' '}
-            {metered ? 'cost metered by the Lobstack Gateway' : 'cost estimated from published rates'}
-            {' · '}
+            {/* Token counts and where the price came from are accounting for
+                people who read accounting; simple mode keeps the cost (in the
+                line above) and the way into the whole run. */}
+            {simple ? null : (
+              <>
+                {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out ·{' '}
+                {formatTokens(run.tokensCached)} cached ·{' '}
+                {metered ? 'cost metered by the Lobstack Gateway' : 'cost estimated from published rates'}
+                {' · '}
+              </>
+            )}
             <button
               type="button"
               className="linkish run__open"

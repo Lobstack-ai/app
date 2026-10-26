@@ -18,7 +18,7 @@
 }
 
 .chact.is-settling {
-  animation: chact-out 1400ms ease-in both;
+  animation: chact-out var(--dur-settle) var(--ease-exit) both;
 }
 
 @keyframes chact-out {

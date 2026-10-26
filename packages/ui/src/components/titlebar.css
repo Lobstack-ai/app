@@ -69,7 +69,7 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  animation: menu-in var(--dur-fast) var(--ease);
+  animation: menu-in var(--dur) var(--ease);
 }
 
 .tbar__pop--sub {

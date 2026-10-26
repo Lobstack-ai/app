@@ -81,7 +81,7 @@
 .ready__dot--warn {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--warn);
-  animation: breathe 2.8s ease-in-out infinite;
+  animation: breathe var(--loop-breathe) ease-in-out infinite;
 }
 
 .ready__dot--block {
@@ -188,7 +188,7 @@
 }
 
 .starter:active {
-  transform: scale(0.99);
+  transform: var(--press-card);
 }
 
 .starter:focus-visible {

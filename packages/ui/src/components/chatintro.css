@@ -1,0 +1,115 @@
+/*
+ * The first agent's introduction (ChatIntro.tsx): ordinary message rows, so it
+ * reads as the conversation it is in, and lettered quick replies under the
+ * turn that is waiting for one.
+ */
+
+.cintro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
+.cintro__step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
+/* The agent's next turn arrives the way a message does: a short rise into
+   place, so an answer visibly leads somewhere. Only the newest step; the ones
+   above it are history. */
+.cintro__step:last-child {
+  animation: cintro-in var(--dur-slow) var(--ease);
+}
+
+@keyframes cintro-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.cintro__chip {
+  color: var(--text-faint);
+}
+
+.cintro__choices {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-2);
+  max-width: var(--measure);
+  padding-left: calc(24px + var(--s-2));
+}
+
+/* A quick reply: a letter, then the words. Like a choice in a quiz, not a button bar. */
+.qr {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3);
+  max-width: 100%;
+  padding: var(--s-2) var(--s-4) var(--s-2) var(--s-2);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: var(--t-ui);
+  color: var(--text);
+  text-align: left;
+  transition:
+    background var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.qr:active:not(:disabled) {
+  transform: var(--press);
+}
+
+.qr:hover:not(:disabled) {
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.qr:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--edge-focus);
+}
+
+.qr:disabled {
+  opacity: 0.6;
+}
+
+.qr__letter {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-sm);
+  background: var(--surface-active);
+  font-size: var(--t-xs);
+  font-weight: var(--w-semi);
+  color: var(--text-muted);
+}
+
+.qr__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cintro__rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  padding-left: calc(24px + var(--s-2));
+}
+
+.cintro__rename .field {
+  width: 16rem;
+  max-width: 100%;
+}
+
+.cintro__rename .err {
+  flex-basis: 100%;
+}

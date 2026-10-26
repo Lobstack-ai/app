@@ -942,7 +942,7 @@
   display: block;
   height: 140px;
   background: var(--surface-sunken);
-  animation: shimmer-bg 1.4s var(--ease) infinite alternate;
+  animation: shimmer-bg var(--loop-sweep) ease-in-out infinite alternate;
 }
 
 .media-view__wait--audio {
@@ -951,7 +951,14 @@
 
 @keyframes shimmer-bg {
   to {
-    opacity: 0.55;
+    opacity: 0.6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .media-view__wait,
+  .inline-prev__wait {
+    animation: none;
   }
 }
 

@@ -31,6 +31,15 @@ export function prefersReducedMotion(): boolean {
   }
 }
 
+/**
+ * How a scripted scroll should move: smoothly, unless the person asked for
+ * less motion. `scroll-behavior` in CSS cannot reach a `scrollIntoView` that
+ * names its own behaviour, so every such call asks this instead.
+ */
+export function scrollMotion(): ScrollBehavior {
+  return prefersReducedMotion() ? 'auto' : 'smooth';
+}
+
 /** Is this `animationend` the element's own, rather than a child's bubbling up? */
 function own(e: { target: EventTarget | null; currentTarget: EventTarget | null }): boolean {
   return e.target === e.currentTarget;

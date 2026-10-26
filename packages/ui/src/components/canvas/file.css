@@ -580,10 +580,13 @@
   border-radius: var(--r-lg);
   background: var(--surface-raised);
   box-shadow: var(--shadow-pop);
-  animation: palette-in var(--dur-fast) var(--ease);
+  animation: fpal-in var(--dur) var(--ease);
 }
 
-@keyframes palette-in {
+/* Its own name: `palette-in` is the command palette's (palette.css), which
+   centres with translate(-50%); keyframes are global, so sharing the name let
+   whichever stylesheet loaded last move the other one. */
+@keyframes fpal-in {
   from {
     opacity: 0;
     transform: translateY(-3px);
@@ -770,13 +773,13 @@
   box-shadow:
     0 0 0 1px var(--border),
     var(--shadow-md);
-  transition:
-    transform var(--dur) var(--ease),
-    box-shadow var(--dur) var(--ease);
+  transition: box-shadow var(--dur-fast) var(--ease);
 }
 
 .optgrid__shot:hover {
-  transform: translateY(-2px);
+  box-shadow:
+    0 0 0 1px var(--border-strong),
+    var(--shadow-md);
 }
 
 .optgrid__shot:focus-visible {

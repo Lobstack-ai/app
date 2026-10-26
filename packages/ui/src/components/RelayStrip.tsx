@@ -7,6 +7,7 @@ import { BotSigil } from './Sigil.js';
 import { LiveOrb } from './LiveOrb.js';
 import { Spinner } from './Icon.js';
 import './relay.css';
+import { scrollMotion } from '../lib/presence.js';
 
 /*
  * A relay, under the message that set it going: several agents named in one
@@ -58,7 +59,7 @@ function stepTone(step: RelayStep): string {
 function showReply(messageId: Id | null): void {
   if (!messageId) return;
   const el = document.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
-  el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  el?.scrollIntoView({ behavior: scrollMotion(), block: 'start' });
 }
 
 export function RelayStrip({ message }: { message: Message }): JSX.Element | null {

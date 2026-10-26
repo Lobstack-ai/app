@@ -47,6 +47,7 @@ import type {
 import type { Transport } from '../client/transport.js';
 import { readableOn } from '../lib/format.js';
 import { queueComposerFill } from '../lib/composerFill.js';
+import { markWelcomed, resolveUiMode, setUiMode } from '../lib/uiMode.js';
 import { IDLE, connectedLine, waitingFor } from '../lib/lobstackSignIn.js';
 import { seedRuns } from '../lib/liveRuns.js';
 import { openUrl } from '../lib/openUrl.js';
@@ -381,6 +382,7 @@ export class Actions {
       if (was && was !== b.activeWorkspaceId) this.store.forgetWorkspaceContents();
       applyProduct(b.product);
       this.store.applyBootstrap(b);
+      this.#applyUiMode(was);
       this.#offerCrashReport(b);
       await Promise.all([
         this.refreshApprovals(),
@@ -1083,12 +1085,13 @@ export class Actions {
    * two type declarations of the same call is how a field goes missing in the
    * first place.
    */
-  async createBot(spec: MethodParams['bot.create']): Promise<Bot | null> {
+  async createBot(spec: MethodParams['bot.create'], opts: { open?: boolean } = {}): Promise<Bot | null> {
     try {
       const bot = await this.transport.request('bot.create', spec);
       const b = await this.transport.request('system.bootstrap', bootstrapParams());
       this.store.applyBootstrap(b);
-      await this.openBot(bot.id);
+      // `open: false` for a caller with something to do before the conversation shows (FirstBot's chat intro).
+      if (opts.open !== false) await this.openBot(bot.id);
       return bot;
     } catch (err) {
       this.#fail(err);
@@ -2077,12 +2080,45 @@ export class Actions {
    * workspace's bots were on screen beside another's channels.
    */
   async #adopt(result: WorkspaceSwitch): Promise<void> {
+    const was = this.store.getSnapshot().activeWorkspaceId;
     this.store.forgetWorkspaceContents();
     this.store.applyBootstrap(result.bootstrap);
+    this.#applyUiMode(was);
     await Promise.all([this.refreshApprovals(), this.refreshSpend(), this.refreshProvider(), this.refreshSharing()]);
 
     // Another workspace opens on its own Home, like launch does.
     this.store.setView({ kind: this.store.getSnapshot().bots.length > 0 ? 'home' : 'first_bot' });
+  }
+
+  /**
+   * Simple or advanced, for the workspace now open (lib/uiMode.ts).
+   *
+   * Decided here, after the bootstrap, rather than inside the store's
+   * `applyBootstrap`, because that also runs after every agent is created --
+   * and "has this workspace ever had an agent" must be asked once, at the
+   * door, not again the moment the answer becomes yes.
+   */
+  #applyUiMode(previousWorkspaceId: string | null): void {
+    const s = this.store.getSnapshot();
+    const id = s.activeWorkspaceId;
+    if (!id) return;
+    const isNew = s.bots.length === 0;
+    const r = resolveUiMode(id, isNew, previousWorkspaceId);
+    this.store.set({ simple: r.mode === 'simple', welcomeDue: r.welcome === 'due' && isNew });
+  }
+
+  /** Settings → General → Show advanced, and the quiet links to it. */
+  setSimple(simple: boolean): void {
+    const id = this.store.getSnapshot().activeWorkspaceId;
+    if (id) setUiMode(id, simple ? 'simple' : 'advanced');
+    this.store.set({ simple });
+  }
+
+  /** The welcome was finished or skipped. It does not come back. */
+  finishWelcome(): void {
+    const id = this.store.getSnapshot().activeWorkspaceId;
+    if (id) markWelcomed(id);
+    this.store.set({ welcomeDue: false });
   }
 
   async refreshWorkspaces(): Promise<void> {
@@ -2277,6 +2313,11 @@ export function useOptionalAppState(): AppState | null {
     store ? store.getSnapshot : NO_STORE.getSnapshot,
     store ? store.getSnapshot : NO_STORE.getSnapshot,
   );
+}
+
+/** Simple mode is on for this workspace (lib/uiMode.ts). */
+export function useSimple(): boolean {
+  return useOptionalAppState()?.simple === true;
 }
 
 export function useAppState(): AppState {

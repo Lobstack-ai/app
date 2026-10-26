@@ -496,7 +496,7 @@ const messages: Message[] = [
       '',
       '| Supplier | Invoice | Amount | Due |',
       '|---|---|---|---|',
-      '| Brightline Freight | BF-20931 | $4,120.00 | Nov 2 |',
+      '| Acme Freight | BF-20931 | $4,120.00 | Nov 2 |',
       '| Northwind Paper | NP-8812 | $612.40 | Nov 5 |',
       '| Harbor Cloud | HC-1107 | $2,300.00 | Nov 1 |',
       '| Atlas Courier | AC-5521 | $188.75 | Oct 30 |',

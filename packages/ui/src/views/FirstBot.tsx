@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ApprovalPolicy, BotTemplate, Connector, ConnectorCatalogEntry, Id, Skill } from '@harness/core';
+import type { ApprovalPolicy, Bot, BotTemplate, Connector, ConnectorCatalogEntry, Id, Skill } from '@harness/core';
 import { BOT_TEMPLATES, BOT_TEMPLATE_GROUPS, CONNECTOR_BLOCKER_LABELS, skillLibrary, starterSkill } from '@harness/core';
 import { BotSigil } from '../components/Sigil.js';
 import { ConnectorTile } from '../components/ConnectorIcon.js';
@@ -8,7 +8,8 @@ import { Orb } from '../components/Orb.js';
 import { STARTER_JOBS, freeName, jobTemplate, starterJob, type StarterJob } from '../lib/starterJobs.js';
 import { APPROVAL_POLICIES } from '../lib/policy.js';
 import { offeredEntry, sameService } from '../lib/connector.js';
-import { useActions, useAppState } from '../state/app.js';
+import { useActions, useAppState, type Actions } from '../state/app.js';
+import { startIntro } from '../lib/chatIntro.js';
 import './views.css';
 
 /**
@@ -119,6 +120,72 @@ export function jobDraft(
   return { ...fromTemplate(t, skills, connectors), name: freeName(job.name ?? t.name, names) };
 }
 
+/**
+ * A template's schedule, made into a routine for the agent it made.
+ *
+ * Every template schedule runs as one step on ask-on-write, whatever the
+ * agent itself is set to. On "Never ask" a scheduled run would otherwise
+ * reply, label and close things with nobody watching; on "Always ask" it
+ * would refuse its own reads. Ask-on-write unattended reads and posts its
+ * findings, and refuses every change -- exactly what the box promises.
+ *
+ * Shared with the chat intro (components/ChatIntro.tsx), which offers the same
+ * schedule as a yes or no.
+ */
+export async function createTemplateRoutine(
+  actions: Actions,
+  bot: Pick<Bot, 'id' | 'name'>,
+  schedule: NonNullable<BotTemplate['schedule']>,
+): Promise<boolean> {
+  const made = await actions.createRoutine({
+    botId: bot.id,
+    name: schedule.name,
+    instructionMd: schedule.instruction,
+    scheduleCron: schedule.cron,
+    enabled: true,
+    steps: [
+      {
+        id: 'step_1',
+        title: schedule.name,
+        instructionMd: schedule.instruction,
+        botId: null,
+        toolAllowlist: null,
+        approval: 'ask_on_write',
+        onlyIf: null,
+        forEach: null,
+      },
+    ],
+  });
+  if (!made.ok) actions.notify('warn', `${bot.name} was created, but its schedule was not: ${made.message}`);
+  return made.ok;
+}
+
+/**
+ * The whole agent, in order: its skills first (an install is idempotent, so a
+ * double click costs nothing), then the agent with its skills and connectors.
+ * A skill that fails to install is skipped -- the toast says why -- rather
+ * than stopping the agent. The schedule is the caller's.
+ */
+async function makeAgent(actions: Actions, draft: Draft, opts: { open?: boolean } = {}): Promise<Bot | null> {
+  const installed: Id[] = [];
+  for (const slug of draft.librarySlugs) {
+    const skill = await actions.addSkillFromLibrary(slug);
+    if (skill) installed.push(skill.id);
+  }
+  const skillIds = [...draft.skillIds, ...installed];
+  return actions.createBot(
+    {
+      name: draft.name.trim(),
+      role: draft.role.trim(),
+      systemPrompt: draft.systemPrompt,
+      approvalPolicy: draft.approvalPolicy,
+      ...(skillIds.length > 0 ? { skillIds } : {}),
+      ...(draft.connectorIds.length > 0 ? { connectorIds: draft.connectorIds } : {}),
+    },
+    opts,
+  );
+}
+
 export function FirstBot(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -184,59 +251,9 @@ export function FirstBot(): JSX.Element {
   const create = async (firstTask?: string): Promise<void> => {
     if (!draft || busy || taken) return;
     setBusy(true);
-    /*
-     * The whole agent, in order: its skills first (an install is idempotent,
-     * so a double click costs nothing), then the agent with its skills and
-     * connectors, then its schedule. A skill that fails to install is
-     * skipped -- the toast says why -- rather than stopping the agent.
-     */
-    const installed: Id[] = [];
-    for (const slug of draft.librarySlugs) {
-      const skill = await actions.addSkillFromLibrary(slug);
-      if (skill) installed.push(skill.id);
-    }
-    const skillIds = [...draft.skillIds, ...installed];
-    const bot = await actions.createBot({
-      name: draft.name.trim(),
-      role: draft.role.trim(),
-      systemPrompt: draft.systemPrompt,
-      approvalPolicy: draft.approvalPolicy,
-      ...(skillIds.length > 0 ? { skillIds } : {}),
-      ...(draft.connectorIds.length > 0 ? { connectorIds: draft.connectorIds } : {}),
-    });
+    const bot = await makeAgent(actions, draft);
     const schedule = draft.from?.schedule;
-    if (bot && schedule && draft.scheduleOn) {
-      const made = await actions.createRoutine({
-        botId: bot.id,
-        name: schedule.name,
-        instructionMd: schedule.instruction,
-        scheduleCron: schedule.cron,
-        enabled: true,
-        /*
-         * Every template schedule runs as one step on ask-on-write, whatever
-         * the agent itself is set to. On "Never ask" a scheduled run would
-         * otherwise reply, label and close things with nobody watching; on
-         * "Always ask" it would refuse its own reads. Ask-on-write unattended
-         * reads and posts its findings, and refuses every change -- exactly
-         * what the box promises.
-         */
-        steps: [
-          {
-            id: 'step_1',
-            title: schedule.name,
-            instructionMd: schedule.instruction,
-            botId: null,
-            toolAllowlist: null,
-            approval: 'ask_on_write',
-            onlyIf: null,
-            forEach: null,
-          },
-        ],
-      });
-      if (!made.ok) {
-        actions.notify('warn', `${bot.name} was created, but its schedule was not: ${made.message}`);
-      }
-    }
+    if (bot && schedule && draft.scheduleOn) await createTemplateRoutine(actions, bot, schedule);
     /*
      * The first task goes into the agent's own conversation, in the box, and
      * stops there: the person reads it and presses Send. `createBot` has
@@ -247,6 +264,31 @@ export function FirstBot(): JSX.Element {
     if (!bot) return;
     setDraft(null);
     setStage({ at: 'pick' });
+  };
+
+  /*
+   * Simple mode, first agent: no "Meet {name}" form. Picking the job makes the
+   * agent as the job drafts it, and the agent introduces itself in its own
+   * conversation instead (components/ChatIntro.tsx) -- its name, what it can
+   * do, the app it works best with, what it asks first, a task to try. The
+   * schedule is offered there as a yes or no rather than made here.
+   *
+   * The intro is started BEFORE the conversation opens, so the conversation
+   * never renders without it. Every later "New agent" keeps the form.
+   */
+  const chat = state.simple && first;
+  const [making, setMaking] = useState<string | null>(null);
+  const startChat = async (job: StarterJob): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setMaking(job.id);
+    const bot = await makeAgent(actions, jobDraft(job, state.skills, state.connectors, names), { open: false });
+    if (bot) {
+      startIntro(bot.id, job.id, bot.name);
+      await actions.openBot(bot.id);
+    }
+    setMaking(null);
+    setBusy(false);
   };
 
   const patch = (p: Partial<Draft>): void => setDraft((d) => (d ? { ...d, ...p } : d));
@@ -291,7 +333,8 @@ export function FirstBot(): JSX.Element {
     }
   })();
 
-  const step = stage.at === 'pick' ? 1 : stage.at === 'ready' ? 2 : stage.at === 'task' ? 3 : 0;
+  // The chat path has one screen here; its other two steps happen in the conversation.
+  const step = chat ? 0 : stage.at === 'pick' ? 1 : stage.at === 'ready' ? 2 : stage.at === 'task' ? 3 : 0;
 
   return (
     <div className="page page--calm">
@@ -305,7 +348,9 @@ export function FirstBot(): JSX.Element {
       <div className="page__body page__body--narrow first__body">
         {stage.at === 'pick' ? (
           <JobPicker
-            onPick={pickJob}
+            onPick={(job) => (chat ? void startChat(job) : pickJob(job))}
+            making={making}
+            chat={chat}
             onBlank={() => {
               setDraft(BLANK);
               setStage({ at: 'form', back: { at: 'pick' } });
@@ -395,18 +440,30 @@ export function JobPicker({
   onPick,
   onBlank,
   onBrowse,
+  chat = false,
+  making = null,
 }: {
   onPick: (job: StarterJob) => void;
   onBlank: () => void;
   onBrowse: () => void;
+  /** Simple mode's first agent: picking a job makes it, and it introduces itself. */
+  chat?: boolean;
+  /** The job being made into an agent right now, if any. */
+  making?: string | null;
 }): JSX.Element {
   return (
     <>
-      <div className="jobs">
+      <div className="jobs" aria-busy={making ? true : undefined}>
         {STARTER_JOBS.map((job) => (
-          <button key={job.id} type="button" className="job" onClick={() => onPick(job)}>
+          <button
+            key={job.id}
+            type="button"
+            className={`job${making === job.id ? ' is-making' : ''}`}
+            disabled={making !== null}
+            onClick={() => onPick(job)}
+          >
             <span className="job__ask">{job.ask}</span>
-            <span className="job__blurb">{job.blurb}</span>
+            <span className="job__blurb">{making === job.id ? 'Setting up your agent…' : job.blurb}</span>
           </button>
         ))}
       </div>
@@ -421,8 +478,9 @@ export function JobPicker({
       </div>
 
       <p className="first__note">
-        Nothing is created until you say so, and everything about an agent can be changed afterwards — what it is
-        told, what it has learned, and what it is allowed to touch.
+        {chat
+          ? 'Pick one and your agent says hello in its own conversation. You can rename it, change anything about it, or delete it at any time.'
+          : 'Nothing is created until you say so, and everything about an agent can be changed afterwards — what it is told, what it has learned, and what it is allowed to touch.'}
       </p>
     </>
   );

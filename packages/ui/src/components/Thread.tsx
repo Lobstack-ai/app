@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Approval, Run } from '@harness/core';
-import { useActions, useAppState, useSkillHint } from '../state/app.js';
+import { useActions, useAppState, useSimple, useSkillHint } from '../state/app.js';
 import { botById, channelById } from '../state/store.js';
 import { RepoPanel, repoChipLabel } from './RepoPanel.js';
 import { ChangesPanel, changesSummary, useThreadChanges } from './ChangesPanel.js';
@@ -10,6 +10,8 @@ import { MessageRow } from './MessageRow.js';
 import { RunCard } from './RunCard.js';
 import { BotSigil } from './Sigil.js';
 import { BotIntro } from './Readiness.js';
+import { ChatIntro } from './ChatIntro.js';
+import { useIntro } from '../lib/chatIntro.js';
 import { Bookmark, Branch, Folder, Spark } from './Icon.js';
 import { SkeletonThread } from './Skeleton.js';
 import { TopBarActions } from './TopBar.js';
@@ -235,6 +237,9 @@ export function ThreadView(): JSX.Element {
   // Before the early return below: this is a hook, and a thread that is still
   // opening must not change how many of them run.
   const offerSkill = useSkillHint();
+  const simple = useSimple();
+  // The first agent's introduction, when this is the conversation it lives in (lib/chatIntro.ts).
+  const intro = useIntro(thread ? { id: thread.id, botId: thread.botId } : null);
   const branch = useThreadChanges(thread?.id ?? null, thread !== null);
   const [changesOpen, setChangesOpen] = useState(false);
   useEffect(() => setChangesOpen(false), [thread?.id]);
@@ -427,7 +432,9 @@ export function ThreadView(): JSX.Element {
           @mention -- so a chip claiming to be "this thread's repository"
           would be naming a binding that does not exist.
         */}
-        {bot ? (
+        {/* Not in simple mode: a repository is a developer's binding, and
+            "Repository" on every conversation reads as something missing. */}
+        {bot && !simple ? (
           <button
             type="button"
             className={`thread-head__chip thread-head__chip--repo${
@@ -502,7 +509,13 @@ export function ThreadView(): JSX.Element {
 
       <div className="thread-scroll" ref={scroller}>
         <div className="thread-list" ref={list}>
-          {!started && !state.threadLoading && bot ? <BotIntro bot={bot} /> : null}
+          {/* The intro is drawn here and stored nowhere the model reads: it is
+              not one of `state.messageIds`, and never a message row. */}
+          {intro && bot ? (
+            <ChatIntro record={intro} bot={bot} />
+          ) : !started && !state.threadLoading && bot ? (
+            <BotIntro bot={bot} />
+          ) : null}
           {state.messageIds.map((id) => {
             const run = runByMessage.get(id);
             return (

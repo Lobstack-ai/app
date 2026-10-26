@@ -27,12 +27,12 @@
 }
 
 .palette[data-state='closed'] {
-  animation: palette-out var(--dur-fast) var(--ease) forwards;
+  animation: palette-out var(--dur-fast) var(--ease-exit) forwards;
   pointer-events: none;
 }
 
 .palette__scrim[data-state='closed'] {
-  animation: fade-out var(--dur-fast) var(--ease) forwards;
+  animation: fade-out var(--dur-fast) var(--ease-exit) forwards;
   pointer-events: none;
 }
 

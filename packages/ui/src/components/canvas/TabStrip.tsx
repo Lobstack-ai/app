@@ -6,6 +6,7 @@ import { Tooltip } from '../Tooltip.js';
 import { BotSigil } from '../Sigil.js';
 import { AppGlyph, Artboard, Bolt, Clock, CodeGlyph, Cross, Film, Grid, ImageGlyph, Page, Play, SlidesGlyph, Steps, WebGlyph } from '../Icon.js';
 import { tabKey, type TabGlyph } from './tabs.js';
+import { scrollMotion } from '../../lib/presence.js';
 
 /*
  * The tab strip (C1): one row at the top of the canvas.
@@ -116,7 +117,7 @@ export function TabStrip({
   /* The tab in front is always in view. */
   useEffect(() => {
     const el = row.current?.querySelector<HTMLElement>('[aria-selected="true"]');
-    el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: scrollMotion() });
   }, [active, tabs.length]);
 
   /* A vertical wheel over the strip scrolls it sideways. */
