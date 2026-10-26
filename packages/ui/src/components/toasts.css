@@ -33,7 +33,7 @@
 
 /* Out the way it came in, and out of the way of the pointer while it goes. */
 .toast[data-state='closed'] {
-  animation: toast-out var(--dur-fast) var(--ease) forwards;
+  animation: toast-out var(--dur-fast) var(--ease-exit) forwards;
   pointer-events: none;
 }
 
@@ -141,4 +141,9 @@
   .toast__action {
     height: 32px;
   }
+}
+
+/* An approved toast's orb fades in with a beat of its own (see approval.css). */
+.toast__orb {
+  animation: fade-in var(--dur-slow) var(--ease);
 }

@@ -513,6 +513,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   );
 
   const workspaces: WorkspaceManager = new WorkspaceManager({
+    // A new workspace starts with no agents, so the job-first first run shows.
+    seedStarterAgents: false,
     liveBrowser,
     logins,
     terminal,

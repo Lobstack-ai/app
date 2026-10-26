@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
-import { useActions, useAppState } from '../state/app.js';
-import { rememberSectionPage, type Section } from '../lib/sections.js';
+import { useActions, useAppState, useSimple } from '../state/app.js';
+import { rememberSectionPage, roomLabel, type Section } from '../lib/sections.js';
 import './sectiontabs.css';
 
 /**
@@ -17,6 +17,7 @@ const WIDE = new Set(['runs', 'tables']);
 export function SectionTabs({ section, children }: { section: Section; children: ReactNode }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  const simple = useSimple();
   const here = state.view.kind === 'run' ? 'runs' : state.view.kind;
 
   useEffect(() => {
@@ -26,7 +27,7 @@ export function SectionTabs({ section, children }: { section: Section; children:
   return (
     // Runs and Tables are wide pages (.page--wide); the tabs line up with them.
     <div className={`room${WIDE.has(here) ? ' room--wide' : ''}`}>
-      <nav className="room__tabs" aria-label={section.label}>
+      <nav className="room__tabs" aria-label={roomLabel(section.id, section.label, simple)}>
         {section.pages.map((p) => (
           <button
             key={p.kind}
@@ -35,7 +36,7 @@ export function SectionTabs({ section, children }: { section: Section; children:
             aria-current={here === p.kind ? 'page' : undefined}
             onClick={() => actions.setView({ kind: p.kind })}
           >
-            {p.label}
+            {roomLabel(p.kind, p.label, simple)}
           </button>
         ))}
       </nav>

@@ -71,6 +71,20 @@ export const SECTIONS: readonly Section[] = [
   },
 ];
 
+/**
+ * Simple mode's words for the same rooms (lib/uiMode.ts): connectors are
+ * "Apps", the thing a person connects. Only the label changes; the page, its
+ * view kind and every link to it stay what they are.
+ */
+const SIMPLE_LABEL: Partial<Record<SectionId | SectionPageKind, string>> = {
+  tools: 'Apps',
+  connectors: 'Apps',
+};
+
+export function roomLabel(id: SectionId | SectionPageKind, label: string, simple: boolean): string {
+  return simple ? (SIMPLE_LABEL[id] ?? label) : label;
+}
+
 /** The room a view belongs to. One run is still Runs, so it is Activity. */
 export function sectionOf(kind: View['kind']): Section | null {
   const look = kind === 'run' ? 'runs' : kind;

@@ -16,6 +16,7 @@ import { matchesQuery, readConnector, toolLabel, whoseAccount } from '../lib/con
 import { SkeletonRows } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import './views.css';
+import { scrollMotion } from '../lib/presence.js';
 
 /* ------------------------------------------------------------------ */
 /* Connected                                                           */
@@ -289,7 +290,8 @@ export function Connectors(): JSX.Element {
   return (
     <div className="page">
       <header className="page__head">
-        <h1 className="page__title">Connectors</h1>
+        {/* Simple mode calls them what a person connects: apps. */}
+        <h1 className="page__title">{state.simple ? 'Apps' : 'Connectors'}</h1>
         <p className="page__sub">
           The apps and services your agents can use — GitHub, Slack, a database, a folder. Add one
           here, then give it to the agents that need it.
@@ -307,7 +309,7 @@ export function Connectors(): JSX.Element {
               <button
                 type="button"
                 className="btn btn--sm"
-                onClick={() => document.getElementById('connectors-browse')?.scrollIntoView({ behavior: 'smooth' })}
+                onClick={() => document.getElementById('connectors-browse')?.scrollIntoView({ behavior: scrollMotion() })}
               >
                 See what you can connect
               </button>

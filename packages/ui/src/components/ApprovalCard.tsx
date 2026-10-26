@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { approveRefusal, type Approval, type ApprovalKind, type CallNovelty } from '@harness/core';
-import { useActions, useAppState } from '../state/app.js';
+import { useActions, useAppState, useSimple } from '../state/app.js';
+import { humanTool, splitToolId } from '../lib/toolNames.js';
 import { botById } from '../state/store.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
 import { ArrowOut, Check, Spinner } from './Icon.js';
@@ -185,7 +186,166 @@ function TriggerDetail({ detail }: { detail: string }): JSX.Element {
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Simple mode: the call in plain fields                               */
+/* ------------------------------------------------------------------ */
+
+/** A tool that sends or posts words to somebody. Read from its name only. */
+const MESSAGE_TOOL = /(send|reply|forward|post|draft|email|mail|message|comment|chat|sms|dm)/i;
+
+const TO_KEYS = ['to', 'recipient', 'recipients', 'to_email', 'email', 'channel', 'channel_id', 'channel_name', 'chat_id', 'conversation', 'conversation_id', 'user', 'username', 'phone', 'number'];
+const SUBJECT_KEYS = ['subject', 'title', 'topic'];
+const BODY_KEYS = ['text', 'body', 'message', 'content', 'markdown', 'text_body', 'body_text', 'plain', 'html', 'html_body'];
+
+/** A value, said as text. Lists of plain values are joined; anything deeper stays JSON. */
+function said(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value) && value.every((v) => typeof v !== 'object' || v === null)) return value.map(String).join(', ');
+  if (Array.isArray(value) && value.every((v) => v && typeof v === 'object' && typeof (v as { email?: unknown }).email === 'string')) {
+    return value.map((v) => (v as { email: string }).email).join(', ');
+  }
+  return JSON.stringify(value);
+}
+
+/** HTML mail is shown as its words: tags out, breaks kept. Never rendered as HTML. */
+function htmlToText(html: string): string {
+  return html
+    .replace(/<\s*br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|h[1-6])\s*>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** `to_email` → "To email". */
+function fieldLabel(key: string): string {
+  const words = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export interface PlainField {
+  label: string;
+  value: string;
+  /** The message itself: shown as a block, wrapped in full. */
+  long?: boolean;
+}
+
+/**
+ * The fields a person is deciding about, in the order they would read them.
+ *
+ * For a message: To, Cc, Subject, then the words in full. For anything else:
+ * each argument with a sentence-case label. Exported for its test.
+ */
+export function plainFields(tool: string, args: Record<string, unknown>): PlainField[] {
+  const pick = (keys: string[]): [string, unknown] | undefined => {
+    for (const k of keys) {
+      const hit = Object.keys(args).find((a) => a.toLowerCase() === k);
+      if (hit !== undefined && said(args[hit]).trim()) return [hit, args[hit]];
+    }
+    return undefined;
+  };
+  if (MESSAGE_TOOL.test(tool)) {
+    const out: PlainField[] = [];
+    const used = new Set<string>();
+    const to = pick(TO_KEYS);
+    if (to) {
+      out.push({ label: 'To', value: said(to[1]) });
+      used.add(to[0]);
+    }
+    for (const k of ['cc', 'bcc']) {
+      const hit = pick([k]);
+      if (hit) {
+        out.push({ label: k === 'cc' ? 'Cc' : 'Bcc', value: said(hit[1]) });
+        used.add(hit[0]);
+      }
+    }
+    const subject = pick(SUBJECT_KEYS);
+    if (subject) {
+      out.push({ label: 'Subject', value: said(subject[1]) });
+      used.add(subject[0]);
+    }
+    const body = pick(BODY_KEYS);
+    if (body) {
+      const text = said(body[1]);
+      out.push({ label: 'Message', value: /html/i.test(body[0]) ? htmlToText(text) : text, long: true });
+      used.add(body[0]);
+      // A mail sent as both text and HTML says it once.
+      for (const k of BODY_KEYS) for (const a of Object.keys(args)) if (a.toLowerCase() === k) used.add(a);
+    }
+    if (out.length > 0) {
+      // Anything else that would actually go with it (from, attachments...), briefly.
+      for (const [k, v] of Object.entries(args)) {
+        if (used.has(k) || !said(v).trim()) continue;
+        out.push({ label: fieldLabel(k), value: said(v) });
+      }
+      return out;
+    }
+  }
+  return Object.entries(args)
+    .filter(([, v]) => said(v).trim() !== '')
+    .map(([k, v]) => {
+      const value = said(v);
+      return { label: fieldLabel(k), value, long: value.length > 120 || value.includes('\n') };
+    });
+}
+
+/** The call's own arguments: the payload the daemon passed through as `detail`. */
+function callArgs(approval: Approval): Record<string, unknown> | null {
+  return parseJsonObject(approval.detail);
+}
+
+/**
+ * Simple mode's card body for a tool call: the fields, plainly, and the JSON
+ * one click away. Nothing is dropped -- "Show details" is the same table and
+ * payload advanced mode shows.
+ */
+function PlainCall({ approval, children }: { approval: Approval; children: JSX.Element | null }): JSX.Element | null {
+  const [open, setOpen] = useState(false);
+  const args = callArgs(approval);
+  const tool = splitToolId(approval.target)?.tool ?? approval.target;
+  const fields = args ? plainFields(tool, args) : [];
+  if (fields.length === 0) return children;
+  return (
+    <div className="apr__plain-wrap">
+      <dl className="apr__plain">
+        {fields.map((f, i) => (
+          <div key={`${f.label}-${i}`} className={`apr__field${f.long ? ' is-long' : ''}`}>
+            <dt>{f.label}</dt>
+            <dd>{f.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {children ? (
+        <>
+          <button type="button" className="linkish apr__details" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            {open ? 'Hide details' : 'Show details'}
+          </button>
+          {open ? <div className="apr__raw">{children}</div> : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function Detail({ approval }: { approval: Approval }): JSX.Element | null {
+  const simple = useSimple();
+  if (simple && (approval.kind === 'mcp' || approval.kind === 'custom_tool')) {
+    return (
+      <PlainCall approval={approval}>
+        <RawDetail approval={approval} />
+      </PlainCall>
+    );
+  }
+  return <RawDetail approval={approval} />;
+}
+
+function RawDetail({ approval }: { approval: Approval }): JSX.Element | null {
   if (approval.kind === 'trigger') {
     return approval.detail ? <TriggerDetail detail={approval.detail} /> : null;
   }
@@ -303,6 +463,7 @@ export function ApprovalCard({
 }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  const simple = useSimple();
   const [denyingSelf, setDenyingSelf] = useState(false);
   const denying = denyOpen ?? denyingSelf;
   const setDenying = (open: boolean): void => {
@@ -321,6 +482,8 @@ export function ApprovalCard({
   /* A saved login's standing yes is "Always for this agent", kept on the login, whatever the engine offers. */
   const signIn = approval.kind === 'login';
   const canRemember = signIn || structured?.canRememberForSession !== false;
+  /* A tool call's target is its id, `resend/send-email`; simple mode says it as words. */
+  const toolId = approval.kind === 'mcp' || approval.kind === 'custom_tool' ? splitToolId(approval.target) : null;
   /*
    * On a server several people use, only the person who started the run can
    * approve it (the daemon refuses anyone else; this only says so first).
@@ -393,14 +556,18 @@ export function ApprovalCard({
       </header>
 
       {/* A login's target is its id (`login:lgn_…`); the heading already names the site and the user. */}
-      {approval.kind === 'trigger' || approval.kind === 'login' ? null : <p className="apr__target">{approval.target}</p>}
+      {approval.kind === 'trigger' || approval.kind === 'login' ? null : (
+        <p className={`apr__target${simple && toolId ? ' apr__target--plain' : ''}`} title={simple && toolId ? approval.target : undefined}>
+          {simple && toolId ? humanTool(toolId.server, toolId.tool, 'ask') : approval.target}
+        </p>
+      )}
 
       <WhatIsNew novelty={structured?.novelty} />
 
       <p className="apr__meta">
         <span>{KIND_ASK[approval.kind]}</span>
         {shared && approval.startedBy ? <span>Started by {approval.startedBy}</span> : null}
-        {structured?.server && approval.kind !== 'trigger' ? <span>{structured.server}</span> : null}
+        {structured?.server && approval.kind !== 'trigger' && !(simple && toolId) ? <span>{structured.server}</span> : null}
         <span>{formatRelative(approval.createdAt)}</span>
         {structured?.readOnly ? <span className="chip chip--ok">read-only</span> : null}
         {towardLess ? (

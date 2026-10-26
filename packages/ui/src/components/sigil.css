@@ -34,7 +34,7 @@
 }
 
 .sigil[data-state='waiting'] {
-  animation: sigil-breathe 2.8s ease-in-out infinite;
+  animation: sigil-breathe var(--loop-breathe) ease-in-out infinite;
 }
 
 /* The ring breathes, not the tile: only the outer shadow fades. */

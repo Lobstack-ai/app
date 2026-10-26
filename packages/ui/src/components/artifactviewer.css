@@ -54,12 +54,12 @@
 
 .artv[data-state='closed'] .artv__panel,
 .chg[data-state='closed'] .chg__panel {
-  animation: artv-out var(--dur-fast) var(--ease) forwards;
+  animation: artv-out var(--dur-fast) var(--ease-exit) forwards;
 }
 
 .artv[data-state='closed'] .artv__scrim,
 .chg[data-state='closed'] .chg__scrim {
-  animation: fade-out var(--dur-fast) var(--ease) forwards;
+  animation: fade-out var(--dur-fast) var(--ease-exit) forwards;
 }
 
 @keyframes artv-out {

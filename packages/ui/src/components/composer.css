@@ -151,7 +151,7 @@
  * hundreds of times a day, and it is worth it knowing it was hit.
  */
 .composer__send:not(:disabled):active {
-  transform: scale(0.94);
+  transform: var(--press);
 }
 
 .composer__send:disabled {
@@ -439,7 +439,7 @@
 .composer__mic.is-listening {
   background: var(--danger);
   color: var(--on-danger);
-  animation: mic-live 1.6s ease-in-out infinite;
+  animation: mic-live var(--loop-pulse) ease-in-out infinite;
 }
 
 .composer__mic.is-listening:hover {
@@ -452,10 +452,10 @@
 @keyframes mic-live {
   0%,
   100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 45%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 35%, transparent);
   }
   50% {
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--danger) 0%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 0%, transparent);
   }
 }
 

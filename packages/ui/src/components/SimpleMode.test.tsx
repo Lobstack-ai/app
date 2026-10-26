@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { Channel } from '@harness/core';
+import type { ReactNode } from 'react';
+import { Actions, RuntimeProvider } from '../state/app.js';
+import { Store } from '../state/store.js';
+import { FixtureTransport } from '../client/fixtures.js';
+import { Rail } from './Rail.js';
+import { TopBar, TopBarProvider } from './TopBar.js';
+import { AdvancedSection } from '../views/Settings.js';
+import { roomLabel } from '../lib/sections.js';
+
+/**
+ * What simple mode hides, and that advanced mode hides none of it: the same
+ * screens rendered both ways.
+ */
+
+const channel: Channel = {
+  id: 'ch_eng',
+  workspaceId: 'ws',
+  kind: 'channel',
+  name: '#eng',
+  memberBotIds: [],
+  archived: false,
+  createdAt: '2026-10-25T09:00:00.000Z',
+};
+
+function render(node: ReactNode, simple: boolean): string {
+  const store = new Store();
+  const transport = new FixtureTransport();
+  const actions = new Actions(store, transport);
+  store.set({ ready: true, status: 'open', channels: [channel], bots: [], repos: [], reposLoaded: true, simple });
+  return renderToStaticMarkup(<RuntimeProvider runtime={{ store, actions, transport }}>{node}</RuntimeProvider>);
+}
+
+describe('the rail', () => {
+  it('in simple mode: agents, no Channels, and one Connect Apps row in place of Tools', () => {
+    const html = render(<Rail />, true);
+    expect(html).toContain('Agents');
+    expect(html).not.toContain('Channels');
+    expect(html).toContain('Connect Apps');
+    expect(html).not.toContain('>Tools<');
+    // Automations, Activity and Settings stay.
+    for (const label of ['Automations', 'Activity', 'Settings', 'Home', 'Approvals', 'Library']) expect(html, label).toContain(label);
+  });
+
+  it('in advanced mode: exactly what it was', () => {
+    const html = render(<Rail />, false);
+    expect(html).toContain('Channels');
+    expect(html).toContain('>Tools<');
+    expect(html).not.toContain('Connect Apps');
+  });
+});
+
+describe('the top bar', () => {
+  it('has no Terminal or Canvas button in simple mode, and both in advanced', () => {
+    const bar = (
+      <TopBarProvider>
+        <TopBar />
+      </TopBarProvider>
+    );
+    expect(render(bar, true)).not.toContain('Terminal');
+    expect(render(bar, true)).not.toContain('Canvas');
+    expect(render(bar, false)).toContain('Terminal');
+    expect(render(bar, false)).toContain('Canvas');
+  });
+});
+
+describe('Settings → Show advanced', () => {
+  it('is off in simple mode and on in advanced', () => {
+    expect(render(<AdvancedSection />, true)).toContain('aria-checked="false"');
+    expect(render(<AdvancedSection />, false)).toContain('aria-checked="true"');
+    expect(render(<AdvancedSection />, true)).toContain('Show advanced');
+  });
+});
+
+describe('connectors are Apps in simple mode', () => {
+  it('relabels only the words', () => {
+    expect(roomLabel('connectors', 'Connectors', true)).toBe('Apps');
+    expect(roomLabel('connectors', 'Connectors', false)).toBe('Connectors');
+    expect(roomLabel('skills', 'Skills', true)).toBe('Skills');
+  });
+});

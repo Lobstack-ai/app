@@ -41,7 +41,7 @@
   border-radius: var(--r-lg);
   background: var(--surface-raised);
   box-shadow: var(--shadow-pop);
-  animation: menu-in var(--dur-fast) var(--ease);
+  animation: menu-in var(--dur) var(--ease);
 }
 
 .effort__item {

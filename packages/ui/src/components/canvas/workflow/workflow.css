@@ -1031,21 +1031,8 @@ button.hist__main:focus-visible {
 }
 
 .smark--running .smark__dot {
-  transform-origin: 8px 8px;
-  animation: smark-pulse 1.6s var(--ease) infinite;
-}
-
-/* The calm pulse: the node breathes, it does not flash. */
-@keyframes smark-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.35;
-    transform: scale(0.7);
-  }
+  /* The calm pulse: the node breathes, it does not flash or shrink. */
+  animation: pulse var(--loop-pulse) ease-in-out infinite;
 }
 
 .smark--pending,

@@ -137,7 +137,7 @@ pre,
 
 .state--run .state__dot {
   background: var(--accent-key);
-  animation: dot-pulse 2s ease-in-out infinite;
+  animation: pulse var(--loop-pulse) ease-in-out infinite;
 }
 
 .state--wait {
@@ -148,7 +148,7 @@ pre,
 .state--wait .state__dot {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--warn);
-  animation: breathe 2.8s ease-in-out infinite;
+  animation: breathe var(--loop-breathe) ease-in-out infinite;
 }
 
 /* Failed is a hollow grey dot with a dashed edge. The word says what. */
@@ -165,7 +165,12 @@ pre,
   color: var(--text-faint);
 }
 
-@keyframes dot-pulse {
+/*
+ * Working: the one loop for "this is happening now" -- a dot, a pip, a step.
+ * Opacity only, slow, and only while the thing runs (every user is a state
+ * class that goes away when the work does). Reduced motion holds it still.
+ */
+@keyframes pulse {
   0%,
   100% {
     opacity: 1;
@@ -187,7 +192,7 @@ pre,
     opacity: 1;
   }
   50% {
-    opacity: 0.45;
+    opacity: 0.5;
   }
 }
 
@@ -196,6 +201,13 @@ pre,
    uses `breathe` -- now or later -- stops, with nothing to keep in step. */
 @media (prefers-reduced-motion: reduce) {
   @keyframes breathe {
+    0%,
+    100% {
+      opacity: 1;
+    }
+  }
+
+  @keyframes pulse {
     0%,
     100% {
       opacity: 1;
@@ -357,7 +369,7 @@ input[type='checkbox'].switch:focus-visible {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: text-shimmer 2.2s linear infinite;
+  animation: text-shimmer var(--loop-sweep) linear infinite;
 }
 
 @keyframes text-shimmer {
@@ -416,7 +428,7 @@ input[type='checkbox'].switch:focus-visible {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--warn-line);
   color: var(--warn);
-  animation: breathe 2.8s ease-in-out infinite;
+  animation: breathe var(--loop-breathe) ease-in-out infinite;
 }
 
 /* Failed: grey words in a dashed outline. Never a fill, never red. */
@@ -452,9 +464,10 @@ input[type='checkbox'].switch:focus-visible {
     transform var(--dur-fast) var(--ease);
 }
 
-/* A press you can feel. Small: the button should give, not jump. */
+/* A press you can feel. Small: the button should give, not jump. The same
+   give everywhere a control is pressed (--press). */
 .btn:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: var(--press);
 }
 
 .btn:focus-visible {

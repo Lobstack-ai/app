@@ -60,11 +60,11 @@
 }
 
 .shm[data-state='closed'] .shm__panel {
-  animation: shm-out var(--dur-fast) var(--ease) forwards;
+  animation: shm-out var(--dur-fast) var(--ease-exit) forwards;
 }
 
 .shm[data-state='closed'] .shm__scrim {
-  animation: fade-out var(--dur-fast) var(--ease) forwards;
+  animation: fade-out var(--dur-fast) var(--ease-exit) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -529,7 +529,7 @@
 .shs__dot.is-waiting {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--warn);
-  animation: breathe 2.8s ease-in-out infinite;
+  animation: breathe var(--loop-breathe) ease-in-out infinite;
 }
 
 .shs__dot.is-bad {

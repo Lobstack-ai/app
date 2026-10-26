@@ -13,7 +13,7 @@
     var(--surface-raised);
   background-size: 200% 100%;
   background-repeat: no-repeat;
-  animation: skel-sweep 1.6s var(--ease) infinite;
+  animation: skel-sweep var(--loop-sweep) ease-in-out infinite;
 }
 
 .skel--round {

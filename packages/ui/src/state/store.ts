@@ -288,6 +288,14 @@ export interface AppState {
   report: ReportContext | null;
   /** The daemon's last run crashed, and has not been reported or dismissed. */
   previousCrash: NonNullable<Bootstrap['previousCrash']> | null;
+  /**
+   * Simple mode (lib/uiMode.ts): fewer controls, plain words for tool calls.
+   * New workspaces start simple; existing ones advanced. False until the
+   * window has decided, so nothing a person relies on hides during boot.
+   */
+  simple: boolean;
+  /** The full-screen welcome is still owed to this workspace (new ones only, once). */
+  welcomeDue: boolean;
 }
 
 /**
@@ -352,6 +360,8 @@ const EMPTY: AppState = {
   toasts: [],
   report: null,
   previousCrash: null,
+  simple: false,
+  welcomeDue: false,
 };
 
 const TOAST_MS = 6000;

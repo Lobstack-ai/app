@@ -17,6 +17,23 @@
      and the page are both white. The hairline ring is what makes it an object. */
   box-shadow: var(--shadow-md), 0 0 0 1px var(--border);
   max-width: var(--measure);
+  /* A card in a flex or grid column must be allowed to be narrower than its
+     longest word, or one long line pushes it past the right edge. */
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Long text wraps, for everybody. A message body, a prompt or a JSON argument
+ * used to sit on one line in a horizontally scrolling box and run off the
+ * card -- the words a person is approving, out of sight. Diffs keep their own
+ * columns (DiffView), where wrapping would misalign what changed.
+ */
+.apr .code,
+.apr .cmd {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: visible;
 }
 
 /*
@@ -261,6 +278,63 @@
   font-family: var(--font-mono);
   color: var(--text);
   word-break: break-word;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Simple mode: the call as plain fields (To, Subject, the message). */
+.apr__plain {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  font-size: var(--t-sm);
+}
+
+.apr__field {
+  display: grid;
+  grid-template-columns: 6.5em minmax(0, 1fr);
+  gap: var(--s-3);
+}
+
+.apr__field dt {
+  color: var(--text-faint);
+}
+
+.apr__field dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The message itself: under its label, full width, every line of it. */
+.apr__field.is-long {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-1);
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--border-quiet);
+}
+
+.apr__field.is-long dd {
+  line-height: var(--lh-body, 1.55);
+}
+
+.apr__details {
+  margin-top: var(--s-2);
+  font-size: var(--t-sm);
+}
+
+.apr__raw {
+  margin-top: var(--s-2);
+}
+
+.apr__target--plain {
+  font-family: inherit;
 }
 
 /* ---------------------------------------------------------------- */
@@ -424,4 +498,11 @@
 /* A yes that just folded into the line: the approved orb, for its moment. */
 .aprtrail__orb {
   margin-left: var(--s-1);
+}
+
+/* The approved orb arrives rather than appearing: a short fade, the gold doing
+   the rest. Wherever a yes shows it -- the card and the folded line (the toast's is in toasts.css). */
+.apr__orb,
+.aprtrail__orb {
+  animation: fade-in var(--dur-slow) var(--ease);
 }

@@ -35,9 +35,15 @@ export type OrbState = "idle" | "working" | "waiting" | "approved";
 
 type Params = { speed: number; core: number; breathe: number; tintAmt: number };
 
+/** Seconds per waiting breath: the same as --loop-breathe in tokens.css. */
+const BREATHE_S = 2.8;
+
 export const ORB_STATES: Record<OrbState, Params> = {
   idle: { speed: 1.0, core: 0.42, breathe: 0, tintAmt: 0 },
-  working: { speed: 2.8, core: 0.85, breathe: 0, tintAmt: 0 },
+  // App: 2.2 rather than the site's 2.8. In a window used all day, and at the
+  // welcome's 132px, the faster churn read as busy rather than as working;
+  // this keeps "faster than idle" without the bustle.
+  working: { speed: 2.2, core: 0.85, breathe: 0, tintAmt: 0 },
   waiting: { speed: 0.8, core: 0.55, breathe: 1, tintAmt: 0 },
   approved: { speed: 1.2, core: 0.75, breathe: 0, tintAmt: 0.85 },
 };
@@ -203,13 +209,16 @@ function draw(r: Renderer, o: Instance, now: number) {
   gl.viewport(0, 0, w, w);
   gl.scissor(0, 0, w, w);
   gl.enable(gl.SCISSOR_TEST);
-  const br = o.cur.breathe * (0.5 + 0.5 * Math.sin((now / 1000) * 2.2));
+  // App: the waiting breath keeps the app's own breathing period (--loop-breathe,
+  // 2.8s, the "needs you" outline) and a shallower swing than the site's (0.6
+  // rather than 0.9 below), so the core glows up rather than flaring.
+  const br = o.cur.breathe * (0.5 + 0.5 * Math.sin(((now / 1000) * 2 * Math.PI) / BREATHE_S));
   gl.uniform1f(u.px, 2 / w);
   gl.uniform1f(u.shadow, o.shadow);
   gl.uniform1f(u.t, o.simT);
   gl.uniform1f(u.speed, 1);
   gl.uniform1f(u.core, o.cur.core);
-  gl.uniform1f(u.breathe, o.still ? 0 : br * 0.9);
+  gl.uniform1f(u.breathe, o.still ? 0 : br * 0.6);
   gl.uniform1f(u.tintAmt, o.cur.tintAmt);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);

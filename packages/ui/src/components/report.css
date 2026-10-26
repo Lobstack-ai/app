@@ -60,11 +60,11 @@
 }
 
 .rpt[data-state='closed'] .rpt__panel {
-  animation: rpt-out var(--dur-fast) var(--ease) forwards;
+  animation: rpt-out var(--dur-fast) var(--ease-exit) forwards;
 }
 
 .rpt[data-state='closed'] .rpt__scrim {
-  animation: fade-out var(--dur-fast) var(--ease) forwards;
+  animation: fade-out var(--dur-fast) var(--ease-exit) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

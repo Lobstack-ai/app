@@ -224,6 +224,14 @@
   min-width: 0;
 }
 
+/* Simple mode: one plain line where the two JSON panes would be. */
+.step__plain {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
 .step__pane .code {
   margin-top: var(--s-1);
   max-height: 240px;

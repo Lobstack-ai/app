@@ -83,11 +83,17 @@ export function installStarterSkill(
   return { skill, added: true };
 }
 
-export function seedIfEmpty(store: Store, bus: EventBus): boolean {
+export function seedIfEmpty(store: Store, bus: EventBus, opts: { agents?: boolean } = {}): boolean {
+  const agents = opts.agents !== false;
   if (store.bots.list({ includeArchived: true }).length > 0) return false;
+  /*
+   * Without agents, "empty" also means no skills yet: otherwise a person who
+   * deleted the starter skills would get them back on every open.
+   */
+  if (!agents && store.skills.list().length > 0) return false;
 
   store.tx(() => {
-    for (const id of SEED_TEMPLATE_IDS) {
+    for (const id of agents ? SEED_TEMPLATE_IDS : []) {
       // Throw rather than skip: a seed id with no template is a mistake in
       // core, and a workspace quietly starting with two bots instead of three
       // is the kind of thing nobody notices for a release.
@@ -104,12 +110,14 @@ export function seedIfEmpty(store: Store, bus: EventBus): boolean {
       store.channels.dmFor(bot.id, bot.name);
     }
 
-    const all = store.bots.list();
-    store.channels.create({
-      kind: 'channel',
-      name: 'general',
-      memberBotIds: all.map((b) => b.id),
-    });
+    if (agents) {
+      const all = store.bots.list();
+      store.channels.create({
+        kind: 'channel',
+        name: 'general',
+        memberBotIds: all.map((b) => b.id),
+      });
+    }
 
     /*
      * The starter skills go in through the same parser a paste does.
@@ -149,8 +157,8 @@ export function seedIfEmpty(store: Store, bus: EventBus): boolean {
   // holding a bootstrap learns about these without being told to reload.
   for (const skill of store.skills.list()) bus.emit('skill.updated', { skill });
   bus.emit('presence.updated', { presence: store.presence() });
-  log().info('seed', 'created starter bots, skills and #general', {
-    bots: SEED_TEMPLATE_IDS.length,
+  log().info('seed', agents ? 'created starter bots, skills and #general' : 'created starter skills', {
+    bots: agents ? SEED_TEMPLATE_IDS.length : 0,
     skills: SEED_SKILL_SLUGS.length,
   });
   return true;

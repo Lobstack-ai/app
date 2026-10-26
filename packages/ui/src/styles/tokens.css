@@ -292,11 +292,43 @@
     0 0 0 1px rgba(255, 255, 255, 0.06);
 
   /* --- motion -------------------------------------------------------
-     150-200ms, ease-out on entry. Anything longer feels sluggish in a
-     tool used all day.                                                 */
+     Motion says what changed and where it went; it never decorates. One
+     system, so a menu, a toast and a drawer feel like the same product:
+
+       --dur-fast  120ms  hover and press feedback; small exits
+       --dur       180ms  small surfaces arriving: menus, toasts, popovers,
+                          dialogs; a panel's exit
+       --dur-slow  260ms  panels, drawers, whole screens arriving
+
+     Exits are faster than entrances and use --ease-exit (they accelerate
+     away); entrances and state changes use --ease (they settle). Nothing
+     but the orb's own slow states runs longer than ~350ms
+     (motion.test.ts holds that).
+
+     Loops run only while something is genuinely happening, and are slow and
+     low-amplitude: opacity, never scale.
+
+       --loop-pulse    2s    working: a dot, a pip, a step in progress
+       --loop-breathe  2.8s  waiting for you: an outline breathing
+       --loop-sweep    2s    loading: skeletons, a label that is working
+       --loop-dots     1.4s  an agent typing
+       --loop-spin     800ms a spinner                                  */
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --dur-fast: 120ms;
   --dur: 180ms;
+  --dur-slow: 260ms;
+  --loop-pulse: 2s;
+  --loop-breathe: 2.8s;
+  --loop-sweep: 2s;
+  --loop-dots: 1.4s;
+  --loop-spin: 800ms;
+  /* Something that has just finished, calming and then leaving: the live orb
+     and the channel's activity line. LiveOrb.tsx's SETTLE_MS matches it. */
+  --dur-settle: 1400ms;
+  /* A press gives a little; a whole card gives less. */
+  --press: scale(0.97);
+  --press-card: scale(0.99);
 
   /* --- layout -------------------------------------------------------
      A measure, because a full-width paragraph on a 1920px monitor is
@@ -650,6 +682,9 @@
   :root {
     --dur: 0ms;
     --dur-fast: 0ms;
+    --dur-slow: 0ms;
+    --press: none;
+    --press-card: none;
   }
 }
 

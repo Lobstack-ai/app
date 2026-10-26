@@ -54,6 +54,7 @@ import { railState } from './lib/railState.js';
 import { isTerminalToggle, terminalState } from './lib/terminalState.js';
 import { toggleCanvas } from './lib/codeContext.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
+import { Welcome } from './components/Welcome.js';
 import { navHistory, placeKey, type Place } from './lib/navHistory.js';
 import './App.css';
 
@@ -447,6 +448,22 @@ export function App(): JSX.Element {
           void actions.boot();
         }}
       />
+    );
+  }
+
+  /*
+   * The welcome, once, on a workspace that has never had an agent
+   * (lib/uiMode.ts). The whole window, under the title bar: one idea per
+   * screen, then the job picker. Before the Log In gate too -- it is about
+   * what the app is, and asks for nothing.
+   */
+  if (state.welcomeDue && state.bots.length === 0) {
+    return (
+      <div className="shell">
+        <TitleBar />
+        <Welcome onDone={() => actions.finishWelcome()} />
+        <Toasts />
+      </div>
     );
   }
 

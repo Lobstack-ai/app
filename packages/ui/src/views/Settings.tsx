@@ -722,6 +722,7 @@ export function Settings(): JSX.Element {
             </header>
             {tab === 'general' ? (
               <>
+                <AdvancedSection />
                 <GeneralTab />
                 <HistorySection />
                 <RoutingSection />
@@ -746,6 +747,45 @@ export function Settings(): JSX.Element {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * Show advanced: simple mode's off switch, and its on switch (lib/uiMode.ts).
+ *
+ * At the top of General because it changes how every other screen looks, and
+ * because a person who was told "turn on Show advanced" should find it on the
+ * first screen of Settings. Exported for its test.
+ */
+export function AdvancedSection(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const advanced = !state.simple;
+  return (
+    <section className="sect">
+      <div className="switch-row">
+        <span className="switch-row__text">
+          <span className="switch-row__label" id="show-advanced-label">
+            Show advanced
+          </span>
+          <span className="hint">
+            The terminal, the canvas button, channels, repositories, the thinking and Delegate controls, token
+            counts, and each tool call by its own name. Off keeps the screens to what you need to get work done;
+            nothing is switched off, only out of sight. Kept on this device, for this workspace.
+          </span>
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={advanced}
+          aria-labelledby="show-advanced-label"
+          className={`toggle${advanced ? ' is-on' : ''}`}
+          onClick={() => actions.setSimple(advanced)}
+        >
+          <span className="toggle__knob" />
+        </button>
+      </div>
+    </section>
   );
 }
 
