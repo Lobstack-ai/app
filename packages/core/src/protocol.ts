@@ -68,6 +68,7 @@ import type { FeedbackEvent, TasteProposal } from './taste.js';
 import type { Scorecard, ScoredRun } from './outcomes.js';
 import type { AgentPerformance, WorkspacePerformance } from './metrics.js';
 import type { ComputerAction } from './computer.js';
+import type { LoginInput, LoginRequest, SavedLogin } from './logins.js';
 import type { AutomationRun, BrowserAction, BrowserHelpRequest, HumanCheckNote, CatchUpPolicy, DesignInfo, KeyModifier, PagePoint, WorkflowRun, WorkflowStep } from './canvas.js';
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
@@ -115,11 +116,14 @@ import type {
  * `browser.dismissCheckNote`) and Performance (`metrics.agent`,
  * `metrics.workspace`).
  *
+ * 6 from 0.11.21: saved logins (`login.list`, `login.save`, `login.remove`,
+ * `login.reveal`, `login.requests`, `login.submit`, `login.skip`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -762,6 +766,28 @@ export interface MethodParams {
   /** Human checks unattended runs met, for Needs You. */
   'browser.checkNotes': Record<string, never>;
   'browser.dismissCheckNote': { id: Id };
+  /**
+   * Saved logins (core logins.ts). Each answers for the caller's own logins
+   * only: on a server several people use, one person's are never another's.
+   * None of these answers carries a password, except `login.reveal`.
+   */
+  'login.list': Record<string, never>;
+  /** New (no id) or an edit. No password on an edit keeps the saved one; a new password is encrypted afresh. */
+  'login.save': LoginInput;
+  /** Gone from the list and from the vault. */
+  'login.remove': { id: Id };
+  /**
+   * The saved password, for the person's own Settings (Reveal, Copy). The one
+   * method that returns a secret: never logged, never broadcast, and the
+   * window asks for it only while it has focus and the person pressed Reveal.
+   */
+  'login.reveal': { id: Id };
+  /** Agents' requests for a login (the secure form in the conversation) still waiting. */
+  'login.requests': Record<string, never>;
+  /** The secure form, filled. The password goes from here to the vault and nowhere else. */
+  'login.submit': { requestId: Id; site: string; username: string; password: string; includeSubdomains?: boolean; allowUnattended?: boolean };
+  /** The person would rather not save a login: the agent is told and carries on without. */
+  'login.skip': { requestId: Id };
   /** Which ways the agents can search, and whether a key is saved for each. Never a key. */
   'search.get': Record<string, never>;
   /** Save (or, with '', forget) the person's own key for a search API. Admin only. */
@@ -1436,6 +1462,13 @@ export interface MethodResults {
   'browser.continueHelp': { ok: boolean };
   'browser.checkNotes': HumanCheckNote[];
   'browser.dismissCheckNote': { ok: boolean };
+  'login.list': SavedLogin[];
+  'login.save': SavedLogin;
+  'login.remove': { ok: boolean };
+  'login.reveal': { password: string };
+  'login.requests': LoginRequest[];
+  'login.submit': { login: SavedLogin };
+  'login.skip': { ok: boolean };
   'search.get': SearchSettingsView;
   'search.set': SearchSettingsView;
   'computer.stop': { stopped: number };
@@ -2098,6 +2131,13 @@ export interface EventPayloads {
   'browser.helpEnded': { botId: Id; runId: Id; outcome: 'handed_back' | 'continued' | 'declined' | 'expired' | 'cancelled' };
   /** The human checks waiting in Needs You, whole, whenever one is added or dismissed. */
   'browser.checkNotes': { notes: HumanCheckNote[] };
+  /** The agents' requests for a login, whole, whenever one is made or ends. */
+  'login.requests': { requests: LoginRequest[] };
+  /**
+   * Somebody's saved logins changed. No list in it: on a shared server every
+   * window hears this, and each asks `login.list` for its own.
+   */
+  'logins.changed': Record<string, never>;
   /** Desktop control (E8.2): a bot has the computer now, or the kill switch was pressed. */
   'computer.state': { halted: boolean; active: boolean; botId?: Id; app?: string };
   /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */

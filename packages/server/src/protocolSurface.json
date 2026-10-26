@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "methods": [
     "approval.decide",
     "approval.history",
@@ -67,6 +67,13 @@
     "job.get",
     "job.list",
     "job.review",
+    "login.list",
+    "login.remove",
+    "login.requests",
+    "login.reveal",
+    "login.save",
+    "login.skip",
+    "login.submit",
     "media.preview",
     "memory.create",
     "memory.events",

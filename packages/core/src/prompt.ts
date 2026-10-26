@@ -736,6 +736,12 @@ export function applyApprovalPolicy(
     toolsOff?: readonly string[] | null;
     /** A server's name in words, for the sentence the agent reads when a rule refuses it. */
     serverLabel?: (server: string) => string;
+    /**
+     * For a `login` ask: what the person said about this saved login, read by
+     * the daemon from the vault's list (server logins.ts), never from the
+     * call. Absent or null: the login is not this run's to use.
+     */
+    login?: { always: boolean; allowUnattended: boolean } | null;
   },
 ): PolicyOutcome {
   /*
@@ -759,6 +765,39 @@ export function applyApprovalPolicy(
     const strict = strictRuleOutcome(rule, opts.unattended, opts.serverLabel);
     if (strict) return strict;
   }
+  /*
+   * SIGNING IN WITH A SAVED LOGIN (logins.ts). A HARD STOP, LIKE A TRIGGER.
+   *
+   * A password typed into a site is a session handed to the agent, and the
+   * page that asked for it may have been put in front of the agent by
+   * somebody else. So: the first time each agent uses each login it asks,
+   * whatever the agent is set to -- "Never ask" included -- and the only
+   * standing yes is the person's own "Always for this agent", kept for that
+   * agent and that login. Session rules, an Allow rule and an earned
+   * permission are never read: all of them sit below this line.
+   *
+   * With nobody watching, a sign-in happens only with a login the person
+   * marked "Allow in scheduled runs" in Settings; a run woken by a trigger --
+   * a webhook from outside -- is such a run and is held to the same mark.
+   * The approval rules' stricter half (above) still applies: a rule can make
+   * it ask, or refuse it.
+   */
+  if (ask.kind === 'login') {
+    const login = opts.login ?? null;
+    if (!login) return { action: 'auto_deny', reason: 'That saved login is not one this run can use.' };
+    if (opts.unattended) {
+      return login.allowUnattended
+        ? { action: 'auto_approve', reason: 'The person allows this login in scheduled runs.' }
+        : {
+            action: 'auto_deny',
+            reason:
+              'A run with nobody watching signs in only with a login the person marked "Allow in scheduled runs" in Settings › Logins.',
+          };
+    }
+    if (login.always) return { action: 'auto_approve', reason: 'The person always allows this agent to use this login.' };
+    return { action: 'ask' };
+  }
+
   /*
    * A TRIGGER IS A PERSON'S DECISION, EVERY TIME. NOT EVEN `auto` SKIPS IT.
    *

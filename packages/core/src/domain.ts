@@ -995,6 +995,14 @@ export type ApprovalKind =
    * it. See `applyApprovalPolicy`.
    */
   | 'setup'
+  /**
+   * Signing in to a website with a login saved in the vault (logins.ts). The
+   * first time each agent uses each login it asks, even on "Never ask";
+   * "Always for this agent" is kept for that agent and login. A run with
+   * nobody watching may use only a login marked "Allow in scheduled runs".
+   * An approval rule may make it ask or refuse it, never let it through.
+   */
+  | 'login'
   | 'custom_tool'
   | 'other';
 

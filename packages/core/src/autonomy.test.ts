@@ -108,6 +108,7 @@ describe('never earnable', () => {
     ['risky-push', shell('git push --force origin lob/th_1')],
     ['risky-push', shell('git push')],
     ['unpinned-connector', mcp('linear', 'create_issue', {}, null)],
+    ['logins', shapeOf({ kind: 'login', target: 'login:lgn_1', detailJson: '{}' })],
   ];
   for (const [rule, s] of cases) {
     it(`${rule}: ${s.key}`, () => {

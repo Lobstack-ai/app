@@ -1,6 +1,7 @@
 import { usePersonZoneFile } from './routines.js';
 import type { Connector } from '@harness/core';
 import { LiveBrowserHub, liveToken } from './liveBrowser.js';
+import { LoginVault } from './logins.js';
 import { HumanCheckDesk } from './humanCheck.js';
 import { TerminalHub, loadPty } from './terminal.js';
 import { driverForPlatform } from './desktop/driver.js';
@@ -500,8 +501,20 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   /* The desktop driver (E8.2): macOS and Windows; none elsewhere. */
   const desktopDriver = driverForPlatform();
 
+  /*
+   * Saved logins (logins.ts): the passwords in the vault, the list beside it,
+   * one for the install. Per person once the server has people of its own.
+   */
+  const logins = new LoginVault(
+    config.dataDir,
+    vault,
+    { emit: (event, data) => workspaces.active().bus.emit(event, data) },
+    { shared: () => people.list().length > 0 },
+  );
+
   const workspaces: WorkspaceManager = new WorkspaceManager({
     liveBrowser,
+    logins,
     terminal,
     desktopDriver,
     userMemory,
@@ -644,6 +657,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       return workspaces.active().autonomy;
     },
     liveBrowser,
+    logins,
     humanChecks,
     terminal,
     renderer,
