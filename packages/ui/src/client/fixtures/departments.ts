@@ -16,7 +16,7 @@ import type { Approval, Bot, Channel, Message, Run, Step, Thread, ToolCall } fro
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 
-interface Into {
+export interface Into {
   workspaceId: string;
   iso: (msAgo: number) => string;
   bots: Bot[];
@@ -29,7 +29,7 @@ interface Into {
   approvals: Approval[];
 }
 
-interface Call {
+export interface Call {
   server: string;
   tool: string;
   args: unknown;
@@ -38,7 +38,7 @@ interface Call {
   readOnly?: boolean;
 }
 
-interface Scene {
+export interface Scene {
   key: string;
   /** A new agent, or an existing one's id to add the thread to. */
   agent: { name: string; role: string; systemPrompt: string; budgetUsd: number } | string;
@@ -47,7 +47,9 @@ interface Scene {
   reply: string;
   calls: Call[];
   approval: {
-    kind: 'mcp' | 'write';
+    /* 'artifact' is what the daemon asks for a file it made (post_document,
+       post_slides: server/src/outputTools.ts), in that tool's own words. */
+    kind: 'mcp' | 'write' | 'artifact';
     server: string | null;
     target: string;
     intention: string;
@@ -64,7 +66,7 @@ interface Scene {
   threadAgoMs?: number;
 }
 
-const args = (o: unknown) => JSON.stringify(o, null, 2);
+export const args = (o: unknown) => JSON.stringify(o, null, 2);
 
 const SCENES: Scene[] = [
   {
@@ -376,10 +378,26 @@ const SCENES: Scene[] = [
 
 /** Add every scene to the workspace. */
 export function seedDepartments(into: Into): void {
+  seedScenes(into, SCENES, {
+    tag: 'dept',
+    template: into.bots.find((b) => b.id === 'bot_ledger')!,
+    runTemplate: into.runs[0]!,
+  });
+}
+
+/**
+ * Add scenes to a workspace: each one an agent (new, or an existing one by
+ * id), one thread, its read-only calls, and one approval waiting. `tag` keeps
+ * one set of scenes' thread, run and approval ids apart from another's; the
+ * templates supply the fields a scene does not set.
+ */
+export function seedScenes(
+  into: Into,
+  scenes: Scene[],
+  { tag, template, runTemplate }: { tag: string; template: Bot; runTemplate: Run },
+): void {
   const { iso } = into;
-  const template = into.bots.find((b) => b.id === 'bot_ledger')!;
-  const runTemplate = into.runs[0]!;
-  for (const s of SCENES) {
+  for (const s of scenes) {
     let botId: string;
     let channelId: string;
     if (typeof s.agent === 'string') {
@@ -418,15 +436,15 @@ export function seedDepartments(into: Into): void {
         createdAt: iso(30 * DAY),
       });
     }
-    const threadId = `th_dept_${s.key}`;
-    const runId = `run_dept_${s.key}`;
+    const threadId = `th_${tag}_${s.key}`;
+    const runId = `run_${tag}_${s.key}`;
     const asked = s.agoMs;
     const answered = s.agoMs - 40_000;
     into.threads.push({
       id: threadId,
       channelId,
       title: s.title,
-      runtimeSessionId: `sess_dept_${s.key}`,
+      runtimeSessionId: `sess_${tag}_${s.key}`,
       botId,
       status: 'open',
       createdAt: iso(Math.max(asked, s.threadAgoMs ?? 0)),
@@ -435,13 +453,13 @@ export function seedDepartments(into: Into): void {
     });
     const base = { threadId, handoffFromBotId: null, askedBotId: null, refusal: null, parentId: null, triggerDepth: 0 };
     into.messages.push(
-      { ...base, id: `msg_dept_${s.key}_1`, authorKind: 'human', authorId: 'user', bodyMd: s.ask, createdAt: iso(asked) },
-      { ...base, id: `msg_dept_${s.key}_2`, authorKind: 'bot', authorId: botId, bodyMd: s.reply, createdAt: iso(answered) },
+      { ...base, id: `msg_${tag}_${s.key}_1`, authorKind: 'human', authorId: 'user', bodyMd: s.ask, createdAt: iso(asked) },
+      { ...base, id: `msg_${tag}_${s.key}_2`, authorKind: 'bot', authorId: botId, bodyMd: s.reply, createdAt: iso(answered) },
     );
     into.runs.push({
       ...runTemplate,
       id: runId,
-      messageId: `msg_dept_${s.key}_2`,
+      messageId: `msg_${tag}_${s.key}_2`,
       threadId,
       botId,
       status: 'awaiting_approval',
@@ -459,7 +477,7 @@ export function seedDepartments(into: Into): void {
       client: null,
     });
     s.calls.forEach((c, i) => {
-      const stepId = `stp_dept_${s.key}_${i + 1}`;
+      const stepId = `stp_${tag}_${s.key}_${i + 1}`;
       const at = iso(asked - 4_000 - i * 6_000);
       into.steps.push({
         id: stepId,
@@ -482,7 +500,7 @@ export function seedDepartments(into: Into): void {
         reasoning: null,
       });
       into.toolCalls.push({
-        id: `tc_dept_${s.key}_${i + 1}`,
+        id: `tc_${tag}_${s.key}_${i + 1}`,
         stepId,
         runId,
         server: c.server,
@@ -497,11 +515,11 @@ export function seedDepartments(into: Into): void {
     });
     const a = s.approval;
     into.approvals.push({
-      id: `apr_dept_${s.key}`,
+      id: `apr_${tag}_${s.key}`,
       runId,
       threadId,
       botId,
-      requestId: `rq_dept_${s.key}`,
+      requestId: `rq_${tag}_${s.key}`,
       kind: a.kind,
       intention: a.intention,
       target: a.target,

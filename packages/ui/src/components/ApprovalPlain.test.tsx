@@ -129,3 +129,30 @@ describe('long text on an approval card wraps, for everybody', () => {
     expect(css).toMatch(/\.apr__field dd \{[^}]*white-space: pre-wrap;[^}]*overflow-wrap: anywhere;/);
   });
 });
+
+describe('a document an agent made, on the approval card', () => {
+  const doc: Approval = {
+    ...email,
+    id: 'apr_doc',
+    kind: 'artifact',
+    intention: 'Post “Planning meeting: summary” as a document',
+    target: 'post_document Planning meeting: summary',
+    detail: '# Planning meeting: summary\n\n**Decided**\n\n- The newsletter moves to April 2.',
+    detailJson: null,
+  };
+
+  it('reads as the document in simple mode, with what it is under the title', () => {
+    const html = render(doc, true);
+    expect(html).toContain('Make a document');
+    expect(html).not.toContain('post_document');
+    expect(html).toContain('<strong>Decided</strong>');
+    expect(text(html)).not.toContain('**Decided**');
+    expect(html).toContain('Show details');
+  });
+
+  it('keeps the tool and the source in advanced mode', () => {
+    const html = render(doc, false);
+    expect(html).toContain('post_document Planning meeting: summary');
+    expect(html).toContain('**Decided**');
+  });
+});

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Actions } from '../state/app.js';
 import { Store, realChannels } from '../state/store.js';
 import { FixtureTransport } from './fixtures.js';
@@ -212,5 +212,90 @@ describe('a daemon that does not speak this window’s protocol', () => {
     const state = store.getSnapshot();
     expect(state.bootError).toBeNull();
     expect(state.bots.length).toBeGreaterThan(0);
+  });
+});
+
+/*
+ * `?fixtures=1&ws=home`: Alex Morgan's personal workspace, the website's
+ * everyday footage. The module reads the URL once, when it loads, so each test
+ * loads a fresh copy of it under that URL.
+ */
+describe('the personal workspace (?ws=home)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  async function personal(): Promise<FixtureTransport> {
+    vi.stubGlobal('location', { search: '?fixtures=1&ws=home' });
+    vi.resetModules();
+    const mod = await import('./fixtures.js');
+    return new mod.FixtureTransport();
+  }
+
+  it('has exactly its five agents, and nothing of Northwind', async () => {
+    const transport = await personal();
+    const b = await transport.request('system.bootstrap', {});
+    expect(b.workspace.name).toBe('Personal');
+    expect(b.workspaces.map((w) => w.name)).toEqual(['Personal']);
+    expect(b.bots.map((bot) => bot.name)).toEqual(['Inbox', 'Calendar', 'Writer', 'Research', 'Bills']);
+    // One conversation per agent, and no shared channels.
+    expect(b.channels.every((c) => c.kind === 'dm' && c.memberBotIds.length === 1)).toBe(true);
+    expect(b.channels).toHaveLength(5);
+    expect(b.routines).toEqual([]);
+    expect(b.connectors.map((c) => c.kind)).toEqual(['zapier', 'tavily']);
+    const text = JSON.stringify(b);
+    expect(text).not.toMatch(/Repo Watcher|Ledger|Inbox Triage|Pipeline/);
+  });
+
+  it('has five approvals waiting, one per agent, each on its own thread', async () => {
+    const transport = await personal();
+    const b = await transport.request('system.bootstrap', {});
+    const waiting = await transport.request('approval.list', {});
+    expect(waiting).toHaveLength(5);
+    expect(new Set(waiting.map((a) => a.botId))).toEqual(new Set(b.bots.map((bot) => bot.id)));
+    const byAgent = Object.fromEntries(
+      waiting.map((a) => [b.bots.find((bot) => bot.id === a.botId)!.name, { kind: a.kind, target: a.target }]),
+    );
+    expect(byAgent).toEqual({
+      Inbox: { kind: 'mcp', target: 'zapier/gmail_send_email' },
+      Calendar: { kind: 'mcp', target: 'zapier/google_calendar_create_detailed_event' },
+      Writer: { kind: 'artifact', target: 'post_document Planning meeting, October 20: summary' },
+      Research: { kind: 'mcp', target: 'zapier/gmail_send_email' },
+      Bills: { kind: 'mcp', target: 'zapier/gmail_send_email' },
+    });
+    for (const a of waiting) {
+      const view = await transport.request('thread.get', { threadId: a.threadId });
+      expect(view.messages.map((m) => m.authorKind)).toEqual(['human', 'bot']);
+      expect(view.runs.map((r) => r.status)).toEqual(['awaiting_approval']);
+      // The reading happened; only the step that changes something waits.
+      expect(view.toolCalls.length).toBeGreaterThan(0);
+      expect(view.toolCalls.every((t) => t.isReadOnly)).toBe(true);
+    }
+  });
+
+  it('writes every email as To, Subject and the message, to made-up addresses', async () => {
+    const transport = await personal();
+    const waiting = await transport.request('approval.list', {});
+    const mail = waiting.filter((a) => a.target === 'zapier/gmail_send_email');
+    expect(mail).toHaveLength(3);
+    for (const a of mail) {
+      const args = JSON.parse(a.detail ?? '{}') as Record<string, string>;
+      expect(Object.keys(args)).toEqual(expect.arrayContaining(['to', 'subject', 'body']));
+      expect(args['to']).toMatch(/@[\w.-]+\.example$/);
+    }
+    const invite = waiting.find((a) => a.target.includes('google_calendar'))!;
+    for (const addr of (JSON.parse(invite.detail!) as Record<string, string>)['attendees']!.split(', ')) {
+      expect(addr).toMatch(/@[\w.-]+\.example$/);
+    }
+  });
+
+  it('leaves Northwind as it was without the parameter', async () => {
+    vi.stubGlobal('location', { search: '?fixtures=1' });
+    vi.resetModules();
+    const mod = await import('./fixtures.js');
+    const b = await new mod.FixtureTransport().request('system.bootstrap', {});
+    expect(b.workspace.name).toBe('Northwind');
+    expect(b.bots.map((bot) => bot.name)).not.toContain('Writer');
   });
 });

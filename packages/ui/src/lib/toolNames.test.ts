@@ -77,3 +77,10 @@ describe('a step, in simple mode', () => {
     expect(splitToolId('2 files in services/api')).toBeNull();
   });
 });
+
+describe('apps named in two words', () => {
+  it('reads Google Calendar relayed through a hub as Google Calendar', () => {
+    expect(humanTool('zapier', 'google_calendar_create_detailed_event', 'ask')).toBe('Create an event in Google Calendar');
+    expect(humanTool('zapier', 'google_calendar_find_events')).toBe('Found events in Google Calendar');
+  });
+});
