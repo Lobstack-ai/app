@@ -231,6 +231,20 @@
   gap: 2px;
 }
 
+/* Simple mode's "Connect apps" row: a few app marks, overlapping, at its end. */
+.rail-apps {
+  display: inline-flex;
+  margin-left: auto;
+  padding-left: var(--s-2);
+}
+
+.rail-apps > * + * {
+  margin-left: -4px;
+}
+
+.rail.is-collapsed .rail-apps {
+  display: none;
+}
 
 /* ---------------------------------------------------------------- */
 /* Presence dot, count                                               */

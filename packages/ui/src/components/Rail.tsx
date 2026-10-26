@@ -1,6 +1,7 @@
 import type { PresenceState } from '@harness/core';
 import { useState, type ReactNode } from 'react';
-import { useActions, useAppState } from '../state/app.js';
+import { useActions, useAppState, useSimple } from '../state/app.js';
+import { ConnectorTile } from './ConnectorIcon.js';
 import {
   activeBotId,
   knownRepos,
@@ -175,6 +176,9 @@ const ROOMS: Array<{ id: SectionId; glyph: JSX.Element }> = [
   { id: 'activity', glyph: <Timeline /> },
 ];
 
+/** The apps shown on simple mode's "Connect apps" row before any is connected. */
+const SUGGESTED_APPS = ['gmail', 'slack', 'notion'];
+
 /** What a right-click in the rail landed on. */
 type RailTarget =
   | { kind: 'bot'; id: string; name: string }
@@ -189,6 +193,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const conn = statusLine(state);
   const channels = realChannels(state);
   const bots = state.bots.filter((b) => !b.archived);
+  const simple = useSimple();
   // The phone's slide-over is always the full rail; see lib/railState.ts.
   const rail = useRail();
   const collapsed = rail.collapsed && rail.band !== 'phone';
@@ -419,6 +424,10 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           * already having one. Now that one can be made from here, an empty
           * list with a way out of it is the more useful state.
           */}
+        {/* Simple mode: agents only. Channels (several agents in one room)
+            are an advanced idea; any that exist are still reachable from
+            ⌘K and Home, and come back with Show advanced. */}
+        {simple ? null : (
         <section className="rail-section">
           <SectionHead
             title="Channels"
@@ -456,6 +465,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
             ))
           )}
         </section>
+        )}
       </div>
 
       {/*
@@ -465,7 +475,32 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
         thing in the rail, not the last.
       */}
       <footer className="rail-foot">
-        {ROOMS.map(({ id, glyph }) => {
+        {/*
+          Simple mode: one "Connect apps" row in place of Tools, with a few
+          app marks so it says what it is for, and it opens straight on the
+          apps (Connectors, labelled Apps). Skills stay one tab over.
+        */}
+        {simple ? (
+          <RailRow
+            active={sectionOf(state.view.kind)?.id === 'tools'}
+            onClick={go(() => actions.setView({ kind: 'connectors' }))}
+            tip={collapsed ? 'Connect apps' : undefined}
+          >
+            <span className="rail-row__glyph">
+              <Plug />
+            </span>
+            <span className="rail-row__name">{state.connectors.length > 0 ? 'Apps' : 'Connect apps'}</span>
+            <span className="rail-apps" aria-hidden="true">
+              {(state.connectors.length > 0
+                ? [...new Set(state.connectors.map((c) => c.kind))].slice(0, 3)
+                : SUGGESTED_APPS
+              ).map((kind) => (
+                <ConnectorTile key={kind} kind={kind} size={16} />
+              ))}
+            </span>
+          </RailRow>
+        ) : null}
+        {ROOMS.filter(({ id }) => !(simple && id === 'tools')).map(({ id, glyph }) => {
           const room = sectionById(id);
           return (
             <RailRow

@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   type Effort, MAX_ATTACHMENTS_PER_MESSAGE, type Bot, type Channel } from '@harness/core';
-import { useActions, useAppState } from '../state/app.js';
+import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botById, channelById, presenceFor } from '../state/store.js';
 import { filesFrom, human, readFiles, type PendingAttachment } from '../lib/attach.js';
 import { displayChannelName } from '../lib/channel.js';
@@ -86,6 +86,7 @@ function blockedReason(
 export function Composer(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  const simple = useSimple();
   const ref = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState('');
   const [mention, setMention] = useState<{ query: string; index: number } | null>(null);
@@ -603,7 +604,9 @@ export function Composer(): JSX.Element {
       */}
       {speech.kind === 'idle' ? (
         <div className="composer__foot">
-          {bot ? (
+          {/* Delegate and the thinking dial are advanced: simple mode sends a
+              plain message at the agent's own default effort. */}
+          {bot && !simple ? (
             <button
               type="button"
               className={`composer__mode${delegating ? ' is-on' : ''}`}
@@ -614,7 +617,7 @@ export function Composer(): JSX.Element {
               Delegate
             </button>
           ) : null}
-          {bot && engineHasEffort(state.engine) ? (
+          {bot && !simple && engineHasEffort(state.engine) ? (
             <EffortPicker bot={bot} models={state.models} value={effort} onChange={setEffort} />
           ) : null}
           {turns && !delegating ? (

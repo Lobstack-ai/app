@@ -289,7 +289,8 @@ export function Connectors(): JSX.Element {
   return (
     <div className="page">
       <header className="page__head">
-        <h1 className="page__title">Connectors</h1>
+        {/* Simple mode calls them what a person connects: apps. */}
+        <h1 className="page__title">{state.simple ? 'Apps' : 'Connectors'}</h1>
         <p className="page__sub">
           The apps and services your agents can use — GitHub, Slack, a database, a folder. Add one
           here, then give it to the agents that need it.

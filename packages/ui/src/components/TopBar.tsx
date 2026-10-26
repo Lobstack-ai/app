@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { useActions, useAppState, type Actions } from '../state/app.js';
+import { useActions, useAppState, useSimple, type Actions } from '../state/app.js';
 import { crumbsFor, type CrumbTarget } from '../lib/breadcrumb.js';
 import { railState, useRail } from '../lib/railState.js';
 import type { Place } from '../lib/navHistory.js';
@@ -97,6 +97,13 @@ export function TopBar(): JSX.Element {
   const terminal = useTerminalState();
   const canvas = useCanvas();
   const canvasOn = canvas.items.length > 0 && !canvas.hidden;
+  /*
+   * Simple mode keeps the terminal out of sight (⌘` still opens it), and the
+   * canvas button only once there is something on the canvas to bring back.
+   */
+  const simple = useSimple();
+  const showTerminal = !simple || terminal.open;
+  const showCanvas = !simple || canvas.items.length > 0;
   const { setEl, count } = useContext(SlotSetter);
   const crumbs = crumbsFor(state);
   // A phone already has a bar with the page's name in it; this one only shows
@@ -179,6 +186,7 @@ export function TopBar(): JSX.Element {
         and the same widths for giving them up -- 1360px, or a canvas beside
         the conversation (conversations.css, canvas.css).
       */}
+      {showTerminal ? (
       <Tooltip tip={<TipWithKey label={terminal.open ? 'Hide the terminal' : 'Terminal'} shortcut="terminal" />} side="bottom">
         <button
           type="button"
@@ -191,7 +199,9 @@ export function TopBar(): JSX.Element {
           <span className="thread-head__chip-name">Terminal</span>
         </button>
       </Tooltip>
+      ) : null}
 
+      {showCanvas ? (
       <Tooltip tip={<TipWithKey label={canvasOn ? 'Hide the canvas' : 'Canvas'} shortcut="canvas" />} side="bottom">
         <button
           type="button"
@@ -204,6 +214,7 @@ export function TopBar(): JSX.Element {
           <span className="thread-head__chip-name">Canvas</span>
         </button>
       </Tooltip>
+      ) : null}
 
       <Tooltip tip="Go to an agent, a channel or a view" side="bottom">
         <button
