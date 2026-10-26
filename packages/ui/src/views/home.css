@@ -460,3 +460,10 @@
 .hsect__teach .hsect__empty {
   margin: 0;
 }
+
+/* Simple mode's quiet link to Show advanced, at the foot of the aside. */
+.home__advanced {
+  margin: var(--s-4) 0 0;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}

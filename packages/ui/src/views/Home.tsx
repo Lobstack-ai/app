@@ -674,6 +674,7 @@ export function Home(): JSX.Element {
 /** The page for a given overview. Separate so a test can hand it one. */
 export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
   const state = useAppState();
+  const actions = useActions();
   const [hidden, setHidden] = useState(readHidden);
 
   const working = data?.working.length ?? 0;
@@ -725,6 +726,16 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
               >
                 Show getting started
               </button>
+            ) : null}
+            {/* The quiet way out of simple mode, where somebody looking for
+                "the rest of it" would look: under everything else on Home. */}
+            {state.simple ? (
+              <p className="home__advanced">
+                Looking for the terminal, channels or token counts?{' '}
+                <button type="button" className="hlink" onClick={() => actions.setSimple(false)}>
+                  Show advanced
+                </button>
+              </p>
             ) : null}
           </aside>
         </div>
