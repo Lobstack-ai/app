@@ -229,17 +229,22 @@ describe('filling a saved login', () => {
     }
   }, 60_000);
 
-  it('screenshots draw a filled password box as dots, not the password', async () => {
+  it('screenshots draw a filled password box as dots: its pixels do not depend on the password', async () => {
     const s = session();
     try {
       await s.navigate(`${base}/login`);
       await fillOverSocket(s, savedFor(base, { submit: false }));
       const page = s.activePage()!;
-      // What Chromium paints: the field's shadow text is bullets.
-      const painted = await page.locator('#pw').evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-text-security') || 'native');
-      expect(painted).toBeTruthy();
+      const box = page.locator('#pw');
+      await page.mouse.click(1, 1); // no caret in the picture
+      const withSaved = await box.screenshot();
+      // Another password of the same length paints the same picture: the field shows bullets, not text.
+      await box.evaluate((el, v) => ((el as HTMLInputElement).value = v), 'X'.repeat(PASSWORD.length));
+      expect((await box.screenshot()).equals(withSaved)).toBe(true);
+      // ...and the same text in a plain box does not, so the comparison can fail.
+      await box.evaluate((el) => ((el as HTMLInputElement).type = 'text'));
+      expect((await box.screenshot()).equals(withSaved)).toBe(false);
       const shot = await s.screenshot();
-      expect(shot.image?.data.length).toBeGreaterThan(1000);
       expect(shot.text).not.toContain(PASSWORD);
     } finally {
       await s.close();
