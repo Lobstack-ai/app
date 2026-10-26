@@ -97,7 +97,21 @@ const SCENES: Scene[] = [
       detail: args({
         to: 'dana@brightline.co',
         subject: 'Annual pricing for 40 seats, and the security questionnaire',
-        body: 'Hi Dana, thanks for yesterday. Pricing and the questionnaire are below.',
+        // Long on purpose: the approval card must wrap a real email, every line of it.
+        body: [
+          'Hi Dana,',
+          '',
+          'Thanks for making the time yesterday, and for the good questions. You asked about two things, so here they are in order.',
+          '',
+          'Annual pricing for 40 seats: the Team plan is $32 a seat a month billed annually, so $15,360 for the year, with the onboarding session included. Monthly billing is $38 a seat if you would rather start that way and switch later.',
+          '',
+          'The security questionnaire: you can fill it in here, and our team answers within two working days: https://northwind.example.com/security/questionnaire?company=brightline&contact=dana.reyes&ref=demo-2026-10-15',
+          '',
+          'If it helps, I can set up a call with our security lead before procurement starts.',
+          '',
+          'Best,',
+          'Sam',
+        ].join('\n'),
       }),
     },
     costUsd: 0.0186,
